@@ -54,19 +54,17 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
 }
 
 fn push_disallowed_tools(args: &mut Vec<String>, values: &str) {
-    let mut has_values = false;
-
-    for value in values
-        .split(',')
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        if !has_values {
-            args.push("--disallowed-tools".to_string());
-            has_values = true;
-        }
-        args.push(value.to_string());
-    }
+    args.push("--disallowed-tools".to_string());
+    args.extend(
+        values
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            // Claude's background-task flag only removes run_in_background
+            // from Bash and Agent. These tools always run in the background.
+            .chain(["Monitor", "Workflow"])
+            .map(str::to_owned),
+    );
 }
 
 /// Build the argument list from explicit parameters (testable).

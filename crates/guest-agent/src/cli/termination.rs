@@ -315,7 +315,6 @@ pub(super) struct CliTerminationRuntime {
     process_group: Option<ChildProcessGroup>,
     pgid: Option<i32>,
     policy: PostResultCleanupPolicy,
-    waiting_for_idle: bool,
     state: TerminationState,
     post_result_cleanup: Option<PostResultCleanupState>,
     control_error: Option<AgentError>,
@@ -331,7 +330,6 @@ impl CliTerminationRuntime {
             process_group,
             pgid: process_group.map(ChildProcessGroup::raw_pgid),
             policy,
-            waiting_for_idle: false,
             state: TerminationState::Idle,
             post_result_cleanup: None,
             control_error: None,
@@ -355,27 +353,6 @@ impl CliTerminationRuntime {
         self.post_result_cleanup.is_some()
     }
 
-    /// A background agent and its notification turn can be silent. Let the
-    /// fixed total cap govern cleanup until Claude reports an idle session.
-    pub(super) fn wait_for_idle(&mut self) {
-        self.waiting_for_idle = true;
-    }
-
-    pub(super) fn resume_quiet_timeout(&mut self, deadline: Pin<&mut Sleep>) {
-        if self.waiting_for_idle {
-            self.waiting_for_idle = false;
-            self.record_post_result_activity(true, deadline);
-        }
-    }
-
-    fn quiet_grace(&self) -> Duration {
-        if self.waiting_for_idle {
-            self.policy.total_cap
-        } else {
-            self.policy.sigterm_grace
-        }
-    }
-
     pub(super) fn arm_post_result_cleanup(
         &mut self,
         cli_exited: bool,
@@ -386,7 +363,8 @@ impl CliTerminationRuntime {
         }
 
         let now = Instant::now();
-        let cleanup = PostResultCleanupState::arm(now, self.quiet_grace(), self.policy.total_cap);
+        let cleanup =
+            PostResultCleanupState::arm(now, self.policy.sigterm_grace, self.policy.total_cap);
         let Some(next_deadline) = cleanup.next_deadline() else {
             return false;
         };
@@ -408,7 +386,6 @@ impl CliTerminationRuntime {
             return;
         }
 
-        let quiet = self.quiet_grace();
         if matches!(
             self.state,
             TerminationState::SigtermPending {
@@ -416,7 +393,8 @@ impl CliTerminationRuntime {
             }
         ) && let Some(cleanup) = self.post_result_cleanup.as_mut()
         {
-            let next_deadline = cleanup.record_meaningful_event(Instant::now(), quiet);
+            let next_deadline =
+                cleanup.record_meaningful_event(Instant::now(), self.policy.sigterm_grace);
             if let Some(next_deadline) = next_deadline {
                 termination_deadline.as_mut().reset(next_deadline);
             }
