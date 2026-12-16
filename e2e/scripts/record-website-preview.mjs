@@ -28,6 +28,9 @@ async function interact(page, slug, seconds) {
     const travel = ease((seconds - 0.25) / 2) - ease((seconds - 2.5) / 2);
     await page.mouse.move(1220 - 1000 * travel, 590 - 180 * travel);
     if (seconds === 4.75) await page.mouse.up();
+  } else if (slug === "serif-stack" && seconds >= 2) {
+    // Brush across the settled tags so they scatter under the pointer.
+    await page.mouse.move(40 + 1360 * ease((seconds - 2) / 2.4), 780);
   } else if (slug === "restaurant-roundel") {
     const angle = 2 * Math.PI * ease((seconds - 0.2) / 4.3);
     await page.mouse.move(
@@ -62,11 +65,16 @@ async function record(page, item, dir) {
   await page.clock.pauseAt(
     new Date(await page.evaluate(() => Date.now() + 250)),
   );
+  // Serif Stack restarts its falling tags on resize. Replay the entrance
+  // after fonts load and slow it down for the small card.
+  if (item.slug === "serif-stack") {
+    await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+    await page.clock.runFor(650);
+  }
+  const step = item.slug === "serif-stack" ? 32 : 1000 / fps;
   for (let i = 0; i < frames; i++) {
     await interact(page, item.slug, i / fps);
-    await page.clock.runFor(
-      Math.round(((i + 1) * 1000) / fps) - Math.round((i * 1000) / fps),
-    );
+    await page.clock.runFor(Math.round((i + 1) * step) - Math.round(i * step));
     await page.screenshot({
       path: join(dir, `${String(i).padStart(3, "0")}.png`),
     });
