@@ -5,7 +5,7 @@ import { createBrowserFixtures } from "./browser-fixture";
 import { publishedChannelMessages } from "./realtime-publications";
 
 export function createBrowserInvalidationFixture(context: TestContext) {
-  const fixtures = createBrowserFixtures(context);
+  const fixtures = createBrowserFixtures(context, "auto");
   const topic = "browser-authority-invalidated";
 
   function activeInstance(browser: BrowserSession) {
