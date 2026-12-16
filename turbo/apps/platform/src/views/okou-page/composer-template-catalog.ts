@@ -14,6 +14,26 @@ import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-workflow-composer.ts";
 
+// The preview control sits over the upper right of the default cover.
+// Use the artwork's tone even in dark mode, without reading image pixels.
+export const lightPresentationCovers: ReadonlySet<string> = new Set([
+  "ambient-air",
+  "ambient-canopy",
+  "ambient-prism",
+  "data-report-presentation",
+  "editorial-magazine-deck",
+  "pixel-glitch",
+  "neo-brutalism",
+  "blueprint-academy",
+  "bloom-pitch",
+  "mosaic-geometric-pitch",
+  "lumina-creative-studio",
+  "crayon-learning-deck",
+  "business-data-presentation",
+  "playful-launch-presentation",
+  "precision-minimal",
+] satisfies PresentationTemplateEmbedSlug[]);
+
 const ambientStories = [
   ["ambient-tide", "The Internet Beneath the Sea"],
   ["ambient-soundings", "One Mountain, Two Climates"],
@@ -45,7 +65,8 @@ export function ambientShowcase(item: BuiltinPresentationTemplateItem) {
   if (new URL(url).origin === window.location.origin) {
     return undefined;
   }
-  return { title, url, clip: url.replace(/\.html$/u, ".mp4") };
+  const base = url.replace(/\.html$/u, "");
+  return { title, url: `${base}-preview.html`, clip: `${base}-hover-v2.mp4` };
 }
 
 export function hasPresentationTemplateThemes(
