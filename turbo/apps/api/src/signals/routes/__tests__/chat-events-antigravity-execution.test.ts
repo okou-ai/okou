@@ -47,7 +47,6 @@ import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-healt
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import {
   CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
   createChatEventsFixture,
@@ -64,11 +63,6 @@ import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { mockSecretKmsHttp } from "./helpers/secret-kms-http";
 import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
-import {
-  generatedStripeSubscriptionId,
-  postSubscriptionInvoicePaid,
-} from "./helpers/stripe-billing-webhook";
-import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 
 const context = testContext();
 const fixture = createChatEventsFixture(context);
@@ -207,29 +201,16 @@ function prepareAntigravityMember(
   });
   let connectedAccountId = "";
   const provision = async () => {
-    const periodEnd = nowDate();
-    periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
-    // The paid invoice uses the Stripe customer provisioned by organization.created.
-    await deliverOrganizationCreated(context, actor);
     const [runnerGroup] = await Promise.all([
       fixture.api.configureRunnerGroup(),
-      postSubscriptionInvoicePaid(context.signal, {
-        orgId,
-        userId: actor.userId,
-        tier: "pro",
-        customerId: apiTestStripeCustomerId(orgId),
-        subscriptionId: generatedStripeSubscriptionId(),
-        currentPeriodEnd: periodEnd,
-      }),
-      (async () => {
-        await updateFeatureSwitchesForUser(
-          context,
-          { ...actor, orgId },
-          { [FeatureSwitchKey.GeminiAntigravity]: true },
-        );
-        connectedAccountId = await connectGoogleAccount(orgId, actor.userId);
-      })(),
+      fixture.api.grantProEntitlement(actor, { stripeTransport: "http" }),
     ]);
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId },
+      { [FeatureSwitchKey.GeminiAntigravity]: true },
+    );
+    connectedAccountId = await connectGoogleAccount(orgId, actor.userId);
     return runnerGroup;
   };
   return {
