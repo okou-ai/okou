@@ -49,7 +49,11 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
 
 public struct ChatRemoteDevices: Sendable {
   public enum Policy: String, Sendable, CaseIterable, Hashable {
-    case always, oneHour = "1h", twentyFourHours = "24h", sevenDays = "7d", denied
+    case always
+    case oneHour = "1h"
+    case twentyFourHours = "24h"
+    case sevenDays = "7d"
+    case denied
 
     fileprivate var body: PolicyBody {
       switch self {
