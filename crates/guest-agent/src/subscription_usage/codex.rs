@@ -7,91 +7,39 @@
 //! host MITM proxy, enforces strict runtime and output bounds, and guarantees
 //! process-group termination and workspace removal on every exit.
 
-use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
 
 use chrono::Utc;
-use guest_contracts::runtime_environment::SYSTEM_PATH;
 use guest_contracts::runtime_paths;
 use serde_json::{Value, json};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::task::JoinHandle;
+use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::process::{ChildStdin, ChildStdout};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::cli::line_reader::{BoundedLineError, read_bounded_utf8_line};
-use crate::cli::process_group::ChildProcessGroup;
 use crate::codex_auth::{REFRESH_TOKEN_NOOP_URL, reconcile_codex_usage_probe_auth};
 use crate::workload_containment::WorkloadContainment;
 
 use super::CodexSubscriptionUsageRequest;
+use super::process::{
+    ManagedProbeChild, base_probe_command, drain_discard, resolve_probe_binary,
+    resolve_temp_parent, resolve_test_env_var,
+};
 use super::workspace::IsolatedWorkspace;
 
 const TRUSTED_CODEX_BINARY: &str = "/usr/bin/codex";
-const DEFAULT_TEMP_PARENT: &str = "/tmp";
 
 const MAX_STDOUT_LINE_BYTES: usize = 64 * 1024;
 const MAX_STDOUT_TOTAL_BYTES: usize = 256 * 1024;
 const MAX_NON_RESPONSE_MESSAGES: usize = 64;
-const STDERR_DRAIN_CHUNK_BYTES: usize = 4 * 1024;
-const CHILD_REAP_GRACE: Duration = Duration::from_secs(2);
-const STDERR_DRAIN_GRACE: Duration = Duration::from_millis(250);
 
 const INITIALIZE_REQUEST_ID: i64 = 1;
 const RATE_LIMITS_REQUEST_ID: i64 = 2;
 const METHOD_NOT_FOUND_CODE: i64 = -32601;
 
-#[cfg(debug_assertions)]
-const TEST_CODEX_BIN_ENV: &str = "OKOU_TEST_SUBSCRIPTION_USAGE_CODEX_BIN";
-#[cfg(debug_assertions)]
+pub(super) const TEST_CODEX_BIN_ENV: &str = "OKOU_TEST_SUBSCRIPTION_USAGE_CODEX_BIN";
 const TEST_CHATGPT_BASE_URL_ENV: &str = "OKOU_TEST_SUBSCRIPTION_USAGE_CHATGPT_BASE_URL";
-#[cfg(debug_assertions)]
-const TEST_TEMP_PARENT_ENV: &str = "OKOU_TEST_SUBSCRIPTION_USAGE_TEMP_PARENT";
-
-struct ManagedCodexChild {
-    child: Child,
-    group: Option<ChildProcessGroup>,
-    stderr_task: Option<JoinHandle<()>>,
-    reaped: bool,
-}
-
-impl ManagedCodexChild {
-    async fn shutdown(mut self) {
-        self.terminate_group();
-        if !self.reaped {
-            let _ = tokio::time::timeout(CHILD_REAP_GRACE, self.child.wait()).await;
-            self.reaped = true;
-        }
-        if let Some(mut task) = self.stderr_task.take()
-            && tokio::time::timeout(STDERR_DRAIN_GRACE, &mut task)
-                .await
-                .is_err()
-        {
-            task.abort();
-            let _ = task.await;
-        }
-    }
-
-    fn terminate_group(&mut self) {
-        if let Some(group) = self.group {
-            group.sigkill();
-        }
-        let _ = self.child.start_kill();
-    }
-}
-
-impl Drop for ManagedCodexChild {
-    fn drop(&mut self) {
-        if !self.reaped {
-            self.terminate_group();
-        }
-        if let Some(task) = self.stderr_task.take() {
-            task.abort();
-        }
-    }
-}
 
 pub(super) async fn trigger(
     request: &CodexSubscriptionUsageRequest,
@@ -128,7 +76,7 @@ fn prepare_codex_files(
 ) -> Result<(), ()> {
     reconcile_codex_usage_probe_auth(workspace.codex_home_dir(), now, account_id)
         .map_err(|_| ())?;
-    let config_toml = build_config_toml(resolve_test_chatgpt_base_url().as_deref());
+    let config_toml = build_config_toml(resolve_test_env_var(TEST_CHATGPT_BASE_URL_ENV).as_deref());
     let config_path = workspace.codex_home_dir().join("config.toml");
     runtime_paths::write_private_new(&config_path, config_toml).map_err(|_| ())?;
     Ok(())
@@ -181,40 +129,6 @@ fn quote_toml_basic_string(value: &str) -> String {
     quoted
 }
 
-#[cfg(debug_assertions)]
-pub(super) fn has_test_codex_binary_override() -> bool {
-    std::env::var_os(TEST_CODEX_BIN_ENV).is_some_and(|v| !v.is_empty())
-}
-
-fn resolve_codex_binary() -> PathBuf {
-    #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os(TEST_CODEX_BIN_ENV).filter(|v| !v.is_empty()) {
-        return PathBuf::from(path);
-    }
-    PathBuf::from(TRUSTED_CODEX_BINARY)
-}
-
-fn resolve_test_chatgpt_base_url() -> Option<String> {
-    #[cfg(debug_assertions)]
-    {
-        std::env::var(TEST_CHATGPT_BASE_URL_ENV)
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-    }
-    #[cfg(not(debug_assertions))]
-    {
-        None
-    }
-}
-
-fn resolve_temp_parent() -> PathBuf {
-    #[cfg(debug_assertions)]
-    if let Some(path) = std::env::var_os(TEST_TEMP_PARENT_ENV).filter(|v| !v.is_empty()) {
-        return PathBuf::from(path);
-    }
-    Path::new(DEFAULT_TEMP_PARENT).to_path_buf()
-}
-
 async fn run_isolated_probe(
     workspace: &IsolatedWorkspace,
     request: &CodexSubscriptionUsageRequest,
@@ -222,26 +136,12 @@ async fn run_isolated_probe(
     deadline: Instant,
     cancel: &CancellationToken,
 ) -> Result<(), ()> {
-    let binary = resolve_codex_binary();
-    let mut command = Command::new(&binary);
+    let binary = resolve_probe_binary(TRUSTED_CODEX_BINARY, TEST_CODEX_BIN_ENV);
+    let mut command = base_probe_command(&binary, workspace, &request.proxy_ca_env, Stdio::piped());
     command
         .args(["app-server", "--listen", "stdio://"])
-        .current_dir(workspace.cwd_dir())
-        .env_clear()
-        .env("PATH", SYSTEM_PATH)
-        .env("HOME", workspace.home_dir())
         .env("CODEX_HOME", workspace.codex_home_dir())
-        .env("TMPDIR", workspace.tmp_dir())
-        .env("LANG", "C.UTF-8")
-        .env("CODEX_REFRESH_TOKEN_URL_OVERRIDE", REFRESH_TOKEN_NOOP_URL)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .kill_on_drop(true);
-    for (name, value) in request.proxy_ca_env.entries() {
-        command.env(name, value);
-    }
+        .env("CODEX_REFRESH_TOKEN_URL_OVERRIDE", REFRESH_TOKEN_NOOP_URL);
     if let Some(containment) = containment {
         containment
             .configure_command(&mut command)
@@ -249,18 +149,12 @@ async fn run_isolated_probe(
     }
 
     let mut child = command.spawn().map_err(|_| ())?;
-    let group = ChildProcessGroup::from_group_leader_child(&child);
     let mut stdin = child.stdin.take().ok_or(())?;
     let stdout = child.stdout.take().ok_or(())?;
     let stderr = child.stderr.take().ok_or(())?;
 
     let stderr_task = tokio::spawn(drain_discard(stderr));
-    let managed_child = ManagedCodexChild {
-        child,
-        group,
-        stderr_task: Some(stderr_task),
-        reaped: false,
-    };
+    let managed_child = ManagedProbeChild::new(child, None, Some(stderr_task));
 
     let rpc_outcome = execute_rpc_exchange(
         &mut stdin,
@@ -274,16 +168,6 @@ async fn run_isolated_probe(
     drop(stdin);
     managed_child.shutdown().await;
     rpc_outcome
-}
-
-async fn drain_discard(mut reader: impl AsyncRead + Unpin) {
-    let mut buf = [0u8; STDERR_DRAIN_CHUNK_BYTES];
-    loop {
-        match reader.read(&mut buf).await {
-            Ok(0) | Err(_) => return,
-            Ok(_) => {}
-        }
-    }
 }
 
 async fn execute_rpc_exchange(
