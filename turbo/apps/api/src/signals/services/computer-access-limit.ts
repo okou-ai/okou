@@ -8,7 +8,10 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
+import {
+  nullableDriverValueDecoder,
+  pgBooleanDecoder,
+} from "../../lib/db-structured-result";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$ } from "../external/db";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
@@ -26,7 +29,7 @@ export const computerAccessLimitAllowed = and(
   eq(orgPlanEntitlements.computerAccessLimitAllowed, true),
   eq(orgPlanEntitlements.planKey, "team"),
   eq(orgPlanEntitlements.status, "active"),
-)!.mapWith(pgBooleanDecoder);
+)!.mapWith(nullableDriverValueDecoder(pgBooleanDecoder));
 
 export interface ComputerPolicy {
   readonly computerAccessHours: number | null;

@@ -591,6 +591,7 @@ function SecuritySection({
   const canRequireVerification = org.requireReverification !== undefined;
   const showUpgrade =
     isAdmin &&
+    org.tier !== "team" &&
     (!canRequireVerification || (showLimit && !org.computerAccessLimit));
   const locked = (
     <LockKeyhole

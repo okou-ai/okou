@@ -393,16 +393,20 @@ test("a Team admin can limit computer access from workspace security", async () 
   });
 });
 
-test("a Team admin can manage an existing verification policy", async () => {
+test("a Team admin can manage verification without an upsell when computer limits are unavailable", async () => {
   context.mocks.data.org({
     ...workspace,
     tier: "team",
     requireReverification: true,
   });
-  await visitGeneral(context);
+  await visitGeneral(context, true);
   const control = await screen.findByRole("switch", {
     name: "Require verification for sensitive actions",
   });
   expect(control).toBeChecked();
   expect(control).toBeEnabled();
+  await expect(
+    screen.findByText("Maximum computer access duration"),
+  ).resolves.toBeInTheDocument();
+  expect(findAction("Upgrade to Team")).toBeUndefined();
 });
