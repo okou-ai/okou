@@ -4877,8 +4877,15 @@
     {
       "idx": 1775,
       "version": "7",
-      "when": 1797408854692,
-      "tag": "1775_strict_thread_deletion_event",
+      "when": 1797408834793,
+      "tag": "1775_chat_events_autovacuum",
+      "breakpoints": true
+    },
+    {
+      "idx": 1776,
+      "version": "7",
+      "when": 1797410456034,
+      "tag": "1776_strict_thread_deletion_event",
       "breakpoints": true
     }
   ]

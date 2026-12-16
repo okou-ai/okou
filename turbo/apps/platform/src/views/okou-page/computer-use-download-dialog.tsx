@@ -302,9 +302,8 @@ export function AddNodeDialog() {
         render={
           <Button
             id="remote-directory-add"
-            size="sm"
             variant="neutral"
-            className="ml-auto h-9 gap-2"
+            className="ml-auto"
           />
         }
       >

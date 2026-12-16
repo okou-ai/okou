@@ -1090,7 +1090,8 @@
     },
     "sidebar": {
       "description": "Più crediti e computer cloud",
-      "getPlan": "Ottieni {{plan}}"
+      "getPlan": "Ottieni {{plan}}",
+      "topUpFrom": "Ricarica da {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Ricarica automatica aggiornata",
@@ -2886,11 +2887,13 @@
     }
   },
   "computers": {
-    "active": "I miei computer Okou attivi",
+    "active": "Le mie chat attive",
     "busy": "Tutti i computer Okou sono occupati",
     "buy": "Aumenta limite · {{price}}/mese",
+    "cloud": "Computer di Okou",
     "connect": "Collega computer",
-    "empty": "Nessun computer Okou attivo",
+    "description": "Okou può lavorare nel cloud o usare le app e i file di un computer connesso.",
+    "empty": "Nessuna chat attiva. Avvia una chat per affidare un’attività a Okou.",
     "fullAdmin": "Chiedi a un amministratore dello spazio di lavoro di effettuare l’upgrade.",
     "fullRemove": "Puoi collegare fino a {{limit}} computer. Rimuovine uno prima di collegarne un altro.",
     "fullTitle": "Limite di computer raggiunto",
@@ -2900,6 +2903,9 @@
     "manage": "Gestisci limite",
     "members": "Vedi utilizzo",
     "mine": "I miei computer",
+    "myHint": "Avvia una chat su un computer connesso per usare app e file locali.",
+    "myTitle": "I miei computer",
+    "noChats": "Nessuna chat corrispondente",
     "noneShared": "Nessun computer condiviso con te",
     "okou": "Computer Okou",
     "one": "Ogni attività in corso richiede un computer Okou. Le attività concluse non contano ai fini del limite.",
@@ -2910,12 +2916,20 @@
     "quantity_many": "{{count}} Computer Okou",
     "quantity_other": "{{count}} Computer Okou",
     "queued": "L’attività è in coda e inizierà automaticamente appena si libera un computer.",
+    "reconnect": "Verifica che il computer sia attivo e connesso a Internet e che Okou sia in esecuzione.",
+    "registered": "{{used}} di {{limit}} registrati",
+    "rule": "Ogni attività usa un computer cloud fino al completamento.",
+    "scopeHint": "Qui appaiono solo le chat attive recenti. Altre attività potrebbero ancora usare un computer.",
+    "search": "Cerca chat e computer",
     "team": "Computer del team",
+    "teamHint": "Usa i computer condivisi con te nei limiti delle autorizzazioni ricevute.",
+    "teamTitle": "Computer del team",
     "title": "Computer",
     "usage": "{{active}} / {{limit}} attivi nello spazio di lavoro",
     "view": "Vedi computer",
+    "waitHint": "Tutti i computer cloud sono occupati. Le nuove attività iniziano automaticamente quando se ne libera uno.",
     "waiting": "In attesa di un computer Okou",
-    "you": "Tu"
+    "working": "Al lavoro per te"
   },
   "connectorChatAccess": {
     "accountAccess": "Accesso di {{account}}",

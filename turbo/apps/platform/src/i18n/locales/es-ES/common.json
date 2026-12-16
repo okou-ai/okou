@@ -1090,7 +1090,8 @@
     },
     "sidebar": {
       "description": "Más créditos y ordenadores en la nube",
-      "getPlan": "Obtener {{plan}}"
+      "getPlan": "Obtener {{plan}}",
+      "topUpFrom": "Recargar desde {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Recarga automática actualizada",
@@ -2886,11 +2887,13 @@
     }
   },
   "computers": {
-    "active": "Mis ordenadores Okou activos",
+    "active": "Mis chats activos",
     "busy": "Todos los ordenadores Okou están ocupados",
     "buy": "Aumentar límite · {{price}}/mes",
+    "cloud": "Ordenadores de Okou",
     "connect": "Conectar ordenador",
-    "empty": "No hay ordenadores Okou activos",
+    "description": "Okou puede trabajar en la nube o usar las aplicaciones y archivos de un ordenador conectado.",
+    "empty": "No hay chats activos. Inicia un chat para darle una tarea a Okou.",
     "fullAdmin": "Pide a un administrador del espacio de trabajo que cambie el plan.",
     "fullRemove": "Puedes conectar hasta {{limit}} ordenadores. Elimina uno antes de conectar otro.",
     "fullTitle": "Has alcanzado el límite de ordenadores",
@@ -2900,6 +2903,9 @@
     "manage": "Gestionar límite",
     "members": "Ver uso",
     "mine": "Mis ordenadores",
+    "myHint": "Inicia un chat en un ordenador conectado para usar aplicaciones y archivos locales.",
+    "myTitle": "Mis ordenadores",
+    "noChats": "No hay chats que coincidan",
     "noneShared": "No han compartido ordenadores contigo",
     "okou": "Ordenadores Okou",
     "one": "Cada tarea activa requiere un ordenador Okou. Las tareas finalizadas no cuentan para el límite.",
@@ -2910,12 +2916,20 @@
     "quantity_many": "{{count}} Ordenadores Okou",
     "quantity_other": "{{count}} Ordenadores Okou",
     "queued": "La tarea está en cola y empezará automáticamente cuando haya un ordenador disponible.",
+    "reconnect": "Comprueba que el ordenador esté activo, conectado a internet y con Okou en ejecución.",
+    "registered": "{{used}} de {{limit}} registrados",
+    "rule": "Cada tarea usa un ordenador en la nube hasta que termina.",
+    "scopeHint": "Solo se muestran los chats activos recientes. Otras tareas pueden seguir usando un ordenador.",
+    "search": "Buscar chats y ordenadores",
     "team": "Ordenadores del equipo",
+    "teamHint": "Usa los ordenadores compartidos contigo según los permisos del propietario.",
+    "teamTitle": "Ordenadores del equipo",
     "title": "Ordenadores",
     "usage": "{{active}} / {{limit}} activos en el espacio de trabajo",
     "view": "Ver ordenadores",
+    "waitHint": "Todos los ordenadores en la nube están ocupados. Las tareas nuevas empiezan automáticamente cuando se libera uno.",
     "waiting": "Esperando un ordenador Okou",
-    "you": "Tú"
+    "working": "Trabajando para ti"
   },
   "connectorChatAccess": {
     "accountAccess": "Acceso de {{account}}",
