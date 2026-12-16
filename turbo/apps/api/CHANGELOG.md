@@ -11,6 +11,38 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.55.0](https://github.com/okou-ai/okou/compare/api-v3.54.2...api-v3.55.0) (2026-12-16)
+
+
+### Features
+
+* collect claude code subscription usage in sandbox ([#56803](https://github.com/okou-ai/okou/issues/56803)) ([46b48aa](https://github.com/okou-ai/okou/commit/46b48aa8afe28d209206aa19a5b0ddfc9ff38437))
+
+
+### Bug Fixes
+
+* **api:** report Slack read transport failures without retrying ([#56855](https://github.com/okou-ai/okou/issues/56855)) ([1911a34](https://github.com/okou-ai/okou/commit/1911a34383e2bcfda8ad297a885da9a4e04387f8))
+
+
+### Refactoring
+
+* eliminate redundant signal wrappers, forwarding layers, and fix G03 connector card refetch ([#56858](https://github.com/okou-ai/okou/issues/56858)) ([39f4c2f](https://github.com/okou-ai/okou/commit/39f4c2f5feac1eb2d15db1e94ca7c1839ea4f41f))
+
+
+### Performance Improvements
+
+* **api:** fold agent environment reads into chat input publication ([#56810](https://github.com/okou-ai/okou/issues/56810)) ([3bb533f](https://github.com/okou-ai/okou/commit/3bb533fd36c1384a1d074c195c11232a034fa30c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.52.0
+    * @okouai/core bumped to 8.976.0
+    * @okouai/db bumped to 3.24.8
+    * @okouai/pi-agent-runtime bumped to 1.57.6
+
 ## [3.54.2](https://github.com/okou-ai/okou/compare/api-v3.54.1...api-v3.54.2) (2026-12-16)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.34.0...runner-executor-v0.35.0) (2026-12-16)
+
+
+### Features
+
+* collect claude code subscription usage in sandbox ([#56803](https://github.com/okou-ai/okou/issues/56803)) ([46b48aa](https://github.com/okou-ai/okou/commit/46b48aa8afe28d209206aa19a5b0ddfc9ff38437))
+
 ## [0.34.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.33.1...runner-executor-v0.34.0) (2026-12-15)
 
 
