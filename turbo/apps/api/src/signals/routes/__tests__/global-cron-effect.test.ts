@@ -1719,7 +1719,9 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected Google confirmation");
     }
     const { requestId } = next.body;
-    await saveAnswer(requestId, { approval_choice: "ALLOW_ONCE" });
+    // A free-text value that starts with "deny_" is not a refusal.
+    const content = { approval_choice: "ALLOW_ONCE", label: "deny_list" };
+    await saveAnswer(requestId, content);
     await accept(
       api.tools({
         headers: agent,
@@ -1747,6 +1749,7 @@ describe("Connector tool catalog promotion", () => {
     expect(calls).toHaveLength(3);
     expect(calls[2]).toMatchObject({
       arguments: call.arguments,
+      inputResponses: { decision: { action: "accept", content } },
       requestState: "provider-state",
     });
 

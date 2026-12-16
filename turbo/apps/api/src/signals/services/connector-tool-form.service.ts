@@ -361,13 +361,10 @@ export const answerToolForm$ = command(
 );
 
 export function refused(answer: McpElicitationResult) {
+  // Google returns a refusal as an accepted choice. Other form fields are
+  // provider data and can contain arbitrary text.
   return (
-    answer.action !== "accept" ||
-    Object.values(answer.content).some((value) => {
-      return [value].flat().some((v) => {
-        return typeof v === "string" && /^deny(?:_|$)/iu.test(v);
-      });
-    })
+    answer.action !== "accept" || answer.content.approval_choice === "DENY_ONCE"
   );
 }
 

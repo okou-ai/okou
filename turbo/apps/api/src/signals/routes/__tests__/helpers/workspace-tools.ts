@@ -105,6 +105,7 @@ export function googleProvider(
                     type: "string",
                     enum: ["ALLOW_ONCE", "DENY_ONCE"],
                   },
+                  label: { type: "string" },
                 },
                 required: ["approval_choice"],
               },
