@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import { CLIENT_REQUEST_ID_HEADER } from "@okouai/api-contracts/contracts/client-headers";
 import {
   VOICE_IO_TRANSCRIBE_MAX_PREVIOUS_CHARS,
@@ -14,12 +15,11 @@ import { logger } from "../../lib/log";
 import { request$ } from "../context/hono";
 import { VOICE_NO_SPEECH, transcribeVoice } from "../external/voice-completion";
 import { settle } from "../utils";
-import { GcpLlmAuthError, gcpLlmConfiguration } from "../external/gcp-llm-auth";
 import {
   VOICE_INPUT_MODEL,
-  vertexVoiceDiagnosticFields,
-  VertexVoiceError,
-} from "../external/vertex-voice";
+  openRouterVoiceDiagnosticFields,
+  OpenRouterVoiceError,
+} from "../external/openrouter-voice";
 import type { VoiceAudio } from "../external/voice-completion-types";
 import { VoiceProviderUnavailableError } from "../external/voice-provider-request";
 import { VoiceResponseError } from "../external/voice-response-error";
@@ -46,8 +46,7 @@ interface VoiceTranscriptionAttempt {
 
 function hasExistingVoiceFailureOwner(error: unknown): boolean {
   return (
-    error instanceof GcpLlmAuthError ||
-    (error instanceof VertexVoiceError &&
+    (error instanceof OpenRouterVoiceError &&
       error.diagnosticOwner === "provider") ||
     error instanceof VoiceProviderUnavailableError
   );
@@ -55,14 +54,14 @@ function hasExistingVoiceFailureOwner(error: unknown): boolean {
 
 function voiceFailureReason(error: unknown): string {
   return error instanceof VoiceResponseError ||
-    error instanceof VertexVoiceError
+    error instanceof OpenRouterVoiceError
     ? error.reason
     : "unknown";
 }
 
-function vertexFailureFields(error: unknown) {
-  return error instanceof VertexVoiceError
-    ? vertexVoiceDiagnosticFields(error)
+function openRouterFailureFields(error: unknown) {
+  return error instanceof OpenRouterVoiceError
+    ? openRouterVoiceDiagnosticFields(error)
     : {};
 }
 
@@ -89,9 +88,9 @@ async function emitVoiceFailure(
       stage: attempt.stage,
       reason: voiceFailureReason(error),
       ...(attempt.modelCall
-        ? { model: VOICE_INPUT_MODEL, provider: "vertex" }
+        ? { model: VOICE_INPUT_MODEL, provider: "openrouter" }
         : {}),
-      ...vertexFailureFields(error),
+      ...openRouterFailureFields(error),
       has_audio: input.files.length > 0,
       audio_duration_seconds: input.audioDurationSeconds,
       total_duration_seconds: input.totalDurationSeconds,
@@ -127,10 +126,7 @@ function providerError(error: unknown) {
       "Speech recognition is temporarily busy. Please retry in a moment.",
     );
   }
-  if (
-    (error instanceof GcpLlmAuthError || error instanceof VertexVoiceError) &&
-    error.temporary
-  ) {
+  if (error instanceof OpenRouterVoiceError && error.temporary) {
     return transcriptionError(
       503,
       "PROVIDER_UNAVAILABLE",
@@ -181,6 +177,7 @@ function rejectUnusableVoiceOutput(
 }
 
 async function transcribeIncrementalVoice(
+  key: string,
   input: VoiceDraftTranscriptionInput,
   attempt: VoiceTranscriptionAttempt,
   signal: AbortSignal,
@@ -193,6 +190,7 @@ async function transcribeIncrementalVoice(
   attempt.modelCall = true;
   attempt.stage = "transcription";
   const result = await transcribeVoice(
+    key,
     audio,
     {
       ...input,
@@ -202,9 +200,6 @@ async function transcribeIncrementalVoice(
     },
     signal,
   );
-  if (!result) {
-    throw new VoiceResponseError("not_configured");
-  }
   const transcript =
     result.transcript === VOICE_NO_SPEECH ? "" : result.transcript;
   attempt.transcriptCharacters = transcript.trim().length;
@@ -214,7 +209,9 @@ async function transcribeIncrementalVoice(
 export const transcribeVoiceSegment$ = command(
   async ({ get }, input: VoiceDraftTranscriptionInput, signal: AbortSignal) => {
     signal.throwIfAborted();
-    if (gcpLlmConfiguration() === undefined) {
+    const key = await get(openRouterKey$);
+    signal.throwIfAborted();
+    if (!key) {
       return notConfigured("Voice transcription is not configured");
     }
     const attempt: VoiceTranscriptionAttempt = {
@@ -222,7 +219,7 @@ export const transcribeVoiceSegment$ = command(
       modelCall: false,
     };
     const generated = await settle(
-      transcribeIncrementalVoice(input, attempt, signal),
+      transcribeIncrementalVoice(key, input, attempt, signal),
       signal,
     );
     signal.throwIfAborted();

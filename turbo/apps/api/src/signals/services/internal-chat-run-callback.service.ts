@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import type { IntegrationHeartbeatConfig } from "@okouai/api-contracts/contracts/runners";
 import {
   publishChatThreadMessageCreated$,
@@ -468,7 +469,7 @@ function completedChatCallbackFailure(error: unknown) {
 
 const runTerminalChatCallbackSideEffects$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly runId: string;
       readonly chatThread: ChatThreadForRunRow;
@@ -499,6 +500,7 @@ const runTerminalChatCallbackSideEffects$ = command(
           const summaryStarted = performance.now();
           const summary = deferredSideEffects.lastResultText
             ? await generateChatNotificationSummary(
+                await get(openRouterKey$),
                 {
                   prompt: deferredSideEffects.run.prompt,
                   resultText: deferredSideEffects.lastResultText,

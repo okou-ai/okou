@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import {
   DEFAULT_IMAGE_MODEL,
   isImageModelId,
@@ -29,11 +30,11 @@ import {
 } from "zod";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
-import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
+import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
-  VERTEX_AUXILIARY_MAX_TOKENS,
-  generateVertexTextWithUsage,
-} from "../external/vertex-text";
+  OPENROUTER_AUXILIARY_MAX_TOKENS,
+  generateOpenRouterTextWithUsage,
+} from "../external/openrouter-text";
 import { safeJsonParse, tapError } from "../utils";
 import {
   generateAuxiliary,
@@ -243,6 +244,7 @@ function parseRunEstimateClassification(
 }
 
 async function classifyPrompt(
+  key: string,
   prompt: string,
   history: readonly string[],
   record: RecordAuxiliaryGenerationDetail,
@@ -260,8 +262,8 @@ async function classifyPrompt(
     remaining -= request.length;
   }
   const hasHistory = incompleteRequests.length > 0;
-  const generation = await generateVertexTextWithUsage(
-    VERTEX_TEXT_MODEL,
+  const generation = await generateOpenRouterTextWithUsage(
+    { key, model: OPENROUTER_TEXT_MODEL },
     [
       {
         role: "system",
@@ -279,13 +281,10 @@ async function classifyPrompt(
           : currentRequest,
       },
     ],
-    VERTEX_AUXILIARY_MAX_TOKENS,
+    OPENROUTER_AUXILIARY_MAX_TOKENS,
     { temperature: 0, responseJsonSchema: CLASSIFICATION_JSON_SCHEMA },
     signal,
   );
-  if (generation === null) {
-    return null;
-  }
   record({ truncated: generation.truncated, tokens: generation.tokens });
   return parseRunEstimateClassification(generation.text);
 }
@@ -334,10 +333,12 @@ export const estimateLaunchedRun$ = command(
           return;
         }
         const classification = await generateAuxiliary(
+          await get(openRouterKey$),
           {
             feature: "run_estimate",
-            generate: (record) => {
+            generate: (key, record) => {
               return classifyPrompt(
+                key,
                 args.prompt,
                 args.incompleteRequests,
                 record,

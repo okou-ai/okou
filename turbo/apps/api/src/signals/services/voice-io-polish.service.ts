@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import {
   VOICE_IO_POLISH_MAX_TEXT_CHARS,
   type VoiceIoPolishSegmentsRequest,
@@ -6,12 +7,12 @@ import {
 import { command } from "ccstate";
 
 import { notConfigured } from "../../lib/error";
-import { gcpLlmConfiguration, GcpLlmAuthError } from "../external/gcp-llm-auth";
 import {
-  generateVertexVoice,
-  VERTEX_VOICE_MAX_OUTPUT_TOKENS,
-  VertexVoiceError,
-} from "../external/vertex-voice";
+  VOICE_INPUT_MODEL,
+  generateOpenRouterVoice,
+  OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
+  OpenRouterVoiceError,
+} from "../external/openrouter-voice";
 import { VoiceProviderUnavailableError } from "../external/voice-provider-request";
 import { settle } from "../utils";
 
@@ -37,8 +38,7 @@ function polishError<Status extends number>(
 function providerError(error: unknown) {
   if (
     error instanceof VoiceProviderUnavailableError ||
-    (error instanceof GcpLlmAuthError && error.temporary) ||
-    (error instanceof VertexVoiceError && error.temporary)
+    (error instanceof OpenRouterVoiceError && error.temporary)
   ) {
     return polishError(
       503,
@@ -54,9 +54,11 @@ function providerError(error: unknown) {
 }
 
 export const polishVoiceTranscript$ = command(
-  async (_, body: VoiceIoPolishSegmentsRequest, signal: AbortSignal) => {
+  async ({ get }, body: VoiceIoPolishSegmentsRequest, signal: AbortSignal) => {
     signal.throwIfAborted();
-    if (!gcpLlmConfiguration()) {
+    const key = await get(openRouterKey$);
+    signal.throwIfAborted();
+    if (!key) {
       return notConfigured("Voice draft cleanup is not configured");
     }
 
@@ -64,11 +66,12 @@ export const polishVoiceTranscript$ = command(
       return total + segment.length;
     }, 0);
     const generated = await settle(
-      generateVertexVoice(
+      generateOpenRouterVoice(
+        key,
         {
-          model: "google/gemini-3.1-flash-lite",
+          model: VOICE_INPUT_MODEL,
           maxOutputTokens: Math.min(
-            VERTEX_VOICE_MAX_OUTPUT_TOKENS,
+            OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
             textCharacters + 4096,
           ),
           systemPrompt: VOICE_IO_POLISH_SYSTEM_PROMPT,
@@ -87,9 +90,6 @@ export const polishVoiceTranscript$ = command(
     signal.throwIfAborted();
     if (!generated.ok) {
       return providerError(generated.error);
-    }
-    if (generated.value === null) {
-      return notConfigured("Voice draft cleanup is not configured");
     }
 
     const text = generated.value.trim();

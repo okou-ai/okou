@@ -1,10 +1,10 @@
 import { workflowRecapSchema } from "@okouai/api-contracts/validators/workflow-recap";
 import type { ContentBundleFile } from "@okouai/core/content-bundle";
-import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
+import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
-  generateVertexTextWithUsage,
-  VERTEX_AUXILIARY_MAX_TOKENS,
-} from "../external/vertex-text";
+  generateOpenRouterTextWithUsage,
+  OPENROUTER_AUXILIARY_MAX_TOKENS,
+} from "../external/openrouter-text";
 import { safeJsonParse } from "../utils";
 import { generateAuxiliary } from "./auxiliary-generation.service";
 import type { WorkflowRow } from "./workflow-data.service";
@@ -23,6 +23,7 @@ export type RecapDefinition = Pick<
 };
 
 export async function generateWorkflowRecap(
+  apiKey: string | undefined,
   workflow: RecapDefinition,
   signal: AbortSignal,
 ) {
@@ -44,22 +45,20 @@ export async function generateWorkflowRecap(
     }),
   }).slice(0, 48_000);
   const recap = await generateAuxiliary(
+    apiKey,
     {
       feature: "workflow_recap",
-      generate: async (record) => {
-        const response = await generateVertexTextWithUsage(
-          VERTEX_TEXT_MODEL,
+      generate: async (key, record) => {
+        const response = await generateOpenRouterTextWithUsage(
+          { key, model: OPENROUTER_TEXT_MODEL },
           [
             { role: "system", content: prompt },
             { role: "user", content: definition },
           ],
-          VERTEX_AUXILIARY_MAX_TOKENS,
+          OPENROUTER_AUXILIARY_MAX_TOKENS,
           { temperature: 0.2 },
           AbortSignal.any([signal, AbortSignal.timeout(8000)]),
         );
-        if (!response) {
-          return null;
-        }
         record({
           truncated: response.truncated === true,
           tokens: response.tokens,

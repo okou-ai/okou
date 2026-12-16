@@ -1,14 +1,15 @@
+import { openRouterKey$ } from "./openrouter-key";
 import { db$ } from "../external/db";
 import { loadSelectedChatMessageRows$ } from "./shared-thread.service";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 
-import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
+import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
-  generateVertexTextWithUsage,
-  VERTEX_AUXILIARY_MAX_TOKENS,
-} from "../external/vertex-text";
+  generateOpenRouterTextWithUsage,
+  OPENROUTER_AUXILIARY_MAX_TOKENS,
+} from "../external/openrouter-text";
 import { generateAuxiliary } from "./auxiliary-generation.service";
 import { projectUserMessageForPublicShare } from "./chat-user-message.service";
 
@@ -116,26 +117,24 @@ export const generateChatThreadPdfFilename$ = command(
       return { kind: "generated", filename: "" } as const;
     }
     const filename = await generateAuxiliary(
+      await get(openRouterKey$),
       {
         feature: "chat_pdf_filename",
         diagnosticContext: { threadId: args.threadId },
         usable: (value) => {
           return Boolean(value);
         },
-        generate: async (record) => {
-          const generation = await generateVertexTextWithUsage(
-            VERTEX_TEXT_MODEL,
+        generate: async (key, record) => {
+          const generation = await generateOpenRouterTextWithUsage(
+            { key, model: OPENROUTER_TEXT_MODEL },
             [
               { role: "system", content: SYSTEM_PROMPT },
               { role: "user", content: JSON.stringify(messages) },
             ],
-            VERTEX_AUXILIARY_MAX_TOKENS,
+            OPENROUTER_AUXILIARY_MAX_TOKENS,
             { temperature: 0.3 },
             signal,
           );
-          if (!generation) {
-            return "";
-          }
           record({
             truncated: generation.truncated === true,
             tokens: generation.tokens,
