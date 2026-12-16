@@ -7,6 +7,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      backend:
+        type: choice
+        description: App JVM backend measurement
+        required: true
+        options: [default, two]
 
 permissions:
   contents: read
@@ -14,6 +20,7 @@ permissions:
 env:
   npm_config_audit: false
   OKOU_ANDROID_CI_BUILD_CACHE: "true"
+  OKOU_BACKEND_TRIAL: ${{ inputs.backend }}
   # Match the hosted Android publishing build's Gradle heap.
   GRADLE_OPTS: >-
     -Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'
@@ -107,7 +114,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/android-build
-          key: android-gradle-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: &trial-key android-gradle-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.event_name == 'workflow_dispatch' && '49752493930-1' || format('{0}-{1}', github.run_id, github.run_attempt) }}
           restore-keys: android-gradle-build-v1-${{ runner.os }}-${{ runner.arch }}-
       - &restore-android-r2
         name: Restore Android Gradle caches from R2
@@ -571,6 +578,55 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  paired-codegen:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [debug, release]
+        first: [default, two]
+    steps:
+      - *android-checkout
+      - *android-java
+      - *android-gradle
+      - *android-cache-checksum
+      - *android-build-checksums
+      - *restore-android-r2
+      - *android-complete-history
+      - *android-sdk
+      - name: Measure clean app compilations in both orders
+        working-directory: android
+        shell: bash
+        env:
+          FIRST: ${{ matrix.first }}
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          nproc
+          tasks=(:app:compileReleaseKotlin)
+          if [[ "$SUITE" == debug ]]; then
+            tasks=(:app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin)
+          fi
+          second=two
+          if [[ "$FIRST" == two ]]; then second=default; fi
+          for mode in "$FIRST" "$second"; do
+            OKOU_BACKEND_TRIAL="$mode" ./gradlew --no-daemon --no-build-cache --profile \
+              -Pkotlin.build.report.output=file clean "${tasks[@]}" --console=plain
+            cp -R build/reports/profile "$RUNNER_TEMP/profile-$mode"
+            if [[ -d build/reports/kotlin-build ]]; then
+              grep -hiE '^[ |+.-]*(Compile iteration|Compiler.*backend|.*code generation|.*backend.*time)[a-zA-Z ()_.:-]* +[0-9.]+ ?(s|ms)$' build/reports/kotlin-build/*.txt || true
+            fi
+          done
+      - name: Retain Gradle task profiles
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: profiles-${{ matrix.suite }}-${{ matrix.first }}
+          path: ${{ runner.temp }}/profile-*/
+          retention-days: 1
+
   ci-gate-android:
     needs: [detect, build, build-test, instrumentation, release-smoke]
     if: always()
@@ -657,4 +713,4 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/android-build
-          key: android-gradle-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: *trial-key
