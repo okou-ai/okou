@@ -18,6 +18,30 @@ export const remoteDevicesContract: ClientDescriptor<
       404: true,
     },
   },
+  releases: {
+    method: "GET",
+    path: "/api/remote-devices/releases",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  update: {
+    method: "POST",
+    path: "/api/remote-devices/:deviceId/update",
+    statuses: {
+      202: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
   listForRun: {
     method: "GET",
     path: "/api/run/remote-devices/directory",

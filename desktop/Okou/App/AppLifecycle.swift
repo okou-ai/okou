@@ -132,6 +132,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
           userDriver: driver, delegate: self)
         self.updater = updater
         try updater.start()
+        model.requestRemoteUpdate = { [weak self] in
+          guard let self, !terminating, !updateInstalling, !model.compatibility.required,
+            let updater = self.updater, let driver = updateDriver, updater.canCheckForUpdates
+          else { return }
+          driver.beginRemoteUpdate()
+          updater.checkForUpdates()
+        }
       }
       model.requestRequiredUpdate = { [weak self] in
         self?.showWindow()
@@ -597,7 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     _ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck,
     error: Error?
   ) {
-    updateDriver?.finishCycle()
+    updateDriver?.finishCycle(failed: error != nil)
     automaticUpdateVersion = nil
     if let error, model.compatibility.required, !model.upgradePhase.failed {
       model.upgradePhase = .failed(DesktopUpdateDriver.failureMessage(error))

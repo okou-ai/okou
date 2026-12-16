@@ -12,6 +12,7 @@ import {
   computerUseHostChannelScope,
   computerUseHostChannelName,
   computerUseAccessChangedEvent,
+  computerUseUpdateRequestedEvent,
   computerUseAccessRevokedEvent,
   computerUsePipeWakeEvent,
   computerUseWorkspacesChangedEvent,
@@ -410,6 +411,26 @@ function publishComputerUseHostEventSafely(
     payload,
     warningMessage,
   );
+}
+
+// Only the server can publish to the current host generation. Never send
+// an executable, URL or installer arguments from the browser.
+export async function requestComputerUpdate(
+  target: ComputerUseHostTarget,
+  signal: AbortSignal,
+) {
+  const event = computerUseUpdateRequestedEvent;
+  if (target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+    return nodeRequest(target, signal, { name: event, data: null });
+  }
+  const channel = computerUseHostChannelName(
+    target.userId,
+    target.orgId,
+    target.hostId,
+    target.connectionGeneration,
+  );
+  await ablyClient().channels.get(channel).publish(event, null);
+  return true;
 }
 
 /** Notify an online host immediately when its active workspaces change. */
