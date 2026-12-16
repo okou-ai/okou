@@ -1184,11 +1184,11 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         model: CLAUDE_MODEL,
       });
       expect(
-        firstRun.execution.featureFlags?.[FeatureSwitchKey.CodexLiveProgress],
+        firstRun.execution.featureFlags?.[FeatureSwitchKey.AgentLiveProgress],
       ).toBeUndefined();
 
       await setFeatureSwitches(setup.actor, {
-        [FeatureSwitchKey.CodexLiveProgress]: true,
+        [FeatureSwitchKey.AgentLiveProgress]: true,
       });
 
       const secondRun = await setup.launchChatRun(setup.actor, {
@@ -1196,7 +1196,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         model: CLAUDE_MODEL,
       });
       expect(
-        secondRun.execution.featureFlags?.[FeatureSwitchKey.CodexLiveProgress],
+        secondRun.execution.featureFlags?.[FeatureSwitchKey.AgentLiveProgress],
       ).toBeTruthy();
     },
   );

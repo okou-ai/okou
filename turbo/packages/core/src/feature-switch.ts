@@ -76,7 +76,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
     enabled: false,
   },
-  [FeatureSwitchKey.CodexLiveProgress]: {
+  [FeatureSwitchKey.AgentLiveProgress]: {
     maintainer: "ethan@okou.ai",
     description: "Receive live subagent and plan snapshots in Run diagnostics.",
     enabled: false,
