@@ -292,6 +292,7 @@ export interface ApiTestMocks {
       readonly create: AsyncMock;
     };
     readonly customers: {
+      readonly search: AsyncMock;
       readonly retrieve: AsyncMock;
       readonly create: AsyncMock;
       readonly update: AsyncMock;
@@ -520,6 +521,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       create: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     customers: {
+      search: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       create: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       update: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1408,6 +1410,7 @@ vi.mock("stripe", async (importOriginal) => {
           create: apiTestMocks.stripe.creditNotes.create,
         },
         customers: {
+          search: apiTestMocks.stripe.customers.search,
           retrieve: apiTestMocks.stripe.customers.retrieve,
           create: apiTestMocks.stripe.customers.create,
           update: apiTestMocks.stripe.customers.update,
@@ -1871,6 +1874,9 @@ export function resetApiTestMocks(): void {
   });
   apiTestMocks.stripe.creditNotes.preview.mockReset();
   apiTestMocks.stripe.creditNotes.create.mockReset();
+  apiTestMocks.stripe.customers.search
+    .mockReset()
+    .mockResolvedValue({ data: [], has_more: false });
   apiTestMocks.stripe.customers.retrieve.mockReset();
   apiTestMocks.stripe.customers.create
     .mockReset()
