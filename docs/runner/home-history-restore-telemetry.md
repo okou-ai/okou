@@ -62,9 +62,16 @@ JSONL validation limits allocations for field names and identity metadata
 while streaming message bodies of any length. Separate records with LF or
 CRLF, as the native readers split on LF. Reject malformed records, unsafe
 links, non-regular files, mount crossings and changes to the selected files
-during extraction. An empty SQLite WAL contributes no frames and stays out
-of the copy. Only a successful copy returns a private temporary Home and the
-stored file's length and SHA-256.
+during extraction.
+
+For Antigravity, SQLite determines the last committed transaction. A rollback
+can leave complete, uncommitted frames after that commit. A restarted WAL
+can also retain frames from a previous checkpoint cycle. Leave both out of
+the snapshot. Reject torn frames or evidence of a skipped current commit.
+An empty WAL contributes no frames and stays out of the copy.
+
+Only a successful copy returns a private temporary Home and the stored
+file's length and SHA-256.
 Dropping it discards the copy. Keep the result and errors containing private
 file details out of telemetry.
 

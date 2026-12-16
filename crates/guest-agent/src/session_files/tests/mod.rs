@@ -377,6 +377,107 @@ fn empty_wal_does_not_invalidate_a_standalone_database() {
 }
 
 #[test]
+fn rolled_back_wal_pages_do_not_hide_committed_rows() {
+    let source = SessionSource::Antigravity(ID.into());
+    for setup in ["active", "restart", "reopen"] {
+        let home = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let path = write(&home, DB, &[]);
+        let mut db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "PRAGMA page_size=4096; PRAGMA journal_mode=WAL;
+             CREATE TABLE messages(body BLOB);
+             INSERT INTO messages VALUES ('before');",
+        )
+        .unwrap();
+        if setup == "restart" {
+            db.execute_batch("PRAGMA wal_checkpoint(RESTART)").unwrap();
+        } else if setup == "reopen" {
+            drop(db);
+            db = Connection::open(&path).unwrap();
+        }
+        db.execute_batch("PRAGMA wal_autocheckpoint=0; PRAGMA cache_size=8;")
+            .unwrap();
+        // Spill pages to disk before rolling back. A later small commit can
+        // overwrite the start of the abandoned transaction, leaving its tail.
+        let wal = sidecar(&path, "-wal");
+        let initial_len = wal.metadata().map_or(0, |m| m.len());
+        db.execute_batch("BEGIN; INSERT INTO messages VALUES (zeroblob(524288)); ROLLBACK;")
+            .unwrap();
+        assert!(wal.metadata().unwrap().len() > initial_len);
+        let verify = |expected: &str| {
+            let original = fs::read(&wal).unwrap();
+            let copy = source.copy_to(home.path(), out.path()).unwrap();
+            assert_eq!(fs::read(&wal).unwrap(), original);
+            let snapshot = copy.home.path().join(DB);
+            assert_eq!(snapshot.parent().unwrap().read_dir().unwrap().count(), 1);
+            let restored = Connection::open(snapshot).unwrap();
+            let rows: String = restored
+                .query_row(
+                    "SELECT group_concat(body ORDER BY rowid) FROM messages",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(rows, expected, "{setup}");
+        };
+        verify("before");
+        if setup == "reopen" {
+            // There are no commits in the new WAL. SQLite would also report
+            // zero frames if the WAL header itself were unreadable.
+            let broken = tempfile::tempdir().unwrap();
+            write(&broken, DB, &fs::read(&path).unwrap());
+            let mut log = fs::read(&wal).unwrap();
+            log[24] ^= 1;
+            write(&broken, &format!("{DB}-wal"), &log);
+            assert!(source.copy_to(broken.path(), out.path()).is_err());
+        }
+        db.execute("INSERT INTO messages VALUES ('after')", [])
+            .unwrap();
+        verify("before,after");
+        assert_eq!(out.path().read_dir().unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn a_damaged_transaction_cannot_silently_drop_a_later_wal_commit() {
+    let source = SessionSource::Antigravity(ID.into());
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let path = write(&home, DB, &[]);
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "PRAGMA page_size=4096; PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+         CREATE TABLE messages(body BLOB); INSERT INTO messages VALUES ('before');",
+    )
+    .unwrap();
+    let wal = sidecar(&path, "-wal");
+    let start = fs::metadata(&wal).unwrap().len() as usize;
+    db.execute("INSERT INTO messages VALUES (zeroblob(65536))", [])
+        .unwrap();
+    let main = fs::read(&path).unwrap();
+    let frames = fs::read(&wal).unwrap();
+    drop(db);
+    write(&home, DB, &main);
+    let wal_path = format!("{DB}-wal");
+    // Damage a non-commit frame, keeping the later commit marker intact.
+    assert_eq!(&frames[start + 4..start + 8], &[0; 4]);
+    let mut damaged = frames.clone();
+    damaged[start + 24] ^= 1;
+    write(&home, &wal_path, &damaged);
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    // Clearing only the commit marker must not turn a lost transaction
+    // into an apparently valid rollback.
+    let mut erased = frames;
+    let last = erased.len() - (4096 + 24);
+    assert_ne!(&erased[last + 4..last + 8], &[0; 4]);
+    erased[last + 4..last + 8].fill(0);
+    write(&home, &wal_path, &erased);
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
 fn wal_only_commits_survive_without_modifying_the_original() {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
