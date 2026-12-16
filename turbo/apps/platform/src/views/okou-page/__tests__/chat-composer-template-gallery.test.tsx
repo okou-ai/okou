@@ -5,6 +5,7 @@ import { test, expect } from "vitest";
 import {
   findAction,
   getAction,
+  queryAction,
 } from "./connector-integrations-test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import {
@@ -27,6 +28,8 @@ import {
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
+import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
+import { HttpResponse } from "msw";
 import {
   chatThreadDraftContract,
   type UserMessageDocument,
@@ -527,4 +530,67 @@ test("chat-composer-presentation-options-005 removing presentation discards the 
   expect((await sent.promise).userMessage?.parts).toStrictEqual([
     { type: "text", text: "Our launch" },
   ]);
+});
+
+test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when the feature switch is off", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.MediterraneanPresentationTemplate]: false,
+    },
+  });
+  click(await findAction("button", "Presentation"));
+  await findAction("button", deck.title);
+  expect(queryAction("button", "Mediterranean")).toBeNull();
+});
+
+test("chat-composer-presentation-gallery-mediterranean fixed-theme template hides the theme picker and omits colorSystemId", async () => {
+  const mediterranean = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
+    return item.slug === "mediterranean";
+  });
+  if (!mediterranean) {
+    throw new Error("Missing mediterranean presentation template");
+  }
+  const sent = captureTemplateSubmission(context);
+  context.mocks.http.get(mediterranean.embedUrl, () => {
+    return HttpResponse.html(
+      '<!doctype html><html><body><section class="slide">Casa Maris</section><section class="slide">Contents</section></body></html>',
+    );
+  });
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.MediterraneanPresentationTemplate]: true,
+    },
+  });
+  const editor = await screen.findByLabelText("Message");
+  const prompt = "Create a Mediterranean coastal brand deck.";
+  await fill(editor, prompt);
+  click(await findAction("button", "Presentation"));
+  click(await findAction("button", "Preview template " + mediterranean.title));
+  const modal = await screen.findByRole("dialog");
+  await within(modal).findByText("1 / 2");
+  expect(within(modal).queryByText("Theme")).toBeNull();
+  click(await findAction("button", "Use this template", modal));
+  await waitFor(() => {
+    return expect(editor).toHaveTextContent(mediterranean.title);
+  });
+  click(await findAction("button", "Send"));
+  const parts = (await sent.promise).userMessage?.parts;
+  expect(parts).toContainEqual({ type: "text", text: prompt });
+  expect(parts).toContainEqual({
+    type: "template",
+    titleSnapshot: mediterranean.title,
+    template: {
+      type: "presentation",
+      selection: {
+        templateId: mediterranean.templateId,
+        previewUrl: mediterranean.embedUrl,
+      },
+    },
+  });
 });

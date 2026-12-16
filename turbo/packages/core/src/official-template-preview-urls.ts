@@ -7,6 +7,7 @@ export const PRESENTATION_EMBED_ASSET_BASE =
 export const PRESENTATION_TEMPLATE_EMBED_PATHS = {
   "data-report-presentation":
     "920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
+  mediterranean: "e2742073-5dc9-42b4-b8d9-7f740f6bbc22/mediterranean.html",
   "editorial-magazine-deck":
     "85360bd6-8b80-43ba-9c9c-001b7d96f205/editorial-magazine-deck.html",
   vantage: "acada4b0-952c-4354-a382-56dcf49bb7e9/vantage.html",
