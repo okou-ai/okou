@@ -1075,6 +1075,118 @@ class ConnectorConversationModelTest {
             }
         }
 
+    @Test
+    fun refreshDuringBatchApplyWithHistoryReceiptKeepsApplyingUntilWriteFinishes() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                fixture.authorizeGmail()
+                val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+                val id = "30000000-0000-4000-8000-000000000025"
+                val chat = calendarChat(threadId)
+                val history = MutableStateFlow(ConversationUiState(thread = chat))
+                val changes = MutableSharedFlow<ChatChanges>()
+                val firstWrite = CompletableDeferred<Unit>()
+                val reply = CountDownLatch(1)
+                fixture.firewallWriteStatusForSlug = { slug ->
+                    if (slug == CONNECTOR_CALENDAR) {
+                        firstWrite.complete(Unit)
+                        check(reply.await(5, TimeUnit.SECONDS))
+                    }
+                    null
+                }
+                val request =
+                    ConnectorConversationRequest(
+                        threadId,
+                        "Check meetings and mail",
+                        ConnectorConversationAction.Permissions(
+                            listOf(
+                                Permission(CONNECTOR_CALENDAR, "读取日历与日程"),
+                                Permission("gmail", "读取邮件"),
+                            ),
+                            allow = true,
+                            duration = PermissionDuration.Hour,
+                            batch = true,
+                        ),
+                    )
+                val composer =
+                    object : ChatComposerService by TestChatComposerService() {
+                        override suspend fun sendInput(request: SendRequestVariant1): Nothing =
+                            error("Unexpected continuation send")
+                    }
+                withModel(
+                    fixture.service,
+                    composer,
+                    Clock.System,
+                    invalidations = changes,
+                    history = history,
+                ) { stores ->
+                    val model = stores.policy
+                    model.activate(id, request)
+                    val ready = model.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+                    model.confirmPolicy(id, ready, PermissionDuration.Hour)
+                    try {
+                        firstWrite.await()
+                        history.value = withHistory(chat, revokedInput(threadId, id))
+                        changes.emit(ChatChanges(connectorPermissions = true))
+                        runCurrent()
+                        assertEquals(Phase.Applying, model.entries.value[id]?.phase)
+                        assertEquals(Phase.Applying, model.currentEntry(id)?.phase)
+                    } finally {
+                        reply.countDown()
+                    }
+                    val settled =
+                        model.entries.first { it[id]?.phase != Phase.Applying }.getValue(id)
+                    runCurrent()
+                    assertEquals(Phase.Applied, settled.phase)
+                    assertEquals(FollowupState.Revoked, settled.followup)
+                    assertTrue(settled.permissions.all { it.allowed == true })
+                    assertEquals(2, fixture.firewallWrites.size)
+                    assertEquals(2, fixture.firewallReads.size)
+                }
+            }
+        }
+
+    @Test
+    fun unavailableAuthorizationIgnoresHistoryReceiptOnRefreshAndReactivation() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
+                val id = "30000000-0000-4000-8000-000000000026"
+                val request =
+                    ConnectorConversationRequest(
+                        chat.id,
+                        "Continue",
+                        ConnectorConversationAction.Authorize("gmail", null),
+                    )
+                val history = MutableStateFlow(ConversationUiState(thread = chat))
+                val changes = MutableSharedFlow<ChatChanges>()
+                fixture.denyAccountReads = true
+                withModel(
+                    fixture.service,
+                    TestChatComposerService(),
+                    Clock.System,
+                    invalidations = changes,
+                    history = history,
+                ) { stores ->
+                    val model = stores.authorization
+                    model.activate(id, request)
+                    model.entries.first { it[id]?.phase == Phase.Unavailable }
+
+                    history.value = withHistory(chat, revokedInput(chat.id, id))
+                    changes.emit(ChatChanges(connectorSlugs = setOf("gmail")))
+                    runCurrent()
+                    assertEquals(Phase.Unavailable, model.entries.value[id]?.phase)
+                    assertEquals(FollowupState.Idle, model.currentEntry(id)?.followup)
+
+                    model.deactivate(id)
+                    model.activate(id, request)
+                    runCurrent()
+                    assertEquals(Phase.Unavailable, model.entries.value[id]?.phase)
+                    assertEquals(FollowupState.Idle, model.currentEntry(id)?.followup)
+                }
+            }
+        }
+
     private suspend fun kotlinx.coroutines.test.TestScope.withModel(
         service: ConnectorService,
         composer: ChatComposerService,

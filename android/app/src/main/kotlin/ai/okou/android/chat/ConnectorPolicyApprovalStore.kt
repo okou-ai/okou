@@ -195,31 +195,35 @@ internal class ConnectorPolicyApprovalStore(
     }
 
     private fun prepare(id: String, request: ConnectorConversationRequest) {
-        val existing = currentEntry(id)
-        if (existing != null && existing.request != request) return
+        val raw = entries.value[id]
+        if (raw != null && raw.request != request) return
         if (!book.claim(id, request)) {
-            if (existing == null) book.put(id, Entry(request, phase = Phase.Unavailable))
+            if (raw == null) book.put(id, Entry(request, phase = Phase.Unavailable))
             return
         }
-        val entry = existing ?: Entry(request)
-        if (book.publishRecorded(id, entry)) return
-        if (entry.followup == FollowupState.Sending) {
+        if (
+            raw?.phase == Phase.Reading ||
+                raw?.phase == Phase.Applying ||
+                raw?.followup == FollowupState.Sending
+        ) {
             book.cards.requestPending(id)
             return
         }
-        if (entry.followup.isReceipt || entry.followup == FollowupState.Failed) return
+        val entry = book.reconcile(id, raw ?: Entry(request))
+        if (entry.followup.isReceipt) {
+            if (entry != raw) book.put(id, entry)
+            return
+        }
+        if (entry.followup == FollowupState.Failed) return
         when (entry.phase) {
-            Phase.Reading,
-            Phase.Applying -> {
-                book.cards.requestPending(id)
-                return
-            }
             Phase.Initial,
             Phase.ReadFailed,
             Phase.Ready,
             Phase.ApplyFailed -> Unit
             Phase.Applied,
             Phase.Unavailable -> if (request.action !is Permissions) return
+            Phase.Reading,
+            Phase.Applying -> return
         }
         book.launchRead(id, entry, ::load)
     }
@@ -453,13 +457,13 @@ internal class ConnectorPolicyApprovalStore(
     }
 
     private fun pruneInactive(id: String) {
-        val entry = currentEntry(id) ?: return
-        if (book.isBusyOffscreen(id, entry)) return
+        val raw = entries.value[id] ?: return
+        if (book.isBusyOffscreen(id, raw) || raw.phase == Phase.Applying) return
+        val entry = book.reconcile(id, raw)
         val review = overlays.active
         val retain =
             when {
                 entry.followup.isReceipt || entry.followup == FollowupState.Failed -> true
-                entry.phase == Phase.Applying -> return
                 entry.phase in setOf(Phase.Applied, Phase.ApplyFailed, Phase.Unavailable) -> true
                 review is ConversationCardOverlay.Permissions && review.id == id -> true
                 else -> entry.selectedDuration != null

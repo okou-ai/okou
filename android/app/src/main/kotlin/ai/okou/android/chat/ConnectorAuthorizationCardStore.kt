@@ -240,28 +240,23 @@ internal class ConnectorAuthorizationCardStore(
     }
 
     private fun prepare(id: String, request: ConnectorConversationRequest) {
-        val existing = currentEntry(id)
-        if (existing != null && existing.request != request) return
+        val raw = entries.value[id]
+        if (raw != null && raw.request != request) return
         if (!book.claim(id, request)) {
-            if (existing == null) book.put(id, Entry(request, phase = Phase.Unavailable))
+            if (raw == null) book.put(id, Entry(request, phase = Phase.Unavailable))
             return
         }
-        val entry = existing ?: Entry(request)
-        if (book.publishRecorded(id, entry)) return
-        if (entry.followup == FollowupState.Sending) {
+        if (raw?.phase == Phase.Reading || raw?.followup == FollowupState.Sending) {
             book.cards.requestPending(id)
             return
         }
-        if (entry.followup.isReceipt || entry.followup == FollowupState.Failed) return
-        when (entry.phase) {
-            Phase.Reading -> {
-                book.cards.requestPending(id)
-                return
-            }
-            Phase.Applied,
-            Phase.Unavailable -> return
-            else -> Unit
+        val entry = book.reconcile(id, raw ?: Entry(request))
+        if (entry.followup.isReceipt) {
+            if (entry != raw) book.put(id, entry)
+            return
         }
+        if (entry.followup == FollowupState.Failed) return
+        if (entry.phase == Phase.Applied || entry.phase == Phase.Unavailable) return
         book.launchRead(id, entry, ::load)
     }
 
@@ -473,8 +468,9 @@ internal class ConnectorAuthorizationCardStore(
     }
 
     private fun pruneInactive(id: String) {
-        val entry = currentEntry(id) ?: return
-        if (panel.value?.entryId == id || book.isBusyOffscreen(id, entry)) return
+        val raw = entries.value[id] ?: return
+        if (panel.value?.entryId == id || book.isBusyOffscreen(id, raw)) return
+        val entry = book.reconcile(id, raw)
         val retain =
             entry.followup.isReceipt ||
                 entry.followup == FollowupState.Failed ||
