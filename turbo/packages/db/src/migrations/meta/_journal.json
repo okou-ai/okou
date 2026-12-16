@@ -4880,6 +4880,13 @@
       "when": 1797408834793,
       "tag": "1775_chat_events_autovacuum",
       "breakpoints": true
+    },
+    {
+      "idx": 1776,
+      "version": "7",
+      "when": 1797412587945,
+      "tag": "1776_retire_thread_framework_session",
+      "breakpoints": true
     }
   ]
 }
