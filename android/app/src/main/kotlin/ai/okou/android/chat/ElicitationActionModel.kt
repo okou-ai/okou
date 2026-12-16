@@ -71,6 +71,7 @@ internal data class ElicitationEditor(
     val request: ElicitationActionRequest,
     val draft: Map<String, JsonElement>,
     val showValidation: Boolean = false,
+    val validationAttempt: Int = 0,
     val textInputs: Map<String, ElicitationTextEditor> =
         elicitationTextEditors(request.payload.schema, draft),
 ) {
@@ -281,8 +282,18 @@ internal constructor(
                 current
             } else {
                 val draft = editor.currentDraft() + currentValues.filterKeys { it in schema.fields }
+                val valid = validateElicitationDraft(schema, draft)
                 submittedDraft = draft
-                current.copy(editor = editor.copy(draft = draft, showValidation = true))
+                current.copy(
+                    editor =
+                        editor.copy(
+                            draft = draft,
+                            showValidation = true,
+                            validationAttempt =
+                                if (valid.issues.isNotEmpty()) editor.validationAttempt + 1
+                                else editor.validationAttempt,
+                        ),
+                )
             }
         }
         submitDraft(request, submittedDraft ?: return)

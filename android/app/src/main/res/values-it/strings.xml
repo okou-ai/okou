@@ -176,6 +176,7 @@
     <string name="conversation_browser_session_stopped">Arrestato</string>
     <string name="conversation_browser_session_authorization">Autorizzazione richiesta</string>
     <string name="conversation_browser_session_read_failed">Impossibile caricare i dettagli del browser.</string>
+    <string name="conversation_browser_session_loading">Caricamento dei dettagli del browser…</string>
     <string name="banking_title">Accesso bancario personale</string>
     <string name="banking_scope">Sola lettura · Automazioni disattivate</string>
     <string name="conversation_action_check_status">Controlla stato</string>

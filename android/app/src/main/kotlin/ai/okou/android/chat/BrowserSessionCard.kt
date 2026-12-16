@@ -94,7 +94,13 @@ internal fun BrowserSessionCard(
                     summary?.name ?: stringResource(R.string.conversation_browser_session_title),
                 )
                 if (summary == null && entry.reading) {
-                    ConversationActionSkeleton(block.threadId, "browser-session-skeleton")
+                    ConversationActionSkeleton(
+                        readScope = block.threadId,
+                        testTag = "browser-session-skeleton",
+                        loadingLabel = R.string.conversation_browser_session_loading,
+                        topPadding = 0.dp,
+                        lineStyle = MaterialTheme.typography.bodySmall,
+                    )
                 } else {
                     val status = summary?.status
                     val label =

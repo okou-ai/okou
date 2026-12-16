@@ -38,6 +38,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -699,10 +700,52 @@ class BrowserUserActionCardTest {
         }
     }
 
+    @Test
+    fun invalidFieldErrorsSurviveSheetRecreation() {
+        BrowserUserActionFixture().use { api ->
+            api.response =
+                browserInputResponse(
+                    fields =
+                        listOf(
+                            browserInputField(
+                                "password",
+                                FieldKind.PASSWORD,
+                                InputType.PASSWORD,
+                                label = "Site password",
+                            ),
+                        ),
+                )
+            val showOverlay = mutableStateOf(true)
+            render(api, showOverlay = { showOverlay.value }) {
+                BrowserUserActionCard(browserInputRequest)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+            compose.onNodeWithText("Enter input").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Site password (required)"), 5_000)
+
+            val message = "Enter a value that matches the website requirements."
+            compose.onNodeWithText("Apply input").assertIsEnabled().performClick()
+            compose.onNodeWithText(message).assertIsDisplayed()
+            assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
+
+            // Recreating the overlay host keeps model-owned invalidFields visible without
+            // resubmitting.
+            compose.runOnIdle { showOverlay.value = false }
+            compose.waitForIdle()
+            compose.onNodeWithText(message).assertDoesNotExist()
+            compose.runOnIdle { showOverlay.value = true }
+            compose.waitForIdle()
+            compose.onNodeWithTag("browser-input-sheet").assertIsDisplayed()
+            compose.onNodeWithText(message).assertIsDisplayed()
+            assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
+        }
+    }
+
     private fun render(
         api: BrowserUserActionFixture,
         changes: Flow<ChatChanges> = emptyFlow(),
         history: MutableStateFlow<ConversationUiState>? = null,
+        showOverlay: () -> Boolean = { true },
         content: @Composable () -> Unit,
     ) {
         val owner = ViewModelStore()
@@ -736,7 +779,7 @@ class BrowserUserActionCardTest {
             OkouTheme(dark = dark.value) {
                 CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     content()
-                    ConversationCardOverlayHost(cards)
+                    if (showOverlay()) ConversationCardOverlayHost(cards)
                 }
             }
         }

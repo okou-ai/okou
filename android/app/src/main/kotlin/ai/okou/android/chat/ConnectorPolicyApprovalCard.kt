@@ -194,6 +194,7 @@ internal fun PermissionReviewSheet(
     val duration = entry.selectedDuration ?: entry.chosenDuration ?: action.duration
     val busy = entry.phase == Phase.Applying
     val reading = entry.phase == Phase.Reading
+    val readFailed = entry.phase == Phase.ReadFailed
     val needed = entry.needsPolicyChange
     val canConfirm = needed || entry.request.prompt != null
     val continueLabel = stringResource(R.string.conversation_action_continue)
@@ -205,7 +206,8 @@ internal fun PermissionReviewSheet(
     val status =
         when {
             busy -> null
-            entry.phase == Phase.Reading -> ActionStatusNote(R.string.conversation_action_checking)
+            reading -> ActionStatusNote(R.string.conversation_action_checking)
+            readFailed -> ActionStatusNote(R.string.conversation_action_check_failed)
             entry.phase == Phase.ApplyFailed ->
                 ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
             !needed && !canConfirm ->
@@ -240,7 +242,7 @@ internal fun PermissionReviewSheet(
                         },
                     cancel = onDismiss,
                     confirm = { onConfirm(duration.takeIf { needed && action.allow }) },
-                    confirmEnabled = !busy && !reading,
+                    confirmEnabled = !busy && !reading && !readFailed,
                     cancelEnabled = !busy,
                     confirmLayoutLabels = listOf(continueLabel, changeLabel, savingLabel),
                     keepConfirmFocusWhilePending = busy,
@@ -289,7 +291,7 @@ internal fun PermissionReviewSheet(
             ?.let { ConversationActionText(it) }
         if (action.allow && needed) {
             ConnectorPolicyMenuRow(
-                enabled = !busy && !reading && entry.selectedDuration == null,
+                enabled = !busy && !reading && !readFailed && entry.selectedDuration == null,
                 supportingContent = { Text(stringResource(duration.label())) },
                 items = { close ->
                     PermissionDuration.entries.map { option ->
@@ -313,6 +315,7 @@ internal fun PermissionReviewSheet(
 private val permissionFormStatusLabels =
     listOf(
         R.string.conversation_action_checking,
+        R.string.conversation_action_check_failed,
         R.string.chat_connector_apply_failed,
         R.string.chat_connector_already_allowed,
         R.string.chat_connector_already_denied,

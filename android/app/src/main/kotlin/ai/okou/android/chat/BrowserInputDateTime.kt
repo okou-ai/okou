@@ -96,7 +96,10 @@ internal fun ConversationDateTimeActions(
 ) {
     var picker by remember { mutableStateOf<BrowserPicker?>(null) }
     LaunchedEffect(enabled) { if (!enabled) picker = null }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         if (date != null) {
             TextButton({ picker = BrowserPicker.Date }, enabled = enabled) {
                 Text(stringResource(R.string.browser_input_choose_date))

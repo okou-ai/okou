@@ -65,6 +65,7 @@ internal data class BankingEditor(
     // A null selection shows the summary. Only Change may prefill a selection.
     val selectedAccountIds: Set<String>? = null,
     val duration: SaveBankingGrantRequestDuration = SaveBankingGrantRequestDuration.VALUE_7D,
+    val confirmingRevoke: BankingWorkspaceStatusGrant? = null,
 )
 
 private val BankingWorkspaceStatus?.healthyAccounts
@@ -280,8 +281,16 @@ internal constructor(
                 selectedAccountIds == null -> if (matches) null else emptySet()
                 else -> selectedAccountIds.filterTo(linkedSetOf()) { it in healthyIds }
             }
-        return if (nextSelection == selectedAccountIds) this
-        else copy(selectedAccountIds = nextSelection)
+        val nextConfirmingRevoke = confirmingRevoke?.takeIf {
+            !resetSelection && !state.disabled && state.activeGrant == it
+        }
+        return if (
+            nextSelection == selectedAccountIds && nextConfirmingRevoke == confirmingRevoke
+        ) {
+            this
+        } else {
+            copy(selectedAccountIds = nextSelection, confirmingRevoke = nextConfirmingRevoke)
+        }
     }
 
     internal fun openEditor(key: BankingCardKey, request: BankingAccessRequest): Boolean {
@@ -326,9 +335,32 @@ internal constructor(
                     editor.copy(
                         selectedAccountIds =
                             state.activeGrantAccountIds.toCollection(linkedSetOf()),
+                        confirmingRevoke = null,
                     ),
             )
         }
+    }
+
+    internal fun beginRevoke(key: BankingCardKey, displayed: BankingWorkspaceStatusGrant) {
+        if (!recheckGrant(displayed)) return
+        mutable.update { state ->
+            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            if (state.busy || state.disabled || state.activeGrant != displayed) return@update state
+            state.copy(editor = editor.copy(confirmingRevoke = displayed))
+        }
+    }
+
+    internal fun dismissRevoke(key: BankingCardKey) {
+        mutable.update { state ->
+            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            if (editor.confirmingRevoke == null) state
+            else state.copy(editor = editor.copy(confirmingRevoke = null))
+        }
+    }
+
+    internal fun confirmRevoke(key: BankingCardKey, displayed: BankingWorkspaceStatusGrant) {
+        dismissRevoke(key)
+        revokeGrant(displayed, key.clientEventId)
     }
 
     internal fun toggleAccount(key: BankingCardKey, accountId: String, checked: Boolean) {

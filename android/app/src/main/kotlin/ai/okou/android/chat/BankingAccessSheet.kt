@@ -13,11 +13,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -36,7 +32,7 @@ internal fun BankingAccessSheet(
     val draft = editor.selectedAccountIds
     val duration = editor.duration
     val activeGrant = state.activeGrant
-    var confirmingRevoke by remember(model, key, activeGrant) { mutableStateOf(false) }
+    val confirmingRevoke = editor.confirmingRevoke?.takeIf { it == activeGrant }
     val showEditor = draft != null || !matches
     val healthy = state.healthyAccounts
     val healthyIds = state.healthyAccountIds
@@ -182,7 +178,7 @@ internal fun BankingAccessSheet(
                         Text(stringResource(R.string.banking_change))
                     }
                 TextButton(
-                    onClick = { confirmingRevoke = true },
+                    onClick = { model.beginRevoke(key, activeGrant) },
                     enabled = enabled,
                 ) {
                     Text(stringResource(R.string.banking_revoke))
@@ -190,15 +186,12 @@ internal fun BankingAccessSheet(
             }
         }
     }
-    if (confirmingRevoke && activeGrant != null) {
+    if (confirmingRevoke != null) {
         OkouConfirmationDialog(
             title = stringResource(R.string.banking_revoke_title),
             confirm = stringResource(R.string.banking_revoke),
-            onDismiss = { confirmingRevoke = false },
-            onConfirm = {
-                confirmingRevoke = false
-                model.revokeGrant(activeGrant, key.clientEventId)
-            },
+            onDismiss = { model.dismissRevoke(key) },
+            onConfirm = { model.confirmRevoke(key, confirmingRevoke) },
             confirmEnabled = enabled,
             destructive = true,
         ) {

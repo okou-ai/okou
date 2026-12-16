@@ -177,7 +177,14 @@ internal class ConnectorPolicyApprovalStore(
 
     internal fun selectDuration(id: String, duration: PermissionDuration) {
         val current = entries.value[id] ?: return
-        if (current.phase == Phase.Applying || current.selectedDuration != null) return
+        if (
+            current.phase == Phase.Applying ||
+                current.phase == Phase.Reading ||
+                current.phase == Phase.ReadFailed ||
+                current.selectedDuration != null
+        ) {
+            return
+        }
         if (current.review !is Review.Rules) return
         book.put(id, current.withChosenDuration(duration))
     }

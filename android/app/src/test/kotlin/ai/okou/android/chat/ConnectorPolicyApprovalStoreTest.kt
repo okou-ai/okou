@@ -445,4 +445,67 @@ class ConnectorPolicyApprovalStoreTest {
             runCurrent()
             assertEquals(Phase.Ready, book.entries.value[id]?.phase)
         }
+
+    @Test
+    fun selectDurationIgnoresChangesDuringReadingAndReadFailedAndPreservesChosenDuration() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                    val id = "30000000-0000-4000-8000-000000000035"
+                    val request =
+                        ConnectorConversationRequest(
+                            CHAT_PERSONAL,
+                            null,
+                            ConnectorConversationAction.Permissions(
+                                listOf(calendar),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = false,
+                            ),
+                        )
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            {},
+                            { throw it },
+                            backgroundScope,
+                        )
+                    policy.activate(id, request)
+                    policy.entries.first { it[id]?.phase == Phase.Ready }
+
+                    policy.selectDuration(id, PermissionDuration.Week)
+                    assertEquals(PermissionDuration.Week, policy.entries.value[id]?.chosenDuration)
+
+                    // Ignore duration updates during Phase.Reading.
+                    val readStarted = CountDownLatch(1)
+                    val readGate = CountDownLatch(1)
+                    fixture.firewallCatalogStarted = readStarted
+                    fixture.firewallCatalogGate = readGate
+                    fixture.failPermissionReads = true
+                    try {
+                        policy.onChatChanges(ChatChanges(connectorPermissions = true))
+                        withContext(Dispatchers.IO) {
+                            assertTrue(readStarted.await(5, TimeUnit.SECONDS))
+                        }
+                        assertEquals(Phase.Reading, policy.entries.value[id]?.phase)
+                        policy.selectDuration(id, PermissionDuration.Day)
+                        assertEquals(
+                            PermissionDuration.Week,
+                            policy.entries.value[id]?.chosenDuration,
+                        )
+                    } finally {
+                        readGate.countDown()
+                    }
+
+                    // Ignore duration updates during Phase.ReadFailed while keeping chosenDuration.
+                    val failed =
+                        policy.entries.first { it[id]?.phase == Phase.ReadFailed }.getValue(id)
+                    assertEquals(PermissionDuration.Week, failed.chosenDuration)
+                    policy.selectDuration(id, PermissionDuration.Hour)
+                    assertEquals(PermissionDuration.Week, policy.entries.value[id]?.chosenDuration)
+                }
+            }
+        }
 }

@@ -175,6 +175,7 @@
     <string name="conversation_browser_session_stopped">Gestoppt</string>
     <string name="conversation_browser_session_authorization">Autorisierung erforderlich</string>
     <string name="conversation_browser_session_read_failed">Browserdetails konnten nicht geladen werden.</string>
+    <string name="conversation_browser_session_loading">Browserdetails werden geladen…</string>
     <string name="banking_title">Zugriff auf persönliche Bankkonten</string>
     <string name="banking_scope">Nur Lesen · Automatisierungen aus</string>
     <string name="conversation_action_check_status">Status prüfen</string>

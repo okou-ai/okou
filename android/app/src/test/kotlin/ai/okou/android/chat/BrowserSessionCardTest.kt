@@ -23,13 +23,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -41,7 +46,9 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -635,6 +642,95 @@ class BrowserSessionCardTest {
                 compose.onNodeWithTag("browser-session-card").performClick()
                 assertEquals(1, unavailableCount.get())
             } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun headerHeightStaysStableAtDoubleFontScaleBetweenSkeletonAndLoadedStatus() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        ChatListApiFixture().use { api ->
+            api.commandResponse = { request ->
+                if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser") {
+                    entered.countDown()
+                    assertTrue(release.await(10, TimeUnit.SECONDS))
+                    jsonResponse(browserSessionWire(name = "Cloud Browser"))
+                } else null
+            }
+            val store = ViewModelStore()
+            val owner =
+                object : ViewModelStoreOwner {
+                    override val viewModelStore = store
+                }
+            try {
+                compose.setContent {
+                    val cards =
+                        androidx.lifecycle.viewmodel.compose.viewModel(
+                            viewModelStoreOwner = owner,
+                        ) {
+                            ConversationActionCards.forTesting { scope ->
+                                ConversationActionCardStores(
+                                    browserSessions =
+                                        BrowserSessionModel(
+                                            checkNotNull(api.service.browserSessions),
+                                            { throw it },
+                                            scope,
+                                        ),
+                                )
+                            }
+                        }
+                    val baseDensity = LocalDensity.current
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalConversationActionCards provides cards,
+                            LocalDensity provides Density(baseDensity.density, fontScale = 2f),
+                        ) {
+                            Box(Modifier.fillMaxWidth()) {
+                                BrowserSessionCard(
+                                    ConversationActionBlock.BrowserSession(
+                                        "/browsers/$CHAT_PERSONAL",
+                                        CHAT_PERSONAL,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+                compose.waitUntil(5_000) { entered.count == 0L }
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodesWithTag("browser-session-skeleton", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                compose
+                    .onNodeWithTag("browser-session-skeleton", useUnmergedTree = true)
+                    .assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.ContentDescription,
+                            listOf("Loading browser details…"),
+                        ),
+                    )
+                val skeletonHeight =
+                    compose
+                        .onNodeWithTag("browser-session-header", useUnmergedTree = true)
+                        .getUnclippedBoundsInRoot()
+                        .height
+
+                release.countDown()
+                compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
+                val loadedHeight =
+                    compose
+                        .onNodeWithTag("browser-session-header", useUnmergedTree = true)
+                        .getUnclippedBoundsInRoot()
+                        .height
+                assertEquals(skeletonHeight, loadedHeight)
+            } finally {
+                release.countDown()
                 compose.runOnIdle { store.clear() }
             }
         }

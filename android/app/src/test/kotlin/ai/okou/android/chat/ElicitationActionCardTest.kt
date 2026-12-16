@@ -16,11 +16,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
@@ -343,6 +347,62 @@ class ElicitationActionCardTest {
         await("Answer")
         compose.onNodeWithText("Answer").performClick()
         compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h480dp")
+    fun invalidSubmitRevealsFirstInvalidFieldEvenOnRepeatedAttempts() {
+        val form =
+            elicitationFixtureRequest(
+                listOf(""""name":{"type":"string","title":"Display name"}""")
+                    .plus(List(10) { """"note$it":{"type":"string","title":"Note $it"}""" })
+                    .joinToString(","),
+                """"name"""",
+            )
+        render { ElicitationActionCard(form) }
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+
+        // Scroll away from the first required field, then submit invalid -> brings it into view.
+        compose.onNodeWithText("Note 9").performScrollTo()
+        compose.onNodeWithText("Display name (required)").assertIsNotDisplayed()
+        val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
+        compose.onNode(hasText("Submit") and inSheet).performClick()
+        await("This field is required.")
+        compose.onNodeWithText("Display name (required)").assertIsDisplayed()
+
+        // Scroll away again and repeat invalid submit -> brings it into view again.
+        compose.onNodeWithText("Note 9").performScrollTo()
+        compose.onNodeWithText("Display name (required)").assertIsNotDisplayed()
+        compose.onNode(hasText("Submit") and inSheet).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Display name (required)").assertIsDisplayed()
+        assertTrue(api.writes.isEmpty())
+    }
+
+    @Test
+    fun nonTextValidationErrorUsesPoliteLiveRegionSupport() {
+        val form =
+            elicitationFixtureRequest(
+                """
+                "mode":{"type":"string","title":"Mode","oneOf":[{"const":"fast","title":"Fast"},{"const":"safe","title":"Safe"}]},
+                "tags":{"type":"array","title":"Tags","items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}}
+                """
+                    .trimIndent(),
+                """"mode","tags"""",
+            )
+        render { ElicitationActionCard(form) }
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        compose.onNodeWithText("Submit").performClick()
+        await("This field is required.")
+        await("Select at least one option.")
+        val polite =
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        compose.onNodeWithText("This field is required.").assert(polite)
+        compose.onNodeWithText("Select at least one option.").assert(polite)
     }
 
     private fun render(

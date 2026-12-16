@@ -45,6 +45,7 @@ internal fun ElicitationActionField(
     issue: ElicitationIssue?,
     change: (JsonElement?) -> Unit,
     toggleOption: (String, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val title = field.title ?: key
     val label =
@@ -54,7 +55,7 @@ internal fun ElicitationActionField(
     val outlinedChoice =
         kind is ElicitationFieldKind.SingleChoice && kind.options.size > ElicitationRadioLimit
     Column(
-        Modifier.semantics { if (text == null && !outlinedChoice) issueText?.let { error(it) } },
+        modifier.semantics { if (text == null && !outlinedChoice) issueText?.let { error(it) } },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (kind) {
@@ -125,11 +126,7 @@ internal fun ElicitationActionField(
         }
         field.description?.let { ConversationActionText(it) }
         if (issueText != null && text == null && !outlinedChoice) {
-            Text(
-                issueText,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
+            OkouFormFieldSupport(issueText, MaterialTheme.colorScheme.error)
         }
     }
 }

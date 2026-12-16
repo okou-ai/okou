@@ -5,8 +5,12 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -22,6 +26,10 @@ internal fun ElicitationActionSheet(
     val request = editor.request
     val schema = request.payload.schema
     val inputs = editor.textInputs
+    val fieldPositions =
+        remember(request.resourceKey, schema.fields) {
+            schema.fields.keys.associateWith { BringIntoViewRequester() }
+        }
     val issues =
         if (editor.showValidation) validateElicitationDraft(schema, editor.currentDraft()).issues
         else emptyMap()
@@ -56,6 +64,12 @@ internal fun ElicitationActionSheet(
     ) {
         request.payload.source?.let { ConversationActionText(it) }
         ConversationActionText(request.payload.message)
+        LaunchedEffect(editor.validationAttempt) {
+            if (editor.validationAttempt == 0) return@LaunchedEffect
+            val firstInvalid =
+                schema.fields.keys.firstOrNull { it in issues } ?: return@LaunchedEffect
+            fieldPositions[firstInvalid]?.bringIntoView()
+        }
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             for ((name, field) in schema.fields) key(name) {
                 ElicitationActionField(
@@ -70,6 +84,9 @@ internal fun ElicitationActionSheet(
                     toggleOption = { option, checked ->
                         model.toggleOption(request, name, option, checked)
                     },
+                    modifier =
+                        fieldPositions[name]?.let { Modifier.bringIntoViewRequester(it) }
+                            ?: Modifier,
                 )
             }
         }

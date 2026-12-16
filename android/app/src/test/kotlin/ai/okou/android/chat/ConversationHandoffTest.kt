@@ -10,6 +10,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,8 +24,11 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -501,6 +505,135 @@ class ConversationHandoffTest {
             history.value = ConversationUiState()
             assertEquals(FollowupState.Revoked, model.state.value[request]?.followup)
             assertEquals(FollowupState.Revoked, model.observe(request).first().followup)
+        }
+    }
+
+    @Test
+    fun deactivateCancelsInFlightReadWithoutLeakingOrClobberingImmediateReactivation() = runTest {
+        val spendRequest = ConversationHandoff.Spend(spend, thread)
+        val planRequest =
+            ConversationHandoff.Plan("https://app.okou.ai/?settings=billing&billingView=plans")
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val releaseSecond = CompletableDeferred<Unit>()
+        val planRefreshStarted = CompletableDeferred<Unit>()
+        val releasePlanRefresh = CompletableDeferred<Unit>()
+        var spendReads = 0
+        var planReads = 0
+        withModel(
+            read = { request ->
+                when (request) {
+                    is ConversationHandoff.Spend ->
+                        when (++spendReads) {
+                            1 -> {
+                                firstStarted.complete(Unit)
+                                withContext(NonCancellable) {
+                                    releaseFirst.await()
+                                    throw ApiFailure.Http(503, null, null, null)
+                                }
+                            }
+                            else -> {
+                                secondStarted.complete(Unit)
+                                releaseSecond.await()
+                                HandoffResult(HandoffStatus.Pending)
+                            }
+                        }
+                    is ConversationHandoff.Plan ->
+                        when (++planReads) {
+                            1 -> HandoffResult(HandoffStatus.Open, tier = "free")
+                            else -> {
+                                planRefreshStarted.complete(Unit)
+                                releasePlanRefresh.await()
+                                HandoffResult(HandoffStatus.Open, tier = "pro")
+                            }
+                        }
+                    else -> HandoffResult(HandoffStatus.Open)
+                }
+            },
+        ) { model, _ ->
+            // Initial read cancels and prunes cleanly; immediate reactivation is not clobbered.
+            model.activate(spendRequest)
+            runCurrent()
+            firstStarted.await()
+            assertTrue(model.state.value[spendRequest]?.busy == true)
+
+            model.deactivate(spendRequest)
+            runCurrent()
+            assertNull(model.state.value[spendRequest])
+
+            model.activate(spendRequest)
+            runCurrent()
+            secondStarted.await()
+            assertTrue(model.state.value[spendRequest]?.busy == true)
+
+            releaseFirst.complete(Unit)
+            runCurrent()
+            assertTrue(model.state.value[spendRequest]?.busy == true)
+            assertFalse(model.state.value[spendRequest]?.failed == true)
+
+            releaseSecond.complete(Unit)
+            runCurrent()
+            assertEquals(
+                HandoffResult(HandoffStatus.Pending),
+                model.state.value[spendRequest]?.result,
+            )
+            assertFalse(model.state.value[spendRequest]?.busy == true)
+
+            // Refresh read on a retained Plan entry cancels and restores its prior snapshot.
+            model.activate(planRequest)
+            runCurrent()
+            assertEquals("free", model.state.value[planRequest]?.result?.tier)
+
+            model.refreshPlans()
+            runCurrent()
+            planRefreshStarted.await()
+            assertTrue(model.state.value[planRequest]?.busy == true)
+
+            model.deactivate(planRequest)
+            runCurrent()
+            val restored = checkNotNull(model.state.value[planRequest])
+            assertFalse(restored.busy)
+            assertEquals("free", restored.result?.tier)
+            releasePlanRefresh.complete(Unit)
+            runCurrent()
+            assertEquals("free", model.state.value[planRequest]?.result?.tier)
+        }
+    }
+
+    @Test
+    fun deactivateDoesNotCancelInFlightConsentFollowupWrite() = runTest {
+        val request = ConversationHandoff.Consent(consent, thread, state)
+        val sendStarted = CompletableDeferred<Unit>()
+        val releaseSend = CompletableDeferred<Unit>()
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    sendStarted.complete(Unit)
+                    releaseSend.await()
+                    return AcceptedInput(thread)
+                }
+            }
+        withModel(
+            read = { HandoffResult(HandoffStatus.Authorized, authorizationId = authorization) },
+            composer = composer,
+        ) { model, _ ->
+            model.activate(request)
+            runCurrent()
+            model.continueConsent(request, "Continue")
+            runCurrent()
+            sendStarted.await()
+            assertEquals(FollowupState.Sending, model.state.value[request]?.followup)
+
+            model.deactivate(request)
+            runCurrent()
+            assertEquals(FollowupState.Sending, model.state.value[request]?.followup)
+            assertTrue(model.state.value[request]?.busy == true)
+
+            releaseSend.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(FollowupState.Sent, model.state.value[request]?.followup)
+            assertFalse(model.state.value[request]?.busy == true)
         }
     }
 

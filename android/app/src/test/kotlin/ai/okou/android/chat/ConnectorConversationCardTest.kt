@@ -39,6 +39,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -913,6 +914,79 @@ class ConnectorConversationCardTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun openPermissionReviewStaysOpenOnTransientReadFailureAndRecovers() {
+        val apiFixture = PermissionApi()
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val batch = batchRequest()
+        val permission = batch.request.action as ConnectorConversationAction.Permissions
+        val singleBlock =
+            batch.copy(
+                request =
+                    batch.request.copy(
+                        action =
+                            permission.copy(
+                                items = listOf(permission.items.first()),
+                                batch = false,
+                            ),
+                    ),
+            )
+        withPermissions(apiFixture) { service ->
+            renderConversation(
+                service,
+                send = { AcceptedInput(checkNotNull(it.threadId)) },
+                invalidations = changes,
+            ) {
+                ConnectorConversationCard(singleBlock, "assistant-message", Modifier)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 10_000)
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Access duration").performClick()
+            compose.onNodeWithText("7 days").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("7 days")
+
+            // Transient read failure keeps the review sheet open, disables controls, and preserves
+            // the chosen duration with a non-error status note.
+            apiFixture.failReads = true
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorPermissions = true)))
+            }
+            val inSheet = hasAnyAncestor(isDialog())
+            compose.waitUntilAtLeastOneExists(
+                hasText("Couldn’t check this request.") and inSheet,
+                10_000,
+            )
+            compose.onNode(hasText("Review connector permissions") and inSheet).assertIsDisplayed()
+            compose
+                .onNode(
+                    hasText("Couldn’t check this request.") and inSheet,
+                    useUnmergedTree = true,
+                )
+                .assertIsDisplayed()
+                .assertTextColor(
+                    resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                        .onSurfaceVariant,
+                )
+            compose.onNodeWithText("Allow").assertIsNotEnabled()
+            compose
+                .onNodeWithText("Access duration")
+                .assertIsNotEnabled()
+                .assertTextContains("7 days")
+
+            // Recovery re-enables confirmation and applies the preserved 7-day duration.
+            apiFixture.failReads = false
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorPermissions = true)))
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Allow") and isEnabled(), 10_000)
+            compose.onNodeWithText("Access duration").assertIsEnabled().assertTextContains("7 days")
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+            assertEquals(listOf("github:7d"), apiFixture.writes)
+        }
+    }
+
     private fun withPermissions(apiFixture: PermissionApi, verify: (ConnectorService) -> Unit) {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
@@ -990,6 +1064,7 @@ class ConnectorConversationCardTest {
     ) : Dispatcher() {
         val writes = CopyOnWriteArrayList<String>()
         @Volatile var missingGrantTarget: String? = null
+        @Volatile var failReads: Boolean = false
         private val grants = ConcurrentHashMap<String, String>()
         private val slackWrites = AtomicInteger()
 
@@ -1002,6 +1077,7 @@ class ConnectorConversationCardTest {
             return when {
                 url.encodedPath.startsWith("/api/connector-catalog/") &&
                     url.encodedPath.endsWith("/permissions") -> {
+                    if (failReads) return MockResponse().setResponseCode(503)
                     val slug = url.pathSegments[2]
                     val label = if (slug == "github") "GitHub" else "Slack"
                     val permission = if (slug == "github") "repo:read" else "messages:read"
@@ -1038,6 +1114,7 @@ class ConnectorConversationCardTest {
         }
 
         private fun rules(slug: String): MockResponse {
+            if (failReads) return MockResponse().setResponseCode(503)
             if (slug == missingGrantTarget) return MockResponse().setResponseCode(404)
             val permission = grants[slug]
             val values =

@@ -501,7 +501,10 @@ private fun BrowserFileField(
     )
     if (shown.isEmpty()) Text(stringResource(R.string.browser_input_no_files))
     else for (name in shown) Text(name, style = MaterialTheme.typography.bodyMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         OutlinedButton(
             onClick = {
                 val types = browserPickerMimeTypes(field.control.accept)

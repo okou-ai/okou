@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,6 +29,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal val LocalConversationCardModelsPending = compositionLocalOf { false }
@@ -162,12 +166,19 @@ internal fun ConversationActionSkeleton(
     readScope: Any?,
     testTag: String,
     @StringRes loadingLabel: Int = R.string.conversation_action_checking,
+    topPadding: Dp = 4.dp,
+    lineStyle: TextStyle = MaterialTheme.typography.bodyMedium,
 ) {
+    val textMeasurer = rememberTextMeasurer(cacheSize = 1)
+    val mergedStyle = LocalTextStyle.current.merge(lineStyle)
+    // Measure the slot's typography using the same font metrics and nonlinear scaling as Text.
     val lineHeight =
-        with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
+        with(LocalDensity.current) {
+            textMeasurer.measure("M", style = mergedStyle, maxLines = 1).size.height.toDp()
+        }
     val visible = rememberPreparationSkeleton(preparing = true, preparationScope = readScope)
     Box(
-        Modifier.padding(top = 4.dp).heightIn(min = lineHeight),
+        Modifier.padding(top = topPadding).heightIn(min = lineHeight),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (visible) {
