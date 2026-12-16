@@ -568,7 +568,13 @@ internal fun <T : Any> OkouNavDisplay(
             layerState.dragTargetSceneKey == currentSceneKey
     val previousRoute = tracker.lastRoute
     val plannedTransition =
-        if (sceneChanged && previousRoute != null && currentRoute != null) {
+        if (
+            sceneChanged &&
+                animate &&
+                !isPredictiveCommit &&
+                previousRoute != null &&
+                currentRoute != null
+        ) {
             latestTransition(previousRoute, currentRoute)
         } else {
             null
@@ -582,6 +588,7 @@ internal fun <T : Any> OkouNavDisplay(
                     plannedTransition == null))
     val nonPopToSeekedTarget =
         sceneChanged &&
+            animate &&
             !isPredictiveCommit &&
             layerState.dragSeekedSceneKey == currentSceneKey &&
             layerState.dragOriginSceneKey == tracker.lastSceneKey &&
