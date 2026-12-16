@@ -993,6 +993,8 @@ function mockPostHog(signal: AbortSignal): PostHogMock {
                   "Something else",
                 ],
                 hasOpenChoice: true,
+                shuffleOptions:
+                  id !== BILLING_FEEDBACK_SURVEYS.credits_exhausted,
                 translations: {
                   "zh-cn": {
                     question: "是什么让你没有完成购买？",
