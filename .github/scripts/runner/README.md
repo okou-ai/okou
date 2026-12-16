@@ -298,8 +298,10 @@ through the existing workflow concurrency group. An API failure or the
 `pr_ci.py` shares discovery between the close job, metal reconciliation and
 `cleanup-neon.py`. Immediate and scheduled Neon collection both recheck CI
 ownership and PR state before deleting the inventoried branch ID. Only exact
-`preview/pr-N` names qualify. The scheduled sweep retains active previews
-for a later pass and honors `DRY_RUN=true` without cancelling any workflow.
+`preview/pr-N` names qualify. The scheduled sweep refreshes ownership for
+each closed PR in turn since CI may start during an earlier deletion. It
+retains active previews for a later pass and honors `DRY_RUN=true` without
+cancelling any workflow.
 
 `python3 .github/scripts/runner/cleanup-metal-runners.py` is shared by scheduled
 and PR-close cleanup. It requires `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`,

@@ -110,6 +110,11 @@ if args[1]=='list':
  print((root/'branches.json').read_text())
 elif args[1]=='delete':
  with (root/'deleted').open('a') as f:print(args[2],file=f)
+ path=root/'github.json'
+ state=json.loads(path.read_text())
+ if 'late_runs' in state:
+  state.setdefault('runs',[]).extend(state.pop('late_runs'))
+  path.write_text(json.dumps(state))
 else:raise SystemExit('unexpected neonctl call')
 """
 
@@ -1409,6 +1414,26 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.deleted, [] if dry_run else ["br-pr-45"])
             self.assertFalse(self.cancellations)
+
+    def test_neon_sweep_checks_for_new_owners_between_deletions(self):
+        (self.root / "branches.json").write_text(
+            json.dumps(
+                [
+                    {"name": "preview/pr-42", "id": "br-42"},
+                    {"name": "preview/pr-43", "id": "br-43"},
+                ]
+            )
+        )
+        # A merge-group run starts while the first deletion is in flight.
+        late = self.preview_owner(
+            event="merge_group", head_branch="gh-readonly-queue/main/pr-43-abc"
+        )
+        result = self.preview(
+            "--stale", pulls={43: {"state": "MERGED"}}, late_runs=[late]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.deleted, ["br-42"])
+        self.assertFalse(self.cancellations)
 
     def test_neon_close_only_deletes_the_current_close_events_branch(self):
         (self.root / "branches.json").write_text(

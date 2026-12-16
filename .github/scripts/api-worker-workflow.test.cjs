@@ -655,10 +655,16 @@ test("PR cleanup requires a successful handoff from trusted close code", () => {
   const data = context("pull_request_target");
   data.startsWith = (value, prefix) => value.startsWith(prefix);
   assert.equal(evaluate(field(settle, "if"), data), true);
-  assert.match(settle, /ref: \$\{\{ github.event.repository.default_branch \}\}/);
+  assert.match(
+    settle,
+    /ref: \$\{\{ github.event.repository.default_branch \}\}/,
+  );
   assert.match(settle, /persist-credentials: false/);
   assert.match(settle, /actions: write/);
-  assert.match(settle, /run: python3 \.github\/scripts\/runner\/settle-pr-ci\.py/);
+  assert.match(
+    settle,
+    /run: python3 \.github\/scripts\/runner\/settle-pr-ci\.py/,
+  );
   assert.equal(
     render(field(settle, "ready", 6), {
       steps: { settle: { outputs: { ready: "true" } } },

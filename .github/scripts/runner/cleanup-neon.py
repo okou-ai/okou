@@ -33,18 +33,14 @@ def cleanup(github, branch, dry_run):
     closed = {
         n: pr for n, pr in github.pulls(list(branches)).items() if pr["state"] != "OPEN"
     }
-    if not closed:
-        return
-    # A late approval can start another consumer while this job is queued.
-    # Defer those branches to the next sweep, including on immediate cleanup.
-    owners = github.owners(closed, {})
     for number, pr in closed.items():
-        if owners[number]:
-            print(
-                f"Keeping PR #{number} for possible CI owners {sorted(owners[number])}"
-            )
-            continue
         if branch is not None and pr["closedAt"] != pull["closed_at"]:
+            continue
+        # A late approval can start CI while another branch is being deleted.
+        # Refresh this PR and retain observed run IDs for the rest of the sweep.
+        owners = github.owners({number: pr}, closed)[number]
+        if owners:
+            print(f"Keeping PR #{number} for possible CI owners {sorted(owners)}")
             continue
         if github.pulls([number])[number] != pr:
             print(f"Keeping PR #{number} because its state changed")
