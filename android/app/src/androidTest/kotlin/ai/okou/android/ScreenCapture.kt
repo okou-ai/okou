@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.waitForStableInActiveWindow
 import java.io.Closeable
 import java.io.File
 import java.io.OutputStream
@@ -85,10 +86,19 @@ object ScreenCapture {
                                     .trim()
                                     .toLongOrNull() ?: 0) > 0
                         }
-                    check(UiDevice.getInstance(instrumentation).wait(ready, 10_000) == true) {
+                    val device = UiDevice.getInstance(instrumentation)
+                    check(device.wait(ready, 10_000) == true) {
                         "screenrecord did not start for $name"
                     }
-                    actions()
+                    // Accessibility can report the destination before its first frame reaches
+                    // screenrecord. Keep recording as the screen settles, even on action failure.
+                    val settle = Closeable {
+                        device
+                            .waitForStableInActiveWindow(stableTimeoutMs = 1_000)
+                            .screenshot
+                            ?.recycle()
+                    }
+                    settle.use { actions() }
                 }
             }
         } finally {

@@ -68,8 +68,10 @@ Record one clip at a time on the test thread.
 The helper uses Android's `screenrecord` with the device's default dimensions, a target
 bit rate of 6 Mbps and a 180-second limit. Override these per clip with
 `ScreenCapture.recordVideo("open.mp4", bitRate = 4_000_000, timeLimitSeconds = 30) { … }`.
-The block ends the recording. Exceeding the limit fails the capture, so split long flows
-into shorter clips. Wait for visible outcomes with bounded assertions.
+Use bounded assertions to wait for the destination. Accessibility can report a match
+before the destination is drawn. When the block exits, the recorder allows the screen
+to settle with a one-second timeout, even if the action failed. This counts toward the
+clip limit. Exceeding the limit fails the capture, so split long flows into shorter clips.
 
 The helper finalizes the clip even if an action throws and preserves the action failure.
 It checks the recording on the device and writes media and metadata into Test Storage
