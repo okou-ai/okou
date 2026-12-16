@@ -596,7 +596,8 @@
       "permissionChanged": "Autorizzazione aggiornata",
       "requestCompleted": "Richiesta connettore completata",
       "sessionEnded": "Sessione remota terminata",
-      "sessionStarted": "Sessione remota avviata"
+      "sessionStarted": "Sessione remota avviata",
+      "verificationChecked": "Verifica identità"
     },
     "actors": {
       "system": "Sistema",
@@ -613,7 +614,7 @@
       "yesterday": "Ieri, {{date}}"
     },
     "deletedMarker": "Eliminato",
-    "description": "Autorizzazioni dei connettori, account e dispositivi a cui hai concesso l’accesso. Viene mostrata solo la tua attività in questo spazio di lavoro.",
+    "description": "Verifiche di identità, autorizzazioni dei connettori, account e accessi ai dispositivi personali in questo spazio di lavoro.",
     "detail": {
       "access": "Accesso",
       "accessAllowed": "Consentito",
@@ -658,7 +659,9 @@
       "permissionGranted": "Autorizzazione concessa",
       "permissionsGranted": "{{total}} autorizzazioni concesse",
       "requestBlocked": "Richiesta connettore bloccata",
-      "requestFailed": "Richiesta connettore non riuscita"
+      "requestFailed": "Richiesta connettore non riuscita",
+      "verificationRequired": "Verifica necessaria",
+      "verified": "Identità verificata"
     },
     "fallbacks": {
       "connector": "Connettore",
@@ -710,12 +713,27 @@
       "last30Days": "Ultimi 30 giorni",
       "last7Days": "Ultimi 7 giorni"
     },
-    "title": "Cronologia accessi",
+    "title": "Registri di audit",
     "upgrade": {
       "action": "Passa a Team",
       "description": "Il tuo piano mostra solo gli ultimi 3 eventi.",
       "memberHint": "Chiedi a un amministratore dello spazio di lavoro di passare a Team.",
-      "title": "Visualizza la cronologia accessi completa"
+      "title": "Vedi tutti i registri di audit"
+    },
+    "verification": {
+      "accountAccess": "Accesso all’account",
+      "bankingGrant": "Autorizzazione bancaria",
+      "cliApproval": "Approvazione dispositivo CLI",
+      "connectionApproval": "Approvazione connessione",
+      "connectorAuthorization": "Autorizzazione connettore",
+      "connectorPermissions": "Permessi connettore",
+      "deviceAccess": "Accesso al dispositivo",
+      "deviceSharing": "Condivisione dispositivo",
+      "disableVerification": "Disattiva verifica identità",
+      "oauthConsent": "Pagina di consenso OAuth",
+      "remoteDesktop": "Desktop remoto",
+      "serviceAccess": "Accesso ai servizi del dispositivo",
+      "terminal": "Terminale"
     }
   },
   "auth": {

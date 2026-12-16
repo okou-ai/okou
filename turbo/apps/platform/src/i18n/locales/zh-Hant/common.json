@@ -591,7 +591,8 @@
       "permissionChanged": "已更新操作權限",
       "requestCompleted": "連接器請求已完成",
       "sessionEnded": "已結束遠端工作階段",
-      "sessionStarted": "已開始遠端工作階段"
+      "sessionStarted": "已開始遠端工作階段",
+      "verificationChecked": "身分驗證"
     },
     "actors": {
       "system": "系統",
@@ -608,7 +609,7 @@
       "yesterday": "昨天，{{date}}"
     },
     "deletedMarker": "已刪除",
-    "description": "你授予過存取權限的連接器、帳號和裝置。僅顯示你在目前工作區中的活動。",
+    "description": "你在此工作區的身分驗證、連接器權限、帳號和裝置存取紀錄。",
     "detail": {
       "access": "存取狀態",
       "accessAllowed": "已允許",
@@ -653,7 +654,9 @@
       "permissionGranted": "已授予權限",
       "permissionsGranted": "已授予 {{total}} 項權限",
       "requestBlocked": "連接器請求遭拒",
-      "requestFailed": "連接器請求失敗"
+      "requestFailed": "連接器請求失敗",
+      "verificationRequired": "需要身分驗證",
+      "verified": "身分驗證已通過"
     },
     "fallbacks": {
       "connector": "連接器",
@@ -705,12 +708,27 @@
       "last30Days": "過去 30 天",
       "last7Days": "過去 7 天"
     },
-    "title": "授權紀錄",
+    "title": "稽核日誌",
     "upgrade": {
       "action": "升級至 Team",
       "description": "目前方案僅顯示最近 3 筆記錄。",
       "memberHint": "請聯絡工作區管理員升級至 Team。",
-      "title": "查看完整授權紀錄"
+      "title": "查看全部稽核日誌"
+    },
+    "verification": {
+      "accountAccess": "帳號存取",
+      "bankingGrant": "銀行授權",
+      "cliApproval": "CLI 裝置核准",
+      "connectionApproval": "連線核准",
+      "connectorAuthorization": "連接器授權",
+      "connectorPermissions": "連接器權限",
+      "deviceAccess": "裝置存取",
+      "deviceSharing": "裝置共享",
+      "disableVerification": "關閉身分驗證",
+      "oauthConsent": "OAuth 同意頁",
+      "remoteDesktop": "遠端桌面",
+      "serviceAccess": "裝置服務存取",
+      "terminal": "終端機"
     }
   },
   "auth": {

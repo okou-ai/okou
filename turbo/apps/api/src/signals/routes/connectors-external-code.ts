@@ -68,7 +68,13 @@ export function builtinConnectorSessionRoute<
   });
   return {
     route,
-    handler: authRoute({ ...connectorWriteAuth, reverify }, handler$),
+    handler: authRoute(
+      {
+        ...connectorWriteAuth,
+        ...(reverify ? { reverify: "connectorAuthorization" as const } : {}),
+      },
+      handler$,
+    ),
   };
 }
 
