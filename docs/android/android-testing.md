@@ -168,12 +168,6 @@ check. Keep raw saveable APIs inside the explicit per-module boundary files list
 `:core:ui`). Do not add independent per-feature byte thresholds or treat a supported Saver type
 as proof of size.
 
-For multi-module localized resources, keep each translatable string present across all 12
-supported `values*` locale directories in its owning module (`:core:ui` for shared UI chrome,
-`:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
-modules. Run `:core:ui:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
-`LocalizedResourcesTest` to verify merged 12-locale resolution.
-
 Use a real registered saved-state provider to establish that oversized nested
 Jetpack payloads reach the checker, and verify a small provider restores normally.
 Cover the minimum supported API as well as the standard API 35 host cohort when
@@ -185,6 +179,14 @@ state and restore recent entries. `StateRestorationTester` is appropriate for
 the native UI adapter; it does not establish disk durability or OS process death.
 Journal hydration must not consume restored selection against an empty body.
 Keep diagnostics to sizes and approved structural metadata, never saved content.
+
+## Multi-Module Localized Resources
+
+Keep each translatable string present across all 12 supported `values*` locale directories in
+its owning module (`:core:ui` for shared UI chrome, `:app` or the owning `:feature:*` module
+for feature copy) with zero duplicate keys across modules. Run `:core:ui:lintDebug` /
+`:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s `LocalizedResourcesTest` to verify
+merged 12-locale resolution.
 
 ## First Display With Pending API Requests
 

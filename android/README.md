@@ -556,6 +556,17 @@ process-shared Binder buffer. This is not a platform success guarantee or a
 document-size limit. Release performs no additional serialization; excess Debug
 state reports byte counts and never discards data.
 
+Presentation restoration retains the **32 most recently opened conversations'**
+native scroll states and the **64 most recently collapsed Projects**. Reopening
+a retained target refreshes its recency. Older scroll/expansion choices return
+to their native defaults; draft text, pending sends and confirmed history are
+independent and are not evicted by this policy.
+
+`SavedStateBudgetTest` covers provider collection/restoration on host APIs 24 and 35. `SavedUiStateTest` covers delayed journal hydration, recent/evicted scroll
+restoration and thousands of Project presentation choices. Existing long-text
+Activity recreation cases run the same Debug budget check; there is no separate
+64-KiB assertion per feature.
+
 ### Multi-module UI resources and localization
 
 Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all Android modules:
@@ -574,17 +585,6 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
   `values-ko`, `values-pt`). AGP merges every module's resource tables into `:app` (filtering
   third-party locales via `androidResources.localeFilters`), and `:app`'s
   `LocalizedResourcesTest` verifies all 12 locales end-to-end.
-
-Presentation restoration retains the **32 most recently opened conversations'**
-native scroll states and the **64 most recently collapsed Projects**. Reopening
-a retained target refreshes its recency. Older scroll/expansion choices return
-to their native defaults; draft text, pending sends and confirmed history are
-independent and are not evicted by this policy.
-
-`SavedStateBudgetTest` covers provider collection/restoration on host APIs 24 and 35. `SavedUiStateTest` covers delayed journal hydration, recent/evicted scroll
-restoration and thousands of Project presentation choices. Existing long-text
-Activity recreation cases run the same Debug budget check; there is no separate
-64-KiB assertion per feature.
 
 ### Other focused commands
 
