@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.29.4](https://github.com/okou-ai/okou/compare/cli-v11.29.3...cli-v11.29.4) (2026-12-16)
+
+
+### Refactoring
+
+* eliminate forwarding adapters and single-caller wrappers across api, platform, cli, and connectors ([#56829](https://github.com/okou-ai/okou/issues/56829)) ([437fa43](https://github.com/okou-ai/okou/commit/437fa43dc14d9d4fc7be9f3bb643615c27a21999))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.51.1
+    * @okouai/connectors bumped to 3.32.9
+    * @okouai/core bumped to 8.975.1
+    * @okouai/pi-agent-runtime bumped to 1.57.4
+
 ## [11.29.3](https://github.com/okou-ai/okou/compare/cli-v11.29.2...cli-v11.29.3) (2026-12-16)
 
 

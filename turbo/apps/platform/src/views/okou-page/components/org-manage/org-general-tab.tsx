@@ -500,7 +500,7 @@ function SecuritySection({
   const openPlans = useSet(openSettingsBillingPlans$);
   const modalSignal = useGet(settingsDialogSignal$);
   const [save, update] = useLoadableSet(setOrgReverification$);
-  const team = org.tier === "team";
+  const allowed = org.requireReverification !== undefined;
   return (
     <section className="flex flex-col gap-3">
       <h3 className="text-sm font-medium text-foreground">
@@ -509,9 +509,9 @@ function SecuritySection({
       <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
         <SettingsCardRow
           title={labels.title}
-          description={team ? labels.description : labels.upgradeDescription}
+          description={allowed ? labels.description : labels.upgradeDescription}
           control={
-            team ? (
+            allowed ? (
               <Switch
                 aria-label={labels.title}
                 checked={org.requireReverification === true}

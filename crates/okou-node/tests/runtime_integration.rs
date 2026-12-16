@@ -188,6 +188,28 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
             screen_recording: false,
         },
     };
+    api_server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/api/computer-use/hosts/enroll")
+                .header("authorization", "Bearer at_limit");
+            then.status(403).json_body(json!({
+                "error": {
+                    "code": "COMPUTER_LIMIT_REACHED",
+                    "message": "Remove a computer before connecting another."
+                }
+            }));
+        })
+        .await;
+    let denied = unauth_client
+        .enroll_host("at_limit", &enroll_body)
+        .await
+        .unwrap_err();
+    assert!(
+        denied
+            .to_string()
+            .contains("Remove a computer before connecting another.")
+    );
     let enrolled = unauth_client
         .enroll_host(&issued.access_token, &enroll_body)
         .await

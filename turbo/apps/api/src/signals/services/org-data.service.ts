@@ -10,10 +10,15 @@ import {
   type OrgMessageResponse,
   type OrgRole,
 } from "@okouai/api-contracts/contracts/org-members";
-import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
+import {
+  type OrgResponse,
+  isOrgTier,
+} from "@okouai/api-contracts/contracts/orgs";
 import { orgCache } from "@okouai/db/schema/org-cache";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
+import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
+import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
@@ -175,6 +180,19 @@ export const createdOrganizationsCount$ = command(
   },
 );
 
+function computerAllowance(tier: string, limit: number) {
+  const next = isOrgTier(tier)
+    ? ORG_PLAN_ENTITLEMENT_TIER_VALUES[tier].computerUpgradeTier
+    : null;
+  const target = next && ORG_PLAN_ENTITLEMENT_TIER_VALUES[next];
+  return {
+    computerLimit: limit,
+    ...(next && target && target.computerLimit > limit
+      ? { computerUpgrade: { tier: next, limit: target.computerLimit } }
+      : {}),
+  } satisfies Pick<OrgResponse, "computerLimit" | "computerUpgrade">;
+}
+
 function orgResponse(
   id: string,
   identity: OrgIdentity,
@@ -183,14 +201,22 @@ function orgResponse(
     | {
         readonly tier: string;
         readonly requireReverification: boolean;
+        readonly computerLimit: number | null;
+        readonly reverificationAllowed: boolean | null;
       }
     | undefined,
 ): OrgResponse {
+  const tier = meta?.tier ?? "limited-free-1";
   return {
     id,
     name: identity.name,
-    tier: meta?.tier ?? "limited-free-1",
-    ...(meta?.tier === "team"
+    tier,
+    ...computerAllowance(
+      tier,
+      meta?.computerLimit ??
+        ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit,
+    ),
+    ...(meta?.reverificationAllowed
       ? { requireReverification: meta.requireReverification }
       : {}),
     role,
@@ -206,6 +232,8 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
       .select({
         name: orgCache.name,
         createdBy: orgCache.createdBy,
+        computerLimit: orgPlanEntitlements.computerLimit,
+        reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
         meta: {
           tier: orgMetadata.tier,
           requireReverification: orgMetadata.requireReverification,
@@ -214,7 +242,11 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
       })
       .from(sql`(select 1) as s`)
       .leftJoin(orgMetadata, eq(orgMetadata.orgId, args.orgId))
-      .leftJoin(orgCache, eq(orgCache.orgId, args.orgId));
+      .leftJoin(orgCache, eq(orgCache.orgId, args.orgId))
+      .leftJoin(
+        orgPlanEntitlements,
+        eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+      );
     return {
       org:
         row?.name && args.orgRole
@@ -222,7 +254,13 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
               args.orgId,
               { name: row.name, createdBy: row.createdBy },
               args.orgRole,
-              row.meta ?? undefined,
+              row.meta
+                ? {
+                    ...row.meta,
+                    computerLimit: row.computerLimit,
+                    reverificationAllowed: row.reverificationAllowed,
+                  }
+                : undefined,
             )
           : null,
       onboardingComplete: row?.meta?.onboardingComplete ?? false,
@@ -250,9 +288,15 @@ export const orgDetail$ = command(
       db
         .select({
           tier: orgMetadata.tier,
+          computerLimit: orgPlanEntitlements.computerLimit,
+          reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
           requireReverification: orgMetadata.requireReverification,
         })
         .from(orgMetadata)
+        .leftJoin(
+          orgPlanEntitlements,
+          eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+        )
         .where(eq(orgMetadata.orgId, args.orgId))
         .limit(1),
       db

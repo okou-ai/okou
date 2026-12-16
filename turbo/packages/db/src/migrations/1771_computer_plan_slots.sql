@@ -1,0 +1,2 @@
+ALTER TABLE "computer_use_hosts" ADD COLUMN "plan_slot" integer;--> statement-breakpoint
+CREATE UNIQUE INDEX "idx_computer_use_hosts_active_plan_slot" ON "computer_use_hosts" USING btree ("org_id","user_id","plan_slot") WHERE plan_slot IS NOT NULL AND revoked_at IS NULL;

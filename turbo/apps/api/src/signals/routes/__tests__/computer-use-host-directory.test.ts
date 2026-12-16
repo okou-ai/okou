@@ -1,3 +1,4 @@
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
 
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -87,6 +88,7 @@ describe("standalone Computer Use host directory", () => {
     const peer = bdd.user({ orgId: member.orgId, orgRole: "org:member" });
     const foreign = bdd.user({ orgRole: "org:member" });
 
+    await publicPlanLifecycle(context, member).update("active");
     const stale = await api.startComputerUseHost(member, {
       hostName: "Stale Desktop",
     });
@@ -166,13 +168,6 @@ describe("standalone Computer Use host directory", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
 
-      await api.startComputerUseHost(member, {
-        hostName: "Other Online Desktop",
-      });
-      const boundHost = await api.startComputerUseHost(member, {
-        hostName: "Bound Offline Desktop",
-      });
-
       bdd.acceptStorageWrites();
       runs.acceptStorageDownloads();
       runs.acceptTelemetryIngest();
@@ -181,6 +176,14 @@ describe("standalone Computer Use host directory", () => {
         deliverOrganizationCreated(context, member),
         runs.configureRunnerGroup(),
       ]);
+
+      await publicPlanLifecycle(context, member).update("active");
+      await api.startComputerUseHost(member, {
+        hostName: "Other Online Desktop",
+      });
+      const boundHost = await api.startComputerUseHost(member, {
+        hostName: "Bound Offline Desktop",
+      });
 
       const sent = await chat.requestSendEvent(
         member,
@@ -267,6 +270,7 @@ describe("standalone Computer Use host directory", () => {
     const owner = createBddApi(context).user({ orgRole: "org:member" });
     const api = createComputerUseBddApi(context);
     const installationId = randomUUID();
+    await publicPlanLifecycle(context, owner).update("active");
     const first = await api.startComputerUseHost(owner, {
       installationId,
       hostName: "Studio",

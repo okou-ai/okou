@@ -11,6 +11,25 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.54.1](https://github.com/okou-ai/okou/compare/api-v3.54.0...api-v3.54.1) (2026-12-16)
+
+
+### Refactoring
+
+* eliminate forwarding adapters and single-caller wrappers across api, platform, cli, and connectors ([#56829](https://github.com/okou-ai/okou/issues/56829)) ([437fa43](https://github.com/okou-ai/okou/commit/437fa43dc14d9d4fc7be9f3bb643615c27a21999))
+* retire five released computer and workspace feature switches ([#56825](https://github.com/okou-ai/okou/issues/56825)) ([3277263](https://github.com/okou-ai/okou/commit/3277263857da0384e04aa86f14194eab1a378b2b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.51.1
+    * @okouai/connectors bumped to 3.32.9
+    * @okouai/core bumped to 8.975.1
+    * @okouai/db bumped to 3.24.6
+    * @okouai/pi-agent-runtime bumped to 1.57.4
+
 ## [3.54.0](https://github.com/okou-ai/okou/compare/api-v3.53.2...api-v3.54.0) (2026-12-16)
 
 

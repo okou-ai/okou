@@ -1131,6 +1131,38 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     XCTAssertEqual(operation.authentication.first?.errorType, "CancellationError")
   }
 
+  func testComputerLimitShowsRemovalGuidanceWithoutRevokingAccountAccess() async throws {
+    let rejected = expectation(description: "Computer limit shown")
+    let session = notificationTestSession()
+    defer { session.invalidateAndCancel() }
+    let message = "Remove a computer before connecting another."
+    URLProtocolFixture.boundary.set { connection in
+      connection.reply(
+        .object([
+          "error": .object([
+            "code": .string("COMPUTER_LIMIT_REACHED"), "message": .string(message),
+          ])
+        ]), status: 403)
+    }
+    let runtime = HostRuntime(
+      api: APIClient(
+        baseURL: URL(string: "https://api.example.test")!, version: "1.9.1", session: session),
+      executor: CommandExecutor(),
+      installationId: UUID().uuidString, hostName: "Mac", version: "1.9.1",
+      notifications: NotificationBoundary(),
+      tokenProvider: { _ in "clerk-session" },
+      onChange: { state in
+        if state.status == "error" {
+          XCTAssertEqual(state.authorityFailure, .computerLimitReached)
+          XCTAssertEqual(state.lastError, message)
+          rejected.fulfill()
+        }
+      })
+    await runtime.start()
+    await fulfillment(of: [rejected], timeout: 1)
+    await runtime.stop()
+  }
+
   func testOldAPIDoesNotFallBackToHostTokenRegistration() async throws {
     let unavailable = expectation(description: "Unsupported protocol shown to user")
     let configuration = URLSessionConfiguration.ephemeral

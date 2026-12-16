@@ -1,3 +1,4 @@
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { orgReadRoutes } from "../org-read";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
@@ -720,6 +721,31 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
+  it("shares the free computer limit across Desktop and Node and releases it on revocation", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const api = createComputerUseBddApi(context);
+    const body = runtimeBody();
+    const node = await accept(
+      sessionHosts().enroll({ headers: oauthHeaders, body }),
+      [200],
+    );
+    await api.requestStartComputerUseHost(owner, [403]);
+    await accept(
+      sessionHosts().revoke({
+        headers: { authorization: "Bearer " + node.body.hostCredential },
+        params: { hostId: node.body.hostId },
+        body: {},
+      }),
+      [200],
+    );
+    await api.startComputerUseHost(owner);
+    const rejected = await accept(
+      sessionHosts().enroll({ headers: oauthHeaders, body }),
+      [403],
+    );
+    expect(rejected.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
+  });
+
   it("keeps older shareable hosts on Pipe and hides unsupported shells", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const host = {
@@ -876,6 +902,44 @@ describe("Native Computer Use session authentication", () => {
         return device.id === deviceId;
       })?.sharing,
     ).toStrictEqual({ scope: "private" });
+  });
+
+  it("counts a shared computer only against its owner and frees the slot on removal", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const deviceId = await registerShareableNode(oauthHeaders);
+    const recipient = createBddApi(context).user({
+      orgId: owner.orgId,
+      orgRole: "org:member",
+    });
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const api = createComputerUseBddApi(context);
+    setProviderAuthority(recipient, "sess_" + recipient.userId);
+    setAuthToken(owner, "sess_" + owner.userId);
+    await accept(
+      devices.setSharing({
+        headers: sessionHeaders,
+        params: { deviceId },
+        body: { scope: "members", userIds: [recipient.userId] },
+      }),
+      [204],
+    );
+    await api.startComputerUseHost(recipient);
+    const denied = await api.requestStartComputerUseHost(owner, [403]);
+    expect(denied.body).toMatchObject({
+      error: { code: "COMPUTER_LIMIT_REACHED" },
+    });
+    signInDesktop(owner);
+    await accept(
+      devices.delete({
+        headers: sessionHeaders,
+        params: { deviceId },
+        body: undefined,
+      }),
+      [204],
+    );
+    await api.startComputerUseHost(owner);
   });
 
   it("keeps Node additions, shares and removals in the owner's history only", async () => {
@@ -1737,6 +1801,7 @@ describe("Native Computer Use session authentication", () => {
 
   it("enrolls okou-node via Clerk OAuth okou:gateway:host scope, isolates per-host credentials, and prevents revoked host resurrection", async () => {
     const { owner, oauthHeaders, mintOAuthHeaders } = standaloneOwner();
+    await publicPlanLifecycle(context, owner).update("active");
     // Node OAuth tokens must not authenticate ordinary user routes without matching oauthScope.
     const authMe = setupApp({ context, routes: authMeRoutes })(authContract);
     await accept(authMe.me({ headers: oauthHeaders }), [401]);
@@ -2265,6 +2330,7 @@ describe("Native Computer Use session authentication", () => {
       throw new Error("Expected an org admin");
     }
 
+    await publicPlanLifecycle(context, owner).update("active");
     const encode = (value: Record<string, unknown>) => {
       return Buffer.from(JSON.stringify(value)).toString("base64url");
     };
