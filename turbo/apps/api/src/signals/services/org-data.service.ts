@@ -18,7 +18,8 @@ import { orgCache } from "@okouai/db/schema/org-cache";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import {
-  teamComputerLimit,
+  computerAccessLimitAllowed,
+  resolveComputerAccessLimit,
   type ComputerPolicy,
 } from "./computer-access-limit";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
@@ -211,7 +212,7 @@ function orgResponse(
     | undefined,
 ): OrgResponse {
   const tier = meta?.tier ?? "limited-free-1";
-  const computerAccessLimit = teamComputerLimit(meta);
+  const computerAccessLimit = resolveComputerAccessLimit(meta);
   return {
     id,
     name: identity.name,
@@ -240,8 +241,7 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
         createdBy: orgCache.createdBy,
         computerLimit: orgPlanEntitlements.computerLimit,
         reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
-        planKey: orgPlanEntitlements.planKey,
-        planStatus: orgPlanEntitlements.status,
+        computerAccessLimitAllowed,
         // Keep nullable fields out of the joined group. Drizzle uses its
         // first column to decide whether the entire metadata row is absent.
         computerAccessHours: orgMetadata.computerAccessHours,
@@ -269,8 +269,7 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
                 ? {
                     ...row.meta,
                     computerAccessHours: row.computerAccessHours,
-                    planKey: row.planKey,
-                    planStatus: row.planStatus,
+                    computerAccessLimitAllowed: row.computerAccessLimitAllowed,
                     computerLimit: row.computerLimit,
                     reverificationAllowed: row.reverificationAllowed,
                   }
@@ -302,8 +301,7 @@ export const orgDetail$ = command(
       db
         .select({
           computerAccessHours: orgMetadata.computerAccessHours,
-          planKey: orgPlanEntitlements.planKey,
-          planStatus: orgPlanEntitlements.status,
+          computerAccessLimitAllowed,
           tier: orgMetadata.tier,
           computerLimit: orgPlanEntitlements.computerLimit,
           reverificationAllowed: orgPlanEntitlements.reverificationAllowed,

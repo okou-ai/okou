@@ -1525,7 +1525,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "a80fc74dc8dd5e22b983aebf0b610d43",
+    bodyHash: "e1f6230ffe30914a547762bac9952a67",
   },
   {
     schemaName: "public",

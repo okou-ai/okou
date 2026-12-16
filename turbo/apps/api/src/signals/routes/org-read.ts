@@ -1,5 +1,8 @@
 import { computerAccessHours } from "@okouai/api-contracts/validators/computer-access";
-import { computerAccessRollout$ } from "../services/computer-access-limit";
+import {
+  computerAccessLimitAllowed,
+  computerAccessRollout$,
+} from "../services/computer-access-limit";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
 import { remoteDeviceStatementTime } from "../services/remote-device-access";
 import { and, eq, sql } from "drizzle-orm";
@@ -283,7 +286,7 @@ const setComputerAccessLimit$ = command(
       SELECT ${orgMetadata.orgId}, ${orgMetadata.computerAccessHours} AS previous
       FROM ${orgMetadata} JOIN ${orgPlanEntitlements}
         ON ${eq(orgPlanEntitlements.orgId, orgMetadata.orgId)}
-      WHERE ${eq(orgMetadata.orgId, auth.orgId)} AND ${eq(orgPlanEntitlements.planKey, "team")} AND ${eq(orgPlanEntitlements.status, "active")}
+      WHERE ${eq(orgMetadata.orgId, auth.orgId)} AND ${computerAccessLimitAllowed}
       FOR UPDATE OF ${orgMetadata}
     ), changed AS (
       UPDATE ${orgMetadata} SET computer_access_hours = ${hours}

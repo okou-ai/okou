@@ -4922,6 +4922,13 @@
       "when": 1797420743713,
       "tag": "1781_retire_thread_framework_session",
       "breakpoints": true
+    },
+    {
+      "idx": 1782,
+      "version": "7",
+      "when": 1797430434119,
+      "tag": "1782_computer_access_limit_entitlement",
+      "breakpoints": true
     }
   ]
 }

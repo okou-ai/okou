@@ -34,6 +34,9 @@ export function orgPlanEntitlementColumns() {
     reverificationAllowed: boolean("reverification_allowed")
       .notNull()
       .default(false),
+    computerAccessLimitAllowed: boolean("computer_access_limit_allowed")
+      .notNull()
+      .default(false),
     // Applies only while this workspace is Free, including after a downgrade.
     freeMemberLimit: integer("free_member_limit").notNull().default(3),
     // Preserve any pre-existing Clerk limit when releasing the Free policy.

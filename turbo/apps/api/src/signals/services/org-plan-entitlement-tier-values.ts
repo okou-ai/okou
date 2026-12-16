@@ -4,6 +4,7 @@ interface OrgTierLimits {
   readonly computerLimit: number;
   readonly computerUpgradeTier: "pro" | "team" | null;
   readonly reverificationAllowed: boolean;
+  readonly computerAccessLimitAllowed: boolean;
   readonly planRank: number;
   readonly hostedSiteCustomDomainsAllowed: boolean;
   readonly baseConcurrencyLimit: number;
@@ -28,6 +29,7 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
     computerLimit: 1,
     computerUpgradeTier: "pro",
     reverificationAllowed: false,
+    computerAccessLimitAllowed: false,
     hostedSiteCustomDomainsAllowed: false,
     baseConcurrencyLimit: 2,
     canBuyConcurrency: false,
@@ -44,6 +46,7 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
     computerLimit: 5,
     computerUpgradeTier: "team",
     reverificationAllowed: false,
+    computerAccessLimitAllowed: false,
     hostedSiteCustomDomainsAllowed: true,
     baseConcurrencyLimit: 3,
     canBuyConcurrency: false,
@@ -60,6 +63,7 @@ export const ORG_PLAN_ENTITLEMENT_TIER_VALUES: Readonly<
     computerLimit: 100,
     computerUpgradeTier: null,
     reverificationAllowed: true,
+    computerAccessLimitAllowed: true,
     hostedSiteCustomDomainsAllowed: true,
     baseConcurrencyLimit: 10,
     canBuyConcurrency: true,
