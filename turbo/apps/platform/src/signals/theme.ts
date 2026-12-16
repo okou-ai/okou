@@ -94,6 +94,7 @@ function applyTheme(theme: "light" | "dark") {
   } else {
     document.documentElement.classList.remove("dark");
   }
+  window.dispatchEvent(new Event("okou-theme-change"));
 }
 
 const applyThemePreference$ = command(
@@ -212,11 +213,13 @@ function applyColorThemeDocumentAttributes(colorTheme: ColorTheme | undefined) {
   if (colorTheme === undefined) {
     delete root.dataset.gradientColorThemes;
     delete root.dataset.colorTheme;
+    window.dispatchEvent(new Event("okou-theme-change"));
     return;
   }
 
   root.dataset.gradientColorThemes = "";
   root.dataset.colorTheme = colorTheme;
+  window.dispatchEvent(new Event("okou-theme-change"));
 }
 
 /**

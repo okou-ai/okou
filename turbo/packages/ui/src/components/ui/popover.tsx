@@ -51,6 +51,7 @@ type PopoverPositionerProps = Pick<
 type PopoverContentProps = PopoverPrimitive.Popup.Props &
   PopoverPositionerProps & {
     positionerClassName?: string;
+    keepMounted?: boolean;
     portalContainer?: PopoverPrimitive.Portal.Props["container"];
   };
 
@@ -65,6 +66,7 @@ const PopoverContent = React.forwardRef<HTMLDivElement, PopoverContentProps>(
       collisionPadding,
       positionerClassName,
       portalContainer,
+      keepMounted,
       side = "bottom",
       sideOffset = 4,
       ...props
@@ -72,7 +74,10 @@ const PopoverContent = React.forwardRef<HTMLDivElement, PopoverContentProps>(
     ref,
   ) => {
     return (
-      <PopoverPrimitive.Portal container={portalContainer}>
+      <PopoverPrimitive.Portal
+        container={portalContainer}
+        keepMounted={keepMounted}
+      >
         <SafeAreaCollisionPadding requested={collisionPadding}>
           {(padding) => {
             return (
