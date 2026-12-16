@@ -611,8 +611,9 @@ filename, metadata, shared Material 3 playback controls, and Save and Share
 actions).
 Locally staged Text, Markdown, JSON, CSV, TSV, and log documents up to 256 KiB
 open the shared full-screen document reader (centered up to 768dp with 20dp
-phone / 32dp wide-detail horizontal insets, rendered Markdown or selectable
-plain text, and Save and Share actions).
+phone / 32dp wide-detail horizontal insets, rendered Markdown, native CSV/TSV
+tables, 2-space formatted syntax-highlighted JSON, or selectable plain text,
+and Save and Share actions).
 Restored server-only draft attachments route through the uploaded artifact
 preview.
 Previewable staged draft attachments in workspace composers (existing chats,
