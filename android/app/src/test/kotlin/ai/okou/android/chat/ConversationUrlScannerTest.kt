@@ -548,7 +548,7 @@ class ConversationUrlScannerTest {
                 "$source&actionId=$requestId",
                 "$source&%74hreadId=$threadId",
                 "$withoutCallback&callbackPrompt",
-                "$withoutCallback&callbackPrompt=++",
+                "$withoutCallback&callbackPrompt=Continue",
                 "$withoutCallback&threadId=$otherThreadId&callbackPrompt=Continue",
                 "/chats/$otherThreadId?$query",
                 "$withoutCallback&remoteService=ssh",

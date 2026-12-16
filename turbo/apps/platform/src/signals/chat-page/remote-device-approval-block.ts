@@ -60,16 +60,16 @@ export function parseRemoteDeviceApprovalUrl(
   }
   const parsed = parseApprovalParams(url.searchParams);
   const callbackPrompt = url.searchParams.get("callbackPrompt");
-  const legacyThreadIds = url.searchParams.getAll("threadId");
+  const queryThreadIds = url.searchParams.getAll("threadId");
   if (
     !context ||
     !chatActionIdMatches(threadId, context.threadId) ||
     !parsed ||
     callbackPrompt?.trim() === "" ||
-    legacyThreadIds.length > 1 ||
-    (legacyThreadIds[0] !== undefined &&
+    queryThreadIds.length > 1 ||
+    (queryThreadIds[0] !== undefined &&
       (callbackPrompt === null ||
-        !chatActionIdMatches(legacyThreadIds[0], context.threadId)))
+        !chatActionIdMatches(queryThreadIds[0], context.threadId)))
   ) {
     return { status: "invalid", originalUrl: value };
   }

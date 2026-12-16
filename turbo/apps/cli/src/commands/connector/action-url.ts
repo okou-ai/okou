@@ -24,19 +24,27 @@ function serializeCallbackActionUrl(
   return finalizedUrl.toString();
 }
 
-export function requireCallbackPrompt(
+export function finalizeActionUrl(
+  actionUrl: URL,
   callbackPrompt: string | undefined,
+  resolveThreadId = getOkouChatThreadId,
 ): string {
-  const normalizedPrompt = callbackPrompt?.trim();
+  const threadId = resolveThreadId()?.trim();
   if (
-    normalizedPrompt === undefined ||
-    normalizedPrompt === CALLBACK_PROMPT_PLACEHOLDER ||
-    normalizedPrompt === "<next step>"
+    threadId &&
+    (callbackPrompt === undefined ||
+      callbackPrompt.trim() === CALLBACK_PROMPT_PLACEHOLDER ||
+      callbackPrompt.trim() === "<next step>")
   ) {
     throw new Error(
       "Web Chat actions require --callback-prompt. Describe the task and the next step after approval without including secrets.",
     );
   }
+  if (callbackPrompt === undefined) {
+    return actionUrl.toString();
+  }
+
+  const normalizedPrompt = callbackPrompt.trim();
   if (!normalizedPrompt) {
     throw new Error("--callback-prompt cannot be empty");
   }
@@ -45,19 +53,7 @@ export function requireCallbackPrompt(
       `--callback-prompt is too long. ${CALLBACK_PROMPT_GUIDANCE}`,
     );
   }
-  return normalizedPrompt;
-}
 
-export function finalizeActionUrl(
-  actionUrl: URL,
-  callbackPrompt: string | undefined,
-  resolveThreadId = getOkouChatThreadId,
-): string {
-  const threadId = resolveThreadId()?.trim();
-  if (!threadId && callbackPrompt === undefined) {
-    return actionUrl.toString();
-  }
-  const normalizedPrompt = requireCallbackPrompt(callbackPrompt);
   if (!threadId) {
     throw new Error(
       "--callback-prompt requires the current web chat and its execution context",

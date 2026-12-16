@@ -52,10 +52,10 @@ function authorizationLink(
   const url = new URL(`http://localhost/chats/${context.resourceId}`);
   url.searchParams.set("remoteConnectionApproval", deviceId);
   url.searchParams.set("reason", reason);
+  url.searchParams.set("actionId", actionId);
   if (callbackPrompt !== undefined) {
     url.searchParams.set("callbackPrompt", callbackPrompt);
   }
-  url.searchParams.set("actionId", actionId);
   return url.href;
 }
 
@@ -194,7 +194,7 @@ test("cancelling one device request leaves its policy alone and a later card app
   const second = authorizationLink(
     actionId,
     "Check the deployment.",
-    "Resume + report.",
+    "Resume + report",
   );
   const continuations: unknown[] = [];
   installMessageExperienceChat({
@@ -239,7 +239,7 @@ test("cancelling one device request leaves its policy alone and a later card app
     expect(continuations).toMatchObject([
       {
         threadId: context.resourceId,
-        prompt: "Resume + report.",
+        prompt: "Resume + report",
         clientEventId: actionId,
       },
     ]);

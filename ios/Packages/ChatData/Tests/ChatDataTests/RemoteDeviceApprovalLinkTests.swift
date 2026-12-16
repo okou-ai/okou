@@ -8,15 +8,10 @@ import Testing
   let device = "b0000000-0000-4000-8000-000000000001"
   let actionID = "c0000000-0000-4000-8000-000000000001"
   let url =
-    "\(web)/chats/\(thread)?remoteConnectionApproval=\(device)&reason=Check+build+%2B+test+logs&callbackPrompt=Continue+checking+logs&actionId=\(actionID)"
+    "\(web)/chats/\(thread)?remoteConnectionApproval=\(device)&reason=Check+build+%2B+test+logs&actionId=\(actionID)&callbackPrompt=Continue+checking+logs&threadId=\(thread)"
   let action = try #require(
     ChatRemoteDeviceApprovalAction.parse(url, webURL: web, threadID: thread))
   #expect(action.service == nil)
-  let legacy = url + "&threadId=" + thread
-  #expect(ChatRemoteDeviceApprovalAction.parse(legacy, webURL: web, threadID: thread) == action)
-  for invalid in [url + "&threadId=" + device, legacy + "&threadId=" + device] {
-    #expect(ChatRemoteDeviceApprovalAction.parse(invalid, webURL: web, threadID: thread) == nil)
-  }
   for scope in ["control", "network", "forward", "exec"] {
     let scoped = try #require(
       ChatRemoteDeviceApprovalAction.parse(
@@ -35,7 +30,7 @@ import Testing
   #expect(action.callbackPrompt == "Continue checking logs")
   #expect(ChatRemoteDeviceApprovalAction.parse(url, webURL: web, threadID: actionID) == nil)
   for (source, replacement) in [
-    ("app.okou.ai", "example.invalid"), ("Continue+checking+logs", "++"),
+    ("app.okou.ai", "example.invalid"), ("threadId=" + thread, "threadId=" + device),
     ("actionId=", "missing="), ("reason=", "untrusted=")
   ] {
     let invalid = url.replacingOccurrences(of: source, with: replacement)

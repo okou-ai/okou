@@ -29,7 +29,7 @@ class RemoteDeviceApprovalUrlTest {
             )
         for ((param, expected) in cases) {
             val url =
-                "https://app.okou.ai/chats/${threadId.uppercase()}?remoteConnectionApproval=${deviceId.uppercase()}&remoteService=$param&reason=Check+logs&callbackPrompt=Resume+%2B+report&actionId=${actionId.uppercase()}"
+                "https://app.okou.ai/chats/${threadId.uppercase()}?remoteConnectionApproval=${deviceId.uppercase()}&remoteService=$param&actionId=${actionId.uppercase()}&reason=Check+logs&threadId=$threadId&callbackPrompt=Resume+%2B+report"
             assertEquals(
                 ConversationActionBlock.RemoteDevice(
                     url,
