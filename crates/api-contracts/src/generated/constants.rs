@@ -173,6 +173,9 @@ pub mod runners {
     /// HTTP header identifying the target Runner heartbeat generation.
     pub const HEARTBEAT_GENERATION_HEADER: &str = "x-okou-runner-heartbeat-generation";
 
+    /// Instructions for a follow-up that starts without native conversation history.
+    pub const NATIVE_CONTEXT_RECOVERY_PROMPT: &str = "This Run did not resume the earlier native conversation context. Before processing the current request, you must run `okou chat messages --output-dir /tmp/okou-chat-history`, read and understand this Thread's earlier messages, and then continue the current request using that context. Chat history files are temporary caches. Store them under `/tmp`, outside personal memory. If removed, synchronize again.";
+
     /// Official token kind; the API still authenticates the secret and winning claim.
     pub const OFFICIAL_RUNNER_TOKEN_PREFIX: &str = "vm0_official_";
 
