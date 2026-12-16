@@ -1,4 +1,3 @@
-import { onlyServiceRoutes } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { personalPermissionCondition } from "./connector-tool-policy";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import type {
@@ -204,7 +203,6 @@ const builtinPermissionNames$ = command(
     const [entry] = await db
       .select({
         firewall: connectorCatalogEntries.firewall,
-        mcp: connectorCatalogEntries.mcp,
       })
       .from(connectorCatalog)
       .innerJoin(
@@ -219,10 +217,6 @@ const builtinPermissionNames$ = command(
     const firewall = entry?.firewall;
     if (!firewall) {
       return undefined;
-    }
-    const servicesOnly = onlyServiceRoutes(entry.mcp ?? undefined);
-    if (servicesOnly && firewall.kind !== "mcp") {
-      return new Set<string>();
     }
     if (firewall.kind === "none") {
       return new Set([UNKNOWN_PERMISSION_GRANT]);
@@ -241,7 +235,8 @@ const builtinPermissionNames$ = command(
         return name;
       }),
     );
-    if (firewall.http && !servicesOnly) {
+    // Direct MCP services also use the Runner's HTTP fallback policy.
+    if (firewall.http) {
       names.add(UNKNOWN_PERMISSION_GRANT);
     }
     // Only a confirmed request can introduce a custom name. A reset removes
