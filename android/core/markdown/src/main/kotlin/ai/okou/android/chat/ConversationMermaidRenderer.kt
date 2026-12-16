@@ -37,7 +37,7 @@ private enum class RasterSize(val scale: Double, val side: Double, val pixels: D
 
 private val diagramDensity = Density(1f)
 
-internal data class MermaidRenderRequest(
+data class MermaidRenderRequest(
     val source: String,
     val surface: Int,
     val card: Int,
@@ -47,12 +47,11 @@ internal data class MermaidRenderRequest(
     val accentText: Int,
 )
 
-internal data class MermaidRenderResult(val bitmap: Bitmap?)
+data class MermaidRenderResult(val bitmap: Bitmap?)
 
-internal val LocalConversationMermaidRenderer =
-    compositionLocalOf<ConversationMermaidRenderer?> { null }
+val LocalConversationMermaidRenderer = compositionLocalOf<ConversationMermaidRenderer?> { null }
 
-internal class ConversationMermaidRenderer(context: Context) {
+class ConversationMermaidRenderer(context: Context) {
     private val rendering = Mutex()
     private val textMeasurer by lazy {
         TextMeasurer(

@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.conversationMermaidExamples
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance

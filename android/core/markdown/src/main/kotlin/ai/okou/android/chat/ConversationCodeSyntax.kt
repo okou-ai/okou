@@ -144,10 +144,10 @@ private fun codeLanguage(info: String) =
         else -> null
     }
 
-internal fun codeLanguageName(info: String): String =
+fun codeLanguageName(info: String): String =
     codeLanguage(info)?.first ?: if (info.equals("mermaid", ignoreCase = true)) "Mermaid" else info
 
-internal fun codeHighlight(
+fun codeHighlight(
     text: String,
     language: String?,
     colors: ColorScheme,

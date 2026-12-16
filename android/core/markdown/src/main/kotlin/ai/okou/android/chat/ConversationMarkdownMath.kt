@@ -20,22 +20,21 @@ import org.commonmark.parser.block.BlockStart
 import org.commonmark.parser.block.MatchedBlockParser
 import org.commonmark.parser.block.ParserState
 
-internal const val ConversationMathAnnotation = "conversation-math"
+const val ConversationMathAnnotation = "conversation-math"
 internal const val MaxMathSourceLength = 10_000
 
-internal data class MathFormula(val raw: String, val source: String?)
+data class MathFormula(val raw: String, val source: String?)
 
-internal class MarkdownMathInline(var formula: MathFormula) : CustomNode()
+class MarkdownMathInline(var formula: MathFormula) : CustomNode()
 
-internal class MarkdownMathBlock(val formula: MathFormula) : CustomBlock()
+class MarkdownMathBlock(val formula: MathFormula) : CustomBlock()
 
-internal fun renderableMathSource(source: String): String? =
+fun renderableMathSource(source: String): String? =
     source.trim().takeIf { it.isNotEmpty() && it.length <= MaxMathSourceLength && '\u0000' !in it }
 
-internal fun String.mayContainMarkdownMath(): Boolean =
-    "$$" in this || "\\(" in this || "\\[" in this
+fun String.mayContainMarkdownMath(): Boolean = "$$" in this || "\\(" in this || "\\[" in this
 
-internal fun FencedCodeBlock.isMathFence(): Boolean =
+fun FencedCodeBlock.isMathFence(): Boolean =
     info.orEmpty().takeWhile { !it.isWhitespace() }.equals("math", ignoreCase = true)
 
 internal object MarkdownMathInlineParserFactory : InlineContentParserFactory {
@@ -235,14 +234,14 @@ internal fun restoreMathTableSource(document: Node, source: String) {
     visit(document, emptyList())
 }
 
-internal sealed interface QuotedMathPart {
+sealed interface QuotedMathPart {
     data class Text(val value: String) : QuotedMathPart
 
     data class Formula(val formula: MathFormula, val displayMode: Boolean) : QuotedMathPart
 }
 
 /** Feedback quotes are plain text with optional math, as on Web. */
-internal fun splitQuotedMath(text: String): List<QuotedMathPart> = buildList {
+fun splitQuotedMath(text: String): List<QuotedMathPart> = buildList {
     var textOffset = 0
     var cursor = 0
     var atLineStart = true

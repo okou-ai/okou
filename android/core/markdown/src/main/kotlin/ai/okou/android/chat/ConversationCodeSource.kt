@@ -4,15 +4,15 @@ import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.Node
 
-internal const val ConversationCodePreviewLines = 12
+const val ConversationCodePreviewLines = 12
 
-internal data class ConversationCodeTarget(
+data class ConversationCodeTarget(
     val messageId: String,
     val bodyIndex: Int,
     val path: String,
 )
 
-internal data class ConversationCodeSource(
+data class ConversationCodeSource(
     val language: String?,
     val text: String,
     val closed: Boolean = false,
@@ -40,10 +40,10 @@ internal data class ConversationCodeSource(
 
 private val codeLineEnding = Regex("\r\n|\r|\n")
 
-internal fun String.markdownLineEndings(): List<String> =
+fun String.markdownLineEndings(): List<String> =
     codeLineEnding.findAll(this).map { it.value }.toList() + ""
 
-internal fun Node.conversationCodeSource(lineEndings: List<String>): ConversationCodeSource? {
+fun Node.conversationCodeSource(lineEndings: List<String>): ConversationCodeSource? {
     val literal =
         when (this) {
             is FencedCodeBlock -> literal
@@ -72,7 +72,7 @@ internal fun Node.conversationCodeSource(lineEndings: List<String>): Conversatio
     return ConversationCodeSource(language, source, closed = fence?.closingFenceLength != null)
 }
 
-internal fun codeDisplayText(source: String): String {
+fun codeDisplayText(source: String): String {
     val normalized = source.replace("\r\n", "\n").replace('\r', '\n').removeSuffix("\n")
     if ('\t' !in normalized) return normalized
     return buildString(normalized.length) {

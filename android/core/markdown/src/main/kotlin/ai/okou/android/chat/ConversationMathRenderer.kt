@@ -18,19 +18,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal data class MathRenderRequest(
+data class MathRenderRequest(
     val source: String,
     val displayMode: Boolean,
     @field:ColorInt val ink: Int,
 )
 
-internal data class MathDisplayMetrics(
+data class MathDisplayMetrics(
     val widthEm: Float,
     val ascentEm: Float,
     val descentEm: Float,
 )
 
-internal sealed interface MathRenderOutput {
+sealed interface MathRenderOutput {
     class Ready(
         val metrics: MathDisplayMetrics,
         val painter: (fontSizePx: Float) -> (Canvas) -> Unit,
@@ -39,16 +39,15 @@ internal sealed interface MathRenderOutput {
     data object Unavailable : MathRenderOutput
 }
 
-internal interface ConversationMathRenderer {
+interface ConversationMathRenderer {
     fun cached(request: MathRenderRequest): MathRenderOutput?
 
     suspend fun render(request: MathRenderRequest): MathRenderOutput
 }
 
-internal val LocalConversationMathRenderer =
-    staticCompositionLocalOf<ConversationMathRenderer?> { null }
+val LocalConversationMathRenderer = staticCompositionLocalOf<ConversationMathRenderer?> { null }
 
-internal class RaTeXMathRenderer(context: Context) : ConversationMathRenderer {
+class RaTeXMathRenderer(context: Context) : ConversationMathRenderer {
     private val assets = context.applicationContext.assets
     private val renderLock = Mutex()
     private val fonts = mutableMapOf<String, Typeface>()
