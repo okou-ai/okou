@@ -77,7 +77,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
@@ -200,7 +199,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Let Team admins limit how long members can grant computer access.",
-    enabled: false,
+    enabled: true,
   },
   [FeatureSwitchKey.DocuSignConnector]: {
     maintainer: "yuma@okou.ai",
