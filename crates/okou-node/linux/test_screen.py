@@ -41,7 +41,42 @@ class UserManager(dbus.service.Object):
         )
 
 
+class IdleManager(dbus.service.Object):
+    @dbus.service.method("org.freedesktop.login1.Manager", in_signature="ssss",
+                         out_signature="h")
+    def Inhibit(self, what, who, why, mode):
+        if (what, mode) != ("idle", "block"):
+            raise dbus.DBusException("Unexpected inhibitor")
+        reader, writer = os.pipe()
+        self.reader = os.fdopen(reader, "rb")
+        try:
+            return dbus.types.UnixFd(writer)
+        finally:
+            os.close(writer)
+
+
+class MutterDisplay(dbus.service.Object):
+    @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
+    def Get(self, interface, prop):
+        if (interface, prop) != ("org.gnome.Mutter.DisplayConfig", "PowerSaveMode"):
+            raise dbus.DBusException("Unexpected property")
+        return dbus.Int32(self.mode)
+
+    @dbus.service.method(PROPS, in_signature="ssv")
+    def Set(self, interface, prop, value):
+        self.Get(interface, prop)
+        self.mode = value
+
+
 class PendingPortal(dbus.service.Object):
+    @dbus.service.method("org.freedesktop.portal.Inhibit", in_signature="sua{sv}",
+                         out_signature="o", sender_keyword="sender")
+    def Inhibit(self, window, flags, options, sender):
+        if self.inhibit_error:
+            raise dbus.DBusException("Unavailable", name=self.inhibit_error)
+        self.holds[sender] = flags
+        return "/org/freedesktop/portal/desktop/request/" + sender[1:].replace(".", "_") + "/hold"
+
     @dbus.service.method(
         "org.freedesktop.portal.RemoteDesktop",
         in_signature="a{sv}",
@@ -68,7 +103,12 @@ class ScreenTest(unittest.TestCase):
         cls.portal_name = dbus.service.BusName(
             "org.freedesktop.portal.Desktop", bus, do_not_queue=True
         )
+        cls.mutter_name = dbus.service.BusName(
+            "org.gnome.Mutter.DisplayConfig", bus, do_not_queue=True
+        )
+        cls.display = MutterDisplay(bus, "/org/gnome/Mutter/DisplayConfig")
         cls.portal = PendingPortal(bus, "/org/freedesktop/portal/desktop")
+        cls.idle = IdleManager(bus, "/org/freedesktop/login1")
         cls.manager = UserManager(bus, "/org/freedesktop/systemd1")
         cls.seat = LoginObject(bus, SEAT)
         cls.session = LoginObject(bus, SESSION)
@@ -77,6 +117,10 @@ class ScreenTest(unittest.TestCase):
         cls.addClassCleanup(loop.quit)
 
     def setUp(self):
+        self.portal.holds = {}
+        self.portal.inhibit_error = None
+        self.idle.reader = None
+        self.display.mode = 3
         self.seat.properties = {"ActiveSession": ("c1", dbus.ObjectPath(SESSION))}
         self.session.properties = {
             "Active": True,
@@ -164,12 +208,12 @@ class ScreenTest(unittest.TestCase):
 
     def test_capture_limits_keep_the_source_aspect_ratio(self):
         for flags, source, expected in [
-            (0, "3840x2160", (1920, 1080)),
+            (1, "3840x2160", (1920, 1080)),
             (5, "3840x2160", (3840, 2160)),
             (13, "3840x2160", (1920, 1080)),
-            (16, "3840x2400", (2304, 1440)),
-            (24, "4096x2160", (3840, 2024)),
-            (24, "1280x720", (1280, 720)),
+            (17, "3840x2400", (2304, 1440)),
+            (25, "4096x2160", (3840, 2024)),
+            (25, "1280x720", (1280, 720)),
         ]:
             with self.subTest(flags=flags, source=source):
                 # EOF before the transport choice stops capture after the header.
@@ -195,17 +239,17 @@ class ScreenTest(unittest.TestCase):
             node = self.helper("--seat", path)
             with listener.accept()[0] as channel:
                 greeter = self.helper("--greeter", channel=channel)
-            node.stdin.write(b"0\nR\n")
+            node.stdin.write(b"1\nR\n")
             node.stdin.flush()
             self.assertTrue(
                 select.select([node.stdout], [], [], 5)[0], "No screen header"
             )
             width, height, codec = struct.unpack(">HHB", node.stdout.read(5))
             self.assertGreater(width * height, 0)
-            self.assertEqual(codec, 3)
+            self.assertEqual(codec, 1)
             kind, size = struct.unpack(">BI", node.stdout.read(5))
             self.assertEqual(kind, 1)
-            self.assertTrue(node.stdout.read(size).startswith(b"\xff\xd8"))
+            self.assertTrue(node.stdout.read(size).startswith(b"\x00\x00\x00\x01"))
             self.seat.PropertiesChanged(
                 "org.freedesktop.login1.Seat",
                 {"ActiveSession": ("2", dbus.ObjectPath("/new"))},
@@ -217,30 +261,73 @@ class ScreenTest(unittest.TestCase):
     def test_reconnection_uses_the_signed_in_accounts_current_display(self):
         self.session.properties.update(Class="user")
         node = self.helper("--seat", "/unavailable")
-        output, error = node.communicate(b"0\n", timeout=5)
+        output, error = node.communicate(b"1\n", timeout=5)
         self.assertEqual(node.returncode, 0, error)
         width, height, codec = struct.unpack(">HHB", output)
         self.assertGreater(width * height, 0)
-        self.assertEqual(codec, 3)
+        self.assertEqual(codec, 1)
+
+    def test_inhibit_refusal_keeps_capture_available_without_a_system_hold(self):
+        self.portal.inhibit_error = "org.freedesktop.portal.Error.NotAllowed"
+        node = self.helper()
+        output, error = node.communicate(b"1\n", timeout=5)
+        self.assertEqual(node.returncode, 0, error)
+        self.assertEqual(len(output), 5)
+        self.assertIsNone(self.idle.reader)
+
+    def test_x11_without_portal_holds_logind_fd_until_disconnect(self):
+        self.portal.inhibit_error = "org.freedesktop.DBus.Error.UnknownMethod"
+        node = self.helper()
+        node.stdin.write(b"1\n")
+        node.stdin.flush()
+        self.assertTrue(select.select([node.stdout], [], [], 5)[0])
+        self.assertEqual(len(node.stdout.read(5)), 5)
+        with self.idle.reader as reader:
+            self.assertFalse(select.select([reader], [], [], 0)[0])
+            node.communicate(timeout=5)
+            self.assertTrue(select.select([reader], [], [], 2)[0])
+            self.assertEqual(reader.read(), b"")
+
+    def test_idle_and_suspend_inhibitors_follow_each_screen_connection(self):
+        bus = dbus.SessionBus()
+        first, second = self.helper(), self.helper()
+        for proc in (first, second):
+            proc.stdin.write(b"1\n")
+            proc.stdin.flush()
+            self.assertTrue(select.select([proc.stdout], [], [], 5)[0])
+            self.assertEqual(len(proc.stdout.read(5)), 5)
+        a, b = self.portal.holds
+        self.assertEqual(self.portal.holds, {a: 12, b: 12})
+        self.assertTrue(bus.name_has_owner(a))
+        first.kill()
+        first.wait(timeout=5)
+        self.assertFalse(bus.name_has_owner(a))
+        self.assertTrue(bus.name_has_owner(b))
+        second.communicate(timeout=5)
+        self.assertFalse(bus.name_has_owner(b))
 
     def test_seat_change_cancels_pending_wayland_portal(self):
         self.session.properties.update(Class="user", Type="wayland")
         self.portal.pending = threading.Event()
         node = self.helper("--seat", "/unavailable")
+        node.stdin.write(b"1\nR\n")
+        node.stdin.flush()
         self.assertTrue(self.portal.pending.wait(timeout=5))
+        self.assertEqual(self.display.mode, 0)
+        self.assertEqual(self.portal.holds, {})
         self.seat.PropertiesChanged(
             "org.freedesktop.login1.Seat",
             {"ActiveSession": ("2", dbus.ObjectPath("/new"))},
             [],
         )
-        output, error = node.communicate(b"0\nR\n", timeout=5)
+        output, error = node.communicate(timeout=5)
         self.assertEqual(output, b"")
         self.assertIn(b"PermissionError", error)
 
     def test_wayland_greeter_requires_a_different_capture_backend(self):
         self.session.properties.update(Type="wayland")
         greeter = self.helper("--greeter")
-        output, error = greeter.communicate(b"0\nR\n", timeout=5)
+        output, error = greeter.communicate(b"1\nR\n", timeout=5)
         self.assertEqual(output, b"")
         self.assertIn(b"PermissionError", error)
 
@@ -249,14 +336,14 @@ class ScreenTest(unittest.TestCase):
             Class="user", User=(dbus.UInt32(os.getuid() + 1), dbus.ObjectPath("/"))
         )
         node = self.helper("--seat", "/unavailable")
-        output, error = node.communicate(b"0\nR\n", timeout=5)
+        output, error = node.communicate(b"1\nR\n", timeout=5)
         self.assertEqual(output, b"")
         self.assertIn(b"PermissionError", error)
 
     def test_greeter_service_rechecks_the_session_before_opening_x11(self):
         self.session.properties.update(Class="user")
         greeter = self.helper("--greeter")
-        output, error = greeter.communicate(b"0\nR\n", timeout=5)
+        output, error = greeter.communicate(b"1\nR\n", timeout=5)
         self.assertEqual(output, b"")
         self.assertIn(b"PermissionError", error)
 
