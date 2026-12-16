@@ -1,5 +1,5 @@
 {
-  "id": "5f95e7b7-4885-4339-942c-010c8eb091ab",
+  "id": "aed443a7-a655-49a4-a718-5f4120c7a1e8",
   "prevId": "a063a77a-c015-46a3-b6be-6ee9678c3d21",
   "version": "7",
   "dialect": "postgresql",
@@ -2767,7 +2767,7 @@
       "checkConstraints": {
         "chk_audit_events_type": {
           "name": "chk_audit_events_type",
-          "value": "\"audit_events\".\"type\" IN ('connector', 'remote_device')"
+          "value": "\"audit_events\".\"type\" IN ('connector', 'remote_device', 'security')"
         },
         "chk_audit_events_outcome": {
           "name": "chk_audit_events_outcome",
@@ -36439,48 +36439,6 @@
       },
       "definition": "\n  WITH definitions(name, task, blueprint) AS (\n    VALUES ('morning-brief', 'morning-brief', 'daily-delivery'),\n           ('internal-test-morning-brief', 'morning-brief', 'daily-delivery'),\n           ('agent-suggestions', 'suggestions', 'hourly-check'),\n           ('proactive-learning', 'learning', 'nightly-learning')\n  ), installations AS (\n    SELECT w.org_id, w.owner_user_id AS user_id, d.task, d.blueprint, w.id\n    FROM workflows w JOIN definitions d ON d.name = w.official_definition_name\n    WHERE w.visibility = 'private'\n  ), owners AS (\n    SELECT org_id, user_id, task FROM installations\n    UNION\n    SELECT org_id, user_id, 'morning-brief' FROM morning_brief_enrollments\n    WHERE state IN ('pending', 'cancelled')\n    UNION\n    SELECT m.org_id, m.user_id, d.task FROM org_members_metadata m\n    CROSS JOIN (VALUES ('suggestions'), ('learning')) d(task)\n    WHERE m.proactive_suggestions_enabled IS TRUE\n  )\n  SELECT o.org_id, o.user_id, o.task,\n    CASE WHEN o.task = 'morning-brief'\n      THEN COALESCE(a.official_intended_enabled, e.state = 'pending', false)\n      ELSE COALESCE(m.proactive_suggestions_enabled, false)\n    END AS intended_enabled,\n    COALESCE(a.enabled, false) AS enabled,\n    COALESCE(a.timezone, CASE WHEN o.task = 'suggestions' THEN 'UTC' ELSE m.timezone END) AS timezone,\n    a.next_run_at, a.last_run_at, a.last_run_id,\n    COALESCE(a.consecutive_failures, 0) AS consecutive_failures,\n    a.official_reconciliation_status AS reconciliation_status,\n    a.deferred_anchor_at, a.deferred_until, a.deferred_reason,\n    t.id AS chat_thread_id, a.id IS NOT NULL AS installed, m.timezone AS member_timezone\n  FROM owners o\n  LEFT JOIN installations i USING (org_id, user_id, task)\n  LEFT JOIN workflow_automations a ON a.workflow_id = i.id\n    AND a.org_id = o.org_id AND a.owner_user_id = o.user_id\n    AND a.official_blueprint_key = i.blueprint AND a.kind = 'schedule' AND a.schedule_type = 'cron'\n  LEFT JOIN morning_brief_enrollments e ON o.task = 'morning-brief'\n    AND e.org_id = o.org_id AND e.user_id = o.user_id\n  LEFT JOIN org_members_metadata m ON m.org_id = o.org_id AND m.user_id = o.user_id\n  LEFT JOIN workflow_user_automation_threads b ON b.workflow_id = i.id\n    AND b.org_id = o.org_id AND b.user_id = o.user_id\n  LEFT JOIN chat_threads t ON t.id = b.chat_thread_id AND t.org_id = o.org_id AND t.user_id = o.user_id\n  WHERE e.state IS DISTINCT FROM 'departed'\n",
       "name": "legacy_proactive_schedules",
-      "schema": "public",
-      "isExisting": false,
-      "with": {
-        "securityInvoker": true
-      },
-      "materialized": false
-    },
-    "public.remote_computer_services": {
-      "columns": {
-        "connection_id": {
-          "name": "connection_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "service": {
-          "name": "service",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "action": {
-          "name": "action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "definition": "\n  WITH decisions AS (\n    SELECT g.connection_id, h.user_id, g.service AS operation, g.action, g.expires_at,\n      h.supported_capabilities @> '[\"node.resources.v1\"]'::jsonb AS resources,\n      h.supported_capabilities @> '[\"node.screen.v2\"]'::jsonb AS desktop\n    FROM remote_service_grants g JOIN computer_use_hosts h ON h.id = g.connection_id\n    UNION ALL\n    SELECT connection_id, user_id, service, action, expires_at, false, false\n    FROM remote_member_grants\n    UNION ALL\n    -- Device-wide legacy grants include forwarding but predate resources.\n    SELECT h.id, h.user_id, 'forward', 'allow', h.access_expires_at, false, false\n    FROM computer_use_hosts h\n    WHERE h.access_allowed AND NOT EXISTS (\n      SELECT 1 FROM remote_service_grants g WHERE g.connection_id = h.id\n    )\n  ), applicable AS (\n    SELECT *, CASE WHEN operation = 'forward' THEN 'network' ELSE 'control' END AS service\n    FROM decisions\n    WHERE (operation <> 'desktop' OR desktop) AND (operation <> 'resources' OR resources)\n  )\n  SELECT connection_id, user_id, service,\n    CASE WHEN bool_or(action = 'deny') THEN 'deny'\n         WHEN bool_and(action = 'allow') AND count(*) =\n           CASE WHEN service = 'network' THEN 1 ELSE 2 + desktop::int + resources::int END\n           THEN 'allow'\n         ELSE 'ask' END AS action,\n    min(expires_at) AS expires_at\n  FROM applicable\n  GROUP BY connection_id, user_id, service, desktop, resources\n",
-      "name": "remote_computer_services",
       "schema": "public",
       "isExisting": false,
       "with": {

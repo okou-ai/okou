@@ -261,7 +261,7 @@ function mockGithubCatalog() {
 async function openAccessHistory(path = "/?settings=access-history") {
   await setupPage({ context, path });
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
-  await within(dialog).findByRole("heading", { name: "Access history" });
+  await within(dialog).findByRole("heading", { name: "Audit Logs" });
   return dialog;
 }
 
@@ -279,7 +279,7 @@ function hasControl(role: "button" | "link", label: string): boolean {
   });
 }
 
-test("opens Access history from the Settings navigation", async () => {
+test("opens Audit Logs from the Settings navigation", async () => {
   mockDevices();
   context.mocks.api(auditEventsContract.list, ({ respond }) => {
     return respond(200, { events: [...SAMPLE_EVENTS], nextCursor: null });
@@ -289,14 +289,46 @@ test("opens Access history from the Settings navigation", async () => {
     path: "/?settings=preference",
   });
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
-  click(await findControl("button", "Access history", dialog));
+  click(await findControl("button", "Audit Logs", dialog));
 
-  await within(dialog).findByRole("heading", { name: "Access history" });
+  await within(dialog).findByRole("heading", { name: "Audit Logs" });
   await findControl("button", /^Yuma Mac.*Device access approved/u, dialog);
   expect(new URLSearchParams(window.location.search).get("settings")).toBe(
     "access-history",
   );
 });
+
+test.each([
+  ["success", /^CLI device approval.*Identity check passed/u],
+  ["denied", /^CLI device approval.*Verification required/u],
+] as const)(
+  "distinguishes identity check %s from a completed grant",
+  async (outcome, label) => {
+    mockDevices();
+    context.mocks.api(auditEventsContract.list, ({ respond }) => {
+      return respond(200, {
+        events: [
+          {
+            ...SAMPLE_EVENTS[0],
+            type: "security",
+            action: "verification.checked",
+            outcome,
+            deviceId: null,
+            deviceName: null,
+            threadId: null,
+            threadTitle: null,
+            details: { operation: "cliApproval" },
+          },
+        ],
+        nextCursor: null,
+      });
+    });
+    const dialog = await openAccessHistory();
+    const row = await findControl("button", label, dialog);
+    click(row);
+    expect(queryAllByRoleFast("link", eventItem(row))).toHaveLength(0);
+  },
+);
 
 test("names the granted permissions and expands their details in place", async () => {
   mockNow(new Date("2026-12-09T10:30:00.000Z"), context.signal);
@@ -473,6 +505,7 @@ test("offers the events of each resource type and filters by the chosen one", as
     }),
   ).toStrictEqual([
     "All events",
+    "Identity check",
     "Account connected",
     "Account disconnected",
     "Default account changed",
@@ -511,7 +544,7 @@ test("offers the events of each resource type and filters by the chosen one", as
 });
 
 test.each(["limited-free-1", "pro"] as const)(
-  "opens the plan chooser from the %s access history preview",
+  "opens the plan chooser from the %s audit logs preview",
   async (tier) => {
     context.mocks.data.org({ tier, role: "admin" });
     mockDevices();
@@ -531,7 +564,7 @@ test.each(["limited-free-1", "pro"] as const)(
   },
 );
 
-test("directs members to an admin for the full access history", async () => {
+test("directs members to an admin for the full audit logs", async () => {
   context.mocks.data.org({ tier: "pro", role: "member" });
   mockDevices();
   context.mocks.api(auditEventsContract.list, ({ respond }) => {

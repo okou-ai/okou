@@ -1,3 +1,4 @@
+import { attachmentRedirect, resumeAttachment } from "./attachment-redirect";
 import { command } from "ccstate";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { notFound } from "../../lib/error";
@@ -56,6 +57,24 @@ const files$ = authRoute(
 );
 
 export const artifactDownloadRoutes: readonly RouteEntry[] = [
+  {
+    route: artifactDownloadsContract.attachment,
+    handler: command(async ({ get, set }, signal: AbortSignal) => {
+      const result = await set(download$, signal);
+      if (result.status === 401) {
+        const { reference } = get(
+          pathParamsOf(artifactDownloadsContract.attachment),
+        );
+        return resumeAttachment("artifact", reference);
+      }
+      if (result.status !== 200) {
+        return result;
+      }
+      return result.body.kind === "file"
+        ? attachmentRedirect(result.body.url)
+        : notFound("Artifact unavailable");
+    }),
+  },
   {
     route: artifactDownloadsContract.files,
     handler: command(async ({ set }, signal: AbortSignal) => {

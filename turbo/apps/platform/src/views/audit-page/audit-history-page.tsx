@@ -363,8 +363,7 @@ function AuditHistoryBody({
 }
 
 /**
- * Settings > Access history: what a member allowed Okou to reach -- connector
- * permissions, accounts and devices -- newest first, a day at a time.
+ * Settings > Audit Logs: identity checks and access changes, newest first.
  */
 export function AuditHistorySection() {
   const pageSignal = useGet(pageSignal$);

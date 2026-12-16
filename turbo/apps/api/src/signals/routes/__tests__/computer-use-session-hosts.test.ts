@@ -895,6 +895,21 @@ describe("Native Computer Use session authentication", () => {
       [403],
     );
     expect(result.body.error.code).toBe("REVERIFICATION_REQUIRED");
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const log = await accept(
+      audit.list({ headers, query: { type: "security" } }),
+      [200],
+    );
+    expect(
+      log.body.events.map(({ details, outcome }) => {
+        return [details.operation, outcome];
+      }),
+    ).toStrictEqual([
+      ["deviceSharing", "denied"],
+      ["deviceSharing", "denied"],
+    ]);
     const list = await accept(devices.list({ headers }), [200]);
     expect(
       list.body.devices.find((device) => {

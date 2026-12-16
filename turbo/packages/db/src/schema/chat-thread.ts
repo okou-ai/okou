@@ -21,8 +21,8 @@ export const chatThreads = pgTable(
   "chat_threads",
   {
     ...chatThreadColumns(),
-    // #56988 retired these runtime fields. Keep the physical columns until
-    // the separate rollback and drain checks in #57068 permit contraction.
+    // Retain physical columns through the #57040 drain and rollback window.
+    // Runtime queries use chatThreadColumns() without these fields.
     framework: varchar("framework", { length: 64 }),
     frameworkSessionId: varchar("framework_session_id", { length: 255 }),
     frameworkSessionRunId: uuid("framework_session_run_id"),
