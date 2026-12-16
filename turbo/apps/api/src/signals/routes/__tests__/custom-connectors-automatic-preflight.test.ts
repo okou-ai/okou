@@ -183,6 +183,7 @@ async function reconnectOnlyExactAccount(registration: Registration) {
   });
   const outsider = bdd.user();
   const connector = await createAutomaticConnector(admin, provider.endpoint);
+  await connectors.shareCustomConnector(admin, connector.id);
   const otherDefinition = await createAutomaticConnector(
     admin,
     provider.endpoint,

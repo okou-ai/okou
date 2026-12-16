@@ -599,11 +599,20 @@
       "system": "System",
       "user": "Sie"
     },
+    "compactTabs": {
+      "all": "Alle",
+      "devices": "Geräte"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "Keine aktiven Berechtigungen",
+      "error": "Berechtigungen konnten nicht geladen werden",
+      "noActions": "Keine Aktionen ohne Genehmigung erlaubt"
     },
     "dates": {
       "today": "Heute, {{date}}",
@@ -701,6 +710,7 @@
     "tabs": {
       "all": "Alle Aktivitäten",
       "connectors": "Konnektoren",
+      "permissions": "Aktuelle Berechtigungen",
       "remoteDevices": "Remote-Geräte"
     },
     "timeRanges": {
@@ -2871,6 +2881,7 @@
     "active": "Meine aktiven Chats",
     "busy": "Alle Okou-Computer sind belegt",
     "buy": "Limit erhöhen · {{price}}/Monat",
+    "capacityDescription": "Okou Computer können in der Cloud im Web surfen und Code ausführen. Nur laufende Aufgaben belegen einen Computer. Sobald eine Aufgabe abgeschlossen ist, wird der Computer automatisch freigegeben.",
     "cloud": "Okou-Computer",
     "connect": "Computer verbinden",
     "description": "Okou kann in der Cloud arbeiten oder Apps und Dateien auf einem verbundenen Computer nutzen.",
@@ -3262,7 +3273,6 @@
       "edit": {
         "title": "Benutzerdefinierte Integration bearbeiten"
       },
-      "emptyMember": "Ihre Organisation hat noch keine benutzerdefinierten Integrationen registriert.",
       "icon": {
         "errors": {
           "dimensions": "Jede Bildseite muss zwischen 32 und 4096 px groß sein.",

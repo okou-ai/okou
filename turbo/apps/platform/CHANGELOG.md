@@ -14,6 +14,38 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1307.0](https://github.com/okou-ai/okou/compare/app-v0.1306.0...app-v0.1307.0) (2026-12-16)
+
+
+### Features
+
+* **app:** add image category tabs and six poster templates ([#56993](https://github.com/okou-ai/okou/issues/56993)) ([ad21076](https://github.com/okou-ai/okou/commit/ad2107656974fe055343aeeebfc9549e476a4193))
+* **app:** show personal cloud usage and device access on the computers page ([#56990](https://github.com/okou-ai/okou/issues/56990)) ([b5aa5bf](https://github.com/okou-ai/okou/commit/b5aa5bf6328db5075db89697372c20be2d509ecf))
+
+
+### Bug Fixes
+
+* **app:** keep for you cards visible during feed refreshes ([#57010](https://github.com/okou-ai/okou/issues/57010)) ([904aa80](https://github.com/okou-ai/okou/commit/904aa80d2c5109c56eb563ec9e893dd58c92951c))
+* **app:** keep remote approval details on single lines and show full text on hover ([#57026](https://github.com/okou-ai/okou/issues/57026)) ([f3ed99c](https://github.com/okou-ai/okou/commit/f3ed99cc8e92a03f070a864f49d212be70dd4523))
+* **app:** retain wallet updates during pending authorization reads ([#57007](https://github.com/okou-ai/okou/issues/57007)) ([8a12568](https://github.com/okou-ai/okou/commit/8a12568ec6ce76eb479ecdfa66044516d22d7fd3))
+* share connector account signals per thread and refresh cards from ably ([#57002](https://github.com/okou-ai/okou/issues/57002)) ([e42e180](https://github.com/okou-ai/okou/commit/e42e180879aa772252009d48ecaa603a823d8190))
+
+
+### Refactoring
+
+* **app:** reconcile run activity during thread row sync ([#57013](https://github.com/okou-ai/okou/issues/57013)) ([d662ff9](https://github.com/okou-ai/okou/commit/d662ff9557453b9a8defa6cccf62a555934c7cf5))
+* remove chat response feedback feature switch ([#57028](https://github.com/okou-ai/okou/issues/57028)) ([7619b7b](https://github.com/okou-ai/okou/commit/7619b7b7e5e3b318cd1f36c6c57642c84f82a775))
+* remove presentationDeliveryActions feature switch ([#57027](https://github.com/okou-ai/okou/issues/57027)) ([92b5b91](https://github.com/okou-ai/okou/commit/92b5b91bf055d1c6044ec39d68134bb1aa92a1e3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.56.0
+    * @okouai/core bumped to 8.981.0
+    * @okouai/ui bumped to 1.31.1
+
 ## [0.1306.0](https://github.com/okou-ai/okou/compare/app-v0.1305.0...app-v0.1306.0) (2026-12-16)
 
 

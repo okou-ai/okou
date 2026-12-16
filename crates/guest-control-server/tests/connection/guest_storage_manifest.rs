@@ -264,6 +264,40 @@ fn fragmented_medium_storage_input_reaches_helper_and_preserves_next_frame() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn decoded_storage_input_256_kib_threshold_switches_between_pipe_and_sealed_stdin() {
+    let below_threshold = storage_files::encode_input(
+        b"{}",
+        &[(
+            "/mount",
+            &[StorageFile {
+                path: "small".into(),
+                mode: 0o644,
+                mtime: 1,
+                content: vec![0x2Au8; 240 * 1024],
+            }],
+        )],
+    )
+    .unwrap();
+    assert!(below_threshold.len() < 256 * 1024);
+    assert_storage_input_transport(&below_threshold, storage_files::STDIN_ARGUMENT, "-p");
+
+    let at_threshold = storage_input(1);
+    assert!((256 * 1024..264 * 1024).contains(&at_threshold.len()));
+    let checks = format!(
+        "[ \"$1\" = '{}' ]; [ -f /proc/self/fd/0 ]; [ \"$(stat -Lc %s /proc/self/fd/0)\" -gt {} ]",
+        storage_files::SEALED_STDIN_ARGUMENT,
+        at_threshold.len()
+    );
+    let (_directory, program) = create_program_comparing_stdin(&checks, &at_threshold);
+    let (handle, mut host) = start_guest_connection_with_storage_manifest_program(program);
+    send_request(&mut host, 422, 5_000, "run", "/run", &at_threshold);
+    let result = read_result(&mut host, 422);
+    assert_eq!(result.termination, ExecTermination::Exited { exit_code: 0 });
+    finish_guest_connection(handle, host);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn decoded_storage_input_over_eight_mib_reaches_helper_through_sealed_stdin() {
     let input = storage_input(32);
     assert!(input.len() > 8 * 1024 * 1024);
@@ -426,7 +460,22 @@ fn decoded_storage_timeout_reaps_helper_without_reading_blocked_bulk_stdin() {
         pid_path.as_str()
     ));
     let (handle, mut host, timeout_gate) = start_with_timeout_gate(program, None);
-    let input = storage_input(3);
+    // Keep the payload above the 64 KiB Linux pipe buffer so piped stdin blocks
+    // when unread, while staying below the 256 KiB sealed-stdin threshold.
+    let input = storage_files::encode_input(
+        b"{}",
+        &[(
+            "/mount",
+            &[StorageFile {
+                path: "blocked".into(),
+                mode: 0o644,
+                mtime: 1,
+                content: vec![1u8; 192 * 1024],
+            }],
+        )],
+    )
+    .unwrap();
+    assert!(input.len() > 64 * 1024 && input.len() < 256 * 1024);
     send_request(&mut host, 414, 20, "run", "/run", &input);
     let pid = process_guard.read_pid();
     assert_eq!(

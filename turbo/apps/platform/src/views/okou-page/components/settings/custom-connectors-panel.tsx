@@ -146,7 +146,6 @@ function CustomConnectorActions({
 function CustomConnectorRow({
   connector,
   connecting,
-  isAdmin,
   onConnect,
   onEdit,
   onDelete,
@@ -155,7 +154,6 @@ function CustomConnectorRow({
   onManageAccounts,
 }: {
   readonly connector: CustomConnectorResponse;
-  readonly isAdmin: boolean;
   readonly onConnect: () => void;
   readonly onEdit: () => void;
   readonly onDelete: () => void;
@@ -170,7 +168,7 @@ function CustomConnectorRow({
     return open(connector);
   };
   const access = connector.access;
-  const canEdit = canEditCustomConnector(connector, isAdmin);
+  const canEdit = canEditCustomConnector(connector);
   const focusCreated = useSet(focusCreatedDirectoryConnector$);
   const canActivate = inventoryStatus === "ready";
   const connectorType =
@@ -252,7 +250,7 @@ function CustomConnectorRow({
         <CustomConnectorActions
           onEdit={onEdit}
           onShare={access?.owner ? share : undefined}
-          onDelete={access && !access.owner ? undefined : onDelete}
+          onDelete={access?.owner ? onDelete : undefined}
         />
       ) : null}
     </div>
@@ -261,11 +259,9 @@ function CustomConnectorRow({
 
 export function CustomConnectorGrid({
   connectors,
-  isAdmin,
   className = "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3",
 }: {
   readonly connectors: readonly CustomConnectorResponse[];
-  readonly isAdmin: boolean;
   /**
    * The grid this owns, or `contents` when the caller has a grid of its own and
    * wants these cards to sit in it beside connectors of another kind.
@@ -294,7 +290,6 @@ export function CustomConnectorGrid({
           <CustomConnectorRow
             key={connector.id}
             connector={connector}
-            isAdmin={isAdmin}
             connecting={connecting}
             onConnect={() => {
               launch(connector, { kind: "add" });

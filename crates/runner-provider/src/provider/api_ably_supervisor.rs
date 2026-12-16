@@ -205,16 +205,24 @@ async fn handle_ably_event(
                 config.active_input_notifications.notify(run_id);
                 return;
             }
-            if enqueue_cancel_delivery(&msg, &config.cancel_tokens, cancel_deliveries).await {
+            if let Some(notification) = parse_cancel_notification(&msg) {
+                // Bind this registration before the delivery waits on its transfer gate.
+                if let Some(handle) = config.cancel_tokens.handle(notification.run_id).await {
+                    cancel_deliveries
+                        .push(Box::pin(deliver_cancel_notification(notification, handle)));
+                }
                 return;
             }
-            handle_ably_message_with_connector_runtime_sync(
-                &msg,
-                &config.cancel_tokens,
-                Some(&config.connector_runtime_sync),
-                Some(&config.shutdown),
-            )
-            .await;
+            if let Some(notification) = parse_connector_runtime_sync_notification(&msg) {
+                config
+                    .connector_runtime_sync
+                    .notify_connector_runtime_sync_until_cancelled(
+                        notification.run_id,
+                        notification.target,
+                        &config.shutdown,
+                    )
+                    .await;
+            }
         }
         Some(ably_subscriber::Event::Connected) => {
             handle_ably_connected(disconnect, &config.active_input_notifications);
@@ -254,47 +262,6 @@ fn handle_ably_connected(
     active_input_notifications.notify_all();
 }
 
-#[cfg(test)]
-async fn handle_ably_message(
-    msg: &ably_subscriber::Message,
-    cancel_tokens: &RunCancellationRegistry,
-) {
-    handle_ably_message_with_connector_runtime_sync(msg, cancel_tokens, None, None).await;
-}
-
-async fn handle_ably_message_with_connector_runtime_sync(
-    msg: &ably_subscriber::Message,
-    cancel_tokens: &RunCancellationRegistry,
-    connector_runtime_sync: Option<&ConnectorRuntimeSyncHandle>,
-    connector_runtime_sync_cancel: Option<&CancellationToken>,
-) {
-    if let Some(notification) = parse_cancel_notification(msg) {
-        if let Some(delivery) = prepare_cancel_delivery(notification, cancel_tokens).await {
-            delivery.await;
-        }
-        return;
-    }
-
-    if let Some(notification) = parse_connector_runtime_sync_notification(msg) {
-        let Some(connector_runtime_sync) = connector_runtime_sync else {
-            return;
-        };
-        if let Some(cancel) = connector_runtime_sync_cancel {
-            connector_runtime_sync
-                .notify_connector_runtime_sync_until_cancelled(
-                    notification.run_id,
-                    notification.target,
-                    cancel,
-                )
-                .await;
-        } else {
-            connector_runtime_sync
-                .notify_connector_runtime_sync(notification.run_id, notification.target)
-                .await;
-        }
-    }
-}
-
 struct ConnectorRuntimeSyncNotification {
     run_id: RunId,
     target: ConnectorRuntimeTarget,
@@ -318,28 +285,6 @@ fn parse_active_input_notification(msg: &ably_subscriber::Message) -> Option<Run
 struct CancelNotification {
     run_id: RunId,
     mode: RunCancellationMode,
-}
-
-async fn prepare_cancel_delivery(
-    notification: CancelNotification,
-    cancel_tokens: &RunCancellationRegistry,
-) -> Option<CancelDelivery> {
-    let handle = cancel_tokens.handle(notification.run_id).await?;
-    Some(Box::pin(deliver_cancel_notification(notification, handle)))
-}
-
-async fn enqueue_cancel_delivery(
-    msg: &ably_subscriber::Message,
-    cancel_tokens: &RunCancellationRegistry,
-    cancel_deliveries: &mut FuturesUnordered<CancelDelivery>,
-) -> bool {
-    let Some(notification) = parse_cancel_notification(msg) else {
-        return false;
-    };
-    if let Some(delivery) = prepare_cancel_delivery(notification, cancel_tokens).await {
-        cancel_deliveries.push(delivery);
-    }
-    true
 }
 
 async fn deliver_cancel_notification(
