@@ -245,6 +245,7 @@ test("Website from the Create card shows only its examples under its own title a
 
 test.each([
   { categories: true, motion: true },
+  { categories: true, motion: false },
   { categories: false, motion: true },
   { categories: false, motion: false },
 ])(

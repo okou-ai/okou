@@ -50,6 +50,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.WorkflowRecap,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.RunEstimate,
+    FeatureSwitchKey.WebsiteMotionPreviews,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
