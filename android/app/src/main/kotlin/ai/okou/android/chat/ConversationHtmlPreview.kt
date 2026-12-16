@@ -61,7 +61,6 @@ private const val MaxPreviewHeight = 16_000
 private val htmlDispatcher = Dispatchers.Default.limitedParallelism(2)
 
 internal class HtmlPage(val html: String, val managedImages: Boolean) {
-    var loggedDraw = false
     var measured by mutableIntStateOf(0)
     var drawable by mutableStateOf(false)
     var shown by mutableStateOf(false)
@@ -154,7 +153,6 @@ private fun HtmlSlot(
             viewport.awaitIdle()
             if (!card.visible) return@LaunchedEffect
             val prepared = prepareHtmlPage(source, ink, artifacts, viewport)
-            android.util.Log.i("HtmlTiming", "prepared ${sizeKey.sourceHash} ${prepared?.html?.hashCode()}")
             if (prepared == null) viewport.awaitResize() else viewport.awaitMount()
             if (!card.visible) return@LaunchedEffect
             if (prepared == null) {
@@ -171,7 +169,6 @@ private fun HtmlSlot(
             .clipToBounds()
             .onPlaced { card.coordinates = it }
             .onVisibilityChanged(minFractionVisible = 0f, viewportBounds = viewport.bounds) {
-                android.util.Log.i("HtmlTiming", "visible ${sizeKey.sourceHash} $it ${card.page?.shown}")
                 card.visibility(it, viewport)
             },
     ) {
@@ -194,7 +191,6 @@ private fun HtmlSlot(
             if (measured != card.height && card.keepTop()) beforeResize?.invoke()
             card.height = measured
             viewport.heights.put(sizeKey, measured)
-            android.util.Log.i("HtmlTiming", "shown ${sizeKey.sourceHash} $measured")
             page.shown = true
         }
     }
@@ -258,10 +254,9 @@ private fun StaticChatDocument(page: HtmlPage) {
                     .wrapContentHeight(Alignment.Top, unbounded = true)
                     .heightIn(min = 1.dp, max = MaxPreviewHeight.dp)
                     .onSizeChanged { page.measured = it.height }
-                    .drawWithContent { if (page.shown) { drawContent(); if (!page.loggedDraw) { page.loggedDraw = true; android.util.Log.i("HtmlTiming", "draw ${page.html.hashCode()}") } } }
+                    .drawWithContent { if (page.shown) drawContent() }
                     .testTag("conversation_html_preview"),
             factory = { context ->
-                android.util.Log.i("HtmlTiming", "mount ${page.html.hashCode()}")
                 val preview =
                     object : WebView(context) {
                         // A drag starting on a static card belongs to the conversation.
@@ -317,14 +312,12 @@ private fun StaticChatDocument(page: HtmlPage) {
                                         override fun onComplete(requestId: Long) {
                                             // This page may already have left composition.
                                             // Never access the released WebView here.
-                                            android.util.Log.i("HtmlTiming", "drawable ${page.html.hashCode()}")
                                             page.drawable = true
                                         }
                                     },
                                 )
                             }
                         }
-                    android.util.Log.i("HtmlTiming", "load ${page.html.hashCode()}")
                     loadDataWithBaseURL(null, page.html, "text/html", "UTF-8", null)
                 }
             },
