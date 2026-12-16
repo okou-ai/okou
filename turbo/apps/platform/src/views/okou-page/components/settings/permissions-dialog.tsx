@@ -36,7 +36,6 @@ import {
   createPermissionDraftContext,
   explicitGrantStateKey,
   hasAnyPermissionDraftChange,
-  hasPermissionDraftDefaultDifference,
   hasPermissionDraftResetPersistedEffect,
   isPermissionDraftPristine,
   permissionDraftInitialPolicyKey,
@@ -177,25 +176,6 @@ function buildInitialPermissionDrawerState(args: {
   };
 }
 
-function hasDraftExpirationSelections(
-  context: PermissionDraftContext,
-  draft: PermissionDraftIntent,
-  permissions: readonly ConnectorPermission[],
-): boolean {
-  if (draft.unknownExpiration !== undefined) {
-    return true;
-  }
-  return permissions.some((permission) => {
-    return (
-      resolvePermissionDraftExpiration({
-        context,
-        draft,
-        permissionName: permission.name,
-      }) !== undefined
-    );
-  });
-}
-
 function compactGrantExpirationText(expiresAt: string | null): string | null {
   const text = permissionGrantExpiryText(expiresAt);
   if (
@@ -265,13 +245,6 @@ export function allowDurationMenuLabel(
       });
     }
   }
-}
-
-function menuOptionExpiresIn(
-  value: UserPermissionGrantExpiresIn,
-  allowGrant: PlatformUserPermissionGrant | undefined,
-): UserPermissionGrantExpiresIn | null {
-  return value === "always" && !allowGrant?.expiresAt ? null : value;
 }
 
 function hasAllowAlwaysPolicy(
@@ -502,7 +475,6 @@ function PermissionGroupHeader({
                 kind: "group-allow-expiration",
                 category,
                 permissions,
-                explicitGrants,
                 expiresIn,
               });
             }}
@@ -557,8 +529,6 @@ function PermissionRow({
   const category = context.metadata.categories?.categories[permission.name];
   const hasGroupExpiration =
     category !== undefined && draft.groupExpirations[category] !== undefined;
-  const allowGrant = grant?.action === "allow" ? grant : undefined;
-
   const clearExpiration = () => {
     editDraft(
       stateKey,
@@ -603,19 +573,10 @@ function PermissionRow({
           saving={saving}
           onClearExpiration={clearExpiration}
           onAllowDurationChange={(expiresIn) => {
-            const nextExpiresIn = menuOptionExpiresIn(expiresIn, allowGrant);
-            if (
-              expiresIn === "always" &&
-              nextExpiresIn === null &&
-              hasGroupExpiration
-            ) {
-              clearExpiration();
-              return;
-            }
             editDraft(stateKey, {
               kind: "permission-expiration",
               permissionName: permission.name,
-              expiresIn: nextExpiresIn,
+              expiresIn,
             });
           }}
           onPolicyChange={(nextPolicy) => {
@@ -888,10 +849,7 @@ function UnknownEndpointsToggle({
             onAllowDurationChange={(expiresIn) => {
               editDraft(stateKey, {
                 kind: "unknown-expiration",
-                expiresIn: menuOptionExpiresIn(
-                  expiresIn,
-                  unknownGrant?.action === "allow" ? unknownGrant : undefined,
-                ),
+                expiresIn,
               });
             }}
             onPolicyChange={(policy) => {
@@ -1103,13 +1061,10 @@ function LoadedPermissionsDrawerContent({
   );
   const draftPristine = isPermissionDraftPristine(draft);
   const comparison = { context, draft, permissions, explicitGrants };
-  const resetAvailable =
-    explicitGrants.size > 0 ||
-    (!draftPristine && hasPermissionDraftDefaultDifference(comparison)) ||
-    hasDraftExpirationSelections(context, draft, permissions);
   const hasPermissionChanges =
     hasPermissionDraftResetPersistedEffect(comparison) ||
     (!draftPristine && hasAnyPermissionDraftChange(comparison));
+  const resetAvailable = explicitGrants.size > 0 || hasPermissionChanges;
 
   return (
     <>

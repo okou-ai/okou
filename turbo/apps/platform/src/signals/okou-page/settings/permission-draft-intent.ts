@@ -2,6 +2,7 @@ import {
   permissionGrantTarget,
   supportsUnknownEndpoints,
 } from "../../user-permission-grants.ts";
+import { DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN } from "../../permission-allow/permission-grant-expiration.ts";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import {
   createFirewallMetadataPolicyResolver,
@@ -253,20 +254,33 @@ export function resolvePermissionDraftListPolicy({
   return first ?? "allow";
 }
 
-export function resolvePermissionDraftExpiration({
-  context,
-  draft,
-  permissionName,
-}: PermissionResolutionParams): UserPermissionGrantExpiresIn | undefined {
+export function resolvePermissionDraftExpiration(
+  params: PermissionResolutionParams,
+): UserPermissionGrantExpiresIn | undefined {
+  const { context, draft, permissionName } = params;
   const explicit = draft.permissionExpirations[permissionName];
   if (explicit !== undefined) {
     return explicit;
   }
-  if (draft.clearedPermissionExpirations[permissionName]) {
-    return undefined;
+  if (!draft.clearedPermissionExpirations[permissionName]) {
+    const category = permissionCategory(context.metadata, permissionName);
+    if (category && draft.groupExpirations[category]) {
+      return draft.groupExpirations[category];
+    }
   }
-  const category = permissionCategory(context.metadata, permissionName);
-  return category ? draft.groupExpirations[category] : undefined;
+  // Only a new tool allow gets the one-hour default. Preserve existing
+  // deadlines and inherited allows when editing a whole group.
+  const base = draft.resetPending
+    ? context.defaultResolver
+    : context.initialResolver;
+  if (
+    context.metadata.permissionType === "tool" &&
+    base.permission(permissionName) !== "allow" &&
+    resolvePermissionDraftPolicy(params) === "allow"
+  ) {
+    return DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
+  }
+  return undefined;
 }
 
 function resolvePermissionDraftGroupAllowExpiration(
@@ -494,7 +508,7 @@ export function clearPermissionDraftInheritedExpiration({
   };
 }
 
-function setPermissionDraftGroupExpiration({
+export function setPermissionDraftGroupAllowExpiration({
   draft,
   category,
   permissions,
@@ -503,7 +517,7 @@ function setPermissionDraftGroupExpiration({
   readonly draft: PermissionDraftIntent;
   readonly category: string;
   readonly permissions: readonly PermissionLike[];
-  readonly expiresIn: UserPermissionGrantExpiresIn | null;
+  readonly expiresIn: UserPermissionGrantExpiresIn;
 }): PermissionDraftIntent {
   const permissionNames = new Set(
     permissions.map((permission) => {
@@ -512,10 +526,7 @@ function setPermissionDraftGroupExpiration({
   );
   return {
     ...draft,
-    groupExpirations:
-      expiresIn === null
-        ? omitKey(draft.groupExpirations, category)
-        : { ...draft.groupExpirations, [category]: expiresIn },
+    groupExpirations: { ...draft.groupExpirations, [category]: expiresIn },
     permissionExpirations: omitKeys(
       draft.permissionExpirations,
       permissionNames,
@@ -525,46 +536,6 @@ function setPermissionDraftGroupExpiration({
       permissionNames,
     ),
   };
-}
-
-export function setPermissionDraftGroupAllowExpiration({
-  draft,
-  category,
-  permissions,
-  explicitGrants,
-  expiresIn,
-}: {
-  readonly draft: PermissionDraftIntent;
-  readonly category: string;
-  readonly permissions: readonly PermissionLike[];
-  readonly explicitGrants: ReadonlyMap<string, PlatformUserPermissionGrant>;
-  readonly expiresIn: UserPermissionGrantExpiresIn | null;
-}): PermissionDraftIntent {
-  if (expiresIn !== "always") {
-    return setPermissionDraftGroupExpiration({
-      draft,
-      category,
-      permissions,
-      expiresIn,
-    });
-  }
-  let next = setPermissionDraftGroupExpiration({
-    draft,
-    category,
-    permissions,
-    expiresIn: null,
-  });
-  for (const permission of permissions) {
-    const grant = explicitGrants.get(permission.name);
-    if (grant?.action === "allow" && grant.expiresAt) {
-      next = setPermissionDraftExpiration({
-        draft: next,
-        permissionName: permission.name,
-        expiresIn: "always",
-      });
-    }
-  }
-  return next;
 }
 
 export function setPermissionDraftUnknownExpiration({
@@ -642,20 +613,6 @@ export function hasAnyPermissionDraftChange(
       ) {
         return true;
       }
-    }
-  }
-  return false;
-}
-
-export function hasPermissionDraftDefaultDifference(
-  args: PermissionDraftEntriesArgs,
-): boolean {
-  for (const { policy, before } of draftPermissions(
-    args,
-    args.context.defaultResolver,
-  )) {
-    if (policy !== before) {
-      return true;
     }
   }
   return false;
