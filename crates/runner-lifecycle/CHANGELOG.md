@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.27](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.26...runner-lifecycle-v0.20.27) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.20.26](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.25...runner-lifecycle-v0.20.26) (2026-12-16)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.13](https://github.com/okou-ai/okou/compare/runner-types-v0.25.12...runner-types-v0.25.13) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.25.12](https://github.com/okou-ai/okou/compare/runner-types-v0.25.11...runner-types-v0.25.12) (2026-12-16)
 
 ## [0.25.11](https://github.com/okou-ai/okou/compare/runner-types-v0.25.10...runner-types-v0.25.11) (2026-12-15)

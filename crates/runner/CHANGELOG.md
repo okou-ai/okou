@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.272.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.5...runner-rs-v0.272.6) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.272.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.4...runner-rs-v0.272.5) (2026-12-16)
 
 ### Release Dependencies
