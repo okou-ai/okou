@@ -319,21 +319,16 @@ class ScreenshotScenario {
                     snap("$mode-long")
                     keyboard(true)
                     snap("$mode-ime")
-                    if (mode == "mixed") {
-                        plus()
-                        snap("mixed-menu")
-                        nav.await(label(R.string.voice_record)).click()
-                        nav.await(desc(R.string.voice_stop))
-                        snap("mixed-record")
-                        nav.await(desc(R.string.voice_stop)).click()
-                        sendButton()
-                        keyboard(true)
-                        snap("mixed-recorded")
-                    } else {
-                        addClip(13)
-                        sendButton()
-                        snap("compact-recorded")
-                    }
+                    plus()
+                    snap("$mode-menu")
+                    nav.await(label(R.string.voice_record)).click()
+                    nav.await(desc(R.string.voice_stop))
+                    device.waitForIdle()
+                    snap("$mode-record")
+                    nav.await(desc(R.string.voice_stop)).click()
+                    sendButton()
+                    keyboard(true)
+                    snap("$mode-recorded")
                     keyboard(false)
                     sendButton()
                     snap("$mode-one")
@@ -345,6 +340,16 @@ class ScreenshotScenario {
                     snap("$mode-many")
                     keyboard(true)
                     snap("$mode-many-ime")
+                    val overview = By.descContains(app.getString(R.string.voice_message))
+                    if (device.hasObject(overview)) nav.await(overview).click()
+                    else
+                        nav.await(By.desc(app.getString(R.string.chat_attachment_count, 7))).click()
+                    nav.await(desc(R.string.voice_delete))
+                    nav.await(label(R.string.chat_attachment_done))
+                    device.waitForIdle()
+                    snap("$mode-panel")
+                    nav.await(label(R.string.chat_attachment_done)).click()
+                    nav.await(editText)
                     keyboard(false)
                     checkSend()
                     if (mode == "mixed") {
@@ -370,10 +375,32 @@ class ScreenshotScenario {
                                 .size == 4,
                         )
                         check(parts.any { it["text"]?.jsonPrimitive?.content == longText })
-                        nav.await(desc(R.string.voice_play))
                         mic()
                         device.waitForIdle()
+                        snap("mixed-sent-files")
+                        val width = device.displayWidth
+                        val height = device.displayHeight
+                        if (!device.hasObject(desc(R.string.voice_play))) {
+                            check(
+                                device.swipe(width / 2, height / 5, width / 2, height * 4 / 5, 28),
+                            )
+                        }
+                        nav.await(desc(R.string.voice_play))
+                        device.waitForIdle()
                         snap("mixed-sent")
+                        nav.await(editText).text = longText
+                        nav.await(editText) { it.text == longText }
+                        keyboard(true)
+                        snap("reply-long")
+                        plus()
+                        nav.await(label(R.string.voice_record)).click()
+                        nav.await(desc(R.string.voice_stop))
+                        snap("reply-record")
+                        nav.await(desc(R.string.voice_stop)).click()
+                        sendButton()
+                        nav.await(desc(R.string.voice_delete))
+                        snap("reply-draft")
+                        check(fixture.inputs.size == 1)
                     }
                 }
                 "recover" -> {
@@ -569,7 +596,7 @@ class ScreenshotScenario {
                     .use {
                         device.dumpWindowHierarchy(it)
                     }
-                takeScreenshot().writeToTestStorage("$mode-failure.png")
+                takeScreenshot().writeToTestStorage("$mode-failure")
             } catch (diagnostic: Throwable) {
                 error.addSuppressed(diagnostic)
             }
