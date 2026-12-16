@@ -824,6 +824,32 @@ fn batch_reader_reuses_storages_dir_rejects_mid_batch_symlink_and_handles_missin
     let cancel = CancellationToken::new();
     let empty_root = tempfile::tempdir().unwrap();
     let empty_home = HomePaths::with_root(empty_root.path().to_owned());
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    assert_eq!(
+        read(&empty_home, "missing", "v1", &cancelled)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Interrupted
+    );
+    assert_eq!(
+        is_rejected(&empty_home, "missing", "v1", &cancelled)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Interrupted
+    );
+    assert_eq!(
+        BatchReader::new(&empty_home, &cancelled)
+            .read(
+                "missing",
+                "v1",
+                storage_files::MAX_STORAGE_BYTES,
+                storage_files::MAX_FILES,
+            )
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Interrupted
+    );
     let mut empty_reader = BatchReader::new(&empty_home, &cancel);
     assert!(
         empty_reader

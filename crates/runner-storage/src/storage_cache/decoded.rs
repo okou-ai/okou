@@ -427,6 +427,9 @@ fn read_batch_parallel(
     memory: OwnedSemaphorePermit,
     worker_count: usize,
 ) -> io::Result<Vec<Option<Arc<CachedFiles>>>> {
+    // Declare the permit pool before `slots` so speculative buffers in `slots`
+    // always drop before unused permits return to `inner.memory` on any exit path.
+    let mut pool = Some(memory);
     let next_index = AtomicUsize::new(0);
     let speculative = disk::SpeculativeBudget::new(READ_AHEAD_BYTES, READ_AHEAD_FILES);
     let mut slots: Vec<Mutex<Option<io::Result<disk::SpeculativeLookup>>>> =
@@ -470,14 +473,19 @@ fn read_batch_parallel(
     });
 
     // Deterministic ordered commit preserves exact sequential payload, file,
-    // memory-permit, and earliest-error semantics.
-    let mut first_memory = Some(memory);
+    // memory-permit, and earliest-error semantics while keeping `pool` covering
+    // uncommitted speculative buffers in `slots` until they are committed or dropped.
     let mut result = Vec::with_capacity(keys.len());
     let mut ready_bytes = 0;
     let mut ready_files = 0;
     let mut fallback_reader: Option<disk::BatchReader<'_>> = None;
+    let mut remaining_slots = slots.as_mut_slice();
 
-    for (key, slot) in keys.iter().zip(slots.iter_mut()) {
+    for key in keys {
+        let Some((slot, tail_slots)) = remaining_slots.split_first_mut() else {
+            break;
+        };
+        remaining_slots = tail_slots;
         let Some((name, version)) = key.as_ref() else {
             result.push(None);
             continue;
@@ -487,16 +495,21 @@ fn read_batch_parallel(
             result.push(None);
             continue;
         }
-        let memory = first_memory.take().or_else(|| {
-            Arc::clone(&inner.memory)
-                .try_acquire_many_owned(FILL_RESERVATION)
-                .ok()
+        let have = pool.as_ref().map_or(0, |permit| {
+            u32::try_from(permit.num_permits()).unwrap_or(u32::MAX)
         });
-        let Some(memory) = memory else {
-            *slot.get_mut().unwrap_or_else(|e| e.into_inner()) = None;
-            result.push(None);
-            continue;
-        };
+        let need = FILL_RESERVATION.saturating_sub(have);
+        if need > 0 {
+            let Ok(extra) = Arc::clone(&inner.memory).try_acquire_many_owned(need) else {
+                *slot.get_mut().unwrap_or_else(|e| e.into_inner()) = None;
+                result.push(None);
+                continue;
+            };
+            match pool.as_mut() {
+                Some(current) => current.merge(extra),
+                None => pool = Some(extra),
+            }
+        }
         let Some(outcome) = slot.get_mut().unwrap_or_else(|e| e.into_inner()).take() else {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
@@ -509,14 +522,17 @@ fn read_batch_parallel(
                 let entry_bytes: usize = entry.files.iter().map(|file| file.content.len()).sum();
                 if entry_bytes <= READ_AHEAD_BYTES - ready_bytes
                     && entry.files.len() <= READ_AHEAD_FILES - ready_files
+                    && let Some(memory) = pool.take()
                 {
                     ready_bytes += entry_bytes;
                     ready_files += entry.files.len();
-                    result.push(Some(cached_files(
+                    let (cached, excess) = commit_cached_files(
                         entry.files,
                         memory,
                         entry.archive_retirement_candidate,
-                    )));
+                    );
+                    pool = excess;
+                    result.push(Some(cached));
                 } else {
                     result.push(None);
                 }
@@ -527,6 +543,13 @@ fn read_batch_parallel(
                 {
                     result.push(None);
                 } else {
+                    // Release tail speculative buffers that can no longer fit once
+                    // this earlier entry is read so uncommitted RAM stays bounded.
+                    trim_speculative_tail(
+                        remaining_slots,
+                        ready_bytes + total,
+                        ready_files + file_count,
+                    );
                     let reader = fallback_reader
                         .get_or_insert_with(|| disk::BatchReader::new(&inner.home, &inner.cancel));
                     let entry = reader.read(
@@ -535,18 +558,22 @@ fn read_batch_parallel(
                         READ_AHEAD_BYTES - ready_bytes,
                         READ_AHEAD_FILES - ready_files,
                     )?;
-                    if let Some(entry) = entry {
+                    if let Some(entry) = entry
+                        && let Some(memory) = pool.take()
+                    {
                         ready_bytes += entry
                             .files
                             .iter()
                             .map(|file| file.content.len())
                             .sum::<usize>();
                         ready_files += entry.files.len();
-                        result.push(Some(cached_files(
+                        let (cached, excess) = commit_cached_files(
                             entry.files,
                             memory,
                             entry.archive_retirement_candidate,
-                        )));
+                        );
+                        pool = excess;
+                        result.push(Some(cached));
                     } else {
                         result.push(None);
                     }
@@ -570,25 +597,61 @@ fn read_batch_parallel(
     Ok(result)
 }
 
-fn cached_files(
+fn trim_speculative_tail(
+    remaining_slots: &mut [Mutex<Option<io::Result<disk::SpeculativeLookup>>>],
+    mut projected_bytes: usize,
+    mut projected_files: usize,
+) {
+    for slot in remaining_slots {
+        let slot_ref = slot.get_mut().unwrap_or_else(|e| e.into_inner());
+        let Some(Ok(disk::SpeculativeLookup::Ready(entry))) = slot_ref.as_ref() else {
+            continue;
+        };
+        let entry_bytes: usize = entry.files.iter().map(|file| file.content.len()).sum();
+        let entry_files = entry.files.len();
+        if projected_bytes < storage_files::MAX_PAYLOAD_BYTES
+            && entry_bytes <= READ_AHEAD_BYTES.saturating_sub(projected_bytes)
+            && entry_files <= READ_AHEAD_FILES.saturating_sub(projected_files)
+        {
+            projected_bytes += entry_bytes;
+            projected_files += entry_files;
+        } else {
+            *slot_ref = Some(Ok(disk::SpeculativeLookup::DeferredForOrder {
+                total: entry_bytes,
+                file_count: entry_files,
+            }));
+        }
+    }
+}
+
+fn commit_cached_files(
     files: Vec<StorageFile>,
     mut memory: OwnedSemaphorePermit,
     archive_retirement_candidate: bool,
-) -> Arc<CachedFiles> {
+) -> (Arc<CachedFiles>, Option<OwnedSemaphorePermit>) {
     let charged = files.capacity() * std::mem::size_of::<StorageFile>()
         + files
             .iter()
             .map(|file| file.path.capacity() + file.content.capacity())
             .sum::<usize>()
         + 256;
-    if let Some(excess) = memory.split(memory.num_permits().saturating_sub(charged)) {
-        drop(excess);
-    }
-    Arc::new(CachedFiles {
-        files,
-        archive_retirement_candidate,
-        _memory: memory,
-    })
+    let excess = memory.split(memory.num_permits().saturating_sub(charged));
+    (
+        Arc::new(CachedFiles {
+            files,
+            archive_retirement_candidate,
+            _memory: memory,
+        }),
+        excess,
+    )
+}
+
+fn cached_files(
+    files: Vec<StorageFile>,
+    memory: OwnedSemaphorePermit,
+    archive_retirement_candidate: bool,
+) -> Arc<CachedFiles> {
+    commit_cached_files(files, memory, archive_retirement_candidate).0
 }
 
 fn decode(bytes: &[u8], cancel: &CancellationToken) -> io::Result<Option<Vec<StorageFile>>> {

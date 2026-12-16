@@ -365,6 +365,14 @@ fn open_directory(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+fn open_optional_directory(path: &Path) -> io::Result<Option<File>> {
+    match open_directory(path) {
+        Ok(directory) => Ok(Some(directory)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 fn open_version_at(
     storages_dir: &File,
     name_hash: &str,
@@ -545,10 +553,8 @@ struct CachedStoragesDir {
 
 impl CachedStoragesDir {
     fn open(path: PathBuf) -> io::Result<Option<Self>> {
-        let directory = match open_directory(&path) {
-            Ok(directory) => directory,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
+        let Some(directory) = open_optional_directory(&path)? else {
+            return Ok(None);
         };
         let attributes = directory.metadata()?;
         Ok(Some(Self {
@@ -576,13 +582,14 @@ pub(super) fn read(
     version: &str,
     cancel: &CancellationToken,
 ) -> io::Result<Option<Vec<StorageFile>>> {
-    let Some(storages_dir) = CachedStoragesDir::open(home.storages_dir())? else {
+    check_cancel(cancel)?;
+    let Some(storages_dir) = open_optional_directory(&home.storages_dir())? else {
         return Ok(None);
     };
     let mut scratch = Vec::new();
     match read_entry_at(
         home,
-        &storages_dir.directory,
+        &storages_dir,
         name,
         version,
         EntryKind::Positive,
@@ -630,6 +637,7 @@ impl<'a> BatchReader<'a> {
             .as_ref()
             .is_some_and(CachedStoragesDir::is_current);
         if !reuse {
+            self.storages_dir = None;
             self.storages_dir = CachedStoragesDir::open(self.home.storages_dir())?;
         }
         Ok(self.storages_dir.is_some())
@@ -740,13 +748,13 @@ pub(super) fn is_rejected(
     cancel: &CancellationToken,
 ) -> io::Result<bool> {
     check_cancel(cancel)?;
-    let Some(storages_dir) = CachedStoragesDir::open(home.storages_dir())? else {
+    let Some(storages_dir) = open_optional_directory(&home.storages_dir())? else {
         return Ok(false);
     };
     let mut scratch = Vec::new();
     match read_entry_at(
         home,
-        &storages_dir.directory,
+        &storages_dir,
         name,
         version,
         EntryKind::Rejection,
@@ -1043,10 +1051,8 @@ pub(super) fn retire_archive(
                 }
             }
         };
-    let storages = match open_directory(&home.storages_dir()) {
-        Ok(dir) => dir,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error),
+    let Some(storages) = open_optional_directory(&home.storages_dir())? else {
+        return Ok(false);
     };
     let name_hash = short_digest(name);
     let version_hash = short_digest(version);

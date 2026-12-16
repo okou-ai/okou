@@ -592,15 +592,72 @@ async fn parallel_batch_lookup_matches_serial_budgets_order_and_errors() {
     assert_eq!(cache.0.memory.available_permits(), CAPACITY);
 
     // Under tight memory pressure (only one FILL_RESERVATION available), parallel
-    // lookup must still stay within permits and return zero leaks.
+    // lookup must match serial admission and return zero leaks.
     let pressure = Arc::clone(&cache.0.memory)
         .try_acquire_many_owned((CAPACITY - FILL_RESERVATION as usize) as u32)
         .unwrap();
+    let pressured_serial = cache.get_ready_batch_with_workers(&keys, 1).await.unwrap();
+    let pressured_serial_mask: Vec<bool> = pressured_serial.iter().map(Option::is_some).collect();
+    drop(pressured_serial);
     let pressured = cache.get_ready_batch_with_workers(&keys, 4).await.unwrap();
+    assert_eq!(
+        pressured.iter().map(Option::is_some).collect::<Vec<_>>(),
+        pressured_serial_mask
+    );
     assert!(pressured[0].is_some());
     assert!(pressured[1..].iter().all(Option::is_none));
     drop(pressured);
     drop(pressure);
+    assert_eq!(cache.0.memory.available_permits(), CAPACITY);
+
+    // Partial pressure: enough room for two 4 MiB entries plus FILL_RESERVATION
+    // must admit the exact same prefix in parallel as in serial without prematurely
+    // releasing uncommitted reservation permits while speculative slots remain live.
+    let partial_pressure = Arc::clone(&cache.0.memory)
+        .try_acquire_many_owned((CAPACITY - FILL_RESERVATION as usize - 5 * 1024 * 1024) as u32)
+        .unwrap();
+    let partial_serial = cache.get_ready_batch_with_workers(&keys, 1).await.unwrap();
+    let partial_serial_mask: Vec<bool> = partial_serial.iter().map(Option::is_some).collect();
+    drop(partial_serial);
+    let partial_parallel = cache.get_ready_batch_with_workers(&keys, 4).await.unwrap();
+    assert_eq!(
+        partial_parallel
+            .iter()
+            .map(Option::is_some)
+            .collect::<Vec<_>>(),
+        partial_serial_mask
+    );
+    assert_eq!(
+        partial_parallel
+            .iter()
+            .map(Option::is_some)
+            .collect::<Vec<_>>(),
+        [
+            true, false, false, true, false, false, false, false, false, false, false
+        ]
+    );
+    drop(partial_parallel);
+    drop(partial_pressure);
+    assert_eq!(cache.0.memory.available_permits(), CAPACITY);
+
+    // Concurrent parallel batches under tight pressure must never oversubscribe
+    // CAPACITY or leak permits.
+    let tight_pressure = Arc::clone(&cache.0.memory)
+        .try_acquire_many_owned((CAPACITY - FILL_RESERVATION as usize - 1024 * 1024) as u32)
+        .unwrap();
+    let (batch_a, batch_b) = tokio::join!(
+        cache.get_ready_batch_with_workers(&keys, 4),
+        cache.get_ready_batch_with_workers(&keys, 4)
+    );
+    let batch_a = batch_a.unwrap();
+    let batch_b = batch_b.unwrap();
+    let hits_a = batch_a.iter().filter(|entry| entry.is_some()).count();
+    let hits_b = batch_b.iter().filter(|entry| entry.is_some()).count();
+    assert!(hits_a + hits_b >= 1);
+    assert!(cache.0.memory.available_permits() <= CAPACITY);
+    drop(batch_a);
+    drop(batch_b);
+    drop(tight_pressure);
     assert_eq!(cache.0.memory.available_permits(), CAPACITY);
 
     // Exhausted READ_AHEAD_FILES in a parallel batch must not hide later invalid metadata,
@@ -788,4 +845,74 @@ async fn parallel_batch_lookup_matches_serial_budgets_order_and_errors() {
         io::ErrorKind::Interrupted
     );
     assert_eq!(cache.0.memory.available_permits(), CAPACITY);
+}
+
+#[test]
+fn trim_speculative_tail_demotes_entries_past_projected_budgets() {
+    let make_ready = |count: usize, bytes: usize| {
+        Mutex::new(Some(Ok(disk::SpeculativeLookup::Ready(disk::ReadyEntry {
+            files: fixture_files(count, bytes, 0, false),
+            archive_retirement_candidate: false,
+        }))))
+    };
+    let mut slots = vec![
+        make_ready(16, storage_files::MAX_FILE_BYTES), // 4 MiB -> fits (8 + 4 = 12 MiB)
+        make_ready(16, storage_files::MAX_FILE_BYTES), // 4 MiB -> fits (12 + 4 = 16 MiB)
+        make_ready(16, storage_files::MAX_FILE_BYTES), // 4 MiB -> exceeds MAX_PAYLOAD_BYTES / READ_AHEAD_BYTES
+        Mutex::new(Some(Ok(disk::SpeculativeLookup::Miss))),
+        make_ready(1, storage_files::MAX_FILE_BYTES), // past MAX_PAYLOAD_BYTES -> demoted
+    ];
+    trim_speculative_tail(&mut slots, 8 * 1024 * 1024, 32);
+    assert!(matches!(
+        slots[0].get_mut().unwrap(),
+        Some(Ok(disk::SpeculativeLookup::Ready(_)))
+    ));
+    assert!(matches!(
+        slots[1].get_mut().unwrap(),
+        Some(Ok(disk::SpeculativeLookup::Ready(_)))
+    ));
+    assert!(matches!(
+        slots[2].get_mut().unwrap(),
+        Some(Ok(disk::SpeculativeLookup::DeferredForOrder {
+            total,
+            file_count: 16
+        })) if *total == 4 * 1024 * 1024
+    ));
+    assert!(matches!(
+        slots[3].get_mut().unwrap(),
+        Some(Ok(disk::SpeculativeLookup::Miss))
+    ));
+    assert!(matches!(
+        slots[4].get_mut().unwrap(),
+        Some(Ok(disk::SpeculativeLookup::DeferredForOrder {
+            total,
+            file_count: 1
+        })) if *total == storage_files::MAX_FILE_BYTES
+    ));
+
+    // File-count overflow also demotes tail Ready entries.
+    let mut file_slots = vec![
+        make_ready(10, 0), // exceeds remaining 6 -> demoted
+        make_ready(6, 0),  // fits remaining 6 (4090 + 6 = 4096)
+        make_ready(1, 0),  // exceeds remaining 0 -> demoted
+    ];
+    trim_speculative_tail(&mut file_slots, 0, READ_AHEAD_FILES - 6);
+    assert!(matches!(
+        file_slots[0].get_mut().unwrap(),
+        Some(Ok(disk::SpeculativeLookup::DeferredForOrder {
+            total: 0,
+            file_count: 10
+        }))
+    ));
+    assert!(matches!(
+        file_slots[1].get_mut().unwrap(),
+        Some(Ok(disk::SpeculativeLookup::Ready(_)))
+    ));
+    assert!(matches!(
+        file_slots[2].get_mut().unwrap(),
+        Some(Ok(disk::SpeculativeLookup::DeferredForOrder {
+            total: 0,
+            file_count: 1
+        }))
+    ));
 }
