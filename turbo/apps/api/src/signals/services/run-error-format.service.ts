@@ -123,6 +123,8 @@ function formatRunErrorLikeWebMessage(
   });
 }
 
+export const RUN_CANCELLED_MESSAGE = "Run cancelled";
+
 export const formatRunErrorForRunOwner$ = command(
   async (
     { get },
@@ -134,7 +136,7 @@ export const formatRunErrorForRunOwner$ = command(
   ): Promise<string> => {
     const providerContext = buildRunErrorProviderContext(params.runSnapshot);
     if (providerContext.status === "cancelled") {
-      return "Run cancelled";
+      return RUN_CANCELLED_MESSAGE;
     }
     if (providerContext.status === "timeout") {
       return "Run timed out";
