@@ -41,6 +41,7 @@ function initial(): View {
   return { phase: "connecting", ids: [], control: false };
 }
 interface TerminalNavigation {
+  dashboard: ReturnType<typeof createResourceMonitor>;
   active$: Computed<boolean>;
   empty$: Command<void, []>;
 }
@@ -167,7 +168,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
 
   return {
     ...controls,
-    resources: createResourceMonitor(),
+    resources: sidebar?.dashboard ?? createResourceMonitor(),
     mountTerminal$,
   };
 }
@@ -437,8 +438,11 @@ function createTerminalState() {
   });
 
   return {
-    openFirst$: command(({ get, set }) => {
+    ensureSession$: command(({ get, set }) => {
       const view = get(view$);
+      if (view.phase === "ready" && view.id && view.ids.includes(view.id)) {
+        return;
+      }
       if (view.phase === "ready" || view.phase === "unavailable") {
         const first = view.ids[0];
         set(

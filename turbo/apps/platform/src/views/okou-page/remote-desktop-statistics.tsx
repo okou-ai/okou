@@ -1,4 +1,5 @@
 import {
+  cn,
   Popover,
   PopoverClose,
   PopoverContent,
@@ -91,7 +92,10 @@ export function DesktopStatistics({
         <PopoverTrigger
           aria-label={name}
           title={name}
-          className="inline-flex h-8 items-center gap-1 rounded-lg px-1 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground hover:bg-state-hover hover:text-foreground"
+          className={cn(
+            buttonVariants({ variant: "quiet", size: "sm" }),
+            "gap-1 px-1 font-mono text-xs tabular-nums",
+          )}
         >
           <Activity
             size={14}

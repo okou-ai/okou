@@ -1012,7 +1012,7 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
                 key={initial + id}
                 initial={initial}
                 connectionId={id}
-                panel={directoryNode}
+                slot={directoryNode}
                 onClose={close}
               />
             ) : null,
