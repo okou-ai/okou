@@ -115,10 +115,16 @@ Signing inputs, applications, test results and promotion evidence stay separate.
 Each serialized main writer alternates between two objects per cache. It uploads
 to the inactive slot, checks the object identity and size, then publishes a small
 receipt in GitHub Actions Cache under `ios-r2-v1-`. The receipt records the
-input key, slot, size, ETag and SHA-256. The last published slot stays available
-while its replacement uploads. Warmers probe exact objects before skipping work.
-A new publication replaces the previous selection, so reverting a lockfile or
-toolchain can require a cold build.
+input key, slot, upload time, size, ETag and SHA-256. The last published slot
+stays available while its replacement uploads. Warmers probe exact objects
+before skipping work. A new publication replaces the previous selection, so
+reverting a lockfile or toolchain can require a cold build.
+
+The R2 lifecycle rule for `ios-build-cache/` expires objects 14 days after
+upload. Reads do not extend this period. When a main warmer finds an exact
+hit at least seven days old, it downloads, verifies and republishes that
+cache in the other slot without requiring a new compilation. Inactive caches
+can expire. A missing object triggers the normal cold build and refill path.
 
 Readers use the latest receipt. SwiftPM requires an exact toolchain, destination
 and lockfile match. Xcode can reuse compatible entries from previous revisions

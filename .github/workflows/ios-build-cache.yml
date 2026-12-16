@@ -134,7 +134,7 @@ jobs:
         run: bash ios/scripts/ci-test.sh prepare
       - name: Save main SwiftPM cache
         id: save-dependencies
-        if: steps.cache.outputs.dependencies-hit != 'true'
+        if: steps.cache.outputs.dependencies-hit != 'true' || steps.cache.outputs.dependencies-refresh == 'true'
         uses: ./.github/actions/setup-ios-build-cache/publish
         env: *cache-r2
         with:
@@ -151,7 +151,7 @@ jobs:
           vm_stat
       - name: Save main Xcode compilation cache
         id: save-compilation
-        if: steps.cache.outputs.compilation-hit != 'true'
+        if: steps.cache.outputs.compilation-hit != 'true' || steps.cache.outputs.compilation-refresh == 'true'
         uses: ./.github/actions/setup-ios-build-cache/publish
         env: *cache-r2
         with:
@@ -180,7 +180,7 @@ jobs:
           bash ios/scripts/build-preview.sh
       - name: Save main Staging compilation cache
         id: save-staging
-        if: steps.staging-cache.outputs.compilation-hit != 'true'
+        if: steps.staging-cache.outputs.compilation-hit != 'true' || steps.staging-cache.outputs.compilation-refresh == 'true'
         uses: ./.github/actions/setup-ios-build-cache/publish
         env: *cache-r2
         with:

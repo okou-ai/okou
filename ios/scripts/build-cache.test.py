@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from itertools import product
 from pathlib import Path
@@ -186,6 +187,56 @@ print(json.dumps({"ContentLength": obj.stat().st_size, "ETag": hashlib.md5(obj.r
         self.assertEqual(hits["dependencies-hit"], "false")
         self.assertEqual(hits["compilation-hit"], "true")
         self.assertFalse(Path(self.env["COMPILATION_PATH"]).exists())
+
+    def age(self, kind, days):
+        receipt = self.root / f"ios-r2-{self.env['IOS_CACHE_TARGET']}-{kind}.json"
+        entry = json.loads(receipt.read_text())
+        entry["uploaded"] = int(time.time()) - days * 86400
+        receipt.write_text(json.dumps(entry))
+
+    def test_warmer_renews_only_aging_exact_hits_without_rebuilding(self):
+        self.env.update(IOS_CACHE_TARGET="archive", SKIP_RESTORE_ON_HIT="true")
+        self.seed("dependencies", "compilation")
+        self.age("dependencies", 6)
+        self.age("compilation", 7)
+        hits = self.restore()
+        self.assertEqual(hits["skipped"], "false")
+        self.assertEqual(hits["dependencies-hit"], "true")
+        self.assertEqual(hits["dependencies-refresh"], "false")
+        self.assertEqual(hits["compilation-hit"], "true")
+        self.assertEqual(hits["compilation-refresh"], "true")
+        self.assertFalse(Path(self.env["DEPENDENCIES_PATH"]).exists())
+        result = self.cache(
+            "publish",
+            CACHE_NAME="archive-compilation",
+            CACHE_KEY=self.env["COMPILATION_KEY"],
+            CACHE_PATH=self.env["COMPILATION_PATH"],
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.restore()["skipped"], "true")
+        self.age("dependencies", 10)
+        hits = self.restore()
+        self.assertEqual(hits["dependencies-refresh"], "true")
+        self.assertEqual(hits["compilation-refresh"], "false")
+        path = Path(self.env["DEPENDENCIES_PATH"]) / "payload"
+        self.assertEqual(path.read_text(), "contents")
+
+    def test_aging_seed_is_read_only_for_pr_and_must_pass_integrity_for_renewal(self):
+        self.env.update(IOS_CACHE_TARGET="staging", DEPENDENCIES_KEY="")
+        self.seed("compilation")
+        self.age("compilation", 10)
+        obj = next(self.root.glob("bucket/**/staging-compilation/*.zst"))
+        original = obj.read_bytes()
+        obj.write_bytes(b"x" * len(original))
+        hits = self.restore(SKIP_RESTORE_ON_HIT="true")
+        self.assertEqual(hits["compilation-hit"], "false")
+        self.assertEqual(hits["compilation-refresh"], "false")
+        self.assertFalse(Path(self.env["COMPILATION_PATH"]).exists())
+        obj.write_bytes(original)
+        self.authorize("build-preview")
+        hits = self.restore()
+        self.assertEqual(hits["compilation-hit"], "true")
+        self.assertEqual(hits["compilation-refresh"], "false")
 
     def test_wrong_digest_leaves_no_partial_checkout(self):
         self.seed("dependencies", "compilation")
@@ -450,17 +501,18 @@ class BuildCacheTests(unittest.TestCase):
                 if "if" in step
             }
             for dependencies, compilation, staging in product(
-                ("true", "false", ""), repeat=3
+                ("fresh", "aging", "miss", ""), repeat=3
             ):
-                prepare = dependencies != "true" or compilation != "true"
+                missing = ("miss", "")
+                prepare = dependencies in missing or compilation in missing
                 needed = {
-                    "compile-staging": staging != "true",
-                    "save-staging": staging != "true",
-                    "limit-compilation": compilation != "true",
+                    "compile-staging": staging in missing,
+                    "save-staging": staging != "fresh",
+                    "limit-compilation": compilation in missing,
                     "prepare": prepare,
-                    "save-dependencies": dependencies != "true",
-                    "compile": compilation != "true",
-                    "save-compilation": compilation != "true",
+                    "save-dependencies": dependencies != "fresh",
+                    "compile": compilation in missing,
+                    "save-compilation": compilation != "fresh",
                     "confirm": True,
                 }
                 for role, step in steps.items():
@@ -468,20 +520,24 @@ class BuildCacheTests(unittest.TestCase):
                         step["if"]
                         .replace("inputs.build-log", "''")
                         .replace("!cancelled()", "True == True")
-                        .replace("steps.prepare.outcome", "'success'")
-                        .replace("steps.compile.outcome", "'success'")
-                        .replace(
-                            "steps.staging-cache.outputs.compilation-hit", repr(staging)
-                        )
-                        .replace(
-                            "steps.cache.outputs.dependencies-hit",
-                            repr(dependencies),
-                        )
-                        .replace(
-                            "steps.cache.outputs.compilation-hit", repr(compilation)
-                        )
                     )
-                    self.assertEqual(compare_literals(condition), needed[role])
+                    for phase in ("prepare", "compile"):
+                        outcome = "success" if needed[phase] else "skipped"
+                        condition = condition.replace(
+                            f"steps.{phase}.outcome", repr(outcome)
+                        )
+                    for prefix, state in (
+                        ("steps.cache.outputs.dependencies", dependencies),
+                        ("steps.cache.outputs.compilation", compilation),
+                        ("steps.staging-cache.outputs.compilation", staging),
+                    ):
+                        hit = str(state != "miss").lower() if state else ""
+                        condition = condition.replace(
+                            f"{prefix}-hit", repr(hit)
+                        ).replace(
+                            f"{prefix}-refresh", repr(str(state == "aging").lower())
+                        )
+                    self.assertEqual(compare_literals(condition), needed[role], role)
 
     def test_release_publication_failure_does_not_discard_valid_compilations(self):
         workflow = yaml(ROOT / ".github/workflows/ios-build-cache.yml")
@@ -501,6 +557,7 @@ class BuildCacheTests(unittest.TestCase):
                     .replace("steps.prepare.outcome", repr(prior))
                     .replace("steps.compile.outcome", repr(prior))
                     .replace("steps.cache.outputs.compilation-hit", "''")
+                    .replace("steps.cache.outputs.compilation-refresh", "'false'")
                     .replace("inputs.build-log", "''")
                 )
                 self.assertEqual(compare_literals(ready), prior == "success", role)

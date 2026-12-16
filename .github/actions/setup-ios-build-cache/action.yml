@@ -6,7 +6,7 @@ inputs:
     description: Native build target (simulator, archive or staging)
     default: simulator
   skip-restore-on-hit:
-    description: Only restore when an exact cache entry is missing
+    description: Let main warmers skip fresh hits and renew aging entries
     default: "false"
   toolchain-file:
     description: Actual toolchain already captured in this job; capture it when empty
@@ -31,6 +31,12 @@ outputs:
   compilation-hit:
     description: Whether the compiler cache matched this source tree exactly
     value: ${{ steps.restore.outputs.compilation-hit }}
+  dependencies-refresh:
+    description: Republish verified locked sources before R2 expiry
+    value: ${{ steps.restore.outputs.dependencies-refresh }}
+  compilation-refresh:
+    description: Republish verified exact compilations before R2 expiry
+    value: ${{ steps.restore.outputs.compilation-refresh }}
   compilation-matched-key:
     description: Restored compiler cache, including a compatible previous revision
     value: ${{ steps.restore.outputs.compilation-matched-key }}

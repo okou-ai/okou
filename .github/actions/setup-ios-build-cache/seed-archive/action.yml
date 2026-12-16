@@ -41,7 +41,7 @@ runs:
       run: bash ios/scripts/build-archive.sh prepare 2>&1 | tee "${BUILD_LOG:-/dev/null}"
     - name: Save Release dependencies
       id: save-dependencies
-      if: steps.cache.outputs.dependencies-hit != 'true'
+      if: steps.cache.outputs.dependencies-hit != 'true' || steps.cache.outputs.dependencies-refresh == 'true'
       uses: ./.github/actions/setup-ios-build-cache/publish
       env:
         AWS_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}
@@ -63,7 +63,9 @@ runs:
       run: bash ios/scripts/build-archive.sh compile 2>&1 | tee -a "${BUILD_LOG:-/dev/null}"
     - name: Save Release compilation cache
       id: save-compilation
-      if: "!cancelled() && steps.compile.outcome == 'success' && steps.cache.outputs.compilation-hit != 'true'"
+      if: >-
+        !cancelled() && (steps.cache.outputs.compilation-refresh == 'true' ||
+        (steps.compile.outcome == 'success' && steps.cache.outputs.compilation-hit != 'true'))
       uses: ./.github/actions/setup-ios-build-cache/publish
       env:
         AWS_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}

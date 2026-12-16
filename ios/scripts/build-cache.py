@@ -16,11 +16,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 TEMP = Path(os.environ["RUNNER_TEMP"])
 TAR = shutil.which("gtar") or "tar"
 MAX_BYTES = 4 * 1024**3
+# R2 expires ios-build-cache/ 14 days after upload, even on a busy branch.
+REFRESH_AFTER = 7 * 86400
 CACHE_ERRORS = (ValueError, OSError, subprocess.SubprocessError)
 
 
@@ -41,6 +44,7 @@ def read_receipt(name):
             and isinstance(entry.get("size"), int)
             and 0 < entry["size"] <= MAX_BYTES
             and isinstance(entry.get("etag"), str)
+            and isinstance(entry.get("uploaded"), int)
         ):
             return entry
     except FileNotFoundError:
@@ -137,6 +141,7 @@ def publish():
         entry = {
             "key": key,
             "slot": slot,
+            "uploaded": int(time.time()),
             "size": size,
             "etag": result["ETag"],
             "sha256": digest(archive, "sha256").hex(),
@@ -213,42 +218,50 @@ def restore():
     if compiler and not compiler["key"].startswith(prefix):
         compiler = None
 
-    # Warmer probes use the ETag and size to detect evicted or replaced slots.
-    # Release can repair missing sources without downloading a warm compiler.
-    def exact_object(kind, entry, key):
-        if not entry or entry["key"] != key:
-            return False
-        try:
-            check_object(f"{target}-{kind}", entry)
-            return True
-        except CACHE_ERRORS:
-            return False
+    warmer = os.environ["SKIP_RESTORE_ON_HIT"] == "true"
+    refresh_before = time.time() - REFRESH_AFTER
+    refresh = set()
+    skipped = set()
 
-    warm_compiler = os.environ["SKIP_RESTORE_ON_HIT"] == "true" and exact_object(
-        "compilation", compiler, compilation
-    )
-    skip = warm_compiler and (
-        not dependencies or exact_object("dependencies", sources, dependencies)
-    )
-
-    def restore_one(kind, entry, path):
+    def restore_one(kind, entry, path, key, *, needed=False):
         if not entry:
             return ""
-        if not skip and not (
-            kind == "compilation" and target == "archive" and warm_compiler
-        ):
+        name = f"{target}-{kind}"
+        warm_hit = warmer and entry["key"] == key
+        aging = warm_hit and entry["uploaded"] <= refresh_before
+        if warm_hit and not aging and not needed:
             try:
-                download(f"{target}-{kind}", entry, Path(path))
+                check_object(name, entry)
             except CACHE_ERRORS as error:
-                print(
-                    f"::warning::Skipping {target} {kind} cache ({type(error).__name__})"
-                )
-                return ""
+                print(f"::warning::Probing {name} failed ({type(error).__name__})")
+            else:
+                skipped.add(kind)
+                return entry["key"]
+        try:
+            download(name, entry, Path(path))
+        except CACHE_ERRORS as error:
+            print(f"::warning::Skipping {name} cache ({type(error).__name__})")
+            return ""
+        # Renew only after verifying and unpacking the exact published bytes.
+        if aging:
+            refresh.add(kind)
         return entry["key"]
 
-    source_key = restore_one("dependencies", sources, os.getenv("DEPENDENCIES_PATH"))
-    compiler_key = restore_one("compilation", compiler, os.environ["COMPILATION_PATH"])
+    compiler_key = restore_one(
+        "compilation", compiler, os.environ["COMPILATION_PATH"], compilation
+    )
+    # A compiler miss requires local sources even when their receipt is fresh.
+    source_key = restore_one(
+        "dependencies",
+        sources,
+        os.getenv("DEPENDENCIES_PATH"),
+        dependencies,
+        needed=compiler_key != compilation,
+    )
+    skip = "compilation" in skipped and (not dependencies or "dependencies" in skipped)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        for kind in ("dependencies", "compilation"):
+            print(f"{kind}-refresh={str(kind in refresh).lower()}", file=output)
         print(f"dependencies-hit={str(bool(source_key)).lower()}", file=output)
         print(
             f"compilation-hit={str(compiler_key == compilation).lower()}", file=output
