@@ -149,6 +149,14 @@ pub(super) enum SpeculativeLookup {
         total: usize,
         file_count: usize,
     },
+    /// Metadata was valid, but reading/validating `data.bin` failed during
+    /// speculative I/O. Propagated only if remaining sequential batch budgets
+    /// would have admitted the entry, preserving `read_batch_serial` semantics.
+    BodyError {
+        total: usize,
+        file_count: usize,
+        error: io::Error,
+    },
 }
 
 pub(super) struct SpeculativeBudget {
@@ -589,7 +597,9 @@ pub(super) fn read(
     )? {
         LookupOutcome::Miss => Ok(None),
         LookupOutcome::Ready(entry) => Ok(Some(entry.files)),
-        LookupOutcome::Rejected | LookupOutcome::DeferredForOrder { .. } => {
+        LookupOutcome::Rejected
+        | LookupOutcome::DeferredForOrder { .. }
+        | LookupOutcome::BodyError { .. } => {
             Err(invalid("decoded cache identity or admission mismatch"))
         }
     }
@@ -656,7 +666,9 @@ impl<'a> BatchReader<'a> {
         )? {
             LookupOutcome::Miss => Ok(None),
             LookupOutcome::Ready(entry) => Ok(Some(entry)),
-            LookupOutcome::Rejected | LookupOutcome::DeferredForOrder { .. } => {
+            LookupOutcome::Rejected
+            | LookupOutcome::DeferredForOrder { .. }
+            | LookupOutcome::BodyError { .. } => {
                 Err(invalid("decoded cache identity or admission mismatch"))
             }
         }
@@ -692,6 +704,15 @@ impl<'a> BatchReader<'a> {
             LookupOutcome::DeferredForOrder { total, file_count } => {
                 Ok(SpeculativeLookup::DeferredForOrder { total, file_count })
             }
+            LookupOutcome::BodyError {
+                total,
+                file_count,
+                error,
+            } => Ok(SpeculativeLookup::BodyError {
+                total,
+                file_count,
+                error,
+            }),
             LookupOutcome::Rejected => Err(invalid("decoded cache identity or admission mismatch")),
         }
     }
@@ -701,7 +722,15 @@ enum LookupOutcome {
     Miss,
     Rejected,
     Ready(ReadyEntry),
-    DeferredForOrder { total: usize, file_count: usize },
+    DeferredForOrder {
+        total: usize,
+        file_count: usize,
+    },
+    BodyError {
+        total: usize,
+        file_count: usize,
+        error: io::Error,
+    },
 }
 
 pub(super) fn is_rejected(
@@ -732,7 +761,9 @@ pub(super) fn is_rejected(
     )? {
         LookupOutcome::Miss => Ok(false),
         LookupOutcome::Rejected => Ok(true),
-        LookupOutcome::Ready(_) | LookupOutcome::DeferredForOrder { .. } => {
+        LookupOutcome::Ready(_)
+        | LookupOutcome::DeferredForOrder { .. }
+        | LookupOutcome::BodyError { .. } => {
             Err(invalid("decoded cache identity or admission mismatch"))
         }
     }
@@ -909,9 +940,45 @@ fn read_locked_entry_at(
             }
         },
     };
+    if let Err(error) =
+        read_entry_payload(&root, &mut files, metadata, total, verify, cancel, scratch)
+    {
+        if reservation.is_some()
+            && !(error.kind() == io::ErrorKind::Interrupted && cancel.is_cancelled())
+        {
+            return Ok(LookupOutcome::BodyError {
+                total,
+                file_count: files.len(),
+                error,
+            });
+        }
+        return Err(error);
+    }
+    check_cancel(cancel)?;
+    key.touch(home, &root);
+    let archive_retirement_candidate =
+        has_archive_retirement_candidate(&name_dir, &key.version_hash);
+    if let Some(guard) = reservation.as_mut() {
+        guard.disarm();
+    }
+    Ok(LookupOutcome::Ready(ReadyEntry {
+        files,
+        archive_retirement_candidate,
+    }))
+}
+
+fn read_entry_payload(
+    root: &File,
+    files: &mut [StorageFile],
+    metadata: Vec<FileInfo>,
+    total: usize,
+    verify: VerifyContent,
+    cancel: &CancellationToken,
+    scratch: &mut Vec<u8>,
+) -> io::Result<()> {
     let data = File::from(
         openat(
-            &root,
+            root,
             "data.bin",
             OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC | OFlag::O_NONBLOCK,
             Mode::empty(),
@@ -939,17 +1006,7 @@ fn read_locked_entry_at(
     if !data.is_at_eof()? {
         return Err(invalid("decoded cache payload grew during read"));
     }
-    check_cancel(cancel)?;
-    key.touch(home, &root);
-    let archive_retirement_candidate =
-        has_archive_retirement_candidate(&name_dir, &key.version_hash);
-    if let Some(guard) = reservation.as_mut() {
-        guard.disarm();
-    }
-    Ok(LookupOutcome::Ready(ReadyEntry {
-        files,
-        archive_retirement_candidate,
-    }))
+    Ok(())
 }
 
 pub(super) fn retire_archive(
@@ -1038,7 +1095,9 @@ pub(super) fn retire_archive(
     )? {
         LookupOutcome::Ready(_) => {}
         LookupOutcome::Miss => return Ok(false),
-        LookupOutcome::Rejected | LookupOutcome::DeferredForOrder { .. } => {
+        LookupOutcome::Rejected
+        | LookupOutcome::DeferredForOrder { .. }
+        | LookupOutcome::BodyError { .. } => {
             return Err(invalid("decoded cache identity or admission mismatch"));
         }
     }

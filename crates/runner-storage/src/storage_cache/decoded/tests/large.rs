@@ -659,6 +659,124 @@ async fn parallel_batch_lookup_matches_serial_budgets_order_and_errors() {
     assert_eq!(parallel_err.kind(), io::ErrorKind::InvalidData);
     assert_eq!(cache.0.memory.available_permits(), CAPACITY);
 
+    // Budget-exceeded entries with damaged data.bin must deterministically
+    // miss in parallel just like serial (regardless of worker scheduling order),
+    // while entries that fit remaining budgets still fail closed.
+    for (name, count) in [("body-oversized", 16usize), ("body-small", 1)] {
+        disk::publish(
+            &home,
+            name,
+            "v1",
+            MAX_COMPRESSED_BYTES,
+            Some(&fixture_files(
+                count,
+                storage_files::MAX_FILE_BYTES,
+                storage_files::MAX_FILE_BYTES / 2,
+                false,
+            )),
+            &cancel,
+        )
+        .unwrap();
+        fs::remove_file(disk::paths(&home, name, "v1").0.join("data.bin")).unwrap();
+    }
+    // 14.5 MiB ready (< MAX_PAYLOAD_BYTES 15 MiB) leaves 1.5 MiB of READ_AHEAD_BYTES:
+    // body-oversized (4 MiB) exceeds remaining budget and must miss deterministically.
+    let byte_budget_keys = [
+        Some(("big-a", "v1")),
+        Some(("big-b", "v1")),
+        Some(("big-c", "v1")),
+        Some(("medium", "v1")),
+        Some(("missing-1", "v1")),
+        Some(("missing-2", "v1")),
+        Some(("missing-3", "v1")),
+        Some(("body-oversized", "v1")),
+    ];
+    for _ in 0..8 {
+        let serial_budget = cache
+            .get_ready_batch_with_workers(&byte_budget_keys, 1)
+            .await
+            .unwrap();
+        let parallel_budget = cache
+            .get_ready_batch_with_workers(&byte_budget_keys, 4)
+            .await
+            .unwrap();
+        assert_eq!(
+            serial_budget
+                .iter()
+                .map(Option::is_some)
+                .collect::<Vec<_>>(),
+            [true, true, true, true, false, false, false, false]
+        );
+        assert_eq!(
+            parallel_budget
+                .iter()
+                .map(Option::is_some)
+                .collect::<Vec<_>>(),
+            [true, true, true, true, false, false, false, false]
+        );
+    }
+    // Same 14.5 MiB ready + body-small (256 KiB) fits remaining budget and must error.
+    let fitting_err_keys = [
+        Some(("big-a", "v1")),
+        Some(("big-b", "v1")),
+        Some(("big-c", "v1")),
+        Some(("medium", "v1")),
+        Some(("missing-1", "v1")),
+        Some(("missing-2", "v1")),
+        Some(("missing-3", "v1")),
+        Some(("body-small", "v1")),
+    ];
+    assert_eq!(
+        cache
+            .get_ready_batch_with_workers(&fitting_err_keys, 1)
+            .await
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotFound
+    );
+    assert_eq!(
+        cache
+            .get_ready_batch_with_workers(&fitting_err_keys, 4)
+            .await
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::NotFound
+    );
+    // Exhausted READ_AHEAD_FILES (4096 files, 0 bytes) + valid index with missing data.bin
+    // must also miss deterministically in both serial and parallel.
+    let file_budget_keys = [
+        Some(("wide-0", "v1")),
+        Some(("wide-1", "v1")),
+        Some(("wide-2", "v1")),
+        Some(("wide-3", "v1")),
+        Some(("missing-1", "v1")),
+        Some(("missing-2", "v1")),
+        Some(("missing-3", "v1")),
+        Some(("body-small", "v1")),
+    ];
+    for _ in 0..8 {
+        let serial_files = cache
+            .get_ready_batch_with_workers(&file_budget_keys, 1)
+            .await
+            .unwrap();
+        let parallel_files = cache
+            .get_ready_batch_with_workers(&file_budget_keys, 4)
+            .await
+            .unwrap();
+        assert_eq!(
+            serial_files.iter().map(Option::is_some).collect::<Vec<_>>(),
+            [true, true, true, true, false, false, false, false]
+        );
+        assert_eq!(
+            parallel_files
+                .iter()
+                .map(Option::is_some)
+                .collect::<Vec<_>>(),
+            [true, true, true, true, false, false, false, false]
+        );
+    }
+    assert_eq!(cache.0.memory.available_permits(), CAPACITY);
+
     // Shutdown cancels parallel lookup cleanly without leaking permits.
     cache.shutdown().await;
     assert_eq!(

@@ -552,6 +552,19 @@ fn read_batch_parallel(
                     }
                 }
             }
+            disk::SpeculativeLookup::BodyError {
+                total,
+                file_count,
+                error,
+            } => {
+                if total > READ_AHEAD_BYTES - ready_bytes
+                    || file_count > READ_AHEAD_FILES - ready_files
+                {
+                    result.push(None);
+                } else {
+                    return Err(error);
+                }
+            }
         }
     }
     Ok(result)
