@@ -1144,7 +1144,6 @@
       "creditAdditions": "クレジットの追加",
       "expires": "{{date}}に期限切れ",
       "grantsTable": {
-        "balanceAdjustment": "残高調整",
         "credits": "クレジット",
         "date": "日付",
         "expires": "有効期限",

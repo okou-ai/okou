@@ -12,6 +12,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
+import { remainingAfterOverdraft } from "./org-credit-expiration";
 import { expireOrgCreditsInTx } from "./org-credit-expiration.service";
 
 interface OrgCreditGrant {
@@ -63,13 +64,19 @@ export const grantPurchasedOrgCredits$ = command(
       }
       const at = nowDate();
       const [wallet] = await tx
-        .select({ customerId: orgMetadata.stripeCustomerId })
+        .select({
+          credits: orgMetadata.credits,
+          customerId: orgMetadata.stripeCustomerId,
+        })
         .from(orgMetadata)
         .where(eq(orgMetadata.orgId, grant.orgId))
         .for("update");
+      if (!wallet) {
+        throw new Error("Missing organization credit wallet");
+      }
       if (
         grant.expectedCustomerId &&
-        wallet?.customerId !== grant.expectedCustomerId
+        wallet.customerId !== grant.expectedCustomerId
       ) {
         return;
       }
@@ -101,7 +108,10 @@ export const grantPurchasedOrgCredits$ = command(
         await recordTaskPaymentReceipt();
         return;
       }
-      await expireOrgCreditsInTx(tx, grant.orgId, at);
+      const expiration = await expireOrgCreditsInTx(tx, grant.orgId, at);
+      // Clearing expired lots clamps the locked wallet to a nonnegative balance.
+      const priorDebt =
+        expiration.cleared > 0 ? 0 : Math.min(wallet.credits, 0);
       const receipt = await tx
         .insert(creditExpiresRecord)
         .values({
@@ -109,7 +119,7 @@ export const grantPurchasedOrgCredits$ = command(
           source: grant.source,
           stripeInvoiceId: grant.stripeInvoiceId,
           amount: grant.amount,
-          remaining: grant.amount,
+          remaining: remainingAfterOverdraft(grant.amount, priorDebt),
           expiresAt: grant.expiresAt,
         })
         .onConflictDoNothing();
