@@ -149,6 +149,59 @@ test("chat-composer-connector-overview-003 targeted connector notifications upda
   });
 });
 
+test("a custom account notice adds the connector to the open chat menu and removes it after disconnect", async () => {
+  const [first] = twoProbeConnectors();
+  const target = {
+    kind: "custom",
+    customConnectorId: ACME_CONNECTOR_ID,
+  } as const;
+  const entry = chatConnectorOverviewFixture({
+    target,
+    label: "Remote account",
+    accounts: [
+      connectorAccount({
+        target,
+        id: crypto.randomUUID(),
+        displayName: "Work",
+        isDefault: true,
+      }),
+    ],
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [first]);
+    },
+  );
+  let connected = true;
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverviewTarget,
+    ({ query, respond }) => {
+      return respond(
+        200,
+        connected &&
+          query.kind === "custom" &&
+          query.customConnectorId === ACME_CONNECTOR_ID
+          ? [entry]
+          : [],
+      );
+    },
+  );
+  await openChatMenu(context);
+  await findFastControl("button", /^Probe 1\b/);
+  const change = { customConnectorId: ACME_CONNECTOR_ID };
+  context.mocks.ably.trigger("connector:changed", change);
+  await expect(
+    findFastControl("button", /Remote account$/),
+  ).resolves.toBeVisible();
+  connected = false;
+  context.mocks.ably.trigger("connector:changed", change);
+  await waitFor(() => {
+    expect(queryFastControl("button", /Remote account$/)).toBeNull();
+    expect(queryFastControl("button", /^Probe 1\b/)).toBeVisible();
+  });
+});
+
 test("chat-composer-connector-overview-007 A failed account refresh can be retried while the other connector continues receiving updates", async () => {
   const [githubRow, slackRow] = twoProbeConnectors();
   let recovered = false;
