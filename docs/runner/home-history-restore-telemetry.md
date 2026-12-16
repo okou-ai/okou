@@ -50,6 +50,14 @@ only the declared `forked_from_id` chain. An absent `history_mode` means
 `legacy`. Accept `legacy` and `paginated`, and reject an unknown mode or a
 non-null `history_base` that would require a separate history file.
 
+Pi skips blank lines and must find its header within the SDK's first MiB.
+The SDK assigns links when migrating v1. In v2 and v3 each entry needs a
+unique nonempty ID and a string or null `parentId`. Forward references and
+missing targets are valid. Reject cycles in any branch and unsupported
+versions. The copier indexes IDs and parent links in a temporary SQLite
+file under the private destination and removes it before returning. Allow
+scratch space for these links in addition to the original JSONL.
+
 JSONL validation limits allocations for field names and identity metadata
 while streaming message bodies of any length. Separate records with LF or
 CRLF, as the native readers split on LF. Reject malformed records, unsafe

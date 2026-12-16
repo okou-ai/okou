@@ -35,6 +35,7 @@ fn check_copy(home: &TempDir, source: &SessionSource, path: &str, expected: &[u8
     let staged = copy.home.path().join(path);
     assert_eq!(staged.metadata().unwrap().modified().unwrap(), modified);
     assert_eq!(copy.home.path().metadata().unwrap().mode() & 0o077, 0);
+    assert_eq!(copy.home.path().read_dir().unwrap().count(), 1);
     assert_eq!(fs::read(&staged).unwrap(), expected);
     assert_eq!(fs::read(&file).unwrap(), expected);
     assert_ne!(
@@ -193,6 +194,70 @@ fn claude_and_pi_use_the_observed_project_file_and_native_id() {
     let out = tempfile::tempdir().unwrap();
     write(&home, PI, br#"{"type":"session","id":"correlation"}"#);
     assert!(source.copy_to(home.path(), out.path()).is_err());
+}
+
+#[test]
+fn pi_copy_matches_the_runtime_history_fixtures() {
+    #[derive(serde::Deserialize)]
+    struct History {
+        name: String,
+        valid: bool,
+        lines: Vec<String>,
+    }
+    let cases: Vec<History> = serde_json::from_str(include_str!(
+        "../../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/retained-pi-history.json"
+    ))
+    .unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let source = SessionSource::Pi {
+        id: "native".into(),
+        file: format!("/home/user/{PI}").into(),
+    };
+    for case in cases {
+        let bytes = case.lines.join("\n").replace("SESSION_ID", "native");
+        write(&home, PI, bytes.as_bytes());
+        if case.valid {
+            check_copy(&home, &source, PI, bytes.as_bytes());
+        } else {
+            assert!(
+                source.copy_to(home.path(), out.path()).is_err(),
+                "{}",
+                case.name
+            );
+            assert_eq!(out.path().read_dir().unwrap().count(), 0);
+        }
+    }
+}
+
+#[test]
+fn pi_checks_the_header_scan_limit_and_migration_versions() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let source = SessionSource::Pi {
+        id: "native".into(),
+        file: format!("/home/user/{PI}").into(),
+    };
+    let header = r#"{"type":"session","id":"native"}"#;
+    let prefix = " ".repeat(1024 * 1024 - header.len() - 1);
+    let legacy = format!("{prefix}{header}\n{{\"type\":\"custom\"}}");
+    write(&home, PI, legacy.as_bytes());
+    check_copy(&home, &source, PI, legacy.as_bytes());
+    let v2 = br#"{"type":"session","id":"native","version":2}
+{"type":"custom","id":"entry","parentId":null,"version":"extension"}"#;
+    write(&home, PI, v2);
+    check_copy(&home, &source, PI, v2);
+    for bad in [
+        format!(" {legacy}"),
+        r#"{"type":"session","id":"native","version":4}"#.into(),
+        r#"{"type":"session","id":"native","version":2}
+{"type":"custom"}"#
+            .into(),
+    ] {
+        write(&home, PI, bad.as_bytes());
+        assert!(source.copy_to(home.path(), out.path()).is_err());
+    }
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
 }
 
 #[test]

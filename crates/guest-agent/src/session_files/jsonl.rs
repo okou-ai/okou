@@ -3,7 +3,7 @@
 use super::{SessionSource, invalid};
 use guest_contracts::codex_thread_id::canonical_codex_thread_id;
 use std::cell::Cell;
-use std::io::{self, Read};
+use std::io::{self, BufRead, Read};
 use struson::reader::{JsonReader, JsonStreamReader, ReaderSettings, ValueType};
 
 // The parser skips arbitrary values in constant space, but materializes keys
@@ -11,29 +11,52 @@ use struson::reader::{JsonReader, JsonStreamReader, ReaderSettings, ValueType};
 // Reset the allowance for every token, never for a whole record or Session.
 const METADATA_READ_AHEAD: usize = 16 * 1024;
 
-struct Input<'a, R> {
-    source: R,
+// Give the parser exactly one physical line, including when a record is
+// larger than the buffer. A bare CR is JSON whitespace, never a separator.
+struct Line<'a, R> {
+    source: &'a mut R,
     allowance: &'a Cell<usize>,
-    line_feeds: u64,
+    ended: bool,
 }
 
-impl<R: Read> Read for Input<'_, R> {
+impl<R: BufRead> Read for Line<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.source.read(buf)?;
+        if self.ended {
+            return Ok(0);
+        }
+        let available = self.source.fill_buf()?;
+        let mut chunk = available
+            .get(..buf.len())
+            .unwrap_or(available)
+            .split_inclusive(|&b| b == b'\n')
+            .next()
+            .unwrap_or_default();
+        self.ended = chunk.ends_with(b"\n");
+        let n = chunk.read(buf)?;
         self.allowance
             .set(self.allowance.get().checked_sub(n).ok_or_else(invalid)?);
-        // The JSON parser also counts a bare CR as a line break. Native
-        // readers split on LF only, including the LF in a CRLF pair.
-        let chunk = buf.get(..n).ok_or_else(invalid)?;
-        self.line_feeds += chunk.iter().filter(|&&b| b == b'\n').count() as u64;
+        self.source.consume(n);
         Ok(n)
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Fields {
+    Claude,
+    Codex,
+    Payload,
+    PiHeader,
+    PiEntry,
+    PiLegacy,
+}
+
 #[derive(Default)]
-struct Record {
-    kind: Option<String>,
-    id: Option<String>,
+pub(super) struct Record {
+    pub(super) kind: Option<String>,
+    pub(super) id: Option<String>,
+    pub(super) version: Option<u32>,
+    // Missing and explicit null have different meanings in Pi.
+    pub(super) parent_id: Option<Option<String>>,
     forked_from_id: Option<String>,
     history_mode: Option<String>,
 }
@@ -43,34 +66,63 @@ impl Record {
         &mut self,
         reader: &mut impl JsonReader,
         allowance: &Cell<usize>,
-        source: &SessionSource,
-        payload: bool,
+        fields: Fields,
     ) -> io::Result<()> {
         let mut saw_payload = false;
         reader.begin_object().map_err(|_| invalid())?;
         while reader.has_next().map_err(|_| invalid())? {
             allowance.set(METADATA_READ_AHEAD);
             let key = reader.next_name().map_err(|_| invalid())?;
-            let nullable_id = payload && matches!(key, "id" | "forked_from_id");
-            let field = match (source, key, payload) {
-                (SessionSource::ClaudeCode(_), "sessionId", false)
-                | (SessionSource::Pi { .. }, "id", false)
-                | (SessionSource::Codex(_), "id", true) => &mut self.id,
-                (SessionSource::Codex(_), "forked_from_id", true) => &mut self.forked_from_id,
-                (SessionSource::Codex(_), "history_mode", true) => &mut self.history_mode,
-                (SessionSource::Pi { .. } | SessionSource::Codex(_), "type", false) => {
+            let nullable_id =
+                matches!(fields, Fields::Payload) && matches!(key, "id" | "forked_from_id");
+            let field = match (fields, key) {
+                (Fields::Claude, "sessionId")
+                | (Fields::PiHeader | Fields::PiEntry | Fields::Payload, "id") => &mut self.id,
+                (Fields::Payload, "forked_from_id") => &mut self.forked_from_id,
+                (Fields::Payload, "history_mode") => &mut self.history_mode,
+                (Fields::PiHeader | Fields::PiEntry | Fields::PiLegacy | Fields::Codex, "type") => {
                     &mut self.kind
                 }
-                (SessionSource::Codex(_), "payload", false) => {
+                (Fields::PiHeader, "version") => {
+                    if self.version.is_some() {
+                        return Err(invalid());
+                    }
+                    self.version = Some(
+                        if reader.peek().map_err(|_| invalid())? == ValueType::Null {
+                            reader.next_null().map_err(|_| invalid())?;
+                            1
+                        } else {
+                            reader.next_number_int().map_err(|_| invalid())?
+                        },
+                    );
+                    allowance.set(usize::MAX);
+                    continue;
+                }
+                (Fields::PiEntry, "parentId") => {
+                    if self.parent_id.is_some() {
+                        return Err(invalid());
+                    }
+                    self.parent_id = Some(
+                        if reader.peek().map_err(|_| invalid())? == ValueType::Null {
+                            reader.next_null().map_err(|_| invalid())?;
+                            None
+                        } else {
+                            Some(reader.next_string().map_err(|_| invalid())?)
+                        },
+                    );
+                    allowance.set(usize::MAX);
+                    continue;
+                }
+                (Fields::Codex, "payload") => {
                     if saw_payload {
                         return Err(invalid());
                     }
                     saw_payload = true;
                     allowance.set(usize::MAX);
-                    self.read(reader, allowance, source, true)?;
+                    self.read(reader, allowance, Fields::Payload)?;
                     continue;
                 }
-                (SessionSource::Codex(_), "history_base", true) => {
+                (Fields::Payload, "history_base") => {
                     // A non-null base points into another rollout. A single
                     // file cannot preserve that prefix in the new Home.
                     reader.next_null().map_err(|_| invalid())?;
@@ -97,7 +149,7 @@ impl Record {
             allowance.set(usize::MAX);
         }
         reader.end_object().map_err(|_| invalid())?;
-        if matches!(source, SessionSource::Codex(_)) && !payload && !saw_payload {
+        if matches!(fields, Fields::Codex) && !saw_payload {
             return Err(invalid());
         }
         Ok(())
@@ -106,7 +158,6 @@ impl Record {
     fn check_identity(
         &self,
         source: &SessionSource,
-        first: bool,
         codex_parent: &mut Option<String>,
     ) -> io::Result<bool> {
         match source {
@@ -145,59 +196,44 @@ impl Record {
                     .transpose()?;
                 Ok(true)
             }
-            SessionSource::Pi { id, .. } => {
-                let header = self.kind.as_ref().ok_or_else(invalid)? == "session";
-                if header != first || (header && self.id.as_ref() != Some(id)) {
-                    return Err(invalid());
-                }
-                Ok(header)
-            }
-            SessionSource::Antigravity(_) => Err(invalid()),
+            SessionSource::Pi { .. } | SessionSource::Antigravity(_) => Err(invalid()),
         }
     }
 }
 
-fn line(reader: &impl JsonReader) -> io::Result<u64> {
-    Ok(reader
-        .current_position(false)
-        .line_pos
-        .ok_or_else(invalid)?
-        .line)
-}
-
-pub(super) fn validate(input: impl Read, source: &SessionSource) -> io::Result<()> {
+pub(super) fn read_record(input: &mut impl BufRead, fields: Fields) -> io::Result<Record> {
     let allowance = Cell::new(usize::MAX);
-    let mut input = Input {
-        source: input,
-        allowance: &allowance,
-        line_feeds: 0,
-    };
     let mut reader = JsonStreamReader::new_custom(
-        &mut input,
+        Line {
+            source: input,
+            allowance: &allowance,
+            ended: false,
+        },
         ReaderSettings {
-            allow_empty_document: true,
-            allow_multi_top_level_values: true,
             track_path: false,
             restrict_number_values: false,
             ..ReaderSettings::default()
         },
     );
-    let mut index = 0;
+    let mut record = Record::default();
+    record.read(&mut reader, &allowance, fields)?;
+    reader
+        .consume_trailing_whitespace()
+        .map_err(|_| invalid())?;
+    Ok(record)
+}
+
+pub(super) fn validate(mut input: impl BufRead, source: &SessionSource) -> io::Result<()> {
+    let fields = match source {
+        SessionSource::ClaudeCode(_) => Fields::Claude,
+        SessionSource::Codex(_) => Fields::Codex,
+        _ => return Err(invalid()),
+    };
     let mut matched = false;
     let mut codex_parent = None;
-    while reader.has_next().map_err(|_| invalid())? {
-        if reader.peek().map_err(|_| invalid())? != ValueType::Object || line(&reader)? != index {
-            return Err(invalid());
-        }
-        let mut record = Record::default();
-        record.read(&mut reader, &allowance, source, false)?;
-        if line(&reader)? != index {
-            return Err(invalid());
-        }
-        matched |= record.check_identity(source, index == 0, &mut codex_parent)?;
-        index += 1;
+    while !input.fill_buf()?.is_empty() {
+        let record = read_record(&mut input, fields)?;
+        matched |= record.check_identity(source, &mut codex_parent)?;
     }
-    (matched && line(&reader)? == input.line_feeds)
-        .then_some(())
-        .ok_or_else(invalid)
+    matched.then_some(()).ok_or_else(invalid)
 }

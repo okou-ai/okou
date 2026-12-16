@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 mod jsonl;
+mod pi;
 mod select;
 mod sqlite;
 
@@ -72,8 +73,11 @@ impl SessionSource {
         };
         if matches!(self, Self::Antigravity(_)) {
             io::copy(&mut input, &mut io::sink())?;
+        } else if let Self::Pi { id, .. } = self {
+            pi::validate(BufReader::new(&mut input), id, staged.path())?;
         } else if path.extension() == Some(OsStr::new("zst")) {
-            jsonl::validate(zstd::stream::read::Decoder::new(&mut input)?, self)?;
+            let decoded = zstd::stream::read::Decoder::new(&mut input)?;
+            jsonl::validate(BufReader::new(decoded), self)?;
         } else {
             jsonl::validate(BufReader::new(&mut input), self)?;
         }
