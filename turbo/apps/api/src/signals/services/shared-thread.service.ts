@@ -1,3 +1,4 @@
+import { privateArtifactRecords$ } from "./private-artifact-storage.service";
 import {
   formatWorkflowRecap,
   readWorkflowRecap,
@@ -174,15 +175,20 @@ const prepareSharedThreadMessages$ = command(
     const attachmentCopies = new Map<string, SharedThreadAttachmentCopy>();
     const segmentsByMessage = new Map<number, readonly PublicShareSegment[]>();
     const messages: SharedMessage[] = [];
+    const fileIds = rows.flatMap((row) => {
+      return (
+        row.userMessage?.parts.flatMap((part) => {
+          return part.type === "file"
+            ? [part.annotatedFileId ?? part.fileId]
+            : [];
+        }) ?? []
+      );
+    });
+    if (!args.canReadAttachments && fileIds.length) {
+      return { kind: "attachments-forbidden" };
+    }
+    const records = await set(privateArtifactRecords$, fileIds, signal);
     for (const row of rows) {
-      if (
-        !args.canReadAttachments &&
-        row.userMessage?.parts.some((part) => {
-          return part.type === "file";
-        })
-      ) {
-        return { kind: "attachments-forbidden" };
-      }
       const document =
         row.eventType === "output.message" ? null : row.userMessage;
       const projection = document
@@ -197,6 +203,7 @@ const prepareSharedThreadMessages$ = command(
           shareId,
           document,
           copies: attachmentCopies,
+          records,
         },
         signal,
       );
