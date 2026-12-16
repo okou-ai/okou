@@ -32,6 +32,7 @@ import okio.ByteString
 private class PreviewSlot(val isOverlay: Boolean) {
     var selectedId: String? = null
     var sourceChatId: String? = null
+    var blockedChatId: String? = null
     val adjacentIds = linkedSetOf<String>()
 
     fun contains(id: String): Boolean = selectedId == id || id in adjacentIds
@@ -52,12 +53,14 @@ private class PreviewSlot(val isOverlay: Boolean) {
         }
         selectedId = id
         this.sourceChatId = if (id == null) null else sourceChatId
+        blockedChatId = null
         return previous
     }
 
     fun clear() {
         selectedId = null
         sourceChatId = null
+        blockedChatId = null
         adjacentIds.clear()
     }
 }
@@ -87,13 +90,9 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val sourceChatId: String? = null,
         val imageKey: MemoryCache.Key? = null,
         val isFittedImage: Boolean = false,
-        val evicted: Boolean = false,
     ) {
         val effectiveChatId: String?
             get() = state.info?.sourceChatId ?: sourceChatId
-
-        val isDirectTerminalRevocation: Boolean
-            get() = !evicted && state.isTerminalRevocation()
     }
 
     private val mutableSaveResult = MutableStateFlow<Pair<String, ArtifactSaveResult>?>(null)
@@ -137,6 +136,8 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         visitFor(slot)?.let { it.threadId ?: it.query?.chatThreadId }
             ?: slot.sourceChatId
             ?: if (!slot.isOverlay) catalog.catalogContextChatId else null
+
+    private fun slotChatId(slot: PreviewSlot): String? = slot.blockedChatId ?: contextChatId(slot)
 
     private fun contextChatIdFor(id: String): String? =
         contextChatId(
@@ -189,63 +190,48 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         previewObservers.clear { null }
     }
 
-    private fun owningSlotFor(id: String): PreviewSlot? =
-        slots.firstOrNull { it.selectedId == id } ?: slots.firstOrNull { it.contains(id) }
-
-    private fun resetSlotPreview(slot: PreviewSlot, id: String) {
-        val visit = visitFor(slot)
-        val entry =
-            visit?.entries?.getOrNull(visit.selectedIndex)?.takeIf { it.source == id }
-                ?: visit?.entries?.firstOrNull { it.source == id }
-        val sourceChatId =
-            if (slot.selectedId == id) slot.sourceChatId
-            else visit?.let { it.threadId ?: it.query?.chatThreadId }
-        activePreviews[id] = initialPreviewRecord(id, entry?.item, sourceChatId, slot)
-        previewObservers.sync(id)
+    private fun ensureSlotPreview(slot: PreviewSlot, id: String): Boolean {
+        if (visitFor(slot)?.edge == ArtifactPreviewEdge.Denied) return false
+        val existing = activePreviews[id]
+        val activeChatId = existing?.effectiveChatId ?: slotChatId(slot)
+        if (activeChatId != null && activeChatId in catalog.historyUnavailableThreads) return false
+        if (existing == null) {
+            slot.blockedChatId = null
+            val visit = visitFor(slot)
+            val item =
+                visit?.entries?.getOrNull(visit.selectedIndex)?.takeIf { it.source == id }?.item
+                    ?: visit?.entries?.firstOrNull { it.source == id }?.item
+            activePreviews[id] = initialPreviewRecord(id, item, slot.sourceChatId, slot)
+            previewObservers.sync(id)
+        }
+        return true
     }
 
     fun refreshActivePreviews() {
+        if (!catalog.workspaceCatalogDenied) {
+            for (slot in slots) {
+                val id = slot.selectedId ?: continue
+                if (id !in activePreviews) ensureSlotPreview(slot, id)
+            }
+        }
         val unavailable = catalog.historyUnavailableThreads
         for (id in activePreviews.keys.toList()) {
-            val existing = activePreviews[id] ?: continue
-            if (existing.evicted) {
-                val slot = owningSlotFor(id) ?: continue
-                val activeChatId = existing.effectiveChatId ?: contextChatId(slot)
-                if (
-                    visitFor(slot)?.edge == ArtifactPreviewEdge.Denied ||
-                        (activeChatId != null && activeChatId in unavailable)
-                ) {
-                    continue
-                }
-                resetSlotPreview(slot, id)
-            }
-            readPreview(id, refresh = true)
+            val chatId = activePreviews[id]?.effectiveChatId
+            if (chatId == null || chatId !in unavailable) readPreview(id, refresh = true)
         }
     }
 
     fun startPreviewReads() {
         val startedIds = mutableSetOf<String>()
-        val unavailable = catalog.historyUnavailableThreads
         for (slot in slots) {
-            val visit = visitFor(slot)
             slot.selectedId?.takeIf(startedIds::add)?.let { id ->
-                val visitDenied = visit?.edge == ArtifactPreviewEdge.Denied
-                val existing = activePreviews[id]
-                val activeChatId = existing?.effectiveChatId ?: contextChatId(slot)
-                val chatUnavailable = activeChatId != null && activeChatId in unavailable
-                if (!visitDenied && !chatUnavailable) {
-                    if (existing == null || existing.evicted) {
-                        resetSlotPreview(slot, id)
-                    }
-                    readPreview(id, refresh = true)
-                }
+                if (ensureSlotPreview(slot, id)) readPreview(id, refresh = true)
             }
-            visit?.let { currentVisit ->
-                currentVisit.clearEdgeFailure()
-                val index = currentVisit.selectedIndex
-                val id = currentVisit.entries[index].source
-                val ready = activePreviews[id]?.state?.hasReadResult == true
-                prepareNeighbors(currentVisit, index, ready)
+            visitFor(slot)?.let { visit ->
+                visit.clearEdgeFailure()
+                val index = visit.selectedIndex
+                val id = visit.entries[index].source
+                prepareNeighbors(visit, index, activePreviews[id]?.state?.hasReadResult == true)
             }
         }
     }
@@ -265,29 +251,25 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     fun evictForChat(threadId: String, evictActiveByCatalog: Boolean) {
         val evictedRecords = linkedMapOf<String, PreviewRecord>()
-        val selectedEvicted = mutableListOf<String>()
-        val activeIterator = activePreviews.entries.iterator()
-        while (activeIterator.hasNext()) {
-            val (id, record) = activeIterator.next()
-            if (
-                !record.isDirectTerminalRevocation &&
-                    (evictActiveByCatalog || shouldEvictPreviewForChat(record, threadId))
-            ) {
-                evictPreviewLinkSources(record.state)
-                evictedRecords.putIfAbsent(id, record)
-                if (isSelected(id)) {
-                    selectedEvicted += id
-                } else {
-                    activeIterator.remove()
-                    for (slot in slots) slot.adjacentIds.remove(id)
-                }
-            }
+        evictMatching(activePreviews, evictedRecords) { _, record ->
+            !record.state.isTerminalRevocation() &&
+                (evictActiveByCatalog || shouldEvictPreviewForChat(record, threadId))
         }
         val unavailable = catalog.historyUnavailableThreads
-        for (id in selectedEvicted) {
-            val previous = evictedRecords[id]?.takeIf { it.evicted }
-            val blockedChatId = previous?.sourceChatId?.takeIf { it in unavailable } ?: threadId
-            activePreviews[id] = evictedPreviewRecord(id, blockedChatId)
+        for (slot in slots) {
+            slot.adjacentIds.removeAll { id ->
+                (id in evictedRecords || evictActiveByCatalog) &&
+                    activePreviews[id]?.state?.isTerminalRevocation() != true
+            }
+            val selectedId = slot.selectedId ?: continue
+            if (
+                selectedId !in activePreviews &&
+                    (selectedId in evictedRecords ||
+                        evictActiveByCatalog ||
+                        contextChatId(slot) == threadId)
+            ) {
+                slot.blockedChatId = slot.blockedChatId?.takeIf { it in unavailable } ?: threadId
+            }
         }
         evictMatching(previews, evictedRecords) { id, record ->
             id in evictedRecords || shouldEvictPreviewForChat(record, threadId)
@@ -303,13 +285,6 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 true
         if (evictActiveByCatalog) {
             cancelAllPreviewJobs()
-            for (slot in slots) {
-                for (adjacentId in slot.adjacentIds.toList()) {
-                    if (activePreviews[adjacentId]?.isDirectTerminalRevocation == true) continue
-                    if (!isSelected(adjacentId)) activePreviews.remove(adjacentId)
-                    slot.adjacentIds.remove(adjacentId)
-                }
-            }
         } else {
             evictedRecords.keys.forEach { previewJobs.remove(it)?.cancel() }
             if (visitMatchesThread) previewPageJob?.cancel()
@@ -322,13 +297,15 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         sourceReturnVisit?.denyAccess()
         cancelAllPreviewJobs()
         val unavailable = catalog.historyUnavailableThreads
-        val preserved =
+        rootSlot.blockedChatId =
             rootSlot.selectedId?.let { id ->
-                val chatId = activePreviews[id]?.effectiveChatId ?: contextChatId(rootSlot)
-                chatId?.takeIf { it in unavailable }?.let { evictedPreviewRecord(id, it) }
+                val chatId =
+                    rootSlot.blockedChatId
+                        ?: activePreviews[id]?.effectiveChatId
+                        ?: contextChatId(rootSlot)
+                chatId?.takeIf { it in unavailable }
             }
         activePreviews.clear()
-        if (preserved != null) activePreviews[preserved.state.id] = preserved
         rootSlot.adjacentIds.clear()
         overlaySlot.clear()
         previews.clear()
@@ -379,6 +356,9 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
         }
         val previousSelectedId = slot.switchSelection(id, sourceChatId, retainNeighbors)
+        if (previousSelectedId != null && previousSelectedId != id) {
+            deactivatedIds += previousSelectedId
+        }
         if (id != null) {
             val effectiveChatId =
                 sourceChatId ?: activePreviews[id]?.effectiveChatId ?: contextChatId(slot)
@@ -391,9 +371,6 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 failClosedPreview(id, effectiveChatId, knownState)
                 clearStaleSaveResult()
                 deactivatedIds.forEach(previewObservers::sync)
-                if (previousSelectedId != null && previousSelectedId != id && retainNeighbors) {
-                    previewObservers.sync(previousSelectedId)
-                }
                 return
             }
             activatePreview(slot, id, item, sourceChatId, activePreviews[id])
@@ -401,9 +378,6 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         clearStaleSaveResult()
         deactivatedIds.forEach(previewObservers::sync)
         if (id != null) previewObservers.sync(id)
-        if (previousSelectedId != null && previousSelectedId != id && retainNeighbors) {
-            previewObservers.sync(previousSelectedId)
-        }
         if (id != null) readPreview(id)
     }
 
@@ -415,9 +389,8 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         reused: PreviewRecord?,
     ) {
         val updateSourceChat = sourceChatId != null && (!slot.isOverlay || !rootSlot.contains(id))
-        val reusable = reused?.takeUnless { it.evicted }
         activePreviews[id] =
-            reusable?.let { existing ->
+            reused?.let { existing ->
                 if (updateSourceChat) existing.copy(sourceChatId = sourceChatId) else existing
             } ?: initialPreviewRecord(id, item, sourceChatId, slot)
     }
@@ -430,21 +403,16 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     ) {
         val previousSourceChatId = slot.sourceChatId
         slot.sourceChatId = sourceChatId
-        val unavailable = catalog.historyUnavailableThreads
-        val existing = activePreviews[id]
         val sameSource = sourceChatId == previousSourceChatId
-        val evictedChatId =
-            if (existing?.evicted == true && sameSource) existing.sourceChatId else null
+        if (!sameSource) slot.blockedChatId = null
+        val existing = activePreviews[id]
         val effectiveChatId =
-            sourceChatId
-                ?: existing?.state?.info?.sourceChatId
-                ?: evictedChatId
-                ?: contextChatId(slot)
-        if (effectiveChatId != null && effectiveChatId in unavailable) {
+            sourceChatId ?: existing?.state?.info?.sourceChatId ?: slotChatId(slot)
+        if (effectiveChatId != null && effectiveChatId in catalog.historyUnavailableThreads) {
             failClosedPreview(id, effectiveChatId, existing?.state)
             return
         }
-        if (existing != null && !existing.evicted) {
+        if (existing != null) {
             if (!sameSource && (!slot.isOverlay || !rootSlot.contains(id))) {
                 activePreviews[id] = existing.copy(sourceChatId = sourceChatId)
                 previews.peekKey(id)?.let { cached ->
@@ -453,6 +421,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
             return
         }
+        slot.blockedChatId = null
         if (visitFor(slot)?.edge != ArtifactPreviewEdge.Denied) {
             activePreviews[id] = initialPreviewRecord(id, item, sourceChatId, slot)
             previewObservers.sync(id)
@@ -481,7 +450,11 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
         clearSaveSuccess()
         cancelAllPreviewJobs()
-        val syncedIds = activePreviews.keys.toList()
+        val syncedIds =
+            linkedSetOf<String>().apply {
+                addAll(activePreviews.keys)
+                slots.mapNotNullTo(this) { it.selectedId }
+            }
         activePreviews.clear()
         slots.forEach(PreviewSlot::clear)
         failedLocalPdfs.clear()
@@ -495,7 +468,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     fun fallbackFromLocalPdf(id: String) {
         if (!failedLocalPdfs.add(id)) return
-        val record = activePreviews[id]?.takeUnless { it.evicted } ?: return
+        val record = activePreviews[id] ?: return
         val wasLocal = record.state.content is ArtifactContent.LocalPdf
         if (wasLocal) {
             activePreviews[id] = record.copy(state = record.state.copy(content = null))
@@ -732,17 +705,11 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             .filter { it != selected && it !in adjacent && !isRetained(it) }
             .forEach { previewJobs.remove(it)?.cancel() }
         val addedIds = mutableListOf<String>()
-        val unavailable = catalog.historyUnavailableThreads
         if (ready) {
             for (entry in neighbors) {
                 val neighborId = entry.source
                 val isNewAdjacent = slot.adjacentIds.add(neighborId)
-                val existing = activePreviews[neighborId]
-                val existingUnavailable =
-                    existing?.effectiveChatId?.let { it in unavailable } == true
-                val reviveEvicted =
-                    existing?.evicted == true && !isSelected(neighborId) && !existingUnavailable
-                if (existing == null || reviveEvicted) {
+                if (neighborId !in activePreviews) {
                     activePreviews[neighborId] =
                         initialPreviewRecord(neighborId, entry.item, visitThreadId, slot)
                     addedIds += neighborId
@@ -754,6 +721,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         for (id in removedIds) previewObservers.sync(id)
         for (id in addedIds) previewObservers.sync(id)
         if (ready) {
+            val unavailable = catalog.historyUnavailableThreads
             for (id in slot.adjacentIds.toList()) {
                 val chatId = activePreviews[id]?.effectiveChatId
                 if (chatId == null || chatId !in unavailable) readPreview(id)
@@ -923,18 +891,17 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     suspend fun renewMediaAccess(id: String): HttpUrl? {
-        if (activePreviews[id]?.evicted != false) return null
+        if (id !in activePreviews) return null
         val target = parsePreviewTarget(id, service::parseArtifact)
         if (target is PreviewTarget.ExternalMedia) return null
         return try {
             val details = service.info(id)
-            if (failClosedIfUnavailable(id, details)) return null
-            if (activePreviews[id]?.evicted != false) return null
+            if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
             val resource = details.resource as? ArtifactResource.File ?: return null
             val access = details.resolvedAccess ?: service.fileAccess(resource, details.item)
             val freshUrl = access.url ?: return null
             val mediaContent = service.fileContent(resource, access) as? ArtifactContent.Media
-            if (activePreviews[id]?.evicted != false) return null
+            if (id !in activePreviews) return null
             if (mediaContent != null) {
                 updatePreview(id) {
                     copy(
@@ -953,7 +920,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             val errorType = problem(error)
             val revoked =
                 errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
-            if (revoked && activePreviews[id]?.evicted == false) {
+            if (revoked && id in activePreviews) {
                 evictPreviewLinkEditors(id)
                 previewJobs.remove(id)?.cancel()
                 val uploadedVisual = isUploadedVisual(id, target)
@@ -977,15 +944,12 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val activeRecord = activePreviews[id]
         val record = activeRecord ?: previews.peekKey(id)
         if (record != null) {
-            if (record.evicted && catalog.workspaceCatalogDenied) {
-                return ArtifactPreviewState(id, null, problem = ArtifactProblem.Denied)
-            }
             val chatId = record.effectiveChatId
             if (chatId != null && chatId in catalog.historyUnavailableThreads) {
                 val problem =
                     if (
                         catalog.workspaceCatalogDenied ||
-                            (!record.evicted && record.state.problem == ArtifactProblem.Denied)
+                            record.state.problem == ArtifactProblem.Denied
                     ) {
                         ArtifactProblem.Denied
                     } else {
@@ -1000,7 +964,8 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
         val selectedUnavailable = slots.any { slot ->
             slot.selectedId == id &&
-                contextChatId(slot)?.let { it in catalog.historyUnavailableThreads } == true
+                (catalog.chatFailure(slot.blockedChatId) != null ||
+                    contextChatId(slot)?.let { it in catalog.historyUnavailableThreads } == true)
         }
         if (selectedUnavailable) {
             return ArtifactPreviewState(id, null, problem = ArtifactProblem.Missing)
@@ -1010,6 +975,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     private fun clearOverlayPreviewState() {
         val overlayIds = overlaySlot.allIds()
+        val previousSelected = overlaySlot.selectedId
         val overlayVisitIds =
             overlayPreviewVisit?.entries?.mapTo(linkedSetOf()) { it.source }.orEmpty()
         val rootVisitIds = previewVisit?.entries?.mapTo(hashSetOf()) { it.source }.orEmpty()
@@ -1019,7 +985,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         for (id in overlayIds) {
             if (!rootSlot.contains(id)) {
                 previewJobs.remove(id)?.cancel()
-                if (activePreviews.remove(id) != null) syncedIds += id
+                if (activePreviews.remove(id) != null || id == previousSelected) syncedIds += id
             }
         }
         for (id in overlayIds + overlayVisitIds) {
@@ -1060,32 +1026,25 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         state: ArtifactPreviewState? = null,
     ) {
         val existing = activePreviews[id]
-        if (existing != null && isRetained(id)) {
-            val unavailable = catalog.historyUnavailableThreads
-            if (state?.info == null && existing.isDirectTerminalRevocation) {
-                previewJobs.remove(id)?.cancel()
-                val existingChatId = existing.effectiveChatId
-                if (existingChatId == null || existingChatId !in unavailable) {
-                    activePreviews[id] = existing.copy(sourceChatId = threadId)
-                }
-                previewObservers.sync(id)
-                return
+        if (
+            existing != null &&
+                isRetained(id) &&
+                state?.info == null &&
+                existing.state.isTerminalRevocation()
+        ) {
+            previewJobs.remove(id)?.cancel()
+            val existingChatId = existing.effectiveChatId
+            if (existingChatId == null || existingChatId !in catalog.historyUnavailableThreads) {
+                activePreviews[id] = existing.copy(sourceChatId = threadId)
             }
-            if (
-                isSelected(id) &&
-                    existing.evicted &&
-                    existing.sourceChatId == threadId &&
-                    existing.state.problem == ArtifactProblem.Missing
-            ) {
-                previewJobs.remove(id)?.cancel()
-                previewObservers.sync(id)
-                return
-            }
+            previewObservers.sync(id)
+            return
         }
         val mediaState =
             (listOfNotNull(state) + allStatesFor(id)).firstOrNull { it.isFullScreenMedia }
         evictPreviewLinkEditors(id, state)
         previewJobs.remove(id)?.cancel()
+        activePreviews.remove(id)
         if (mediaState != null) {
             forgetImage(mediaState)
         } else {
@@ -1093,22 +1052,11 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
         invalidateDocuments(setOf(id))
         for (slot in slots) {
-            if (id != slot.selectedId) slot.adjacentIds.remove(id)
-        }
-        if (isSelected(id)) {
-            activePreviews[id] = evictedPreviewRecord(id, threadId)
-        } else {
-            activePreviews.remove(id)
+            if (slot.selectedId == id) slot.blockedChatId = threadId
+            else slot.adjacentIds.remove(id)
         }
         previewObservers.sync(id)
     }
-
-    private fun evictedPreviewRecord(id: String, sourceChatId: String): PreviewRecord =
-        PreviewRecord(
-            state = ArtifactPreviewState(id, null, problem = ArtifactProblem.Missing),
-            sourceChatId = sourceChatId,
-            evicted = true,
-        )
 
     private fun failClosedIfUnavailable(id: String, info: ArtifactInfo): Boolean {
         val resolvedChatId = info.sourceChatId ?: return false
@@ -1288,8 +1236,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 parsePreviewTarget(id, service::parseArtifact).inlineRevokeSource ?: id
             inlineImages.revoke(revokeSource)
             previewJobs.remove(id)?.cancel()
-            val record = activePreviews[id]
-            if (record != null && !record.evicted) {
+            activePreviews[id]?.let { record ->
                 activePreviews[id] =
                     PreviewRecord(
                         state = ArtifactPreviewState(id, record.state.item, problem = lostAccess),
@@ -1298,10 +1245,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
         } else {
             previews.peekKey(id)?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
-            val record = activePreviews[id]
-            if (record != null && !record.evicted) {
-                activePreviews[id] = record.copy(state = record.state.withoutSave())
-            }
+            activePreviews[id]?.let { activePreviews[id] = it.copy(state = it.state.withoutSave()) }
         }
         if (saveDenied) {
             mutableSaveResult.value = id to ArtifactSaveResult.Denied
@@ -1328,7 +1272,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     private fun readPreview(id: String, refresh: Boolean = false) {
         if (!catalog.active || !catalog.foreground || isVisitDeniedFor(id)) return
-        val record = activePreviews[id]?.takeUnless { it.evicted } ?: return
+        val record = activePreviews[id] ?: return
         val before = record.state
         val selected = isSelected(id)
         val preparedImage = before.content as? ArtifactContent.PreparedImage
@@ -1726,7 +1670,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         change: ArtifactPreviewState.() -> ArtifactPreviewState,
     ) {
         currentCoroutineContext().ensureActive()
-        val record = activePreviews[id]?.takeUnless { it.evicted } ?: return
+        val record = activePreviews[id] ?: return
         val preview = record.state
         val next = preview.change()
         val previous = (preview.content as? ArtifactContent.Text)?.markdown
