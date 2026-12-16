@@ -538,8 +538,8 @@ uses rsync over `svc:exec`.
 ### `svc:terminal`
 
 `POST /api/node-tunnel/terminal` accepts only a connection ID on hosts with
-`node.tunnel.v2` and `node.terminal.v1`, gated by `webTerminal`. A signed-in
-owner or current sharing recipient may connect without approving an agent.
+`node.tunnel.v2` and `node.terminal.v1`. A signed-in owner or current
+sharing recipient may connect without approving an agent.
 Here the signed `owner` bit identifies a user action, including a recipient.
 The subject and pipe still identify the actual caller. An agent requires
 the shell capability, a running Run and a current exec grant. Neither generic

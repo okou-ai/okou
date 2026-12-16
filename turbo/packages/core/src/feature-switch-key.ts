@@ -45,7 +45,6 @@ export enum FeatureSwitchKey {
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
-  WebTerminal = "webTerminal",
   PiDelegation = "piDelegation",
   CodexLiveProgress = "codexLiveProgress",
   RunEstimate = "runEstimate",

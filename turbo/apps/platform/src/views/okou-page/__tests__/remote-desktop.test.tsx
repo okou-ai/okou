@@ -696,7 +696,7 @@ test.each(["project", "chat"])(
     context.mocks.browser.visibilityState("visible");
     context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
       return respond(200, {
-        enabled: [FeatureSwitchKey.WebTerminal, FeatureSwitchKey.Computers],
+        enabled: [FeatureSwitchKey.Computers],
       });
     });
     const requests: unknown[] = [];
@@ -735,7 +735,6 @@ test.each([true, false])(
       path: "/connectors?scope=remote-control",
       featureSwitches: {
         [FeatureSwitchKey.Computers]: true,
-        [FeatureSwitchKey.WebTerminal]: true,
       },
     });
     await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
@@ -783,7 +782,6 @@ test("when shells exit the sidebar follows the remaining session then returns to
     path: "/connectors?scope=remote-control",
     featureSwitches: {
       [FeatureSwitchKey.Computers]: true,
-      [FeatureSwitchKey.WebTerminal]: true,
     },
   });
   click(await findFastControl("link", /Build Mac/));

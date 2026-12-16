@@ -5,7 +5,6 @@ import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
@@ -823,11 +822,6 @@ test.each([
   "device menu prioritizes available links (desktop=$desktop, terminal=$terminal)",
   async ({ desktop, terminal, links }) => {
     const user = userEvent.setup();
-    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-      return respond(200, {
-        enabled: [FeatureSwitchKey.WebTerminal],
-      });
-    });
     context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
       return respond(200, {
         devices: [
@@ -908,11 +902,6 @@ test("a computer row opens permissions directly and edits one grant without enab
       { service: "desktop", action: "deny", expiresAt: null },
     ],
   };
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: [FeatureSwitchKey.WebTerminal],
-    });
-  });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [device] });
   });
@@ -1221,9 +1210,6 @@ test("the owner can select a workspace member without granting any service", asy
 });
 
 async function setupSharedMachine(terminal: boolean, desktop = false) {
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.WebTerminal] });
-  });
   const user = userEvent.setup();
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
@@ -1507,9 +1493,6 @@ test("a missing resource endpoint leaves the machine online and management acces
 
 test("opens terminal and desktop beside the directory and returns to the same device list on close", async () => {
   const user = userEvent.setup();
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.WebTerminal] });
-  });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -1739,7 +1722,6 @@ test("opening Terminal from Computers targets the selected computer without leav
     path,
     featureSwitches: {
       [FeatureSwitchKey.Computers]: true,
-      [FeatureSwitchKey.WebTerminal]: true,
     },
   });
   click(await findFastControl("button", "Computers"));

@@ -10,7 +10,6 @@ import {
 import { NodeActions } from "./remote-node-actions.tsx";
 import { dashboardConnection$ } from "../../signals/remote-node.ts";
 import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
-import { terminalEnabled$ } from "../../signals/remote-terminal.ts";
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { editSharing$ } from "../../signals/remote-sharing.ts";
 import {
@@ -943,7 +942,6 @@ function DeviceLink({
 
 function useDeviceLinks(device: RemoteDeviceDirectoryItem, menu = false) {
   const { t } = useTranslation();
-  const terminalEnabled = useLastResolved(terminalEnabled$);
   const desktop = device.connections.find((item) => {
     return item.kind === "desktop" && item.supportsRemoteDesktop;
   });
@@ -961,7 +959,7 @@ function useDeviceLinks(device: RemoteDeviceDirectoryItem, menu = false) {
         })}
       />
     );
-  const terminalLink = terminalEnabled && terminal && (
+  const terminalLink = terminal && (
     <DeviceLink
       menu={menu}
       target={{ terminal: terminal.id }}

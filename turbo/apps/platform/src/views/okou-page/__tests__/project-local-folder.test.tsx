@@ -580,9 +580,6 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
     projectId: localProject.id,
   });
   mockChatLifecycle(context, { threadId: thread.id });
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.WebTerminal] });
-  });
   let expiresAt: string | null = null;
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {

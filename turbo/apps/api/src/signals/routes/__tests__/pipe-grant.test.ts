@@ -8,7 +8,6 @@ import {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -25,7 +24,6 @@ import {
   deliverOrganizationCreated,
 } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publishedChannelMessages } from "./helpers/realtime-publications";
@@ -739,9 +737,6 @@ describe("Node tunnel grants", () => {
       expect(revoked.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
     }
 
-    await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.WebTerminal]: true,
-    });
     const request = {
       headers: { authorization: "Bearer clerk-session" },
       params: { deviceId: directDevice.id },

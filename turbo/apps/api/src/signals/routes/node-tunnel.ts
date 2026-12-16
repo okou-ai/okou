@@ -3,7 +3,6 @@ import { sql } from "drizzle-orm";
 import { writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
 import { registerRemotePipe$ } from "../services/remote-pipes";
-import { webTerminalEnabled$ } from "../services/remote-service-feature";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
@@ -396,9 +395,6 @@ const terminalBody$ = bodyResultOf(nodeTunnelContract.openTerminal);
 function pairedService(terminal: boolean) {
   return command(async ({ get, set }, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");
-    if (terminal && !(await get(webTerminalEnabled$))) {
-      return deviceAccessRequired;
-    }
     const body = await get(terminal ? terminalBody$ : desktopBody$);
     signal.throwIfAborted();
     if (!body.ok) {
