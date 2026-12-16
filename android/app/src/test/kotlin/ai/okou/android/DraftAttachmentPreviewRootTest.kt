@@ -35,6 +35,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -167,6 +169,59 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                     .fetchSemanticsNodes()
                     .isEmpty()
             }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h600dp")
+    fun workspaceDraftPreviewSurvivesSettingsAndRetiresStaleVisits() {
+        val fileName = "stale-draft.txt"
+        val contents = "Draft preview ownership check"
+        withStagedDraftFile(fileName, contents) { app, _, _ ->
+            val composer = checkNotNull(editor)
+            compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
+            compose.onNodeWithContentDescription(fileName).performClick()
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+            compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+
+            // Opening and closing Settings preserves an active workspace draft preview.
+            val settingsLabel = app.getString(R.string.settings)
+            compose.openChatListSettings(settings = settingsLabel)
+            compose.waitUntilExactlyOneExists(
+                hasText(settingsLabel) and hasClickAction().not(),
+                10_000,
+            )
+            compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+            compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+
+            // Changing the owning draft key retires the stale visit instead of leaving it queued.
+            compose.runOnIdle {
+                val active = checkNotNull(composer.draftPreviewVisit)
+                composer.showDraftPreview(active.copy(draftKey = "superseded-draft"))
+            }
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodes(hasTestTag("artifact_preview_title"))
+                    .fetchSemanticsNodes()
+                    .isEmpty() && composer.draftPreviewVisit == null
+            }
+            compose.runOnIdle { assertNull(composer.draftPreviewVisit) }
+
+            // Reopen and verify a visit targeting another route is also retired immediately.
+            compose.onNodeWithContentDescription(fileName).performClick()
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+            compose.runOnIdle {
+                val active = checkNotNull(composer.draftPreviewVisit)
+                composer.showDraftPreview(active.copy(targetKey = "thread:stale-chat"))
+            }
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodes(hasTestTag("artifact_preview_title"))
+                    .fetchSemanticsNodes()
+                    .isEmpty() && composer.draftPreviewVisit == null
+            }
+            compose.runOnIdle { assertNull(composer.draftPreviewVisit) }
         }
     }
 

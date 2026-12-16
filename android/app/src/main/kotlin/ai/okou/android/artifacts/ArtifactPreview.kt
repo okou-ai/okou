@@ -580,8 +580,7 @@ private fun PreviewContent(
                 PreviewLoading(
                     Modifier.fillMaxWidth()
                         .then(
-                            if (preview?.item?.kind == ArtifactKind.Audio)
-                                Modifier.height(AudioPreviewHeight)
+                            if (isAudioCandidate) Modifier.height(AudioPreviewHeight)
                             else Modifier.aspectRatio(PreviewAspectRatio),
                         ),
                     announce = interactiveActive && waited,

@@ -1342,6 +1342,7 @@ internal fun OkouApp(
 
     fun returnToWorkflows() {
         clearConversationLinks()
+        composer?.closeDraftPreview(restoreFocus = false)
         if (workflowOrigin.artifacts?.sourceId != null) {
             finishWorkflowArtifactSource(restore = true)
         }
@@ -2039,6 +2040,7 @@ internal fun OkouApp(
                 }
             }
         clearConversationLinks()
+        composer?.closeDraftPreview(restoreFocus = false)
         focus.clearFocus()
         keyboard?.hide()
         conversations.open(ComposerTarget().key)
@@ -5443,14 +5445,13 @@ private fun activeWorkspaceDraftPreview(
     forYou: ForYouModel?,
     blocked: Boolean,
 ): ChatDraftPreviewVisit? {
-    if (blocked) return null
     val visit = composer?.draftPreviewVisit?.takeUnless { it.inModal } ?: return null
-    val matchesTarget =
+    val matchesOwnerTarget =
         when (target) {
-            is WorkspaceTarget.Chat -> hasChat && visit.targetKey == "thread:${target.id}"
+            is WorkspaceTarget.Chat -> visit.targetKey == "thread:${target.id}"
             is WorkspaceTarget.NewChat ->
                 visit.targetKey == ComposerTarget(projectId = target.projectId).key
-            WorkspaceTarget.List -> wide && visit.targetKey == ComposerTarget().key
+            WorkspaceTarget.List -> visit.targetKey == ComposerTarget().key
             WorkspaceTarget.ForYou ->
                 forYou
                     ?.state
@@ -5462,10 +5463,26 @@ private fun activeWorkspaceDraftPreview(
                             ComposerTarget(threadId = it.chat?.id, suggestionId = it.cardId).key
                     } == true
         }
-    if (!matchesTarget) return null
     val draftKey =
         composer.uiState.collectAsStateWithLifecycle().value.draftKey(visit.composerTarget)
-    return visit.takeIf { it.draftKey == draftKey }
+    val ownerMatches = matchesOwnerTarget && visit.draftKey == draftKey
+    if (!ownerMatches) {
+        LaunchedEffect(composer, visit) {
+            if (composer.draftPreviewVisit === visit) {
+                composer.closeDraftPreview(restoreFocus = false)
+            }
+        }
+        return null
+    }
+    if (blocked) return null
+    val visibleInTarget =
+        when (target) {
+            is WorkspaceTarget.Chat -> hasChat
+            WorkspaceTarget.List -> wide
+            is WorkspaceTarget.NewChat,
+            WorkspaceTarget.ForYou -> true
+        }
+    return visit.takeIf { visibleInTarget }
 }
 
 private fun resolveWorkspaceDetailPage(
