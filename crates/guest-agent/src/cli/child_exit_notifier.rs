@@ -8,13 +8,13 @@ use tokio::process::Child;
 
 const FALLBACK_EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-pub(crate) struct ChildExitNotifier {
+pub(super) struct ChildExitNotifier {
     #[cfg(target_os = "linux")]
     pidfd: tokio::io::unix::AsyncFd<OwnedFd>,
 }
 
 impl ChildExitNotifier {
-    pub(crate) fn open(child: &Child) -> io::Result<Self> {
+    pub(super) fn open(child: &Child) -> io::Result<Self> {
         let pid = child.id().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
@@ -24,7 +24,7 @@ impl ChildExitNotifier {
         Self::open_for_pid(pid)
     }
 
-    pub(crate) async fn wait_for_exit(&self) -> io::Result<()> {
+    pub(super) async fn wait_for_exit(&self) -> io::Result<()> {
         #[cfg(target_os = "linux")]
         {
             let _ready = self.pidfd.readable().await?;

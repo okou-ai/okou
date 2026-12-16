@@ -1856,7 +1856,6 @@ dependencies = [
  "pin-project-lite",
  "process-control-ipc",
  "raw-http-test-support",
- "rcgen 0.14.12",
  "reqwest",
  "runner-rpc-client",
  "runner-rpc-proto",
@@ -1869,7 +1868,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "tokio-rustls",
  "tokio-util",
  "uuid",
 ]
@@ -4028,7 +4026,6 @@ dependencies = [
  "tracing-subscriber",
  "tracing-test-support",
  "uuid",
- "zeroize",
 ]
 
 [[package]]
@@ -4198,7 +4195,6 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "guest-contracts",
- "guest-control-proto",
  "hex",
  "http-body-util",
  "httpmock",
@@ -4246,8 +4242,6 @@ dependencies = [
  "sandbox",
  "serde",
  "serde_json",
- "unicode-bidi",
- "unicode-general-category",
  "unicode-normalization",
  "url",
  "uuid",
@@ -5662,18 +5656,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
 
 [[package]]
-name = "unicode-bidi"
-version = "0.3.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
-
-[[package]]
-name = "unicode-general-category"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
-
-[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6626,7 +6608,6 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
- "serde",
  "zeroize_derive",
 ]
 

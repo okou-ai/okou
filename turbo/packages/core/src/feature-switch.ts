@@ -284,7 +284,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.SandboxSubscriptionUsage]: {
     maintainer: "liangyou@okou.ai",
     description:
-      "Collect personal subscription quota and plan metadata via sandboxes (running sandboxes and on-demand ephemeral sandboxes) instead of direct API HTTP requests.",
+      "Observe personal subscription quota and plan metadata passively from running sandboxes.",
     enabled: false,
   },
   [FeatureSwitchKey.LarkIntegration]: {

@@ -89,7 +89,6 @@ import {
   RUNNER_DISPATCH_MAX_BODY_BYTES,
   RUNNER_DISPATCH_MAX_VALIDITY_MS,
 } from "../../contracts/runner-dispatch";
-import { RUNNER_EPHEMERAL_TASK_MAX_BODY_BYTES } from "../../contracts/runner-ephemeral-task";
 
 const canonicalGuestHomeDirDoc = [
   "Canonical home directory path expected for the sandbox user inside runner guests.",
@@ -248,12 +247,6 @@ const expectedBindings = [
     rustModulePath: ["runners"],
     rustConstName: "DISPATCH_MAX_BODY_BYTES",
     value: rustU32(RUNNER_DISPATCH_MAX_BODY_BYTES),
-    rustDoc: ["Canonical complete-input Runner contract constant."],
-  },
-  {
-    rustModulePath: ["runners"],
-    rustConstName: "EPHEMERAL_TASK_MAX_BODY_BYTES",
-    value: rustU32(RUNNER_EPHEMERAL_TASK_MAX_BODY_BYTES),
     rustDoc: ["Canonical complete-input Runner contract constant."],
   },
   {
