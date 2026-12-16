@@ -12,7 +12,6 @@ export enum FeatureSwitchKey {
   PhoneUse = "_phoneUse",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",
-  PresentationDeliveryActions = "presentationDeliveryActions",
   NewTemplate = "newTemplate",
   ChatResponseFeedback = "chatResponseFeedback",
   OkouAnimatedAvatar = "okouAnimatedAvatar",

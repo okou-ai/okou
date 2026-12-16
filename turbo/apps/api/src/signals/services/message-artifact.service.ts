@@ -6,8 +6,6 @@ import { classifyMessageArtifact } from "@okouai/api-contracts/validators/messag
 import type { MessageArtifactDetail } from "@okouai/api-contracts/contracts/message-artifact";
 import { linkLayoutFromSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { derivePlatformServiceOrigin } from "@okouai/core/platform-service-origin";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
 import {
@@ -38,7 +36,6 @@ import {
   googleDriveArtifactStatusLookup$,
 } from "./google-drive-artifact-sync.service";
 import { ownedGoogleDriveThreadContext$ } from "./artifact-google-drive-authorization.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { inspectStoredPresentation$ } from "./presentation-inspection.service";
 
 interface Owner {
@@ -517,19 +514,7 @@ const fileMessageDetail$ = command(
         signal,
       ));
     const contentType = file.contentType || inferMimetype(file.filename);
-    const feature = FeatureSwitchKey.PresentationDeliveryActions;
-    const inspect =
-      file.filename.toLowerCase().endsWith(".pptx") &&
-      isFeatureEnabled(
-        feature,
-        await set(
-          loadUserFeatureSwitchContext$,
-          owner.orgId,
-          owner.userId,
-          signal,
-        ),
-      );
-    const presentationInspection = inspect
+    const presentationInspection = file.filename.toLowerCase().endsWith(".pptx")
       ? await set(
           inspectStoredPresentation$,
           { storageKey: file.storageKey, sizeBytes: file.sizeBytes },
