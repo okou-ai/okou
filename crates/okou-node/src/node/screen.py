@@ -20,6 +20,57 @@ REMOTE = "org.freedesktop.portal.RemoteDesktop"
 CAST = "org.freedesktop.portal.ScreenCast"
 
 
+def wake_mutter(bus):
+    # Wayland has no portable wake request. Mutter reserves -1 for unsupported outputs.
+    name = "org.gnome.Mutter.DisplayConfig"
+    path = "/org/gnome/Mutter/DisplayConfig"
+    props = "org.freedesktop.DBus.Properties"
+    try:
+        mode = bus.call_sync(name, path, props, "Get",
+                             GLib.Variant("(ss)", (name, "PowerSaveMode")), None,
+                             Gio.DBusCallFlags.NO_AUTO_START, 1000, None)
+        if mode.unpack()[0] in (1, 2, 3):
+            bus.call_sync(name, path, props, "Set", GLib.Variant(
+                "(ssv)", (name, "PowerSaveMode", GLib.Variant("i", 0))),
+                None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None)
+    except GLib.Error:
+        # Other compositors and read-only configurations can still share a screen.
+        pass
+
+
+def inhibit_sleep():
+    # One helper per stream. Losing its D-Bus connection or logind fd ends
+    # the inhibition even when the helper is killed.
+    reason = "Okou Remote Desktop"
+    bus = None
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        options = {"reason": GLib.Variant("s", reason)}
+        suspend, idle = 4, 8
+        bus.call_sync(BUS, PATH, "org.freedesktop.portal.Inhibit", "Inhibit",
+                      GLib.Variant("(sua{sv})", ("", suspend | idle, options)), None,
+                      Gio.DBusCallFlags.NONE, 1500, None)
+        return bus
+    except GLib.Error as error:
+        # Only use logind when the portal is absent, never after a refusal.
+        missing = (Gio.DBusError.SERVICE_UNKNOWN, Gio.DBusError.UNKNOWN_METHOD,
+                   Gio.DBusError.UNKNOWN_INTERFACE, Gio.DBusError.UNKNOWN_OBJECT)
+        if bus is not None and not any(error.matches(Gio.dbus_error_quark(), code) for code in missing):
+            return None
+
+    # Minimal X11 sessions and GDM may only have a system bus.
+    try:
+        system = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+        _, fds = system.call_with_unix_fd_list_sync(
+            "org.freedesktop.login1", "/org/freedesktop/login1",
+            "org.freedesktop.login1.Manager", "Inhibit",
+            GLib.Variant("(ssss)", ("idle", "Okou", reason, "block")),
+            GLib.VariantType.new("(h)"), Gio.DBusCallFlags.NONE, 1500, None, None)
+        return fds
+    except GLib.Error:
+        return None
+
+
 # The portal request sequence follows AFK-surf/monoid's linux-portal.py.
 # MIT License
 #
@@ -46,6 +97,7 @@ class Portal:
     def __init__(self, loop):
         self.loop = loop
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        wake_mutter(self.bus)
         session = GLib.Variant("s", "okou_" + secrets.token_hex(8))
         result = self.request(REMOTE, "CreateSession", session_handle_token=session)
         self.session = result["session_handle"]
@@ -129,6 +181,29 @@ class X11:
         self.screen = self.x.XDefaultScreen(self.d)
         self.size = self.x.XDisplayWidth(self.d, self.screen), self.x.XDisplayHeight(self.d, self.screen)
         self.x.XKeysymToKeycode.restype = ctypes.c_ubyte
+        self.wake_display()
+
+    def wake_display(self):
+        self.x.XResetScreenSaver(self.d)
+        event, error = ctypes.c_int(), ctypes.c_int()
+        dpms = ctypes.CDLL("libXext.so.6")
+        if dpms.DPMSQueryExtension(self.d, ctypes.byref(event), ctypes.byref(error)):
+            level, enabled = ctypes.c_ushort(), ctypes.c_int()
+            if (dpms.DPMSInfo(self.d, ctypes.byref(level), ctypes.byref(enabled))
+                    and enabled.value and level.value):
+                dpms.DPMSForceLevel(self.d, 0)  # DPMSModeOn
+        # Suspend blanking for this X client only. X restores its timers when
+        # the last suspending connection closes, without changing user settings.
+        try:
+            saver = ctypes.CDLL("libXss.so.1")
+        except OSError:
+            saver = None
+        if saver and saver.XScreenSaverQueryExtension(self.d, ctypes.byref(event), ctypes.byref(error)):
+            major, minor = ctypes.c_int(), ctypes.c_int()
+            if (saver.XScreenSaverQueryVersion(self.d, ctypes.byref(major), ctypes.byref(minor))
+                    and (major.value, minor.value) >= (1, 1)):
+                saver.XScreenSaverSuspend(self.d, True)
+        self.x.XFlush(self.d)
 
     def key(self, symbol, down):
         code = self.x.XKeysymToKeycode(self.d, ctypes.c_ulong(symbol))
@@ -290,6 +365,7 @@ def main():
         raise RuntimeError("Linux screen capture requires an H.264 decoder")
     wayland = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland"
     desktop = Portal(loop) if wayland else X11()
+    desktop.inhibitor = inhibit_sleep()
     Gst.init(None)
     w, h = desktop.size
     fast = flags & 4

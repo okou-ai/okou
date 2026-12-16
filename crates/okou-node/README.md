@@ -34,8 +34,18 @@ On Ubuntu, install the following packages.
 
 ```sh
 sudo apt install python3-gi python3-gst-1.0 gstreamer1.0-plugins-base \
-  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6 libxss1
 ```
+
+A new connection requests display wake through X11 (including DPMS where
+enabled) or GNOME Mutter on Wayland. Other Wayland compositors may require
+local wake. The machine must already be running. The helper cannot wake a
+suspended host or unlock a session.
+
+During capture, the helper asks the desktop portal to inhibit idle and suspend.
+On systems without the portal, it requests an idle inhibitor from logind.
+X11 also uses libXss to pause screen blanking for the connection. These
+requests end with the helper and leave the configured timeouts unchanged.
 
 X11 uses ximagesrc and XTest. For optional clipboard sharing, install
 `gir1.2-gtk-3.0`. Sharing requires an active, unlocked X11 user session
