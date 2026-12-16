@@ -968,15 +968,18 @@
       "endsOn": "{{date}} पर समाप्त होता है",
       "enterprise": {
         "billingSummary": "वॉल्यूम और वार्षिक बिलिंग",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR और CCPA/CPRA",
         "contactSales": "सेल्स टीम से संपर्क करें",
         "description": "उन्नत सुरक्षा, कस्टम सीमाएँ और समर्पित सहायता।",
         "everythingInTeam": "{{plan}} की सभी सुविधाएँ, साथ ही",
         "highlights": {
-          "advancedSecurity": "उन्नत सुरक्षा और गवर्नेंस",
-          "bringOwnLlm": "अपनी LLM कुंजियाँ इस्तेमाल करें",
-          "customCloudComputers": "कस्टम संख्या में क्लाउड कंप्यूटर",
-          "customCredits": "कस्टम क्रेडिट मात्रा",
-          "dedicatedSupport": "समर्पित सहायता और SLA"
+          "auditLogsZdr": "ऑडिट लॉग और ज़ीरो डेटा रिटेंशन (ZDR)",
+          "bringOwnLlm": "अपनी LLM कुंजियाँ इस्तेमाल करें (BYOK)",
+          "customScale": "कस्टम क्रेडिट मात्रा और क्लाउड कंप्यूटर",
+          "dedicatedSupport": "समर्पित सहायता और SLA",
+          "frontierModelManagement": "फ़्रंटियर AI मॉडल प्रबंधन (Claude, ChatGPT)",
+          "privateHosting": "प्राइवेट होस्टिंग (VPC और ऑन-प्रेम)",
+          "ssoRbacMfa": "एंटरप्राइज़ SSO, RBAC और एडवांस्ड MFA"
         },
         "name": "Enterprise",
         "price": "कस्टम",

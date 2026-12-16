@@ -968,15 +968,18 @@
       "endsOn": "Endet am {{date}}",
       "enterprise": {
         "billingSummary": "Mengenrabatte & Jahresabrechnung",
+        "compliance": "HIPAA · SOC 2 Type II · DSGVO & CCPA/CPRA",
         "contactSales": "Vertrieb kontaktieren",
         "description": "Erweiterte Sicherheit, individuelle Limits und persönlicher Support.",
         "everythingInTeam": "Alles aus {{plan}}, plus",
         "highlights": {
-          "advancedSecurity": "Erweiterte Sicherheit & Governance",
-          "bringOwnLlm": "Eigene LLM-Schlüssel nutzen",
-          "customCloudComputers": "Individuelle Anzahl an Cloud-Computern",
-          "customCredits": "Individuelles Credit-Volumen",
-          "dedicatedSupport": "Persönlicher Support & SLA"
+          "auditLogsZdr": "Audit-Logs & Zero Data Retention (ZDR)",
+          "bringOwnLlm": "Eigene LLM-Schlüssel nutzen (BYOK)",
+          "customScale": "Individuelles Credit-Volumen & Cloud-Computer",
+          "dedicatedSupport": "Persönlicher Support & SLA",
+          "frontierModelManagement": "Verwaltung führender KI-Modelle (Claude, ChatGPT)",
+          "privateHosting": "Privates Hosting (VPC & On-Premises)",
+          "ssoRbacMfa": "Enterprise-SSO, RBAC & erweitertes MFA"
         },
         "name": "Enterprise",
         "price": "Individuell",

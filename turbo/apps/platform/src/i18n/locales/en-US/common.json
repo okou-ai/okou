@@ -968,15 +968,18 @@
       "endsOn": "Ends on {{date}}",
       "enterprise": {
         "billingSummary": "Volume & annual billing",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR & CCPA/CPRA",
         "contactSales": "Contact sales",
         "description": "Advanced security, custom limits, and dedicated support.",
         "everythingInTeam": "Everything in {{plan}}, plus",
         "highlights": {
-          "advancedSecurity": "Advanced security & governance",
-          "bringOwnLlm": "Bring your own LLM keys",
-          "customCloudComputers": "Custom number of cloud computers",
-          "customCredits": "Custom credit volume",
-          "dedicatedSupport": "Dedicated support & SLA"
+          "auditLogsZdr": "Audit logs & Zero Data Retention (ZDR)",
+          "bringOwnLlm": "Bring your own LLM keys (BYOK)",
+          "customScale": "Custom credit volume & cloud computers",
+          "dedicatedSupport": "Dedicated support & SLA",
+          "frontierModelManagement": "Frontier AI model management (Claude, ChatGPT)",
+          "privateHosting": "Private hosting (VPC & on-prem)",
+          "ssoRbacMfa": "Enterprise SSO, RBAC & Advanced MFA"
         },
         "name": "Enterprise",
         "price": "Custom",

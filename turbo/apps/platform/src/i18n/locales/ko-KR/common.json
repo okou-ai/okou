@@ -964,15 +964,18 @@
       "endsOn": "{{date}}에 종료",
       "enterprise": {
         "billingSummary": "볼륨 할인 및 연간 결제",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR 및 CCPA/CPRA",
         "contactSales": "영업팀에 문의",
         "description": "고급 보안, 맞춤형 한도 및 전담 지원.",
         "everythingInTeam": "{{plan}}의 모든 기능 포함 및 추가",
         "highlights": {
-          "advancedSecurity": "고급 보안 및 거버넌스",
-          "bringOwnLlm": "자체 LLM 키 연동",
-          "customCloudComputers": "맞춤형 클라우드 컴퓨터 수량",
-          "customCredits": "맞춤형 크레딧 용량",
-          "dedicatedSupport": "전담 지원 및 SLA"
+          "auditLogsZdr": "감사 로그 및 제로 데이터 보존(ZDR)",
+          "bringOwnLlm": "자체 LLM 키 연동(BYOK)",
+          "customScale": "맞춤형 크레딧 용량 및 클라우드 컴퓨터",
+          "dedicatedSupport": "전담 지원 및 SLA",
+          "frontierModelManagement": "프런티어 AI 모델 통합 관리(Claude, ChatGPT)",
+          "privateHosting": "프라이빗 호스팅(VPC 및 온프레미스)",
+          "ssoRbacMfa": "엔터프라이즈 SSO, RBAC 및 고급 MFA"
         },
         "name": "Enterprise",
         "price": "맞춤형",

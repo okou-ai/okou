@@ -964,15 +964,18 @@
       "endsOn": "{{date}} に終了",
       "enterprise": {
         "billingSummary": "ボリューム割引・年間請求",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR・CCPA/CPRA 対応",
         "contactSales": "営業に問い合わせる",
         "description": "高度なセキュリティ、柔軟な上限設定、専任サポート。",
         "everythingInTeam": "{{plan}} の全機能に加えて",
         "highlights": {
-          "advancedSecurity": "高度なセキュリティとガバナンス",
+          "auditLogsZdr": "監査ログとゼロデータ保持（ZDR）",
           "bringOwnLlm": "自社 LLM キーの持ち込み（BYOK）",
-          "customCloudComputers": "クラウドコンピュータ台数のカスタム設定",
-          "customCredits": "カスタムクレジット枠",
-          "dedicatedSupport": "専任サポートと SLA"
+          "customScale": "カスタムクレジット枠とクラウドコンピュータ台数",
+          "dedicatedSupport": "専任サポートと SLA",
+          "frontierModelManagement": "最先端 AI モデルの一元管理（Claude、ChatGPT）",
+          "privateHosting": "プライベートホスティング（VPC・オンプレミス）",
+          "ssoRbacMfa": "エンタープライズ SSO・RBAC・高度な MFA"
         },
         "name": "Enterprise",
         "price": "カスタム",

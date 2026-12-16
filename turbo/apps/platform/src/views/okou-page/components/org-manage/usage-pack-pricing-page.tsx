@@ -95,7 +95,11 @@ import {
   type UsagePackUsd,
 } from "../../../../signals/okou-page/settings/usage-pack-pricing-state.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { planProImg, planTeamImg } from "../../platform-assets.ts";
+import {
+  planEnterpriseImg,
+  planProImg,
+  planTeamImg,
+} from "../../platform-assets.ts";
 import {
   parseUsagePackOption,
   usagePackOptionLabel,
@@ -1514,19 +1518,25 @@ function EnterprisePlanCard() {
   });
   const highlights = [
     t(($) => {
-      return $.billing.plans.enterprise.highlights.customCredits;
+      return $.billing.plans.enterprise.highlights.customScale;
     }),
     t(($) => {
-      return $.billing.plans.enterprise.highlights.customCloudComputers;
+      return $.billing.plans.enterprise.highlights.ssoRbacMfa;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.auditLogsZdr;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.privateHosting;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.frontierModelManagement;
     }),
     t(($) => {
       return $.billing.plans.enterprise.highlights.bringOwnLlm;
     }),
     t(($) => {
       return $.billing.plans.enterprise.highlights.dedicatedSupport;
-    }),
-    t(($) => {
-      return $.billing.plans.enterprise.highlights.advancedSecurity;
     }),
   ];
   return (
@@ -1539,7 +1549,13 @@ function EnterprisePlanCard() {
       )}
       className="flex flex-col border-t border-[hsl(var(--gray-200))] p-6 lg:row-span-5 lg:grid lg:grid-rows-subgrid lg:border-l lg:border-t-0"
     >
-      <div className="flex min-h-9 items-center gap-2.5">
+      <div className="flex items-center gap-2.5">
+        <img
+          src={planEnterpriseImg}
+          alt=""
+          loading="lazy"
+          className="h-9 w-9 shrink-0 object-contain"
+        />
         <h3 className="text-2xl font-medium leading-tight text-foreground">
           {name}
         </h3>
@@ -1594,6 +1610,11 @@ function EnterprisePlanCard() {
             );
           })}
         </ul>
+        <p className="mt-3 text-xs font-medium leading-relaxed text-muted-foreground">
+          {t(($) => {
+            return $.billing.plans.enterprise.compliance;
+          })}
+        </p>
       </div>
 
       <div className="mt-auto pt-6">

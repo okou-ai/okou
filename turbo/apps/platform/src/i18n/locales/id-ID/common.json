@@ -964,15 +964,18 @@
       "endsOn": "Berakhir pada {{date}}",
       "enterprise": {
         "billingSummary": "Harga volume & penagihan tahunan",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR & CCPA/CPRA",
         "contactSales": "Hubungi tim penjualan",
         "description": "Keamanan tingkat lanjut, batas khusus, dan dukungan khusus.",
         "everythingInTeam": "Semua fitur di {{plan}}, ditambah",
         "highlights": {
-          "advancedSecurity": "Keamanan & tata kelola tingkat lanjut",
-          "bringOwnLlm": "Gunakan kunci LLM sendiri",
-          "customCloudComputers": "Jumlah komputer cloud khusus",
-          "customCredits": "Volume kredit khusus",
-          "dedicatedSupport": "Dukungan khusus & SLA"
+          "auditLogsZdr": "Log audit & Zero Data Retention (ZDR)",
+          "bringOwnLlm": "Gunakan kunci LLM sendiri (BYOK)",
+          "customScale": "Volume kredit & komputer cloud khusus",
+          "dedicatedSupport": "Dukungan khusus & SLA",
+          "frontierModelManagement": "Manajemen model AI terdepan (Claude, ChatGPT)",
+          "privateHosting": "Hosting privat (VPC & on-prem)",
+          "ssoRbacMfa": "SSO Enterprise, RBAC & MFA Lanjutan"
         },
         "name": "Enterprise",
         "price": "Khusus",

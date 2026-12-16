@@ -964,15 +964,18 @@
       "endsOn": "{{date}}結束",
       "enterprise": {
         "billingSummary": "大量採購與年度帳單",
+        "compliance": "支援 HIPAA · SOC 2 Type II · GDPR 與 CCPA/CPRA",
         "contactSales": "聯絡業務",
         "description": "進階安全、自訂額度與專屬支援。",
         "everythingInTeam": "包含 {{plan}} 全部功能，以及",
         "highlights": {
-          "advancedSecurity": "進階安全與權限治理",
-          "bringOwnLlm": "可使用自有 LLM 金鑰",
-          "customCloudComputers": "自訂雲端電腦數量",
-          "customCredits": "自訂點數額度",
-          "dedicatedSupport": "專屬支援與 SLA"
+          "auditLogsZdr": "稽核日誌與零資料留存（ZDR）",
+          "bringOwnLlm": "支援自有 LLM 金鑰（BYOK）",
+          "customScale": "自訂點數額度與雲端電腦數量",
+          "dedicatedSupport": "專屬支援與 SLA",
+          "frontierModelManagement": "前沿 AI 模型統一管理（Claude、ChatGPT）",
+          "privateHosting": "私有化部署（VPC 與地端部署）",
+          "ssoRbacMfa": "企業級 SSO、RBAC 權限與進階 MFA"
         },
         "name": "Enterprise",
         "price": "客製方案",

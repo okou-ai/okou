@@ -964,15 +964,18 @@
       "endsOn": "{{date}}结束",
       "enterprise": {
         "billingSummary": "批量采购与年度账单",
+        "compliance": "支持 HIPAA · SOC 2 Type II · GDPR 与 CCPA/CPRA",
         "contactSales": "联系销售",
         "description": "进阶安全、定制额度与专属支持。",
         "everythingInTeam": "包含 {{plan}} 全部功能，以及",
         "highlights": {
-          "advancedSecurity": "高级安全与权限治理",
-          "bringOwnLlm": "可用自有 LLM 密钥",
-          "customCloudComputers": "自定义云电脑数量",
-          "customCredits": "定制积分额度",
-          "dedicatedSupport": "专属支持与 SLA"
+          "auditLogsZdr": "审计日志与零数据留存（ZDR）",
+          "bringOwnLlm": "支持自有 LLM 密钥（BYOK）",
+          "customScale": "定制积分额度与云电脑数量",
+          "dedicatedSupport": "专属支持与 SLA",
+          "frontierModelManagement": "前沿 AI 模型统一管理（Claude、ChatGPT）",
+          "privateHosting": "私有化部署（VPC 与本地部署）",
+          "ssoRbacMfa": "企业级 SSO、RBAC 权限与高级 MFA"
         },
         "name": "Enterprise",
         "price": "定制方案",
