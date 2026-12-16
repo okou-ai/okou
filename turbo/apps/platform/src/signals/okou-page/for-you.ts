@@ -16,14 +16,13 @@ import {
 function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
   return computed((get) => {
     const session = get(suggestionSession$);
-    const refreshed = get(get(session.page$).refreshed$);
     const editing = get(session.direction$)?.entry;
     const processed = get(session.processedItemIds$);
     const settled = get(session.settled$).filter(({ entry }) => {
       return !get(entry.unavailable$);
     });
     const byId = new Map<string, ForYouEntry>();
-    for (const entry of refreshed ?? entries) {
+    for (const entry of entries) {
       byId.set(entry.item.id, entry);
     }
     for (const entry of get(session.restored$)) {
@@ -99,12 +98,11 @@ function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
     });
     return {
       cards,
-      remainingIds:
-        refreshed !== undefined || complete
-          ? cards.map((card) => {
-              return card.entry.item.id;
-            })
-          : undefined,
+      remainingIds: complete
+        ? cards.map((card) => {
+            return card.entry.item.id;
+          })
+        : undefined,
       settled: handled,
       suggestions: [...suggestions.values()],
     };
@@ -164,7 +162,9 @@ export const forYouPreview$ = computed(async (get) => {
 export const forYouList$ = computed(async (get) => {
   const session = get(suggestionSession$);
   const page = get(session.page$);
-  const entries = await get(page.list$);
+  // Retain a successful retry just like the first list when a new delivery
+  // replaces this page and its request state.
+  const entries = get(page.refreshed$) ?? (await get(page.list$));
   return { session, deck$: entries && createDeck(entries, true) };
 });
 
