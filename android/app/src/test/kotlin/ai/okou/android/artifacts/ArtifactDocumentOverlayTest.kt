@@ -714,9 +714,7 @@ class ArtifactDocumentOverlayTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
             }
-            compose.runOnUiThread {
-                model.save(fixture.checklist.id) { ByteArrayOutputStream() }
-            }
+            compose.runOnUiThread { model.save(fixture.checklist.id) { ByteArrayOutputStream() } }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.saveResult.value == (fixture.checklist.id to ArtifactSaveResult.Saved)
@@ -842,8 +840,7 @@ class ArtifactDocumentOverlayTest {
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.observePreview(fixture.checklist.id).value?.problem ==
-                    ArtifactProblem.Denied
+                model.observePreview(fixture.checklist.id).value?.problem == ArtifactProblem.Denied
             }
 
             compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }

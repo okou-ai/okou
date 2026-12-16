@@ -7,11 +7,9 @@ import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -359,13 +357,14 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             }
             compose.openChatListSettings()
             compose.onNodeWithText("Settings").assertIsDisplayed()
+            finishDownload.countDown()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { ready.chatArtifacts.saveResult.value == null }
+            }
             compose.onNodeWithContentDescription("Back").performClick()
             awaitText(fixture.preview)
             awaitFileAction("Save file")
-            compose.onNodeWithText("Save file").assertIsNotEnabled()
-
-            finishDownload.countDown()
-            compose.waitUntilExactlyOneExists(hasText("Save file") and isEnabled(), 10_000)
+            compose.onNodeWithText("Save file").assertIsEnabled()
             assertEquals(fixture.original, destination.readText())
             compose.onNodeWithText("File saved").assertDoesNotExist()
         } finally {

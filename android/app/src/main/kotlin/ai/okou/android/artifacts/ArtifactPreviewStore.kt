@@ -406,8 +406,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 }
             }
             if (
-                existing.state.problem != null &&
-                    visitFor(slot)?.edge != ArtifactPreviewEdge.Denied
+                existing.state.problem != null && visitFor(slot)?.edge != ArtifactPreviewEdge.Denied
             ) {
                 if (existing.state.content == null && existing.state.item == null && item != null) {
                     activePreviews[id] =
@@ -838,10 +837,9 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             if (result == ArtifactSaveResult.Denied) {
                 withdrawExport(id, saveDenied = true)
             } else {
-                val feedback =
-                    result.takeUnless {
-                        it == ArtifactSaveResult.Saved && (!catalog.active || !isSelected(id))
-                    }
+                val feedback = result.takeUnless {
+                    it == ArtifactSaveResult.Saved && (!catalog.active || !isSelected(id))
+                }
                 mutableSaveResult.value = feedback?.let { id to it }
             }
         }
@@ -948,8 +946,11 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (catalog.workspaceCatalogDenied) {
             return ArtifactPreviewState(id, null, problem = ArtifactProblem.Denied)
         }
-        val selectedChatId = slots.firstOrNull { it.selectedId == id }?.let(::contextChatId)
-        if (selectedChatId != null && selectedChatId in catalog.historyUnavailableThreads) {
+        val selectedUnavailable = slots.any { slot ->
+            slot.selectedId == id &&
+                contextChatId(slot)?.let { it in catalog.historyUnavailableThreads } == true
+        }
+        if (selectedUnavailable) {
             return ArtifactPreviewState(id, null, problem = ArtifactProblem.Missing)
         }
         return null
@@ -1397,8 +1398,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         onFileAccess: () -> Unit,
     ): ArtifactContent =
         when (val resource = info.resource) {
-            is ArtifactResource.File ->
-                loadFileContent(id, info, resource, onFileAccess)
+            is ArtifactResource.File -> loadFileContent(id, info, resource, onFileAccess)
             is ArtifactResource.Site ->
                 if (info.item.kind == ArtifactKind.Website) websiteCover(info, before)
                 else
@@ -1580,8 +1580,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         val uploadedVisual = revoked && isUploadedVisual(id, target)
         updatePreview(id) {
             if (revoked) {
-                if (isFullScreenMedia || uploadedVisual) forgetImage(this)
-                else previews.remove(id)
+                if (isFullScreenMedia || uploadedVisual) forgetImage(this) else previews.remove(id)
                 if (uploadedVisual) {
                     inlineImages.revoke(target.inlineRevokeSource ?: id)
                 } else if (stage == ReadStage.Unverified) {

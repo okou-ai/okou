@@ -236,15 +236,8 @@ internal fun ImageViewerPage(
             preview?.let { model?.independentThumbnailUrl(it) }
         }
     val thumbnailUrl =
-        if (
-            bitmap == null &&
-                thumbnail == null &&
-                original == null &&
-                !adjacent &&
-                !unavailable
-        ) {
-            independentThumbnail
-                ?: preview?.info?.thumbnailUrl?.takeIf { preview.access != null }
+        if (bitmap == null && thumbnail == null && original == null && !adjacent && !unavailable) {
+            independentThumbnail ?: preview?.info?.thumbnailUrl?.takeIf { preview.access != null }
         } else null
     val readThumbnail = thumbnailUrl?.let { url ->
         model?.rememberThumbnail(
