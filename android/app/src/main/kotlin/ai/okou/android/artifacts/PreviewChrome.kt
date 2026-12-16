@@ -155,7 +155,6 @@ internal fun ArtifactStartupPlaceholder(
                 loadingLabel = R.string.artifact_image_loading,
                 tag = "artifact_image_loading_skeleton",
                 modifier = modifier,
-                announce = true,
             )
         ArtifactPreviewMode.Video ->
             ViewerStartupPlaceholder(
@@ -164,7 +163,6 @@ internal fun ArtifactStartupPlaceholder(
                 loadingLabel = R.string.inline_video_loading,
                 tag = "artifact_video_loading_skeleton",
                 modifier = modifier,
-                announce = true,
                 bottomReservedHeight = VideoControlsBarHeight,
             )
         ArtifactPreviewMode.Pdf ->

@@ -4870,8 +4870,15 @@
     {
       "idx": 1774,
       "version": "7",
-      "when": 1797408537412,
-      "tag": "1774_invitation_observer_lookup",
+      "when": 1797407580112,
+      "tag": "1774_connector_catalog_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 1775,
+      "version": "7",
+      "when": 1797409003531,
+      "tag": "1775_invitation_observer_lookup",
       "breakpoints": true
     }
   ]

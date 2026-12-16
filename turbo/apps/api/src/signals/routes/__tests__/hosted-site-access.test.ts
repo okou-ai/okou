@@ -827,6 +827,51 @@ describe("hosted site access", () => {
     );
   });
 
+  it("keeps the correct preview and page position when access to one of two favorite sites ends", async () => {
+    installArtifactStorageHttp(context);
+    const owner = bdd.user();
+    const viewer = bdd.user();
+    const first = await publishSite(owner, { visibility: "public" });
+    const second = await publishSite(owner, { visibility: "public" });
+    const favorites = setupApp({ context, routes: artifactFavoritesRoutes })(
+      artifactFavoritesContract,
+    );
+    const ids: string[] = [];
+    for (const site of [first, second]) {
+      mockNow(now() + 1000);
+      const added = await accept(
+        favorites.create({
+          headers: signIn(viewer),
+          body: { url: `https://${site.publicSlug}.okou.app/` },
+        }),
+        [200],
+      );
+      ids.unshift(added.body.artifactId);
+    }
+    const list = async () => {
+      const result = await accept(
+        favorites.list({ headers: signIn(viewer), query: {} }),
+        [200],
+      );
+      return result.body.favorites;
+    };
+    const before = await list();
+    expect(
+      before.map((item) => {
+        return item.artifactId;
+      }),
+    ).toStrictEqual(ids);
+    const firstUrl = before[1]?.artifact?.sourceUrl;
+    expect(firstUrl).toMatch(/^https:\/\/pv-/u);
+    expect(before[0]?.artifact?.sourceUrl).toMatch(/^https:\/\/pv-/u);
+    expect(before[0]?.artifact?.sourceUrl).not.toBe(firstUrl);
+    await makePrivate(owner, second.siteId);
+    await expect(list()).resolves.toMatchObject([
+      { artifactId: ids[0], artifact: null },
+      { artifactId: ids[1], artifact: { sourceUrl: firstUrl } },
+    ]);
+  });
+
   it("hosted-site-access-029 collects a workspace-shared site in that workspace from its banner", async () => {
     const storage = installArtifactStorageHttp(context);
     const owner = bdd.user();

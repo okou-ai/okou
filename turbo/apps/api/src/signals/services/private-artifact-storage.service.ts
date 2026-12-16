@@ -6,7 +6,7 @@ import {
 } from "@okouai/api-contracts/contracts/artifact-references";
 import { CURRENT_LINK_LAYOUT } from "@okouai/api-contracts/contracts/link-layout";
 import { command } from "ccstate";
-import { and, eq, isNull, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import { uuid } from "zod";
 import { files, type FileOrigin } from "@okouai/db/schema/file";
 
@@ -357,6 +357,29 @@ export function privateArtifactFromRow<
 export type PrivateArtifactRecord = NonNullable<
   ReturnType<typeof privateArtifactFromRow<typeof files.$inferSelect>>
 >;
+
+export const privateArtifactRecords$ = command(
+  async ({ get }, input: readonly string[], signal: AbortSignal) => {
+    const ids = [...new Set(input)].filter((id) => {
+      return uuid().safeParse(id).success;
+    });
+    const records = new Map<string, PrivateArtifactRecord>();
+    if (ids.length) {
+      const rows = await get(db$)
+        .select()
+        .from(files)
+        .where(and(inArray(files.id, ids), isNull(files.deletedAt)));
+      signal.throwIfAborted();
+      for (const row of rows) {
+        const record = privateArtifactFromRow(row);
+        if (record) {
+          records.set(record.id, record);
+        }
+      }
+    }
+    return records;
+  },
+);
 
 export const privateArtifactRecord$ = command(
   async ({ get }, id: string, signal: AbortSignal) => {

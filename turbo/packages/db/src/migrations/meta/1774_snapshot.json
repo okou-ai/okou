@@ -1,5 +1,5 @@
 {
-  "id": "4ec3187f-91bb-4986-8acd-73793f7937ee",
+  "id": "e53231e2-3fbd-400c-8d1f-40465023276b",
   "prevId": "06bbcd4e-64c2-4a87-aa56-50bb0624be63",
   "version": "7",
   "dialect": "postgresql",
@@ -2977,28 +2977,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_background_jobs_invitation_lookup": {
-          "name": "idx_background_jobs_invitation_lookup",
-          "columns": [
-            {
-              "expression": "(\"input\"->>'claimId')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "(\"input\"->>'invitationId')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"background_jobs\".\"kind\" = 'marketing-invitation-authority-observation'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -9385,6 +9363,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "pin_hash": {
+          "name": "pin_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "catalog_version": {
           "name": "catalog_version",
           "type": "text",
@@ -9393,7 +9377,21 @@
         }
       },
       "indexes": {},
-      "foreignKeys": {},
+      "foreignKeys": {
+        "connector_catalog_pin_hash_connector_catalog_versions_hash_fk": {
+          "name": "connector_catalog_pin_hash_connector_catalog_versions_hash_fk",
+          "tableFrom": "connector_catalog",
+          "tableTo": "connector_catalog_versions",
+          "columnsFrom": [
+            "pin_hash"
+          ],
+          "columnsTo": [
+            "hash"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -9514,6 +9512,38 @@
           "value": "(\n          (\"connector_catalog_entries\".\"skill_content_bundle\" IS NULL AND \"connector_catalog_entries\".\"skill_content_bundle_source_version_id\" IS NULL)\n          OR (\n            \"connector_catalog_entries\".\"skill_content_bundle\" IS NOT NULL\n            AND \"connector_catalog_entries\".\"skill_content_bundle_source_version_id\" IS NOT NULL\n            AND \"connector_catalog_entries\".\"skill_content_bundle_source_version_id\" ~ '^[0-9a-f]{64}$'\n            AND \"connector_catalog_entries\".\"skill\"->>'kind' = 'bundled'\n            AND \"connector_catalog_entries\".\"skill\"->>'versionId' = \"connector_catalog_entries\".\"skill_content_bundle_source_version_id\"\n            AND jsonb_typeof(\"connector_catalog_entries\".\"skill_content_bundle\") = 'object'\n            AND \"connector_catalog_entries\".\"skill_content_bundle\" ?& ARRAY['sha256', 'archiveBytes']\n            AND (\"connector_catalog_entries\".\"skill_content_bundle\" - 'sha256' - 'archiveBytes') = '{}'::jsonb\n            AND jsonb_typeof(\"connector_catalog_entries\".\"skill_content_bundle\"->'sha256') = 'string'\n            AND \"connector_catalog_entries\".\"skill_content_bundle\"->>'sha256' ~ '^[0-9a-f]{64}$'\n            AND CASE WHEN jsonb_typeof(\"connector_catalog_entries\".\"skill_content_bundle\"->'archiveBytes') = 'number'\n              THEN (\"connector_catalog_entries\".\"skill_content_bundle\"->>'archiveBytes')::numeric BETWEEN 1 AND 33554432\n                AND trunc((\"connector_catalog_entries\".\"skill_content_bundle\"->>'archiveBytes')::numeric) = (\"connector_catalog_entries\".\"skill_content_bundle\"->>'archiveBytes')::numeric\n                AND \"connector_catalog_entries\".\"skill_content_bundle\"->>'archiveBytes' = \"connector_catalog_entries\".\"skill\"->>'archiveSize'\n              ELSE false\n            END\n          )\n        ) IS TRUE"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.connector_catalog_versions": {
+      "name": "connector_catalog_versions",
+      "schema": "",
+      "columns": {
+        "hash": {
+          "name": "hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "retired_at": {
+          "name": "retired_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.connector_dcr_registrations": {

@@ -23,6 +23,7 @@ import {
 import {
   allocatePrivateArtifact$,
   completePrivateArtifact$,
+  type PrivateArtifactRecord,
   privateArtifactRecord$,
   resolvePrivateArtifactUrl$,
 } from "./private-artifact-storage.service";
@@ -113,6 +114,83 @@ interface UploadedArtifactIdentity {
   readonly resolvePrivateUrl?: boolean;
 }
 
+/** Batch-resolve persisted thumbnail metadata from `artifacts` for one owner's files. */
+export const uploadedArtifactPreviewImageUrls$ = command(
+  async (
+    { get },
+    args: {
+      readonly ids: readonly string[];
+      readonly userId: string;
+      readonly orgId: string | undefined;
+    },
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<string, string | null>> => {
+    const result = new Map<string, string | null>();
+    if (!args.orgId) {
+      return result;
+    }
+    const validIds = [
+      ...new Set(
+        args.ids.filter((id) => {
+          return uuid().safeParse(id).success;
+        }),
+      ),
+    ];
+    if (validIds.length === 0) {
+      return result;
+    }
+    const db = get(db$);
+    const rows = await db
+      .select({
+        kind: artifacts.kind,
+        entityId: artifacts.entityId,
+        imageFileId: imageArtifacts.fileId,
+        thumbnail: artifacts.thumbnail,
+        sourceUrl: artifacts.sourceUrl,
+      })
+      .from(artifacts)
+      .leftJoin(
+        imageArtifacts,
+        and(
+          eq(artifacts.kind, "image"),
+          eq(imageArtifacts.id, artifacts.entityId),
+        ),
+      )
+      .where(
+        and(
+          eq(artifacts.authorUserId, args.userId),
+          eq(artifacts.orgId, args.orgId),
+          isNull(artifacts.deletedAt),
+          isNotNull(artifacts.thumbnail),
+          or(
+            and(
+              eq(artifacts.kind, "file"),
+              inArray(artifacts.entityId, validIds),
+            ),
+            and(
+              eq(artifacts.kind, "image"),
+              inArray(imageArtifacts.fileId, validIds),
+            ),
+          ),
+        ),
+      )
+      .orderBy(desc(artifacts.updatedAt));
+    signal.throwIfAborted();
+    for (const row of rows) {
+      const fileId = row.kind === "file" ? row.entityId : row.imageFileId;
+      if (!fileId || result.has(fileId)) {
+        continue;
+      }
+      const thumbnailUrl = row.thumbnail?.url ?? null;
+      result.set(
+        fileId,
+        thumbnailUrl && thumbnailUrl !== row.sourceUrl ? thumbnailUrl : null,
+      );
+    }
+    return result;
+  },
+);
+
 /** Resolve persisted thumbnail metadata from the canonical `artifacts` table. */
 export const uploadedArtifactPreviewImageUrl$ = command(
   async (
@@ -163,11 +241,26 @@ export const uploadedArtifactPreviewImageUrl$ = command(
 );
 
 export const resolveUploadedArtifact$ = command(
-  async ({ get, set }, args: UploadedArtifactIdentity, signal: AbortSignal) => {
+  async ({ set }, args: UploadedArtifactIdentity, signal: AbortSignal) => {
     const record = await set(privateArtifactRecord$, args.id, signal);
+    return set(resolveStoredUpload$, args, record, signal);
+  },
+);
+
+export const resolveStoredUpload$ = command(
+  async (
+    { get, set },
+    args: UploadedArtifactIdentity,
+    record: PrivateArtifactRecord | null,
+    signal: AbortSignal,
+  ) => {
     if (record) {
       // A private ID must pass ownership checks before any storage access.
-      if (record.userId !== args.userId || record.orgId !== args.orgId) {
+      if (
+        record.id !== args.id.toLowerCase() ||
+        record.userId !== args.userId ||
+        record.orgId !== args.orgId
+      ) {
         return null;
       }
       const head = await get(s3ObjectHead(record.bucket, record.key));

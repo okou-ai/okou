@@ -490,6 +490,7 @@ internal fun MailPartPreview(
                 ),
             listPaneWidth = null,
             onBack = close,
+            scopeTitle = stringResource(R.string.chat_attachments),
         )
     } else {
         ChatAttachmentFilePreview(

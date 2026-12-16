@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
@@ -204,6 +205,51 @@ class PreviewChromePrimitivesTest {
         skeleton
             .assertIsDisplayed()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+    }
+
+    @Test
+    fun artifactStartupPlaceholderSuppressesLiveRegionWhenNotInteractive() {
+        val interactive = mutableStateOf(true)
+        val mode = mutableStateOf(ArtifactPreviewMode.Image)
+        val scale = mutableFloatStateOf(0f)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides interactive.value,
+                LocalPlatformAnimationScale provides scale,
+            ) {
+                OkouTheme(dark = false) {
+                    ArtifactStartupPlaceholder(
+                        mode = mode.value,
+                        loading = true,
+                        modifier = Modifier.size(320.dp, 300.dp),
+                    )
+                }
+            }
+        }
+
+        val cases =
+            listOf(
+                ArtifactPreviewMode.Image to "artifact_image_loading_skeleton",
+                ArtifactPreviewMode.Video to "artifact_video_loading_skeleton",
+                ArtifactPreviewMode.Pdf to "artifact_pdf_loading_skeleton",
+                ArtifactPreviewMode.Presentation to "artifact_preview_loading",
+            )
+        for ((previewMode, tag) in cases) {
+            compose.runOnIdle {
+                mode.value = previewMode
+                interactive.value = true
+            }
+            compose
+                .onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+
+            compose.runOnIdle { interactive.value = false }
+            compose
+                .onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        }
     }
 
     @Test
@@ -477,5 +523,47 @@ class PreviewChromePrimitivesTest {
         compose.waitUntilExactlyOneExists(hasText(savedLabel), 5_000)
         assertTrue(output.toByteArray().contentEquals(byteArrayOf(7, 8, 9, 10)))
         compose.onNodeWithText(saveLabel).assertIsEnabled()
+    }
+
+    @Test
+    fun localPreviewExportShareFailureRetiresPendingCopyNotice() {
+        val shareGate = CompletableDeferred<ArtifactSaveResult>()
+        lateinit var export: LocalPreviewExport
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme(dark = false) {
+                    val pickerTarget = remember { mutableStateOf<String?>(null) }
+                    export =
+                        rememberLocalPreviewExport(
+                            activeKey = "doc",
+                            pickerTarget = pickerTarget,
+                            feedbackKey = "doc",
+                            writeSave = { _, _ -> ArtifactSaveResult.Saved },
+                        )
+                    Box(Modifier.fillMaxSize()) {
+                        ArtifactActionFeedback(
+                            export.snackbar,
+                            Modifier.align(Alignment.BottomCenter),
+                        )
+                    }
+                }
+            }
+        }
+
+        val copiedLabel = compose.activity.getString(R.string.conversation_code_copied)
+        val shareFailedLabel = compose.activity.getString(R.string.artifact_share_failed)
+
+        compose.runOnIdle {
+            export.share("doc") { shareGate.await() }
+            export.reportFeedback(CopyFeedbackNotice(R.string.conversation_code_copied))
+            shareGate.complete(ArtifactSaveResult.Failed)
+        }
+        compose.waitUntilExactlyOneExists(hasText(shareFailedLabel), 5_000)
+        compose.onNodeWithText(copiedLabel).assertDoesNotExist()
+
+        compose.runOnIdle { export.snackbar.currentSnackbarData?.dismiss() }
+        compose.waitForIdle()
+        compose.onNodeWithText(shareFailedLabel).assertDoesNotExist()
+        compose.onNodeWithText(copiedLabel).assertDoesNotExist()
     }
 }
