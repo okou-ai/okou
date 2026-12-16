@@ -1,5 +1,5 @@
 import { reverify$ } from "../reverification.ts";
-import { connectorChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
+import { connectorChangeTarget } from "../connector-change.ts";
 import {
   connectorAccountSelectionSchema,
   connectorAccountTargetKey,
@@ -220,9 +220,9 @@ function createSharedConnectorAccountSubscriptions(
     return false;
   });
   const onConnectorChanged$ = command(({ set }, payload: unknown) => {
-    const parsed = connectorChangedPayloadSchema.safeParse(payload);
-    if (parsed.success) {
-      const slugRev$ = builtinRevisions.get(parsed.data.connectorSlug);
+    const target = connectorChangeTarget(payload);
+    if (target?.kind === "builtin") {
+      const slugRev$ = builtinRevisions.get(target.connectorSlug);
       if (slugRev$) {
         set(slugRev$, (revision) => {
           return revision + 1;
