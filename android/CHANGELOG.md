@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.152.1](https://github.com/okou-ai/okou/compare/android-v0.152.0...android-v0.152.1) (2026-12-16)
+
+
+### Refactoring
+
+* **android:** adopt official navdisplay, real nav3 back stacks, and cross-thread back ([#56778](https://github.com/okou-ai/okou/issues/56778)) ([f96ad61](https://github.com/okou-ai/okou/commit/f96ad611c031a5bf5a892b430ee6a4b24aa810c7))
+
 ## [0.152.0](https://github.com/okou-ai/okou/compare/android-v0.151.7...android-v0.152.0) (2026-12-16)
 
 

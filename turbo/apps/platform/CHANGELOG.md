@@ -14,6 +14,35 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1303.0](https://github.com/okou-ai/okou/compare/app-v0.1302.0...app-v0.1303.0) (2026-12-16)
+
+
+### Features
+
+* let members create and share custom connectors ([#56883](https://github.com/okou-ai/okou/issues/56883)) ([6e3d7a4](https://github.com/okou-ai/okou/commit/6e3d7a4fc6629e50444620a95366f9a45bf07377))
+
+
+### Bug Fixes
+
+* **app:** reveal custom connector icon removal on hover ([#56862](https://github.com/okou-ai/okou/issues/56862)) ([796db13](https://github.com/okou-ai/okou/commit/796db13977dbe89144cca5850618df49633479de))
+* render linux remote desktop cursors locally ([#56882](https://github.com/okou-ai/okou/issues/56882)) ([537a530](https://github.com/okou-ai/okou/commit/537a53012542646fdce90ad91e911798622516ec))
+* skip archived projects when moving sidebar projects ([#56904](https://github.com/okou-ai/okou/issues/56904)) ([2ca0bf0](https://github.com/okou-ai/okou/commit/2ca0bf0fe1410edb8ebca91315bf51debf9627aa))
+
+
+### Refactoring
+
+* remove whatsapp integration feature switch ([#56903](https://github.com/okou-ai/okou/issues/56903)) ([c4abd57](https://github.com/okou-ai/okou/commit/c4abd5704e48d605308a57971388ade18314bab4))
+* rename the live progress switch for all agents ([#56893](https://github.com/okou-ai/okou/issues/56893)) ([2f03766](https://github.com/okou-ai/okou/commit/2f037668b6b78f1b6ec751ee8ad5049beda3254e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.53.0
+    * @okouai/core bumped to 8.977.0
+    * @okouai/ui bumped to 1.30.9
+
 ## [0.1302.0](https://github.com/okou-ai/okou/compare/app-v0.1301.2...app-v0.1302.0) (2026-12-16)
 
 

@@ -11,6 +11,36 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.56.0](https://github.com/okou-ai/okou/compare/api-v3.55.0...api-v3.56.0) (2026-12-16)
+
+
+### Features
+
+* **api:** use current message attachments for multimodal chat titles ([#56902](https://github.com/okou-ai/okou/issues/56902)) ([327b3fe](https://github.com/okou-ai/okou/commit/327b3fe4d6c60a648d341bb63ef5a9836f36664a))
+* let members create and share custom connectors ([#56883](https://github.com/okou-ai/okou/issues/56883)) ([6e3d7a4](https://github.com/okou-ai/okou/commit/6e3d7a4fc6629e50444620a95366f9a45bf07377))
+
+
+### Bug Fixes
+
+* **api:** disable managed paid tools for runs without spendable credits ([#56909](https://github.com/okou-ai/okou/issues/56909)) ([7f2bdeb](https://github.com/okou-ai/okou/commit/7f2bdebfe2bbd9b70782b032abb0533167755877))
+* **api:** migrate image orchestration to gpt-6 luna ([#56596](https://github.com/okou-ai/okou/issues/56596)) ([3157c69](https://github.com/okou-ai/okou/commit/3157c6945f6a2d024bee8d09eda3e2609ed7a350))
+
+
+### Refactoring
+
+* remove whatsapp integration feature switch ([#56903](https://github.com/okou-ai/okou/issues/56903)) ([c4abd57](https://github.com/okou-ai/okou/commit/c4abd5704e48d605308a57971388ade18314bab4))
+* rename the live progress switch for all agents ([#56893](https://github.com/okou-ai/okou/issues/56893)) ([2f03766](https://github.com/okou-ai/okou/commit/2f037668b6b78f1b6ec751ee8ad5049beda3254e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.53.0
+    * @okouai/core bumped to 8.977.0
+    * @okouai/db bumped to 3.25.0
+    * @okouai/pi-agent-runtime bumped to 1.57.7
+
 ## [3.55.0](https://github.com/okou-ai/okou/compare/api-v3.54.2...api-v3.55.0) (2026-12-16)
 
 
