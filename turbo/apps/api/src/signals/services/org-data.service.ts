@@ -181,8 +181,8 @@ function orgResponse(
   role: OrgRole,
   meta:
     | {
-        readonly tier: string | null;
-        readonly requireReverification: boolean | null;
+        readonly tier: string;
+        readonly requireReverification: boolean;
       }
     | undefined,
 ): OrgResponse {
@@ -191,7 +191,7 @@ function orgResponse(
     name: identity.name,
     tier: meta?.tier ?? "limited-free-1",
     ...(meta?.tier === "team"
-      ? { requireReverification: meta.requireReverification ?? false }
+      ? { requireReverification: meta.requireReverification }
       : {}),
     role,
     createdBy: identity.createdBy ?? undefined,
@@ -206,9 +206,11 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
       .select({
         name: orgCache.name,
         createdBy: orgCache.createdBy,
-        tier: orgMetadata.tier,
-        requireReverification: orgMetadata.requireReverification,
-        onboardingComplete: orgMetadata.onboardingComplete,
+        meta: {
+          tier: orgMetadata.tier,
+          requireReverification: orgMetadata.requireReverification,
+          onboardingComplete: orgMetadata.onboardingComplete,
+        },
       })
       .from(sql`(select 1) as s`)
       .leftJoin(orgMetadata, eq(orgMetadata.orgId, args.orgId))
@@ -220,10 +222,10 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
               args.orgId,
               { name: row.name, createdBy: row.createdBy },
               args.orgRole,
-              row,
+              row.meta ?? undefined,
             )
           : null,
-      onboardingComplete: row?.onboardingComplete ?? false,
+      onboardingComplete: row?.meta?.onboardingComplete ?? false,
     };
   });
 }

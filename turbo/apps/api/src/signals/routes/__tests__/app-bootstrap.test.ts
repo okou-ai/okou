@@ -9,6 +9,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { appBootstrapRoutes } from "../app-bootstrap";
 import { orgReadRoutes } from "../org-read";
 import { userPreferencesRoutes } from "../user-preferences";
+import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 
@@ -74,5 +75,36 @@ test("delivers onboarding before the org cache fills and keeps uninitialized pre
     org: { id: orgId, role: "member" },
     onboarding: { isAdmin: false, needsOnboarding: true },
     preferences: { status: 409 },
+  });
+});
+
+test("bootstrap reflects the Team workspace reverification policy after an admin enables it", async () => {
+  const actor = {
+    userId: `user_${randomUUID()}`,
+    orgId: `org_${randomUUID()}`,
+  };
+  await purchaseUsagePacks(
+    context,
+    actor,
+    [{ userId: actor.userId, usd: 20 }],
+    { tier: "team" },
+  );
+  const org = app(orgContract);
+  const before = await accept(org.get({ headers }), [200]);
+  expect(before.body).toMatchObject({
+    tier: "team",
+    requireReverification: false,
+  });
+  await accept(
+    org.setReverification({ headers, body: { enabled: true } }),
+    [200],
+  );
+  const response = await accept(
+    app(appBootstrapContract).get({ headers }),
+    [200],
+  );
+  expect(response.body.org).toStrictEqual({
+    ...before.body,
+    requireReverification: true,
   });
 });
