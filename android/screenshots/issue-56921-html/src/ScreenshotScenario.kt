@@ -168,7 +168,16 @@ class ScreenshotScenario {
                     }
                 transcript().fling(Direction.UP, 10000)
                 captureCards("scrolled.png", older = true)
-                transcript().fling(Direction.DOWN, 14000)
+                // The default bottom center start intersects the floating jump action.
+                val returning = transcript()
+                val bounds = returning.visibleBounds
+                returning.setGestureMargins(
+                    bounds.width() / 10,
+                    bounds.height() / 10,
+                    bounds.width() / 3,
+                    bounds.height() / 4,
+                )
+                returning.fling(Direction.DOWN, 14000)
                 captureCards("returned.png")
             }
         } catch (error: Throwable) {
