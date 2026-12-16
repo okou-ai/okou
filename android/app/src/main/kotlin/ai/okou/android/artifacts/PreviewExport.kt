@@ -228,14 +228,21 @@ internal fun rememberLocalPreviewExport(
     val scope = rememberCoroutineScope()
     val snackbar = remember(feedbackKey) { SnackbarHostState() }
     val actionFailures = remember(feedbackKey) { mutableStateListOf<FeedbackReceipt<Int>>() }
-    var copyResult by remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
+    val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
     var sharingKey by remember { mutableStateOf<String?>(null) }
     var saveResult by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
 
     val currentActionFailures by rememberUpdatedState(actionFailures)
+    val currentCopyResult by rememberUpdatedState(copyResultState)
     val currentCanStartExport by rememberUpdatedState(canStartExport)
     val currentShouldPublishSaveResult by rememberUpdatedState(shouldPublishSaveResult)
     val currentShouldReportShareFailure by rememberUpdatedState(shouldReportShareFailure)
+
+    fun reportFailure(@StringRes message: Int) {
+        currentCopyResult.value = null
+        if (saveResult?.second == ArtifactSaveResult.Saved) saveResult = null
+        currentActionFailures.add(FeedbackReceipt(message))
+    }
 
     val documentSave =
         rememberLocalDocumentSave(
@@ -259,8 +266,8 @@ internal fun rememberLocalPreviewExport(
         dismissFailure = { actionFailures.remove(it) },
         saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
         dismissSaved = { consumed -> if (saveResult === consumed) saveResult = null },
-        copyResult = copyResult,
-        dismissCopied = { if (copyResult === it) copyResult = null },
+        copyResult = copyResultState.value,
+        dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
     )
 
     fun isBusyNow(): Boolean = documentSave.busy || sharingKey != null
@@ -273,7 +280,7 @@ internal fun rememberLocalPreviewExport(
         saveAction = { key, filename, contentType ->
             if (!isBusyNow() && currentCanStartExport(key)) {
                 saveResult = null
-                copyResult = null
+                currentCopyResult.value = null
                 currentActionFailures.clear()
                 if (!documentSave.launch(key, filename, contentType)) {
                     if (currentShouldPublishSaveResult(key, ArtifactSaveResult.Failed)) {
@@ -285,7 +292,7 @@ internal fun rememberLocalPreviewExport(
         shareAction = { key, performShare ->
             if (!isBusyNow() && currentCanStartExport(key)) {
                 saveResult = null
-                copyResult = null
+                currentCopyResult.value = null
                 currentActionFailures.clear()
                 sharingKey = key
                 scope.launch {
@@ -297,19 +304,14 @@ internal fun rememberLocalPreviewExport(
                         }
                     val message = outcome.toShareFailureMessageRes()
                     if (message != null && currentShouldReportShareFailure(key)) {
-                        currentActionFailures.add(FeedbackReceipt(message))
+                        reportFailure(message)
                     }
                 }
             }
         },
         feedbackAction = { notice ->
-            if (notice.isError) {
-                copyResult = null
-                if (saveResult?.second == ArtifactSaveResult.Saved) saveResult = null
-                currentActionFailures.add(FeedbackReceipt(notice.message))
-            } else {
-                copyResult = FeedbackReceipt(notice.message)
-            }
+            if (notice.isError) reportFailure(notice.message)
+            else currentCopyResult.value = FeedbackReceipt(notice.message)
         },
     )
 }

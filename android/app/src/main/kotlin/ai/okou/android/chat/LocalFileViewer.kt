@@ -596,7 +596,7 @@ private fun rememberLocalMarkdownActions(
                     open = null,
                     returning = null,
                     restored = {},
-                    feedback = { latestFeedback(it) },
+                    feedback = { if (latestInteractive) latestFeedback(it) },
                     mermaid = null,
                 ),
         )
