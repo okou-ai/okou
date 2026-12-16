@@ -20,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -182,12 +181,8 @@ fun AssistantRecoveryPanel(
     val recoveryProgress = read.selection?.let(input.recovering::get)
     val account = read.data?.resetAccount
     val cards = LocalConversationActionCards.current
-    val resetOverlayKey = remember(read.selection, account?.id) { Any() }
-    val overlayState = cards?.overlayState?.collectAsStateWithLifecycle()?.value
-    val activeRecoveryReset =
-        (overlayState?.active as? ConversationCardOverlay.RecoveryReset)?.takeIf {
-            it.key === resetOverlayKey
-        }
+    val canHostResetOverlay = cards != null && cards.recovery != null && cards.composer != null
+    val resetOverlayKey = RecoveryResetKey(target, failure.id, account?.id.orEmpty())
     val confirmedReset =
         resolvedData != null &&
             attempt?.reset?.accountId == resolvedData.account?.id &&
@@ -208,44 +203,28 @@ fun AssistantRecoveryPanel(
             resolvedData.classification.canContinue &&
             showActions &&
             (resolvedData.resetAccount != null && !confirmedReset || unknownReset)
-    if (cards != null && activeRecoveryReset != null) {
-        DisposableEffect(cards, activeRecoveryReset, canShowResetDialog) {
-            if (!canShowResetDialog) cards.closeOverlay(activeRecoveryReset)
-            onDispose { cards.closeOverlay(activeRecoveryReset) }
-        }
-    }
     val resetEnabled =
         !busy &&
             !savingModel &&
             !unresolvedOther &&
             (!unknownReset || attempt.reset.accountId == read.data?.account?.id)
-    val resetFocus = cards?.let {
-        rememberCardOverlayFocus(
-            it,
-            resetOverlayKey,
-            busy = busy || savingModel,
-            enabled = resetEnabled && resetButtonVisible,
-        )
-    }
-    if (
-        canShowResetDialog && (activeRecoveryReset != null || (cards == null && localConfirmReset))
-    ) {
+    val resetFocus =
+        if (canHostResetOverlay) {
+            rememberCardOverlayFocus(
+                cards,
+                resetOverlayKey,
+                busy = busy || savingModel,
+                enabled = resetEnabled && resetButtonVisible,
+            )
+        } else null
+    if (canShowResetDialog && !canHostResetOverlay && localConfirmReset) {
         OkouConfirmationDialog(
             title = stringResource(R.string.recovery_reset_title),
             confirm = stringResource(R.string.recovery_reset),
-            onDismiss = {
-                if (activeRecoveryReset != null) cards.closeOverlay(activeRecoveryReset)
-                else localConfirmReset = false
-            },
+            onDismiss = { localConfirmReset = false },
             onConfirm = {
-                val closed =
-                    if (activeRecoveryReset != null) {
-                        cards.closeOverlay(activeRecoveryReset)
-                    } else {
-                        localConfirmReset = false
-                        true
-                    }
-                if (closed) composer.confirmRecoveryReset(target, failure.id, account.id)
+                localConfirmReset = false
+                composer.confirmRecoveryReset(target, failure.id, account.id)
             },
             confirmEnabled = !busy && !savingModel && entry.pending == null,
         ) {
@@ -340,9 +319,19 @@ fun AssistantRecoveryPanel(
                                         failure.id,
                                         attempt.reset.idempotencyKey,
                                     )
-                                else if (resetFocus != null)
+                                else if (resetFocus != null && account != null)
                                     resetFocus.open(
-                                        ConversationCardOverlay.RecoveryReset(resetOverlayKey),
+                                        ConversationCardOverlay.RecoveryReset(
+                                            key = resetOverlayKey,
+                                            target = target,
+                                            selection = read.selection,
+                                            failureId = failure.id,
+                                            accountId = account.id,
+                                            accountLabel =
+                                                account.accountEmail
+                                                    ?: account.workspaceName
+                                                    ?: account.id,
+                                        ),
                                     )
                                 else localConfirmReset = true
                             },
@@ -362,6 +351,29 @@ fun AssistantRecoveryPanel(
                 }
         }
     }
+}
+
+internal fun recoveryResetEligible(
+    read: FailureRecoveryState,
+    input: ComposerState,
+    target: ComposerTarget,
+    selection: RecoverySelection,
+    accountId: String,
+): Boolean {
+    if (read.selection != selection) return false
+    val data = read.data ?: return false
+    if (!data.classification.canContinue) return false
+    val account = data.resetAccount ?: return false
+    if (account.id != accountId) return false
+    val entry = input.entry(target)
+    val attempt = entry.recovery?.takeIf { it.selection == read.selection }
+    val unknownReset = attempt?.reset != null && attempt.outcome == null
+    val confirmedReset =
+        attempt?.reset?.accountId == data.account?.id &&
+            attempt?.reset != null &&
+            attempt.outcome != null &&
+            attempt.outcome != ResetSubscriptionResultOutcome.NOCREDIT
+    return !unknownReset && !confirmedReset
 }
 
 private data class RecoveryFact(val label: String, val value: String)

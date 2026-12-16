@@ -332,7 +332,10 @@ test("An admin can review a full workspace limit from Computers without a queued
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  click(await findFastControl("button", "Increase active limit"));
+  await screen.findByText(
+    /New tasks start automatically when a computer is free/,
+  );
+  click(await findFastControl("button", "Add cloud computers"));
   const drawer = await screen.findByRole("dialog", { name: "Okou Computers" });
   await expect(
     findFastControl("button", "Increase active limit", drawer),
@@ -357,6 +360,8 @@ test("A workspace member can see the limit on Computers without billing controls
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   await screen.findByText("0 / 10 active in workspace");
-  await screen.findByText("No active Okou Computers");
-  expect(screen.queryByText("Increase active limit")).toBeNull();
+  await screen.findByText(
+    "No active chats. Start a new chat to give Okou a task.",
+  );
+  expect(screen.queryByText("Add cloud computers")).toBeNull();
 });

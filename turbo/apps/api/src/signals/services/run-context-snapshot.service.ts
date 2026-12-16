@@ -70,6 +70,7 @@ const PROMPT_PREVIEW_MAX_CHARS = 240;
 
 type RunContextAxiomSnapshot = Omit<
   RunContextResponse,
+  | "sessionId"
   | "vars"
   | "environment"
   | "firewalls"
@@ -152,7 +153,6 @@ export function recordRunContextSnapshot(args: {
       promptPreview: promptPreview(args.prompt),
       debugRun: context.debugRun,
       appendSystemPrompt: args.appendSystemPrompt,
-      sessionId: context.piSessionId ?? context.nativeContinuation.sessionId,
       cliAgentType: context.cliAgentType,
       ...piModelConfigObservation(context.cliAgentType, context.piModelConfig),
       secretNames: [...secretNames],
@@ -178,7 +178,6 @@ export interface RunCompletionSnapshot {
   readonly chatThreadId: string | null;
   readonly status: "completed" | "failed" | "cancelled" | "timeout";
   readonly failureReason: string | null;
-  readonly sessionId: string | null;
   readonly framework: string | null;
   readonly triggerSource: string | null;
   readonly modelProvider: string | null;
@@ -223,7 +222,6 @@ export function recordRunCompletionSnapshots(
               chatThreadId: snapshot.chatThreadId,
               status: snapshot.status,
               failureReason: snapshot.failureReason,
-              sessionId: snapshot.sessionId,
               framework: snapshot.framework,
               triggerSource: snapshot.triggerSource,
               modelProvider: snapshot.modelProvider,

@@ -165,9 +165,7 @@ async fn full_cached_home_is_replaced_with_current_inputs_and_only_final_cold_re
     let payload: guest_contracts::env::RunPayload =
         serde_json::from_slice(&writes[1].files[2].content).unwrap();
     assert_eq!(payload.prompt, context.prompt);
-    let native: guest_contracts::env::NativeContinuation =
-        serde_json::from_str(&payload.native_continuation).unwrap();
-    assert_eq!(native.session_id.as_deref(), Some(session));
+    assert!(payload.continue_session);
     let environment: HashMap<String, String> =
         serde_json::from_slice(&writes[1].files[1].content).unwrap();
     assert_eq!(environment["CURRENT_INPUT"], "current-value");

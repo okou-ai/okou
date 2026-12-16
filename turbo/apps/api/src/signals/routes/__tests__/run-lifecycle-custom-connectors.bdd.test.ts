@@ -3811,12 +3811,8 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         threadId: firstRun.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continuation.execution.nativeContinuation.sessionId).toBe(
-        sessionId,
-      );
-      expect(continuation.execution.nativeContinuation.generationRunId).toBe(
-        firstRun.runId,
-      );
+      expect(continuation.execution.continueSession).toBeTruthy();
+
       expect(continuation.execution.networkPolicies?.slack).toBeDefined();
     },
   );

@@ -10,7 +10,7 @@ import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-c
 import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorAccountTargetKey } from "@okouai/api-contracts/validators/connector-accounts";
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
-import { connectorChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
+import { connectorChangeTarget } from "../connector-change.ts";
 
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
@@ -161,12 +161,8 @@ function createNotificationRefreshCommand(
   refreshAll$: Command<Promise<boolean>, [AbortSignal]>,
 ) {
   return command(async ({ set }, payload: unknown, signal: AbortSignal) => {
-    const parsed = connectorChangedPayloadSchema.safeParse(payload);
-    if (parsed.success) {
-      const target = {
-        kind: "builtin" as const,
-        connectorSlug: parsed.data.connectorSlug,
-      };
+    const target = connectorChangeTarget(payload);
+    if (target) {
       const refresh = set(refreshTarget$, target, signal);
       set(refreshes$, (refreshes) => {
         return new Map(refreshes).set(
@@ -265,16 +261,6 @@ export function createChatConnectorOverviewSignals() {
     };
     set(notificationRefreshes$, new Map());
     set(owner$, owner);
-    // Custom account writes do not all publish connector:changed notifications.
-    window.addEventListener(
-      "focus",
-      () => {
-        if (!document.hidden) {
-          set(reload$);
-        }
-      },
-      { signal },
-    );
     signal.addEventListener(
       "abort",
       () => {

@@ -3,15 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.OkouFormActions
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -19,48 +15,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-
-/** Compose owns IME state. Checked form edits are volatile values owned by the workspace model. */
-internal class BrowserTextEditor(initial: String) {
-    val initialValue = initial
-    val input = TextFieldState(initial)
-
-    fun currentEdit(previous: BrowserFieldEdit?): BrowserFieldEdit.Text? {
-        val value = input.text.toString()
-        return if (value != initialValue || previous != null) BrowserFieldEdit.Text(value) else null
-    }
-}
-
-private fun BrowserInputForm.textEditors(): Map<String, BrowserTextEditor> =
-    action.fields
-        .mapNotNull { field ->
-            val default =
-                when (field.fieldKind) {
-                    FieldKind.SELECT,
-                    FieldKind.RADIO,
-                    FieldKind.CHECKBOX,
-                    FieldKind.FILE -> return@mapNotNull null
-                    FieldKind.COLOR -> field.control.colorValue.orEmpty()
-                    FieldKind.RANGE -> field.control.rangeValue.orEmpty()
-                    else -> ""
-                }
-            field.key to
-                BrowserTextEditor((edits[field.key] as? BrowserFieldEdit.Text)?.value ?: default)
-        }
-        .toMap()
-
-private fun BrowserInputForm.currentEdits(
-    inputs: Map<String, BrowserTextEditor>,
-): Map<String, BrowserFieldEdit.Text> = buildMap {
-    for ((key, editor) in inputs) {
-        editor.currentEdit(edits[key])?.let { put(key, it) }
-    }
-}
 
 @Composable
 internal fun BrowserUserActionSheet(
@@ -72,25 +30,13 @@ internal fun BrowserUserActionSheet(
     val request = entry.request
     val form = editor.form
     val fields = form?.action?.fields
-    val inputs = remember(request, fields) { form?.textEditors().orEmpty() }
+    val inputs = editor.textInputs
     val fieldPositions =
         remember(request, fields) {
             fields.orEmpty().associate { it.key to BringIntoViewRequester() }
         }
     var invalidFields by remember(request, fields) { mutableStateOf(emptySet<String>()) }
     var validationAttempt by remember(request, fields) { mutableIntStateOf(0) }
-    DisposableEffect(inputs) { onDispose { inputs.values.forEach { it.input.clearText() } } }
-    LaunchedEffect(model, request, inputs) {
-        var previous = inputs.mapValues { it.value.initialValue }
-        snapshotFlow { inputs.mapValues { it.value.input.text.toString() } }
-            .collect { values ->
-                for ((key, value) in values) {
-                    if (previous[key] != value)
-                        model.edit(request, key, BrowserFieldEdit.Text(value))
-                }
-                previous = values
-            }
-    }
     val locked =
         entry.operation == BrowserActionOperation.Uploading ||
             entry.operation == BrowserActionOperation.Applying
@@ -153,18 +99,16 @@ internal fun BrowserUserActionSheet(
                     confirmLabel = stringResource(confirmLabel),
                     cancel = onDismiss,
                     confirm = {
-                        val textEdits = form?.currentEdits(inputs).orEmpty()
+                        val effectiveForm = form?.withTextEdits(inputs)
                         if (preflightNeeded) {
                             invalidFields = emptySet()
-                        } else if (form != null) {
-                            invalidFields =
-                                form.copy(edits = form.edits + textEdits).submission().invalid
+                        } else if (effectiveForm != null) {
+                            invalidFields = effectiveForm.submission().invalid
                             if (invalidFields.isNotEmpty()) {
                                 validationAttempt++
                                 return@OkouFormActions
                             }
                         }
-                        textEdits.forEach { (key, value) -> model.edit(request, key, value) }
                         if (preflightNeeded) model.preflight(request) else model.submit(request)
                     },
                     confirmEnabled = entry.operation == null && (preflightNeeded || form != null),
@@ -185,12 +129,12 @@ internal fun BrowserUserActionSheet(
                 for (field in form.action.fields) key(field.key) {
                     val edit = form.edits[field.key]
                     val input = inputs[field.key]
+                    val effectiveEdit = input?.currentEdit(edit) ?: edit
                     val invalid =
-                        field.key in invalidFields &&
-                            field.isInvalidBrowserEdit(input?.currentEdit(edit) ?: edit)
+                        field.key in invalidFields && field.isInvalidBrowserEdit(effectiveEdit)
                     BrowserInputField(
                         field = field,
-                        edit = edit,
+                        edit = effectiveEdit,
                         text = input?.input,
                         enabled =
                             entry.operation == null ||

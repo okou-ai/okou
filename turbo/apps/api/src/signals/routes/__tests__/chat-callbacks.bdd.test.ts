@@ -887,9 +887,7 @@ describe("CHAT-02: auto-send across a model switch", () => {
       const resumed = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(resumed.runId, resumed.sandboxToken);
       expect(resumed.prompt).toBe("Compare it with the DOM approach");
-      expect(resumed.nativeContinuation.sessionId).toBe(
-        `bdd-cli-${second.runId}`,
-      );
+      expect(resumed.continueSession).toBeTruthy();
       expect(resumed.environment?.["ANTHROPIC_MODEL"]).toBe("claude-fable-5-1");
     },
   );
@@ -1188,7 +1186,7 @@ describe("CHAT-02: auto-send after failures", () => {
       owner.rememberExecution(probe.runId, probe.sandboxToken);
       const runPrompt = probe.prompt;
       expect(runPrompt).toContain(probeText);
-      expect(probe.nativeContinuation.sessionId).toBeNull();
+      expect(probe.continueSession).toBeTruthy();
       expect(runPrompt).toContain("# Incomplete Rounds Context");
       expect(probe.appendSystemPrompt ?? "").not.toContain(
         "# Incomplete Rounds Context",
@@ -1416,7 +1414,7 @@ describe("CHAT-02: dense output across event pages", () => {
       const probeText = "Summarize the checklist";
       const probe = await probeRun(owner, threadId, probeText);
       expect(probe.prompt).toBe(probeText);
-      expect(probe.nativeContinuation.sessionId).toBe(`bdd-cli-${dense.runId}`);
+      expect(probe.continueSession).toBeTruthy();
       const probeHeaders = { authorization: `Bearer ${probe.sandboxToken}` };
       await fixture.completeChatRunOk(probe.runId, probeHeaders);
       await flushWaitUntilForTest();
@@ -1509,7 +1507,7 @@ function fileMessage(
 
 describe("CHAT-02: queued input after a failed Run", () => {
   it(
-    "chat-callbacks.bdd-067 auto-sends the queued attachment after a failure with incomplete-round context and fresh native intent",
+    "chat-callbacks.bdd-067 auto-sends the queued attachment after a failure with incomplete-round context and native continuation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const owner = await publicChatActor(context);
@@ -1583,7 +1581,7 @@ describe("CHAT-02: queued input after a failed Run", () => {
       ]) {
         expect(incomplete).toContain(fragment);
       }
-      expect(resent.nativeContinuation.sessionId).toBeNull();
+      expect(resent.continueSession).toBeTruthy();
       expect(context.mocks.webpush.sendNotification).toHaveBeenCalledTimes(1);
 
       const laterText = "Then compare both notes";

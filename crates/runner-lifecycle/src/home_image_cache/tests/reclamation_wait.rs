@@ -77,7 +77,6 @@ async fn checkout_waits_for_publication_and_retains_successor_promotion() {
             .into_promotion_context(HomeImagePromotionRequest {
                 run_id: successor.run_id,
                 sandbox_id: successor.sandbox_id,
-                restored_session_identity: None,
                 terminal_status: HomeCacheTerminalStatus::Success,
                 completed_at: "2026-12-04T00:01:00Z".into(),
                 storage_fingerprints: StorageFingerprints::default(),

@@ -215,7 +215,10 @@ internal class ConnectorAuthorizationCardStore(
     }
 
     fun deactivate(id: String) {
-        if (book.cards.deactivate(id)) pruneInactive(id)
+        if (book.cards.deactivate(id)) {
+            book.cancelRead(id)
+            pruneInactive(id)
+        }
     }
 
     fun onChatChanges(changes: ChatChanges) {
@@ -314,18 +317,13 @@ internal class ConnectorAuthorizationCardStore(
         ) {
             return false
         }
-        val existing = panel.value
-        if (existing != null) return reopenExistingPanel(id, existing)
         if (book.publishRecorded(id, entry)) return false
         if (entry.reuseAccount) {
-            if (
-                !overlayAuthorization.isAvailableFor(ConversationAuthorizationOwner.ConnectorCard)
-            ) {
-                return false
-            }
             completeFollowup(id, entry)
             return false
         }
+        val existing = panel.value
+        if (existing != null) return reopenExistingPanel(id, existing)
         if (
             !overlayAuthorization.tryAcquire(
                 ConversationAuthorizationOwner.ConnectorCard,
@@ -355,20 +353,15 @@ internal class ConnectorAuthorizationCardStore(
             return false
         }
         if (entry.reuseAccount && entry.request.prompt == null) return false
-        val existing = panel.value
-        if (existing != null) return reopenExistingPanel(id, existing)
         if (book.publishRecorded(id, entry)) return false
         val connector = entry.customConnector ?: return false
         val account = entry.customAccount
         if (entry.reuseAccount) {
-            if (
-                !overlayAuthorization.isAvailableFor(ConversationAuthorizationOwner.ConnectorCard)
-            ) {
-                return false
-            }
             completeFollowup(id, entry)
             return false
         }
+        val existing = panel.value
+        if (existing != null) return reopenExistingPanel(id, existing)
         val targetConnectionId =
             when (action) {
                 is CustomReconnect -> action.connectionId

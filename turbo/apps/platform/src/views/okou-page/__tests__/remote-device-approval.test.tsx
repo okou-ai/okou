@@ -1926,7 +1926,7 @@ test.each(["offline", "denied"])(
 test("Computers is unavailable by direct URL without the beta", async () => {
   await setupPage({ context, path: "/computers" });
   await screen.findByText("That page isn't here.");
-  expect(screen.queryByText("My active Okou Computers")).toBeNull();
+  expect(screen.queryByText("My active chats")).toBeNull();
 });
 
 test("Computers separates workspace capacity from personal chats and opens a device beside the list", async () => {
@@ -1958,22 +1958,40 @@ test("Computers separates workspace capacity from personal chats and opens a dev
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   await screen.findByText("3 / 10 active in workspace");
-  await screen.findByText("You · 2");
-  await screen.findByRole("heading", { name: "My active Okou Computers 1" });
+  const usageSummary = (await screen.findByText("Working for you")).closest(
+    '[role="status"]',
+  );
+  expect(usageSummary).toHaveTextContent(/2\s*Working for you/);
+  await expect(findFastControl("link", "New chat")).resolves.toHaveAttribute(
+    "href",
+    "/",
+  );
+  await screen.findByRole("heading", { name: "My active chats 1" });
   await expect(
     findFastControl("link", "Review launch notes"),
   ).resolves.toHaveAttribute("href", "/chats/" + context.resourceId);
   chat.completeRun();
-  await screen.findByText("No active Okou Computers");
-  expect(screen.getByText("You · 2")).toBeInTheDocument();
+  await screen.findByRole("heading", { name: "My active chats 0" });
+  expect(screen.queryByText(/No active chats/)).toBeNull();
+  expect(usageSummary).toHaveTextContent(/2\s*Working for you/);
+  expect(
+    screen.getByText(/Only recent active chats appear here/),
+  ).toBeVisible();
   const usage = await findFastControl("button", "View usage");
   await click(usage);
   expect(usage).toHaveAttribute("aria-expanded", "true");
   await expect(screen.findByText("Jules")).resolves.toBeVisible();
+  const search = screen.getByRole("textbox", {
+    name: "Search chats and computers",
+  });
+  fireEvent.input(search, { target: { value: "Build" } });
+  await screen.findByText("No matching chats");
+  expect(screen.queryByText("No computers shared with you")).toBeNull();
   await click(await findFastControl("link", /Build Mac.*Online/));
   await screen.findByRole("region", { name: "Build Mac" });
   expect(location.pathname).toBe("/computers");
-  expect(screen.getByText("My active Okou Computers")).toBeInTheDocument();
+  expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
+  expect(screen.getByText("My active chats")).toBeInTheDocument();
 });
 
 test("The Computers beta moves the directory out of Connectors", async () => {

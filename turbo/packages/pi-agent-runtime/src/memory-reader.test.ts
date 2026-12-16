@@ -25,8 +25,9 @@ async function fixture() {
   onTestFinished(() => {
     return rm(root, { recursive: true, force: true });
   });
-  const agentDir = join(root, "agent");
-  const memory = join(agentDir, "memory");
+  const agentDir = join(root, ".pi", "agent");
+  await mkdir(agentDir, { recursive: true });
+  const memory = join(root, ".agents", "memory");
   await mkdir(memory, { recursive: true });
   async function session(snapshot: boolean = false) {
     const created = await createPiAgentSessionForRuntime({

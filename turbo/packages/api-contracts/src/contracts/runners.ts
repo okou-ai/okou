@@ -79,6 +79,8 @@ const CANONICAL_CLAUDE_PROJECT_NAME = CANONICAL_WORKING_DIR.replace(
   /^\//,
   "",
 ).replace(/\//g, "-");
+export const MEMBER_MEMORY_DIR = `${CANONICAL_GUEST_HOME_DIR}/.agents/memory`;
+// Legacy prompt paths remain valid on draining Runners.
 export const CANONICAL_CLAUDE_MEMORY_MOUNT_PATH = `${CANONICAL_CLAUDE_CONFIG_DIR}/projects/-${CANONICAL_CLAUDE_PROJECT_NAME}/memory`;
 export const CANONICAL_CODEX_MEMORY_MOUNT_PATH = `${CANONICAL_CODEX_HOME_DIR}/memories`;
 export const CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH = `${CANONICAL_GUEST_HOME_DIR}/.gemini/memory`;
@@ -689,6 +691,7 @@ const preparedExecutionContextObjectSchema = object({
   // Connector-owned runtime vars used by proxy/firewall template resolution.
   // Original Run vars travel in the admitted launch and merge during execution preparation.
   vars: record(string(), string()).nullable(),
+  continueSession: boolean().optional(),
   nativeContinuation: nativeContinuationSchema,
   // Maps firewall auth secret env aliases (the `NAME` in `${{ secrets.NAME }}`) to
   // their connector or provider owner. Keys are env aliases, not storage secret names.
@@ -787,6 +790,7 @@ const executionContextObjectSchema = object({
   firewallToken: string().min(1),
   environment: record(string(), string()).nullable(),
   platformEnvironment: record(string(), string()),
+  continueSession: boolean().optional(),
   nativeContinuation: nativeContinuationSchema,
   // Maps firewall auth secret env aliases (the `NAME` in `${{ secrets.NAME }}`) to
   // their connector or provider owner. Keys are env aliases, not storage secret names.

@@ -19,9 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -191,9 +189,9 @@ internal fun PermissionReviewSheet(
     entry: ConnectorPolicyApprovalStore.Entry,
     onDismiss: () -> Unit,
     onConfirm: (PermissionDuration?) -> Unit,
+    onSelectDuration: (PermissionDuration) -> Unit = {},
 ) {
-    var chosenDuration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
-    val duration = entry.selectedDuration ?: chosenDuration
+    val duration = entry.selectedDuration ?: entry.chosenDuration ?: action.duration
     val busy = entry.phase == Phase.Applying
     val reading = entry.phase == Phase.Reading
     val needed = entry.needsPolicyChange
@@ -210,6 +208,11 @@ internal fun PermissionReviewSheet(
             entry.phase == Phase.Reading -> ActionStatusNote(R.string.conversation_action_checking)
             entry.phase == Phase.ApplyFailed ->
                 ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
+            !needed && !canConfirm ->
+                ActionStatusNote(
+                    if (action.allow) R.string.chat_connector_already_allowed
+                    else R.string.chat_connector_already_denied,
+                )
             else -> null
         }
     SettingsSheet(
@@ -296,7 +299,7 @@ internal fun PermissionReviewSheet(
                             key = option,
                         ) {
                             close()
-                            chosenDuration = option
+                            onSelectDuration(option)
                         }
                     }
                 },
@@ -311,6 +314,8 @@ private val permissionFormStatusLabels =
     listOf(
         R.string.conversation_action_checking,
         R.string.chat_connector_apply_failed,
+        R.string.chat_connector_already_allowed,
+        R.string.chat_connector_already_denied,
     )
 
 private fun PermissionDuration.label(): Int =

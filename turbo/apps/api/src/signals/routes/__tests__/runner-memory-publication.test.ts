@@ -216,10 +216,7 @@ test(
       const resumed = await memory.api.executionInput(continuation.runId);
       memory.registerExecution(continuation.runId, resumed.sandboxToken);
       expect(resumed.vars).toStrictEqual(original.execution.vars);
-      expect(resumed.nativeContinuation).toMatchObject({
-        sessionId: `memory-writer-${original.run.runId}`,
-        generationRunId: original.run.runId,
-      });
+      expect(resumed.continueSession).toBeTruthy();
       expect(resumed.startupInputs.memory).toMatchObject({
         storageId: original.memory.storageId,
         missingRootPolicy: "preserveParentVersion",

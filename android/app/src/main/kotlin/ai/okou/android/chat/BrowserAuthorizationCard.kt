@@ -35,12 +35,17 @@ internal fun BrowserAuthorizationCard(
         return
     }
     val readyToAllow =
-        entry.approval == ApprovalState.Ready || entry.approval == ApprovalState.ApplyFailed
+        !entry.reading &&
+            (entry.approval == ApprovalState.Ready || entry.approval == ApprovalState.ApplyFailed)
     val readyToContinue =
-        entry.approval == ApprovalState.Authorized &&
+        !entry.reading &&
+            entry.approval == ApprovalState.Authorized &&
             request.prompt != null &&
             entry.followup.canSend
-    val showAllowActions = readyToAllow || entry.approval == ApprovalState.Applying
+    val showAllowActions =
+        entry.approval == ApprovalState.Ready ||
+            entry.approval == ApprovalState.ApplyFailed ||
+            entry.approval == ApprovalState.Applying
     val showContinueAction =
         entry.approval == ApprovalState.Authorized &&
             request.prompt != null &&

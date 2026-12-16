@@ -2,7 +2,10 @@ import { builtinTemplatesResponseSchema } from "@okouai/api-contracts/contracts/
 import { describe, expect, it } from "vitest";
 import { buildBuiltinTemplatesResponse } from "../builtin-templates-catalog";
 import { DOCUMENT_TEMPLATE_ITEMS } from "../document-template-items";
-import { ILLUSTRATION_TEMPLATE_ITEMS } from "../illustration-template-items";
+import {
+  ILLUSTRATION_TEMPLATE_ITEMS,
+  POSTER_TEMPLATE_ITEMS,
+} from "../illustration-template-items";
 import { officialStaticTemplatePreview } from "../official-static-template-preview";
 import { isOfficialTemplatePreviewUrl } from "../official-template-preview";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "../presentation-template-items";
@@ -21,6 +24,7 @@ describe("builtin templates catalog", () => {
     expect(parsed.illustrations).toHaveLength(
       ILLUSTRATION_TEMPLATE_ITEMS.length,
     );
+    expect(parsed.posters).toHaveLength(6);
     expect(parsed.websites).toHaveLength(WEBSITE_TEMPLATE_ITEMS.length);
     expect(parsed.workflows).toHaveLength(WORKFLOW_TEMPLATE_ITEMS.length);
     expect(payload.documents[0]).not.toHaveProperty("source");
@@ -58,7 +62,10 @@ describe("builtin templates catalog", () => {
         previewImageUrl: item.previewImage,
       });
     }
-    for (const item of ILLUSTRATION_TEMPLATE_ITEMS) {
+    for (const item of [
+      ...ILLUSTRATION_TEMPLATE_ITEMS,
+      ...POSTER_TEMPLATE_ITEMS,
+    ]) {
       for (const url of item.previewImages) {
         expect(isOfficialTemplatePreviewUrl(url), item.slug).toBe(true);
       }

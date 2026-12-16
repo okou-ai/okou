@@ -74,10 +74,6 @@ fn execution_context_deserializes_pi_sandbox_resources() {
         Some("22222222-2222-4222-8222-222222222222")
     );
     assert_eq!(
-        context.cli_agent_session_id(),
-        Some("22222222-2222-4222-8222-222222222222")
-    );
-    assert_eq!(
         context
             .pi_launch_config
             .as_ref()
@@ -516,23 +512,6 @@ fn as_wire_matches_serde_serialization() {
 }
 
 #[test]
-fn cli_agent_session_id_returns_none_without_supplied_id() {
-    let json = json!({
-        "runId": "550e8400-e29b-41d4-a716-446655440000",
-        "prompt": "hello",
-        "sandboxToken": "tok",
-        "firewallToken": "host-firewall",
-        "cliAgentType": "claude_code",
-        "debugRun": false,
-        "billableFirewalls": [],
-        "platformEnvironment": {},
-        "connectorRuntimeTargets": []
-    });
-    let ctx: ExecutionContext = serde_json::from_value(json).unwrap();
-    assert!(ctx.cli_agent_session_id().is_none());
-}
-
-#[test]
 fn execution_context_requires_custom_connector_routing_values() {
     let execution_context = |target: serde_json::Value| {
         json!({
@@ -586,19 +565,6 @@ fn execution_context_requires_custom_connector_routing_values() {
             source_id: Some(source_id.to_string()),
         }]
     );
-}
-
-#[test]
-fn cli_agent_session_identity_uses_native_intent_and_local_submission() {
-    let mut context: ExecutionContext = serde_json::from_value(json!({
-            "runId": "550e8400-e29b-41d4-a716-446655440000", "prompt": "hello", "sandboxToken": "tok", "firewallToken": "host-firewall", "debugRun": false, "cliAgentType": "claude-code", "platformEnvironment": {},
-            "connectorRuntimeTargets": [],
-            "nativeContinuation": { "sessionId": "native-session", "generationRunId": "550e8400-e29b-41d4-a716-446655440001", "recoveryPrompt": null }
-        })).unwrap();
-    assert_eq!(context.cli_agent_session_id(), Some("native-session"));
-    context.native_continuation = None;
-    context.local_resume_session_id = Some("local-session".into());
-    assert_eq!(context.cli_agent_session_id(), Some("local-session"));
 }
 
 #[test]

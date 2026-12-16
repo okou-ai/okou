@@ -584,7 +584,9 @@ class DefaultModelSettingTest {
 
                 val row = compose.onNodeWithText("Default model")
                 row.assertIsDisplayed().assertHasNoClickAction()
-                compose.waitUntil(10_000) { model.state.value.record != null }
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle { model.state.value.record != null }
+                }
                 compose.onNodeWithText("Okou").assertIsDisplayed()
                 initialCatalog.complete(Unit)
                 compose.waitUntil(10_000) {

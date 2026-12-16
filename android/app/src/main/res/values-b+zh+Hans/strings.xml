@@ -182,6 +182,8 @@
     <string name="banking_review">选择账户</string>
     <string name="banking_manage">管理</string>
     <string name="banking_write_failed">无法更新访问权限。已保留你的选择。</string>
+    <string name="banking_connect_start_failed">无法开始银行连接。请重试。</string>
+    <string name="banking_revoke_failed">无法撤销银行访问权限。请重试。</string>
     <string name="banking_read_failed">无法加载银行访问权限。</string>
     <string name="banking_pending">正在等待银行连接…</string>
     <string name="banking_connect_failed">银行连接失败。请重新连接以继续。</string>

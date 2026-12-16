@@ -3746,13 +3746,10 @@ function FinishedStatusRow({
   thread: ChatPanelSignals;
   finalEvent: EnrichedChatEvent | undefined;
 }) {
-  const switches = useLastResolved(featureSwitches$);
   const sharingPhase = useGet(thread.sharing.phase$);
   const presentationActions$ = finalEvent?.tree?.data?.presentationActions$;
   const showPresentationActions =
-    switches?.[FeatureSwitchKey.PresentationDeliveryActions] &&
-    sharingPhase === "idle" &&
-    presentationActions$ !== undefined;
+    sharingPhase === "idle" && presentationActions$ !== undefined;
   const presentationActionsLoadable = useLoadable(
     showPresentationActions ? presentationActions$ : emptyPresentationActions$,
   );
@@ -7531,7 +7528,7 @@ function PagedGroupActions({
           ) : undefined
         }
         responseFeedback={
-          switches?.[FeatureSwitchKey.ChatResponseFeedback] && feedbackRunId ? (
+          feedbackRunId ? (
             <ChatResponseFeedbackActions
               key={feedbackRunId}
               signals={thread.responseFeedback}

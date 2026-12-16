@@ -17,7 +17,6 @@ import {
   type InsertAssistantEventsInput,
 } from "./chat-event-shared.service";
 import { recordFirstAssistantEventAcknowledgementMetric } from "./chat-first-assistant-event-metric.service";
-import { captureRunNativeSession$ } from "./run-native-session.service";
 import {
   assertRunOutputOwner,
   prepareRunOutputOwnership$,
@@ -229,7 +228,7 @@ const materializePreparedRunOutputEvents$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    // Initialize the database before ownership, session and event side effects.
+    // Initialize the database before ownership and event side effects.
     set(writeDb$);
     const { payload, preparedOwnership, diagnostics } = args;
     const { ownership } = preparedOwnership;
@@ -240,7 +239,6 @@ const materializePreparedRunOutputEvents$ = command(
     // No transaction or run lock: a timeout committed after preparation may admit
     // this batch. The single reserve+insert statement is the only write here.
     assertRunOutputOwner(ownership, payload.owner);
-    await set(captureRunNativeSession$, payload);
     signal.throwIfAborted();
     const thread =
       ownership.triggerSource !== null && ownership.thread

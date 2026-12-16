@@ -183,6 +183,8 @@
     <string name="banking_review">Konten auswählen</string>
     <string name="banking_manage">Verwalten</string>
     <string name="banking_write_failed">Zugriff konnte nicht aktualisiert werden. Ihre Auswahl bleibt erhalten.</string>
+    <string name="banking_connect_start_failed">Bankverbindung konnte nicht gestartet werden. Bitte erneut versuchen.</string>
+    <string name="banking_revoke_failed">Bankzugriff konnte nicht widerrufen werden. Bitte erneut versuchen.</string>
     <string name="banking_read_failed">Bankzugriff konnte nicht geladen werden.</string>
     <string name="banking_pending">Warten auf Bankverbindung…</string>
     <string name="banking_connect_failed">Bankverbindung fehlgeschlagen. Bitte erneut verbinden.</string>

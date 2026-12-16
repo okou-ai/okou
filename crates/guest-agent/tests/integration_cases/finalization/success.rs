@@ -44,10 +44,8 @@ async fn other_artifact_and_memory_prepare_conflicts_still_fail_finalization() {
                 "error": {"code": "CONFLICT", "message": "Artifact conflict"},
             }));
         });
-        let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(
-            "conflict-session",
-            None,
-        );
+        let metadata =
+            guest_agent::session_metadata::CapturedSessionMetadata::for_test("conflict-session");
         let error =
             guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &metadata)
                 .await
@@ -69,7 +67,6 @@ async fn pi_finalization_reports_full_combined_completion_payload() {
     runtime.config.framework = guest_agent::env::Framework::Pi;
     let _files_guard = SessionFinalizationFilesGuard::new();
     let session_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-    guest_agent::paths::write_private(session_id_file(), session_id).unwrap();
 
     let complete = server.mock(|when, then| {
         when.method(POST)
@@ -94,7 +91,7 @@ async fn pi_finalization_reports_full_combined_completion_payload() {
     });
 
     let session_metadata =
-        guest_agent::session_metadata::CapturedSessionMetadata::for_test(session_id, None);
+        guest_agent::session_metadata::CapturedSessionMetadata::for_test(session_id);
     let finalization =
         guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &session_metadata)
             .await
@@ -123,7 +120,6 @@ async fn combined_finalization_accepts_terminal_acknowledgement_without_finaliza
     let session_id = "acacacac-acac-4cac-8cac-acacacacacac";
     let home = tempfile::tempdir().unwrap();
     use_test_codex_home(&mut runtime, home.path());
-    guest_agent::paths::write_private(session_id_file(), session_id).unwrap();
     let complete_mock = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/complete")
@@ -135,7 +131,9 @@ async fn combined_finalization_accepts_terminal_acknowledgement_without_finaliza
             .json_body(json!({"success": true, "status": "completed"}));
     });
 
-    create_native_finalization(&runtime).await.unwrap();
+    create_native_finalization(&runtime, session_id)
+        .await
+        .unwrap();
     complete_mock.assert_calls_async(1).await;
 }
 
@@ -169,6 +167,7 @@ async fn explicit_runtime_with_conflicting_process_env_child() {
     let stale_runtime_dir = std::path::PathBuf::from(
         std::env::var_os(guest_contracts::runtime_paths::CANONICAL_GUEST_RUNTIME_DIR_ENV).unwrap(),
     );
+    assert_ne!(runtime_dir, stale_runtime_dir);
     assert_eq!(
         std::env::var(guest_contracts::env::RUN_ID_ENV).unwrap(),
         "stale-run"
@@ -192,14 +191,11 @@ async fn explicit_runtime_with_conflicting_process_env_child() {
         ..guest_agent::env::GuestConfigRaw::default()
     })
     .unwrap();
-    let final_identity_file = paths.final_session_history_identity_file().to_string();
-    let stale_paths = guest_agent::paths::GuestPaths::from_runtime_dir(&stale_runtime_dir);
 
     let history = r#"{"type":"system"}"#.to_string() + "\n";
     let history_path = claude_history_path(&home_dir.join(".claude"), "captured-session");
     std::fs::create_dir_all(history_path.parent().unwrap()).unwrap();
     std::fs::write(&history_path, &history).unwrap();
-    guest_agent::paths::write_private(paths.session_id_file(), "captured-session").unwrap();
 
     let runtime = guest_agent::run_context::GuestRuntime {
         config,
@@ -222,7 +218,7 @@ async fn explicit_runtime_with_conflicting_process_env_child() {
 
     let result = guest_agent::finalization::prepare_finalization_for_runtime(
         &runtime,
-        &finalization_session_metadata(&runtime),
+        &guest_agent::session_metadata::CapturedSessionMetadata::for_test("captured-session"),
     )
     .await;
 
@@ -231,12 +227,5 @@ async fn explicit_runtime_with_conflicting_process_env_child() {
         .await
         .unwrap();
     complete_mock.assert_calls_async(1).await;
-    assert!(
-        std::path::Path::new(&final_identity_file).exists(),
-        "final identity should be written under explicit runtime paths"
-    );
-    assert!(
-        !std::path::Path::new(stale_paths.final_session_history_identity_file()).exists(),
-        "stale process env runtime path must not receive final identity"
-    );
+    assert_eq!(std::fs::read_to_string(history_path).unwrap(), history);
 }

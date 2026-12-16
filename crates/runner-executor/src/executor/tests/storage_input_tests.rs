@@ -1040,7 +1040,7 @@ async fn reused_memory_keeps_a_present_root_and_repairs_a_missing_root() {
         Exact,
     }
 
-    let memory_mount = "/home/user/.codex/memories";
+    let memory_mount = guest_contracts::storage_manifest::MEMBER_MEMORY_DIR;
     let workflow_mount = "/home/user/.codex/skills/copy--wf-source";
     let workflow_skill = b"---\nname: copy--wf-source\n---\n\nWorkflow instructions.\n";
     for (present, empty, start) in [
@@ -1105,7 +1105,7 @@ async fn reused_memory_keeps_a_present_root_and_repairs_a_missing_root() {
         fs::write(workflow.join("SKILL.md"), workflow_skill).unwrap();
         let memory = guest_path(root, memory_mount);
         if present {
-            fs::create_dir(&memory).unwrap();
+            fs::create_dir_all(&memory).unwrap();
             fs::write(memory.join("MEMORY.md"), b"local memory").unwrap();
         } else if !empty {
             let source = guest_path(root, "/tmp/memory.tar.gz");

@@ -104,7 +104,10 @@ import {
 } from "./connector-connection-write.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
 import { publishBestEffortConnectorRuntimeWakeups$ } from "./connector-runtime-wakeup.service";
-import type { CapturedConnectorClientInvalidationAbort } from "./connector-client-invalidation.service";
+import {
+  publishCustomConnectorChanged,
+  type CapturedConnectorClientInvalidationAbort,
+} from "./connector-client-invalidation.service";
 import {
   customConnectorAutomaticOAuthErrorCode,
   prepareCustomConnectorAutomaticOAuthAuthorization$,
@@ -1091,11 +1094,14 @@ const commitAutomaticNoAuthConnection$ = command(
     if (row.connection_id === null) {
       return { changed: true as const };
     }
-    await set(publishBestEffortConnectorRuntimeWakeups$, {
-      scope: { orgId: args.orgId, userId: args.userId },
-      targets: [{ kind: "custom", customConnectorId: connector.id }],
-      dbMode: "write",
-    });
+    await Promise.all([
+      publishCustomConnectorChanged(args.userId, connector.id),
+      set(publishBestEffortConnectorRuntimeWakeups$, {
+        scope: { orgId: args.orgId, userId: args.userId },
+        targets: [{ kind: "custom", customConnectorId: connector.id }],
+        dbMode: "write",
+      }),
+    ]);
     signal.throwIfAborted();
     return { resolution, connection: { id: row.connection_id } };
   },

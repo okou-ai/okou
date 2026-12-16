@@ -2666,6 +2666,7 @@
     "templates": {
       "categories": {
         "illustration": "Ilustração",
+        "poster": "Pôster",
         "presentation": "Apresentação",
         "video": "Vídeo",
         "website": "Site",
@@ -2905,11 +2906,13 @@
     }
   },
   "computers": {
-    "active": "Meus computadores Okou ativos",
+    "active": "Minhas conversas ativas",
     "busy": "Todos os computadores Okou estão ocupados",
     "buy": "Aumentar limite · {{price}} / mês",
+    "cloud": "Computadores do Okou",
     "connect": "Conectar computador",
-    "empty": "Nenhum computador Okou ativo",
+    "description": "O Okou pode trabalhar na nuvem ou usar os aplicativos e arquivos de um computador conectado.",
+    "empty": "Nenhuma conversa ativa. Inicie uma conversa para dar uma tarefa ao Okou.",
     "fullAdmin": "Peça a um administrador do espaço de trabalho para fazer o upgrade.",
     "fullRemove": "Você pode conectar até {{limit}} computadores. Remova um antes de conectar outro.",
     "fullTitle": "Limite de computadores atingido",
@@ -2919,6 +2922,9 @@
     "manage": "Gerenciar limite",
     "members": "Ver uso",
     "mine": "Meus computadores",
+    "myHint": "Inicie uma conversa em um computador conectado para usar aplicativos e arquivos locais.",
+    "myTitle": "Meus computadores",
+    "noChats": "Nenhuma conversa encontrada",
     "noneShared": "Nenhum computador compartilhado com você",
     "okou": "Computadores Okou",
     "one": "Cada tarefa ativa requer um computador Okou. Tarefas concluídas não contam para o limite.",
@@ -2929,12 +2935,20 @@
     "quantity_many": "{{count}} Computadores Okou",
     "quantity_other": "{{count}} Computadores Okou",
     "queued": "Sua tarefa está na fila e começará automaticamente quando um computador estiver disponível.",
+    "reconnect": "Confira se o computador está ativo, conectado à internet e com o Okou em execução.",
+    "registered": "{{used}} de {{limit}} registrados",
+    "rule": "Cada tarefa usa um computador na nuvem até terminar.",
+    "scopeHint": "Só aparecem as conversas ativas recentes. Outras tarefas ainda podem estar usando um computador.",
+    "search": "Buscar conversas e computadores",
     "team": "Computadores da equipe",
+    "teamHint": "Use os computadores compartilhados com você conforme as permissões concedidas.",
+    "teamTitle": "Computadores da equipe",
     "title": "Computadores",
     "usage": "{{active}} / {{limit}} ativos no espaço de trabalho",
     "view": "Ver computadores",
+    "waitHint": "Todos os computadores na nuvem estão ocupados. As novas tarefas começam automaticamente quando um fica livre.",
     "waiting": "Aguardando um computador Okou",
-    "you": "Você"
+    "working": "Trabalhando para você"
   },
   "connectorChatAccess": {
     "accountAccess": "Acesso de {{account}}",

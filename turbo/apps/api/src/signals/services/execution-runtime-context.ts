@@ -199,12 +199,17 @@ export const prepareExecutionRuntimeContext$ = command(
             realAgentInPreview: facts.realAgentInPreview,
             apiStartTime: facts.apiStartTime,
             memory: memory.memory,
+            continueSession: facts.continueSession,
+            // Older Runners cannot continue without an ID. Only they consume
+            // this fallback. Cross-family recovery is already in the input.
+            // Remove the legacy envelope after old Runners finish claimed
+            // work and finalization and leave the supported rollback set.
             nativeContinuation: {
-              ...facts.nativeContinuation,
-              recoveryPrompt:
-                facts.nativeContinuation.recoveryPrompt === null
-                  ? null
-                  : NATIVE_CONTEXT_RECOVERY_PROMPT,
+              sessionId: null,
+              generationRunId: null,
+              recoveryPrompt: facts.continueSession
+                ? NATIVE_CONTEXT_RECOVERY_PROMPT
+                : null,
             },
             environment:
               Object.keys(untrustedEnvironment).length === 0

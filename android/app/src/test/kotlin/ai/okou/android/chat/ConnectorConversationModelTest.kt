@@ -50,6 +50,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -1183,6 +1185,129 @@ class ConnectorConversationModelTest {
                     runCurrent()
                     assertEquals(Phase.Unavailable, model.entries.value[id]?.phase)
                     assertEquals(FollowupState.Idle, model.currentEntry(id)?.followup)
+                }
+            }
+        }
+
+    @Test
+    fun reuseAccountBypassesOccupiedAuthorizationOverlay() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                fixture.authorizeGmail()
+                fixture.selectDefaultAccount(CONNECTOR_GMAIL_ACCOUNT)
+                val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+                val id = "30000000-0000-4000-8000-000000000027"
+                val request =
+                    ConnectorConversationRequest(
+                        threadId,
+                        "Continue with gmail",
+                        ConnectorConversationAction.Authorize("gmail", null),
+                    )
+                val sent = mutableListOf<SendRequestVariant1>()
+                val composer =
+                    object : ChatComposerService by TestChatComposerService() {
+                        override suspend fun sendInput(
+                            request: SendRequestVariant1,
+                        ): AcceptedInput {
+                            sent += request
+                            return AcceptedInput(threadId)
+                        }
+                    }
+                Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+                val store = TestModels()
+                try {
+                    val auth =
+                        ConnectorModel(
+                            fixture.service,
+                            authorized = { true },
+                            snapshotClock = TimeSource.Monotonic,
+                            sessionFailure = { throw it },
+                        )
+                    store.put("auth", auth)
+                    val overlays = ConversationCardOverlaySlot()
+                    val overlay = ConversationConnectorAuthorization(auth, overlays)
+                    val cards =
+                        ConversationActionCards.forTesting(overlays = overlays) { scope ->
+                            ConversationActionCardStores(
+                                connectors =
+                                    ConnectorCardStores(
+                                        fixture.service,
+                                        composer,
+                                        overlay,
+                                        {},
+                                        { throw it },
+                                        scope = scope,
+                                    ),
+                            )
+                        }
+                    store.put("conversation", cards)
+                    val model = checkNotNull(cards.connectors?.authorization)
+                    model.activate(id, request)
+                    val ready = model.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+                    assertTrue(ready.reuseAccount)
+
+                    assertTrue(
+                        overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, "gmail"),
+                    )
+                    assertFalse(model.currentCard(id).canOpenAuthorization)
+
+                    assertFalse(model.openAuthorization(id, ready.account))
+                    model.entries.first { it[id]?.followup == FollowupState.Sent }
+                    assertEquals(listOf(id), sent.map { it.clientEventId })
+                    assertTrue(overlay.isOwnedBy(ConversationAuthorizationOwner.MailDraft))
+                } finally {
+                    store.close()
+                }
+            }
+        }
+
+    @Test
+    fun authorizationDeactivateCancelsInFlightReadImmediately() =
+        runTest(timeout = 5.seconds) {
+            val started = CountDownLatch(1)
+            val gate = CountDownLatch(1)
+            MockWebServer().use { server ->
+                server.dispatcher =
+                    object : Dispatcher() {
+                        override fun dispatch(request: RecordedRequest): MockResponse {
+                            started.countDown()
+                            gate.await(5, TimeUnit.SECONDS)
+                            return MockResponse().setResponseCode(503)
+                        }
+                    }
+                server.start()
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        { "fixture-token" },
+                        version = "1.0.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
+                    try {
+                        withModel(ConnectorService(api), TestChatComposerService(), Clock.System) {
+                            stores ->
+                            val model = stores.authorization
+                            val id = "30000000-0000-4000-8000-000000000028"
+                            val request =
+                                ConnectorConversationRequest(
+                                    "01a24a49-3810-796a-a869-67ff8a19c3ee",
+                                    "Continue",
+                                    ConnectorConversationAction.Authorize("gmail", null),
+                                )
+                            model.activate(id, request)
+                            withContext(Dispatchers.IO) {
+                                assertTrue(started.await(5, TimeUnit.SECONDS))
+                            }
+                            assertEquals(Phase.Reading, model.entries.value[id]?.phase)
+
+                            model.deactivate(id)
+                            runCurrent()
+                            assertNull(model.entries.value[id])
+                        }
+                    } finally {
+                        gate.countDown()
+                    }
                 }
             }
         }
