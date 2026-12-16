@@ -1,4 +1,4 @@
-import { useNodeCapabilities } from "./remote-node-actions.tsx";
+import { getNodeCapabilities } from "./remote-node-actions.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -266,7 +266,7 @@ function useNode(connectionId: string, name?: string) {
   const connection = device?.connections.find((c) => {
     return c.id === connectionId;
   });
-  const { terminal, desktop } = useNodeCapabilities(device, connection, now());
+  const { terminal, desktop } = getNodeCapabilities(device, connection, now());
   const title =
     device?.displayName ??
     name ??

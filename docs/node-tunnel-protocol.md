@@ -135,8 +135,8 @@ The grant still wakes the host and lets it wait for a possible Pipe client.
 A browser with an active Ably session can include the optional `rtcSession`
 from its realtime token response when requesting a wake. Local offer creation
 and ICE gathering start alongside authorization when the user opens a device.
-The API returns `rtcChannels` to both peers only with the `NodeTrickleIce`
-switch enabled and a host advertising `node.webrtc.trickle.v1`. Desktop
+The API returns `rtcChannels` to both peers only for a browser session
+with a host advertising `node.webrtc.trickle.v1`. Desktop
 advertises this capability only after its node reports support.
 
 Each channel name binds the direction and the unique Pipe for one negotiation.
@@ -538,8 +538,8 @@ uses rsync over `svc:exec`.
 ### `svc:terminal`
 
 `POST /api/node-tunnel/terminal` accepts only a connection ID on hosts with
-`node.tunnel.v2` and `node.terminal.v1`, gated by `webTerminal`. A signed-in
-owner or current sharing recipient may connect without approving an agent.
+`node.tunnel.v2` and `node.terminal.v1`. A signed-in owner or current
+sharing recipient may connect without approving an agent.
 Here the signed `owner` bit identifies a user action, including a recipient.
 The subject and pipe still identify the actual caller. An agent requires
 the shell capability, a running Run and a current exec grant. Neither generic
@@ -788,8 +788,8 @@ Both directions use newline-delimited UTF-8 JSON after the initial byte.
 
 ### Connect two active Sandboxes
 
-With `sandboxPeerPipes` enabled, two active Runs of the same user in the
-same organization can connect directly by Run ID through the relay.
+Two active Runs of the same user in the same organization can connect
+directly by Run ID through the relay.
 
 1. In Run A, start a TCP service on `127.0.0.1:3000`. Keep
    `okou remote publish --port 3000 --json` running. Its output identifies

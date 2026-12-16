@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { server } from "../../../mocks/server";
 import { http, HttpResponse } from "msw";
 import {
@@ -297,9 +295,6 @@ describe("node tunnel routes", () => {
         return new HttpResponse(null, { status: received ? 204 : 409 });
       }),
     );
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeTrickleIce]: true,
-    });
     const open = () => {
       return nodeTunnelApi.createTicket({
         headers,
@@ -331,26 +326,16 @@ describe("node tunnel routes", () => {
       ],
     });
     const rtcSession = randomUUID();
-    const open = () => {
-      return accept(
-        nodeTunnelApi.createTicket({
-          headers,
-          query: { wake: "resources", rtcSession },
-          body: { connectionId, services: ["svc:resources"] },
-        }),
-        [200],
-      );
-    };
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeTrickleIce]: false,
-    });
-    expect((await open()).body.grant?.rtcChannels).toBeUndefined();
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeTrickleIce]: true,
-    });
     const {
       body: { grant },
-    } = await open();
+    } = await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        query: { wake: "resources", rtcSession },
+        body: { connectionId, services: ["svc:resources"] },
+      }),
+      [200],
+    );
     const wake = object({
       rtcChannels: object({ offer: string(), answer: string() }),
       webRtcToken: string(),
