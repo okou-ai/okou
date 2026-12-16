@@ -87,25 +87,24 @@ class ArtifactDocumentOverlayTest {
     private fun createModel(
         api: ChatListApiFixture,
         unavailable: MutableStateFlow<Set<String>>? = null,
-    ): ArtifactCatalogModel =
-        compose.runOnUiThread {
-            ViewModelProvider(
-                compose.activity,
-                viewModelFactory {
-                    initializer {
-                        if (unavailable != null) {
-                            ArtifactCatalogModel(
-                                api.service.artifacts,
-                                unavailableThreads = unavailable,
-                                sessionFailure = {},
-                            )
-                        } else {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
+    ): ArtifactCatalogModel = compose.runOnUiThread {
+        ViewModelProvider(
+            compose.activity,
+            viewModelFactory {
+                initializer {
+                    if (unavailable != null) {
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            unavailableThreads = unavailable,
+                            sessionFailure = {},
+                        )
+                    } else {
+                        ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
                     }
-                },
-            )[ArtifactCatalogModel::class.java]
-        }
+                }
+            },
+        )[ArtifactCatalogModel::class.java]
+    }
 
     private fun waitOnMain(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
         compose.waitUntil(timeoutMillis) {
