@@ -152,7 +152,10 @@ class ProactiveSettingsPageTest {
             val entryBounds = entry.assertIsFocused().getUnclippedBoundsInRoot()
             entry.performKeyInput { pressKey(Key.Enter) }
             compose.waitUntilExactlyOneExists(hasText("Morning Brief") and nativeSwitch, 10_000)
-            compose.waitUntil(10_000) { "feed-sources" in fixture.reads }
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                "feed-sources" in fixture.reads
+            }
             val sourceTitles = listOf("What’s new", "Offers", "System updates")
             sourceTitles.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
             read.countDown()
@@ -393,7 +396,7 @@ class ProactiveSettingsPageTest {
             .onNode(hasText("Kathmandu (UTC+5:45)") and isSelectable())
             .assertIsSelected()
             .performClick()
-        compose.waitUntil(10_000) { writes.get() == 2 }
+        compose.waitUntil(10_000) { compose.runOnIdle { writes.get() == 2 } }
         compose.waitUntilDoesNotExist(notice, 10_000)
         compose.onNodeWithText(title).performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(
