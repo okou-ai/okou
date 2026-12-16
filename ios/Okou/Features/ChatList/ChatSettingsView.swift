@@ -43,6 +43,7 @@ struct ChatSettingsView: View {
   @State private var signingOut = false
   @State private var confirmsSignOut = false
   @State private var connectors: ComposerConnectorStore?
+  @State private var showsRemoteDevices = false
 
   private static let securityURL = URL(string: "https://www.okou.ai/en/security")!
   #if STAGING
@@ -112,14 +113,13 @@ struct ChatSettingsView: View {
           )
           .okouSectionNote()
         }
+        SettingsConnectionsSection(
+          openConnectors: openConnectors, openRemoteDevices: openRemoteDevices)
+        StoreProvider(store.settingsResources.store) {
+          SettingsModelsSection(models: store.modelStore)
+        }
         if let aiDataSharingConsent {
           SettingsAIDataSharingSection(consent: aiDataSharingConsent)
-        }
-        SettingsConnectorsSection(open: openConnectors)
-        StoreProvider(store.settingsResources.store) {
-          SettingsRemoteDevicesSection(
-            resources: store.settingsResources.remoteDevices, webURL: store.webURL)
-          SettingsModelsSection(models: store.modelStore)
         }
         Section {
           Link(destination: URL(string: "mailto:\(Self.supportEmail)")!) {
@@ -210,6 +210,11 @@ struct ChatSettingsView: View {
       ) {
         if let connectors { SettingsConnectorsView(store: connectors) }
       }
+      .navigationDestination(isPresented: $showsRemoteDevices) {
+        StoreProvider(store.settingsResources.store) {
+          RemoteDevicesView(resources: store.settingsResources.remoteDevices, webURL: store.webURL)
+        }
+      }
       .onChange(of: scenePhase) { _, current in
         if current == .active {
           store.prepareSettings()
@@ -229,6 +234,10 @@ struct ChatSettingsView: View {
       connectors?.close()
       connectors = nil
     }
+  }
+
+  private func openRemoteDevices() {
+    showsRemoteDevices = true
   }
 
   private func openConnectors() {
@@ -333,11 +342,14 @@ private struct SettingsAIDataSharingSection: View {
     } header: {
       Text("Privacy", tableName: "AIDataSharing").okouSectionHeader()
     } footer: {
-      Text(
-        "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, Anthropic, OpenAI, Google and fal.ai. If you turn this off, Okou asks again before sending anything.",
-        tableName: "AIDataSharing"
-      )
-      .okouSectionNote()
+      // On, the switch says enough. Off, the note says what turning it on shares.
+      if granted == false {
+        Text(
+          "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, Anthropic, OpenAI, Google and fal.ai. Nothing is sent unless you allow it.",
+          tableName: "AIDataSharing"
+        )
+        .okouSectionNote()
+      }
     }
   }
 }
