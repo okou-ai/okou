@@ -1,3 +1,4 @@
+import { badRequestMessage, notFound } from "../../lib/error";
 import { command, computed } from "ccstate";
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import {
@@ -15,7 +16,6 @@ import {
   publishChatThreadDetailChangedSafely,
   publishThreadListChanged,
 } from "../external/realtime";
-import { notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
 import { updateOwnedChatThreadWithEvent$ } from "../services/chat-thread-owned-update.service";
@@ -102,7 +102,6 @@ const updateWorkspaceInner$ = command(
         event: {
           kind: "workspace_updated",
           eventId: body.data.eventId,
-          workspace: nextWorkspace,
           createdAt: updatedAt,
         },
       },
@@ -110,6 +109,9 @@ const updateWorkspaceInner$ = command(
     );
     signal.throwIfAborted();
 
+    if (updated === "conflict") {
+      return badRequestMessage("Thread event ID is already in use");
+    }
     if (!updated) {
       return notFound("Chat thread not found");
     }

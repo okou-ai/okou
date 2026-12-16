@@ -1,9 +1,8 @@
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import { isPlatformTaskThread$ } from "./platform-task-thread.service";
 import { AUTO_SELECTED_MODEL } from "@okouai/core/auto-run-model";
 import { badRequestMessage } from "../../lib/error";
-import { object, uuid } from "zod";
-import { parseRawRows } from "../../lib/db-raw-rows";
+
 import {
   modelSettingsSchema,
   type ModelSettings,
@@ -15,11 +14,11 @@ import { MODEL_FIRST_SELECTION_PROVIDER_ID } from "@okouai/api-contracts/validat
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, sql } from "drizzle-orm";
 import {
-  metadataCommitWithEventsSql,
+  commitClientThreadUpdate$,
   metadataModelSettingsPatchSql,
 } from "./chat-thread-metadata-write-plan";
 import { nowDate } from "../../lib/time";
-import { chatThreadEventInsertSql } from "./chat-thread-event.service";
+
 import { resolveChatReasoningEffort } from "./chat-reasoning-effort.service";
 import { type ModelCatalog, loadModelCatalog$ } from "./model-catalog.service";
 import {
@@ -213,7 +212,17 @@ function metadataPreparationDisposition(prepared: PreparedMetadataOutcome) {
   return { kind: "ready" as const, value: prepared.value };
 }
 
-const updatedRowSchema = object({ id: uuid() });
+function clientUpdateResult(
+  result: boolean | "conflict",
+): ChatThreadMetadataUpdateResult {
+  if (result === "conflict") {
+    return {
+      kind: "response",
+      response: badRequestMessage("Thread event ID is already in use"),
+    };
+  }
+  return result ? { kind: "ok" } : { kind: "not_found" };
+}
 
 const commitMetadata$ = command(
   async (
@@ -273,58 +282,49 @@ const commitMetadata$ = command(
       return model;
     }
     const updatedAt = nowDate();
-    const db = set(writeDb$);
     const columns = model.columns;
-    const updated = db
-      .update(chatThreads)
-      .set({
-        updatedAt,
-        selectedModel: columns.selectedModel,
-        ...(columns.modelSettingsPatch
-          ? {
-              modelSettings: metadataModelSettingsPatchSql(
-                columns.modelSettingsPatch,
-              ),
-            }
-          : {}),
-        ...(args.codexServiceTier.kind === "set"
-          ? { codexServiceTier: args.codexServiceTier.value }
-          : {}),
-      })
-      .where(
-        and(
+    const result = await set(
+      commitClientThreadUpdate$,
+      {
+        ...args.principal,
+        threadId: args.threadId,
+        set: {
+          updatedAt,
+          selectedModel: columns.selectedModel,
+          ...(columns.modelSettingsPatch
+            ? {
+                modelSettings: metadataModelSettingsPatchSql(
+                  columns.modelSettingsPatch,
+                ),
+              }
+            : {}),
+          ...(args.codexServiceTier.kind === "set"
+            ? { codexServiceTier: args.codexServiceTier.value }
+            : {}),
+        },
+        where: sql`${and(
           threadCondition(args),
           args.codexServiceTier.kind === "preserve" && !columns.fastSupported
             ? sql`${chatThreads.codexServiceTier} IS DISTINCT FROM ${sql.param("fast", chatThreads.codexServiceTier)}`
             : undefined,
-        ),
-      )
-      .returning({
-        id: chatThreads.id,
-        selectedModel: chatThreads.selectedModel,
-        codexServiceTier: chatThreads.codexServiceTier,
-        updatedAt: chatThreads.updatedAt,
-      });
-    const commitQuery = metadataCommitWithEventsSql({
-      updated: updated.getSQL(),
-      ...args.principal,
-      // The event carries the resolved model the snapshot stores, so replay
-      // never restores a replaced model.
-      events: [
-        {
-          kind: "model_selection_updated",
-          modelSettingsPatch: columns.modelSettingsPatch,
-          eventId: args.eventIds?.model,
-        },
-        {
-          kind: "service_tier_updated",
-          eventId: args.eventIds?.serviceTier,
-        },
-      ],
-    });
-    const [row] = parseRawRows(updatedRowSchema, await db.execute(commitQuery));
-    signal.throwIfAborted();
-    return row ? { kind: "ok" } : { kind: "not_found" };
+        )}`,
+        events: [
+          {
+            kind: "model_selection_updated",
+            modelSettingsPatch: columns.modelSettingsPatch,
+            eventId: args.eventIds?.model,
+            createdAt: updatedAt,
+          },
+          {
+            kind: "service_tier_updated",
+            eventId: args.eventIds?.serviceTier,
+            createdAt: updatedAt,
+          },
+        ],
+      },
+      signal,
+    );
+    return clientUpdateResult(result);
   },
 );
 
@@ -336,40 +336,21 @@ const commitTitleMetadata$ = command(
     signal: AbortSignal,
   ): Promise<ChatThreadMetadataUpdateResult> => {
     signal.throwIfAborted();
-    const db = set(writeDb$);
     const updatedAt = nowDate();
-    const updated = db
-      .update(chatThreads)
-      .set({
-        updatedAt,
-        title: args.patch.title,
-        renamedAt: updatedAt,
-      })
-      .where(threadCondition(args))
-      .returning({ id: chatThreads.id });
-    const [state] = parseRawRows(
-      updatedRowSchema,
-      await db.execute(
-        chatThreadEventInsertSql(
-          {
-            kind: "renamed",
-            userId: args.principal.userId,
-            orgId: args.principal.orgId,
-            chatThreadId: args.threadId,
-            title: args.patch.title,
-            eventId: args.eventId,
-            createdAt: updatedAt,
-          },
-          {
-            cte: sql`updated AS (${updated.getSQL()})`,
-            gate: sql`EXISTS (SELECT 1 FROM updated)`,
-            result: sql`SELECT id FROM updated`,
-          },
-        ),
-      ),
+    const result = await set(
+      commitClientThreadUpdate$,
+      {
+        ...args.principal,
+        threadId: args.threadId,
+        set: { updatedAt, title: args.patch.title, renamedAt: updatedAt },
+        where: sql`${threadCondition(args)}`,
+        events: [
+          { kind: "renamed", eventId: args.eventId, createdAt: updatedAt },
+        ],
+      },
+      signal,
     );
-    signal.throwIfAborted();
-    return state ? { kind: "ok" } : { kind: "not_found" };
+    return clientUpdateResult(result);
   },
 );
 

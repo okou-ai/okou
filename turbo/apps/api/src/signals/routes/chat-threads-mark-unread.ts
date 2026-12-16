@@ -1,10 +1,11 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { synchronizeUserPushBadge$ } from "../services/push-notifications.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { writeDb$ } from "../external/db";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
 import { waitUntil } from "../context/wait-until";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { chatThreadMarkUnreadContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
@@ -21,18 +22,19 @@ const markUnreadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const writeDb = set(writeDb$);
 
-  const cleared = await writeDb
-    .update(chatThreads)
-    .set({ lastReadAt: null })
-    .where(
-      and(
+  const { rowCount } = await writeDb.execute(
+    chatThreadMutation({
+      kind: "runtime",
+      set: { lastReadAt: null },
+      where: sql`${and(
         eq(chatThreads.id, params.id),
         eq(chatThreads.userId, auth.userId),
         chatThreadOrganizationPredicate(auth.orgId),
-      ),
-    );
+      )}`,
+    }),
+  );
   signal.throwIfAborted();
-  if (!cleared.rowCount) {
+  if (!rowCount) {
     return notFound("Chat thread not found");
   }
   waitUntil(

@@ -1,12 +1,25 @@
 import { db$ } from "../external/db";
 import { command } from "ccstate";
-import { chatThreadSnapshotProjectionSchema } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadSnapshotProjectionSchema,
+  type ChatThreadSnapshotProjection,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { modelSettingsSchema } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { and, desc, eq, lt, sql, type SQLWrapper } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  lt,
+  lte,
+  sql,
+  type SQLWrapper,
+} from "drizzle-orm";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import type { infer as zInfer } from "zod";
+import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
@@ -26,23 +39,72 @@ function nullableJsonTimestamp(column: SQLWrapper) {
   );
 }
 
+interface SnapshotScope {
+  readonly userId: string;
+  readonly orgId: string;
+}
+
+interface SnapshotBase {
+  readonly threads: readonly ChatThreadSnapshotProjection[];
+  readonly after: number;
+  readonly through: number;
+}
+
+// PostgreSQL emits ISO timestamps without a zone and canonical UUIDs. Compare
+// the strings to retain microseconds that a JS Date would truncate.
+function sidebarOrder(
+  a: ChatThreadSnapshotProjection,
+  b: ChatThreadSnapshotProjection,
+) {
+  if ((a.pinnedAt === null) !== (b.pinnedAt === null)) {
+    return a.pinnedAt === null ? 1 : -1;
+  }
+  if (a.sortAt !== b.sortAt) {
+    return a.sortAt > b.sortAt ? -1 : 1;
+  }
+  return a.id === b.id ? 0 : a.id > b.id ? -1 : 1;
+}
+
 export const loadChatThreadSnapshotProjection$ = command(
-  async (
-    { get },
-    scope: { readonly userId: string; readonly orgId: string },
-  ) => {
+  async ({ get }, scope: SnapshotScope, base: SnapshotBase | null) => {
     const db = get(db$);
-    const threads: zInfer<typeof chatThreadSnapshotProjectionSchema>[] = [];
-    let after: { readonly lastMessageAt: Date; readonly id: string } | null =
-      null;
-    for (;;) {
-      // Match the index's NULLS LAST order; both cursor columns are non-null.
+    const changed = base
+      ? await db
+          .selectDistinct({ id: chatThreadEvents.chatThreadId })
+          .from(chatThreadEvents)
+          .where(
+            and(
+              eq(chatThreadEvents.userId, scope.userId),
+              eq(chatThreadEvents.orgId, scope.orgId),
+              gt(chatThreadEvents.seqId, base.after),
+              lte(chatThreadEvents.seqId, base.through),
+            ),
+          )
+      : null;
+    const ids = changed?.map(({ id }) => {
+      return id;
+    });
+    // Drop every touched row before reloading visible survivors. Missing and
+    // hidden rows stay out, archived rows are still part of the projection.
+    const threads = new Map(
+      base?.threads.map((thread) => {
+        return [thread.id, thread] as const;
+      }),
+    );
+    for (const id of ids ?? []) {
+      threads.delete(id);
+    }
+    let after: { readonly sortAt: string; readonly id: string } | null = null;
+    for (let offset = 0; ; offset += PROJECTION_SCAN_PAGE_SIZE) {
+      const batch = ids?.slice(offset, offset + PROJECTION_SCAN_PAGE_SIZE);
+      if (batch?.length === 0) {
+        break;
+      }
       const page = await db
         .select({
           id: chatThreads.id,
           projectId: chatThreads.projectId,
           title: chatThreads.title,
-          lastMessageAt: chatThreads.lastMessageAt,
           sortAt: jsonTimestamp(chatThreads.lastMessageAt),
           createdAt: jsonTimestamp(chatThreads.createdAt),
           updatedAt: jsonTimestamp(chatThreads.updatedAt),
@@ -65,12 +127,14 @@ export const loadChatThreadSnapshotProjection$ = command(
             // The snapshot is the sidebar's base, and no list shows a hidden
             // thread. Clients resolve one opened by ID through its metadata.
             eq(chatThreads.hidden, false),
-            after === null
-              ? undefined
-              : lt(
-                  sql`(${chatThreads.lastMessageAt}, ${chatThreads.id})`,
-                  sql`(${sql.param(after.lastMessageAt, chatThreads.lastMessageAt)}, ${sql.param(after.id, chatThreads.id)})`,
-                ),
+            batch
+              ? inArray(chatThreads.id, batch)
+              : after === null
+                ? undefined
+                : lt(
+                    sql`(${chatThreads.lastMessageAt}, ${chatThreads.id})`,
+                    sql`(${after.sortAt}::timestamp, ${sql.param(after.id, chatThreads.id)})`,
+                  ),
           ),
         )
         .orderBy(
@@ -79,7 +143,8 @@ export const loadChatThreadSnapshotProjection$ = command(
         )
         .limit(PROJECTION_SCAN_PAGE_SIZE);
       for (const thread of page) {
-        threads.push(
+        threads.set(
+          thread.id,
           chatThreadSnapshotProjectionSchema.parse({
             id: thread.id,
             projectId: thread.projectId,
@@ -109,20 +174,15 @@ export const loadChatThreadSnapshotProjection$ = command(
           }),
         );
       }
+      if (batch) {
+        continue;
+      }
       const last = page.at(-1);
       if (!last || page.length < PROJECTION_SCAN_PAGE_SIZE) {
         break;
       }
-      after = { lastMessageAt: last.lastMessageAt, id: last.id };
+      after = { sortAt: last.sortAt, id: last.id };
     }
-    // Pinned threads first; both groups keep the newest-message-first order.
-    return [
-      ...threads.filter((thread) => {
-        return thread.pinnedAt !== null;
-      }),
-      ...threads.filter((thread) => {
-        return thread.pinnedAt === null;
-      }),
-    ];
+    return [...threads.values()].sort(sidebarOrder);
   },
 );

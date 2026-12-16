@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { openRouterKey$ } from "./openrouter-key";
 import { uuid } from "zod";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
@@ -43,7 +44,7 @@ import {
   normalizeRecommendedFollowup,
   type RecommendedFollowupOutcome,
 } from "./chat-recommended-followups.service";
-import { chatThreadEventInsertSql } from "./chat-thread-event.service";
+
 import { queuedUserMessageExists } from "./chat-queued-event.service";
 import { unfinishedActiveChatRunExists } from "./chat-run-state-read.service";
 import {
@@ -283,31 +284,22 @@ const persistChatThreadTitle$ = command(
   ): Promise<void> => {
     const { threadId, userId, orgId, title } = args;
     const db = set(writeDb$);
-    const update = db
-      .update(chatThreads)
-      .set({ title, updatedAt: nowDate() })
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.userId, userId),
-          isNull(chatThreads.title),
-          isNull(chatThreads.renamedAt),
-          eq(chatThreads.orgId, orgId),
-        ),
-      )
-      .returning({ id: chatThreads.id });
-    // Reserve a list sequence only if this statement won the conditional title
-    // write. A member rename or concurrent generator leaves no extra event.
+    const mutation = chatThreadMutation({
+      kind: "update",
+      name: "updated",
+      set: { title, updatedAt: nowDate() },
+      where: sql`${and(
+        eq(chatThreads.id, threadId),
+        eq(chatThreads.userId, userId),
+        isNull(chatThreads.title),
+        isNull(chatThreads.renamedAt),
+        eq(chatThreads.orgId, orgId),
+      )}`,
+      events: [{ kind: "renamed" }],
+    });
     const { rowCount } = await db.execute(
-      chatThreadEventInsertSql(
-        { kind: "renamed", userId, orgId, chatThreadId: threadId, title },
-        {
-          cte: sql`updated AS (${update.getSQL()})`,
-          gate: sql`EXISTS (SELECT 1 FROM updated)`,
-        },
-      ),
+      sql`WITH ${mutation.sql} SELECT id FROM thread_published`,
     );
-
     signal.throwIfAborted();
     if (rowCount === 0) {
       return;
