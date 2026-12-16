@@ -527,4 +527,47 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             assertTrue(resumed.canAllow)
         }
     }
+
+    @Test
+    fun deactivationBeforeQueuedDirectoryRefreshNeverSticksLoadingAndCoalescesSiblings() = runTest {
+        withFixture { fixture ->
+            val macReq = request.copy(callbackPrompt = null)
+            val siblingReq = macReq.copy(actionId = "55555555-5555-4555-8555-555555555555")
+            fixture.unifiedAccess = true
+            fixture.servicePolicies = unifiedPolicies()
+
+            // Activating and immediately deactivating before the queued refresh starts must not
+            // stick directoryStatus at Loading or issue a directory read.
+            fixture.model.activate(macReq)
+            fixture.model.deactivate(macReq)
+            runCurrent()
+            assertEquals(DirectoryStatus.Initial, fixture.model.state.value.directoryStatus)
+            assertEquals(0, fixture.directoryReads)
+
+            // Activating two cards in the same frame coalesces into a single directory read.
+            fixture.model.activate(macReq)
+            fixture.model.activate(siblingReq)
+            runCurrent()
+            assertEquals(DirectoryStatus.Ready, fixture.model.state.value.directoryStatus)
+            assertEquals(1, fixture.directoryReads)
+            fixture.model.deactivate(siblingReq)
+
+            // Invalidation queued right before deactivating while a 204 approval finishes must let
+            // refreshDirectoryNow() settle to Ready instead of sticking at Loading.
+            val grantGate = CompletableDeferred<Unit>()
+            fixture.beforeServiceGrant = { grantGate.await() }
+            fixture.model.allow(macReq)
+            runCurrent()
+            assertEquals(Status.Approving, fixture.status(macReq))
+
+            fixture.directoryChanges.emit(Unit)
+            fixture.model.deactivate(macReq)
+            grantGate.complete(Unit)
+            runCurrent()
+
+            assertEquals(DirectoryStatus.Ready, fixture.model.state.value.directoryStatus)
+            assertEquals(Status.Allowed, fixture.status(macReq))
+            assertEquals(2, fixture.directoryReads)
+        }
+    }
 }

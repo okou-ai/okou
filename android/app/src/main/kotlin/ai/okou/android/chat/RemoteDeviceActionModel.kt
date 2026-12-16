@@ -187,7 +187,11 @@ internal constructor(
         advanceClock()
         val snapshot = mutable.value
         if (snapshot.isPermanentlyUnavailable(request)) return
-        if (firstVisibleCard || snapshot.directoryStatus == DirectoryStatus.Initial) {
+        if (
+            firstVisibleCard ||
+                (snapshot.directoryStatus == DirectoryStatus.Initial &&
+                    !directoryReads.hasJob(Unit))
+        ) {
             invalidateDirectory()
         }
         if (snapshot.entryFor(request) == null) updateEntry(request) { it }
@@ -207,9 +211,6 @@ internal constructor(
 
     private fun refreshDirectory() {
         if (!scope.isActive) return
-        if (!directoryReads.hasJob(Unit)) {
-            mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) }
-        }
         directoryReads.launchCoalesced(
             key = Unit,
             shouldContinue = { hasVisibleRequest() },
@@ -231,7 +232,7 @@ internal constructor(
                     reportSessionFailure(failure)
                     null
                 }
-            val readAgain = directoryReads.hasPending(Unit) && hasVisibleRequest()
+            val readAgain = isActive && directoryReads.hasPending(Unit) && hasVisibleRequest()
             val current = epoch >= lastPublishedEpoch
             val devices =
                 if (directory != null && current) {
@@ -257,7 +258,8 @@ internal constructor(
                 .associateBy { it.id }
         if (epoch < lastPublishedEpoch) return mutable.value.devices
         lastPublishedEpoch = epoch
-        val loading = mutable.value.directoryStatus == DirectoryStatus.Loading
+        val loading =
+            directoryReads.hasJob(Unit) && mutable.value.directoryStatus == DirectoryStatus.Loading
         publishDirectory(devices, if (loading) DirectoryStatus.Loading else DirectoryStatus.Ready)
         return devices
     }
@@ -303,8 +305,8 @@ internal constructor(
                         try {
                             refreshDirectoryNow()
                         } catch (readFailure: ApiFailure) {
-                            if (directoryReads.hasJob(Unit)) {
-                                if (hasVisibleRequest()) directoryReads.requestPending(Unit)
+                            if (directoryReads.hasJob(Unit) && hasVisibleRequest()) {
+                                directoryReads.requestPending(Unit)
                             } else {
                                 mutable.update { it.copy(directoryStatus = DirectoryStatus.Failed) }
                             }
