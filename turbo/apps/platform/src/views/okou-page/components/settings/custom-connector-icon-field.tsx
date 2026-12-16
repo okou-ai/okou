@@ -30,7 +30,7 @@ export function CustomConnectorIconField({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-3.5">
-        <div className="group relative shrink-0">
+        <div className="group/icon-field relative shrink-0">
           <label
             htmlFor="cc-icon"
             className="group/icon relative inline-flex h-14 w-14 cursor-default items-center justify-center overflow-hidden rounded-xl border border-border bg-gray-50 has-[:disabled]:pointer-events-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2"
@@ -94,7 +94,7 @@ export function CustomConnectorIconField({
               showTooltip
               aria-label={labels.remove}
               disabled={disabled || pending}
-              className="pointer-events-none absolute -right-2 -top-2 rounded-full border border-border bg-card opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
+              className="pointer-events-none absolute -right-2 -top-2 rounded-full border border-border bg-card opacity-0 group-hover/icon-field:pointer-events-auto group-hover/icon-field:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
               onClick={() => {
                 onSelect(null);
               }}
