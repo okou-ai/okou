@@ -839,6 +839,13 @@ pass does `ci-gate-android` save both SHA-256 values in Actions cache. A
 failed upload or gate leaves the previous pair in place. No job republishes
 restored entries.
 
+On main pushes, `build` also compiles the app's JVM and device test sources
+in its existing Gradle invocation. This adds work on main so all three shards
+of each suite can reuse matching outputs. After the gate publishes the
+checksums, look for `FROM-CACHE` on `:app:compileDebugUnitTestKotlin` in JVM
+jobs and `:app:compileDebugAndroidTestKotlin` in device jobs. Each shard still
+runs its tests.
+
 Eligible validation jobs use the trusted dependency helper and credentials
 to fetch one snapshot, Release for smoke and Debug for other jobs. The
 helper checks the independent digest before staging files. The limits are

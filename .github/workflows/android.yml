@@ -225,9 +225,16 @@ jobs:
           node scripts/theme/generate.mjs --check
       - name: Run source checks and lint
         working-directory: android
-        run: >-
-          bash scripts/check.sh --no-daemon
-          --exclude-task :app:testDebugUnitTest --exclude-task :app:assembleDebug --stacktrace
+        shell: bash
+        run: |
+          # Only the Debug cache producer needs the test classes here. Shards run the tests.
+          test_compilation=()
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            test_compilation=(:app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin)
+          fi
+          bash scripts/check.sh --no-daemon \
+            --exclude-task :app:testDebugUnitTest --exclude-task :app:assembleDebug --stacktrace \
+            "${test_compilation[@]}"
       - name: Check core JVM test class size
         run: >-
           python3 android/scripts/check-jvm-test-counts.py

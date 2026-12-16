@@ -702,18 +702,27 @@ fi
             '--stacktrace', '--console=plain',
         ], result.stdout
     env['PATH'] = str(work) + os.pathsep + env['PATH']
-    result = subprocess.run(['bash', '-c', build_step['run']], cwd=work,
-                            env=env | android_env | {'GRADLE_EXIT': '7'},
-                            text=True, capture_output=True)
-    assert result.returncode == 7, result.stderr
-    assert result.stdout.splitlines() == [
+    checks = [
         'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest', ':app:testDebugUnitTest',
         ':core:auth:lintDebug', ':core:database:lintDebug', ':app:lintDebug', ':app:assembleDebug',
         '--no-daemon',
         '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
-    ], result.stdout
+    ]
+    test_compilation = [':app:compileDebugUnitTestKotlin', ':app:compileDebugAndroidTestKotlin']
+    for event, ref, extra in [
+        ('push', 'refs/heads/main', test_compilation),
+        ('push', 'refs/heads/feature', []),
+        ('pull_request', 'refs/pull/1/merge', []),
+        ('merge_group', 'refs/heads/gh-readonly-queue/main/pr-1', []),
+        ('workflow_dispatch', 'refs/heads/main', []),
+    ]:
+        build_env = env | android_env | {'GITHUB_EVENT_NAME': event, 'GITHUB_REF': ref, 'GRADLE_EXIT': '7'}
+        result = subprocess.run(['bash', '-c', build_step['run']], cwd=work, env=build_env,
+                                text=True, capture_output=True)
+        assert result.returncode == 7, (event, ref, result.stderr)
+        assert result.stdout.splitlines() == checks + extra, (event, ref, result.stdout)
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
     assert local[:2] == [
         'scripts/gradle.test.py',
