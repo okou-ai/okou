@@ -565,7 +565,7 @@ test("presentation tabs filter the available designs and keep import in All", as
   const tray = await screen.findByRole("group", {
     name: "Presentation templates",
   });
-  expect(getAction("tab", "All36", tray)).toHaveAttribute(
+  expect(getAction("tab", "All", tray)).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -589,9 +589,9 @@ test("presentation tabs filter the available designs and keep import in All", as
       expect.stringContaining("/in-motion-v1/ambient-tide-hover-v2.mp4"),
     );
   });
-  click(getAction("tab", "In Motion8", tray));
+  click(getAction("tab", "In Motion", tray));
   await waitFor(() => {
-    expect(getAction("tab", "In Motion8", tray)).toHaveAttribute(
+    expect(getAction("tab", "In Motion", tray)).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -612,12 +612,12 @@ test("presentation tabs filter the available designs and keep import in All", as
   expect(within(tray).queryByText("The Internet Beneath the Sea")).toBeNull();
   expect(within(tray).queryByText("Import your own deck")).toBeNull();
   expect(queryAction("button", deck.title, tray)).toBeNull();
-  click(getAction("tab", "Color Play23", tray));
+  click(getAction("tab", "Color Play", tray));
   await findAction("button", deck.title, tray);
   expect(queryAction("button", "Tide", tray)).toBeNull();
   expect(queryAction("button", "Chalkboard", tray)).toBeNull();
   expect(queryAction("button", "Mediterranean", tray)).toBeNull();
-  click(getAction("tab", "Signature Styles5", tray));
+  click(getAction("tab", "Signature Styles", tray));
   await findAction("button", "Chalkboard", tray);
   const signaturePreviewButtons = queryAllByRoleFast("button", tray).filter(
     (button) => {
@@ -630,7 +630,7 @@ test("presentation tabs filter the available designs and keep import in All", as
   expect(getAction("button", "Mediterranean", tray)).toBeVisible();
   expect(getAction("button", "Bold Signal", tray)).toBeVisible();
   expect(queryAction("button", deck.title, tray)).toBeNull();
-  click(getAction("tab", "All36", tray));
+  click(getAction("tab", "All", tray));
   await within(tray).findByText("Import your own deck");
 });
 
