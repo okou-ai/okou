@@ -1049,16 +1049,20 @@ internal fun ChatComposerField(
                 val sheetOpen = attachmentsOpen?.value == true
                 val inline = !sheetOpen && layout.display == AttachmentDisplay.Inline
                 val summary = !sheetOpen && layout.display == AttachmentDisplay.Summary
-                if (voice != null || clips.isNotEmpty()) {
-                    VoiceComposerPanel(
-                        voice?.input,
-                        model,
-                        if (inline || summary) clips else emptyList(),
-                        editingEnabled,
-                        state.attachments.takeIf { summary && clips.isNotEmpty() },
-                    ) {
-                        attachmentsOpen?.value = true
-                    }
+                val rows = if (inline || summary) clips else emptyList()
+                val overview = state.attachments.takeIf { summary && clips.isNotEmpty() }
+                val voicePanel =
+                    if (voice != null || clips.isNotEmpty())
+                        rememberVoicePanel(voice?.input, rows, overview != null)
+                    else null
+                voicePanel?.VoiceComposerPanel(
+                    voice?.input,
+                    model,
+                    rows,
+                    editingEnabled,
+                    overview,
+                ) {
+                    attachmentsOpen?.value = true
                 }
                 if (attachmentsOpen?.value == true)
                     ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
@@ -1170,10 +1174,7 @@ internal fun ChatComposerField(
                                         min = minimumTextHeight,
                                         max = availableTextHeight,
                                     )
-                                    .contentFade(
-                                        voice?.input?.insertions ?: 0,
-                                        resetKey = voice?.input,
-                                    )
+                                    .voiceEditorMotion(voice?.input, voicePanel)
                                     .focusRequester(editorFocus)
                                     .onFocusChanged {
                                         if (

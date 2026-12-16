@@ -148,6 +148,8 @@ their summary over 150ms. Resize this area from the bottom over 250ms
 with standard easing. When it closes, immediately retire its controls
 from input and accessibility. Preserve the live editor, caret and IME.
 Insert the complete transcript in one edit and fade the result in place.
+Resize the text area with the closing voice rows when the transcript wraps.
+Ordinary text edits keep their normal layout behavior.
 
 Fade the hold surface in and out over 150ms. Interpolate the target
 colors over 150ms without moving the circles. Change the release action

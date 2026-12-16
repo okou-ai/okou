@@ -51,12 +51,16 @@ fun ContentReadProgress(
     if (!visible && reducedMotion) return
 
     Box(if (reducedMotion) modifier else modifier.graphicsLayer { alpha = opacity.value }) {
-        ReadProgressIndicator(label, announce = visible, animated = !reducedMotion)
+        ReadProgressIndicator(label, announce = visible, reducedMotion = reducedMotion)
     }
 }
 
 @Composable
-private fun ReadProgressIndicator(@StringRes label: Int, announce: Boolean, animated: Boolean) {
+private fun ReadProgressIndicator(
+    @StringRes label: Int,
+    announce: Boolean,
+    reducedMotion: Boolean,
+) {
     val bounds = Modifier.fillMaxWidth().height(4.dp)
     val modifier =
         if (announce) {
@@ -65,7 +69,7 @@ private fun ReadProgressIndicator(@StringRes label: Int, announce: Boolean, anim
         } else {
             bounds.clearAndSetSemantics { hideFromAccessibility() }
         }
-    OkouLinearProgressIndicator(modifier, reducedMotion = !animated)
+    OkouLinearProgressIndicator(modifier, reducedMotion = reducedMotion)
 }
 
 @Composable

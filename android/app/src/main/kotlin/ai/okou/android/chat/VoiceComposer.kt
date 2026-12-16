@@ -7,6 +7,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouLinearProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.contentFade
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
@@ -20,7 +21,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -125,16 +129,53 @@ internal fun rememberVoiceControls(
 }
 
 // Changes to upload progress or playback must not replace a live player.
-private data class VoicePanel(
+internal data class VoicePanel(
     val recording: VoiceCapture?,
     val failure: Int,
     val converting: Boolean,
     val clipKeys: List<String>,
     val summary: Boolean,
-)
+) {
+    val empty
+        get() = recording == null && failure == 0 && !converting && clipKeys.isEmpty()
+}
 
 @Composable
-internal fun VoiceComposerPanel(
+internal fun rememberVoicePanel(
+    input: VoiceInput?,
+    clips: List<DraftChatAttachment>,
+    summary: Boolean,
+): Transition<VoicePanel> {
+    val panel =
+        VoicePanel(
+            input?.capture?.takeUnless { it.holding },
+            input?.error ?: 0,
+            input?.converting == true,
+            clips.map { it.key },
+            summary,
+        )
+    return key(input, LocalWindowInfo.current.containerSize, rememberReducedMotion()) {
+        updateTransition(panel, label = "Voice composer")
+    }
+}
+
+// Let a multiline transcript grow from the same bottom edge as the outgoing voice rows.
+// Keep typing, selection and the IME on the original editor.
+@Composable
+internal fun Modifier.voiceEditorMotion(
+    input: VoiceInput?,
+    panel: Transition<VoicePanel>?,
+): Modifier {
+    if (input == null || panel == null || rememberReducedMotion()) return this
+    val size =
+        if (panel.currentState.converting || panel.targetState.converting)
+            animateContentSize(OkouMotion.ContentSize, alignment = Alignment.BottomStart)
+        else this
+    return size.contentFade(input.insertions, resetKey = input)
+}
+
+@Composable
+internal fun Transition<VoicePanel>.VoiceComposerPanel(
     input: VoiceInput?,
     model: ChatComposerModel,
     clips: List<DraftChatAttachment>,
@@ -142,14 +183,7 @@ internal fun VoiceComposerPanel(
     summary: List<DraftChatAttachment>?,
     openSummary: () -> Unit,
 ) {
-    val panel =
-        VoicePanel(
-            input?.capture?.takeUnless { it.holding },
-            input?.error ?: 0,
-            input?.converting == true,
-            clips.map { it.key },
-            summary != null,
-        )
+    val panel = targetState
     @Composable
     fun Content(state: VoicePanel) {
         val active = state == panel
@@ -165,18 +199,18 @@ internal fun VoiceComposerPanel(
         Content(panel)
         return
     }
-    key(input, LocalWindowInfo.current.containerSize) {
-        AnimatedContent(
-            targetState = panel,
-            transitionSpec = {
-                val enter = fadeIn(tween(OkouMotion.Short3, easing = OkouMotion.Enter))
-                val exit = fadeOut(tween(OkouMotion.Short3, easing = OkouMotion.Exit))
-                (enter togetherWith exit).using(SizeTransform { _, _ -> OkouMotion.ContentSize })
-            },
-            contentAlignment = Alignment.BottomStart,
-            label = "Voice composer",
-        ) { displayed ->
-            val active = displayed == panel
+    AnimatedContent(
+        transitionSpec = {
+            val enter = fadeIn(tween(OkouMotion.Short3, easing = OkouMotion.Enter))
+            val exit = fadeOut(tween(OkouMotion.Short3, easing = OkouMotion.Exit))
+            (enter togetherWith exit).using(SizeTransform { _, _ -> OkouMotion.ContentSize })
+        },
+        contentAlignment = Alignment.BottomStart,
+    ) { displayed ->
+        val active = displayed == panel
+        if (displayed.empty) {
+            Box(Modifier.fillMaxWidth())
+        } else
             LiveTransitionLayer(
                 active,
                 if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED,
@@ -184,7 +218,6 @@ internal fun VoiceComposerPanel(
             ) {
                 Content(displayed)
             }
-        }
     }
 }
 

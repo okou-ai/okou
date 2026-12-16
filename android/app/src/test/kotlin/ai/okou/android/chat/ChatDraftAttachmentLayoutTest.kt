@@ -44,6 +44,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +81,7 @@ internal class ChatDraftAttachmentLayoutTest {
 
     private fun withDraft(
         draft: EditableComposerDraft,
+        transcript: CompletableDeferred<String>? = null,
         test: (ChatComposerModel) -> Unit,
     ) {
         ComposerApiFixture().use { fixture ->
@@ -104,13 +107,30 @@ internal class ChatDraftAttachmentLayoutTest {
                             .await()
                     },
                 )
+                val service =
+                    if (transcript == null) fixture.service
+                    else
+                        object : ChatComposerService by fixture.service {
+                            override val voiceService: VoiceService =
+                                object : VoiceService by fixture.service.voiceService {
+                                    override suspend fun readClip(file: File?, fileId: String?) =
+                                        encodeVoiceWav(ShortArray(3200), 3200)
+
+                                    override suspend fun dictate(
+                                        wav: ByteArray,
+                                        text: String,
+                                        start: Int,
+                                        end: Int,
+                                    ) = transcript.await()
+                                }
+                        }
                 val model =
                     ViewModelProvider.create(
                             viewModels,
                             viewModelFactory {
                                 initializer {
                                     ChatComposerModel(
-                                        fixture.service,
+                                        service,
                                         journal,
                                         fixture.identity,
                                         { true },
@@ -161,6 +181,54 @@ internal class ChatDraftAttachmentLayoutTest {
     }
 
     @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun aMultilineTranscriptIsEditableWhileTheVoiceControlsCollapse() {
+        val clip = voiceReference(java.util.UUID.randomUUID().toString()).restoredAttachment()
+        val result = CompletableDeferred<String>()
+        val draft = EditableComposerDraft(dirty = true, attachments = listOf(clip))
+        withDraft(draft, result) { model ->
+            val target = ComposerTarget()
+            compose.runOnUiThread { model.open(target) }
+            restoration.setContent {
+                OkouTheme {
+                    CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                        ChatComposerField(model, target)
+                    }
+                }
+            }
+            compose.waitUntilExactlyOneExists(hasContentDescription("To text"), 5_000)
+            compose.onNodeWithContentDescription("To text").performClick()
+            compose.onNodeWithText("Transcribing…").assertIsDisplayed()
+            val editor = compose.onNodeWithTag("message_input")
+            fun height() = editor.fetchSemanticsNode().boundsInRoot.height
+            val before = height()
+            val lines = "First line\nSecond line\nThird line\nFourth line"
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.runOnIdle { result.complete(lines) }
+                compose.mainClock.advanceTimeBy(80)
+                compose.waitForIdle()
+                val growing = height()
+                editor.assertIsEnabled()
+                compose.onNodeWithText(lines).assertIsDisplayed()
+                compose.onNodeWithContentDescription("Delete voice draft").assertDoesNotExist()
+                compose.mainClock.advanceTimeBy(300)
+                val expanded = height()
+                assertTrue(
+                    "Editor height $before -> $growing -> $expanded",
+                    growing > before && growing < expanded,
+                )
+                compose.runOnIdle {
+                    assertEquals(lines, model.uiState.value.entry(target).text)
+                    assertTrue(model.uiState.value.attachments(target).isEmpty())
+                }
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        }
+    }
+
+    @Test
     fun voicePanelResizesFromTheEditorAndRetiresRemovedActionsImmediately() {
         val clip = voiceReference(java.util.UUID.randomUUID().toString()).restoredAttachment()
         val clips = mutableStateOf(listOf(clip))
@@ -170,7 +238,13 @@ internal class ChatDraftAttachmentLayoutTest {
                     CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                         Box(Modifier.height(320.dp), contentAlignment = Alignment.BottomStart) {
                             Box(Modifier.testTag("clips")) {
-                                VoiceComposerPanel(null, model, clips.value, true, null) {}
+                                rememberVoicePanel(null, clips.value, false).VoiceComposerPanel(
+                                    null,
+                                    model,
+                                    clips.value,
+                                    true,
+                                    null,
+                                ) {}
                             }
                         }
                     }
@@ -254,7 +328,14 @@ internal class ChatDraftAttachmentLayoutTest {
                 ) {
                     OkouTheme {
                         Box(Modifier.width(if (narrow.value) 320.dp else 360.dp).testTag("clips")) {
-                            VoiceComposerPanel(input, model, listOf(current.value), true, null) {}
+                            val clips = listOf(current.value)
+                            rememberVoicePanel(input, clips, false).VoiceComposerPanel(
+                                input,
+                                model,
+                                clips,
+                                true,
+                                null,
+                            ) {}
                         }
                     }
                 }
