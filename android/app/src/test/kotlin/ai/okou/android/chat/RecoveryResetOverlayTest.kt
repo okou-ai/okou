@@ -59,6 +59,7 @@ class RecoveryResetOverlayTest {
 
     private class Harness(
         val remote: RecoveryApiFixture,
+        val history: ConversationHistoryModel,
         val recovery: AssistantRecoveryModel,
         val composer: ChatComposerModel,
         val cards: ConversationActionCards,
@@ -157,7 +158,7 @@ class RecoveryResetOverlayTest {
                         status = "run.failed",
                         failureReason = "usage_limit",
                     )
-                block(Harness(remote, recovery, composer, cards, target, failure))
+                block(Harness(remote, activeHistory, recovery, composer, cards, target, failure))
             }
         } finally {
             compose.runOnUiThread {
@@ -390,6 +391,76 @@ class RecoveryResetOverlayTest {
         } finally {
             releaseRetry.countDown()
             instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun confirmedResetShowsNewerMessageNoticeAfterForegroundHistoryRefreshes() {
+        val enteredReset = CountDownLatch(1)
+        val releaseReset = CountDownLatch(1)
+        try {
+            withHarness(
+                setup = { remote ->
+                    remote.reset = {
+                        enteredReset.countDown()
+                        check(releaseReset.await(5, TimeUnit.SECONDS))
+                        jsonResponse("""{"outcome":"reset"}""")
+                    }
+                },
+            ) { harness ->
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalConversationActionCards provides harness.cards,
+                        ) {
+                            ConversationCardOverlayHost(harness.cards)
+                            AssistantRecoveryPanel(
+                                harness.recovery,
+                                harness.composer,
+                                harness.target,
+                                harness.failure,
+                            )
+                        }
+                    }
+                }
+                val panelResetButton =
+                    hasText("Reset usage and continue") and
+                        hasClickAction() and
+                        !hasAnyAncestor(isDialog())
+                compose.waitUntilAtLeastOneExists(panelResetButton, 10_000)
+                compose.onNode(panelResetButton).performClick()
+                val dialogConfirmButton =
+                    hasText("Reset usage and continue") and
+                        hasClickAction() and
+                        hasAnyAncestor(isDialog())
+                compose.waitUntilAtLeastOneExists(dialogConfirmButton, 10_000)
+                compose.onNode(dialogConfirmButton).performClick()
+
+                compose.waitUntil(10_000) { compose.runOnIdle { enteredReset.count == 0L } }
+                harness.remote.set(
+                    RecoveryApiFixture.input(),
+                    RecoveryApiFixture.failure(),
+                    RecoveryApiFixture.input(3),
+                )
+                compose.runOnUiThread { harness.history.refresh() }
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle { harness.recovery.uiState.value.selection == null }
+                }
+                releaseReset.countDown()
+
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Usage reset. Sent messages will continue as usual."),
+                    10_000,
+                )
+                compose.onNodeWithText("Reset usage and continue").assertDoesNotExist()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+                compose.onNodeWithText("Retry").assertDoesNotExist()
+                assertEquals(1, harness.remote.resets.size)
+                assertTrue(harness.remote.inputs.isEmpty())
+                assertNull(harness.recovery.uiState.value.selection)
+            }
+        } finally {
+            releaseReset.countDown()
         }
     }
 }

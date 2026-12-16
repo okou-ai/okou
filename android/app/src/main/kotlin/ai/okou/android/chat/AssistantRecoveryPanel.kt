@@ -41,6 +41,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun AssistantRecoveryPanel(
@@ -77,8 +79,36 @@ fun AssistantRecoveryPanel(
         if (outputError != null) classifyOutputFailure(outputError, null)
         else classifyRunFailure(failure.failureReason)
     val read by model.uiState.collectAsStateWithLifecycle()
+    val resetNewerNotice by
+        remember(composer, target.key, target.threadId, failure.id) {
+                composer.uiState
+                    .map { state ->
+                        val matched = state.recoveryResetNewerMessage[target.key]
+                        matched != null &&
+                            matched.threadId == target.threadId &&
+                            matched.failureId == failure.id
+                    }
+                    .distinctUntilChanged()
+            }
+            .collectAsStateWithLifecycle(
+                remember(composer, target.key, target.threadId, failure.id) {
+                    val matched = composer.uiState.value.recoveryResetNewerMessage[target.key]
+                    matched != null &&
+                        matched.threadId == target.threadId &&
+                        matched.failureId == failure.id
+                },
+            )
     if (read.selection?.threadId != target.threadId || read.selection?.failureId != failure.id) {
-        ConversationFailureCard(failure)
+        if (resetNewerNotice) {
+            ConversationFailureCard(failure) {
+                RecoveryNote(
+                    stringResource(R.string.recovery_reset_newer_message),
+                    announced = true,
+                )
+            }
+        } else {
+            ConversationFailureCard(failure)
+        }
         return
     }
     fun isCurrentFailure() =
@@ -184,10 +214,8 @@ fun AssistantRecoveryPanel(
     val hasNewerLocalPending =
         entry.pending != null && entry.pending.eventId != attempt?.send?.clientEventId
     val resetWithNewerMessage =
-        confirmedReset &&
-            (input.recoveryResetNewerMessage[target.key] == read.selection ||
-                resolvedData.hasQueuedMessage ||
-                hasNewerLocalPending)
+        resetNewerNotice ||
+            (confirmedReset && (resolvedData.hasQueuedMessage || hasNewerLocalPending))
     val showActions =
         entry.pending == null &&
             !input.hasRejectedContinuation(attempt) &&
@@ -248,14 +276,18 @@ fun AssistantRecoveryPanel(
     }
     val changeModel = onChangeModel?.let { open -> { if (isCurrentFailure()) open() } }
     ConversationFailureCard(failure) {
-        if (read.phase == ChatReadPhase.Loading && read.data == null)
-            ConversationActionSkeleton(
-                read.selection,
-                "assistant_recovery_skeleton",
-                R.string.recovery_loading,
-            )
-        if (read.phase == ChatReadPhase.Failed && read.data == null)
-            RecoveryNote(stringResource(R.string.recovery_read_failed), announced = true)
+        if (read.data == null && resetWithNewerMessage) {
+            RecoveryNote(stringResource(R.string.recovery_reset_newer_message), announced = true)
+        } else {
+            if (read.phase == ChatReadPhase.Loading && read.data == null)
+                ConversationActionSkeleton(
+                    read.selection,
+                    "assistant_recovery_skeleton",
+                    R.string.recovery_loading,
+                )
+            if (read.phase == ChatReadPhase.Failed && read.data == null)
+                RecoveryNote(stringResource(R.string.recovery_read_failed), announced = true)
+        }
         val data = read.data
         if (
             data == null &&

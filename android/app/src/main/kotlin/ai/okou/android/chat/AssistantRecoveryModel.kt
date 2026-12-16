@@ -252,9 +252,11 @@ class AssistantRecoveryModel(
             throw RecoveryUnavailable()
     }
 
-    internal fun hasNewerMessage(selected: RecoverySelection): Boolean {
+    internal suspend fun hasNewerMessage(selected: RecoverySelection): Boolean {
         val checkpoint = history.checkpoint(selected.threadId) ?: return false
-        return hasNewerMessageAfterFailure(checkpoint, failureId = selected.failureId)
+        return withContext(dispatcher) {
+            hasNewerMessageAfterFailure(checkpoint, failureId = selected.failureId)
+        }
     }
 
     internal suspend fun validate(

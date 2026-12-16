@@ -1883,6 +1883,7 @@ internal class ChatComposerOwner(
                             throw RecoveryUnavailable()
                         } catch (unavailable: RecoveryUnavailable) {
                             if (confirmedReset && recovery.hasNewerMessage(selected)) {
+                                requireCurrent(op)
                                 markRecoveryResetNewerMessage(op.key, selected)
                                 return@launch
                             }
