@@ -110,7 +110,15 @@ internal fun BrowserUserActionSheet(
         if (form != null) {
             LaunchedEffect(validationAttempt) {
                 if (validationAttempt == 0) return@LaunchedEffect
-                fieldPositions[invalidFields.firstOrNull()]?.bringIntoView()
+                val firstInvalid =
+                    form.action.fields
+                        .firstOrNull { field ->
+                            val edit = form.edits[field.key]
+                            val effectiveEdit = inputs[field.key]?.currentEdit(edit) ?: edit
+                            field.key in invalidFields && field.isInvalidBrowserEdit(effectiveEdit)
+                        }
+                        ?.key ?: return@LaunchedEffect
+                fieldPositions[firstInvalid]?.bringIntoView()
             }
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (field in form.action.fields) key(field.key) {

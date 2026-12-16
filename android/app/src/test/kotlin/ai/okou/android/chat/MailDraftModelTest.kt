@@ -854,7 +854,7 @@ class MailDraftBounceModelTest {
 
             val stale = CompletableDeferred<Unit>()
             fixture.beforeBatch = { stale.await() }
-            model.resumeBatch(mailBatchId)
+            model.observeBatchResumed(mailBatchId, refresh = true)
             runCurrent()
             assertEquals(2, fixture.batchReads.size)
             fixture.drafts[firstMailId] = sent.copy(bounces = listOf(mailBounce))

@@ -741,6 +741,70 @@ class BrowserUserActionCardTest {
         }
     }
 
+    @Test
+    fun recreatedSheetScrollsToNextStillInvalidFieldAfterFirstIsFixed() {
+        BrowserUserActionFixture().use { api ->
+            val fields =
+                listOf(
+                    browserInputField(
+                        "field-0",
+                        FieldKind.TEXT,
+                        InputType.TEXT,
+                        label = "First field",
+                    ),
+                ) +
+                    (1..10).map { index ->
+                        browserInputField(
+                            "filler-$index",
+                            FieldKind.TEXT,
+                            InputType.TEXT,
+                            label = "Optional note $index",
+                            required = false,
+                        )
+                    } +
+                    listOf(
+                        browserInputField(
+                            "field-last",
+                            FieldKind.TEXT,
+                            InputType.TEXT,
+                            label = "Final required field",
+                        ),
+                    )
+            api.response = browserInputResponse(fields = fields)
+            val showOverlay = mutableStateOf(true)
+            render(api, showOverlay = { showOverlay.value }) {
+                BrowserUserActionCard(browserInputRequest)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+            compose.onNodeWithText("Enter input").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("First field (required)"), 5_000)
+
+            val message = "Enter a value that matches the website requirements."
+            compose.onNodeWithText("Apply input").assertIsEnabled().performClick()
+            compose.waitForIdle()
+            assertEquals(
+                2,
+                compose.onAllNodes(hasText(message)).fetchSemanticsNodes().size,
+            )
+
+            // Fix the first invalid field without resubmitting.
+            compose.onAllNodes(hasSetTextAction())[0].performTextInput("valid value")
+            compose.waitForIdle()
+            assertEquals(
+                1,
+                compose.onAllNodes(hasText(message)).fetchSemanticsNodes().size,
+            )
+
+            // Recreating the sheet must scroll to the remaining invalid last field.
+            compose.runOnIdle { showOverlay.value = false }
+            compose.waitForIdle()
+            compose.runOnIdle { showOverlay.value = true }
+            compose.waitForIdle()
+            compose.onNodeWithText("Final required field (required)").assertIsDisplayed()
+            compose.onNodeWithText(message).assertIsDisplayed()
+        }
+    }
+
     private fun render(
         api: BrowserUserActionFixture,
         changes: Flow<ChatChanges> = emptyFlow(),

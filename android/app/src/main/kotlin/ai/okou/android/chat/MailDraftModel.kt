@@ -469,11 +469,6 @@ internal constructor(
         if (visibleBatches.enter(id) || reviewing && id !in batchReads) refreshBatch(id)
     }
 
-    internal fun resumeBatch(id: String) {
-        pausedBatches.remove(id)
-        if (id !in batchReads) refreshBatch(id)
-    }
-
     internal fun observeBatchResumed(id: String, refresh: Boolean) {
         resumedBatches.enter(id)
         val wasPaused = pausedBatches.remove(id)
@@ -695,18 +690,23 @@ internal constructor(
     private fun reconcileDraftReview(id: String) {
         val current = mutableDraftReviews.value[id] ?: return
         val attachment = current.attachmentPreview ?: return
-        val draft = mutable.value[id]?.draft
+        val entry = mutable.value[id]
+        val draft = entry?.draft
         val memberDeleted =
             batchEntries.value.values.any { batchEntry ->
                 batchEntry.batch?.drafts?.any {
                     it.mailDraftId == id && it.effectiveStatus(draft) == MailDraftStatus.DELETED
                 } == true
             }
+        if (memberDeleted || entry?.unavailable == true) {
+            updateExistingDraftReview(id) { it.copy(attachmentPreview = null) }
+            return
+        }
+        if (draft == null) return
         val valid =
-            draft?.detailAvailable == true &&
+            draft.detailAvailable &&
                 !draft.needsReconnect &&
                 draft.status != MailDraftStatus.DELETED &&
-                !memberDeleted &&
                 attachment in draft.attachments
         if (!valid) {
             updateExistingDraftReview(id) { it.copy(attachmentPreview = null) }
@@ -977,13 +977,6 @@ internal constructor(
                     entry.draft?.status?.isInFlight == true)
         ) {
             refresh(id)
-        }
-    }
-
-    internal fun resumeDrafts(ids: List<String>) {
-        ids.forEach {
-            pausedDrafts.remove(it)
-            if (!drafts.hasJob(it)) refresh(it)
         }
     }
 

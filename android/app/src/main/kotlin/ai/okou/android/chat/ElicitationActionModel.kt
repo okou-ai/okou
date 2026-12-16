@@ -273,17 +273,17 @@ internal constructor(
             submitDraft(request, selected)
             return
         }
-        var submittedDraft: Map<String, JsonElement>? = null
+        var validSubmission: ElicitationValidation? = null
         mutable.update { current ->
             val editor = activeEditor(current)
             val currentEntry = effectiveEntry(key, current)
             if (!currentEntry.canSend || editor?.request?.resourceKey != request.resourceKey) {
-                submittedDraft = null
+                validSubmission = null
                 current
             } else {
                 val draft = editor.currentDraft() + currentValues.filterKeys { it in schema.fields }
                 val valid = validateElicitationDraft(schema, draft)
-                submittedDraft = draft
+                validSubmission = valid.takeIf { it.issues.isEmpty() }
                 current.copy(
                     editor =
                         editor.copy(
@@ -296,7 +296,7 @@ internal constructor(
                 )
             }
         }
-        submitDraft(request, submittedDraft ?: return)
+        validSubmission?.let { respond(request, ElicitationResponse.Accept(it.content)) }
     }
 
     private fun submitDraft(request: ElicitationActionRequest, draft: Map<String, JsonElement>) {

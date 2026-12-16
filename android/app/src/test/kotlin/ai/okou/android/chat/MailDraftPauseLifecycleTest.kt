@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -209,6 +210,61 @@ class MailDraftPauseLifecycleTest {
                 emptyMap<String, MailDraftModel.DraftReviewState>(),
                 model.draftReviews.value,
             )
+        }
+    }
+
+    @Test
+    fun attachmentPreviewSurvivesDraftDeactivationDuringBatchRefreshUntilReload() = runTest {
+        withFixture { fixture ->
+            val attachment =
+                MailDraftAttachment(
+                    filename = "summary.txt",
+                    contentType = "text/plain",
+                    size = 128L,
+                    partId = "att-1",
+                )
+            val draftWithAttachment = mailDraft().copy(attachments = listOf(attachment))
+            fixture.drafts[firstMailId] = draftWithAttachment
+            val model = fixture.model
+            model.activateBatch(mailBatchId, reviewing = true)
+            model.activate(listOf(firstMailId), reviewing = true)
+            runCurrent()
+            model.selectBatchDraft(mailBatchId, firstMailId)
+            model.openAttachmentPreview(firstMailId, attachment)
+            assertEquals(attachment, model.draftReviews.value[firstMailId]?.attachmentPreview)
+
+            // Simulate panel recreation: draft entry is evicted before the batch refreshes.
+            model.deactivate(listOf(firstMailId))
+            assertNull(model.state.value[firstMailId])
+            model.observeBatchResumed(mailBatchId, refresh = true)
+            advanceUntilIdle()
+            assertEquals(attachment, model.draftReviews.value[firstMailId]?.attachmentPreview)
+
+            // Reloading the draft with the attachment intact preserves the preview.
+            model.activate(listOf(firstMailId), reviewing = true)
+            advanceUntilIdle()
+            assertEquals(attachment, model.draftReviews.value[firstMailId]?.attachmentPreview)
+
+            // If the batch reports the member deleted while the draft entry is unloaded,
+            // attachmentPreview clears immediately without waiting for a draft reload.
+            model.deactivate(listOf(firstMailId))
+            assertNull(model.state.value[firstMailId])
+            fixture.drafts[firstMailId] =
+                draftWithAttachment.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
+            model.observeBatchResumed(mailBatchId, refresh = true)
+            advanceUntilIdle()
+            assertNull(model.draftReviews.value[firstMailId])
+
+            // If the draft reloads as HTTP 404 (unavailable), attachmentPreview clears immediately.
+            fixture.drafts[firstMailId] = draftWithAttachment
+            model.activate(listOf(firstMailId), reviewing = true)
+            advanceUntilIdle()
+            model.openAttachmentPreview(firstMailId, attachment)
+            model.deactivate(listOf(firstMailId))
+            fixture.readFailure = ApiFailure.Http(404, null, null, null)
+            model.activate(listOf(firstMailId), reviewing = true)
+            advanceUntilIdle()
+            assertNull(model.draftReviews.value[firstMailId])
         }
     }
 
