@@ -21,7 +21,10 @@ import {
   invalidateCodexResetCreditExpiry,
   prepareCodexResetCreditExpiryRead,
 } from "./codex-reset-credit-expiry.service";
-import { usageAuthRetryAfterMs } from "./subscription-usage-cache";
+import {
+  usageAuthRetryAfterMs,
+  usageRateLimitRetryAfterMs,
+} from "./subscription-usage-cache";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
 import { settle, throwIfAbort } from "../utils";
@@ -72,6 +75,17 @@ export const importCodexAuthJson$ = command(
           !usageResult.ok &&
           isCodexUsageRequestError(usageResult.error) &&
           usageResult.error.status === 401;
+        const usageRetryAfterMs =
+          !usageResult.ok && isCodexUsageRequestError(usageResult.error)
+            ? usageResult.error.status === 401
+              ? usageAuthRetryAfterMs(now())
+              : usageResult.error.status === 429
+                ? usageRateLimitRetryAfterMs(
+                    usageResult.error.retryAfter,
+                    now(),
+                  )
+                : undefined
+            : undefined;
 
         const upserted = await set(
           upsertPersonalModelProviderAccount$,
@@ -105,10 +119,10 @@ export const importCodexAuthJson$ = command(
                     subscriptionNextResetAt:
                       usageMetadata.subscriptionNextResetAt,
                   }
-                : usageAuthRejected
+                : usageRetryAfterMs !== undefined
                   ? {
                       subscriptionUsageCache: {
-                        usageRetryAfterMs: usageAuthRetryAfterMs(now()),
+                        usageRetryAfterMs,
                       },
                     }
                   : {}),

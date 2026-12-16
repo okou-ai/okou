@@ -2721,4 +2721,528 @@ describe("DB-backed subscription usage cache", () => {
     expect(reads).toBe(3);
     expect(expired?.subscriptionUsage).not.toHaveProperty("modelWindows");
   });
+
+  it("sends shipped CLI headers on Codex usage and reset-credit requests and backs off on 429 without clearing tokenExpiresAt", async () => {
+    mockEnv("CRON_SECRET", "usage-cache-cron-secret");
+    const start = Date.UTC(2030, 0, 8, 12, 0, 0);
+    mockNow(start);
+    const userId = `user_codex_429_backoff_${randomUUID()}`;
+    const orgId = `org_codex_429_backoff_${randomUUID()}`;
+    createRouteMocks(context).clerk.session(userId, orgId);
+    const accountId = `codex-429-${randomUUID()}`;
+    const accessToken = codexJwt({
+      exp: Math.floor((start + 7 * DAY_MS) / 1000),
+      jti: `at_codex_429_${randomUUID()}`,
+    });
+    const refreshToken = `rt_codex_429_${randomUUID()}`;
+    const expectedUserAgent =
+      "codex_cli_rs/0.178.0 (Ubuntu 24.4.0; x86_64) unknown (codex_cli_rs; 0.178.0)";
+
+    const usageHeaders: Headers[] = [];
+    const resetCreditHeaders: Headers[] = [];
+    const consumeHeaders: Headers[] = [];
+    let refreshCalls = 0;
+    let usageResponse:
+      | { readonly kind: "ok"; readonly usedPercent: number }
+      | { readonly kind: "429"; readonly retryAfter?: string } = {
+      kind: "429",
+      retryAfter: "180",
+    };
+
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
+        usageHeaders.push(request.headers);
+        if (usageResponse.kind === "429") {
+          return HttpResponse.json(
+            { detail: "rate_limited" },
+            {
+              status: 429,
+              headers:
+                usageResponse.retryAfter !== undefined
+                  ? { "retry-after": usageResponse.retryAfter }
+                  : undefined,
+            },
+          );
+        }
+        return HttpResponse.json({
+          plan_type: "pro",
+          rate_limit: {
+            primary_window: {
+              used_percent: usageResponse.usedPercent,
+              limit_window_seconds: 18_000,
+              reset_at: Math.floor((now() + 3 * HOUR_MS) / 1000),
+            },
+          },
+          rate_limit_reset_credits: { available_count: 1 },
+        });
+      }),
+      http.get(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        ({ request }) => {
+          resetCreditHeaders.push(request.headers);
+          return HttpResponse.json({
+            credits: [
+              {
+                status: "available",
+                expires_at: new Date(now() + 2 * DAY_MS).toISOString(),
+              },
+            ],
+          });
+        },
+      ),
+      http.post(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
+        ({ request }) => {
+          consumeHeaders.push(request.headers);
+          return HttpResponse.json({ code: "reset", windows_reset: 1 });
+        },
+      ),
+      codexRefreshHandler([refreshToken], () => {
+        refreshCalls += 1;
+        return HttpResponse.json({ error: "unexpected" }, { status: 500 });
+      }),
+    );
+
+    // 1. Connect-time 429 with Retry-After: 180 seeds 180s backoff without clearing tokenExpiresAt.
+    const created = await accept(
+      app()(personalModelProvidersMainContract).upsert({
+        headers,
+        body: {
+          type: "codex-oauth-token",
+          authMethod: "auth_json",
+          secrets: {
+            CODEX_AUTH_JSON: JSON.stringify({
+              tokens: {
+                access_token: accessToken,
+                refresh_token: refreshToken,
+                account_id: accountId,
+                id_token: codexJwt({
+                  email: "codex-429@example.test",
+                  "https://api.openai.com/auth": {
+                    chatgpt_account_id: accountId,
+                    chatgpt_plan_type: "pro",
+                  },
+                }),
+              },
+            }),
+          },
+        },
+      }),
+      [201],
+    );
+    const providerId = created.body.provider.id;
+    expect(usageHeaders).toHaveLength(1);
+
+    await accept(
+      app()(cronRefreshCodexTokensContract).refresh({
+        headers: { authorization: "Bearer usage-cache-cron-secret" },
+      }),
+      [200],
+    );
+    expect(refreshCalls).toBe(0);
+
+    mockNow(start + 179_000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(1);
+
+    // At the 180s deadline, automatic read retries and succeeds.
+    usageResponse = { kind: "ok", usedPercent: 18 };
+    mockNow(start + 180_000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      id: providerId,
+      subscriptionUsage: { fiveHour: { usedPercent: 18 } },
+      subscriptionResetCredits: 1,
+    });
+    expect(usageHeaders).toHaveLength(2);
+    expect(resetCreditHeaders).toHaveLength(2);
+
+    // Consume a reset credit to exercise and verify the consume endpoint headers.
+    await accept(
+      app()(personalModelProviderAccountsByIdContract).resetSubscriptionUsage({
+        headers,
+        params: { id: providerId },
+        body: { idempotencyKey: randomUUID() },
+      }),
+      [200],
+    );
+    expect(consumeHeaders).toHaveLength(1);
+
+    for (const captured of [
+      ...usageHeaders,
+      ...resetCreditHeaders,
+      ...consumeHeaders,
+    ]) {
+      expect(captured.get("user-agent")).toBe(expectedUserAgent);
+      expect(captured.get("accept")).toBe("*/*");
+      expect(captured.get("originator")).toBeNull();
+      expect(captured.get("chatgpt-account-id")).toBe(accountId);
+      expect(captured.get("authorization")).toBe(`Bearer ${accessToken}`);
+    }
+    expect(consumeHeaders[0]?.get("content-type")).toBe("application/json");
+
+    // 2. Missing Retry-After falls back to the 60s floor.
+    const tMissing = start + 180_000 + CACHE_TTL_MS;
+    mockNow(tMissing);
+    usageResponse = { kind: "429" };
+    await firstProvider();
+    const afterMissing = usageHeaders.length;
+    mockNow(tMissing + 59_000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(afterMissing);
+
+    // 3. Short Retry-After: 5 clamps up to the 60s floor.
+    const tShort = tMissing + 60_000;
+    mockNow(tShort);
+    usageResponse = { kind: "429", retryAfter: "5" };
+    await firstProvider();
+    const afterShort = usageHeaders.length;
+    expect(afterShort).toBe(afterMissing + 1);
+    mockNow(tShort + 59_000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(afterShort);
+
+    // 4. HTTP-date Retry-After 300s ahead is honored.
+    const tDate = tShort + 60_000;
+    mockNow(tDate);
+    usageResponse = {
+      kind: "429",
+      retryAfter: new Date(tDate + 300_000).toUTCString(),
+    };
+    await firstProvider();
+    const afterDate = usageHeaders.length;
+    expect(afterDate).toBe(afterShort + 1);
+    mockNow(tDate + 299_000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(afterDate);
+
+    // 5. Huge Retry-After: 7200 clamps down to the 60-minute cap, and forceRefresh bypasses it.
+    const tCap = tDate + 300_000;
+    mockNow(tCap);
+    usageResponse = { kind: "429", retryAfter: "7200" };
+    await firstProvider();
+    const afterCap = usageHeaders.length;
+    expect(afterCap).toBe(afterDate + 1);
+    mockNow(tCap + HOUR_MS - 1000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(afterCap);
+
+    // Scheduled cron refresh still does not see tokenExpiresAt cleared by 429s.
+    await accept(
+      app()(cronRefreshCodexTokensContract).refresh({
+        headers: { authorization: "Bearer usage-cache-cron-secret" },
+      }),
+      [200],
+    );
+    expect(refreshCalls).toBe(0);
+
+    // Automatic retry happens at the 60-minute cap.
+    mockNow(tCap + HOUR_MS);
+    usageResponse = { kind: "429", retryAfter: "7200" };
+    await firstProvider();
+    const afterCapRetry = usageHeaders.length;
+    expect(afterCapRetry).toBe(afterCap + 1);
+
+    // Explicit forceRefresh bypasses active 429 cooldown and clears it on 200.
+    mockNow(tCap + HOUR_MS + 10_000);
+    usageResponse = { kind: "ok", usedPercent: 44 };
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      id: providerId,
+      subscriptionUsage: { fiveHour: { usedPercent: 44 } },
+    });
+    expect(usageHeaders).toHaveLength(afterCapRetry + 1);
+
+    mockNow(tCap + HOUR_MS + 10_000 + CACHE_TTL_MS);
+    usageResponse = { kind: "ok", usedPercent: 52 };
+    await expect(firstProvider()).resolves.toMatchObject({
+      id: providerId,
+      subscriptionUsage: { fiveHour: { usedPercent: 52 } },
+    });
+    expect(usageHeaders).toHaveLength(afterCapRetry + 2);
+  });
+
+  it("sends shipped CLI headers on Claude Code requests and backs off on 429, 401, and 403 while preserving partial profile metadata", async () => {
+    const start = Date.UTC(2030, 0, 9, 12, 0, 0);
+    mockNow(start);
+    const actor = createBddApi(context).user({
+      orgId: `org_claude_backoff_${randomUUID()}`,
+    });
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const token = `sk-ant-oat-${randomUUID()}`;
+    const profileHeaders: Headers[] = [];
+    const usageHeaders: Headers[] = [];
+
+    let profileMode: "pro" | "ultra" | "empty" | "403" | "429" = "ultra";
+    let usageMode:
+      | { readonly kind: "ok"; readonly utilization: number }
+      | { readonly kind: "429"; readonly retryAfter?: string }
+      | { readonly kind: "401" }
+      | { readonly kind: "403" }
+      | { readonly kind: "500" } = {
+      kind: "429",
+      retryAfter: "180",
+    };
+
+    server.use(
+      http.get("https://api.anthropic.com/api/oauth/profile", ({ request }) => {
+        profileHeaders.push(request.headers);
+        if (profileMode === "403") {
+          return HttpResponse.json({ error: "forbidden" }, { status: 403 });
+        }
+        if (profileMode === "429") {
+          return HttpResponse.json(
+            { error: "rate_limited" },
+            { status: 429, headers: { "retry-after": "9000" } },
+          );
+        }
+        if (profileMode === "empty") {
+          return HttpResponse.json({});
+        }
+        return HttpResponse.json({
+          account: {
+            uuid: "acc_claude_backoff",
+            email: actor.email,
+            has_claude_max: profileMode === "ultra",
+            has_claude_pro: profileMode === "pro",
+          },
+          organization: {
+            uuid: "org_claude_backoff",
+            name: "Claude Backoff Org",
+            organization_type:
+              profileMode === "ultra" ? "claude_max" : "claude_pro",
+            rate_limit_tier:
+              profileMode === "ultra"
+                ? "default_claude_max_20x"
+                : "default_claude_pro",
+          },
+        });
+      }),
+      http.get("https://api.anthropic.com/api/oauth/usage", ({ request }) => {
+        usageHeaders.push(request.headers);
+        if (usageMode.kind === "429") {
+          return HttpResponse.json(
+            { error: "rate_limited" },
+            {
+              status: 429,
+              headers:
+                usageMode.retryAfter !== undefined
+                  ? { "retry-after": usageMode.retryAfter }
+                  : undefined,
+            },
+          );
+        }
+        if (usageMode.kind === "401") {
+          return HttpResponse.json({ error: "unauthorized" }, { status: 401 });
+        }
+        if (usageMode.kind === "403") {
+          return HttpResponse.json({ error: "forbidden" }, { status: 403 });
+        }
+        if (usageMode.kind === "500") {
+          return HttpResponse.json({ error: "internal" }, { status: 500 });
+        }
+        return HttpResponse.json({
+          five_hour: {
+            utilization: usageMode.utilization,
+            resets_at: new Date(now() + 5 * HOUR_MS).toISOString(),
+          },
+          seven_day: {
+            utilization: 20,
+            resets_at: new Date(now() + 7 * DAY_MS).toISOString(),
+          },
+        });
+      }),
+    );
+
+    await accept(
+      app()(personalModelProvidersMainContract).upsert({
+        headers,
+        body: {
+          type: "claude-code-oauth-token",
+          secret: token,
+        },
+      }),
+      [201],
+    );
+
+    // 1. Partial profile 200 + usage 429 (Retry-After: 180) saves planType AND backs off 180s.
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "ultra",
+      subscriptionUsage: null,
+    });
+    expect(profileHeaders).toHaveLength(2);
+    expect(usageHeaders).toHaveLength(1);
+    for (const captured of profileHeaders) {
+      expect(captured.get("authorization")).toBe(`Bearer ${token}`);
+      expect(captured.get("accept")).toBe("application/json, text/plain, */*");
+      expect(captured.get("cache-control")).toBe("no-cache");
+      expect(captured.get("content-type")).toBe("application/json");
+      expect(captured.get("user-agent")).toBe("claude-code/2.1.348");
+      expect(captured.get("anthropic-beta")).toBeNull();
+    }
+    expect(usageHeaders[0]?.get("authorization")).toBe(`Bearer ${token}`);
+    expect(usageHeaders[0]?.get("accept")).toBe(
+      "application/json, text/plain, */*",
+    );
+    expect(usageHeaders[0]?.get("content-type")).toBe("application/json");
+    expect(usageHeaders[0]?.get("user-agent")).toBe(
+      "claude-cli/2.1.348 (external, sdk-cli)",
+    );
+    expect(usageHeaders[0]?.get("anthropic-beta")).toBe("oauth-2025-04-20");
+    expect(usageHeaders[0]?.get("cache-control")).toBeNull();
+
+    mockNow(start + 179_000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(1);
+
+    // A manual forceRefresh that gets profile 200 + usage 500 preserves the active 429 cooldown.
+    usageMode = { kind: "500" };
+    await firstSubscription(true);
+    expect(usageHeaders).toHaveLength(2);
+    mockNow(start + 179_500);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(2);
+
+    // 2. Empty profile 200 (no planType) + usage 429 (missing Retry-After) applies 60s floor.
+    const tEmpty = start + 180_000;
+    mockNow(tEmpty);
+    profileMode = "empty";
+    usageMode = { kind: "429" };
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(3);
+    mockNow(tEmpty + 59_000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(3);
+
+    // 3. Partial profile 200 + usage 401 applies 60-minute auth cooldown.
+    const t401 = tEmpty + 60_000;
+    mockNow(t401);
+    profileMode = "pro";
+    usageMode = { kind: "401" };
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: null,
+    });
+    expect(usageHeaders).toHaveLength(4);
+    mockNow(t401 + HOUR_MS - 1000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(4);
+
+    // 4. Both profile 403 and usage 403 apply 60-minute auth cooldown; forceRefresh recovers on 200.
+    const t403 = t401 + HOUR_MS;
+    mockNow(t403);
+    profileMode = "403";
+    usageMode = { kind: "403" };
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(5);
+    mockNow(t403 + HOUR_MS - 1000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(5);
+
+    profileMode = "pro";
+    usageMode = { kind: "ok", utilization: 33 };
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { usedPercent: 33 } },
+    });
+    expect(usageHeaders).toHaveLength(6);
+
+    // 5. Both profile 429 and usage 429 clamp Retry-After: 9000 to the 60-minute cap.
+    const tBoth429 = t403 + HOUR_MS - 1000 + CACHE_TTL_MS;
+    mockNow(tBoth429);
+    profileMode = "429";
+    usageMode = { kind: "429", retryAfter: "9000" };
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(7);
+    mockNow(tBoth429 + HOUR_MS - 1000);
+    await firstProvider();
+    expect(usageHeaders).toHaveLength(7);
+    mockNow(tBoth429 + HOUR_MS);
+    profileMode = "pro";
+    usageMode = { kind: "ok", utilization: 19 };
+    await expect(firstProvider()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { usedPercent: 19 } },
+    });
+    expect(usageHeaders).toHaveLength(8);
+  });
+
+  it("seeds Claude Code 429 backoff on device sign-in while preserving profile metadata", async () => {
+    const start = Date.UTC(2030, 0, 10, 12, 0, 0);
+    mockNow(start);
+    const actor = createBddApi(context).user({
+      orgId: `org_claude_connect_429_${randomUUID()}`,
+    });
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    mockClaudeCodeTokenEndpoint({
+      accountEmail: actor.email,
+      organizationName: "Claude Connect 429 Org",
+    });
+
+    let usageCalls = 0;
+    let usageRateLimited = true;
+    server.use(
+      http.get("https://api.anthropic.com/api/oauth/usage", () => {
+        usageCalls += 1;
+        if (usageRateLimited) {
+          return HttpResponse.json(
+            { error: "rate_limited" },
+            { status: 429, headers: { "retry-after": "180" } },
+          );
+        }
+        return HttpResponse.json({
+          five_hour: {
+            utilization: 24,
+            resets_at: new Date(now() + 5 * HOUR_MS).toISOString(),
+          },
+        });
+      }),
+    );
+
+    const device = createAuthDeviceApiActions(context);
+    const started = await device.requestClaudeCodeStart(
+      actor,
+      "personal",
+      [200],
+    );
+    if (started.status !== 200) {
+      throw new Error("Expected Claude Code device auth to start");
+    }
+    const state = new URL(started.body.browserUrl).searchParams.get("state");
+    if (!state) {
+      throw new Error("Expected Claude Code OAuth state");
+    }
+    const completed = await device.requestClaudeCodeComplete(
+      actor,
+      started.body.sessionToken,
+      `auth_code_connect_429#${state}`,
+      [200],
+    );
+    expect(completed.body).toMatchObject({
+      status: "complete",
+      provider: {
+        type: "claude-code-oauth-token",
+        workspaceName: "Claude Connect 429 Org",
+        planType: "pro",
+      },
+    });
+    expect(usageCalls).toBe(1);
+
+    mockNow(start + 179_000);
+    await firstProvider();
+    expect(usageCalls).toBe(1);
+
+    usageRateLimited = false;
+    mockNow(start + 180_000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { usedPercent: 24 } },
+    });
+    expect(usageCalls).toBe(2);
+  });
 });

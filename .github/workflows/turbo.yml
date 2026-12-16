@@ -1021,6 +1021,43 @@ jobs:
           files: turbo/junit.xml
           report_type: test_results
 
+  test-subscription-usage-cli-parity:
+    needs: [detect-release, prepare]
+    if: github.event_name != 'push' && needs.detect-release.outputs.skip != 'true' && (needs.prepare.outputs.api-changed == 'true' || needs.prepare.outputs.crates-changed == 'true' || needs.prepare.outputs.ci-changed == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.33.4
+      - uses: ./.github/actions/toolchain-init
+      - name: Compute subscription usage CLI cache key
+        id: cli-cache-key
+        run: |
+          set -euo pipefail
+          extract_var() {
+            sed -n "s/^${1}=\"\([^\"]*\)\"$/\1/p" crates/runner/scripts/build-template.sh | head -n 1
+          }
+          claude_ver="$(extract_var CLAUDE_CODE_VERSION)"
+          codex_ver="$(extract_var CODEX_CLI_VERSION)"
+          agy_ver="$(extract_var AGY_VERSION)"
+          agy_build="$(extract_var AGY_BUILD)"
+          arch="$(dpkg --print-architecture)"
+          installer_hash="$(sha256sum .github/scripts/checks/install-subscription-usage-clis.sh | awk '{print $1}' | cut -c1-12)"
+          echo "key=subscription-usage-clis-${arch}-claude-${claude_ver}-codex-${codex_ver}-agy-${agy_ver}-${agy_build}-${installer_hash}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/subscription-usage-clis
+          key: ${{ steps.cli-cache-key.outputs.key }}
+      - name: Install pinned subscription usage CLIs
+        run: |
+          set -euo pipefail
+          bash .github/scripts/checks/install-subscription-usage-clis.sh "$HOME/.cache/subscription-usage-clis"
+          echo "$HOME/.cache/subscription-usage-clis/bin" >> "$GITHUB_PATH"
+      - name: Test subscription usage CLI wire parity
+        run: pnpm --dir turbo -F api test:subscription-usage-cli-parity
+
   test-discord-gateway:
     needs: [detect-turbo-ts-checks]
     if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
@@ -3117,6 +3154,7 @@ jobs:
       - test-cli
       - test-app
       - test-api
+      - test-subscription-usage-cli-parity
       - test-other
       - test-browser-extension-package
       - test-browser-extension
@@ -3209,6 +3247,14 @@ jobs:
           if [ "$EVENT_NAME" = "push" ]; then
             RUNTIME_API_COMPAT_SKIP_ALLOWED="skipped"
           fi
+          SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED="skipped"
+          if [ "$EVENT_NAME" != "push" ] && {
+            [ "${{ needs.prepare.outputs.api-changed }}" = "true" ] ||
+            [ "${{ needs.prepare.outputs.crates-changed }}" = "true" ] ||
+            [ "${{ needs.prepare.outputs.ci-changed }}" = "true" ];
+          }; then
+            SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED=""
+          fi
           if [ "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}" = "true" ]; then
             # External fork PRs cannot access runner infra secrets, so their
             # runner deployment and runner E2E jobs are expected to skip.
@@ -3264,6 +3310,7 @@ jobs:
           check_result "test-cli" "${{ needs.test-cli.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-app" "${{ needs.test-app.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-api" "${{ needs.test-api.result }}" "$TS_CHECK_SKIP_ALLOWED"
+          check_result "test-subscription-usage-cli-parity" "${{ needs.test-subscription-usage-cli-parity.result }}" "$SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED"
           check_result "test-other" "${{ needs.test-other.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-browser-extension-package" "${{ needs.test-browser-extension-package.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-browser-extension" "${{ needs.test-browser-extension.result }}" "$TS_CHECK_SKIP_ALLOWED"

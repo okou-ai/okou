@@ -21,7 +21,10 @@ import { userFeatureSwitchContext } from "./feature-switches.service";
 import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import { upsertPersonalModelProviderAccount$ } from "./model-provider-account.service";
 import { buildUsageCacheSnapshot } from "./model-provider-subscription-usage.service";
-import { usageAuthRetryAfterMs } from "./subscription-usage-cache";
+import {
+  usageAuthRetryAfterMs,
+  usageRateLimitRetryAfterMs,
+} from "./subscription-usage-cache";
 
 const L = logger("antigravity-device-auth.service");
 
@@ -208,10 +211,19 @@ async function readInitialSubscriptionMetadata(
       orgId: args.orgId,
       userId: args.userId,
     });
-    return error instanceof AntigravityCloudCodeForbiddenError
+    const usageRetryAfterMs =
+      error instanceof AntigravityCloudCodeForbiddenError
+        ? usageAuthRetryAfterMs(now())
+        : error instanceof HttpStatusError && error.status === 429
+          ? usageRateLimitRetryAfterMs(
+              error.response.headers.get("retry-after"),
+              now(),
+            )
+          : undefined;
+    return usageRetryAfterMs !== undefined
       ? {
           subscriptionUsageCache: {
-            usageRetryAfterMs: usageAuthRetryAfterMs(now()),
+            usageRetryAfterMs,
           },
         }
       : {};

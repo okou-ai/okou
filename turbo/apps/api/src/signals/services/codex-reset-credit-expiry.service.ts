@@ -1,5 +1,5 @@
 import { parseRetryAfterDeadline } from "../../lib/retry-after";
-import { accept } from "@okouai/connectors/accept";
+import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { createHash } from "node:crypto";
 import { array, object, string } from "zod";
@@ -7,7 +7,16 @@ import { array, object, string } from "zod";
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
-import { awaitWithSignal, onRejection, settle } from "../utils";
+import {
+  awaitWithSignal,
+  onRejection,
+  settle,
+  startUntrackedBestEffortCleanup,
+} from "../utils";
+import {
+  CODEX_RESET_CREDITS_URL,
+  codexCliHeaders,
+} from "./subscription-usage-cli-requests";
 
 interface CodexExpiryOwner {
   readonly orgId: string;
@@ -37,8 +46,6 @@ interface Entry {
   flight: Flight | undefined;
 }
 
-const DETAILS_URL =
-  "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 const TTL_MS = 5 * 60_000;
 const COOLDOWN_MS = 60_000;
 // Best-effort warm-instance LRU, including in-flight entries. Eviction aborts
@@ -177,32 +184,44 @@ function extractEarliestFutureResetCreditExpiry(
 }
 
 async function fetchDetails(args: Credentials, signal: AbortSignal) {
-  const response = await accept(
-    fetch(DETAILS_URL, {
-      method: "GET",
-      signal,
-      headers: {
-        authorization: `Bearer ${args.accessToken}`,
-        "chatgpt-account-id": args.accountId,
-        originator: "codex_cli_rs",
-        "user-agent": "codex_cli_rs/0.0.0",
-      },
-    }),
-    [200, 401, 429, 503],
+  const response = await onRejection(
+    accept(
+      fetch(CODEX_RESET_CREDITS_URL, {
+        method: "GET",
+        signal,
+        headers: codexCliHeaders(args),
+      }),
+      [200, 401, 429, 503],
+    ),
+    (error) => {
+      if (error instanceof HttpStatusError && error.response.body) {
+        startUntrackedBestEffortCleanup(error.response.body.cancel());
+      }
+    },
   );
   if (response.status === 401) {
+    if (response.body) {
+      startUntrackedBestEffortCleanup(response.body.cancel());
+    }
     return {
       outcome: "unauthorized" as const,
       cooldownUntil: now() + COOLDOWN_MS,
     };
   }
   if (response.status === 429) {
+    const retryAfter = response.headers.get("retry-after");
+    if (response.body) {
+      startUntrackedBestEffortCleanup(response.body.cancel());
+    }
     return {
       outcome: "rate_limited" as const,
-      cooldownUntil: retryAfterDeadline(response.headers.get("retry-after")),
+      cooldownUntil: retryAfterDeadline(retryAfter),
     };
   }
   if (response.status === 503) {
+    if (response.body) {
+      startUntrackedBestEffortCleanup(response.body.cancel());
+    }
     return {
       outcome: "unavailable" as const,
       cooldownUntil: now() + COOLDOWN_MS,
