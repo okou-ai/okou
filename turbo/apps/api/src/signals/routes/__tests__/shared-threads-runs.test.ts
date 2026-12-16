@@ -674,7 +674,6 @@ async function turnWithDelayedConfirmation() {
       return row.runId === runId || row.id === early ? [row.id] : [];
     })
     .reverse();
-  installSharedThreadStorage(context);
 
   return {
     ids,
