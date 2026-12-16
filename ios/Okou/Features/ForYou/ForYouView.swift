@@ -373,7 +373,7 @@ struct ForYouView: View {
         openSource: { id in run { await store.openSource(id) } },
         choose: { option in
           guard !store.busy else { return }
-          let choose = {
+          let choose: @MainActor () -> Void = {
             pendingOptionID = option.id
             run {
               defer { pendingOptionID = nil }

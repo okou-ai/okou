@@ -517,7 +517,9 @@ struct ChatDetailView: View {
         return conversation.webURL.appending(path: "share/threads/\(id)")
       })
   }
+}
 
+extension ChatDetailView {
   private func deliveryFailure(_ message: ChatMessage, isSending: Bool) -> some View {
     HStack {
       Text(conversation.deliveryFailureText(message.id))
@@ -532,9 +534,7 @@ struct ChatDetailView: View {
       .disabled(isSending)
     }
   }
-}
 
-extension ChatDetailView {
   private func sharingRow(
     _ group: ChatShareGroup, interiorDates: [String: String], motion: OkouAvatar.Motion,
     loadsAttachments: Bool
