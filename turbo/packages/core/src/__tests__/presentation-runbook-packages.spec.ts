@@ -26,7 +26,11 @@ describe("presentation runbook packages", () => {
     );
     for (const pkg of packages) {
       expect(pkg.outputFormat).toBe("html");
-      expect(pkg.resourceId).toBe(`${pkg.templateId}-runbook`);
+      expect(pkg.resourceId).toBe(
+        pkg.slug === "ambient"
+          ? "template:html-ppt-ambient-runbook"
+          : `${pkg.templateId}-runbook`,
+      );
       expect(pkg.source.archive?.sha256).toMatch(/^[a-f0-9]{64}$/);
       expect(findPresentationRunbookPackage(pkg.templateId)).toEqual(pkg);
     }
@@ -69,7 +73,15 @@ describe("presentation runbook packages", () => {
     const resourceIds = [...htmlPackages, ...pptxPackages].map((pkg) => {
       return pkg.resourceId;
     });
-    expect(new Set(resourceIds).size).toBe(resourceIds.length);
+    const ambientId = "template:html-ppt-ambient-runbook";
+    const distinctPackages = resourceIds.filter((id) => {
+      return id !== ambientId;
+    });
+    expect(resourceIds.length - distinctPackages.length).toBe(8);
+    expect(new Set(distinctPackages).size).toBe(distinctPackages.length);
+    expect(findPresentationRunbookResource(ambientId)?.source.path).toBe(
+      "ambient",
+    );
     expect(
       findPresentationRunbookPackage("template:unknown", "pptx"),
     ).toBeUndefined();
@@ -77,6 +89,73 @@ describe("presentation runbook packages", () => {
       findPresentationRunbookResource("template:pptx-unknown-runbook"),
     ).toBeUndefined();
   });
+
+  it.each([
+    ["ambient-tide", "tide"],
+    ["ambient-soundings", "depth"],
+    ["ambient-air", "mesh"],
+    ["ambient-voile", "silk"],
+    ["ambient-canopy", "leaf"],
+    ["ambient-borealis", "aurora"],
+    ["ambient-prism", "prism"],
+    ["ambient-groove", "vinyl"],
+  ])(
+    "keeps %s selected for both web and converted PowerPoint",
+    (slug, token) => {
+      const id = `template:html-ppt-${slug}`;
+      const item = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((entry) => {
+        return entry.templateId === id;
+      });
+      expect(item).toMatchObject({
+        slug,
+        colorSystemId: `color-system:${token}`,
+        cardPreviewImagesByTheme: {},
+      });
+      for (const format of ["html", "pptx"] as const) {
+        const pkg = findPresentationRunbookPackage(id, format);
+        if (!pkg) {
+          throw new Error(`Missing ${id}`);
+        }
+        expect(pkg).toMatchObject({
+          resourceId: "template:html-ppt-ambient-runbook",
+          authoringFormat: "html",
+          outputFormat: format,
+          slug: "ambient",
+          defaultColorSystem: token,
+        });
+        expect(
+          resolvePresentationRunbookColorToken(pkg, "color-system:carnival"),
+        ).toEqual({ token });
+        expect(
+          buildPresentationRunbookInstructionLines({
+            runbookPackage: pkg,
+            colorSystemToken: token,
+            imageGenerationEnabled: false,
+          }).join("\n"),
+        ).toContain(`color-systems/${token}.css`);
+      }
+    },
+  );
+
+  it.each([
+    ["precision-minimal", "solis_ice"],
+    ["bold-signal", "vermilion_obsidian"],
+    ["editorial-luxury", "burgundy_ivory"],
+  ])(
+    "selects the native palette of %s even with the picker color ID",
+    (slug, token) => {
+      const id = `template:html-ppt-${slug}`;
+      expect(findPresentationRunbookPackage(id)?.defaultColorSystem).toBe(slug);
+      const pkg = findPresentationRunbookPackage(id, "pptx");
+      if (!pkg) {
+        throw new Error(`Missing ${id}`);
+      }
+      expect(pkg.authoringFormat).toBe("pptx");
+      expect(
+        resolvePresentationRunbookColorToken(pkg, `color-system:${slug}`),
+      ).toEqual({ token });
+    },
+  );
 
   it("uses the HTML archive and converts the checked deck for an HTML-only style requested as PPTX", () => {
     const style = {

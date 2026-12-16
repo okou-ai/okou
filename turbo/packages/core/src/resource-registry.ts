@@ -3044,6 +3044,10 @@ export function findPresentationReverseTemplateResource(
 interface PresentationStyle {
   /** Published authoring packages. Omit for styles with both formats. */
   readonly supportedFormats?: readonly PresentationOutputFormat[];
+  /** Several independently selectable scenes can share one HTML archive. */
+  readonly htmlResourceId?: string;
+  /** Fixed native palettes can have a different token from their HTML counterpart. */
+  readonly nativeColorSystem?: string;
   /** Picker template id (the legacy `template:html-ppt-*` id the user selects). */
   readonly templateId: string;
   /** Top-level directory inside the archive; also the runbook command prefix. */
@@ -3071,6 +3075,13 @@ export interface PresentationRunbookPackage extends PresentationStyle {
 // older digest-pinned CLIs. Current CLIs download the storage HEAD, so these
 // intentionally do not track later presentation template publishes.
 const PRESENTATION_RUNBOOK_ARCHIVE_SHA256: Record<string, string> = {
+  ambient: "d435cdbd67ce7389d66c12d31a454e4163ee497a8ad3ac821bb433382cd375de",
+  "bold-signal":
+    "76d1a744c7f790bb2c21430d2ab337bd1b25881bf00d5685f8d613b4a5e448f3",
+  "editorial-luxury":
+    "1f4723a6770950246eeed6b8e40fd41856c2c3b43be0b3651ffd0b145819e1f6",
+  "precision-minimal":
+    "aed0db65a0dd7991e41e12219aef597cf20b5e307fd75a8da7160621c4edeb2e",
   bloom: "732a602bf37d8f10d8be14c63fd7ae12de0591dae41f9661fd29aa8591bc6465",
   "blueprint-academy":
     "3f3cc69eb216990518ee46164ea0a69a370ce5714d566c0e995a98f8acd2a9d8",
@@ -3121,6 +3132,65 @@ function presentationRunbookArchiveSha256(slug: string): string {
   }
   return sha256;
 }
+
+const AMBIENT_SCENES = [
+  {
+    slug: "ambient-tide",
+    title: "Ambient Tide",
+    token: "tide",
+    description:
+      "Silver particles ripple over deep navy. A continuous wave for ocean research, technology and opening keynotes.",
+  },
+  {
+    slug: "ambient-soundings",
+    title: "Ambient Soundings",
+    token: "depth",
+    description:
+      "Fine teal contour lines drift over a dark field. Serif headings suit geography, field reports and mapping.",
+  },
+  {
+    slug: "ambient-air",
+    title: "Ambient Air",
+    token: "mesh",
+    description:
+      "An ice-blue wave of dots moves across a white ground. Suits technical briefings, product metrics and research.",
+  },
+  {
+    slug: "ambient-voile",
+    title: "Ambient Voile",
+    token: "silk",
+    description:
+      "Fine threads of light cross on a plum ground. Suits fashion collections, textile design and performing arts.",
+  },
+  {
+    slug: "ambient-canopy",
+    title: "Ambient Canopy",
+    token: "leaf",
+    description:
+      "Layered leaf shadows drift across warm ivory. Serif type for design, nature and lifestyle stories.",
+  },
+  {
+    slug: "ambient-borealis",
+    title: "Ambient Borealis",
+    token: "aurora",
+    description:
+      "Green light curtains move across a midnight sky. Suits science talks, immersive events and cinematic launches.",
+  },
+  {
+    slug: "ambient-prism",
+    title: "Ambient Prism",
+    token: "prism",
+    description:
+      "Soft bands of spectral color cross a pale canvas. Suits photography, optical design and creative portfolios.",
+  },
+  {
+    slug: "ambient-groove",
+    title: "Ambient Groove",
+    token: "vinyl",
+    description:
+      "A rotating glint moves across a charcoal vinyl record. Suits music, audio products and cultural programmes.",
+  },
+];
 
 // Each entry maps a picker template id to its runbook package slug (the
 // presentation-final directory name) and the renderer's default color token.
@@ -3222,6 +3292,48 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
     description:
       "Sunlit, editorial and architectural. Suits hospitality, travel, lifestyle and design brand decks seeking warm Mediterranean elegance. Warm Riviera cream grounds, vivid coral accents, high-contrast serif headlines, generous whitespace and full-bleed photography.",
   },
+  {
+    templateId: "template:html-ppt-precision-minimal",
+    slug: "precision-minimal",
+    defaultColorSystem: "precision-minimal",
+    nativeColorSystem: "solis_ice",
+    fixedColorSystem: true,
+    name: "Precision Minimal Presentation",
+    description:
+      "Silver-white space, slate type and precise cobalt accents for industrial design, engineering reviews and executive reports.",
+  },
+  {
+    templateId: "template:html-ppt-bold-signal",
+    slug: "bold-signal",
+    defaultColorSystem: "bold-signal",
+    nativeColorSystem: "vermilion_obsidian",
+    fixedColorSystem: true,
+    name: "Bold Signal Presentation",
+    description:
+      "Carbon black, vivid orange and heavyweight condensed titles for product launches, growth reviews and fast-paced pitches.",
+  },
+  {
+    templateId: "template:html-ppt-editorial-luxury",
+    slug: "editorial-luxury",
+    defaultColorSystem: "editorial-luxury",
+    nativeColorSystem: "burgundy_ivory",
+    fixedColorSystem: true,
+    name: "Editorial Luxury Presentation",
+    description:
+      "Burgundy covers and warm parchment pages with fine serif type for luxury brands, hospitality and cultural storytelling.",
+  },
+  ...AMBIENT_SCENES.map((scene): PresentationStyle => {
+    return {
+      templateId: `template:html-ppt-${scene.slug}`,
+      slug: "ambient",
+      htmlResourceId: "template:html-ppt-ambient-runbook",
+      supportedFormats: ["html"],
+      defaultColorSystem: scene.token,
+      fixedColorSystem: true,
+      name: `${scene.title} Presentation`,
+      description: scene.description,
+    };
+  }),
   {
     templateId: "template:html-ppt-meridian",
     slug: "meridian",
@@ -3337,11 +3449,15 @@ export function resolvePresentationRunbookPackage(
   return {
     ...def,
     slug,
+    defaultColorSystem:
+      authoringFormat === "pptx"
+        ? (def.nativeColorSystem ?? def.defaultColorSystem)
+        : def.defaultColorSystem,
     authoringFormat,
     outputFormat,
     resourceId:
       authoringFormat === "html"
-        ? `${def.templateId}-runbook`
+        ? (def.htmlResourceId ?? `${def.templateId}-runbook`)
         : `template:pptx-${def.slug}-runbook`,
     // Native packages use their own current-archive HEAD.
     source:
@@ -3654,6 +3770,9 @@ export function resolvePresentationRunbookColorToken(
     if (
       !colorSystemId ||
       colorSystemId === defaultId ||
+      (runbookPackage.nativeColorSystem !== undefined &&
+        colorSystemId ===
+          `color-system:${runbookPackage.slug.replace(/-native$/, "")}`) ||
       findColorSystem(colorSystemId)
     ) {
       return { token: runbookPackage.defaultColorSystem };
@@ -3692,6 +3811,11 @@ export function buildPresentationRunbookInstructionLines(args: {
     pkg.authoringFormat === pkg.outputFormat
       ? `Package output format: ${pkg.outputFormat.toUpperCase()}`
       : "HTML-only template. Author in HTML and deliver PPTX.",
+    ...(pkg.slug === "ambient"
+      ? [
+          `Keep the selected Ambient scene "${colorSystemToken}" on every slide. Set data-color-system and inline color-systems/${colorSystemToken}.css in the shared shell.`,
+        ]
+      : []),
     `Color system token: ${colorSystemToken}`,
     "",
     "To produce the presentation:",

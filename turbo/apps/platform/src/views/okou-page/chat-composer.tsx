@@ -1729,7 +1729,13 @@ export function ComposerPresentationRecommendations({
   const switches = useLastResolved(featureSwitches$);
   const showNewTemplates = switches?.[FeatureSwitchKey.NewTemplate] ?? false;
   const builtIn = (builtinCatalog?.presentations ?? []).filter((item) => {
-    return showNewTemplates || item.slug !== "mediterranean";
+    const isNew =
+      item.slug === "mediterranean" ||
+      item.slug.startsWith("ambient-") ||
+      item.slug === "precision-minimal" ||
+      item.slug === "bold-signal" ||
+      item.slug === "editorial-luxury";
+    return showNewTemplates || !isNew;
   });
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
   const presentationSelection =
