@@ -9,7 +9,7 @@ use std::path::Path;
 
 pub(super) fn consolidate(path: &Path, wal: Option<&SourceFile>) -> io::Result<()> {
     let (pages, page_size, frames) = checkpoint(path).map_err(|_| invalid())?;
-    if let Some(wal) = wal.filter(|file| file.stamp.len != 0) {
+    if let Some(wal) = wal {
         check_wal_extent(wal, page_size, frames)?;
     }
     if pages == 0 || pages.checked_mul(page_size) != Some(path.metadata()?.len()) {

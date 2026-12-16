@@ -53,10 +53,13 @@ impl SessionSource {
         std::fs::create_dir_all(parent)?;
         source.main.copy(&path)?;
         if matches!(self, Self::Antigravity(_)) {
-            if let Some(wal) = &source.wal {
+            // An empty WAL has no frames and SQLite may leave it behind in
+            // rollback mode. Keep its source stamp for the final recheck.
+            let wal = source.wal.as_ref().filter(|file| file.stamp.len != 0);
+            if let Some(wal) = wal {
                 wal.copy(&sidecar(&path, "-wal"))?;
             }
-            sqlite::consolidate(&path, source.wal.as_ref())?;
+            sqlite::consolidate(&path, wal)?;
         }
 
         let file = File::open(&path)?;

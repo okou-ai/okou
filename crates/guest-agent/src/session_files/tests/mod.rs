@@ -96,6 +96,58 @@ fn codex_matches_the_thread_in_a_discoverable_rollout_name() {
 }
 
 #[test]
+fn codex_preserves_embedded_fork_history_only_for_the_observed_thread() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let source = SessionSource::Codex(ID.into());
+    let parent = "8b1866dc-afc8-46b6-a718-a897379857f7";
+    let mut header = serde_json::json!({
+        "type": "session_meta",
+        "payload": {"id": ID, "forked_from_id": parent, "history_mode": "legacy"}
+    });
+    let inherited = serde_json::json!({"type":"session_meta","payload":{"id":parent}});
+    let event = r#"{"type":"event_msg","payload":{"type":"task_complete"}}"#;
+    let history = format!("{header}\n{event}\n{inherited}\n");
+    write(&home, CODEX, history.as_bytes());
+    check_copy(&home, &source, CODEX, history.as_bytes());
+
+    // An inherited header cannot establish ownership or introduce an unrelated ID.
+    let other = serde_json::json!({
+        "type": "session_meta",
+        "payload": {"id": "cda6f446-fafe-4c2a-96f1-3a90355ed1b5"}
+    });
+    for bad in [
+        format!("{inherited}\n{header}\n"),
+        format!("{header}\n{other}\n"),
+    ] {
+        write(&home, CODEX, bad.as_bytes());
+        assert!(source.copy_to(home.path(), out.path()).is_err());
+    }
+    header["payload"]["forked_from_id"] = serde_json::json!("broken");
+    write(&home, CODEX, header.to_string().as_bytes());
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn codex_rejects_an_unknown_history_mode() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let source = SessionSource::Codex(ID.into());
+    let mut header = serde_json::json!({
+        "type": "session_meta",
+        "payload": {"id": ID, "history_mode": "paginated", "history_base": null}
+    });
+    let valid = header.to_string();
+    write(&home, CODEX, valid.as_bytes());
+    check_copy(&home, &source, CODEX, valid.as_bytes());
+    header["payload"]["history_mode"] = serde_json::json!("future");
+    write(&home, CODEX, header.to_string().as_bytes());
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
 fn codex_does_not_publish_a_rollout_missing_its_inherited_history() {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
@@ -141,6 +193,22 @@ fn claude_and_pi_use_the_observed_project_file_and_native_id() {
     let out = tempfile::tempdir().unwrap();
     write(&home, PI, br#"{"type":"session","id":"correlation"}"#);
     assert!(source.copy_to(home.path(), out.path()).is_err());
+}
+
+#[test]
+fn jsonl_requires_line_feeds_between_records_even_after_decompression() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let source = SessionSource::Codex(ID.into());
+    let path = format!("{CODEX}.zst");
+    let history = std::str::from_utf8(ROLLOUT).unwrap().trim_end();
+    let crlf = zstd::stream::encode_all(history.replace('\n', "\r\n").as_bytes(), 1).unwrap();
+    write(&home, &path, &crlf);
+    check_copy(&home, &source, &path, &crlf);
+    let cr = zstd::stream::encode_all(history.replace('\n', "\r").as_bytes(), 1).unwrap();
+    write(&home, &path, &cr);
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
 }
 
 #[test]
@@ -227,6 +295,20 @@ fn rejects_unsafe_sources_and_changed_files() {
         assert!(bad.copy_to(home.path(), out.path()).is_err());
     }
     assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn empty_wal_does_not_invalidate_a_standalone_database() {
+    let home = tempfile::tempdir().unwrap();
+    let path = write(&home, DB, &[]);
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE messages(text TEXT);")
+        .unwrap();
+    let wal = write(&home, &format!("{DB}-wal"), b"");
+    let source = SessionSource::Antigravity(ID.into());
+    check_copy(&home, &source, DB, &fs::read(&path).unwrap());
+    assert_eq!(wal.metadata().unwrap().len(), 0);
 }
 
 #[test]

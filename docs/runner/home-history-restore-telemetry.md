@@ -44,14 +44,19 @@ blocks while copying, so run it outside the async executor.
 
 Codex identifies a thread by the first UUID in
 `rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`. A separate rollout
-UUID can follow a revert. Reject a non-null `session_meta.payload.history_base`
-because it references history in another file that a single-file copy would omit.
+UUID can follow a revert. The first `session_meta` must identify the observed
+thread. A fork can include its parent's metadata in the same file. Follow
+only the declared `forked_from_id` chain. An absent `history_mode` means
+`legacy`. Accept `legacy` and `paginated`, and reject an unknown mode or a
+non-null `history_base` that would require a separate history file.
 
 JSONL validation limits allocations for field names and identity metadata
-while streaming message bodies of any length. Reject malformed records, unsafe
+while streaming message bodies of any length. Separate records with LF or
+CRLF, as the native readers split on LF. Reject malformed records, unsafe
 links, non-regular files, mount crossings and changes to the selected files
-during extraction. Only a successful copy
-returns a private temporary Home and the stored file's length and SHA-256.
+during extraction. An empty SQLite WAL contributes no frames and stays out
+of the copy. Only a successful copy returns a private temporary Home and the
+stored file's length and SHA-256.
 Dropping it discards the copy. Keep the result and errors containing private
 file details out of telemetry.
 
