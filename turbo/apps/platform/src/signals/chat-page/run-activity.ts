@@ -15,26 +15,22 @@ import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-i
 import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
-import { waitForBrowserPaint } from "../utils.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
-
-// Preserve the 900px transcript and composer, with a 320px rail and
-// 32px clearance on each side. Measure the pane, not the browser window.
-const MIN_WIDTH = 1604;
 
 export function createRunActivitySync(
   chatEvents: Pick<ChatEventSignals, "liveRunId$" | "activeRunId$">,
 ) {
   const diagnostics = createLiveDiagnostics(chatEvents.liveRunId$);
-  // null outside the lifetime of a thread with the feature enabled.
-  const wide$ = state<boolean | null>(null);
+  // null outside the lifetime of a thread with the feature enabled. The pane
+  // width only decides in CSS whether the panel is shown.
+  const visible$ = state<boolean | null>(null);
   const activityRunId$ = computed((get) => {
-    return get(wide$) ? get(chatEvents.activeRunId$) : null;
+    return get(visible$) ? get(chatEvents.activeRunId$) : null;
   });
   const syncRun$ = command(({ get, set }, includesTail: boolean) => {
     set(diagnostics.syncRows$, get(activityRunId$), includesTail);
   });
-  return { diagnostics, wide$, syncRun$ };
+  return { diagnostics, visible$, syncRun$ };
 }
 
 function createActivityConnectors(
@@ -82,26 +78,19 @@ export function createRunActivity(
   {
     diagnostics,
     resourceCatalog,
-    containerEl$,
-    wide$,
+    visible$,
     syncVisibleRows$,
   }: {
     diagnostics: ReturnType<typeof createLiveDiagnostics>;
     resourceCatalog: ArtifactCatalogViewSignals;
-    containerEl$: Computed<HTMLElement | null>;
-    wide$: State<boolean | null>;
+    visible$: State<boolean | null>;
     syncVisibleRows$: Command<void, []>;
   },
 ) {
-  const syncLayout$ = command(({ get, set }) => {
-    const previous = get(wide$);
-    if (previous === null) {
-      return;
-    }
-    const width = get(containerEl$)?.clientWidth ?? 0;
-    const wide = !document.hidden && width >= MIN_WIDTH;
-    if (wide !== previous) {
-      set(wide$, wide);
+  const syncVisibility$ = command(({ get, set }) => {
+    const visible = !document.hidden;
+    if (visible !== get(visible$)) {
+      set(visible$, visible);
       set(syncVisibleRows$);
     }
   });
@@ -111,26 +100,21 @@ export function createRunActivity(
     if (!flags[FeatureSwitchKey.ChatRunActivity]) {
       return;
     }
-    set(wide$, false);
     signal.addEventListener(
       "abort",
       () => {
-        set(wide$, null);
+        set(visible$, null);
       },
       { once: true },
     );
     document.addEventListener(
       "visibilitychange",
       () => {
-        set(syncLayout$);
+        set(syncVisibility$);
       },
       { signal },
     );
-    if (!get(containerEl$)) {
-      await waitForBrowserPaint(signal);
-      signal.throwIfAborted();
-    }
-    set(syncLayout$);
+    set(syncVisibility$);
   });
   const current$ = computed((get) => {
     const runId = get(diagnostics.activityRunId$);
@@ -182,5 +166,5 @@ export function createRunActivity(
       frame$: diagnostics.frame$,
     };
   });
-  return { setup$, syncLayout$, current$ };
+  return { setup$, current$ };
 }

@@ -1784,7 +1784,6 @@ interface ChatThreadMessagePipelineOptions {
   chatEvents: ChatEventSignals;
   driveAccountRevision$: Computed<string>;
   activity: ThreadActivitySummarySignals;
-  containerEl$: Computed<HTMLElement | null>;
 }
 
 function createRefreshArtifactPreviewsCommand(
@@ -1817,7 +1816,6 @@ function createChatThreadMessagePipeline({
   chatEvents,
   driveAccountRevision$,
   activity,
-  containerEl$,
   onBrowserPageInput$,
 }: ChatThreadMessagePipelineOptions) {
   const { threadId } = chatActionContext;
@@ -1923,7 +1921,6 @@ function createChatThreadMessagePipeline({
     runActivity: createRunActivity(chatEvents, {
       ...run,
       resourceCatalog: effects.resourceCatalog,
-      containerEl$,
       syncVisibleRows$: renderWindow.syncVisibleRows$,
     }),
     initialEventsReady$: initialEventsReadyView$,
@@ -2482,7 +2479,7 @@ function createRunTracking({
     detach(
       set(messages.runActivity.setup$, signal),
       Reason.Daemon,
-      "Track the thread activity layout",
+      "Track run activity visibility",
     );
     set(messages.sidebar.artifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
@@ -3026,7 +3023,6 @@ export function createChatPanelSignals(
     chatEvents,
     driveAccountRevision$,
     activity,
-    containerEl$: container.containerEl$,
     onBrowserPageInput$: onPageInput$,
   });
   const browserPresence = createBrowserPresenceSignals({
