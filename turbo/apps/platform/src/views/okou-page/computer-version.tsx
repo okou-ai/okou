@@ -1,3 +1,4 @@
+import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
@@ -15,7 +16,6 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
   computerReleases$,
-  hasComputerUpdate,
   updateComputer$,
 } from "../../signals/computer-updates.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";

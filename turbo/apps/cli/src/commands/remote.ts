@@ -1,3 +1,8 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  hasComputerUpdate,
+  stableComputerVersion,
+} from "@okouai/api-contracts/validators/computer-version";
 import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
 import { nodeTunnelServicesSchema } from "@okouai/api-contracts/contracts/node-tunnel";
 import { delegateNodePipe } from "../lib/api/domains/node-tunnel";
@@ -86,6 +91,7 @@ async function readDirectory(inspect?: string) {
     return {
       id,
       serviceSessions: item.serviceSessions,
+      software: item.software,
       kind: connection.kind,
       displayName: connection.displayName,
       lastSeenAt: connection.lastSeenAt,
@@ -111,13 +117,16 @@ type ResolvedConnection = Awaited<
 
 async function resolveConnection(
   connectionId: string,
+  inspect = false,
 ): Promise<ResolvedConnection> {
   if (!uuid().safeParse(connectionId).success) {
     throw new Error(
-      "Invalid --connection-id. Use an exact connection UUID from `okou remote list --json`.",
+      "Invalid connection ID. Use an exact connection UUID from `okou remote list --json`.",
     );
   }
-  const { connections } = await readDirectory();
+  const { connections } = await readDirectory(
+    inspect ? connectionId.toLowerCase() : undefined,
+  );
   const match = connections.find((entry) => {
     return entry.id === connectionId.toLowerCase();
   });
@@ -127,6 +136,86 @@ async function resolveConnection(
   throw new Error(
     `Connection ${connectionId} is unavailable in this Run. Run \`okou remote list --json\` to inspect authorized connections.`,
   );
+}
+
+async function updateComputer(id: string) {
+  const device = await resolveConnection(id, true);
+  if (device.kind !== "desktop" || device.sharedWithMe) {
+    throw new Error("Only the owner can update a Desktop or Node connection.");
+  }
+  const { software, id: deviceId } = device;
+  if (
+    !software?.supportsRemoteUpdate ||
+    !stableComputerVersion.test(software.version)
+  ) {
+    throw new Error(
+      "Remote update unavailable. Update locally on the computer.",
+    );
+  }
+  if (device.status !== "online") {
+    throw new Error(
+      "Cannot confirm the computer is online. Reconnect it first.",
+    );
+  }
+  const client = initClient(remoteDevicesContract, await getClientConfig());
+  const releases = await client.releases();
+  if (releases.status !== 200)
+    handleError(releases, "Cannot read computer releases");
+  const latest = releases.body[software.product];
+  if (!latest || !stableComputerVersion.test(latest)) {
+    throw new Error("Cannot determine the latest stable release.");
+  }
+  const currentVersion = software.version;
+  if (!hasComputerUpdate(currentVersion, latest)) {
+    return { deviceId, status: "current", version: currentVersion };
+  }
+
+  const result = await client.update({
+    params: { deviceId },
+    body: { currentVersion },
+  });
+  if (result.status !== 202)
+    handleError(result, "Cannot request computer update");
+
+  const version = await waitForComputerUpdate(
+    deviceId,
+    software.product,
+    latest,
+  );
+  return {
+    deviceId,
+    status: "updated",
+    previousVersion: currentVersion,
+    version,
+  };
+}
+
+// Delivery is not installation. Only repeat the read, never the request.
+async function waitForComputerUpdate(
+  deviceId: string,
+  product: string,
+  latest: string,
+) {
+  const deadline = Date.now() + 180_000;
+  for (;;) {
+    const host = await resolveConnection(deviceId, true);
+    const version = host.software?.version;
+    if (
+      host.status === "online" &&
+      host.software?.product === product &&
+      version &&
+      (version === latest || hasComputerUpdate(latest, version))
+    ) {
+      return version;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new Error(
+        `Update requested but unconfirmed. Check \`okou remote show ${deviceId}\` before requesting another update.`,
+      );
+    }
+    await sleep(Math.min(5000, remaining));
+  }
 }
 
 function approvalService(
@@ -257,6 +346,9 @@ function describeConnection(device: ResolvedConnection) {
     device;
   const parts = [`${displayName} (${id})`];
   if (status) parts.push(status);
+  if (device.software) {
+    parts.push(`${device.software.product} v${device.software.version}`);
+  }
   if (ablyLatencyMs !== undefined)
     parts.push(`Ably ${ablyLatencyMs} ms (${networkQuality})`);
   if (device.sharedWithMe) parts.push("shared with me");
@@ -542,17 +634,35 @@ export function createRemoteCommand(): Command {
     .option("--json")
     .action(
       withErrorHandler(async (id: string, options: { json?: boolean }) => {
-        const { connections } = await readDirectory(
-          uuid().parse(id).toLowerCase(),
-        );
-        const connection = connections.find((item) => {
-          return item.id === id.toLowerCase();
-        });
-        if (!connection) throw new Error("Connection unavailable in this Run");
+        const connection = await resolveConnection(id, true);
         console.log(
           options.json
             ? JSON.stringify(describePermissions(connection))
             : describeConnection(connection),
+        );
+      }),
+    );
+  remote
+    .command("update", {
+      hidden: !decodeSandboxTokenPayload()?.capabilities.includes(
+        "computer-use:update",
+      ),
+    })
+    .description(
+      "Update an owned Desktop or Node to the latest stable release and verify reconnection. Restarting Node can interrupt active sessions.",
+    )
+    .argument("<connection-id>")
+    .option("--json", "Print the verified version as JSON")
+    .action(
+      withErrorHandler(async (id: string, options: { json?: boolean }) => {
+        assertCapability("computer-use:update", "Remote computer updates");
+        const result = await updateComputer(id);
+        console.log(
+          options.json
+            ? JSON.stringify(result)
+            : result.status === "current"
+              ? `Already up to date (v${result.version})`
+              : `Updated to v${result.version} and reconnected`,
         );
       }),
     );

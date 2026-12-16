@@ -72,6 +72,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.RemoteComputerUpdates]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Let agents update your own Desktop and Node installations through okou remote update.",
+    enabled: true,
+  },
   [FeatureSwitchKey.PiDelegation]: {
     maintainer: "ethan@okou.ai",
     description:
