@@ -925,7 +925,6 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       const first = "a".repeat(4096);
       const second = "b".repeat(4096);
       const requests: string[] = [];
-      context.mocks.signalTimers.delay.mockResolvedValue(undefined);
       server.use(
         http.post(
           "https://api.telegram.org/:bot/sendMessage",
