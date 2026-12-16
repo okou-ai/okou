@@ -74,6 +74,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Browse website examples by purpose and search them in the composer tray. Requires composerTrayCategories.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.Computers]: {
     maintainer: "ethan@okou.ai",
