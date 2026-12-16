@@ -68,6 +68,7 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
         val model = create(false, identity)
         model.open(existing)
         runCurrent()
+        val sent = CompletableDeferred<Unit>()
         val voice =
             VoiceInput(
                 ComposerTextController(JournalEditor(TextFieldState()), model, existing),
@@ -77,14 +78,11 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
                 record = { VoiceResult(wave, VoiceAction.Send) },
             ) {
                 model.send(existing)
-                true
+                sent.complete(Unit)
             }
         voice.start(true)
         voice.start(true)
-        model.uiState.first {
-            it.attachments(existing).singleOrNull()?.reference != null ||
-                service.requests.isNotEmpty()
-        }
+        sent.await()
         advanceUntilIdle()
         val request = service.requests.single()
         assertEquals(true, request.hasTextContent)
@@ -97,6 +95,35 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
             )
         assertEquals(HistoryBlockKind.Voice, blocks.single().kind)
         assertTrue(isStrictUuid(blocks.single().voiceClipIds.single()))
+    }
+
+    @Test
+    fun silenceKeepsOriginalAudioAndTextWithoutDispatch() = check { service, _, create ->
+        service.enableAttachments()
+        val model = create(false, identity)
+        model.open(existing)
+        runCurrent()
+        model.edit(existing, "Keep")
+        val editor = JournalEditor(TextFieldState("Keep", TextRange(0, 4)))
+        val voice =
+            VoiceInput(
+                ComposerTextController(editor, model, existing),
+                existing.key,
+                Speech(null),
+                null,
+                record = { VoiceResult(wave, VoiceAction.Text) },
+            ) {
+                error("Nothing should be sent")
+            }
+        voice.start(false)
+        val ready =
+            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
+        val clip = ready.attachments(existing).single()
+        assertEquals("Keep", editor.text)
+        assertEquals(TextRange(0, 4), editor.selection)
+        assertTrue(clip.voice)
+        assertTrue(model.attachmentFile(clip.key).readBytes().contentEquals(wave))
+        assertTrue(service.requests.isEmpty())
     }
 
     @Test

@@ -1245,7 +1245,7 @@ internal fun ChatComposerField(
                             LaunchedWhenInteractive(editorFocus) { editorFocus.requestFocus() }
                         }
                     }
-                    if (showMic && voice != null) {
+                    if (showMic) {
                         VoiceMicButton(
                             voice.input,
                             voice.request,

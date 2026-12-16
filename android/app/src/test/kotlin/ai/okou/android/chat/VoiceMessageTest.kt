@@ -41,6 +41,27 @@ class VoiceMessageTest {
     }
 
     @Test
+    fun suggestionHandoffKeepsClipsSeparateFromOpaquePartsAndOrdinaryFiles() {
+        val clip = voiceReference(first)
+        val parts =
+            listOf(
+                Json.parseToJsonElement("""{"type":"additional_info","text":"Context"}""")
+                    .jsonObject,
+                voicePart(listOf(clip)),
+                textDraftPart("Hello"),
+            )
+        val draft = checkNotNull(handoffDraftContent(parts, listOf(clip)))
+        assertEquals(listOf(clip), draft.attachments)
+        val updated =
+            plainDraftDocument("Edited", draft.attachments, draft.structuredParts, draft.mentions)
+        assertEquals(
+            listOf("voice", "additional_info", "text"),
+            checkNotNull(updated.messageParts()).map { it.stringField("type") },
+        )
+        assertEquals(listOf(clip), updated.structuredContent()?.attachments)
+    }
+
+    @Test
     fun unsupportedVoiceDocumentsRemainUntouched() {
         val invalid =
             listOf(

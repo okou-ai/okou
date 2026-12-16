@@ -109,7 +109,10 @@ internal class VoiceInput(
                 if (!session.interrupted) error = R.string.voice_record_failed
                 return@launch
             }
-            val action = if (session.interrupted) VoiceAction.Draft else result.action
+            val action =
+                if (session.interrupted || model.uiState.value.draftKey(target) != draftKey)
+                    VoiceAction.Draft
+                else result.action
             when (action) {
                 VoiceAction.Draft -> save(result.wav)
                 VoiceAction.Text -> dictate(input, result.wav, null)
@@ -128,6 +131,7 @@ internal class VoiceInput(
     }
 
     private fun sendAfterUpload(key: String, input: DictationTarget) {
+        val destination = model.uiState.value.entry(target).sendDestination
         sending = true
         pending =
             model.viewModelScope.launch {
@@ -139,6 +143,7 @@ internal class VoiceInput(
                                 clip?.key != key ||
                                 clip.reference != null ||
                                 clip.failure != null ||
+                                state.entry(target).sendDestination != destination ||
                                 state.entry(target).text.isNotEmpty() ||
                                 state.mentions(target).isNotEmpty()
                         }
@@ -148,13 +153,14 @@ internal class VoiceInput(
                         state.draftKey(target) == draftKey &&
                             clip?.key == key &&
                             clip.reference != null &&
+                            state.entry(target).sendDestination == destination &&
                             input.text.isEmpty() &&
                             input.mentions.isEmpty() &&
                             snapshot() == input &&
                             state.canSend(target) &&
                             state.attachmentSkip(target) == null
                     ) {
-                        send()
+                        val _ = send()
                     }
                 } finally {
                     sending = false

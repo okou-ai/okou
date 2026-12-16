@@ -165,12 +165,13 @@ internal fun handoffDraftContent(
     parts: List<JsonObject>,
     files: List<ChatAttachmentReference>,
 ): EditableDraftContent? {
-    hydrateEditableDraftParts(parts, files)?.let {
+    val ordinaryFiles = files.filterNot { it.voice }
+    hydrateEditableDraftParts(parts, ordinaryFiles)?.let {
         return it
     }
     if (
         parts.isEmpty() ||
-            files.map { it.id }.toSet() !=
+            ordinaryFiles.map { it.id }.toSet() !=
                 parts
                     .mapNotNull {
                         it.stringField("fileId").takeIf { _ -> it.stringField("type") == "file" }
@@ -183,7 +184,14 @@ internal fun handoffDraftContent(
     wireMessage(parts)
     val mentions = mutableListOf<ComposerInlineMention>()
     var cursor = 0
-    val layout = parts.map { part ->
+    val clips = mutableListOf<ChatAttachmentReference>()
+    val layout = parts.mapNotNull { part ->
+        if (part.stringField("type") == "voice") {
+            val ids = part.voiceClipIds() ?: return null
+            if (clips.size + ids.size > MaxVoiceClips) return null
+            clips.addAll(ids.map(::voiceReference))
+            return@mapNotNull null
+        }
         val target = part.mentionTarget()
         if (target == null) {
             if (part.stringField("type") == "text")
@@ -196,7 +204,7 @@ internal fun handoffDraftContent(
             textDraftPart(label)
         }
     }
-    return EditableDraftContent(layout.draftText(), files, layout, mentions)
+    return EditableDraftContent(layout.draftText(), ordinaryFiles + clips, layout, mentions)
 }
 
 internal fun wireMessage(parts: List<JsonObject>): SendRequestVariant1UserMessage =

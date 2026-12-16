@@ -33,6 +33,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.Player
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal class VoicePlayback(val service: VoiceService, val workspace: String) {
     var active by mutableStateOf<Any?>(null)
@@ -72,26 +74,29 @@ internal fun VoicePlayer(
     DisposableEffect(owner, interactive, enabled) { onDispose { stop() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { stop() }
     val position = remember(owner, index) { mutableLongStateOf(0L) }
-    if (active && playback != null) {
+    if (active) {
         key(owner, index) {
             val fileId = ids.getOrNull(index)
             var content by remember { mutableStateOf<ArtifactContent.Media?>(null) }
-            if (local == null && fileId != null) {
-                LaunchedWhenInteractive(fileId) {
-                    try {
-                        val url = playback.service.resolve(fileId)
+            var readable by remember { mutableStateOf<File?>(null) }
+            LaunchedWhenInteractive(owner, fileId) {
+                try {
+                    if (local != null && withContext(Dispatchers.IO) { local.isFile }) {
+                        readable = local
+                    } else {
+                        val url = playback.service.resolve(checkNotNull(fileId))
                         content =
                             ArtifactContent.Media(
                                 url,
                                 video = false,
                                 cacheKey = "voice:${playback.workspace}:$fileId",
                             )
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        failed = true
-                        stop()
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed = true
+                    stop()
                 }
             }
             val controller =
@@ -101,7 +106,7 @@ internal fun VoicePlayer(
                     active = true,
                     paging = false,
                     autoPlay = true,
-                    localFile = local,
+                    localFile = readable,
                     playerOpened = remember { mutableStateOf(false) },
                     playbackPosition = position,
                     failed = failed,
