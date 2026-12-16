@@ -1,5 +1,6 @@
 import type { ChatThreadRowSignals } from "./chat-thread-rows.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
+import { equalArrays } from "../../lib/equality.ts";
 import { onRef, waitForAnimationFrame } from "../utils.ts";
 import type { ChatEventGroup } from "./chat-event.ts";
 import { isRenderableAssistantEvent } from "./chat-event-display.ts";
@@ -501,3 +502,30 @@ export function createTranscriptPages(
 }
 
 export type TranscriptPages = ReturnType<typeof createTranscriptPages>;
+
+type TranscriptLayout = ReturnType<TranscriptPages["layout$"]["read"]>;
+
+// The list owns page geometry and row order. Each row subscribes to its own
+// model, so streaming text can change while the same row stays in place.
+export function sameTranscriptLayout(
+  previous: TranscriptLayout,
+  next: TranscriptLayout,
+): boolean {
+  if (previous === next) {
+    return true;
+  }
+  if (!previous || !next) {
+    return false;
+  }
+  return (
+    previous.first === next.first &&
+    previous.before === next.before &&
+    previous.after === next.after &&
+    equalArrays(previous.pages, next.pages, (a, b) => {
+      return a.key === b.key && a.start === b.start && a.end === b.end;
+    }) &&
+    equalArrays(previous.rows, next.rows, (a, b) => {
+      return equalArrays(a, b);
+    })
+  );
+}
