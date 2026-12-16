@@ -128,7 +128,10 @@ sheet keep every clip accessible by scrolling the sheet body. Return to
 the editor for dictation. Each clip uses
 the private attachment staging and retry lifecycle, with up to 32 clips and
 25 MiB of audio per message. Sync ordered clip IDs in a voice part, separate
-from ordinary file parts and draft attachments. Apply the [attachment upload
+from ordinary file parts and draft attachments. When inserting a suggestion,
+prepend its clips and preserve every occurrence in the existing draft.
+Clips that reference the same recording remain independently removable.
+Apply the [attachment upload
 and skip rules](#attachments) to recordings too. Show the inline retry action
 in the waveform area, keeping the play, To text and delete buttons in place.
 Keep the row height stable through upload, failure and retry. In a narrow

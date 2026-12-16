@@ -547,18 +547,20 @@ internal class ChatComposerOwner(
                     !localOwnsDraft ||
                         local.structuredParts == null && remote.structuredParts != null
                 val existingFiles =
-                    if (keepRemote)
-                        remote.attachments.map { reference ->
-                            local.attachments.firstOrNull { it.reference?.id == reference.id }
-                                ?: reference.restoredAttachment()
-                        }
-                    else emptyList()
+                    if (keepRemote) remote.restoreAttachments(local.attachments) else emptyList()
                 val retainedFiles = if (localOwnsDraft) local.attachments else emptyList()
+                val suggestedFiles = preset.attachments.map { it.restoredAttachment() }
                 val files =
-                    (retainedFiles +
-                            existingFiles +
-                            preset.attachments.map { it.restoredAttachment() })
+                    (retainedFiles + existingFiles + suggestedFiles)
+                        .filterNot { it.voice }
                         .distinctBy { it.reference?.id ?: it.key }
+                // A remote row can also be in the retained local draft. Only collapse that row,
+                // never distinct occurrences of the same recording or an ordinary file.
+                val clips =
+                    (suggestedFiles + existingFiles + retainedFiles)
+                        .filter { it.voice }
+                        .distinctBy { it.key }
+                if (clips.size > MaxVoiceClips) throw ApiFailure.IncompatibleResponse()
                 val references = files.mapNotNull { it.reference }
                 val existingParts = buildList {
                     if (keepRemote) addAll(checkNotNull(original.messageParts()))
@@ -591,6 +593,7 @@ internal class ChatComposerOwner(
                         add(textDraftPart("\n\n"))
                     addAll(existingParts)
                 }
+                    .filterNot { it.stringField("type") == "voice" }
                     .withDraftFiles(references)
                 val content =
                     handoffDraftContent(parts, references)
@@ -601,7 +604,7 @@ internal class ChatComposerOwner(
                         dirty = true,
                         revision = local.revision + 1,
                         source = key,
-                        attachments = files,
+                        attachments = files + clips,
                         structuredParts = content.structuredParts,
                         mentions = content.mentions,
                     )

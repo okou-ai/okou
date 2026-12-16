@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,10 +43,10 @@ import org.robolectric.annotation.GraphicsMode
 class VoiceGestureTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test
-    fun holdTracksBothBubblesAndConsumesReleaseWithoutStartingTapRecording() {
-        var recording by mutableStateOf<VoiceCapture?>(null)
-        val requests = mutableListOf<Boolean>()
+    private var recording by mutableStateOf<VoiceCapture?>(null)
+    private val requests = mutableListOf<Boolean>()
+
+    private fun holdMic(): SemanticsNodeInteraction {
         compose.setContent {
             OkouTheme(false) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
@@ -65,6 +66,12 @@ class VoiceGestureTest {
         mic.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(1000)
         compose.runOnIdle { assertEquals(listOf(true), requests) }
+        return mic
+    }
+
+    @Test
+    fun holdTracksBothBubblesAndConsumesReleaseWithoutStartingTapRecording() {
+        val mic = holdMic()
         compose
             .onNodeWithText(compose.activity.getString(R.string.voice_release_draft))
             .assertIsDisplayed()
@@ -88,6 +95,24 @@ class VoiceGestureTest {
         compose.runOnIdle {
             assertEquals(listOf(true, false), requests)
             assertEquals(false, recording?.holding)
+        }
+    }
+
+    @Test
+    fun secondPointerDisarmsTheHighlightedSendTarget() {
+        val mic = holdMic()
+        mic.performTouchInput { moveTo(center - Offset(28.dp.toPx(), 132.dp.toPx())) }
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.voice_release_send))
+            .assertIsDisplayed()
+        mic.performTouchInput {
+            down(1, center)
+            up(1)
+            up(0)
+        }
+        compose.runOnIdle {
+            assertEquals(VoiceAction.Draft, recording?.recorder?.requestedAction)
+            assertEquals(listOf(true), requests)
         }
     }
 

@@ -161,6 +161,16 @@ internal fun ComposerDraft.structuredContent(): EditableDraftContent? {
     return handoffDraftContent(parts, files)
 }
 
+/** Each occurrence of a recording owns a separate row, even when file IDs repeat. */
+internal fun EditableDraftContent.restoreAttachments(
+    local: List<DraftChatAttachment>,
+): List<DraftChatAttachment> {
+    val available = local.groupBy { it.reference }.mapValues { (_, files) -> ArrayDeque(files) }
+    return attachments.map { reference ->
+        available[reference]?.removeFirstOrNull() ?: reference.restoredAttachment()
+    }
+}
+
 internal fun handoffDraftContent(
     parts: List<JsonObject>,
     files: List<ChatAttachmentReference>,

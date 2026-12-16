@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
@@ -33,6 +35,68 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
 
         override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int) =
             transcript
+    }
+
+    @Test
+    fun suggestionPreservesRepeatedClipsAndAnOrdinaryFileWithTheSameId() =
+        check { service, _, create ->
+            val remote = ServerDraftTarget(CHAT_PERSONAL)
+            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
+            val intro = voiceReference("22222222-2222-4222-8222-222222222222")
+            val file = ChatAttachmentReference(clip.id, "audio.wav", "audio/wav", 512, "/audio")
+            service.drafts[remote] = plainDraftDocument("Old", listOf(file, clip, clip))
+            val model = create(false, identity)
+            model.open(existing)
+            advanceUntilIdle()
+            val before = model.uiState.value.attachments(existing).filter { it.voice }
+            val suggestion = plainDraftDocument("New", listOf(intro))
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion, syncDraft = true)
+            advanceUntilIdle()
+
+            val rows = model.uiState.value.attachments(existing)
+            val clips = rows.filter { it.voice }
+            assertEquals(listOf(intro, clip, clip), clips.map { it.reference })
+            assertEquals(before, clips.drop(1))
+            assertEquals(4, rows.map { it.key }.toSet().size)
+            assertEquals(
+                plainDraftDocument("New\n\nOld", listOf(file, intro, clip, clip)),
+                service.drafts[remote],
+            )
+
+            model.removeAttachment(clips[1].key)
+            advanceUntilIdle()
+            assertEquals(
+                plainDraftDocument("New\n\nOld", listOf(file, intro, clip)),
+                service.drafts[remote],
+            )
+            model.send(existing)
+            advanceUntilIdle()
+            assertEquals(
+                wireMessage(
+                    composerMessageParts("New\n\nOld", emptyList(), listOf(file, intro, clip)),
+                ),
+                service.requests.single().userMessage,
+            )
+        }
+
+    @Test
+    fun suggestionExceedingClipLimitLeavesTheEntireDraftUntouched() = check { service, _, create ->
+        val remote = ServerDraftTarget(CHAT_PERSONAL)
+        val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
+        val original = plainDraftDocument("Old", List(MaxVoiceClips) { clip })
+        service.drafts[remote] = original
+        val model = create(false, identity)
+        model.open(existing)
+        advanceUntilIdle()
+        val suggestion = plainDraftDocument("New", listOf(clip))
+        val error = runCatching {
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion, syncDraft = true)
+        }
+        advanceUntilIdle()
+        assertTrue(error.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        assertEquals(original, service.drafts[remote])
+        assertEquals("Old", model.uiState.value.entry(existing).text)
+        assertEquals(MaxVoiceClips, model.uiState.value.attachments(existing).size)
     }
 
     @Test

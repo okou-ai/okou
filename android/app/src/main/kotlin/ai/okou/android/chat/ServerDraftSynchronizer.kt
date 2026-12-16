@@ -124,17 +124,7 @@ internal class ServerDraftSynchronizer(
                                     localReferences != remote.attachments ||
                                     local.structuredParts != remote.structuredParts)
                         ) {
-                            val unmatched =
-                                local.attachments
-                                    .groupBy { it.reference }
-                                    .mapValues { (_, files) ->
-                                        ArrayDeque(files)
-                                    }
-                            val attachments =
-                                remote.attachments.map { reference ->
-                                    unmatched[reference]?.removeFirstOrNull()
-                                        ?: reference.restoredAttachment()
-                                }
+                            val attachments = remote.restoreAttachments(local.attachments)
                             replace(
                                 journal.copy(
                                     drafts =
@@ -148,7 +138,9 @@ internal class ServerDraftSynchronizer(
                                                 )),
                                 ),
                             )
-                            unmatched.values.flatten().forEach { discardAttachment(it.key) }
+                            (local.attachments - attachments.toSet()).forEach {
+                                discardAttachment(it.key)
+                            }
                         }
                         val opened = openedTarget
                         if (
