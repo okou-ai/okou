@@ -19,6 +19,7 @@ import { availableIdleDbConnections, db$, writeDb$ } from "../external/db";
 import { currentRunnerDispatchTransport } from "../external/runner-dispatch-transport";
 import { warmRunnerDispatchOrigin } from "../external/runner-ingress";
 import { isCanonicalRunnerHostname } from "@okouai/api-contracts/contracts/runner-dispatch";
+import type { WarmRunnerHint } from "./runner-reuse-preference";
 import { withPgPoolAcquisitionCapture } from "../../lib/db-instrumentation";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { notifyBrowserUserActionCallback$ } from "./browser-user-action-callback.service";
@@ -1130,8 +1131,7 @@ interface ExistingSendThread {
   readonly kind: "existing";
   readonly threadId: string;
   readonly runSettings: ThreadRunSettings;
-  readonly current: ThreadRunSettings &
-    Pick<ExistingSendThreadRow, "warmRunnerHostname">;
+  readonly current: ThreadRunSettings;
   /** The replaced model the input's captured successor rewrites. */
   readonly replacedModel?: string;
 }
@@ -1151,6 +1151,7 @@ function normalSendInputFacts(
     "id" | "userMessage" | "modelSelection" | "sourceNodeAccess"
   >,
   sourceAutonomyBudget: number | null,
+  warmedBlankRunnerHostname?: string,
 ): EnqueuedChatInputFacts {
   return {
     orgId: args.orgId,
@@ -1173,6 +1174,9 @@ function normalSendInputFacts(
     ...(args.enqueueTiming
       ? { enqueueObservationId: args.enqueueTiming.observationId }
       : {}),
+    ...(warmedBlankRunnerHostname === undefined
+      ? {}
+      : { warmedBlankRunnerHostname }),
   };
 }
 
@@ -2595,6 +2599,7 @@ interface NormalSendAdmitPrefetch {
 interface NormalSendBootstrap {
   readonly context: AgentRunContextSignals;
   readonly existingThread: Promise<ExistingSendThreadRow | null> | undefined;
+  readonly warmRunnerHint: Promise<WarmRunnerHint | null>;
   readonly inputId: string;
   readonly admitPrefetch: NormalSendAdmitPrefetch;
   readonly authorize: ReturnType<
@@ -2872,6 +2877,8 @@ const startNormalSendReads$ = command(
     const { context } = graph;
     const existingThread =
       body.threadId === undefined ? undefined : get(graph.existingThread$);
+    const warmRunnerHint = get(graph.warmRunnerHint$);
+    waitUntil(settle(warmRunnerHint));
     waitUntil(settle(get(context.modelFacts$)));
     const memberMetadata = get(context.memberMetadata$);
     waitUntil(settle(memberMetadata));
@@ -2926,6 +2933,7 @@ const startNormalSendReads$ = command(
     return {
       context,
       existingThread,
+      warmRunnerHint,
       inputId,
       admitPrefetch,
       ...attachmentPreparation,
@@ -2967,6 +2975,7 @@ const prepareNormalSendContext$ = command(
     const {
       context,
       existingThread,
+      warmRunnerHint,
       inputId,
       admitPrefetch,
       authorize,
@@ -2988,12 +2997,15 @@ const prepareNormalSendContext$ = command(
     if ("status" in prepared) {
       return prepared;
     }
+    const resolvedWarmRunnerHint = await warmRunnerHint;
+    signal.throwIfAborted();
     return {
       ...prepared,
       models,
       args,
       context,
       existing,
+      warmRunnerHint: resolvedWarmRunnerHint,
       inputId,
       admitPrefetch,
       attachmentRecords,
@@ -3041,11 +3053,17 @@ const publishPreparedNormalSend$ = command(
       readonly context: AgentRunContextSignals;
       readonly admitPrefetch: NormalSendAdmitPrefetch;
       readonly attachmentRecords?: IncomingAttachmentRecords;
+      readonly warmedBlankRunnerHostname?: string;
     },
     signal: AbortSignal,
   ) => {
     const { thread, event } = publication.input;
-    const { context, admitPrefetch, attachmentRecords } = publication;
+    const {
+      context,
+      admitPrefetch,
+      attachmentRecords,
+      warmedBlankRunnerHostname,
+    } = publication;
     const requestInput = normalSendInputFacts(
       args,
       thread.threadId,
@@ -3053,6 +3071,7 @@ const publishPreparedNormalSend$ = command(
       event.agentRunContext === undefined
         ? null
         : publication.input.sourceAutonomyBudget,
+      warmedBlankRunnerHostname,
     );
     const committed = await set(
       appendNormalSendInput$,
@@ -3145,6 +3164,7 @@ function preparedNormalSendPublication(
     | "attachmentRecords"
     | "chatRunSource"
     | "sourceAutonomyBudget"
+    | "warmRunnerHint"
   >,
   input: {
     readonly event: ReturnType<typeof preparedNormalSendEvent>;
@@ -3154,6 +3174,7 @@ function preparedNormalSendPublication(
   return {
     args,
     thread,
+    warmRunnerHint: prepared.warmRunnerHint,
     publication: {
       input: {
         thread,
@@ -3282,6 +3303,24 @@ const prepareNormalSendPublicationInput$ = command(
   },
 );
 
+function warmNormalSendRunnerOrigin(
+  warmRunnerHint: WarmRunnerHint | null,
+): string | undefined {
+  if (!warmRunnerHint || !isCanonicalRunnerHostname(warmRunnerHint.hostname)) {
+    return undefined;
+  }
+  const warmed = warmRunnerDispatchOrigin(warmRunnerHint.hostname);
+  if (
+    warmRunnerHint.source === "blank" &&
+    (warmed?.state === "connecting" ||
+      warmed?.state === "ready" ||
+      warmed?.state === "skipped_free")
+  ) {
+    return warmRunnerHint.hostname;
+  }
+  return undefined;
+}
+
 export const sendNormalEvent$ = command(
   async (
     { set },
@@ -3297,17 +3336,21 @@ export const sendNormalEvent$ = command(
     if ("status" in prepared) {
       return prepared;
     }
-    const { args, thread, publication } = prepared;
+    const { args, thread, publication, warmRunnerHint } = prepared;
     // Overlap TLS with publication. The pick still warms its ranked host
     // independently, sharing this entry only when the origins match.
-    const host =
-      thread.kind === "existing" ? thread.current.warmRunnerHostname : null;
-    if (host && isCanonicalRunnerHostname(host)) {
-      warmRunnerDispatchOrigin(host);
-    }
+    const warmedBlankRunnerHostname =
+      warmNormalSendRunnerOrigin(warmRunnerHint);
     const enqueued = await settle(
       measureChatEnqueue(args.enqueueTiming, "publication", async () => {
-        return await set(publishPreparedNormalSend$, args, publication, signal);
+        return await set(
+          publishPreparedNormalSend$,
+          args,
+          warmedBlankRunnerHostname === undefined
+            ? publication
+            : { ...publication, warmedBlankRunnerHostname },
+          signal,
+        );
       }),
       signal,
     );

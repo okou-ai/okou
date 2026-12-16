@@ -610,6 +610,7 @@ function createIdentityContext(
   return {
     context,
     existingThread$: memberContext.existingThread$,
+    warmRunnerHint$: memberContext.warmRunnerHint$,
     globalModelCatalog$: globalReferences.catalog$,
   };
 }

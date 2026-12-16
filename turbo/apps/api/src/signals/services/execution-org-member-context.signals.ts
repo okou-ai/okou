@@ -37,7 +37,10 @@ import {
 } from "./execution-org-context.service";
 import { memberModelSourcesAggregate } from "./model-source-context.service";
 import { platformTaskThreadCondition } from "./platform-task-thread.service";
-import { predecessorWarmHostnameSql } from "./runner-reuse-preference";
+import {
+  threadWarmRunnerHintSql,
+  type WarmRunnerHint,
+} from "./runner-reuse-preference";
 
 const rawDecoder = zodDriverValueDecoder(zUnknown());
 const orgRowSchema = object({
@@ -61,7 +64,6 @@ export type ExistingSendThreadRow = Pick<
   keyof typeof existingSendThreadColumns
 > & {
   readonly isPlatformTaskThread: boolean;
-  readonly warmRunnerHostname: string | null;
 };
 
 async function readObservedExecutionSnapshot<T>(
@@ -148,6 +150,11 @@ export function createExecutionOrgMemberContext(
     const selection = {
       org: orgRow.mapWith(rawDecoder),
       member: memberRows.mapWith(memberRowsDecoder),
+      warmRunnerHint: threadWarmRunnerHintSql(
+        options.warmRunnerGroup,
+        at,
+        existingThreadId === undefined ? "new" : "existing",
+      ),
       ...(sharedGlobalModels ? {} : globalModelSnapshotFields()),
     };
     const root = sql`(SELECT 1) AS execution_snapshot`;
@@ -164,10 +171,6 @@ export function createExecutionOrgMemberContext(
               ...selection,
               existingThread: {
                 ...existingSendThreadColumns,
-                warmRunnerHostname: predecessorWarmHostnameSql(
-                  options.warmRunnerGroup,
-                  at,
-                ),
                 isPlatformTaskThread: platformTaskThreadCondition({
                   ...owner,
                   threadId: existingThreadId,
@@ -221,6 +224,11 @@ export function createExecutionOrgMemberContext(
       return (await get(snapshot$)).existingThread;
     },
   );
+  const warmRunnerHint$ = computed(
+    async (get): Promise<WarmRunnerHint | null> => {
+      return (await get(snapshot$)).warmRunnerHint;
+    },
+  );
   return {
     globalModels:
       sharedGlobalModels ?? createGlobalModelContext(snapshot$, observeTiming),
@@ -231,5 +239,6 @@ export function createExecutionOrgMemberContext(
     packCredits$,
     memberModels$,
     existingThread$,
+    warmRunnerHint$,
   };
 }

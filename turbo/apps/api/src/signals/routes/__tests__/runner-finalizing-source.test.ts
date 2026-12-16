@@ -27,6 +27,10 @@ import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import {
+  withRunnerDispatchTransport,
+  type RunnerDispatchWarmOrigin,
+} from "../../external/runner-dispatch-transport";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -306,7 +310,7 @@ function createRunnerRegistry(group: string) {
       readonly ingressServiceActive?: boolean;
       readonly disposition?: (
         envelope: DispatchEnvelope,
-      ) => "busy" | "rejected";
+      ) => "accepted" | "busy" | "rejected";
     } = {},
   ): Promise<RegisteredRunner> {
     const runnerId = options.runnerId ?? randomUUID();
@@ -450,10 +454,7 @@ function createRunnerRegistry(group: string) {
   };
 }
 
-async function setupTerminalPredecessor(
-  status: "completed" | "cancelled" | "failed",
-  initialize: boolean,
-) {
+async function setupRunnerWorkspace() {
   const clock = now();
   mockNow(clock);
   const completedAtIso = nowDate().toISOString();
@@ -474,10 +475,7 @@ async function setupTerminalPredecessor(
 
   const registry = createRunnerRegistry(group);
 
-  const [runnerA] = await Promise.all([
-    registry.registerRunner({
-      heartbeatGeneration: 7,
-    }),
+  await Promise.all([
     (async () => {
       context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
         id: orgId,
@@ -506,14 +504,13 @@ async function setupTerminalPredecessor(
     ),
   ]);
 
-  async function launchChatRun(args: {
+  async function sendChatMessage(args: {
     readonly prompt: string;
     readonly threadId?: string;
     readonly model?: string | null;
   }) {
-    const beforeCount = registry.acceptedCount();
     signIn(actor);
-    const sent = await accept(
+    return await accept(
       chatEventsApi.send({
         headers: SESSION_HEADERS,
         body: {
@@ -530,6 +527,17 @@ async function setupTerminalPredecessor(
       }),
       [201],
     );
+  }
+
+  async function launchChatRun(args: {
+    readonly prompt: string;
+    readonly threadId?: string;
+    readonly model?: string | null;
+    readonly onSent?: () => void;
+  }) {
+    const beforeCount = registry.acceptedCount();
+    const sent = await sendChatMessage(args);
+    args.onSent?.();
     await flushWaitUntilForTest();
     const dispatch = registry.latestAcceptedDispatch(beforeCount);
     const runId = dispatch.envelope.executionContext.runId;
@@ -546,6 +554,43 @@ async function setupTerminalPredecessor(
       trackedEntry,
     };
   }
+
+  async function readRunStatus(threadId: string, runId: string) {
+    return (await runs.readThreadRunOutcome(actor, threadId, runId)).status;
+  }
+
+  return {
+    actor,
+    clock,
+    completedAtIso,
+    group,
+    registry,
+    sendChatMessage,
+    launchChatRun,
+    readRunStatus,
+    trackRun(runId: string, sandboxToken: string) {
+      return tracker.track(actor, runId, sandboxToken);
+    },
+  };
+}
+
+async function setupTerminalPredecessor(
+  status: "completed" | "cancelled" | "failed",
+  initialize: boolean,
+) {
+  const workspace = await setupRunnerWorkspace();
+  const {
+    actor,
+    clock,
+    completedAtIso,
+    group,
+    registry,
+    launchChatRun,
+    readRunStatus,
+  } = workspace;
+  const runnerA = await registry.registerRunner({
+    heartbeatGeneration: 7,
+  });
 
   const predecessor = await launchChatRun({
     prompt: "Preserve terminal home state",
@@ -611,10 +656,6 @@ async function setupTerminalPredecessor(
   );
   await flushWaitUntilForTest();
   predecessor.trackedEntry.done = true;
-
-  async function readRunStatus(threadId: string, runId: string) {
-    return (await runs.readThreadRunOutcome(actor, threadId, runId)).status;
-  }
 
   return {
     actor,
@@ -1182,4 +1223,364 @@ describe("Independent finalizing resource dispatch", () => {
       expect(firstInNewThread.execution.isFirstRun).toBeTruthy();
     },
   );
+});
+
+describe("Blank Runner TLS pre-warming", () => {
+  function withRecordedWarmup<T>(
+    warmOrigin: (origin: string) => RunnerDispatchWarmOrigin | undefined,
+    work: () => Promise<T>,
+  ) {
+    return withRunnerDispatchTransport({ request: fetch, warmOrigin }, work);
+  }
+
+  it.each([{ state: "connecting" }, { state: "skipped_free" }] as const)(
+    "pre-warms one equal-headroom Blank origin before publication and aligns dispatch ($state)",
+    async ({ state }) => {
+      const workspace = await setupRunnerWorkspace();
+      const runners = await Promise.all([
+        workspace.registry.registerRunner(),
+        workspace.registry.registerRunner(),
+        workspace.registry.registerRunner(),
+      ]);
+      const hostnameByRunnerId = new Map(
+        runners.map((runner) => {
+          return [runner.runnerId, runner.hostname];
+        }),
+      );
+
+      for (let trial = 0; trial < 2; trial++) {
+        signIn(workspace.actor);
+        const emptyThread = await accept(
+          chatThreadsApi.create({
+            headers: SESSION_HEADERS,
+            body: { model: CLAUDE_MODEL },
+          }),
+          [201],
+        );
+        const warmedOrigins: string[] = [];
+        let preFlushWarmCount = 0;
+
+        const launched = await withRecordedWarmup(
+          (origin) => {
+            warmedOrigins.push(origin);
+            return { origin, state };
+          },
+          () => {
+            return workspace.launchChatRun({
+              threadId: emptyThread.body.id,
+              prompt: `First prompt in empty thread ${trial}`,
+              onSent: () => {
+                preFlushWarmCount = warmedOrigins.length;
+              },
+            });
+          },
+        );
+
+        const dispatchedHostname = hostnameByRunnerId.get(
+          launched.dispatch.envelope.runnerId,
+        );
+        expect(dispatchedHostname).toBeDefined();
+        expect(preFlushWarmCount).toBeGreaterThanOrEqual(1);
+        expect(warmedOrigins.length).toBeGreaterThanOrEqual(2);
+        expect(new Set(warmedOrigins)).toStrictEqual(
+          new Set([`https://${dispatchedHostname}`]),
+        );
+        await expect(
+          workspace.readRunStatus(launched.threadId, launched.runId),
+        ).resolves.toBe("running");
+      }
+    },
+  );
+
+  it("pre-warms the highest-headroom Blank origin on a new thread including unlimited concurrency", async () => {
+    const workspace = await setupRunnerWorkspace();
+    const [, unlimited] = await Promise.all([
+      workspace.registry.registerRunner({
+        totalVcpu: 8,
+        totalMemoryMb: 16_384,
+        maxConcurrent: 2,
+      }),
+      workspace.registry.registerRunner({
+        totalVcpu: 32,
+        totalMemoryMb: 65_536,
+        maxConcurrent: 0,
+      }),
+    ]);
+
+    const warmedOrigins: string[] = [];
+    let preFlushWarmCount = 0;
+    const launched = await withRecordedWarmup(
+      (origin) => {
+        warmedOrigins.push(origin);
+        return { origin, state: "connecting" };
+      },
+      () => {
+        return workspace.launchChatRun({
+          prompt: "Start a brand-new thread without threadId",
+          model: CLAUDE_MODEL,
+          onSent: () => {
+            preFlushWarmCount = warmedOrigins.length;
+          },
+        });
+      },
+    );
+
+    expect(preFlushWarmCount).toBeGreaterThanOrEqual(1);
+    expect(warmedOrigins.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(warmedOrigins)).toStrictEqual(
+      new Set([`https://${unlimited.hostname}`]),
+    );
+    expect(launched.dispatch.envelope.runnerId).toBe(unlimited.runnerId);
+    await expect(
+      workspace.readRunStatus(launched.threadId, launched.runId),
+    ).resolves.toBe("running");
+  });
+
+  it("isolates warmOrigin errors and skipped_cap without breaking Blank dispatch", async () => {
+    const workspace = await setupRunnerWorkspace();
+    await Promise.all([
+      workspace.registry.registerRunner(),
+      workspace.registry.registerRunner(),
+    ]);
+
+    signIn(workspace.actor);
+    const [throwingThread, cappedThread] = await Promise.all([
+      accept(
+        chatThreadsApi.create({
+          headers: SESSION_HEADERS,
+          body: { model: CLAUDE_MODEL },
+        }),
+        [201],
+      ),
+      accept(
+        chatThreadsApi.create({
+          headers: SESSION_HEADERS,
+          body: { model: CLAUDE_MODEL },
+        }),
+        [201],
+      ),
+    ]);
+
+    const throwOrigins: string[] = [];
+    const launchedAfterThrow = await withRecordedWarmup(
+      (origin) => {
+        throwOrigins.push(origin);
+        throw new Error("TLS preconnect unavailable");
+      },
+      () => {
+        return workspace.launchChatRun({
+          threadId: throwingThread.body.id,
+          prompt: "Dispatch cleanly when pre-warming throws",
+        });
+      },
+    );
+    expect(throwOrigins.length).toBeGreaterThanOrEqual(2);
+    await expect(
+      workspace.readRunStatus(
+        launchedAfterThrow.threadId,
+        launchedAfterThrow.runId,
+      ),
+    ).resolves.toBe("running");
+
+    const cappedOrigins: string[] = [];
+    const launchedAfterCap = await withRecordedWarmup(
+      (origin) => {
+        cappedOrigins.push(origin);
+        return { origin, state: "skipped_cap" };
+      },
+      () => {
+        return workspace.launchChatRun({
+          threadId: cappedThread.body.id,
+          prompt: "Dispatch cleanly when pre-warming hits cap",
+        });
+      },
+    );
+    expect(cappedOrigins.length).toBeGreaterThanOrEqual(2);
+    await expect(
+      workspace.readRunStatus(
+        launchedAfterCap.threadId,
+        launchedAfterCap.runId,
+      ),
+    ).resolves.toBe("running");
+  });
+
+  it("suppresses Blank pre-warming while a thread's first Run is still active", async () => {
+    const workspace = await setupRunnerWorkspace();
+    await Promise.all([
+      workspace.registry.registerRunner(),
+      workspace.registry.registerRunner(),
+    ]);
+    signIn(workspace.actor);
+    const thread = await accept(
+      chatThreadsApi.create({
+        headers: SESSION_HEADERS,
+        body: { model: CLAUDE_MODEL },
+      }),
+      [201],
+    );
+
+    const first = await workspace.launchChatRun({
+      threadId: thread.body.id,
+      prompt: "Keep the first Run active without last_thread_run_meta",
+    });
+    await expect(
+      workspace.readRunStatus(first.threadId, first.runId),
+    ).resolves.toBe("running");
+
+    const warmedOrigins: string[] = [];
+    await withRecordedWarmup(
+      (origin) => {
+        warmedOrigins.push(origin);
+        return { origin, state: "connecting" };
+      },
+      async () => {
+        await workspace.sendChatMessage({
+          threadId: thread.body.id,
+          prompt: "Queued follow-up while first Run is still running",
+        });
+        await flushWaitUntilForTest();
+      },
+    );
+
+    expect(warmedOrigins).toStrictEqual([]);
+
+    const beforeDrain = workspace.registry.acceptedCount();
+    await accept(
+      webhooksAgentCompleteApi.complete({
+        headers: { authorization: `Bearer ${first.execution.sandboxToken}` },
+        body: { runId: first.runId, exitCode: 0 },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    first.trackedEntry.done = true;
+    const drained = workspace.registry.latestAcceptedDispatch(beforeDrain);
+    workspace.trackRun(
+      drained.envelope.executionContext.runId,
+      drained.envelope.executionContext.sandboxToken,
+    );
+  });
+
+  it("does not fall back to Blank pre-warming when a predecessor exists with unavailable ingress", async () => {
+    const fixture = await setupTerminalPredecessor("completed", true);
+    mockNow(fixture.clock + 2500);
+
+    const [, runnerC] = await Promise.all([
+      fixture.registry.sendHeartbeat(fixture.runnerA, {
+        snapshotSequence: 2,
+        ingressServiceActive: false,
+      }),
+      fixture.registry.registerRunner({
+        heartbeatGeneration: 2,
+        maxConcurrent: 1,
+        heldHomeStates: [
+          {
+            reuseKey: fixture.reuseKey,
+            lastCompletedAt: fixture.completedAtIso,
+            homeCaches: [
+              {
+                profile: DEFAULT_PROFILE,
+                sourceRunId: fixture.predecessor.runId,
+                homeAffinityVersion: 1,
+              },
+            ],
+          },
+        ],
+      }),
+      fixture.registry.registerRunner({
+        heartbeatGeneration: 2,
+        ...LARGE_RUNNER_CAPACITY,
+      }),
+    ]);
+
+    const warmedOrigins: string[] = [];
+    const next = await withRecordedWarmup(
+      (origin) => {
+        warmedOrigins.push(origin);
+        return { origin, state: "connecting" };
+      },
+      () => {
+        return fixture.launchChatRun({
+          threadId: fixture.predecessor.threadId,
+          prompt: "Continue on Home holder without Blank fallback warming",
+        });
+      },
+    );
+
+    expect(new Set(warmedOrigins)).toStrictEqual(
+      new Set([`https://${runnerC.hostname}`]),
+    );
+    expect(next.dispatch.envelope.runnerId).toBe(runnerC.runnerId);
+    await expect(
+      fixture.readRunStatus(next.threadId, next.runId),
+    ).resolves.toBe("running");
+  });
+
+  it("attempts the pre-warmed equal-headroom Blank origin first and fails over cleanly when it rejects", async () => {
+    const workspace = await setupRunnerWorkspace();
+    let rejectedFirst = false;
+    const rejectFirstDispatch = (): "accepted" | "rejected" => {
+      if (!rejectedFirst) {
+        rejectedFirst = true;
+        return "rejected";
+      }
+      return "accepted";
+    };
+    const [runnerA, runnerB] = await Promise.all([
+      workspace.registry.registerRunner({
+        disposition: rejectFirstDispatch,
+      }),
+      workspace.registry.registerRunner({
+        disposition: rejectFirstDispatch,
+      }),
+    ]);
+    const hostnameByRunnerId = new Map([
+      [runnerA.runnerId, runnerA.hostname],
+      [runnerB.runnerId, runnerB.hostname],
+    ]);
+
+    signIn(workspace.actor);
+    const emptyThread = await accept(
+      chatThreadsApi.create({
+        headers: SESSION_HEADERS,
+        body: { model: CLAUDE_MODEL },
+      }),
+      [201],
+    );
+
+    const warmedOrigins: string[] = [];
+    const launched = await withRecordedWarmup(
+      (origin) => {
+        warmedOrigins.push(origin);
+        return { origin, state: "connecting" };
+      },
+      () => {
+        return workspace.launchChatRun({
+          threadId: emptyThread.body.id,
+          prompt: "Fail over cleanly if the pre-warmed Blank host rejects",
+        });
+      },
+    );
+
+    const firstPreWarmedOrigin = warmedOrigins[0];
+    expect(firstPreWarmedOrigin).toBeDefined();
+    const firstRejectedRunner =
+      runnerA.dispatches.length === 1 &&
+      launched.dispatch.envelope.runnerId === runnerB.runnerId
+        ? runnerA
+        : runnerB;
+    const acceptedHostname = hostnameByRunnerId.get(
+      launched.dispatch.envelope.runnerId,
+    );
+    expect(`https://${firstRejectedRunner.hostname}`).toBe(
+      firstPreWarmedOrigin,
+    );
+    expect(acceptedHostname).toBeDefined();
+    expect(`https://${acceptedHostname}`).not.toBe(firstPreWarmedOrigin);
+    expect(runnerA.dispatches).toHaveLength(1);
+    expect(runnerB.dispatches).toHaveLength(1);
+    await expect(
+      workspace.readRunStatus(launched.threadId, launched.runId),
+    ).resolves.toBe("running");
+  });
 });

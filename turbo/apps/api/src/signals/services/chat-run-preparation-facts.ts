@@ -57,4 +57,6 @@ export interface EnqueuedChatInputFacts {
   readonly requestReceivedAt?: number;
   /** Ephemeral join key for pre-Run enqueue observations. */
   readonly enqueueObservationId?: string;
+  /** Ephemeral equal-headroom tie-break hint for a pre-warmed Blank Runner origin. */
+  readonly warmedBlankRunnerHostname?: string;
 }

@@ -126,9 +126,10 @@ function warmDirectRunCandidateSnapshot(
 export function warmCapturedDirectRunCandidates(
   rows: DirectRunCandidateRows,
   predecessorRunId: string | null,
+  preferredTieBreakHostname?: string,
 ) {
   const startedAt = monotonicNow();
-  const value = observeDirectRunCandidates(rows);
+  const value = observeDirectRunCandidates(rows, preferredTieBreakHostname);
   return warmDirectRunCandidateSnapshot(
     { value, startedAt, readyAt: monotonicNow() },
     predecessorRunId,

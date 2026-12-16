@@ -2744,6 +2744,9 @@ export function createThreadClaimRunObjects(
       return warmCapturedDirectRunCandidates(
         runnerCandidates,
         pickedEvent.thread.predecessorRunId,
+        requestInput?.id === pickedEvent.id
+          ? requestInput.warmedBlankRunnerHostname
+          : undefined,
       );
     })();
     const context = (async () => {

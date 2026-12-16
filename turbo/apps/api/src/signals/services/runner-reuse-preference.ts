@@ -1,4 +1,4 @@
-import { array, boolean, object, type output } from "zod";
+import { array, boolean, enum as zEnum, object, string, type output } from "zod";
 import {
   RUNNER_FINALIZING_PREDECESSOR_PROTECTION_MS,
   type RunnerPreference,
@@ -18,9 +18,11 @@ import {
   and,
   arrayContains,
   asc,
+  desc,
   eq,
   gt,
   gte,
+  isNotNull,
   ne,
   notExists,
   sql,
@@ -33,10 +35,7 @@ import {
   parseRawRows,
   pgTimestampWithoutTimezoneToDateSchema,
 } from "../../lib/db-raw-rows";
-import {
-  nullableDriverValueDecoder,
-  zodDriverValueDecoder,
-} from "../../lib/db-structured-result";
+import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { rawSqlReadDb$ } from "../external/db";
 import { contextJsonRows, contextProjectionSchema } from "./context-rowset";
@@ -172,19 +171,82 @@ function dispatchableRunnerCondition(args: {
   );
 }
 
-/** Only a TLS hint. A replacement process may serve the same ingress host. */
-export function predecessorWarmHostnameSql(
-  runnerGroup: string | undefined,
+export const warmRunnerHintSchema = object({
+  hostname: string(),
+  source: zEnum(["predecessor", "blank"]),
+});
+export type WarmRunnerHint = output<typeof warmRunnerHintSchema>;
+
+const warmRunnerHintDecoder = zodDriverValueDecoder(
+  warmRunnerHintSchema.nullable(),
+);
+
+function dispatchableDefaultProfileRunnerCondition(
+  runnerGroup: string,
   at: Date,
 ) {
+  return and(
+    dispatchableRunnerCondition({
+      runnerGroup,
+      profile: DEFAULT_RUNNER_PROFILE,
+      freshAfter: runnerReuseStateFreshAfter(at),
+    }),
+    isNotNull(runnerState.runnerHostname),
+    ne(runnerState.runnerHostname, ""),
+    gte(runnerState.totalVcpu, DEFAULT_RUNNER_PROFILE_VCPU),
+    gte(runnerState.totalMemoryMb, DEFAULT_RUNNER_PROFILE_MEMORY_MB),
+  );
+}
+
+function blankWarmRunnerHintSubquery(runnerGroup: string, at: Date) {
+  const headroom = sql`greatest(
+    0::double precision,
+    least(
+      (${runnerState.totalVcpu} - ${runnerState.allocatedVcpu})::double precision / ${DEFAULT_RUNNER_PROFILE_VCPU}::double precision,
+      (${runnerState.totalMemoryMb} - ${runnerState.allocatedMemoryMb})::double precision / ${DEFAULT_RUNNER_PROFILE_MEMORY_MB}::double precision,
+      CASE
+        WHEN ${runnerState.maxConcurrent} = 0 THEN 'Infinity'::double precision
+        ELSE (${runnerState.maxConcurrent} - ${runnerState.runningCount})::double precision
+      END
+    )
+  )`;
+  return new QueryBuilder()
+    .select({
+      hint: sql`jsonb_build_object(
+        'hostname', ${runnerState.runnerHostname},
+        'source', 'blank'
+      )`,
+    })
+    .from(runnerState)
+    .where(dispatchableDefaultProfileRunnerCondition(runnerGroup, at))
+    .orderBy(desc(headroom), sql`random()`)
+    .limit(1);
+}
+
+/**
+ * Only a TLS hint. A replacement process may serve the same ingress host, and
+ * a Blank hint picks one equal-headroom candidate uniformly at random.
+ */
+export function threadWarmRunnerHintSql(
+  runnerGroup: string | undefined,
+  at: Date,
+  mode: "existing" | "new",
+) {
   if (!runnerGroup || !isOfficialRunnerGroup(runnerGroup)) {
-    return sql`NULL`.mapWith(
-      nullableDriverValueDecoder(runnerState.runnerHostname),
-    );
+    return sql`NULL`.mapWith(warmRunnerHintDecoder);
+  }
+  const blankSubquery = blankWarmRunnerHintSubquery(runnerGroup, at);
+  if (mode === "new") {
+    return sql`(${blankSubquery})`.mapWith(warmRunnerHintDecoder);
   }
   const query = new QueryBuilder();
-  const host = query
-    .select({ hostname: runnerState.runnerHostname })
+  const predecessorSubquery = query
+    .select({
+      hint: sql`jsonb_build_object(
+        'hostname', ${runnerState.runnerHostname},
+        'source', 'predecessor'
+      )`,
+    })
     .from(predecessorMeta)
     .innerJoin(
       runnerState,
@@ -195,31 +257,37 @@ export function predecessorWarmHostnameSql(
         eq(predecessorMeta.chatThreadId, chatThreads.id),
         eq(predecessorMeta.runnerGroup, runnerGroup),
         eq(predecessorMeta.runnerProfile, DEFAULT_RUNNER_PROFILE),
-        dispatchableRunnerCondition({
-          runnerGroup,
-          profile: DEFAULT_RUNNER_PROFILE,
-          freshAfter: runnerReuseStateFreshAfter(at),
-        }),
-        gte(runnerState.totalVcpu, DEFAULT_RUNNER_PROFILE_VCPU),
-        gte(runnerState.totalMemoryMb, DEFAULT_RUNNER_PROFILE_MEMORY_MB),
-        notExists(
-          query
-            .select({ id: activeAgentRuns.runId })
-            .from(activeAgentRuns)
-            .where(eq(activeAgentRuns.chatThreadId, chatThreads.id)),
-        ),
-        notExists(
-          query
-            .select({ id: queuedChatThreads.chatThreadId })
-            .from(queuedChatThreads)
-            .where(eq(queuedChatThreads.chatThreadId, chatThreads.id)),
-        ),
+        dispatchableDefaultProfileRunnerCondition(runnerGroup, at),
       ),
     )
     .limit(1);
-  return sql`(${host})`.mapWith(
-    nullableDriverValueDecoder(runnerState.runnerHostname),
-  );
+  return sql`CASE
+    WHEN ${isNotNull(chatThreads.id)}
+      AND ${notExists(
+        query
+          .select({ id: activeAgentRuns.runId })
+          .from(activeAgentRuns)
+          .where(eq(activeAgentRuns.chatThreadId, chatThreads.id)),
+      )}
+      AND ${notExists(
+        query
+          .select({ id: queuedChatThreads.chatThreadId })
+          .from(queuedChatThreads)
+          .where(eq(queuedChatThreads.chatThreadId, chatThreads.id)),
+      )}
+    THEN COALESCE(
+      (${predecessorSubquery}),
+      CASE
+        WHEN ${notExists(
+          query
+            .select({ chatThreadId: lastThreadRunMeta.chatThreadId })
+            .from(lastThreadRunMeta)
+            .where(eq(lastThreadRunMeta.chatThreadId, chatThreads.id)),
+        )}
+        THEN (${blankSubquery})
+      END
+    )
+  END`.mapWith(warmRunnerHintDecoder);
 }
 
 function runnerReuseCandidatePlan(args: {
@@ -423,7 +491,10 @@ export function directRunCandidateRowsSql(
   );
 }
 
-export function observeDirectRunCandidates(rows: DirectRunCandidateRows) {
+export function observeDirectRunCandidates(
+  rows: DirectRunCandidateRows,
+  preferredTieBreakHostname?: string,
+) {
   // Freeze one random tie-break permutation per snapshot so early connection
   // warming and dispatch ranking agree on equal-headroom candidates.
   const tieBreak = rows.map((_, index) => {
@@ -436,6 +507,16 @@ export function observeDirectRunCandidates(rows: DirectRunCandidateRows) {
     if (a !== undefined && b !== undefined) {
       tieBreak[i] = b;
       tieBreak[j] = a;
+    }
+  }
+  if (
+    preferredTieBreakHostname !== undefined &&
+    isCanonicalRunnerHostname(preferredTieBreakHostname)
+  ) {
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i]?.hostname === preferredTieBreakHostname) {
+        tieBreak[i] = (tieBreak[i] ?? i) - rows.length;
+      }
     }
   }
   return { rows, tieBreak, observedAt: nowDate() };
