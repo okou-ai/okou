@@ -79,11 +79,13 @@ internal fun startChatWebView(context: Context): CompletableDeferred<Boolean> {
             }
         }
     }
+    android.util.Log.i("HtmlTiming", "startup")
     WebViewCompat.startUpWebView(
         context.applicationContext,
         WebViewStartUpConfig.Builder(executor).build(),
         object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
             override fun onResult(result: WebViewStartUpResult) {
+                android.util.Log.i("HtmlTiming", "engineReady")
                 started.complete(true)
             }
 
