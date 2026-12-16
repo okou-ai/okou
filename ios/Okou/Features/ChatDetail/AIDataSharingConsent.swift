@@ -9,8 +9,9 @@ import UIKit
 /// Turning it off in Settings forgets it.
 @MainActor
 final class AIDataSharingConsent {
-  /// Raise this when the disclosed data or services change, so every account is asked again.
-  static let disclosureVersion = 2
+  /// Raising this asks every account that allowed sharing again, so raise it only when a change
+  /// to the disclosed data or services needs a new answer.
+  static let disclosureVersion = 1
   private let storage: AIDataSharingConsentStorage
   private var restored: Task<Bool, Never>?
   /// This session's answer, once the saved answer, Allow or Settings decided it.
