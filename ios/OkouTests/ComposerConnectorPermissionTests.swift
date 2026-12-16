@@ -57,6 +57,36 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     XCTAssertEqual(body.grants.map(\.expiresIn), ["1h"])
   }
 
+  func testRetryAfterRemoteResetKeepsOnlyEditsToRemainingTools() async throws {
+    let server = PermissionEditorFixture()
+    server.switchToTools()
+    let composer = makeComposer(server.http)
+    defer { composer.close() }
+    let resources = try open(composer)
+    await resources.apply(.deny("create_filter"))
+    await resources.apply(.allow("trash_message"))
+    server.state.withLock {
+      $0.grants = [:]
+      $0.detail =
+        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","supportsUnknownEndpoints":false,"permissions":[{"name":"trash_message"}],"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"deny"}}}"#
+    }
+    let rejected = await resources.save()
+    XCTAssertFalse(rejected)
+    await resources.retry()
+    XCTAssertEqual(server.writes.count, 1)
+    let page = try await resources.store.get(resources.page).value
+    XCTAssertFalse(page.state.metadata.contains("create_filter"))
+    XCTAssertEqual(Array(page.draft.edits.keys), ["trash_message"])
+    let saved = await resources.save()
+    XCTAssertTrue(saved)
+    XCTAssertEqual(server.writes.count, 2)
+    let request = try XCTUnwrap(server.writes.last)
+    let body = try JSONDecoder().decode(
+      PermissionEditorFixture.Write.self, from: chatRequestBody(request))
+    XCTAssertEqual(body.mode, "patch")
+    XCTAssertEqual(body.grants.map(\.permission), ["trash_message"])
+  }
+
   func testAlwaysAllowPersistsWithoutExpiration() async throws {
     let server = PermissionEditorFixture()
     let composer = makeComposer(server.http)
@@ -268,9 +298,11 @@ final class PermissionEditorFixture: Sendable {
         if let body = write {
           let detail = try JSONDecoder().decode(
             [String: ChatPermissionMetadata].self, from: Data(value.detail.utf8))
-          guard let metadata = detail["permissions"],
-            body.grants.allSatisfy({ metadata.contains($0.permission) })
-          else { throw URLError(.unsupportedURL) }
+          guard let metadata = detail["permissions"] else { throw URLError(.unsupportedURL) }
+          guard body.grants.allSatisfy({ metadata.contains($0.permission) }) else {
+            return ChatHTTPResponse(
+              status: 400, body: #"{"error":{"message":"Unknown connector permission"}}"#)
+          }
           if value.writeStatus != 200 {
             return ChatHTTPResponse(
               status: value.writeStatus,
