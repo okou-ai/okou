@@ -2891,7 +2891,7 @@
     "active": "Mes discussions actives",
     "busy": "Tous les ordinateurs Okou sont occupés",
     "buy": "Augmenter la limite · {{price}}/mois",
-    "capacityDescription": "Les ordinateurs Okou peuvent naviguer sur le Web et exécuter du code dans le cloud. Seules les tâches en cours occupent un ordinateur. Les tâches terminées n’augmentent pas le coût mensuel des ordinateurs.",
+    "capacityDescription": "Les ordinateurs Okou peuvent naviguer sur le Web et exécuter du code dans le cloud. Seules les tâches en cours occupent un ordinateur. Une fois la tâche terminée, l’ordinateur est automatiquement libéré.",
     "cloud": "Ordinateurs Okou",
     "connect": "Connecter un ordinateur",
     "description": "Okou peut travailler dans le cloud ou utiliser les applications et fichiers d’un ordinateur connecté.",

@@ -348,7 +348,7 @@ test("Computers opens the add-on form directly and reviews the selected quantity
     name: "Add cloud computers",
   });
   expect(new URLSearchParams(location.search).has("queue")).toBeFalsy();
-  expect(dialog).toHaveAccessibleDescription(/Completed tasks/);
+  expect(dialog).toHaveAccessibleDescription(/automatically freed up/);
   click(
     await findFastControl("button", "Increase cloud computer count", dialog),
   );
