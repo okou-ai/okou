@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import type StripeSDK from "stripe";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../../mocks/server";
+import { deliverSignedStripeEvent } from "./signed-stripe-event";
 import { vi } from "vitest";
 
 import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
@@ -252,8 +255,16 @@ export async function postTaskInvoicePaid(
     end = start + 7 * 86_400;
   const customer = args.customerId ?? `cus_task_${args.orgId}`;
   mockClerkOrganization(args);
-  getApiTestMocks().stripe.customers.retrieve.mockResolvedValue(
-    stripeCustomer(customer, args.orgId),
+  server.use(
+    http.get(`https://api.stripe.com/v1/customers/${customer}`, () => {
+      return HttpResponse.json(stripeCustomer(customer, args.orgId));
+    }),
+    http.get("https://api.stripe.com/v1/prices/price_task_grant", () => {
+      return HttpResponse.json({
+        id: "price_task_grant",
+        product: { id: "prod_task_grant", metadata: {} },
+      });
+    }),
   );
   mockEnv("OKOU_PRICE_CREDIT_SINGLE", "price_task_grant");
   const operationId = args.operationId ?? randomUUID();
@@ -270,7 +281,7 @@ export async function postTaskInvoicePaid(
     taskCompletionKey: rewardKey,
     ...(args.sourceEventId ? { taskSourceEventId: args.sourceEventId } : {}),
   };
-  await postStripeEvent(signal, {
+  await deliverSignedStripeEvent(signal, {
     type: "invoice.paid",
     data: {
       object: {
@@ -303,6 +314,7 @@ export async function postTaskInvoicePaid(
       },
     },
   });
+  configureBillingWebhookEnv();
 }
 export async function postCreditPurchaseInvoicePaid(
   signal: AbortSignal,
