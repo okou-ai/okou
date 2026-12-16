@@ -200,6 +200,7 @@ export function activationEntitlementInsertValues(
     ${sql.param(values.workflowWebhookTriggerAllowed, columns.workflowWebhookTriggerAllowed)},
     ${sql.param(values.computerLimit, columns.computerLimit)},
     ${sql.param(values.reverificationAllowed, columns.reverificationAllowed)},
+    ${sql.param(values.computerAccessLimitAllowed, columns.computerAccessLimitAllowed)},
     ${columns.freeMemberLimit.default}, NULL, NULL, NULL, NULL,
     ${sql.param(values.audioLifetimeLimit, columns.audioLifetimeLimit)},
     ${sql.param(values.audioDailyRateLimit, columns.audioDailyRateLimit)},

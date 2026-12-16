@@ -1,5 +1,5 @@
 import { computed } from "ccstate";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   computerAccessDurationSchema,
   computerAccessHours,
@@ -8,6 +8,10 @@ import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
+import {
+  nullableDriverValueDecoder,
+  pgBooleanDecoder,
+} from "../../lib/db-structured-result";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { db$ } from "../external/db";
 import { createUserFeatureSwitchContext } from "./feature-switches.service";
@@ -20,14 +24,20 @@ export const computerAccessRollout$ = computed(async (get) => {
   );
 });
 
+// An outgoing billing writer can downgrade the plan without clearing the new flag.
+export const computerAccessLimitAllowed = and(
+  eq(orgPlanEntitlements.computerAccessLimitAllowed, true),
+  eq(orgPlanEntitlements.planKey, "team"),
+  eq(orgPlanEntitlements.status, "active"),
+)!.mapWith(nullableDriverValueDecoder(pgBooleanDecoder));
+
 export interface ComputerPolicy {
   readonly computerAccessHours: number | null;
-  readonly planKey: string | null;
-  readonly planStatus: string | null;
+  readonly computerAccessLimitAllowed: boolean | null;
 }
 
-export function teamComputerLimit(policy: ComputerPolicy | undefined) {
-  if (policy?.planKey !== "team" || policy.planStatus !== "active") {
+export function resolveComputerAccessLimit(policy: ComputerPolicy | undefined) {
+  if (!policy?.computerAccessLimitAllowed) {
     return undefined;
   }
   return computerAccessDurationSchema.options.find((option) => {
@@ -40,8 +50,7 @@ export const computerAccessPolicy$ = computed(async (get) => {
   const [row] = await get(db$)
     .select({
       computerAccessHours: orgMetadata.computerAccessHours,
-      planKey: orgPlanEntitlements.planKey,
-      planStatus: orgPlanEntitlements.status,
+      computerAccessLimitAllowed,
     })
     .from(orgMetadata)
     .leftJoin(
@@ -51,7 +60,8 @@ export const computerAccessPolicy$ = computed(async (get) => {
     .where(eq(orgMetadata.orgId, orgId));
   const hours = row?.computerAccessHours ?? null;
   const enabled =
-    teamComputerLimit(row) !== undefined && (await get(computerAccessRollout$));
+    resolveComputerAccessLimit(row) !== undefined &&
+    (await get(computerAccessRollout$));
   // Saved security limits remain in force independently of Lab overrides.
   const durations = computerAccessDurationSchema.options.filter((option) => {
     const duration = computerAccessHours[option];

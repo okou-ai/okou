@@ -85,12 +85,9 @@ test("billing-plans-entry-003 Plan selection precedes catalog availability and s
   await openWorkspace(context, "/");
   click(await screen.findByText("Get Pro"));
   const chooser = await screen.findByRole("dialog", { name: "Choose a plan" });
-  expect(
-    within(chooser).getByRole("article", { name: "Pro plan" }),
-  ).toBeInTheDocument();
-  expect(
-    within(chooser).getByRole("article", { name: "Team plan" }),
-  ).toBeInTheDocument();
+  const [pro, team] = within(chooser).getAllByRole("article");
+  expect(pro).toHaveAccessibleName("Pro plan");
+  expect(team).toHaveAccessibleName("Team plan");
   expect(findAction("Start with Pro", chooser)).toBeUndefined();
   const close = await action("Close", chooser);
   close.focus();

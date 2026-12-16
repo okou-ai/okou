@@ -6061,13 +6061,14 @@
         "computerDays": "{{days}} jours",
         "computerDescription": "S’applique à tous les ordinateurs, y compris ceux partagés. Réduire la durée limite aussi les accès en cours.",
         "computerLimit": "Durée maximale d’accès aux ordinateurs",
+        "computerUpgradeDescription": "Limitez la durée d’accès à tous les ordinateurs, y compris les ordinateurs partagés.",
         "description": "Après 10 minutes, les membres doivent confirmer leur identité avant d’accorder un accès ou d’ouvrir un terminal ou un bureau à distance.",
         "limitFailed": "Impossible d’enregistrer la durée maximale.",
         "noLimit": "Sans limite",
         "sectionTitle": "Sécurité",
         "title": "Vérification des actions sensibles",
         "upgrade": "Passer à Team",
-        "upgradeDescription": "Passez à Team pour exiger une vérification d’identité lors des actions sensibles."
+        "upgradeDescription": "Demandez aux membres de confirmer leur identité avant d’accorder un accès ou d’ouvrir un terminal ou un bureau à distance."
       },
       "toasts": {
         "deleted": "Espace de travail supprimé",

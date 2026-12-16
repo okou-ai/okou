@@ -6061,13 +6061,14 @@
         "computerDays": "{{days}} giorni",
         "computerDescription": "Si applica a tutti i computer, compresi quelli condivisi. Ridurre il limite accorcia anche gli accessi in corso.",
         "computerLimit": "Durata massima dell’accesso ai computer",
+        "computerUpgradeDescription": "Imposta la durata massima di accesso a tutti i computer, inclusi quelli condivisi.",
         "description": "Dopo 10 minuti, i membri devono verificare di nuovo la propria identità prima di concedere accesso o aprire un terminale o un desktop remoto.",
         "limitFailed": "Impossibile salvare il limite di accesso.",
         "noLimit": "Nessun limite",
         "sectionTitle": "Sicurezza",
         "title": "Verifica per le operazioni sensibili",
         "upgrade": "Passa a Team",
-        "upgradeDescription": "Passa a Team per richiedere la verifica dell’identità per le operazioni sensibili."
+        "upgradeDescription": "Chiedi ai membri di verificare la propria identità prima di concedere accesso o aprire un terminale o un desktop remoto."
       },
       "toasts": {
         "deleted": "Area di lavoro eliminata",

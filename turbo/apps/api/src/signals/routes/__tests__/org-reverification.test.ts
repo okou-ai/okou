@@ -55,6 +55,19 @@ async function workspace(tier: "team" | "pro" | "free") {
   };
 }
 
+async function enableComputerAccessRollout() {
+  const switches = setupApp({ context, routes: featureSwitchesRoutes })(
+    featureSwitchesContract,
+  );
+  await accept(
+    switches.update({
+      headers,
+      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
+    }),
+    [200],
+  );
+}
+
 function change(enabled: boolean) {
   return org.setReverification({ headers, body: { enabled } });
 }
@@ -71,10 +84,16 @@ function grant(action: "allow" | "deny") {
 }
 
 test.each(["free", "pro"] as const)(
-  "%s admins cannot enable reverification",
+  "%s admins cannot manage either Team security setting",
   async (tier) => {
     const signIn = await workspace(tier);
     signIn();
+    await enableComputerAccessRollout();
+    const limit = await accept(
+      org.setComputerAccessLimit({ headers, body: { limit: "1h" } }),
+      [403],
+    );
+    expect(limit.body.error.code).toBe("TEAM_REQUIRED");
     const denied = await accept(change(true), [403]);
     expect(denied.body.error.code).toBe("TEAM_REQUIRED");
     const policy = await accept(org.reverification({ headers }), [200]);
@@ -200,16 +219,7 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
 test("changing a computer limit requires and records the Team identity check", async () => {
   const signIn = await workspace("team");
   signIn();
-  const switches = setupApp({ context, routes: featureSwitchesRoutes })(
-    featureSwitchesContract,
-  );
-  await accept(
-    switches.update({
-      headers,
-      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
-    }),
-    [200],
-  );
+  await enableComputerAccessRollout();
   await accept(change(true), [200]);
   const limit = () => {
     return org.setComputerAccessLimit({ headers, body: { limit: "1h" } });

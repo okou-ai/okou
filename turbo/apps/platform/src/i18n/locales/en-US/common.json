@@ -5995,13 +5995,14 @@
         "computerDays": "{{days}} days",
         "computerDescription": "Applies to all computers, including shared ones. Shorter limits also shorten existing access.",
         "computerLimit": "Maximum computer access duration",
+        "computerUpgradeDescription": "Set how long members can grant access to any computer, including shared computers.",
         "description": "Members must verify their identity again after 10 minutes before granting access or opening a terminal or remote desktop.",
         "limitFailed": "Couldn’t save the computer access limit.",
         "noLimit": "No limit",
         "sectionTitle": "Security",
         "title": "Require verification for sensitive actions",
         "upgrade": "Upgrade to Team",
-        "upgradeDescription": "Upgrade to Team to require identity verification for sensitive actions."
+        "upgradeDescription": "Ask members to verify their identity before granting access or opening a terminal or remote desktop."
       },
       "toasts": {
         "deleted": "Workspace deleted",

@@ -4936,6 +4936,13 @@
       "when": 1797431600941,
       "tag": "1783_validate_reflection_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 1784,
+      "version": "7",
+      "when": 1797433921323,
+      "tag": "1784_computer_access_limit_entitlement",
+      "breakpoints": true
     }
   ]
 }

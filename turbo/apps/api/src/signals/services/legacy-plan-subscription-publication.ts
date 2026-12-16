@@ -107,6 +107,7 @@ export function legacyPlanSubscriptionEntitlementPublication(
     ${sql.param(values.workflowWebhookTriggerAllowed, orgPlanEntitlements.workflowWebhookTriggerAllowed)},
     ${sql.param(values.computerLimit, orgPlanEntitlements.computerLimit)},
     ${sql.param(values.reverificationAllowed, orgPlanEntitlements.reverificationAllowed)},
+    ${sql.param(values.computerAccessLimitAllowed, orgPlanEntitlements.computerAccessLimitAllowed)},
     ${orgPlanEntitlements.freeMemberLimit.default}, NULL, NULL, NULL, NULL,
     ${sql.param(values.audioLifetimeLimit, orgPlanEntitlements.audioLifetimeLimit)},
     ${sql.param(values.audioDailyRateLimit, orgPlanEntitlements.audioDailyRateLimit)},

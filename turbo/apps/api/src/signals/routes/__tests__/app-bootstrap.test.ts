@@ -16,6 +16,8 @@ import { orgReadRoutes } from "../org-read";
 import { userPreferencesRoutes } from "../user-preferences";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { seedOrgMembership$ } from "./helpers/org-membership";
+import { deliverSignedStripeEvent } from "./helpers/signed-stripe-event";
+import { stripeGet } from "./helpers/stripe-requests";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -153,4 +155,62 @@ test("bootstrap reflects the Team security settings saved by an admin", async ()
     computerAccessLimit: "30d",
     requireReverification: true,
   });
+});
+
+test("losing Team removes both security settings from bootstrap and rejects later edits", async () => {
+  const actor = {
+    userId: `user_${randomUUID()}`,
+    orgId: `org_${randomUUID()}`,
+  };
+  const purchase = await purchaseUsagePacks(
+    context,
+    actor,
+    [{ userId: actor.userId, usd: 20 }],
+    { tier: "team", stripeTransport: "http" },
+  );
+  const org = app(orgContract);
+  await accept(
+    app(featureSwitchesContract).update({
+      headers,
+      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
+    }),
+    [200],
+  );
+  const setLimit = () => {
+    return org.setComputerAccessLimit({ headers, body: { limit: "1h" } });
+  };
+  const enable = () => {
+    return org.setReverification({ headers, body: { enabled: true } });
+  };
+  await accept(setLimit(), [204]);
+  await accept(enable(), [200]);
+  const before = await accept(org.get({ headers }), [200]);
+  expect(before.body).toMatchObject({
+    tier: "team",
+    computerAccessLimit: "1h",
+    requireReverification: true,
+  });
+  const invoice = purchase.data.object;
+  const canceled = {
+    id: invoice.parent.subscription_details.subscription,
+    customer: invoice.customer,
+    metadata: invoice.metadata,
+    status: "canceled",
+  };
+  stripeGet(`subscriptions/${canceled.id}`, canceled);
+  await deliverSignedStripeEvent(context.signal, {
+    type: "customer.subscription.deleted",
+    data: { object: canceled },
+  });
+  const response = await accept(
+    app(appBootstrapContract).get({ headers }),
+    [200],
+  );
+  expect(response.body.org?.tier).toBe("limited-free-1");
+  expect(response.body.org?.computerAccessLimit).toBeUndefined();
+  expect(response.body.org?.requireReverification).toBeUndefined();
+  expect((await accept(setLimit(), [403])).body.error.code).toBe(
+    "TEAM_REQUIRED",
+  );
+  expect((await accept(enable(), [403])).body.error.code).toBe("TEAM_REQUIRED");
 });
