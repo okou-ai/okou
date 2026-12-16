@@ -76,6 +76,12 @@ pub(crate) struct RemovalOutcome {
 }
 
 #[cfg(target_os = "linux")]
+struct RemovalPolicy<'a> {
+    filesystem: FileIdentity,
+    protected: &'a [FileIdentity],
+}
+
+#[cfg(target_os = "linux")]
 impl Dir {
     pub(crate) fn open(path: &Path) -> io::Result<Self> {
         OpenOptions::new()
@@ -217,6 +223,10 @@ impl Dir {
     ) -> RemovalOutcome {
         let mut raw_dir_buffer = [MaybeUninit::<u8>::uninit(); REMOVE_RAW_DIR_BUFFER_BYTES];
         let mut removed_entries = 0;
+        let policy = RemovalPolicy {
+            filesystem,
+            protected,
+        };
         let mut stopped = false;
         let mut continue_removal = || {
             if stopped {
@@ -228,8 +238,7 @@ impl Dir {
         };
         let result = self.remove_children(
             excluded_names,
-            filesystem,
-            protected,
+            &policy,
             0,
             &mut raw_dir_buffer,
             &mut removed_entries,
@@ -241,12 +250,10 @@ impl Dir {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn remove_children(
         &self,
         excluded_names: &[OsString],
-        filesystem: FileIdentity,
-        protected: &[FileIdentity],
+        policy: &RemovalPolicy<'_>,
         depth: usize,
         raw_dir_buffer: &mut [MaybeUninit<u8>],
         removed: &mut u64,
@@ -260,8 +267,7 @@ impl Dir {
             let before = *removed;
             self.remove_children_pass(
                 excluded_names,
-                filesystem,
-                protected,
+                policy,
                 depth,
                 raw_dir_buffer,
                 removed,
@@ -273,27 +279,17 @@ impl Dir {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn remove_children_pass(
         &self,
         excluded_names: &[OsString],
-        filesystem: FileIdentity,
-        protected: &[FileIdentity],
+        policy: &RemovalPolicy<'_>,
         depth: usize,
         raw_dir_buffer: &mut [MaybeUninit<u8>],
         removed: &mut u64,
         keep_going: &mut impl FnMut() -> io::Result<bool>,
     ) -> io::Result<()> {
         while let Some(names) = self.read_child_chunk(excluded_names, raw_dir_buffer, keep_going)? {
-            self.remove_child_chunk(
-                names,
-                filesystem,
-                protected,
-                depth,
-                raw_dir_buffer,
-                removed,
-                keep_going,
-            )?;
+            self.remove_child_chunk(names, policy, depth, raw_dir_buffer, removed, keep_going)?;
         }
         Ok(())
     }
@@ -351,12 +347,10 @@ impl Dir {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn remove_child_chunk(
         &self,
         names: Vec<OsString>,
-        filesystem: FileIdentity,
-        protected: &[FileIdentity],
+        policy: &RemovalPolicy<'_>,
         depth: usize,
         raw_dir_buffer: &mut [MaybeUninit<u8>],
         removed: &mut u64,
@@ -378,8 +372,8 @@ impl Dir {
                             )
                         })?;
                     let identity = child.identity()?;
-                    identity.ensure_same_mount(filesystem)?;
-                    if protected.contains(&identity) {
+                    identity.ensure_same_mount(policy.filesystem)?;
+                    if policy.protected.contains(&identity) {
                         return Err(io::Error::new(
                             io::ErrorKind::PermissionDenied,
                             "refusing to remove a protected runtime directory",
@@ -388,8 +382,7 @@ impl Dir {
                     let mut removed_children = 0;
                     child.remove_children(
                         &[],
-                        filesystem,
-                        protected,
+                        policy,
                         child_depth,
                         raw_dir_buffer,
                         &mut removed_children,
