@@ -15,6 +15,7 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.contentReadCacheIsStale
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -1930,7 +1931,7 @@ private fun ProjectRowContent(
             }
             Icon(
                 painterResource(
-                    if (collapsed) R.drawable.ic_chevron_right else R.drawable.ic_expand_more,
+                    if (collapsed) R.drawable.ic_chevron_right else UiR.drawable.ic_expand_more,
                 ),
                 contentDescription = null,
                 tint = colors.onSurfaceVariant,
