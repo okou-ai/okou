@@ -212,13 +212,16 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
         ci_restores.add(reader['run'])
     writers = [s for s in steps if s.get('id') == 'publish-gradle']
     build_writers = [s for s in steps if s.get('id') == 'publish-build-cache']
-    if consumer is android['build'] or consumer is android['release-smoke']:
+    if consumer is screenshots:
+        assert not build_writers
+    else:
         build_writer, = build_writers
-        assert build_writer['if'] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        assert build_writer['if'] == (
+            "github.event_name == 'push' && github.ref == 'refs/heads/main' && "
+            "(github.job == 'build' || github.job == 'release-smoke' || env.SHARD_INDEX == '0')"
+        )
         assert build_writer['env'] == credentials
         assert consumer['outputs']['build-cache-sha256'] == '${{ steps.publish-build-cache.outputs.sha256 }}'
-    else:
-        assert not build_writers
     saves = [s for s in steps if s.get('uses', '').startswith('actions/cache/save@')]
     if consumer is android['instrumentation']:
         writer, = writers
@@ -245,7 +248,7 @@ ci_restore, = ci_restores
 assert screenshot_restore.endswith(ci_restore)
 assert all(spec == checksums[0] for spec in checksums)
 
-# Only trust a complete pair from a successful main validation, after device coverage.
+# Only trust a complete set from a successful main validation, after device coverage.
 gate_steps = android['ci-gate-android']['steps']
 prepare, = (s for s in gate_steps if s.get('id') == 'build-checksums')
 save, = (s for s in gate_steps if s.get('uses', '').startswith('actions/cache/save@'))
@@ -254,6 +257,8 @@ assert gate_steps.index(coverage) < gate_steps.index(prepare) < gate_steps.index
 assert "success() && github.event_name == 'push' && github.ref == 'refs/heads/main'" in prepare['if']
 assert prepare['env'] == {
     'DEBUG_SHA': '${{ needs.build.outputs.build-cache-sha256 }}',
+    'UNIT_TEST_SHA': '${{ needs.build-test.outputs.build-cache-sha256 }}',
+    'ANDROID_TEST_SHA': '${{ needs.instrumentation.outputs.build-cache-sha256 }}',
     'RELEASE_SHA': '${{ needs.release-smoke.outputs.build-cache-sha256 }}',
 }
 assert save['if'] == "steps.build-checksums.outputs.ready == 'true'"
@@ -261,25 +266,29 @@ for name in ('build', 'build-test', 'instrumentation', 'release-smoke'):
     steps = android[name]['steps']
     pointer, = (s for s in steps if s.get('id') == 'build-checksums')
     reader, = (s for s in steps if s.get('id') == 'gradle-r2')
+    assert pointer['if'] == "github.event_name != 'push' || (env.SHARD_INDEX != '' && env.SHARD_INDEX != '0')"
     assert steps.index(pointer) < steps.index(reader)
     assert pointer['with']['path'] == save['with']['path']
     assert pointer['with']['key'] == save['with']['key']
     assert save['with']['key'].startswith(pointer['with']['restore-keys'])
     assert 'steps.build-checksums.outputs.cache-matched-key' in reader['if']
 
-for debug, release, ready in [('a' * 64, 'b' * 64, True), ('', 'b' * 64, False),
-                              ('a' * 64, 'b' * 64 + '\nready=true', False)]:
+digests = dict(DEBUG_SHA='a' * 64, UNIT_TEST_SHA='b' * 64, ANDROID_TEST_SHA='c' * 64, RELEASE_SHA='d' * 64)
+for invalid in [{}, *({name: ''} for name in digests), {'RELEASE_SHA': 'd' * 64 + '\nready=true'}]:
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp) / 'output'
         output.touch()
         subprocess.run(['bash', '-e', '-c', prepare['run']], check=True,
-                       env=dict(os.environ, HOME=tmp, GITHUB_OUTPUT=str(output),
-                                DEBUG_SHA=debug, RELEASE_SHA=release))
-        assert output.read_text() == ('ready=true\n' if ready else '')
-        if ready:
-            saved = Path(save['with']['path'].replace('~', tmp))
-            assert (saved / 'debug.sha256').read_text().strip() == debug
-            assert (saved / 'release.sha256').read_text().strip() == release
+                       env=dict(os.environ, HOME=tmp, GITHUB_OUTPUT=str(output)) | digests | invalid)
+        assert output.read_text() == ('' if invalid else 'ready=true\n')
+        saved = Path(save['with']['path'].replace('~', tmp))
+        if invalid:
+            assert not saved.exists()
+        else:
+            assert (saved / 'debug.sha256').read_text().strip() == digests['DEBUG_SHA']
+            assert (saved / 'unit-test.sha256').read_text().strip() == digests['UNIT_TEST_SHA']
+            assert (saved / 'android-test.sha256').read_text().strip() == digests['ANDROID_TEST_SHA']
+            assert (saved / 'release.sha256').read_text().strip() == digests['RELEASE_SHA']
 
 # A PR or screenshot target can contain its own helper and merge history.
 # Exercise both shared restore steps across shallow PR merges, target checkouts,
@@ -703,7 +712,8 @@ fi
         ], result.stdout
     env['PATH'] = str(work) + os.pathsep + env['PATH']
     result = subprocess.run(['bash', '-c', build_step['run']], cwd=work,
-                            env=env | android_env | {'GRADLE_EXIT': '7'},
+                            env=env | android_env | {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main',
+                                                     'GRADLE_EXIT': '7'},
                             text=True, capture_output=True)
     assert result.returncode == 7, result.stderr
     assert result.stdout.splitlines() == [
