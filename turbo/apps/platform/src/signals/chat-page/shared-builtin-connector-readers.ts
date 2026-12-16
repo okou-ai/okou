@@ -33,6 +33,14 @@ export interface SharedBuiltinConnectorReaders {
     void,
     [slug: ConnectorSlug, connectionId: string]
   >;
+  readonly attachAccessRevision$: Command<
+    void,
+    [
+      slug: ConnectorSlug,
+      connectionId: string,
+      accessRevision$: Computed<string>,
+    ]
+  >;
   readonly hasConnection: (
     slug: ConnectorSlug,
     connectionId: string,
@@ -50,6 +58,18 @@ function getOrCreateRevisionState<K>(
     revisions.set(key, revision$);
   }
   return revision$;
+}
+
+function getOrCreateAccessRevisionRef(
+  revisions: Map<string, State<Computed<string> | undefined>>,
+  key: string,
+): State<Computed<string> | undefined> {
+  let ref$ = revisions.get(key);
+  if (!ref$) {
+    ref$ = state<Computed<string> | undefined>(undefined);
+    revisions.set(key, ref$);
+  }
+  return ref$;
 }
 
 function createBuiltinCatalogItemComputed(
@@ -85,11 +105,16 @@ function createBuiltinConnectionComputed(
   deps: {
     readonly slugRevision$: State<number>;
     readonly connectionRevision$: State<number>;
+    readonly accessRevisionRef$: State<Computed<string> | undefined>;
   },
 ): Computed<Promise<ConnectorAccountConnection | null>> {
   return computed(async (get) => {
     get(deps.slugRevision$);
     get(deps.connectionRevision$);
+    const accessRevision$ = get(deps.accessRevisionRef$);
+    if (accessRevision$) {
+      get(accessRevision$);
+    }
     get(builtinConnectorAccountProjectionVersion$);
     const result = await accept(
       get(apiClient$)(connectorAccountsContract).connection({
@@ -102,6 +127,47 @@ function createBuiltinConnectionComputed(
   });
 }
 
+function connectionKeyFor(slug: ConnectorSlug, connectionId: string): string {
+  return `${slug}:${connectionId.toLowerCase()}`;
+}
+
+function createConnectorChangedSubscription(
+  revisionsBySlug: Map<ConnectorSlug, State<number>>,
+): Command<void, [AbortSignal]> {
+  const subscribed$ = state(false);
+  const onConnectorChanged$ = command(({ set }, payload: unknown): boolean => {
+    const parsed = connectorChangedPayloadSchema.safeParse(payload);
+    if (parsed.success) {
+      const revision$ = revisionsBySlug.get(parsed.data.connectorSlug);
+      if (revision$) {
+        set(revision$, (revision) => {
+          return revision + 1;
+        });
+      }
+    }
+    return false;
+  });
+  return command(({ get, set }, signal: AbortSignal): void => {
+    signal.throwIfAborted();
+    if (revisionsBySlug.size === 0 || get(subscribed$)) {
+      return;
+    }
+    set(subscribed$, true);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(subscribed$, false);
+      },
+      { once: true },
+    );
+    set(
+      setAblyPayloadLoop$,
+      { topic: "connector:changed", loopCommand$: onConnectorChanged$ },
+      signal,
+    );
+  });
+}
+
 export function createSharedBuiltinConnectorReaders(): SharedBuiltinConnectorReaders {
   const revisionsBySlug = new Map<ConnectorSlug, State<number>>();
   const slugRevisionViews = new Map<ConnectorSlug, Computed<number>>();
@@ -110,15 +176,15 @@ export function createSharedBuiltinConnectorReaders(): SharedBuiltinConnectorRea
     Computed<Promise<PlatformConnectorCatalogStatusItem | null>>
   >();
   const connectionRevisions = new Map<string, State<number>>();
+  const connectionAccessRevisions = new Map<
+    string,
+    State<Computed<string> | undefined>
+  >();
   const connectionsByKey = new Map<
     string,
     Computed<Promise<ConnectorAccountConnection | null>>
   >();
-  const subscribed$ = state(false);
 
-  const connectionKeyFor = (slug: ConnectorSlug, connectionId: string) => {
-    return `${slug}:${connectionId.toLowerCase()}`;
-  };
   const slugRevisionState = (slug: ConnectorSlug) => {
     return getOrCreateRevisionState(revisionsBySlug, slug);
   };
@@ -139,6 +205,12 @@ export function createSharedBuiltinConnectorReaders(): SharedBuiltinConnectorRea
       connectionKeyFor(slug, connectionId),
     );
   };
+  const accessRevisionRefFor = (slug: ConnectorSlug, connectionId: string) => {
+    return getOrCreateAccessRevisionRef(
+      connectionAccessRevisions,
+      connectionKeyFor(slug, connectionId),
+    );
+  };
   const bumpConnection$ = command(
     ({ set }, slug: ConnectorSlug, connectionId: string) => {
       set(connectionRevisionFor(slug, connectionId), (revision) => {
@@ -146,37 +218,20 @@ export function createSharedBuiltinConnectorReaders(): SharedBuiltinConnectorRea
       });
     },
   );
-  const onConnectorChanged$ = command(({ set }, payload: unknown): boolean => {
-    const parsed = connectorChangedPayloadSchema.safeParse(payload);
-    if (parsed.success) {
-      const revision$ = revisionsBySlug.get(parsed.data.connectorSlug);
-      if (revision$) {
-        set(revision$, (revision) => {
-          return revision + 1;
-        });
+  const attachAccessRevision$ = command(
+    (
+      { get, set },
+      slug: ConnectorSlug,
+      connectionId: string,
+      accessRevision$: Computed<string>,
+    ) => {
+      const ref$ = accessRevisionRefFor(slug, connectionId);
+      if (!get(ref$)) {
+        set(ref$, accessRevision$);
       }
-    }
-    return false;
-  });
-  const subscribe$ = command(({ get, set }, signal: AbortSignal): void => {
-    signal.throwIfAborted();
-    if (revisionsBySlug.size === 0 || get(subscribed$)) {
-      return;
-    }
-    set(subscribed$, true);
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(subscribed$, false);
-      },
-      { once: true },
-    );
-    set(
-      setAblyPayloadLoop$,
-      { topic: "connector:changed", loopCommand$: onConnectorChanged$ },
-      signal,
-    );
-  });
+    },
+  );
+  const subscribe$ = createConnectorChangedSubscription(revisionsBySlug);
 
   return {
     slugRevision,
@@ -199,12 +254,14 @@ export function createSharedBuiltinConnectorReaders(): SharedBuiltinConnectorRea
         connection$ = createBuiltinConnectionComputed(slug, normalizedId, {
           slugRevision$: slugRevisionState(slug),
           connectionRevision$: connectionRevisionFor(slug, normalizedId),
+          accessRevisionRef$: accessRevisionRefFor(slug, normalizedId),
         });
         connectionsByKey.set(key, connection$);
       }
       return connection$;
     },
     bumpConnection$,
+    attachAccessRevision$,
     hasConnection(slug, connectionId) {
       return connectionsByKey.has(connectionKeyFor(slug, connectionId));
     },

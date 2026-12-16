@@ -209,6 +209,7 @@ interface SharedConnectorAccountActionReaders {
   ) => Computed<Promise<ConnectorAccountActionStatus>>;
   readonly bumpTarget$: Command<void, [ConnectorAccountSelection["target"]]>;
   readonly bumpSelection$: Command<void, [ConnectorAccountSelection]>;
+  readonly attachAccessRevision$: SharedBuiltinConnectorReaders["attachAccessRevision$"];
   readonly subscribe$: Command<void, [AbortSignal]>;
 }
 
@@ -496,6 +497,7 @@ function createSharedConnectorAccountActionReaders(
     },
     bumpTarget$,
     bumpSelection$,
+    attachAccessRevision$: sharedBuiltin.attachAccessRevision$,
     subscribe$,
     readStatus(descriptor, accessRevision$) {
       const target = descriptor.selection.target;
@@ -639,6 +641,14 @@ export function createConnectorAccountActionCardSignalsRegistry(
       const isNew = !seenKeys.has(key);
       const hadTarget = shared.hasTarget(descriptor.selection.target);
       const hadConnection = shared.hasConnection(descriptor.selection);
+      if (isNew && descriptor.selection.target.kind === "builtin") {
+        set(
+          shared.attachAccessRevision$,
+          descriptor.selection.target.connectorSlug,
+          descriptor.selection.connectionId,
+          connector.chatAccess.targetRevision(descriptor.selection.target),
+        );
+      }
       const signals = set(registry.register$, descriptor);
       if (isNew) {
         seenKeys.add(key);

@@ -6,9 +6,12 @@ import {
   type ConnectorAccountConnection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { chatConnectorOverviewFixture } from "./chat-composer-connectors-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import {
   assistantEvent,
   completedEvent,
@@ -607,4 +610,142 @@ test("connectorAccountAccessChanged updates Slack approval card while sibling Gi
   for (const card of screen.getAllByTestId("connector-action-card")) {
     await findEnabledButton("Reconnect", card);
   }
+});
+
+async function openAndCloseConnectorsOverview(
+  accounts: Map<string, ConnectorAccountConnection>,
+) {
+  const githubAccounts = [...accounts.values()].filter((account) => {
+    return (
+      account.target.kind === "builtin" &&
+      account.target.connectorSlug === "github"
+    );
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [
+        chatConnectorOverviewFixture({
+          target: { kind: "builtin", connectorSlug: "github" },
+          label: "GitHub",
+          accounts: githubAccounts,
+        }),
+      ]);
+    },
+  );
+  click(await findFastControl("button", "Connectors"));
+  const list = await screen.findByRole("list", { name: "Connectors" });
+  await within(list).findByText("GitHub");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name: "Connectors" })).toBeNull();
+  });
+}
+
+test("returning window focus restores and clears the reconnect hint on an approval card without connector:changed", async () => {
+  const accounts = new Map([
+    [idA, makeAccount(idA, "GitHub A", "connected", "github")],
+  ]);
+  const allowedById = new Map([[idA, true]]);
+  installAccounts(accounts, allowedById);
+  const runId = crypto.randomUUID();
+  createChatRunFixtures(context).installRunChat({
+    threadId: RUN_THREAD_ID,
+    chatEvents: [
+      assistantEvent({
+        id: "m1",
+        runId,
+        seqId: 1,
+        text: approvalUrl(idA, crypto.randomUUID(), "Approve A", "github"),
+      }),
+      completedEvent({ id: "d1", runId, seqId: 2 }),
+    ],
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  const card = await screen.findByTestId("connector-account-action-card");
+  await findEnabledButton("Continue", card);
+  expect(within(card).queryByText(/Reconnect required/i)).toBeNull();
+
+  await openAndCloseConnectorsOverview(accounts);
+
+  window.dispatchEvent(new Event("blur"));
+  accounts.set(
+    idA,
+    makeAccount(idA, "GitHub A", "reconnect-required", "github"),
+  );
+  window.dispatchEvent(new Event("focus"));
+  await within(card).findByText(/Reconnect required/i);
+
+  window.dispatchEvent(new Event("blur"));
+  accounts.set(idA, makeAccount(idA, "GitHub A", "connected", "github"));
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => {
+    expect(within(card).queryByText(/Reconnect required/i)).toBeNull();
+  });
+});
+
+test("window focus updates reconnect hint when a reconnect card registered before an approval card for the same account", async () => {
+  const accounts = new Map([
+    [idA, makeAccount(idA, "GitHub A", "connected", "github")],
+    [idB, makeAccount(idB, "GitHub B", "reconnect-required", "github")],
+  ]);
+  const allowedById = new Map([[idA, true]]);
+  installAccounts(accounts, allowedById);
+  const runId1 = crypto.randomUUID();
+  const events = [
+    assistantEvent({
+      id: "m1",
+      runId: runId1,
+      seqId: 1,
+      text: [
+        reconnectUrl(idA, "Reconnect A"),
+        reconnectUrl(idB, "Reconnect B"),
+      ].join("\n\n"),
+    }),
+    completedEvent({ id: "d1", runId: runId1, seqId: 2 }),
+  ];
+  createChatRunFixtures(context).installRunChat({
+    threadId: RUN_THREAD_ID,
+    chatEvents: events,
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  const reconnectCards = await screen.findAllByTestId("connector-action-card");
+  expect(reconnectCards).toHaveLength(2);
+  for (const reconnectCard of reconnectCards) {
+    await findEnabledButton("Reconnect", reconnectCard);
+  }
+
+  const runId2 = crypto.randomUUID();
+  events.push(
+    assistantEvent({
+      id: "m2",
+      runId: runId2,
+      seqId: 3,
+      text: approvalUrl(idA, crypto.randomUUID(), "Approve A", "github"),
+    }),
+    completedEvent({ id: "d2", runId: runId2, seqId: 4 }),
+  );
+  publishRunUpdate();
+  const approvalCard = await screen.findByTestId(
+    "connector-account-action-card",
+  );
+  await findEnabledButton("Continue", approvalCard);
+  expect(within(approvalCard).queryByText(/Reconnect required/i)).toBeNull();
+
+  await openAndCloseConnectorsOverview(accounts);
+
+  window.dispatchEvent(new Event("blur"));
+  accounts.set(
+    idA,
+    makeAccount(idA, "GitHub A", "reconnect-required", "github"),
+  );
+  window.dispatchEvent(new Event("focus"));
+  await within(approvalCard).findByText(/Reconnect required/i);
+
+  window.dispatchEvent(new Event("blur"));
+  accounts.set(idA, makeAccount(idA, "GitHub A", "connected", "github"));
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => {
+    expect(within(approvalCard).queryByText(/Reconnect required/i)).toBeNull();
+  });
 });
