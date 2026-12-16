@@ -107,7 +107,6 @@ function measure(surface, framework, limited, phone, folder) {
   assert.match(resumed.userPrompt, /history 2/);
   assert.match(resumed.runContext, /routing 2/);
   assert.doesNotMatch(resumed.runContext, /history 2/);
-  assert.match(resumed.titleContext, /history 2/);
   const total = encode(initial.systemPrompt).length;
   return {
     total,

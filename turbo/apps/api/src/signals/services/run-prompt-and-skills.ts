@@ -74,7 +74,6 @@ export function mergeRunPrompt(parts: readonly RunPrompt[]): RunPrompt {
 
 interface RenderedRunPrompts {
   readonly runContext: string;
-  readonly titleContext: string | undefined;
   readonly userPrompt: string;
   readonly systemPrompt: string;
 }
@@ -115,15 +114,9 @@ export function renderRunPrompts(
   const variables = part.systemPromptVariables;
   const user = part.userPromptVariables;
   return {
-    // The CLI gets launch metadata only. Title generation still needs the
-    // conversation for mention-only requests, but never feeds the prefix.
     runContext: [variables.channelUserIdentity, variables.integrationContext]
       .filter(Boolean)
       .join("\n\n"),
-    titleContext:
-      [variables.integrationContext, user.channelHistory]
-        .filter(Boolean)
-        .join("\n\n") || undefined,
     userPrompt: [
       user.continuationContext,
       user.turnContext,

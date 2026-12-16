@@ -31,7 +31,7 @@ import { captureConnectorExternalState } from "./helpers/public-connector-actor"
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 
-function parseVoiceTitleRequest(value: unknown) {
+function parseTitleRequest(value: unknown) {
   return object({
     systemInstruction: object({
       parts: array(object({ text: string() })),
@@ -380,7 +380,7 @@ describe("auxiliary generation outcomes", () => {
   );
 
   it(
-    "auxiliary-generation-001 titles a contextual Slack request using the native thread conversation",
+    "auxiliary-generation-001 titles a Slack reply from only the current visible message",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
@@ -421,21 +421,36 @@ describe("auxiliary generation outcomes", () => {
 
       const threadTs = "1710000100.000100";
       const mentionTs = "1710000100.000200";
-      const earlierMessage =
-        "We audited the nightly billing pipeline across every regional ledger and compared each exported batch against settled payment settlements for the entire quarter. After verifying the staging join keys and replay logs, the issue is clear: The Atlas invoice export duplicates payment rows.";
-
+      const current = "Please fix duplicate payments in Atlas invoice exports";
+      const message = `<@U_OKOU_BOT> ${current}`;
+      mockSlackIdentityLookup(context, {
+        id: "U_OKOU_BOT",
+        team_id: installed.slackWorkspaceId,
+        real_name: "Okou",
+        profile: { display_name: "Okou" },
+      });
+      context.mocks.slack.conversations.history.mockResolvedValue({
+        ok: true,
+        messages: [
+          {
+            ts: "1710000000.000001",
+            user: colleagueSlackUserId,
+            text: "Build an interactive music box",
+          },
+        ],
+      });
       context.mocks.slack.conversations.replies.mockResolvedValue({
         ok: true,
         messages: [
           {
             ts: threadTs,
             user: colleagueSlackUserId,
-            text: earlierMessage,
+            text: "Review the Computers page",
           },
           {
             ts: mentionTs,
             user: installed.slackUserId,
-            text: "<@U_OKOU_BOT> Please fix this",
+            text: message,
           },
         ],
       });
@@ -447,11 +462,7 @@ describe("auxiliary generation outcomes", () => {
             return message.role === "user";
           })?.content ?? "";
         titlePrompts.push(prompt);
-        return prompt.includes(
-          "The Atlas invoice export duplicates payment rows.",
-        )
-          ? "Fix duplicate payments in Atlas invoice exports"
-          : "Untitled contextual request";
+        return "Fix duplicate payments in Atlas invoice exports";
       });
 
       await member.run(() => {
@@ -462,7 +473,7 @@ describe("auxiliary generation outcomes", () => {
           channel_type: "channel",
           ts: mentionTs,
           thread_ts: threadTs,
-          text: "<@U_OKOU_BOT> Please fix this",
+          text: message,
         });
       });
 
@@ -472,16 +483,11 @@ describe("auxiliary generation outcomes", () => {
       expect(renamedTitles(events)).toStrictEqual([
         "Fix duplicate payments in Atlas invoice exports",
       ]);
-      expect(titlePrompts).toHaveLength(1);
-      expect(titlePrompts[0]).toContain(earlierMessage);
-      expect(titlePrompts[0]).toContain(
-        "You are currently running inside: Slack",
-      );
-      expect(titlePrompts[0]).toContain("Please fix this");
+      expect(titlePrompts).toStrictEqual([`@Okou ${current}`]);
     },
   );
 
-  async function readVoiceTitles(source: "web" | "mcp") {
+  async function mediaChat() {
     const fixture = createChatEventsFixture(context);
     const member = await createBuiltInChatMember(fixture);
     const privateBucket = env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
@@ -489,7 +495,7 @@ describe("auxiliary generation outcomes", () => {
       throw new Error("Expected R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
     }
 
-    const uploadPrivateClip = async (
+    const uploadPrivateFile = async (
       filename: string,
       contentType: string,
       bytes: Buffer,
@@ -514,13 +520,99 @@ describe("auxiliary generation outcomes", () => {
       };
     };
 
+    return { fixture, member, uploadPrivateFile };
+  }
+
+  it(
+    "auxiliary-generation-010 titles a long visible request with its screenshot and audio attachment",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { fixture, member, uploadPrivateFile } = await mediaChat();
+      const image = await uploadPrivateFile(
+        "page.png",
+        "image/png",
+        Buffer.from("screen pixels"),
+      );
+      const audio = await uploadPrivateFile(
+        "note.wav",
+        "audio/wav",
+        Buffer.from("RIFF-voice-note"),
+      );
+      const text =
+        "Describe the design background and value of this page. ".repeat(4) +
+        "Focus on Computers.";
+      const requests: unknown[] = [];
+      mockGoogleText();
+      server.use(
+        http.post(VERTEX_TEXT_URL, async ({ request }) => {
+          requests.push(parseTitleRequest(await request.json()).contents);
+          return vertexTextResponse("Computers design");
+        }),
+      );
+      const sent = await member.run(() => {
+        return fixture.chat.requestSendEvent(
+          member.actor,
+          {
+            prompt: text,
+            model: null,
+            hasTextContent: true,
+            userMessage: {
+              version: 1,
+              parts: [
+                { type: "additional_info", text: "Unrelated music box task" },
+                { type: "text", text },
+                {
+                  type: "file",
+                  fileId: image.id,
+                  filenameSnapshot: "page.png",
+                  contentType: image.mimeType,
+                },
+                {
+                  type: "file",
+                  fileId: audio.id,
+                  filenameSnapshot: "note.wav",
+                  contentType: audio.mimeType,
+                },
+              ],
+            },
+          },
+          [201],
+        );
+      });
+      if (sent.status !== 201) {
+        throw new Error("Expected mixed media chat send to be accepted");
+      }
+      await flushWaitUntilForTest();
+      expect(requests).toStrictEqual([
+        [
+          {
+            role: "user",
+            parts: [
+              { text: `${text}\n\n[File: page.png]\n\n[File: note.wav]` },
+              { inlineData: { mimeType: image.mimeType, data: image.base64 } },
+              { inlineData: { mimeType: audio.mimeType, data: audio.base64 } },
+            ],
+          },
+        ],
+      ]);
+      const events = await readThreadLifecycleEvents(
+        fixture,
+        member.actor,
+        sent.body.threadId,
+      );
+      expect(renamedTitles(events)).toStrictEqual(["Computers design"]);
+    },
+  );
+
+  async function readVoiceTitles(source: "web" | "mcp") {
+    const { fixture, member, uploadPrivateFile } = await mediaChat();
     const [uploadedFirst, uploadedSecond] = await Promise.all([
-      uploadPrivateClip(
+      uploadPrivateFile(
         "clip-one.wav",
         "audio/wav",
         Buffer.from("RIFF-first-voice-recording-payload"),
       ),
-      uploadPrivateClip(
+      uploadPrivateFile(
         "clip-two.webm",
         "audio/webm",
         Buffer.from("WEBM-second-voice-recording-payload"),
@@ -541,7 +633,7 @@ describe("auxiliary generation outcomes", () => {
     mockGoogleText();
     server.use(
       http.post(VERTEX_TEXT_URL, async ({ request }) => {
-        const body = parseVoiceTitleRequest(await request.json());
+        const body = parseTitleRequest(await request.json());
         const userContent = body.contents.find((entry) => {
           return entry.role === "user";
         });
@@ -651,9 +743,7 @@ describe("auxiliary generation outcomes", () => {
         }),
       );
     }
-    expect(capturedUserPrompt).toContain(
-      "Listen to the attached voice clips in order",
-    );
+    expect(capturedUserPrompt).toBe("[Voice message: 2 clips]");
     expect(capturedAudio).toStrictEqual(
       orderedClips.map((clip) => {
         return { mimeType: clip.mimeType, data: clip.base64 };

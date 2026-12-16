@@ -193,8 +193,6 @@ import { WechatLaunchUnavailableError } from "./wechat-context.service";
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { isPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
-import { isImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
@@ -509,7 +507,6 @@ function isDirectSendContext(contextType: string | null): boolean {
 
 interface RunPlan {
   readonly args: ThreadRunArgs;
-  readonly integrationContext?: string;
   readonly runner: ThreadRunnerFacts;
   readonly persisted: ThreadRunPersistenceContext;
   readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
@@ -658,26 +655,6 @@ type ClaimLaunchRecord =
       readonly recordLastRunAt: boolean;
       readonly disableClaimedOnceSchedule: boolean;
     };
-
-function claimLaunchRecord(
-  record: ClaimLaunchRecord,
-  integrationContext: string | undefined,
-): ClaimLaunchRecord {
-  if (record.kind === "automation") {
-    return record;
-  }
-  const { triggerSource } = record.context;
-  return {
-    ...record,
-    context: {
-      ...record.context,
-      integrationContext:
-        triggerSource === "web" || triggerSource === "agent"
-          ? undefined
-          : integrationContext,
-    },
-  };
-}
 
 type PendingClaimRun = {
   readonly kind: "pending";
@@ -1152,27 +1129,10 @@ export function createThreadClaimRunObjects(
       if (!session) {
         throw new Error("A valid prompt model is missing session preparation");
       }
-      const parts = (await get(queuedInput$))?.userMessage.parts.filter(
-        (part) => {
-          return (
-            part.type !== "model" &&
-            part.type !== "source" &&
-            !isImageModelContext(part) &&
-            !isPresentationPreferenceContext(part)
-          );
-        },
-      );
-      const voiceClipFileIds =
-        parts?.length &&
-        parts.every((part) => {
-          return part.type === "voice";
-        })
-          ? parts.flatMap((part) => {
-              return part.clips.map((clip) => {
-                return clip.fileId;
-              });
-            })
-          : undefined;
+      const event = await get(queuedInput$);
+      if (!event) {
+        throw new Error("Prompt assembly lost its selected input");
+      }
       return {
         kind: "assembled",
         source: "prompt",
@@ -1201,12 +1161,12 @@ export function createThreadClaimRunObjects(
             userId: head.userId,
             orgId: args.orgId,
             threadId: args.threadId,
-            prompt: runPrompt.titlePrompt,
+            prompt: runPrompt.estimatePrompt,
             incompleteRequests: runPrompt.incompleteRequests,
-            voiceClipFileIds,
+            userMessage: event.userMessage,
             triggerSource,
             channel,
-            titled: (await get(pickedEvent$))?.thread.titled ?? false,
+            titled: event.thread.titled,
           },
         },
       };
@@ -1770,7 +1730,6 @@ export function createThreadClaimRunObjects(
       const finalizedAt = performance.now();
       return {
         args,
-        integrationContext: runPrompt.titleContext,
         networkPolicyInputs: connector.networkPolicyInputs,
         timingDimensions: {
           run_plan_prepared_input_wait_ms: preparedInputReadyAt - startedAt,
@@ -2399,10 +2358,7 @@ export function createThreadClaimRunObjects(
                 launch: runnerLaunch,
                 networkPolicyInputs: input.networkPolicyInputs,
                 head,
-                launchRecord: claimLaunchRecord(
-                  assembly.launchRecord,
-                  input.integrationContext,
-                ),
+                launchRecord: assembly.launchRecord,
                 optimisticIsFirstRun,
               },
               timing.run,

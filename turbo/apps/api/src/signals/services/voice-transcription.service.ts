@@ -24,7 +24,7 @@ import {
 } from "../external/vertex-voice";
 import { gcpLlmConfiguration } from "../external/gcp-llm-auth";
 import { voiceTranscriptionUsage } from "./voice-transcription-usage";
-import { loadVoiceClipAudio$, resolveVoiceClips$ } from "./voice-clips.service";
+import { loadPrivateMedia$, resolveVoiceClips$ } from "./voice-clips.service";
 import { checkBillableOperationCredits$ } from "./billable-operation-admission.service";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
 import { processUsageEventKeys$ } from "./credit-usage.service";
@@ -249,7 +249,7 @@ export const transcribeClips$ = command(
       return notConfigured("Voice transcription pricing is incomplete");
     }
 
-    const audio = await set(loadVoiceClipAudio$, resolved.clips, signal);
+    const audio = await set(loadPrivateMedia$, resolved.clips, signal);
     const content = audio.map((clip): VoiceContentPart => {
       return { type: "audio", audio: clip };
     });

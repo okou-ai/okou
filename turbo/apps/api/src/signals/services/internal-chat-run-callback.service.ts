@@ -56,7 +56,10 @@ import {
   type RunFailureReasonToken,
 } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { serializeError } from "@okouai/core/log-utils";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import {
+  chatEvents,
+  type ChatEventUserMessage,
+} from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
 import { DatabaseError } from "pg";
 
@@ -738,10 +741,9 @@ export interface QueuedPromptLaunchContext {
   readonly threadId: string;
   readonly prompt: string;
   readonly incompleteRequests: readonly string[];
-  readonly voiceClipFileIds?: readonly string[];
+  readonly userMessage: ChatEventUserMessage;
   readonly triggerSource: QueuedUserMessageTriggerSource;
   readonly channel?: QueuedAdmissionFailureChannel;
-  readonly integrationContext?: string;
   /** The claimed thread snapshot already had a title or rename. */
   readonly titled: boolean;
 }
@@ -763,9 +765,7 @@ export const recordQueuedPromptRunLaunch$ = command(
           threadId,
           userId,
           orgId: args.orgId,
-          prompt: args.prompt,
-          voiceClipFileIds: args.voiceClipFileIds,
-          integrationContext: args.integrationContext,
+          userMessage: args.userMessage,
           titled: args.titled,
         },
         signal,
