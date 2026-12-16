@@ -540,7 +540,7 @@ describe("chat thread run estimates", () => {
     { scenario: "uses an unmodified run", steer: false, samples: 1 },
     { scenario: "excludes a steered run", steer: true, samples: 0 },
   ])(
-    "chat-threads-estimates-005 pairs completed usage once and $scenario for calibration",
+    "chat-threads-estimates-005 pairs hidden estimates with usage once and $scenario for calibration",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async ({ steer, samples }) => {
       // Both scheduled operators scan eligible estimates across workspaces.
@@ -561,7 +561,6 @@ describe("chat thread run estimates", () => {
       mockNow(midnight - 60_000);
       mockClassifier({ kind: "website", images: 3 });
       const actor = await autoActor();
-      await enableEstimates(actor);
       const run = await fixture.sendChatRun(actor, {
         prompt: "Build a portfolio site and generate three images",
         model: null,
@@ -570,9 +569,7 @@ describe("chat thread run estimates", () => {
         readEstimates(actor, run.threadId, [run.runId]),
         [200],
       );
-      expect(initial.body.runs).toMatchObject([
-        { estimatedSeconds: 540, estimatedCredits: 156 },
-      ]);
+      expect(initial.body).toStrictEqual({ runs: [] });
       const { execution, sandboxHeaders } = await fixture.runExecution(
         run.runId,
       );
@@ -662,11 +659,14 @@ describe("chat thread run estimates", () => {
       expect(
         (await accept(cron.calibrate({ headers }), [200])).body.deletedOutcomes,
       ).toBe(0);
+      await enableEstimates(actor);
       const after = await accept(
         readEstimates(actor, run.threadId, [run.runId]),
         [200],
       );
-      expect(after.body).toStrictEqual(initial.body);
+      expect(after.body.runs).toMatchObject([
+        { estimatedSeconds: 540, estimatedCredits: 156 },
+      ]);
     },
   );
 });
@@ -2791,6 +2791,7 @@ describe("invoice grant reconciliation", () => {
 describe("proactive billing", () => {
   const context = testContext();
   const { callbacks, session } = createUsageCompactionFixture(context);
+  const { mockClassifier } = createRunEstimatesFixture(context);
   const firewall = createFirewallApi(context);
   it(
     "prices proactive runs at 0 credits via @preset/okou-proactive while enforcing credit checks on non-model paid tools",
@@ -2887,6 +2888,7 @@ describe("proactive billing", () => {
       });
 
       // Establish recent member activity so proactive dispatch considers the owner active
+      const estimatePrompts = mockClassifier({ kind: "report" });
       await accept(
         chats.requestSendEvent(
           actor,
@@ -2964,6 +2966,8 @@ describe("proactive billing", () => {
 
       const claimed = await runs.nextReceivedExecution(group);
 
+      // Neither the personal subscription nor the built-in brief is an Auto request.
+      expect(estimatePrompts).toStrictEqual([]);
       const queue = await runs.readRunQueue(actor);
       expect(queue.body.runningTasks).toStrictEqual([]);
       expect(queue.body.concurrency).toMatchObject({
