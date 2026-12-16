@@ -967,9 +967,20 @@
       "downgradeTo": "{{plan}} पर डाउनग्रेड करें",
       "endsOn": "{{date}} पर समाप्त होता है",
       "enterprise": {
+        "billingSummary": "वॉल्यूम और वार्षिक बिलिंग",
         "contactSales": "सेल्स टीम से संपर्क करें",
-        "description": "उन्नत सुरक्षा, ज़रूरत के मुताबिक उपयोग की सीमाएँ और SLA के साथ समर्पित सहायता।",
-        "name": "Enterprise"
+        "description": "उन्नत सुरक्षा, कस्टम सीमाएँ और समर्पित सहायता।",
+        "everythingInTeam": "{{plan}} की सभी सुविधाएँ, साथ ही",
+        "highlights": {
+          "advancedSecurity": "उन्नत सुरक्षा और गवर्नेंस",
+          "bringOwnLlm": "अपनी LLM कुंजियाँ इस्तेमाल करें",
+          "customCloudComputers": "कस्टम संख्या में क्लाउड कंप्यूटर",
+          "customCredits": "कस्टम क्रेडिट मात्रा",
+          "dedicatedSupport": "समर्पित सहायता और SLA"
+        },
+        "name": "Enterprise",
+        "price": "कस्टम",
+        "priceSummary": "आपके संगठन की मात्रा, सुरक्षा और बिलिंग ज़रूरतों के अनुसार तैयार।"
       },
       "free": {
         "name": "फ्री"

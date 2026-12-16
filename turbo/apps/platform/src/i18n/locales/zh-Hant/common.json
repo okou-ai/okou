@@ -963,9 +963,20 @@
       "downgradeTo": "降級到{{plan}}",
       "endsOn": "{{date}}結束",
       "enterprise": {
+        "billingSummary": "大量採購與年度帳單",
         "contactSales": "聯絡業務",
-        "description": "提供進階安全防護、自訂用量上限和專屬支援，含服務等級協議（SLA）。",
-        "name": "Enterprise"
+        "description": "進階安全、自訂額度與專屬支援。",
+        "everythingInTeam": "包含 {{plan}} 全部功能，以及",
+        "highlights": {
+          "advancedSecurity": "進階安全與權限治理",
+          "bringOwnLlm": "可使用自有 LLM 金鑰",
+          "customCloudComputers": "自訂雲端電腦數量",
+          "customCredits": "自訂點數額度",
+          "dedicatedSupport": "專屬支援與 SLA"
+        },
+        "name": "Enterprise",
+        "price": "客製方案",
+        "priceSummary": "依組織用量、安全合規與帳務需求量身打造。"
       },
       "free": {
         "name": "免費版"

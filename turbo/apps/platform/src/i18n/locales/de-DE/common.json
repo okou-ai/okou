@@ -967,9 +967,20 @@
       "downgradeTo": "Downgrade auf {{plan}}",
       "endsOn": "Endet am {{date}}",
       "enterprise": {
+        "billingSummary": "Mengenrabatte & Jahresabrechnung",
         "contactSales": "Vertrieb kontaktieren",
-        "description": "Erweiterte Sicherheit, individuelle Limits und persönlicher Support mit SLA.",
-        "name": "Enterprise"
+        "description": "Erweiterte Sicherheit, individuelle Limits und persönlicher Support.",
+        "everythingInTeam": "Alles aus {{plan}}, plus",
+        "highlights": {
+          "advancedSecurity": "Erweiterte Sicherheit & Governance",
+          "bringOwnLlm": "Eigene LLM-Schlüssel nutzen",
+          "customCloudComputers": "Individuelle Anzahl an Cloud-Computern",
+          "customCredits": "Individuelles Credit-Volumen",
+          "dedicatedSupport": "Persönlicher Support & SLA"
+        },
+        "name": "Enterprise",
+        "price": "Individuell",
+        "priceSummary": "Abgestimmt auf Volumen, Sicherheit und Abrechnung Ihrer Organisation."
       },
       "free": {
         "name": "Frei"

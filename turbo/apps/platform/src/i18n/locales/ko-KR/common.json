@@ -963,9 +963,20 @@
       "downgradeTo": "{{plan}}으로 다운그레이드",
       "endsOn": "{{date}}에 종료",
       "enterprise": {
+        "billingSummary": "볼륨 할인 및 연간 결제",
         "contactSales": "영업팀에 문의",
-        "description": "고급 보안, 맞춤형 사용 한도, 서비스 수준 협약(SLA)이 포함된 전담 지원을 제공합니다.",
-        "name": "Enterprise"
+        "description": "고급 보안, 맞춤형 한도 및 전담 지원.",
+        "everythingInTeam": "{{plan}}의 모든 기능 포함 및 추가",
+        "highlights": {
+          "advancedSecurity": "고급 보안 및 거버넌스",
+          "bringOwnLlm": "자체 LLM 키 연동",
+          "customCloudComputers": "맞춤형 클라우드 컴퓨터 수량",
+          "customCredits": "맞춤형 크레딧 용량",
+          "dedicatedSupport": "전담 지원 및 SLA"
+        },
+        "name": "Enterprise",
+        "price": "맞춤형",
+        "priceSummary": "조직의 사용량, 보안 및 결제 요구 사항에 맞춰 제공합니다."
       },
       "free": {
         "name": "무료"

@@ -1086,12 +1086,14 @@ function PlanSelectionCard({
   action,
   catalog,
   divided,
+  enterpriseLayout = false,
   onAction,
   plan,
 }: {
   readonly action: PlanSelectionAction | "loading";
   readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly divided: boolean;
+  readonly enterpriseLayout?: boolean;
   readonly onAction: () => void;
   readonly plan: UsagePackPlan;
 }) {
@@ -1131,11 +1133,16 @@ function PlanSelectionCard({
         },
         { plan: name },
       )}
-      className={`flex flex-col p-6 sm:row-span-5 sm:grid sm:grid-rows-subgrid ${
-        divided
-          ? "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"
-          : ""
-      }`}
+      className={cn(
+        "flex flex-col p-6",
+        enterpriseLayout
+          ? "lg:row-span-5 lg:grid lg:grid-rows-subgrid"
+          : "sm:row-span-5 sm:grid sm:grid-rows-subgrid",
+        divided &&
+          (enterpriseLayout
+            ? "border-t border-[hsl(var(--gray-200))] lg:border-l lg:border-t-0"
+            : "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"),
+      )}
     >
       <div className="flex items-center gap-2.5">
         <img
@@ -1288,6 +1295,9 @@ export function BillingPricingDialog({
   readonly onOpenChangeComplete?: (open: boolean) => void;
   readonly open: boolean;
 }) {
+  const features = useLastResolved(featureSwitches$);
+  const enterpriseEnabled =
+    features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
   return (
     <Dialog
       open={open}
@@ -1301,7 +1311,7 @@ export function BillingPricingDialog({
       <DialogContent
         aria-describedby={undefined}
         showCloseButton={false}
-        maxWidth={860}
+        maxWidth={enterpriseEnabled ? 1120 : 860}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
         {children}
@@ -1499,13 +1509,26 @@ function CheckoutOrderSummary({
 
 function EnterprisePlanCard() {
   const { t, i18n } = useTranslation();
-  const features = useLastResolved(featureSwitches$);
-  if (!features?.[FeatureSwitchKey.EnterprisePlanCard]) {
-    return null;
-  }
   const name = t(($) => {
     return $.billing.plans.enterprise.name;
   });
+  const highlights = [
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.customCredits;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.customCloudComputers;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.bringOwnLlm;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.dedicatedSupport;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.advancedSecurity;
+    }),
+  ];
   return (
     <article
       aria-label={t(
@@ -1514,32 +1537,84 @@ function EnterprisePlanCard() {
         },
         { plan: name },
       )}
-      className="flex flex-col gap-4 border-t border-[hsl(var(--gray-200))] px-6 py-5 sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col border-t border-[hsl(var(--gray-200))] p-6 lg:row-span-5 lg:grid lg:grid-rows-subgrid lg:border-l lg:border-t-0"
     >
-      <div className="min-w-0">
-        <h3 className="text-xl font-medium leading-tight text-foreground">
+      <div className="flex min-h-9 items-center gap-2.5">
+        <h3 className="text-2xl font-medium leading-tight text-foreground">
           {name}
         </h3>
-        <p className="mt-1 text-sm leading-normal text-muted-foreground">
+      </div>
+      <p className="mt-2 min-h-[21px] text-sm leading-normal text-muted-foreground">
+        {t(($) => {
+          return $.billing.plans.enterprise.description;
+        })}
+      </p>
+
+      <div className={PLAN_PRICE_CLASS}>
+        <p className="text-2xl font-medium leading-tight text-foreground">
           {t(($) => {
-            return $.billing.plans.enterprise.description;
+            return $.billing.plans.enterprise.price;
+          })}
+        </p>
+        <p className="mt-2 text-xs leading-snug text-muted-foreground">
+          {t(($) => {
+            return $.billing.plans.enterprise.priceSummary;
+          })}
+        </p>
+        <p className="mt-auto pt-2 text-sm leading-snug text-muted-foreground">
+          {t(($) => {
+            return $.billing.plans.enterprise.billingSummary;
           })}
         </p>
       </div>
-      <a
-        href={publicSiteUrl(i18n.resolvedLanguage ?? i18n.language, "support")}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={cn(
-          buttonVariants({ variant: "outline", size: "lg" }),
-          "shrink-0 text-sm font-medium",
-        )}
-      >
-        {t(($) => {
-          return $.billing.plans.enterprise.contactSales;
-        })}
-        <ArrowUpRight aria-hidden />
-      </a>
+
+      <div className="mt-5">
+        <p className="text-xs font-medium text-muted-foreground">
+          {t(
+            ($) => {
+              return $.billing.plans.enterprise.everythingInTeam;
+            },
+            { plan: planName("team") },
+          )}
+        </p>
+        <ul className="mt-3 flex flex-col gap-2">
+          {highlights.map((item) => {
+            return (
+              <li
+                key={item}
+                className="flex items-start gap-2.5 text-sm leading-snug text-muted-foreground"
+              >
+                <Check
+                  size={15}
+                  aria-hidden
+                  className="mt-px shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0">{item}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div className="mt-auto pt-6">
+        <a
+          href={publicSiteUrl(
+            i18n.resolvedLanguage ?? i18n.language,
+            "support",
+          )}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            "h-10 w-full text-sm font-medium",
+          )}
+        >
+          {t(($) => {
+            return $.billing.plans.enterprise.contactSales;
+          })}
+          <ArrowUpRight aria-hidden className="size-4" />
+        </a>
+      </div>
     </article>
   );
 }
@@ -1561,13 +1636,21 @@ function PlanSelectionStep({
   ) => PlanSelectionAction;
 }) {
   const plans = useUsagePackPlans();
+  const features = useLastResolved(featureSwitches$);
+  const enterpriseVisible =
+    showEnterprise && features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
   return (
-    /* No panel border inside the dialog frame -- the only rule between the two
-       plans is the hairline the second column carries, and it runs the full
-       height of the body so the frame reads as two columns, not two cards.
+    /* No panel border inside the dialog frame -- the only rule between the
+       plans is the hairline each following column carries, and it runs the full
+       height of the body so the frame reads as columns, not nested cards.
        Shared rows align the price bands and benefits without placeholder copy. */
     <div className="flex flex-col" aria-busy={!catalog || !resolveAction}>
-      <div className="grid grid-cols-1 sm:grid-cols-2">
+      <div
+        className={cn(
+          "grid grid-cols-1",
+          enterpriseVisible ? "lg:grid-cols-3" : "sm:grid-cols-2",
+        )}
+      >
         {plans.map((plan, index) => {
           const action =
             catalog && resolveAction && onAction
@@ -1579,6 +1662,7 @@ function PlanSelectionStep({
               action={action}
               catalog={catalog}
               divided={index > 0}
+              enterpriseLayout={enterpriseVisible}
               plan={plan}
               onAction={() => {
                 if (action !== "loading") {
@@ -1588,13 +1672,13 @@ function PlanSelectionStep({
             />
           );
         })}
+        {enterpriseVisible && <EnterprisePlanCard />}
       </div>
       <p className="shrink-0 border-t border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-5 text-sm leading-snug text-muted-foreground">
         {i18n.t(($) => {
           return $.billing.plans.usagePacks.packagePerMemberNote;
         })}
       </p>
-      {showEnterprise && <EnterprisePlanCard />}
     </div>
   );
 }

@@ -978,9 +978,20 @@
       "downgradeTo": "Fazer downgrade para {{plan}}",
       "endsOn": "Termina em {{date}}",
       "enterprise": {
+        "billingSummary": "Faturamento anual e por volume",
         "contactSales": "Falar com vendas",
-        "description": "Segurança avançada, limites personalizados e suporte dedicado com SLA.",
-        "name": "Enterprise"
+        "description": "Segurança avançada, limites personalizados e suporte dedicado.",
+        "everythingInTeam": "Tudo do {{plan}}, e mais",
+        "highlights": {
+          "advancedSecurity": "Segurança avançada e governança",
+          "bringOwnLlm": "Use suas próprias chaves de LLM",
+          "customCloudComputers": "Número personalizado de computadores na nuvem",
+          "customCredits": "Volume personalizado de créditos",
+          "dedicatedSupport": "Suporte dedicado e SLA"
+        },
+        "name": "Enterprise",
+        "price": "Sob medida",
+        "priceSummary": "Sob medida para o volume, segurança e faturamento da sua organização."
       },
       "free": {
         "name": "Grátis"

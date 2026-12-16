@@ -963,9 +963,20 @@
       "downgradeTo": "Turun ke {{plan}}",
       "endsOn": "Berakhir pada {{date}}",
       "enterprise": {
+        "billingSummary": "Harga volume & penagihan tahunan",
         "contactSales": "Hubungi tim penjualan",
-        "description": "Keamanan tingkat lanjut, batas penggunaan khusus, dan dukungan khusus dengan SLA.",
-        "name": "Enterprise"
+        "description": "Keamanan tingkat lanjut, batas khusus, dan dukungan khusus.",
+        "everythingInTeam": "Semua fitur di {{plan}}, ditambah",
+        "highlights": {
+          "advancedSecurity": "Keamanan & tata kelola tingkat lanjut",
+          "bringOwnLlm": "Gunakan kunci LLM sendiri",
+          "customCloudComputers": "Jumlah komputer cloud khusus",
+          "customCredits": "Volume kredit khusus",
+          "dedicatedSupport": "Dukungan khusus & SLA"
+        },
+        "name": "Enterprise",
+        "price": "Khusus",
+        "priceSummary": "Disesuaikan dengan volume, keamanan, dan kebutuhan penagihan organisasi Anda."
       },
       "free": {
         "name": "Gratis"

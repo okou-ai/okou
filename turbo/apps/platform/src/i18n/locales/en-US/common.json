@@ -967,9 +967,20 @@
       "downgradeTo": "Downgrade to {{plan}}",
       "endsOn": "Ends on {{date}}",
       "enterprise": {
+        "billingSummary": "Volume & annual billing",
         "contactSales": "Contact sales",
-        "description": "Advanced security, custom limits, and dedicated support with an SLA.",
-        "name": "Enterprise"
+        "description": "Advanced security, custom limits, and dedicated support.",
+        "everythingInTeam": "Everything in {{plan}}, plus",
+        "highlights": {
+          "advancedSecurity": "Advanced security & governance",
+          "bringOwnLlm": "Bring your own LLM keys",
+          "customCloudComputers": "Custom number of cloud computers",
+          "customCredits": "Custom credit volume",
+          "dedicatedSupport": "Dedicated support & SLA"
+        },
+        "name": "Enterprise",
+        "price": "Custom",
+        "priceSummary": "Tailored to your organization's volume, security, and billing needs."
       },
       "free": {
         "name": "Free"

@@ -963,9 +963,20 @@
       "downgradeTo": "降级到{{plan}}",
       "endsOn": "{{date}}结束",
       "enterprise": {
+        "billingSummary": "批量采购与年度账单",
         "contactSales": "联系销售",
-        "description": "提供高级安全防护、自定义用量上限和专属支持，含服务等级协议（SLA）。",
-        "name": "Enterprise"
+        "description": "进阶安全、定制额度与专属支持。",
+        "everythingInTeam": "包含 {{plan}} 全部功能，以及",
+        "highlights": {
+          "advancedSecurity": "高级安全与权限治理",
+          "bringOwnLlm": "可用自有 LLM 密钥",
+          "customCloudComputers": "自定义云电脑数量",
+          "customCredits": "定制积分额度",
+          "dedicatedSupport": "专属支持与 SLA"
+        },
+        "name": "Enterprise",
+        "price": "定制方案",
+        "priceSummary": "按组织用量、安全合规与结算需求量身定制。"
       },
       "free": {
         "name": "免费版"

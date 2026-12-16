@@ -963,9 +963,20 @@
       "downgradeTo": "{{plan}} にダウングレード",
       "endsOn": "{{date}} に終了",
       "enterprise": {
+        "billingSummary": "ボリューム割引・年間請求",
         "contactSales": "営業に問い合わせる",
-        "description": "高度なセキュリティ、柔軟な利用上限設定、SLA 付きの専任サポートを提供します。",
-        "name": "Enterprise"
+        "description": "高度なセキュリティ、柔軟な上限設定、専任サポート。",
+        "everythingInTeam": "{{plan}} の全機能に加えて",
+        "highlights": {
+          "advancedSecurity": "高度なセキュリティとガバナンス",
+          "bringOwnLlm": "自社 LLM キーの持ち込み（BYOK）",
+          "customCloudComputers": "クラウドコンピュータ台数のカスタム設定",
+          "customCredits": "カスタムクレジット枠",
+          "dedicatedSupport": "専任サポートと SLA"
+        },
+        "name": "Enterprise",
+        "price": "カスタム",
+        "priceSummary": "組織の利用規模、セキュリティ、請求要件に合わせて最適化します。"
       },
       "free": {
         "name": "無料"
