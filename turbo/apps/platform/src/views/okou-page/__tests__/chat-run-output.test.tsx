@@ -326,6 +326,7 @@ test("A returning conversation reacquires live output after its reader left for 
   const session = await conversation();
   session.chunk("Ready at platform nine.");
   await screen.findByText("Ready at platform nine.");
+  session.chunk(" Stand by.");
   click(await findFastControl("link", "Workflows"));
   await screen.findByRole("heading", { name: "Workflows" });
   await waitFor(() => {
@@ -350,6 +351,7 @@ async function pendingReport() {
 
 test("chat-session-output-stream-002 A durable report ignores a late live fragment before completion", async () => {
   const events = await pendingReport();
+  events.chunk(" Checking totals.");
   events.persist("The complete report");
   await screen.findByText("The complete report");
   act(() => {
@@ -365,6 +367,20 @@ test("chat-session-output-stream-002 A durable report ignores a late live fragme
   expect(
     screen.queryByText(/Preparing the report|Additional figures/),
   ).not.toBeInTheDocument();
+});
+
+test("A burst of 100 fragments shows the full ordered reply before persistence", async () => {
+  const events = await pendingReport();
+  const fragments = Array.from({ length: 99 }, (_, index) => {
+    return ` Item ${index + 1}.`;
+  });
+  for (const fragment of fragments) {
+    events.chunk(fragment);
+  }
+
+  const reply = "Preparing the report." + fragments.join("");
+  await screen.findByText(reply);
+  expect(events.subscribed()).toBeTruthy();
 });
 
 test("Without a durable event the late fragment extends the visible report", async () => {
