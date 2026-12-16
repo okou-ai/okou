@@ -1,5 +1,6 @@
 """Run with dbus-run-session -- xvfb-run -a /usr/bin/python3 -I linux/test_screen.py."""
 
+import ctypes
 import os
 import select
 import socket
@@ -68,7 +69,37 @@ class MutterDisplay(dbus.service.Object):
         self.mode = value
 
 
+class PortalRequest(dbus.service.Object):
+    @dbus.service.signal("org.freedesktop.portal.Request", signature="ua{sv}")
+    def Response(self, code, result):
+        pass
+
+
 class PendingPortal(dbus.service.Object):
+    @dbus.service.method(PROPS, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        return {"AvailableCursorModes": dbus.UInt32(self.modes)}
+
+    def request(self, options, sender, response, code=0):
+        client = sender[1:].replace(".", "_")
+        path = f"/org/freedesktop/portal/desktop/request/{client}/{options['handle_token']}"
+        if self.modes is None:
+            self.pending.set()
+        else:
+            GLib.idle_add(PortalRequest(self.connection, path).Response, code, response)
+        return path
+
+    @dbus.service.method("org.freedesktop.portal.RemoteDesktop", in_signature="oa{sv}",
+                         out_signature="o", sender_keyword="sender")
+    def SelectDevices(self, session, options, sender):
+        return self.request(options, sender, {})
+
+    @dbus.service.method("org.freedesktop.portal.ScreenCast", in_signature="oa{sv}",
+                         out_signature="o", sender_keyword="sender")
+    def SelectSources(self, session, options, sender):
+        self.selected = options["cursor_mode"]
+        return self.request(options, sender, {}, code=1)
+
     @dbus.service.method("org.freedesktop.portal.Inhibit", in_signature="sua{sv}",
                          out_signature="o", sender_keyword="sender")
     def Inhibit(self, window, flags, options, sender):
@@ -84,9 +115,7 @@ class PendingPortal(dbus.service.Object):
         sender_keyword="sender",
     )
     def CreateSession(self, options, sender):
-        self.pending.set()
-        client = sender[1:].replace(".", "_")
-        return f"/org/freedesktop/portal/desktop/request/{client}/{options['handle_token']}"
+        return self.request(options, sender, {"session_handle": dbus.ObjectPath("/session")})
 
 
 class ScreenTest(unittest.TestCase):
@@ -118,6 +147,7 @@ class ScreenTest(unittest.TestCase):
 
     def setUp(self):
         self.portal.holds = {}
+        self.portal.modes = None
         self.portal.inhibit_error = None
         self.idle.reader = None
         self.display.mode = 3
@@ -138,8 +168,9 @@ class ScreenTest(unittest.TestCase):
             env["XDG_RUNTIME_DIR"] = "/nonexistent"
             env.pop("DISPLAY")
             env.pop("XAUTHORITY")
+        script = (SCREEN.parent / "screen/pipewire.py").read_text() + "\n" + SCREEN.read_text()
         proc = subprocess.Popen(
-            ["/usr/bin/python3", "-I", "-u", str(SCREEN), *args],
+            ["/usr/bin/python3", "-I", "-u", "-c", script, *args],
             stdin=channel,
             stdout=channel,
             stderr=subprocess.PIPE,
@@ -205,6 +236,71 @@ class ScreenTest(unittest.TestCase):
         self.clip_read(proc, 10)
         proc.stdin.write(struct.pack(">BI", 1, len(text)) + text)
         self.clip_read(proc, 7)
+
+    def test_controller_gets_cursor_shapes_and_observer_gets_the_pointer_in_video(self):
+        node = self.helper()
+        node.stdin.write(b"1\nR\n")
+        node.stdin.flush()
+        width, height, _ = struct.unpack(">HHB", node.stdout.read(5))
+        frames = bytearray()
+        shapes = []
+
+        def capture(count):
+            while count:
+                kind, size = struct.unpack(">BI", node.stdout.read(5))
+                payload = node.stdout.read(size)
+                if kind == 3:
+                    self.assertTrue(payload[2:].startswith(b"\x89PNG\r\n\x1a\n"))
+                    w, h = struct.unpack_from(">II", payload, 18)
+                    self.assertLess(payload[0], w)
+                    self.assertLess(payload[1], h)
+                    shapes.append(payload)
+                else:
+                    frames.extend(payload)
+                    count -= 1
+
+        capture(3)
+        self.assertEqual(shapes, [])
+        node.stdin.write(b"C 1\n")
+        node.stdin.flush()
+        capture(12)
+        self.assertEqual(len(shapes), 1)
+
+        # Change shape without moving the mouse. Keep the display open while
+        # the server owns the cursor, then restore the original root pointer.
+        x = ctypes.CDLL("libX11.so.6")
+        x.XOpenDisplay.restype = ctypes.c_void_p
+        display = ctypes.c_void_p(x.XOpenDisplay(None))
+        root = x.XDefaultRootWindow(display)
+        try:
+            x.XDefineCursor(display, root, x.XCreateFontCursor(display, 152))  # XC_xterm
+            x.XSync(display, 0)
+            capture(12)
+            self.assertEqual(len(shapes), 2)
+            self.assertNotEqual(shapes[0], shapes[1])
+            node.stdin.write(b"C 0\n")
+            node.stdin.flush()
+            capture(12)
+            self.assertEqual(len(shapes), 2)
+            node.stdin.write(b"C 1\n")
+            node.stdin.flush()
+            capture(12)
+            self.assertEqual(len(shapes), 3)
+            self.assertEqual(shapes[2], shapes[1])
+        finally:
+            x.XUndefineCursor(display, root)
+            x.XCloseDisplay(display)
+
+        # Inspect the decoded Xvfb desktop, including the original embedded
+        # cursor, to catch double pointers and missing observer feedback.
+        pixels = subprocess.check_output([
+            "ffmpeg", "-loglevel", "error", "-f", "h264", "-i", "-",
+            "-vf", r"select=eq(mod(n\,12)\,2),scale=out_range=full", "-fps_mode", "passthrough",
+            "-pix_fmt", "gray", "-f", "rawvideo", "-",
+        ], input=frames, timeout=10)
+        size = width * height
+        for index, visible in enumerate([True, False, False, True, False]):
+            self.assertEqual(max(pixels[index * size:(index + 1) * size]) > 128, visible)
 
     def test_capture_limits_keep_the_source_aspect_ratio(self):
         for flags, source, expected in [
@@ -305,6 +401,18 @@ class ScreenTest(unittest.TestCase):
         self.assertTrue(bus.name_has_owner(b))
         second.communicate(timeout=5)
         self.assertFalse(bus.name_has_owner(b))
+
+    def test_wayland_prefers_cursor_metadata_and_respects_portal_refusal(self):
+        self.session.properties.update(Class="user", Type="wayland")
+        for modes, expected in [(7, 4), (3, 2)]:
+            with self.subTest(modes=modes):
+                self.portal.modes = modes
+                self.portal.selected = None
+                node = self.helper("--seat", "/unavailable")
+                output, error = node.communicate(b"1\nR\n", timeout=5)
+                self.assertEqual(output, b"")
+                self.assertIn(b"Remote desktop request declined", error)
+                self.assertEqual(self.portal.selected, expected)
 
     def test_seat_change_cancels_pending_wayland_portal(self):
         self.session.properties.update(Class="user", Type="wayland")

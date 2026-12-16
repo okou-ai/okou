@@ -14,6 +14,13 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import Gio, GLib, Gst
 
+try:
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+except (ImportError, ValueError):
+    # Minimal desktop installations still support the default browser arrow.
+    GdkPixbuf = None
+
 BUS = "org.freedesktop.portal.Desktop"
 PATH = "/org/freedesktop/portal/desktop"
 REMOTE = "org.freedesktop.portal.RemoteDesktop"
@@ -95,6 +102,7 @@ def inhibit_sleep():
 # SOFTWARE.
 class Portal:
     def __init__(self, loop):
+        self.cursor = None
         self.loop = loop
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         wake_mutter(self.bus)
@@ -102,8 +110,16 @@ class Portal:
         result = self.request(REMOTE, "CreateSession", session_handle_token=session)
         self.session = result["session_handle"]
         self.request(REMOTE, "SelectDevices", self.session, types=GLib.Variant("u", 3))
+        properties = self.bus.call_sync(
+            BUS, PATH, "org.freedesktop.DBus.Properties", "GetAll",
+            GLib.Variant("(s)", (CAST,)), None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+        # The portal fixes the mode at consent. Only request metadata when
+        # we can also composite it for observers without a second grant.
+        separate = (properties.get("AvailableCursorModes", 0) & 4 and GdkPixbuf
+                    and Gst.version() >= (1, 20, 0, 0) and Gst.ElementFactory.find("gdkpixbufoverlay")
+                    and "PipeWire" in globals())
         self.request(CAST, "SelectSources", self.session, types=GLib.Variant("u", 1),
-                     cursor_mode=GLib.Variant("u", 2))
+                     cursor_mode=GLib.Variant("u", 4 if separate else 2))
         grant = self.request(REMOTE, "Start", self.session, "")
         if grant.get("devices", 0) & 3 != 3:
             raise PermissionError("Keyboard and pointer access are required")
@@ -113,7 +129,11 @@ class Portal:
             BUS, PATH, CAST, "OpenPipeWireRemote", GLib.Variant("(oa{sv})", (self.session, {})),
             GLib.VariantType.new("(h)"), Gio.DBusCallFlags.NONE, 10000, None, None)
         self.fd = fds.get(handle.unpack()[0])
-        self.source = f"pipewiresrc fd={self.fd} path={self.stream}"
+        if separate:
+            self.cursor = PipeWire(self.fd, self.stream, loop)
+            self.source = self.cursor.source
+        else:
+            self.source = f"pipewiresrc fd={self.fd} path={self.stream}"
         self.bus.signal_subscribe(BUS, "org.freedesktop.portal.Session", "Closed", self.session,
                                   None, Gio.DBusSignalFlags.NONE, lambda *_: loop.quit())
 
@@ -167,8 +187,89 @@ class Portal:
             self.notify("PointerAxisDiscrete", "ui", int(number >= 6), -1 if number % 2 == 0 else 1)
 
 
+class CursorImage(ctypes.Structure):
+    # XFixesCursorImage uses unsigned long even for 32-bit ARGB pixels.
+    _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short),
+                ("width", ctypes.c_ushort), ("height", ctypes.c_ushort),
+                ("xhot", ctypes.c_ushort), ("yhot", ctypes.c_ushort),
+                ("serial", ctypes.c_ulong), ("pixels", ctypes.POINTER(ctypes.c_ulong))]
+
+
+def cursor_packet(image, xhot, yhot):
+    if image is None or not (0 <= xhot < image.get_width() <= 128
+                             and 0 <= yhot < image.get_height() <= 128):
+        return b"\0"
+    try:
+        ok, png = image.save_to_bufferv("png", [], [])
+    except GLib.Error:
+        return b"\0"
+    if not ok or len(png) > 65534:
+        return b"\0"
+    return bytes((xhot, yhot)) + png
+
+
+def cursor_pixbuf(rgba, width, height):
+    return GdkPixbuf.Pixbuf.new_from_bytes(
+        GLib.Bytes.new(rgba), GdkPixbuf.Colorspace.RGB, True, 8, width, height, width * 4)
+
+
+class XCursor:
+    def __init__(self, desktop, fixes, event):
+        self.enabled = False
+        self.desktop = desktop
+        self.fixes = fixes
+        self.event = event
+        self.initial = False
+        self.event_buffer = (ctypes.c_long * 24)()  # XEvent
+        fixes.XFixesGetCursorImage.restype = ctypes.POINTER(CursorImage)
+        desktop.x.XDefaultRootWindow.restype = ctypes.c_ulong
+        self.root = ctypes.c_ulong(desktop.x.XDefaultRootWindow(desktop.d))
+
+    def control(self, pipe, enabled):
+        mask = int(enabled and GdkPixbuf is not None)  # XFixesDisplayCursorNotifyMask
+        self.fixes.XFixesSelectCursorInput(self.desktop.d, self.root, mask)
+        self.desktop.x.XFlush(self.desktop.d)
+        self.initial = enabled
+        self.enabled = enabled
+        pipe.get_by_name("capture").set_property("show-pointer", not enabled)
+
+    def changed(self):
+        # Drain shape notifications, never fetch pixels just because the mouse moved.
+        display = self.desktop.d
+        if not GdkPixbuf:
+            return None
+        dirty = self.initial
+        self.initial = False
+        while self.desktop.x.XCheckTypedEvent(display, self.event, self.event_buffer):
+            dirty = True
+        if not dirty:
+            return None
+        ptr = self.fixes.XFixesGetCursorImage(display)
+        if not ptr:
+            return b"\0"
+        try:
+            image = ptr.contents
+            w, h = image.width, image.height
+            if not (0 < w <= 128 and 0 < h <= 128):
+                return b"\0"
+            rgba = bytearray()
+            for pixel in image.pixels[:w * h]:
+                # XRender stores premultiplied ARGB. PNG uses straight alpha.
+                a = pixel >> 24 & 255
+                if a:
+                    rgba.extend(min(255, (pixel >> shift & 255) * 255 // a) for shift in (16, 8, 0))
+                    rgba.append(a)
+                else:
+                    rgba.extend(b"\0" * 4)
+            if not any(rgba[3::4]):
+                return b"\0"
+            return cursor_packet(cursor_pixbuf(rgba, w, h), image.xhot, image.yhot)
+        finally:
+            self.desktop.x.XFree(ptr)
+
+
 class X11:
-    source = "ximagesrc use-damage=true show-pointer=true ! video/x-raw,framerate=60/1"
+    source = "ximagesrc name=capture use-damage=true show-pointer=true ! video/x-raw,framerate=60/1"
 
     def __init__(self):
         self.x = ctypes.CDLL("libX11.so.6")
@@ -182,6 +283,14 @@ class X11:
         self.size = self.x.XDisplayWidth(self.d, self.screen), self.x.XDisplayHeight(self.d, self.screen)
         self.x.XKeysymToKeycode.restype = ctypes.c_ubyte
         self.wake_display()
+        self.cursor = None
+        try:
+            fixes = ctypes.CDLL("libXfixes.so.3")
+        except OSError:
+            return
+        base, error = ctypes.c_int(), ctypes.c_int()
+        if fixes.XFixesQueryExtension(self.d, ctypes.byref(base), ctypes.byref(error)):
+            self.cursor = XCursor(self, fixes, base.value + 1)  # XFixesCursorNotify
 
     def wake_display(self):
         self.x.XResetScreenSaver(self.d)
@@ -252,7 +361,7 @@ class Input:
             self.desktop.key(key, False)
 
 
-def pipeline(source, width, height):
+def pipeline(source, width, height, cursor):
     # Only discard raw buffers; a missing reference picture breaks H.264.
     if Gst.ElementFactory.find("x264enc"):
         codec = ("x264enc name=encoder tune=zerolatency speed-preset=ultrafast threads=1 "
@@ -273,6 +382,11 @@ def pipeline(source, width, height):
         buffer = sample.get_buffer()
         size = buffer.get_size()
         try:
+            # Keep one writer even when a video packet exceeds PIPE_BUF.
+            if cursor and cursor.enabled:
+                shape = cursor.changed()
+                if shape:
+                    sys.stdout.buffer.write(struct.pack(">BI", 3, len(shape)) + shape)
             kind = 2 if buffer.has_flags(Gst.BufferFlags.DELTA_UNIT) else 1
             sys.stdout.buffer.write(struct.pack(">BI", kind, size) + buffer.extract_dup(0, size))
         except BrokenPipeError:
@@ -364,9 +478,9 @@ def main():
     if not flags & 1:
         raise RuntimeError("Linux screen capture requires an H.264 decoder")
     wayland = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland"
+    Gst.init(None)
     desktop = Portal(loop) if wayland else X11()
     desktop.inhibitor = inhibit_sleep()
-    Gst.init(None)
     w, h = desktop.size
     fast = flags & 4
     limit = (2160 if fast else 1080, 1080, 1440, 2160)[flags >> 3]
@@ -375,8 +489,12 @@ def main():
     source = desktop.source
     if fast and not wayland:
         source = source.replace("framerate=60/1", "framerate=120/1")
-    pipe = pipeline(source, width, height)
-    sys.stdout.buffer.write(struct.pack(">HHB", width, height, 1))
+    cursor = desktop.cursor
+    pipe = pipeline(source, width, height, cursor)
+    # The private helper header marks portals locked to embedded cursors.
+    # Keep the X11 greeter socket and its five-byte header unchanged.
+    embedded_only = 0x80 if wayland and cursor is None else 0
+    sys.stdout.buffer.write(struct.pack(">HHB", width, height, 1 | embedded_only))
     mode = commands.readline()
     if not mode:
         return
@@ -402,6 +520,8 @@ def main():
             pending[:] = rest
             if line.startswith(b"B "):
                 bitrate(int(line[2:]))
+            elif line in (b"C 0", b"C 1") and cursor:
+                cursor.control(pipe, line == b"C 1")
             elif line == b"I":
                 event = Gst.Structure.new_empty("GstForceKeyUnit")
                 event.set_value("all-headers", True)
@@ -417,9 +537,14 @@ def main():
     bus.connect("message::error", lambda *_: loop.quit())
     bus.connect("message::eos", lambda *_: loop.quit())
     try:
-        if pipe.set_state(Gst.State.PLAYING) != Gst.StateChangeReturn.FAILURE:
-            loop.run()
+        if pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+            return
+        if wayland and cursor:
+            cursor.start(pipe)
+        loop.run()
     finally:
+        if wayland and cursor:
+            cursor.stop()
         controls.release()
         pipe.set_state(Gst.State.NULL)
 

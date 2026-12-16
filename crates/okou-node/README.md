@@ -34,7 +34,7 @@ On Ubuntu, install the following packages.
 
 ```sh
 sudo apt install python3-gi python3-gst-1.0 gstreamer1.0-plugins-base \
-  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6 libxss1
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6 libxss1 libxfixes3 gir1.2-gdkpixbuf-2.0
 ```
 
 A new connection requests display wake through X11 (including DPMS where
@@ -61,6 +61,14 @@ Linux requires H.264 support in the viewer and either `x264enc` or
 `openh264enc` on the host. The helper prefers `x264enc` from plugins-ugly.
 For OpenH264, use a distribution build of `gstreamer1.0-plugins-bad` with
 `openh264enc`. The node only spawns the helper for an authenticated session.
+
+When controlling with a mouse, the browser moves the pointer locally.
+X11 uses XFixes for the shape and hotspot. Wayland uses the screen cast
+portal’s cursor metadata with GStreamer 1.20 or newer, GdkPixbuf and
+`gdkpixbufoverlay`. The portal must support mapped RGB frames through
+PipeWire. Observers and touch clients see the pointer in the video.
+Portals that only provide an embedded pointer keep that mode. On those
+hosts an embedded pointer can trail the local arrow.
 
 ### Optional X11 login screen on a dedicated Ubuntu workstation
 
@@ -105,8 +113,8 @@ To revoke login screen access, run
 service. Removing the user service alone leaves system-level access in
 place. Disable lingering only if no other services need it.
 
-Run the login screen and clipboard tests on Ubuntu with the capture
-dependencies, `python3-dbus`, `dbus-daemon`, `xvfb`, `xauth`, `xclip`
+Run the Linux screen and clipboard tests on Ubuntu with the capture
+dependencies, `python3-dbus`, `dbus-daemon`, `xvfb`, `xauth`, `xclip`, `ffmpeg`
 and `gir1.2-gtk-3.0` installed.
 
 ```sh
