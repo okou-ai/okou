@@ -249,6 +249,9 @@ internal object OfficialArtifactPreviews {
         setOf(
             "https://static.vm0.io/vm0/artifact-templates/presentation/920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
             "https://static.vm0.io/vm0/artifact-templates/presentation/e2742073-5dc9-42b4-b8d9-7f740f6bbc22/mediterranean.html",
+            "https://static.vm0.io/vm0/artifact-templates/presentation/17b20f98-b406-48f6-a1b2-d1b8aa8cddbd/precision-minimal.html",
+            "https://static.vm0.io/vm0/artifact-templates/presentation/20060873-61ca-47f0-9758-c282c6f56d2c/bold-signal.html",
+            "https://static.vm0.io/vm0/artifact-templates/presentation/092790d3-0d22-47c3-b2c2-667f4a9cfd8d/editorial-luxury.html",
             "https://static.vm0.io/vm0/artifact-templates/presentation/ef6d3d21-57fd-5e26-b95d-f17ab53dd2da/precision-minimal.html",
             "https://static.vm0.io/vm0/artifact-templates/presentation/6ae286dc-0af4-5ddc-96ff-3e8aef360f4b/bold-signal.html",
             "https://static.vm0.io/vm0/artifact-templates/presentation/27a6eaff-6756-5352-9c5d-770455137983/editorial-luxury.html",

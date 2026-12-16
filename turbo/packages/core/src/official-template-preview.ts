@@ -62,6 +62,10 @@ export function officialTemplatePreviewContentType(
 const officialPreviewUrls = Object.freeze([
   ...ILLUSTRATION_TEMPLATE_PREVIEW_URLS,
   ...PRESENTATION_TEMPLATE_EMBED_URLS,
+  // Keep prior C1/C2/C3 showcase HTML URLs accepted in persisted chats.
+  "https://static.vm0.io/vm0/artifact-templates/presentation/ef6d3d21-57fd-5e26-b95d-f17ab53dd2da/precision-minimal.html",
+  "https://static.vm0.io/vm0/artifact-templates/presentation/6ae286dc-0af4-5ddc-96ff-3e8aef360f4b/bold-signal.html",
+  "https://static.vm0.io/vm0/artifact-templates/presentation/27a6eaff-6756-5352-9c5d-770455137983/editorial-luxury.html",
   ...HISTORICAL_VIDEO_TEMPLATE_PREVIEW_URLS,
   WELCOME_THREAD_ASSETS.campaignVisualUrl,
   WELCOME_THREAD_ASSETS.slackSceneUrl,

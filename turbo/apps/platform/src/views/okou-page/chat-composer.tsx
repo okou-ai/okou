@@ -262,6 +262,16 @@ const TEMPLATE_DETAIL_THUMBNAIL_PREVIEW_SIZE = {
 } as const;
 const PRESENTATION_GALLERY_PREVIEW_BASE_URL =
   "https://static.okou.io/web/assets/presentation-gallery/2026-07-04";
+const PRESENTATION_GALLERY_PREVIEW_BASE_URL_OVERRIDES: Readonly<
+  Record<string, string | undefined>
+> = {
+  "precision-minimal":
+    "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
+  "bold-signal":
+    "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
+  "editorial-luxury":
+    "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
+};
 const SELECTED_TEMPLATE_CHIP_PREVIEW_SIZE = {
   width: 40,
   height: 40,
@@ -494,7 +504,10 @@ function presentationTemplateGallerySlideUrl(
     Math.min(index, presentationTemplateSlideCount(item) - 1),
   );
   const slideNumber = String(safeIndex + 1).padStart(3, "0");
-  return `${PRESENTATION_GALLERY_PREVIEW_BASE_URL}/${item.slug}/slide-${slideNumber}.webp`;
+  const baseUrl =
+    PRESENTATION_GALLERY_PREVIEW_BASE_URL_OVERRIDES[item.slug] ??
+    PRESENTATION_GALLERY_PREVIEW_BASE_URL;
+  return `${baseUrl}/${item.slug}/slide-${slideNumber}.webp`;
 }
 
 function presentationTemplateDetailSlideImageSource(
