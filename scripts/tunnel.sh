@@ -251,9 +251,7 @@ while [[ $ATTEMPT -lt $MAX_WAIT ]]; do
     # can register before the DNS route is actually serving this origin.
     if grep -q "Registered tunnel connection" "$TUNNEL_LOG" 2>/dev/null; then
       CHECK_PATH="/"
-      if [[ "$PORT" == "3001" ]]; then
-        CHECK_PATH="/health"
-      elif [[ "$PORT" == "3043" ]]; then
+      if [[ "$PORT" == "3043" ]]; then
         # The API can start only after it receives this tunnel origin.
         CHECK_PATH="/_dev/ready"
       fi

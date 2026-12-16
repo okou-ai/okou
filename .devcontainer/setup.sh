@@ -10,22 +10,22 @@ echo "🚀 Setting up dev container..."
 WORKSPACE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 echo "📁 Workspace directory: $WORKSPACE_DIR"
 
-# Clear repo-local build caches when recreating the dev container so stale
-# Turbo/Next artifacts do not leak across environments.
-echo "🧹 Cleaning Turbo/Next caches..."
+# Clear repo-local Turbo caches when recreating the dev container so stale
+# artifacts do not leak across environments.
+echo "🧹 Cleaning Turbo caches..."
 TURBO_WORKSPACE_DIR="$WORKSPACE_DIR/turbo"
 if [ -d "$TURBO_WORKSPACE_DIR" ]; then
   mapfile -t CACHE_DIRS < <(
     find "$TURBO_WORKSPACE_DIR" \
       \( -path '*/node_modules/*' -o -path "$TURBO_WORKSPACE_DIR/node_modules" \) -prune -o \
-      \( -name .next -o -name .turbo \) -type d -print
+      -name .turbo -type d -print
   )
 
   if [ ${#CACHE_DIRS[@]} -eq 0 ]; then
-    echo "✓ No repo-local Turbo/Next caches found"
+    echo "✓ No repo-local Turbo caches found"
   else
     rm -rf "${CACHE_DIRS[@]}"
-    echo "✓ Removed ${#CACHE_DIRS[@]} repo-local Turbo/Next cache directories"
+    echo "✓ Removed ${#CACHE_DIRS[@]} repo-local Turbo cache directories"
   fi
 else
   echo "✓ Turbo workspace not found, skipping cache cleanup"
@@ -52,10 +52,10 @@ sudo locale-gen en_US.UTF-8 2>/dev/null || true
 sudo update-locale LANG=en_US.UTF-8 2>/dev/null || true
 echo "✓ Locale configured"
 
-# Add vm7.ai domains to /etc/hosts (Caddy reverse proxy listens on 127.0.0.1)
+# Add App and API domains to /etc/hosts (Caddy reverse proxy listens on 127.0.0.1)
 echo "🌐 Configuring vm7.ai hosts..."
 if ! grep -q "vm7.ai" /etc/hosts 2>/dev/null; then
-  echo "127.0.0.1 vm7.ai www.vm7.ai app.vm7.ai api.vm7.ai platform.vm7.ai" | sudo tee -a /etc/hosts > /dev/null
+  echo "127.0.0.1 app.vm7.ai api.vm7.ai" | sudo tee -a /etc/hosts > /dev/null
   echo "✓ vm7.ai domains added to /etc/hosts"
 else
   echo "✓ vm7.ai domains already in /etc/hosts"
