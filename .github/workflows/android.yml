@@ -227,6 +227,7 @@ jobs:
         working-directory: android
         shell: bash
         run: |
+          set -euo pipefail
           # Only the Debug cache producer needs the test classes here. Shards run the tests.
           test_compilation=()
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
