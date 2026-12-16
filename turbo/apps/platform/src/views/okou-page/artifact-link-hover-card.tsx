@@ -1,3 +1,4 @@
+import { useAttachmentLink } from "./attachment-link.ts";
 import type { ComponentProps, ReactElement } from "react";
 import { Check, Download, ExternalLink, Eye, Link2 } from "lucide-react";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -188,12 +189,14 @@ function ArtifactHoverCardPrimaryAction({
   onClose,
   onOpenPreview,
   onDirectDownload,
+  download,
 }: {
   readonly kind: ArtifactMarkdownCard["signals"]["kind"];
   readonly previewable: boolean;
   readonly externalHref: string;
   readonly onClose: () => void;
   readonly onOpenPreview: () => void;
+  readonly download: ReturnType<typeof useAttachmentLink>;
   readonly onDirectDownload: () => void;
 }) {
   const { t } = useTranslation();
@@ -221,6 +224,25 @@ function ArtifactHoverCardPrimaryAction({
           return $.artifacts.preview.badge;
         })}
       </Button>
+    );
+  }
+  if (download) {
+    return (
+      <a
+        href={download.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(event) => {
+          download.onClick(event);
+          onClose();
+        }}
+        className={buttonVariants({ variant: "quiet", size: "xs" })}
+      >
+        <Download size={16} />
+        {t(($) => {
+          return $.artifacts.actions.download;
+        })}
+      </a>
     );
   }
   return (
@@ -406,7 +428,12 @@ function ArtifactLinkHoverCardBody({
     ? artifactSidebarSyncTarget({ threadId, file: item.file })
     : undefined;
   const previewable = display.kind !== "file" || isOfficeFilePreview(filename);
-  const copyTarget = resolveCopyTarget(signals.url, shareUrl, urlChanges);
+  const download = useAttachmentLink(
+    previewable ? null : { url: signals.url, filename, contentType },
+    "hover_card",
+  );
+  const copyTarget =
+    download?.href ?? resolveCopyTarget(signals.url, shareUrl, urlChanges);
 
   const handleOpenPreview = () => {
     closeHoverCard(hoverCardKey);
@@ -462,6 +489,7 @@ function ArtifactLinkHoverCardBody({
             closeHoverCard(hoverCardKey);
           }}
           onOpenPreview={handleOpenPreview}
+          download={download}
           onDirectDownload={handleDirectDownload}
         />
         <ArtifactHoverCardTrailingActions

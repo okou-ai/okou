@@ -61,7 +61,7 @@ export interface ArtifactSignals
  * Non-file kinds and Office documents render inline in the sidebar; ZIP
  * archives and other unpreviewable `file` artifacts do not have inline preview.
  */
-function isArtifactPreviewSupported(
+export function isArtifactPreviewSupported(
   descriptor: Pick<ArtifactDescriptor, "kind" | "filename">,
 ): boolean {
   return descriptor.kind !== "file" || isOfficeFilePreview(descriptor.filename);

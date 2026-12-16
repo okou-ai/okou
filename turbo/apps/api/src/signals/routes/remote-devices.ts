@@ -1,5 +1,7 @@
 import {
-  reverificationDenied$,
+  checkReverification$,
+  verificationDecision$,
+  recordVerification$,
   verificationRequired,
 } from "../auth/reverification";
 import {
@@ -310,9 +312,12 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const restrictAudience =
-    body.data.scope !== "private" &&
-    (await get(reverificationDenied$)) !== null;
+  const decision =
+    body.data.scope === "private" ? null : await get(verificationDecision$);
+  const restrictAudience = decision === false;
+  if (decision === true) {
+    await set(recordVerification$, "deviceSharing", true);
+  }
   signal.throwIfAborted();
   const outcome = await set(
     shareConnection$,
@@ -323,6 +328,9 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (outcome === "verificationRequired") {
+    // A stale session can still reduce the audience. Only log actual denials.
+    await set(recordVerification$, "deviceSharing", false);
+    signal.throwIfAborted();
     return verificationRequired;
   }
   if (outcome === "missing") {
@@ -399,7 +407,7 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   if (body.data.action === "allow" || body.data.action === "approve") {
-    const denied = await get(reverificationDenied$);
+    const denied = await set(checkReverification$, "serviceAccess");
     signal.throwIfAborted();
     if (denied) {
       return denied;
@@ -478,7 +486,7 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   if (body.data.mode !== "denied") {
-    const denied = await get(reverificationDenied$);
+    const denied = await set(checkReverification$, "deviceAccess");
     signal.throwIfAborted();
     if (denied) {
       return denied;
@@ -811,6 +819,9 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.approveConnection,
-    handler: authRoute({ ...ownerAuth, reverify: true }, approve$),
+    handler: authRoute(
+      { ...ownerAuth, reverify: "connectionApproval" },
+      approve$,
+    ),
   },
 ];

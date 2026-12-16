@@ -1,5 +1,5 @@
 {
-  "id": "83a01c49-5b1d-4be0-a1a4-686bf9b0db3f",
+  "id": "aed443a7-a655-49a4-a718-5f4120c7a1e8",
   "prevId": "a063a77a-c015-46a3-b6be-6ee9678c3d21",
   "version": "7",
   "dialect": "postgresql",
@@ -2767,7 +2767,7 @@
       "checkConstraints": {
         "chk_audit_events_type": {
           "name": "chk_audit_events_type",
-          "value": "\"audit_events\".\"type\" IN ('connector', 'remote_device')"
+          "value": "\"audit_events\".\"type\" IN ('connector', 'remote_device', 'security')"
         },
         "chk_audit_events_outcome": {
           "name": "chk_audit_events_outcome",
@@ -2977,28 +2977,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_background_jobs_invitation_lookup": {
-          "name": "idx_background_jobs_invitation_lookup",
-          "columns": [
-            {
-              "expression": "(\"input\"->>'claimId')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "(\"input\"->>'invitationId')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"background_jobs\".\"handler_version\" = 1\n            AND \"background_jobs\".\"input\"->>'claimId' IS NOT NULL\n            AND \"background_jobs\".\"input\"->>'invitationId' IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

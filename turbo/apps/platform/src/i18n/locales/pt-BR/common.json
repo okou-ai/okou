@@ -497,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Só fundo",
       "fullPreview": "Visualização completa do site {{title}}",
       "htmlPreview": "Visualização HTML de {{title}}",
       "importDeck": "Importe sua própria apresentação",
@@ -514,6 +515,7 @@
       "previousSlide": "Visualizar slide anterior",
       "selectStyle": "Selecionar estilo {{style}}",
       "selectTemplate": "Selecionar modelo {{title}}",
+      "showContent": "Mostrar conteúdo",
       "singleAccent": "Uma cor de destaque",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "Visualização dos slides de {{title}}",
@@ -594,7 +596,8 @@
       "permissionChanged": "Permissão atualizada",
       "requestCompleted": "Solicitação de conector concluída",
       "sessionEnded": "Sessão remota encerrada",
-      "sessionStarted": "Sessão remota iniciada"
+      "sessionStarted": "Sessão remota iniciada",
+      "verificationChecked": "Verificação de identidade"
     },
     "actors": {
       "system": "Sistema",
@@ -611,7 +614,7 @@
       "yesterday": "Ontem, {{date}}"
     },
     "deletedMarker": "Excluído",
-    "description": "Permissões de conectores, contas e dispositivos aos quais você deu acesso. Apenas a sua atividade neste espaço de trabalho é exibida.",
+    "description": "Suas verificações de identidade, permissões de conectores, contas e acessos a dispositivos neste espaço de trabalho.",
     "detail": {
       "access": "Acesso",
       "accessAllowed": "Permitido",
@@ -656,7 +659,9 @@
       "permissionGranted": "Permissão concedida",
       "permissionsGranted": "{{total}} permissões concedidas",
       "requestBlocked": "Solicitação de conector bloqueada",
-      "requestFailed": "Falha na solicitação de conector"
+      "requestFailed": "Falha na solicitação de conector",
+      "verificationRequired": "Verificação necessária",
+      "verified": "Identidade verificada"
     },
     "fallbacks": {
       "connector": "Conector",
@@ -708,12 +713,27 @@
       "last30Days": "Últimos 30 dias",
       "last7Days": "Últimos 7 dias"
     },
-    "title": "Histórico de acessos",
+    "title": "Logs de auditoria",
     "upgrade": {
       "action": "Fazer upgrade para o Team",
       "description": "Seu plano mostra apenas os 3 eventos mais recentes.",
       "memberHint": "Peça a um administrador do espaço de trabalho para fazer upgrade para o Team.",
-      "title": "Ver o histórico de acessos completo"
+      "title": "Ver todos os logs de auditoria"
+    },
+    "verification": {
+      "accountAccess": "Acesso à conta",
+      "bankingGrant": "Autorização bancária",
+      "cliApproval": "Aprovação de dispositivo CLI",
+      "connectionApproval": "Aprovação de conexão",
+      "connectorAuthorization": "Autorização do conector",
+      "connectorPermissions": "Permissões do conector",
+      "deviceAccess": "Acesso ao dispositivo",
+      "deviceSharing": "Compartilhamento de dispositivo",
+      "disableVerification": "Desativar verificação de identidade",
+      "oauthConsent": "Página de consentimento OAuth",
+      "remoteDesktop": "Área de trabalho remota",
+      "serviceAccess": "Acesso aos serviços do dispositivo",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -2451,6 +2471,9 @@
       "unsupported": "A redefinição manual não é compatível; o uso se recupera automaticamente."
     },
     "taskChips": {
+      "colorPlay": "Jogo de cores",
+      "inMotion": "Em movimento",
+      "motionBadge": "Animado",
       "presentationTemplates": "Modelos de apresentação",
       "removeTask": "Remover {{task}}",
       "shelf": {
@@ -2460,6 +2483,7 @@
         "previousPage": "Página anterior",
         "website": "Modelos de site"
       },
+      "signatureStyles": "Estilos autorais",
       "tasks": {
         "document": "Documento",
         "image": "Imagem",

@@ -1,3 +1,5 @@
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { auditEventsRoutes } from "../audit-events";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { nodeTunnelRoutes } from "../node-tunnel";
@@ -102,6 +104,47 @@ test("a Team workspace enforces the administrator policy for direct grants and p
   await accept(change(false), [200]);
   signIn("org:member");
   await accept(grant("allow"), [404]);
+  const audit = setupApp({ context, routes: auditEventsRoutes })(
+    auditEventsContract,
+  );
+  const log = await accept(
+    audit.list({ headers, query: { type: "security" } }),
+    [200],
+  );
+  expect(
+    log.body.events.map(({ action, details, outcome }) => {
+      return [action, details.operation, outcome];
+    }),
+  ).toStrictEqual([
+    ["verification.checked", "disableVerification", "success"],
+    ["verification.checked", "disableVerification", "denied"],
+    ["verification.checked", "connectorPermissions", "success"],
+    ["verification.checked", "connectorPermissions", "denied"],
+  ]);
+});
+
+test("hosted consent logs the server identity decision without asserting consent", async () => {
+  const signIn = await workspace("team");
+  signIn();
+  await accept(change(true), [200]);
+  await accept(org.verifyConsent({ headers, body: {} }), [403]);
+  signIn("org:member", true);
+  await accept(org.verifyConsent({ headers, body: {} }), [200]);
+  const audit = setupApp({ context, routes: auditEventsRoutes })(
+    auditEventsContract,
+  );
+  const log = await accept(
+    audit.list({ headers, query: { action: "verification.checked" } }),
+    [200],
+  );
+  expect(
+    log.body.events.map(({ details, outcome }) => {
+      return [details, outcome];
+    }),
+  ).toStrictEqual([
+    [{ operation: "oauthConsent" }, "success"],
+    [{ operation: "oauthConsent" }, "denied"],
+  ]);
 });
 
 test("stale Team sessions cannot grant a device service or pair a desktop directly", async () => {
@@ -134,4 +177,19 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
     [403],
   );
   expect(desktop.body.error.code).toBe("REVERIFICATION_REQUIRED");
+  const audit = setupApp({ context, routes: auditEventsRoutes })(
+    auditEventsContract,
+  );
+  const log = await accept(
+    audit.list({ headers, query: { type: "security" } }),
+    [200],
+  );
+  expect(
+    log.body.events.map(({ details, outcome }) => {
+      return [details.operation, outcome];
+    }),
+  ).toStrictEqual([
+    ["remoteDesktop", "denied"],
+    ["serviceAccess", "denied"],
+  ]);
 });
