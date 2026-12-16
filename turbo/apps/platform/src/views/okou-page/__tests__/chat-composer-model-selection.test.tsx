@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -214,9 +215,28 @@ test("chat-composer-model-selection-012 temporary model notice formats xhigh eff
     [sol]: { effort: "high" },
     [luna]: { effort: "xhigh" },
   });
-  await setupPage({ context, path: "/" });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
   const panel = await openModelPanel("GPT 5.6 Sol");
   click(await findModelOption("GPT 5.6 Luna", panel));
-  await screen.findByText("Use this for future chats");
-  expect(screen.getByText("GPT 5.6 Luna · xHigh")).toBeInTheDocument();
+  await closeModelPanel();
+  await findFastControl("button", "Project");
+  const notice = await screen.findByRole("group", {
+    name: "Model for this chat",
+  });
+  expect(within(notice).getByText("GPT 5.6 Luna · xHigh")).toBeInTheDocument();
+  await expect(
+    findFastControl("button", "Set as default", notice),
+  ).resolves.toBeEnabled();
+  click(await findFastControl("button", "This chat only", notice));
+  const details = await screen.findByRole("dialog", {
+    name: "Model for this chat",
+  });
+  await expect(
+    findFastControl("button", "Set as default", details),
+  ).resolves.toBeEnabled();
+  expect(within(details).getByText("GPT 5.6 Luna · xHigh")).toBeInTheDocument();
 });

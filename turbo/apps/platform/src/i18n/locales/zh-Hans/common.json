@@ -1672,6 +1672,7 @@
       "selectedModelUnavailable": "所选模型当前不可用。配置好之后再发送。",
       "selectedModelUnavailableToast": "所选模型当前不可用",
       "selectModel": "选择模型",
+      "setAsDefault": "设为默认",
       "slashActions": {
         "actions": "操作",
         "archive": "归档对话",
@@ -1702,6 +1703,8 @@
         "useTemplate": "使用模板 {{title}}"
       },
       "temporarilySwitchTo": "临时切换到",
+      "thisChatOnly": "仅本次对话",
+      "ultrafastTemporary": "Ultrafast 不能设为默认。",
       "useForFutureChats": "以后的对话都用这个",
       "useSuggestion": "使用这条建议",
       "workflows": {
