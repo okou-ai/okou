@@ -911,8 +911,14 @@ test("wide chat follows the active plan and run files until the pane narrows or 
       connections: [computer, computer],
     },
   });
-  await rail.findByText("Slack");
-  await rail.findByText("Acme Search");
+  const slack = await rail.findByRole("img", { name: "Slack" });
+  await rail.findByRole("img", { name: "Acme Search" });
+  expect(rail.queryByText("Slack")).toBeNull();
+  expect(rail.queryByText("Acme Search")).toBeNull();
+  const user = userEvent.setup();
+  await user.hover(slack);
+  await expect(screen.findByText("Slack")).resolves.toBeVisible();
+  await user.unhover(slack);
   await rail.findByText("Build Mac");
   expect(rail.queryByText("Other Mac")).toBeNull();
   expect(rail.queryByText("old.xlsx")).toBeNull();

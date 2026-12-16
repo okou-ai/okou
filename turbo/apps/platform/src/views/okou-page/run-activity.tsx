@@ -11,7 +11,15 @@ import {
   Files,
   ListChecks,
 } from "lucide-react";
-import { Badge, Button, cn } from "@okouai/ui";
+import type { ReactNode } from "react";
+import {
+  Button,
+  cn,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  TooltipProvider,
+} from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -37,7 +45,29 @@ type ActivityConnector = Awaited<
   ReturnType<Activity["connectors$"]["read"]>
 >[number];
 
-function BuiltinBadge({
+function ConnectorLogo({
+  label,
+  children,
+}: {
+  label: string;
+  children?: ReactNode;
+}) {
+  return (
+    <li>
+      <Tooltip>
+        <TooltipTrigger
+          render={<span role="img" aria-label={label} />}
+          className="flex size-7 items-center justify-center overflow-hidden rounded-full border border-surface-border bg-background"
+        >
+          {children ?? <CustomConnectorIcon id={label} displayName={label} />}
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    </li>
+  );
+}
+
+function BuiltinLogo({
   id,
   item$,
 }: {
@@ -47,14 +77,13 @@ function BuiltinBadge({
   const result = useLoadable(item$);
   const item = result.state === "hasData" ? result.data : null;
   return (
-    <Badge render={<li />} className="text-xs">
-      {item && <ConnectorIcon icon={item.icon} size={14} />}
-      {item?.label ?? id}
-    </Badge>
+    <ConnectorLogo label={item?.label ?? id}>
+      {item?.icon && <ConnectorIcon icon={item.icon} size={18} />}
+    </ConnectorLogo>
   );
 }
 
-function CustomBadge({ id }: { id: string }) {
+function CustomLogo({ id }: { id: string }) {
   const { t } = useTranslation();
   const result = useLoadable(customConnectors$);
   const item =
@@ -69,15 +98,14 @@ function CustomBadge({ id }: { id: string }) {
       return $.chat.connectorAccountApproval.customConnector;
     });
   return (
-    <Badge render={<li />} className="text-xs">
+    <ConnectorLogo label={label}>
       <CustomConnectorIcon
         id={id}
         displayName={label}
         iconDataUrl={item?.iconDataUrl}
-        size={14}
+        size={item?.iconDataUrl ? 18 : 28}
       />
-      {label}
-    </Badge>
+    </ConnectorLogo>
   );
 }
 
@@ -116,21 +144,19 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
                 return $.agentContext.activity.connectors;
               })}
             </h3>
-            <ul className="flex flex-wrap gap-1.5">
-              {connectors.map(({ id, item$, customId }) => {
-                if (customId) {
-                  return <CustomBadge key={id} id={customId} />;
-                }
-                if (item$) {
-                  return <BuiltinBadge key={id} id={id} item$={item$} />;
-                }
-                return (
-                  <Badge render={<li />} key={id} className="text-xs">
-                    {id}
-                  </Badge>
-                );
-              })}
-            </ul>
+            <TooltipProvider>
+              <ul className="flex flex-wrap gap-1.5">
+                {connectors.map(({ id, item$, customId }) => {
+                  if (customId) {
+                    return <CustomLogo key={id} id={customId} />;
+                  }
+                  if (item$) {
+                    return <BuiltinLogo key={id} id={id} item$={item$} />;
+                  }
+                  return <ConnectorLogo key={id} label={id} />;
+                })}
+              </ul>
+            </TooltipProvider>
           </section>
         )}
         {devices.length > 0 && (
