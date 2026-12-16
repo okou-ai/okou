@@ -107,59 +107,60 @@ describe("streamAntigravitySubagents", () => {
     await mkdir(subagentsDir, { recursive: true });
     await mkdir(messagesDir, { recursive: true });
 
+    // Symlinks and mismatched filenames must be ignored.
+    await writeFile(
+      join(dataDir, "secret.json"),
+      JSON.stringify({ conversationId: "evil" }),
+    );
+    await symlink(
+      join(dataDir, "secret.json"),
+      join(subagentsDir, "evil.json"),
+    );
+    await writeFile(
+      join(subagentsDir, "mismatch.json"),
+      JSON.stringify({
+        conversationId: "different-id",
+        subagentDescriptor: { role: "Ignored", typeName: "bad" },
+        state: "SUBAGENT_STATE_ALIVE",
+        spawnStepIndex: 1,
+      }),
+    );
+
+    // Stage all 3 initial subagents out of order before watching so the first
+    // scan assigns deterministic IDs by spawnStepIndex.
+    await writeFile(
+      join(subagentsDir, `${subB}.json`),
+      JSON.stringify({
+        conversationId: subB,
+        subagentDescriptor: { role: "Fail Worker", typeName: "explorer" },
+        state: "SUBAGENT_STATE_ALIVE",
+        spawnStepIndex: 2,
+        workspaceUris: ["file:///secret/workspace"],
+      }),
+    );
+    await writeFile(
+      join(subagentsDir, `${subA}.json`),
+      JSON.stringify({
+        conversationId: subA,
+        subagentDescriptor: {
+          role: "Code\nReviewer\u0007",
+          typeName: "worker_probe",
+        },
+        state: "SUBAGENT_STATE_ALIVE",
+        spawnStepIndex: 1,
+      }),
+    );
+    await writeFile(
+      join(subagentsDir, `${subC}.json`),
+      JSON.stringify({
+        conversationId: subC,
+        subagentDescriptor: { role: "Kill Worker", typeName: "runner" },
+        state: "SUBAGENT_STATE_ALIVE",
+        spawnStepIndex: 3,
+      }),
+    );
+
     await withAntigravityWatcher({ dataDir, sessionId }, async (waitFor) => {
-      // Symlinks and mismatched filenames must be ignored.
-      await writeFile(
-        join(dataDir, "secret.json"),
-        JSON.stringify({ conversationId: "evil" }),
-      );
-      await symlink(
-        join(dataDir, "secret.json"),
-        join(subagentsDir, "evil.json"),
-      );
-      await writeFile(
-        join(subagentsDir, "mismatch.json"),
-        JSON.stringify({
-          conversationId: "different-id",
-          subagentDescriptor: { role: "Ignored", typeName: "bad" },
-          state: "SUBAGENT_STATE_ALIVE",
-          spawnStepIndex: 1,
-        }),
-      );
-
-      // Spawn 3 subagents with deterministic spawnStepIndex ordering.
-      await writeFile(
-        join(subagentsDir, `${subB}.json`),
-        JSON.stringify({
-          conversationId: subB,
-          subagentDescriptor: { role: "Fail Worker", typeName: "explorer" },
-          state: "SUBAGENT_STATE_ALIVE",
-          spawnStepIndex: 2,
-          workspaceUris: ["file:///secret/workspace"],
-        }),
-      );
-      await writeFile(
-        join(subagentsDir, `${subA}.json`),
-        JSON.stringify({
-          conversationId: subA,
-          subagentDescriptor: {
-            role: "Code\nReviewer\u0007",
-            typeName: "worker_probe",
-          },
-          state: "SUBAGENT_STATE_ALIVE",
-          spawnStepIndex: 1,
-        }),
-      );
-      await writeFile(
-        join(subagentsDir, `${subC}.json`),
-        JSON.stringify({
-          conversationId: subC,
-          subagentDescriptor: { role: "Kill Worker", typeName: "runner" },
-          state: "SUBAGENT_STATE_ALIVE",
-          spawnStepIndex: 3,
-        }),
-      );
-
       const initial = await waitFor((list) => {
         return list.length === 3;
       });
@@ -470,6 +471,85 @@ describe("streamAntigravitySubagents", () => {
       expect(list).toHaveLength(32);
       expect(list[0]?.name).toBe("Worker 0");
       expect(list[31]?.name).toBe("Worker 31");
+    });
+  });
+
+  it("keeps already emitted subagent IDs stable when a lower spawnStepIndex arrives in a later scan", async ({
+    onTestFinished,
+  }) => {
+    const dataDir = await mkdtemp(join(tmpdir(), "agy-live-staggered-"));
+    onTestFinished(() => {
+      return rm(dataDir, { recursive: true, force: true });
+    });
+
+    const sessionId = "4e7f976d-d694-4a02-bc75-d722333b1e27";
+    const subB = "97d26740-6aea-4ea2-a6d0-f53703e5cae4";
+    const subA = "0853deb7-7502-4273-a60a-7d5740c21c2d";
+
+    const subagentsDir = join(
+      dataDir,
+      "brain",
+      sessionId,
+      ".system_generated",
+      "subagents",
+    );
+    await mkdir(subagentsDir, { recursive: true });
+    await writeFile(
+      join(subagentsDir, `${subB}.json`),
+      JSON.stringify({
+        conversationId: subB,
+        subagentDescriptor: { role: "Later Spawn", typeName: "explorer" },
+        state: "SUBAGENT_STATE_ALIVE",
+        spawnStepIndex: 2,
+      }),
+    );
+
+    await withAntigravityWatcher({ dataDir, sessionId }, async (waitFor) => {
+      const first = await waitFor((list) => {
+        return list.length === 1;
+      });
+      expect(first).toEqual([
+        {
+          id: 0,
+          name: "Later Spawn",
+          task: "explorer",
+          status: "running",
+          activity: null,
+          elapsed: expect.any(Number),
+        },
+      ]);
+
+      await writeFile(
+        join(subagentsDir, `${subA}.json`),
+        JSON.stringify({
+          conversationId: subA,
+          subagentDescriptor: { role: "Earlier Spawn", typeName: "worker" },
+          state: "SUBAGENT_STATE_ALIVE",
+          spawnStepIndex: 1,
+        }),
+      );
+
+      const second = await waitFor((list) => {
+        return list.length === 2;
+      });
+      expect(second).toEqual([
+        {
+          id: 0,
+          name: "Later Spawn",
+          task: "explorer",
+          status: "running",
+          activity: null,
+          elapsed: expect.any(Number),
+        },
+        {
+          id: 1,
+          name: "Earlier Spawn",
+          task: "worker",
+          status: "running",
+          activity: null,
+          elapsed: expect.any(Number),
+        },
+      ]);
     });
   });
 });
