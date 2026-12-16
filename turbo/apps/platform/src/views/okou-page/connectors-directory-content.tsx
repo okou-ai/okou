@@ -15,7 +15,10 @@ import {
   connectorsSearch$,
   filteredConnectorCatalogItems$,
 } from "../../signals/okou-page/settings/connectors.ts";
-import { openCustomConnectorCreateDialog$ } from "../../signals/okou-page/settings/custom-connectors.ts";
+import {
+  canCreateCustomConnector$,
+  openCustomConnectorCreateDialog$,
+} from "../../signals/okou-page/settings/custom-connectors.ts";
 import { filteredDirectoryCustomConnectors$ } from "../../signals/okou-page/settings/connector-directory-custom.ts";
 import { CustomConnectorGrid } from "./components/settings/custom-connectors-panel.tsx";
 
@@ -53,11 +56,12 @@ function DirectoryCustomSection({
   readonly searching: boolean;
 }) {
   const { t } = useTranslation();
+  const canCreate = useLastResolved(canCreateCustomConnector$);
   if (
     sourceState === "hasData" &&
     connectors.length === 0 &&
     !customOnly &&
-    (searching || !isAdmin)
+    (searching || !canCreate)
   ) {
     return null;
   }
@@ -94,7 +98,7 @@ function DirectoryCustomSection({
             ? t(($) => {
                 return $.connectors.catalog.directory.noCustomMatches;
               })
-            : isAdmin
+            : canCreate
               ? t(($) => {
                   return $.connectors.catalog.directory.emptyCustom;
                 })
@@ -107,15 +111,10 @@ function DirectoryCustomSection({
   );
 }
 
-function DirectoryEmpty({
-  scoped,
-  isAdmin,
-}: {
-  readonly scoped: boolean;
-  readonly isAdmin: boolean;
-}) {
+function DirectoryEmpty({ scoped }: { readonly scoped: boolean }) {
   const { t } = useTranslation();
   const search = useGet(connectorsSearch$);
+  const canCreate = useLastResolved(canCreateCustomConnector$);
   const openScope = useSet(openConnectorDirectoryScope$);
   return (
     <div className="flex flex-col items-center gap-3 py-12 text-sm text-muted-foreground">
@@ -143,7 +142,7 @@ function DirectoryEmpty({
             return $.connectors.catalog.directory.searchAll;
           })}
         </Button>
-      ) : isAdmin ? (
+      ) : canCreate ? (
         <NewCustomConnectorButton />
       ) : null}
     </div>
@@ -240,7 +239,7 @@ function DiscoverDirectoryContent({
         />
       )}
       {empty && (Boolean(search) || category !== null) && (
-        <DirectoryEmpty scoped={category !== null} isAdmin={isAdmin} />
+        <DirectoryEmpty scoped={category !== null} />
       )}
     </>
   );

@@ -3225,6 +3225,15 @@
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "More options",
+      "sharing": {
+        "edit": "Also edit the connector settings",
+        "failed": "Could not save access. Try again.",
+        "help": "Share the connector settings. Everyone connects their own account.",
+        "revoke": "Other members will lose access. Their workflows may stop working.",
+        "saved": "Access updated",
+        "title": "Share {{connector}}",
+        "view": "View settings and connect an account"
+      },
       "toasts": {
         "connected": "Connected",
         "connectorMissing": "This custom connector is no longer available.",

@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import {
   connectorHttpsReturnState,
@@ -743,6 +744,7 @@ const loadVerifiedCustomConnectorOAuthContract$ = command(
   async (
     { get, set },
     args: {
+      readonly userId: string;
       readonly orgId: string;
       readonly connectorId: string;
       readonly storageVersion: number;
@@ -775,6 +777,7 @@ const loadVerifiedCustomConnectorOAuthContract$ = command(
         and(
           eq(orgCustomConnectors.id, args.connectorId),
           eq(orgCustomConnectors.orgId, args.orgId),
+          customConnectorVisibleTo(args.userId),
         ),
       );
     const [definition] = await (
@@ -1035,6 +1038,7 @@ const commitAutomaticNoAuthConnection$ = command(
     const { connector, args } = context;
     const db = set(writeDb$);
     await set(loadVerifiedCustomConnectorOAuthContract$, {
+      userId: args.userId,
       orgId: args.orgId,
       connectorId: connector.id,
       storageVersion: connector.storageVersion,
@@ -1140,6 +1144,7 @@ export const startCustomConnectorOAuth2$ = command(
   ) => {
     const connector = await get(
       getCustomConnectorById({
+        userId: args.userId,
         orgId: args.orgId,
         connectorId: args.connectorId,
       }),
@@ -1297,6 +1302,7 @@ export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
   ) => {
     const connector = await get(
       getCustomConnectorById({
+        userId: args.userId,
         orgId: args.orgId,
         connectorId: args.connectorId,
       }),
@@ -1570,6 +1576,7 @@ const replaceConnectionTokens$ = command(
                   and(
                     eq(orgCustomConnectors.id, connectors.customConnectorId),
                     eq(orgCustomConnectors.orgId, args.orgId),
+                    customConnectorVisibleTo(args.userId),
                     customConnectorNetworkPublicationCondition(args),
                   ),
                 ),
@@ -1720,6 +1727,7 @@ export const storeCustomConnectorOAuth2Connection$ = command(
     };
     const contract = await set(loadVerifiedCustomConnectorOAuthContract$, {
       ...contractRef,
+      userId: args.userId,
       dbMode: "write",
     });
     signal.throwIfAborted();
@@ -2276,6 +2284,7 @@ export const resolveCurrentCustomConnectorOAuth2AccessToken$ = command(
   ): Promise<CustomConnectorOAuth2AccessTokenResolution> => {
     const connector = await get(
       getCustomConnectorById({
+        userId: args.userId,
         orgId: args.orgId,
         connectorId: args.customConnectorId,
       }),

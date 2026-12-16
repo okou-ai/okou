@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { Buffer } from "node:buffer";
 import { command, computed, type Computed } from "ccstate";
@@ -198,6 +199,7 @@ function accountSource(
       and(
         eq(connectors.orgId, owner.orgId),
         eq(connectors.userId, owner.userId),
+        customConnectorVisibleTo(owner.userId),
         condition,
       ),
     )
@@ -599,6 +601,7 @@ function connectorAccountCustomTargetIsVisible(
         and(
           eq(orgCustomConnectors.id, args.target.customConnectorId),
           eq(orgCustomConnectors.orgId, args.orgId),
+          customConnectorVisibleTo(args.userId),
         ),
       )
       .limit(1);
@@ -816,6 +819,7 @@ export const renameConnectorAccount$ = command(
                 and(
                   eq(orgCustomConnectors.id, args.target.customConnectorId),
                   eq(orgCustomConnectors.orgId, args.orgId),
+                  customConnectorVisibleTo(args.userId),
                   or(
                     isNull(orgCustomConnectorOauthConfigs.providerAdapter),
                     notInArray(orgCustomConnectorOauthConfigs.providerAdapter, [
@@ -886,7 +890,7 @@ export function isConnectorAccountDefaultConflict(error: unknown): boolean {
 }
 
 function defaultCustomConnectorDefinition(
-  args: { readonly orgId: string },
+  args: { readonly orgId: string; readonly userId: string },
   customConnectorId: string,
 ) {
   return new QueryBuilder()
@@ -905,6 +909,7 @@ function defaultCustomConnectorDefinition(
       and(
         eq(orgCustomConnectors.id, customConnectorId),
         eq(orgCustomConnectors.orgId, args.orgId),
+        customConnectorVisibleTo(args.userId),
       ),
     )
     .limit(1)

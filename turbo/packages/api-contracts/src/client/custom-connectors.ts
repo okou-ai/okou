@@ -13,6 +13,18 @@ import type { ClientDescriptor } from "./types";
 export const customConnectorByIdContract: ClientDescriptor<
   typeof OriginalCustomConnectorByIdContract
 > = {
+  share: {
+    method: "PUT",
+    path: "/api/custom-connectors/:id/access",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      500: true,
+    },
+  },
   get: {
     method: "GET",
     path: "/api/custom-connectors/:id",

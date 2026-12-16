@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import { connectors } from "@okouai/db/runtime/connector";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
@@ -188,6 +189,7 @@ function customConnectorStoredConnectionsSqlParts(args: {
     definitionJoin: and(
       eq(orgCustomConnectors.id, connectors.customConnectorId),
       eq(orgCustomConnectors.orgId, connectors.orgId),
+      customConnectorVisibleTo(connectors.userId),
     ),
     accessTokenJoin: and(
       eq(customConnectorAccessTokenSecret.connectorId, connectors.id),
@@ -552,6 +554,7 @@ export function createCustomConnectorValueMarkers(
           and(
             eq(orgCustomConnectors.id, connectors.customConnectorId),
             eq(orgCustomConnectors.orgId, connectors.orgId),
+            customConnectorVisibleTo(connectors.userId),
             customConnectorStoredAuthMethodIsCompatibleSql({
               definitionAuthMethod: orgCustomConnectors.authMode,
               storedAuthMethod: connectors.authMethod,
@@ -592,6 +595,7 @@ export function createCustomConnectorValueMarkers(
           and(
             eq(orgCustomConnectors.id, connectors.customConnectorId),
             eq(orgCustomConnectors.orgId, connectors.orgId),
+            customConnectorVisibleTo(connectors.userId),
             customConnectorStoredAuthMethodIsCompatibleSql({
               definitionAuthMethod: orgCustomConnectors.authMode,
               storedAuthMethod: connectors.authMethod,

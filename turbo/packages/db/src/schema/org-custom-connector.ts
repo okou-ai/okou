@@ -77,12 +77,20 @@ export const orgCustomConnectors = pgTable(
     storageVersion: bigint("storage_version", { mode: "number" })
       .notNull()
       .default(1),
+    // NULL identifies definitions created under the legacy administrator policy.
+    accessMode: varchar("access_mode", { length: 12 }).$type<
+      "private" | "viewer" | "editor"
+    >(),
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => {
     return [
+      check(
+        "chk_org_custom_connectors_access",
+        sql`${table.accessMode} IN ('private','viewer','editor')`,
+      ),
       index("idx_org_custom_connectors_org").on(table.orgId),
       uniqueIndex("idx_org_custom_connectors_org_slug").on(
         table.orgId,
