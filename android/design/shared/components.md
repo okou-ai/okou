@@ -583,35 +583,35 @@ of animation scale. Verify custom motion at its endpoints, stage boundaries
 and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.md#stable-layout-and-gestures).
 
 Primary page push and pop and secondary destinations that drill down or
-return use a 250ms horizontal shared-axis transition.
-On push, move the source 30dp toward start and bring the destination in from
-30dp toward end. Pop reverses those directions. Use standard easing for
-translation, accelerating fade-out for the first 90ms and decelerating
-fade-in for the remaining 160ms. Mirror start and end in RTL. An interrupted
-return follows the same visual path from the current progress.
+return use official Jetpack Navigation 3 `NavDisplay` `ContentTransform`
+transitions with a 250ms (`Medium1`) horizontal shared-axis motion.
+On push, slide the departing source toward start over 90ms (`WorkspacePageExitMillis`)
+while fading it out with accelerating easing, and bring the destination in from
+12% toward end over 250ms with standard translation easing and 160ms decelerating
+fade-in after a 90ms delay. Pop reverses those directions. Mirror start and end
+in RTL. An interrupted return follows the same visual path from the current
+progress.
 
 Clip secondary motion to its owning pane or full-window destination.
 Keep the departing content visible through its exit and give only the
-destination input, accessibility focus and Back. Conversation Find uses the
-same 90ms exit and 160ms entry fades at a fixed horizontal position. Keyboard
-insets can reflow the pane during the fade. Window or pane resizing settles
-directly to the destination.
+destination input, accessibility focus and Back, letting new touches reach the
+returning live destination without activating exiting controls. Conversation
+Find uses the same 90ms exit and 160ms entry fades at a fixed horizontal
+position. Keyboard insets can reflow the pane during the fade. Window or pane
+resizing reflows directly in place.
 
 For [predictive Back on a page](layout-and-navigation.md#primary-page-transitions),
-use standard easing to scale the current page from 100% to 90% and round its
-corners from 0dp to 24dp. Move the page away from the physical swipe edge.
-Limit the offset to half the width freed by scaling, less an 8dp gap, with
-a minimum of zero. When no swipe edge is supplied, move toward the logical
-end. Fade the black scrim over the source from 10% to transparent. Keep the
-page and source inside the same viewport. On cancel, reverse to the original
-position. On completion, keep the destination stationary and fade the
-departing page from its current geometry over 120–250ms, proportional to the
-remaining distance. Workspace Search uses its fade-through and toolbar
-geometry along the gesture, revealing live Home content. In-conversation Find
-results stay at a fixed horizontal position at 100% scale with unclipped corners, fading from
-100% to 55% opacity with standard easing as the gesture progresses. Cancel
-restores 100% opacity. Release fades from the current opacity to transparent
-over 120–250ms, proportional to the remaining distance.
+`NavDisplay` drives a `SeekableTransitionState` `predictivePopTransitionSpec`
+over the stationary live `STARTED` source: scale the current page from 100% to
+88% and shift it 4% away from the physical swipe edge (or toward the logical end
+when no swipe edge is supplied) with standard easing, finishing the predictive
+exit transform from the current progress on completion. Keep the page and source
+inside the same viewport, and skip drawing the underlay at zero gesture progress
+until dragged. On cancel, reverse to the original position. Workspace Search
+uses its fade-through and toolbar geometry along the gesture, revealing live
+Home content. In-conversation Find results stay at a fixed horizontal position
+at 100% scale, fading linearly as the gesture progresses, cancelling back to
+100% opacity, and finishing from the current opacity on release.
 
 ### In-place motion
 
@@ -650,12 +650,12 @@ pane's pixels can obscure the newly selected destination.
 
 ### Adaptive panel transitions
 
-Within a `SettingsSheet`, a child level and its parent use
-`WorkspacePageMotion.Compact`. Supply the actual hierarchy as `pageDepth`. A
-depth increase pushes the source 20dp toward start and brings the destination
-in from 20dp toward end. A depth decrease reverses those directions. At 1×, run
-the horizontal shared-axis transition over 200ms (Short4) with standard
-translation easing `(0.2, 0, 0, 1)`, 72ms of accelerating fade-out, and 128ms of
+Within a `SettingsSheet`, a child level and its parent use a compact
+horizontal shared-axis transition driven by `pageDepth`. A depth increase
+pushes the source 20dp toward start and brings the destination in from 20dp
+toward end. A depth decrease reverses those directions. At 1×, run the
+horizontal shared-axis transition over 200ms (Short4) with standard translation
+easing `(0.2, 0, 0, 1)`, 72ms of accelerating fade-out, and 128ms of
 decelerating fade-in. Mirror in RTL and reverse an interrupted return from the
 current progress.
 

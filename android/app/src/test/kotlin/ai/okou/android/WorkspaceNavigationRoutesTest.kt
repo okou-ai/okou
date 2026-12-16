@@ -2,9 +2,14 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactChatReturn
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
+import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.state.ArtifactsDestination
+import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
+import ai.okou.android.state.WorkspaceNavigation
+import ai.okou.android.state.WorkspaceTarget
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,18 +19,127 @@ import org.junit.Test
 
 internal class WorkspaceNavigationRoutesTest {
     @Test
-    fun routeBackStackIncludesDistinctPreviousAndOmitsNullOrMatchingKey() {
-        assertEquals(listOf("b"), routeBackStack(current = "b", previous = null))
-        assertEquals(listOf("a", "b"), routeBackStack(current = "b", previous = "a"))
+    fun deduplicateBackStackKeepsLatestOccurrenceAndPreservesResourcesKey() {
+        assertEquals(emptyList<String>(), deduplicateBackStack(emptyList()))
+        assertEquals(listOf("b"), deduplicateBackStack(listOf("b")))
+        assertEquals(listOf("a", "b"), deduplicateBackStack(listOf("a", "b")))
+        assertEquals(listOf("b", "a"), deduplicateBackStack(listOf("a", "b", "a")))
         assertEquals(
-            listOf("b"),
-            routeBackStack(current = "b", previous = "b"),
+            listOf("a", "c", "b", "d"),
+            deduplicateBackStack(listOf("a", "b", "c", "b", "d")),
         )
         val first = WorkspaceScreen.Settings(SettingsDestination.Overview, baseDepth = 0)
         val second = WorkspaceScreen.Settings(SettingsDestination.Instructions, baseDepth = 0)
         assertEquals(
             listOf(second),
-            routeBackStack(current = second, previous = first, contentKey = WorkspaceScreen::key),
+            deduplicateBackStack(listOf(first, second), contentKey = WorkspaceScreen::key),
+        )
+        assertEquals(
+            WorkspaceDetailPage.Resources("thread-1").key,
+            WorkspaceDetailPage.Resources("thread-1", retainedPreviewVisit = null).key,
+        )
+    }
+
+    @Test
+    fun isNavDisplayPopMatchesStrictPrefixSemantics() {
+        assertTrue(isNavDisplayPop(listOf("a", "b"), listOf("a")))
+        assertTrue(isNavDisplayPop(listOf("a", "b", "c"), listOf("a", "b")))
+        assertFalse(isNavDisplayPop(emptyList(), listOf("a")))
+        assertFalse(isNavDisplayPop(listOf("a"), emptyList()))
+        assertFalse(isNavDisplayPop(listOf("a", "b"), listOf("a", "b")))
+        assertFalse(isNavDisplayPop(listOf("a"), listOf("a", "b")))
+        assertFalse(isNavDisplayPop(listOf("b", "a"), listOf("a", "b")))
+        assertFalse(isNavDisplayPop(listOf("a", "b"), listOf("x", "a")))
+    }
+
+    @Test
+    fun buildLinkAncestorRoutesPreservesOwnerChatAndRootContextualOrigins() {
+        val mainPage: (WorkspaceTarget) -> WorkspaceDetailPage.Main = { target ->
+            val key = (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" }
+            WorkspaceDetailPage.Main(target, key)
+        }
+        val source = ConversationLinkSource("key-1", null)
+
+        // Chat A (from HubArtifact) -> Resources(A) -> Chat B keeps [Hub, Chat A, Resources(A)].
+        val resourcesEntry =
+            ConversationLinkReturn(
+                navigation =
+                    WorkspaceNavigation(
+                        target = WorkspaceTarget.Chat("chat-a"),
+                        chatResourcesId = "chat-a",
+                        artifacts = ArtifactsDestination(sourceId = "chat-a"),
+                    ),
+                threadId = "chat-a",
+                source = source,
+                fromPreview = true,
+            )
+        val resourcesAncestors =
+            buildLinkAncestorRoutes(
+                linkReturns = listOf(resourcesEntry),
+                linkDepth = 1,
+                linkGeneration = 0,
+                currentMainKey = "thread:chat-b",
+                resolvePage = { WorkspaceDetailPage.Resources(it.threadId) },
+                mainPage = mainPage,
+            )
+        assertEquals(
+            listOf("hub:Artifact", "thread:chat-a", "chat-resources:chat-a"),
+            resourcesAncestors.map(WorkspaceDetailRoute::key),
+        )
+        assertTrue(
+            isNavDisplayPop(
+                oldKeys = resourcesAncestors.map(WorkspaceDetailRoute::key) + "thread:chat-b",
+                newKeys = listOf("hub:Artifact", "thread:chat-a", "chat-resources:chat-a"),
+            ),
+        )
+
+        // ForYou -> Chat A -> Chat B keeps [ForYou, Chat A] so popping Chat B is a strict prefix.
+        val forYouEntry =
+            ConversationLinkReturn(
+                navigation =
+                    WorkspaceNavigation(
+                        target = WorkspaceTarget.Chat("chat-a"),
+                        forYouReturnThread = "chat-a",
+                    ),
+                threadId = "chat-a",
+                source = source,
+            )
+        val forYouAncestors =
+            buildLinkAncestorRoutes(
+                linkReturns = listOf(forYouEntry),
+                linkDepth = 1,
+                linkGeneration = 0,
+                currentMainKey = "thread:chat-b",
+                resolvePage = { mainPage(WorkspaceTarget.Chat(it.threadId)) },
+                mainPage = mainPage,
+            )
+        assertEquals(
+            listOf(mainPage(WorkspaceTarget.ForYou).key, "thread:chat-a"),
+            forYouAncestors.map(WorkspaceDetailRoute::key),
+        )
+
+        // Same-chat anchor jump and revoked source stop cleanly without exposing root origins.
+        assertEquals(
+            emptyList<WorkspaceDetailRoute>(),
+            buildLinkAncestorRoutes(
+                linkReturns = listOf(forYouEntry),
+                linkDepth = 1,
+                linkGeneration = 0,
+                currentMainKey = "thread:chat-a",
+                resolvePage = { mainPage(WorkspaceTarget.Chat(it.threadId)) },
+                mainPage = mainPage,
+            ),
+        )
+        assertEquals(
+            emptyList<WorkspaceDetailRoute>(),
+            buildLinkAncestorRoutes(
+                linkReturns = listOf(resourcesEntry),
+                linkDepth = 1,
+                linkGeneration = 0,
+                currentMainKey = "thread:chat-b",
+                resolvePage = { null },
+                mainPage = mainPage,
+            ),
         )
     }
 
@@ -80,22 +194,20 @@ internal class WorkspaceNavigationRoutesTest {
     }
 
     @Test
-    fun hubDetourCompletesNormallyAndWithUnavailableFeedback() {
-        val state = WorkspaceDocumentChatReturnState()
+    fun artifactChatReturnCompletesNormallyWithUnavailableAndRecreationFallback() {
+        val state = ArtifactChatReturnState()
         val rev = "rev-1".encodeUtf8()
-
-        assertFalse(state.completeHubDetour())
-        assertNull(state.hub.pending)
-
-        state.beginHubDetour(
+        val origin =
             ArtifactDocumentChatOrigin(
                 artifactId = "art-1",
                 revision = rev,
                 openingFocus = "link:chat",
-            ),
-        )
-        assertNull(state.hub.pending)
-        assertTrue(state.completeHubDetour())
+            )
+
+        assertFalse(state.completeReturn(origin = null))
+        assertNull(state.pending)
+
+        assertTrue(state.completeReturn(origin))
         assertEquals(
             ArtifactChatReturn(
                 artifactId = "art-1",
@@ -103,18 +215,10 @@ internal class WorkspaceNavigationRoutesTest {
                 openingFocus = "link:chat",
                 chatUnavailable = false,
             ),
-            state.hub.pending,
+            state.pending,
         )
-        assertFalse(state.completeHubDetour())
 
-        state.beginHubDetour(
-            ArtifactDocumentChatOrigin(
-                artifactId = "art-1",
-                revision = rev,
-                openingFocus = "link:chat",
-            ),
-        )
-        assertTrue(state.completeHubDetour(chatUnavailable = true))
+        assertTrue(state.completeReturn(origin, chatUnavailable = true))
         assertEquals(
             ArtifactChatReturn(
                 artifactId = "art-1",
@@ -122,18 +226,25 @@ internal class WorkspaceNavigationRoutesTest {
                 openingFocus = "link:chat",
                 chatUnavailable = true,
             ),
-            state.hub.pending,
+            state.pending,
         )
-    }
 
-    @Test
-    fun hubDetourRecreationFallbackReportsUnavailableWhenOriginWasLost() {
-        val state = WorkspaceDocumentChatReturnState()
+        assertFalse(
+            state.completeReturn(
+                origin = null,
+                chatUnavailable = false,
+                fallbackArtifactId = "art-1",
+            ),
+        )
+        assertNull(state.pending)
 
-        assertFalse(state.completeHubDetour(chatUnavailable = false, fallbackArtifactId = "art-1"))
-        assertNull(state.hub.pending)
-
-        assertTrue(state.completeHubDetour(chatUnavailable = true, fallbackArtifactId = "art-1"))
+        assertTrue(
+            state.completeReturn(
+                origin = null,
+                chatUnavailable = true,
+                fallbackArtifactId = "art-1",
+            ),
+        )
         assertEquals(
             ArtifactChatReturn(
                 artifactId = "art-1",
@@ -141,41 +252,16 @@ internal class WorkspaceNavigationRoutesTest {
                 openingFocus = null,
                 chatUnavailable = true,
             ),
-            state.hub.pending,
+            state.pending,
         )
-    }
 
-    @Test
-    fun hubDetourSuspendPreservesDetourAcrossAbandonAndRestoresOrDiscards() {
-        val state = WorkspaceDocumentChatReturnState()
-        val origin =
-            ArtifactDocumentChatOrigin(
-                artifactId = "art-1",
-                revision = "rev-1".encodeUtf8(),
-                openingFocus = "link:hub",
-            )
-
-        state.beginHubDetour(origin)
-        state.suspendHubDetour()
-        // Leaving the source chat for Manage Connectors abandons the active detour slot,
-        // while keeping the suspended hub detour intact for restoration on return.
-        state.abandonHubDetour()
-        assertFalse(state.completeHubDetour())
-
-        state.finishSuspendedHubDetour(restore = true)
-        assertTrue(state.completeHubDetour())
-        assertEquals("art-1", state.hub.pending?.artifactId)
-        assertEquals("link:hub", state.hub.pending?.openingFocus)
-
-        state.beginHubDetour(origin)
-        state.suspendHubDetour()
-        state.finishSuspendedHubDetour(restore = false)
-        assertFalse(state.completeHubDetour())
+        state.clearPending()
+        assertNull(state.pending)
     }
 
     @Test
     fun unavailableFeedbackAndFocusReturnConsumeIndependentlyInEitherOrder() {
-        val state = WorkspaceDocumentChatReturnState()
+        val state = ArtifactChatReturnState()
         val rev = "rev-1".encodeUtf8()
         val origin =
             ArtifactDocumentChatOrigin(
@@ -185,10 +271,9 @@ internal class WorkspaceNavigationRoutesTest {
             )
 
         // Consuming unavailable feedback first keeps focus return pending.
-        state.beginHubDetour(origin)
-        assertTrue(state.completeHubDetour(chatUnavailable = true))
+        assertTrue(state.completeReturn(origin, chatUnavailable = true))
         assertTrue(
-            state.hub.pending?.hasPendingFocus(
+            state.pending?.hasPendingFocus(
                 "art-1",
                 markdownRevision = rev,
                 hasContent = true,
@@ -196,7 +281,7 @@ internal class WorkspaceNavigationRoutesTest {
             ) == true,
         )
         assertFalse(
-            state.hub.pending?.hasPendingFocus(
+            state.pending?.hasPendingFocus(
                 "art-1",
                 markdownRevision = "rev-2".encodeUtf8(),
                 hasContent = true,
@@ -204,40 +289,38 @@ internal class WorkspaceNavigationRoutesTest {
             ) == true,
         )
         assertFalse(
-            state.hub.pending?.hasPendingFocus(
+            state.pending?.hasPendingFocus(
                 "art-1",
                 markdownRevision = rev,
                 hasContent = false,
                 unavailable = true,
             ) == true,
         )
-        assertTrue(state.hub.pending?.chatUnavailable == true)
+        assertTrue(state.pending?.chatUnavailable == true)
 
-        state.hub.consumeUnavailable("art-1")
-        assertFalse(state.hub.pending?.chatUnavailable == true)
-        assertEquals("link:chat", state.hub.pending?.openingFocus)
-        state.hub.consumeFocus(state.hub.pending)
-        assertNull(state.hub.pending)
+        state.consumeUnavailable("art-1")
+        assertFalse(state.pending?.chatUnavailable == true)
+        assertEquals("link:chat", state.pending?.openingFocus)
+        state.consumeFocus(state.pending)
+        assertNull(state.pending)
 
         // Consuming focus return first keeps unavailable feedback pending.
-        state.beginHubDetour(origin)
-        assertTrue(state.completeHubDetour(chatUnavailable = true))
-        state.hub.consumeFocus(state.hub.pending)
-        assertNull(state.hub.pending?.openingFocus)
-        assertTrue(state.hub.pending?.chatUnavailable == true)
-        state.hub.consumeUnavailable("art-1")
-        assertNull(state.hub.pending)
+        assertTrue(state.completeReturn(origin, chatUnavailable = true))
+        state.consumeFocus(state.pending)
+        assertNull(state.pending?.openingFocus)
+        assertTrue(state.pending?.chatUnavailable == true)
+        state.consumeUnavailable("art-1")
+        assertNull(state.pending)
     }
 
     @Test
     fun sourceChatReturnClearsOnNormalReturnAndSurvivesUntilUnavailableFeedbackConsumed() {
-        val state = WorkspaceDocumentChatReturnState()
+        val state = ArtifactChatReturnState()
         val sourceOrigin = ArtifactDocumentChatOrigin(artifactId = "art-1")
 
-        state.beginHubDetour(sourceOrigin)
-        assertTrue(state.completeHubDetour())
+        assertTrue(state.completeReturn(sourceOrigin))
         assertFalse(
-            state.hub.pending?.hasPendingFocus(
+            state.pending?.hasPendingFocus(
                 "art-1",
                 markdownRevision = null,
                 hasContent = true,
@@ -245,150 +328,75 @@ internal class WorkspaceNavigationRoutesTest {
             ) == true,
         )
         assertFalse(
-            state.hub.pending?.isStale(
+            state.pending?.isStale(
                 markdownRevision = "rev-2".encodeUtf8(),
                 hasContent = true,
                 unavailable = false,
             ) == true,
         )
         assertTrue(
-            state.hub.pending?.isStale(
+            state.pending?.isStale(
                 markdownRevision = null,
                 hasContent = false,
                 unavailable = true,
             ) == true,
         )
-        state.hub.clearSourceChat("art-1")
-        assertNull(state.hub.pending)
+        state.clearSourceChat("art-1")
+        assertNull(state.pending)
 
-        state.beginHubDetour(sourceOrigin)
-        assertTrue(state.completeHubDetour(chatUnavailable = true))
+        assertTrue(state.completeReturn(sourceOrigin, chatUnavailable = true))
         // Normal source-focus completion leaves pending unavailable feedback intact.
-        state.hub.clearSourceChat("art-1")
-        assertTrue(state.hub.pending?.chatUnavailable == true)
-        state.hub.consumeUnavailable("art-1")
-        assertNull(state.hub.pending)
-    }
-
-    @Test
-    fun chatDetourTracksByStackIndexShiftsOnOverflowAndSupportsUnavailableFallback() {
-        val state = WorkspaceDocumentChatReturnState()
-        val firstOrigin = ArtifactDocumentChatOrigin("art-1", "rev-1".encodeUtf8(), "link:first")
-        val secondOrigin = ArtifactDocumentChatOrigin("art-2", "rev-2".encodeUtf8(), "link:second")
-        val thirdOrigin = ArtifactDocumentChatOrigin("art-3", "rev-3".encodeUtf8(), "link:third")
-
-        state.recordChatDetour(stackIndex = 0, origin = firstOrigin)
-        state.recordChatDetour(stackIndex = 1, origin = secondOrigin)
-
-        // Opening another preview clears only pending chat return, preserving outer detour entries.
-        state.clearChatPending()
-        assertTrue(state.completeChatDetour(stackIndex = 1, chatUnavailable = true))
-        assertEquals("art-2", state.chat.pending?.artifactId)
-        assertEquals("link:second", state.chat.pending?.openingFocus)
-        assertTrue(state.chat.pending?.chatUnavailable == true)
-
-        state.clearChatPending()
-        assertNull(state.chat.pending)
-        assertTrue(state.completeChatDetour(stackIndex = 0))
-        assertEquals("art-1", state.chat.pending?.artifactId)
-        assertEquals("link:first", state.chat.pending?.openingFocus)
-        assertFalse(state.chat.pending?.chatUnavailable == true)
-
-        // Retiring leading entries drops evicted indices and shifts remaining detours down.
-        state.recordChatDetour(stackIndex = 0, origin = firstOrigin)
-        state.recordChatDetour(stackIndex = 2, origin = secondOrigin)
-        state.recordChatDetour(stackIndex = 15, origin = thirdOrigin)
-        state.retireLeadingChatDetours(count = 2)
-        assertTrue(state.completeChatDetour(stackIndex = 0))
-        assertEquals("art-2", state.chat.pending?.artifactId)
-        assertTrue(state.completeChatDetour(stackIndex = 13))
-        assertEquals("art-3", state.chat.pending?.artifactId)
-        assertFalse(state.completeChatDetour(stackIndex = 15))
-
-        // Process-death fallback reports unavailable when the recorded origin is absent.
-        state.clearChatPending()
-        assertFalse(
-            state.completeChatDetour(
-                stackIndex = 0,
-                chatUnavailable = false,
-                fallbackArtifactId = "art-fallback",
-            ),
-        )
-        assertNull(state.chat.pending)
-        assertTrue(
-            state.completeChatDetour(
-                stackIndex = 0,
-                chatUnavailable = true,
-                fallbackArtifactId = "art-fallback",
-            ),
-        )
-        assertEquals(
-            ArtifactChatReturn(artifactId = "art-fallback", chatUnavailable = true),
-            state.chat.pending,
-        )
-
-        // clearAll drops hub, suspended hub, and chat detour state together.
-        state.beginHubDetour(firstOrigin)
-        state.suspendHubDetour()
-        state.beginHubDetour(secondOrigin)
-        state.recordChatDetour(stackIndex = 0, origin = thirdOrigin)
-        state.clearAll()
-        assertFalse(state.completeHubDetour())
-        state.finishSuspendedHubDetour(restore = true)
-        assertFalse(state.completeHubDetour())
-        assertFalse(state.completeChatDetour(stackIndex = 0))
-        assertNull(state.hub.pending)
-        assertNull(state.chat.pending)
+        state.clearSourceChat("art-1")
+        assertTrue(state.pending?.chatUnavailable == true)
+        state.consumeUnavailable("art-1")
+        assertNull(state.pending)
     }
 
     @Test
     fun channelReconcileAndSelectionClearStaleReturnsWhilePreservingMatchingRevision() {
-        val state = WorkspaceDocumentChatReturnState()
+        val state = ArtifactChatReturnState()
         val rev1 = "rev-1".encodeUtf8()
         val rev2 = "rev-2".encodeUtf8()
+        val origin = ArtifactDocumentChatOrigin("art-1", rev1, "link:chat")
 
-        state.beginHubDetour(ArtifactDocumentChatOrigin("art-1", rev1, "link:chat"))
-        state.completeHubDetour()
+        state.completeReturn(origin)
 
         // Same artifact and matching revision stay pending.
-        state.hub.onArtifactSelected("art-1")
-        state.hub.reconcile(
+        state.onArtifactSelected("art-1")
+        state.reconcile(
             "art-1",
             markdownRevision = rev1,
             hasContent = true,
             unavailable = false,
         )
-        assertEquals("link:chat", state.hub.pending?.openingFocus)
+        assertEquals("link:chat", state.pending?.openingFocus)
 
         // Content with a different revision invalidates focus return.
-        state.hub.reconcile(
+        state.reconcile(
             "art-1",
             markdownRevision = rev2,
             hasContent = true,
             unavailable = false,
         )
-        assertNull(state.hub.pending)
+        assertNull(state.pending)
 
         // Unavailable artifact clears pending return.
-        state.beginHubDetour(ArtifactDocumentChatOrigin("art-1", rev1, "link:chat"))
-        state.completeHubDetour()
-        state.hub.reconcile(
+        state.completeReturn(origin)
+        state.reconcile(
             "art-1",
             markdownRevision = null,
             hasContent = false,
             unavailable = true,
         )
-        assertNull(state.hub.pending)
+        assertNull(state.pending)
 
         // Opening an overlay or switching to another artifact clears pending return.
-        state.beginHubDetour(ArtifactDocumentChatOrigin("art-1", rev1, "link:chat"))
-        state.completeHubDetour()
-        state.hub.clearOnOverlayOpen()
-        assertNull(state.hub.pending)
+        state.completeReturn(origin)
+        state.clearOnOverlayOpen()
+        assertNull(state.pending)
 
-        state.beginHubDetour(ArtifactDocumentChatOrigin("art-1", rev1, "link:chat"))
-        state.completeHubDetour()
-        state.hub.onArtifactSelected("art-2")
-        assertNull(state.hub.pending)
+        state.completeReturn(origin)
+        state.onArtifactSelected("art-2")
+        assertNull(state.pending)
     }
 }

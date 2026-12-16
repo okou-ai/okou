@@ -5,6 +5,8 @@ import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,9 +40,12 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -76,6 +81,11 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.view.WindowCompat
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import kotlin.math.roundToInt
 
 // Dialogs and full-screen panels have no sheet expansion to wait for.
 internal val LocalSettingsSheetExpanded = compositionLocalOf { true }
@@ -229,6 +239,25 @@ internal fun SettingsModal(
     }
 }
 
+internal data class SettingsSheetBackCommit(
+    val fromKey: Any,
+    val toKey: Any,
+    val startProgress: Float,
+    val registration: Any,
+    val awaitParent: Boolean = false,
+)
+
+private class SettingsSheetBackRebound(val release: SettingsSheetBackCommit) {
+    val progress = Animatable(release.startProgress)
+}
+
+internal class SettingsSheetBackState(
+    val previousKey: Any?,
+    val dragging: Boolean,
+    val commit: SettingsSheetBackCommit?,
+    val progress: () -> Float,
+)
+
 @Composable
 internal fun rememberSettingsModalBack(
     onBack: (() -> Unit)?,
@@ -237,7 +266,7 @@ internal fun rememberSettingsModalBack(
     pageKey: Any? = null,
     parentKey: Any? = null,
     animate: Boolean = true,
-): WorkspacePredictiveBackState? {
+): SettingsSheetBackState? {
     val canSeek = pageKey != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     val imeVisible = onBack != null && WindowInsets.isImeVisible
     val keyboard = if (imeVisible) LocalSoftwareKeyboardController.current else null
@@ -247,21 +276,132 @@ internal fun rememberSettingsModalBack(
             false
         } else dismissible && confirmDismiss?.invoke() != false
     }
-    val spec =
-        if (canSeek && parentKey != null && onBack != null && dismissible)
-            WorkspacePredictiveBackSpec(parentKey, onBack, confirmNavigation = confirmNavigation)
-        else null
-    if (spec == null && onBack != null) {
+    val canHandlePredictiveBack = canSeek && parentKey != null && onBack != null && dismissible
+    if (!canHandlePredictiveBack && onBack != null) {
         SettingsDialogBackHandler { if (confirmNavigation()) onBack() }
     }
     if (!canSeek) return null
-    // The handler resolves the modal's ComponentDialog owner from the view tree.
-    // Keep its release state through the first composition of the parent page.
-    return rememberWorkspacePredictiveBack(
-        pageKey,
-        enabled = animate,
-        spec = spec,
-        durationMillis = WorkspacePageMotion.Compact.durationMillis,
+    return rememberSettingsSheetBack(
+        currentKey = pageKey,
+        parentKey = parentKey.takeIf { canHandlePredictiveBack },
+        onBack = onBack.takeIf { canHandlePredictiveBack },
+        confirmNavigation = confirmNavigation,
+        animate = animate,
+    )
+}
+
+@Composable
+private fun rememberSettingsSheetBack(
+    currentKey: Any,
+    parentKey: Any?,
+    onBack: (() -> Unit)?,
+    confirmNavigation: () -> Boolean,
+    animate: Boolean,
+): SettingsSheetBackState {
+    val backEnabled = parentKey != null && onBack != null && rememberDestinationResumed()
+    val source = currentKey.takeIf { backEnabled }
+    val backRegistration = remember(source, parentKey.takeIf { backEnabled }) { Any() }
+    val navigation =
+        key(backRegistration) { rememberNavigationEventState(NavigationEventInfo.None) }
+    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    val previousTransition =
+        remember(navigation, dispatcher) {
+            if (source == null) null else dispatcher?.transitionState?.value
+        }
+    val seek = backEnabled && animate && !rememberReducedMotion() && !WindowInsets.isImeVisible
+    val dragging by
+        remember(navigation, seek) {
+            derivedStateOf { seek && navigation.transitionState.workspaceBackEvent() != null }
+        }
+    var pending by remember { mutableStateOf<SettingsSheetBackCommit?>(null) }
+    var rebound by remember { mutableStateOf<SettingsSheetBackRebound?>(null) }
+
+    fun release(): SettingsSheetBackCommit? {
+        if (parentKey == null) return null
+        val event =
+            if (seek) {
+                dispatcher
+                    ?.transitionState
+                    ?.value
+                    ?.takeUnless { it === previousTransition }
+                    ?.workspaceBackEvent()
+            } else null
+        return SettingsSheetBackCommit(
+            fromKey = currentKey,
+            toKey = parentKey,
+            startProgress = event?.progress?.coerceIn(0f, 1f) ?: 0f,
+            registration = backRegistration,
+        )
+    }
+
+    key(backRegistration) {
+        NavigationBackHandler(
+            navigation,
+            isBackEnabled = backEnabled,
+            onBackCancelled = {
+                rebound =
+                    release()?.takeIf { it.startProgress > 0f }?.let(::SettingsSheetBackRebound)
+            },
+            onBackCompleted = {
+                if (onBack != null && pending == null) {
+                    val commit = release()
+                    val confirmed = confirmNavigation()
+                    pending =
+                        if (confirmed) {
+                            commit?.copy(awaitParent = commit.startProgress > 0f)
+                        } else commit
+                    rebound = null
+                    if (confirmed) onBack()
+                }
+            },
+        )
+    }
+
+    fun SettingsSheetBackCommit.matchesRegistration(): Boolean =
+        seek && registration === backRegistration
+
+    val completion = pending
+    val waitingForParent = completion?.awaitParent == true && completion.matchesRegistration()
+    if (completion != null && !waitingForParent) {
+        SideEffect {
+            if (completion.matchesRegistration() && completion.startProgress > 0f) {
+                rebound = SettingsSheetBackRebound(completion)
+            }
+            pending = null
+        }
+    }
+
+    val returning = rebound
+    if (returning != null) {
+        if (dragging || !returning.release.matchesRegistration()) {
+            SideEffect { if (rebound === returning) rebound = null }
+        } else {
+            LaunchedEffect(returning) {
+                returning.progress.animateTo(
+                    0f,
+                    tween(
+                        (OkouMotion.Short4 * returning.release.startProgress).roundToInt(),
+                        easing = OkouMotion.Standard,
+                    ),
+                )
+                if (rebound === returning) rebound = null
+            }
+        }
+    }
+
+    fun returningOnPage() = rebound?.takeIf { it.release.matchesRegistration() }
+    fun completedOnPage() = pending?.takeIf { it.matchesRegistration() }
+    val drawingPreview = dragging || returningOnPage() != null || completedOnPage() != null
+    return SettingsSheetBackState(
+        previousKey = parentKey?.takeIf { drawingPreview },
+        dragging = dragging,
+        commit = completion,
+        progress = {
+            navigation.transitionState.workspaceBackEvent()?.progress?.coerceIn(0f, 1f)
+                ?: completedOnPage()?.startProgress
+                ?: returningOnPage()?.progress?.value
+                ?: 0f
+        },
     )
 }
 

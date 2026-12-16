@@ -441,7 +441,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun linkedChatHandlesBackOnReleaseWithoutMovingTheWideList() {
+    fun linkedChatPreviewsSourceConversationWithoutMovingTheWideList() {
         val sourceRequests = CopyOnWriteArrayList<String>()
         app.fixture.beforeHistoryResponse = { request ->
             val path = checkNotNull(request.requestUrl).encodedPath
@@ -469,22 +469,23 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
         awaitText("Peer transcript")
         val conversation = compose.onNodeWithTag("conversation")
-        val conversationBounds = conversation.getUnclippedBoundsInRoot()
         val back = PredictiveBackGesture(compose)
         val before = sourceRequests.toList()
         assertTrue(before.isNotEmpty())
         val source =
             compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
-        back.start()
-        assertEquals(conversationBounds, conversation.getUnclippedBoundsInRoot())
-        source.assertDoesNotExist()
+        back.assertShrinks(conversation)
+        source.assertExists()
+        compose.onNodeWithText("Project update", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Peer transcript").assertIsDisplayed()
+        assertEquals(startBounds, list.getUnclippedBoundsInRoot())
         back.cancel()
+        source.assertDoesNotExist()
         assertEquals(before, sourceRequests.toList())
         assertEquals(startBounds, list.getUnclippedBoundsInRoot())
-        back.start()
-        assertEquals(conversationBounds, conversation.getUnclippedBoundsInRoot())
-        source.assertDoesNotExist()
+        back.assertShrinks(conversation)
+        source.assertExists()
+        assertEquals(startBounds, list.getUnclippedBoundsInRoot())
         back.commit()
         awaitText("Project update", partial = true)
         assertEquals(startBounds, list.getUnclippedBoundsInRoot())
