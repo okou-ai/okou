@@ -1801,8 +1801,8 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
         };
         if (!createStarted.settled()) {
           createStarted.resolve();
+          await releaseCreate.promise;
         }
-        await releaseCreate.promise;
         listedSubscriptions.push(createdSubscription);
         context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
           createdSubscription,
