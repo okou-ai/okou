@@ -8,6 +8,7 @@ import { expect, test } from "vitest";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import {
   click,
+  fill,
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
@@ -80,18 +81,33 @@ test("members can create and only Save commits a change from the access badge", 
   expect(changes).toStrictEqual(["private"]);
 });
 test("shared editors can edit but cannot delete or change access", async () => {
-  mockCustomConnectorStory(context, [
-    {
-      connector: {
-        ...customConnector(),
-        access: { owner: false, mode: "editor" },
-      },
-    },
-  ]);
+  const connector = {
+    ...customConnector(),
+    access: { owner: false, mode: "editor" as const },
+  };
+  mockCustomConnectorStory(context, [{ connector }]);
+  const updates: unknown[] = [];
+  context.mocks.api(customConnectorByIdContract.update, ({ body, respond }) => {
+    updates.push(body);
+    return respond(200, { ...connector, storageVersion: 2 });
+  });
   await setupPage({ context, path, featureSwitches });
   click(await findFastControl("button", "More options"));
-  await findFastControl("menuitem", "Edit");
+  const edit = await findFastControl("menuitem", "Edit");
   expect(queryAllByRoleFast("menuitem")).toHaveLength(1);
+  click(edit);
+  const dialog = await screen.findByRole("dialog");
+  const prefix = "https://other.example.test/";
+  await fill(
+    within(dialog).getByPlaceholderText("https://api.acme.com/v1/"),
+    prefix,
+  );
+  click(await findFastControl("button", "Save", dialog));
+  await waitFor(() => {
+    return expect(dialog).not.toBeInTheDocument();
+  });
+  expect(updates).toMatchObject([{ prefixTemplates: [prefix] }]);
+  expect(updates[0]).not.toHaveProperty("storageVersion");
 });
 
 test("viewers see one status icon without sharing controls or a management menu", async () => {

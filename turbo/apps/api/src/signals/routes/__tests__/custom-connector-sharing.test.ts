@@ -27,7 +27,7 @@ const app = setupApp({
 const byId = app(customConnectorByIdContract);
 const collection = app(customConnectorsContract);
 
-test("members share a private connector without granting management rights, including to admins", async () => {
+function sessions() {
   const orgId = "org_" + randomUUID();
   const owner = "user_" + randomUUID();
   const member = "user_" + randomUUID();
@@ -51,6 +51,11 @@ test("members share a private connector without granting management rights, incl
       [200],
     );
   }
+  return { as, owner, member, admin, enable };
+}
+
+test("members share a private connector without granting management rights, including to admins", async () => {
+  const { as, owner, member, admin, enable } = sessions();
   const body = {
     displayName: "Example",
     prefixTemplates: ["https://api.example.test/"],
@@ -109,7 +114,7 @@ test("members share a private connector without granting management rights, incl
   );
   await expect(connected()).resolves.toMatchObject([{ id: params.id }]);
   await share("editor");
-  await accept(
+  const renamed = await accept(
     byId.update({
       params,
       headers: as(member),
@@ -117,6 +122,28 @@ test("members share a private connector without granting management rights, incl
     }),
     [200],
   );
+  expect(renamed.body.storageVersion).toBe(created.body.storageVersion);
+  const redirected = {
+    ...body,
+    prefixTemplates: ["https://other.example.test/"],
+  };
+  await accept(
+    byId.update({
+      params,
+      headers: as(member),
+      body: { ...redirected, storageVersion: created.body.storageVersion },
+    }),
+    [400],
+  );
+  const updated = await accept(
+    byId.update({
+      params,
+      headers: as(member),
+      body: redirected,
+    }),
+    [200],
+  );
+  expect(updated.body.storageVersion).toBe(created.body.storageVersion + 1);
   for (const actor of [member, admin]) {
     await accept(
       byId.share({ params, headers: as(actor), body: { mode: "private" } }),
@@ -151,4 +178,66 @@ test("members share a private connector without granting management rights, incl
   );
   await enable(true);
   await accept(byId.delete({ params, headers: as(owner) }), [204]);
+});
+
+test("a shared OAuth editor must supply a new client secret when changing providers", async () => {
+  const { as, owner, member, enable } = sessions();
+  await enable(true);
+  const config = {
+    providerAdapter: "standard" as const,
+    clientId: "shared-client",
+    authorizationUrl: "https://identity.example.test/oauth/authorize",
+    tokenUrl: "https://identity.example.test/oauth/token",
+    tokenEndpointAuthMethod: "client_secret_post" as const,
+    pkceMethod: "S256" as const,
+    scopes: ["read"],
+    authorizationParams: {},
+  };
+  const body = {
+    displayName: "Shared OAuth",
+    prefixTemplates: ["https://shared.example.test/"],
+    fields: [],
+    headerInjections: [
+      { name: "Authorization", valueTemplate: "Bearer {{oauth.access_token}}" },
+    ],
+    queryInjections: [],
+    authMode: "oauth" as const,
+    oauthConfig: config,
+  };
+  const created = await accept(
+    collection.create({
+      headers: as(owner),
+      body: { ...body, oauthConfig: { ...config, clientSecret: randomUUID() } },
+    }),
+    [201],
+  );
+  const params = { id: created.body.id };
+  await accept(
+    byId.share({ params, headers: as(owner), body: { mode: "editor" } }),
+    [204],
+  );
+  const oauthConfig = {
+    ...config,
+    tokenUrl: "https://other.example.test/token",
+  };
+  await accept(
+    byId.update({
+      params,
+      headers: as(member),
+      body: { ...body, oauthConfig },
+    }),
+    [400],
+  );
+  const updated = await accept(
+    byId.update({
+      params,
+      headers: as(member),
+      body: {
+        ...body,
+        oauthConfig: { ...oauthConfig, clientSecret: randomUUID() },
+      },
+    }),
+    [200],
+  );
+  expect(updated.body.storageVersion).toBe(created.body.storageVersion + 1);
 });

@@ -655,10 +655,9 @@ function jsonValuesEqual(left: unknown, right: unknown): boolean {
   return isDeepStrictEqual(left, right);
 }
 
-function grantConfigurationChanged(args: {
+function credentialRoutingChanged(args: {
   readonly existing: CustomConnectorRow;
   readonly definition: ValidatedDefinition;
-  readonly nextOAuthConfig: CustomConnectorOAuthConfigRow | null;
 }): boolean {
   const protocolConfigurationChanged =
     args.existing.kind !== args.definition.kind ||
@@ -675,8 +674,6 @@ function grantConfigurationChanged(args: {
         : true);
   return (
     protocolConfigurationChanged ||
-    args.existing.authMode !== args.definition.authMode ||
-    !jsonValuesEqual(args.existing.fields, args.definition.fields) ||
     !jsonValuesEqual(
       args.existing.headerInjections,
       args.definition.headerInjections,
@@ -684,8 +681,7 @@ function grantConfigurationChanged(args: {
     !jsonValuesEqual(
       args.existing.queryInjections,
       args.definition.queryInjections,
-    ) ||
-    !oauthConfigsEqual(args.existing.oauthConfig, args.nextOAuthConfig)
+    )
   );
 }
 
@@ -2679,6 +2675,7 @@ function prepareCustomConnectorUpdate(args: {
 }
 
 function resolveCustomConnectorUpdateWrite(args: {
+  readonly sharing: boolean;
   readonly existing: CustomConnectorRow;
   readonly definition: ValidatedDefinition;
   readonly oauthConfigUpdate: ValidatedOAuthConfigUpdate;
@@ -2697,25 +2694,44 @@ function resolveCustomConnectorUpdateWrite(args: {
     update: args.oauthConfigUpdate,
     encryptedClientSecret: args.encryptedClientSecret,
   });
+  const previous = args.existing.oauthConfig;
+  if (
+    args.sharing &&
+    previous &&
+    nextOAuthConfig &&
+    args.oauthConfigUpdate.kind === "upsert" &&
+    !args.oauthConfigUpdate.clientSecret &&
+    (previous.clientId !== nextOAuthConfig.clientId ||
+      previous.tokenUrl !== nextOAuthConfig.tokenUrl ||
+      previous.authorizationUrl !== nextOAuthConfig.authorizationUrl ||
+      previous.providerAdapter !== nextOAuthConfig.providerAdapter ||
+      previous.tokenEndpointAuthMethod !==
+        nextOAuthConfig.tokenEndpointAuthMethod)
+  ) {
+    return badRequestMessage(
+      "Provide a new OAuth client secret when changing the client or provider",
+    );
+  }
+  const routingChanged = credentialRoutingChanged(args);
+  const contractChanged = credentialContractChanged({
+    ...args,
+    nextOAuthConfig,
+  });
+  // Other accounts can outlive a change back to private visibility.
   const storageVersion = resolveUpdatedStorageVersion({
     current: args.existing.storageVersion,
     requested: args.requestedStorageVersion,
-    contractChanged: credentialContractChanged({
-      existing: args.existing,
-      definition: args.definition,
-      nextOAuthConfig,
-    }),
+    contractChanged: contractChanged || (args.sharing && routingChanged),
   });
   if (isBadRequest(storageVersion)) {
     return storageVersion;
   }
   return {
     storageVersion,
-    grantConfigurationChanged: grantConfigurationChanged({
-      existing: args.existing,
-      definition: args.definition,
-      nextOAuthConfig,
-    }),
+    grantConfigurationChanged:
+      routingChanged ||
+      contractChanged ||
+      !jsonValuesEqual(args.existing.fields, args.definition.fields),
   };
 }
 
@@ -2791,6 +2807,7 @@ export const updateCustomConnectorDefinition$ = command(
     }
 
     const resolved = resolveCustomConnectorUpdateWrite({
+      sharing: args.sharing,
       existing: existingConnector,
       definition: prepared.definition,
       oauthConfigUpdate: prepared.oauthConfigUpdate,
