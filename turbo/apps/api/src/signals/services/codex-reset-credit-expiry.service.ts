@@ -247,7 +247,10 @@ async function load(
   }
 }
 
-function acquireEntry(
+/** Capture before credential resolution so invalidation also fences readers
+ * still awaiting credentials. The returned accessor rechecks at serialization,
+ * after the independent main usage GET/body may have finished much later. */
+export function prepareCodexResetCreditExpiryRead(
   expiryOwner: CodexExpiryOwner,
   source:
     | "connect"
@@ -300,35 +303,15 @@ function acquireEntry(
     };
   }
   cache.set(key, entry);
-  return { cache, key, entry };
-}
-
-/** Capture before credential resolution so invalidation also fences readers
- * still awaiting credentials. The returned accessor rechecks at serialization,
- * after the independent main usage GET/body may have finished much later. */
-export function prepareCodexResetCreditExpiryRead(
-  expiryOwner: CodexExpiryOwner,
-  source:
-    | "connect"
-    | {
-        readonly id: string;
-        readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
-      },
-) {
-  const { cache, key, entry } = acquireEntry(expiryOwner, source);
   return readerForEntry(cache, key, entry);
 }
 
-function createEntrySession(
-  cache: Map<string, Entry>,
-  key: string,
-  entry: Entry,
-) {
+function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {
   let version = entry.version;
   const current = () => {
     return cache.get(key) === entry && entry.version === version;
   };
-  const cachedValue = () => {
+  const value = () => {
     return current() &&
       entry.trustedUntil > now() &&
       entry.expiresAt &&
@@ -336,7 +319,11 @@ function createEntrySession(
       ? entry.expiresAt
       : null;
   };
-  const syncCredentials = (args: Credentials) => {
+  return async (args: Credentials, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (!current()) {
+      return value;
+    }
     const credentialKey = digest([args.accountId, args.accessToken]);
     if (entry.credentialKey !== credentialKey) {
       if (entry.credentialKey !== undefined) {
@@ -346,22 +333,6 @@ function createEntrySession(
       entry.credentialKey = credentialKey;
       entry.accountKey = digest([args.accountId]);
     }
-  };
-  return { current, cachedValue, syncCredentials };
-}
-
-function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {
-  const {
-    current,
-    cachedValue: value,
-    syncCredentials,
-  } = createEntrySession(cache, key, entry);
-  return async (args: Credentials, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    if (!current()) {
-      return value;
-    }
-    syncCredentials(args);
     if (entry.cooldownUntil > now()) {
       record("cooldown");
       return value;

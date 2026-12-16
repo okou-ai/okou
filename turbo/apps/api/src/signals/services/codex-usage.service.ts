@@ -100,7 +100,7 @@ type RateLimitWindow = zInfer<typeof rateLimitWindowSchema>;
 type CodexNamedMetadata = zInfer<typeof namedMetadataSchema>;
 type CodexUsageResponse = zInfer<typeof codexUsageResponseSchema>;
 
-export interface CodexUsageMetadata {
+interface CodexUsageMetadata {
   readonly accountEmail: string | null;
   readonly planType: string | null;
   readonly workspaceName: string | null;
@@ -143,9 +143,7 @@ interface CodexUsageRequestError extends Error {
   readonly status: number;
 }
 
-export function createCodexUsageRequestError(
-  status: number,
-): CodexUsageRequestError {
+function createCodexUsageRequestError(status: number): CodexUsageRequestError {
   const err = new Error(`Codex usage request failed with status ${status}`);
   err.name = "CodexUsageRequestError";
   return Object.assign(err, { status }) as CodexUsageRequestError;
@@ -255,7 +253,7 @@ function parseCodexWindow(
   });
 }
 
-export interface ParsedCodexUsageResponse {
+interface ParsedCodexUsageResponse {
   readonly planType: string | null;
   readonly workspaceName: string | null;
   readonly subscriptionResetPeriod: string | null;

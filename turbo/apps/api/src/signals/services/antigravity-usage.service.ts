@@ -442,24 +442,6 @@ export function parseAntigravityQuotaSummaryJson(
   };
 }
 
-function combineAntigravitySubscriptionMetadata(args: {
-  readonly planType: string | null;
-  readonly subscriptionUsage: SubscriptionUsageMetadata | null;
-}): AntigravitySubscriptionMetadata | undefined {
-  const { planType, subscriptionUsage } = args;
-  if (!planType && !subscriptionUsage) {
-    return undefined;
-  }
-  return {
-    ...(planType ? { planType } : {}),
-    ...fixedWindowReset(
-      subscriptionUsage?.fiveHour?.resetAt,
-      subscriptionUsage?.weekly?.resetAt,
-    ),
-    ...(subscriptionUsage ? { subscriptionUsage } : {}),
-  };
-}
-
 /**
  * Read the member's Google AI plan and Gemini 5-hour/weekly quota windows.
  * The quota summary request needs the Cloud Code project returned by
@@ -501,8 +483,17 @@ export async function fetchAntigravitySubscriptionMetadata(
       "Google AI retrieveUserQuotaSummary response shape unrecognized",
     );
   }
-  return combineAntigravitySubscriptionMetadata({
-    planType: planTypeFromTiers(loaded.data),
-    subscriptionUsage: usageFromQuotaSummary(summary.data, now()),
-  });
+  const planType = planTypeFromTiers(loaded.data);
+  const subscriptionUsage = usageFromQuotaSummary(summary.data, now());
+  if (!planType && !subscriptionUsage) {
+    return undefined;
+  }
+  return {
+    ...(planType ? { planType } : {}),
+    ...fixedWindowReset(
+      subscriptionUsage?.fiveHour?.resetAt,
+      subscriptionUsage?.weekly?.resetAt,
+    ),
+    ...(subscriptionUsage ? { subscriptionUsage } : {}),
+  };
 }

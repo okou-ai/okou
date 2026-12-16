@@ -276,7 +276,6 @@ interface SubscriptionRequest {
   readonly userId: string;
   readonly accountId?: string;
   readonly forceRefresh: boolean;
-  readonly featureSwitchContext?: FeatureSwitchContext;
 }
 
 // The same scope applies at admission and after I/O. Detail reads never
@@ -337,7 +336,6 @@ const startSubscriptionReads$ = command(
       readonly request: SubscriptionRequest;
       readonly candidates: readonly AccountRow[];
       readonly pendingRead: PendingRead;
-      readonly featureSwitchContext?: FeatureSwitchContext;
     },
     signal: AbortSignal,
   ) => {
@@ -397,14 +395,7 @@ const startSubscriptionReads$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const featureSwitchContext =
-      args.featureSwitchContext ??
-      (await get(userFeatureSwitchContext(request.orgId, request.userId)));
-    signal.throwIfAborted();
-    return {
-      credentials: personalSubscriptionAccountsCiphertextsByIdFromRows(rows),
-      featureSwitchContext,
-    };
+    return personalSubscriptionAccountsCiphertextsByIdFromRows(rows);
   },
 );
 
@@ -541,7 +532,7 @@ const refreshCandidateBatch$ = command(
     };
     const started = await set(
       startSubscriptionReads$,
-      { request, candidates, pendingRead, featureSwitchContext },
+      { request, candidates, pendingRead },
       signal,
     );
     if (!started || now() >= pendingRead.expiresAtMs) {
@@ -550,7 +541,7 @@ const refreshCandidateBatch$ = command(
     // Publish independently, so other requests can reuse early results.
     const reads: Promise<AccountRow | undefined>[] = [];
     for (const candidate of candidates) {
-      const credentials = started.credentials.get(candidate.id);
+      const credentials = started.get(candidate.id);
       if (!hasOwnedPendingRead(credentials, pendingRead.id)) {
         continue;
       }
@@ -561,7 +552,7 @@ const refreshCandidateBatch$ = command(
             request,
             pendingRead,
             credentials,
-            featureSwitchContext: started.featureSwitchContext,
+            featureSwitchContext,
           },
           signal,
         ),
@@ -666,9 +657,9 @@ const refreshDueSubscriptions$ = command(
     let detail: AccountRow | undefined;
 
     if (candidates.length > 0) {
-      const featureSwitchContext =
-        request.featureSwitchContext ??
-        (await get(userFeatureSwitchContext(request.orgId, request.userId)));
+      const featureSwitchContext = await get(
+        userFeatureSwitchContext(request.orgId, request.userId),
+      );
       signal.throwIfAborted();
 
       if (
