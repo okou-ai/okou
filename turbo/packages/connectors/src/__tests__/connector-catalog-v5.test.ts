@@ -12,6 +12,7 @@ import {
 } from "../connector-catalog/artifacts/loader";
 import { projectRunnerConnectorFirewall } from "../firewall-metadata/runner-runtime-catalog";
 import { connectorCatalogEntryColumns } from "../connector-catalog/entry-columns";
+import { eligiblePresets } from "../connector-catalog/artifacts/tool-policy";
 
 function catalog() {
   const value: unknown = JSON.parse(
@@ -297,6 +298,41 @@ describe("Catalog v5", () => {
         },
       });
     }).toThrow();
+  });
+
+  it("keeps a Gmail HTTP permission editable when a blocked tool has the same name", () => {
+    const mail = toolServer("mail", "messages.read", "deny");
+    const stored = prepare({
+      ...toolEntry(),
+      slug: "gmail",
+      firewall: {
+        billable: false,
+        categories: null,
+        defaultAllowed: [],
+        defaultUnknownPolicy: "deny",
+        apis: [
+          {
+            base: "https://gmail.googleapis.com",
+            auth: mail.auth,
+            permissions: [
+              {
+                name: "messages.read",
+                rules: ["GET /gmail/v1/users/me/messages"],
+              },
+            ],
+          },
+        ],
+        servers: [mail, toolServer("delivery", "send_message", "deny")],
+      },
+    });
+    if (stored.firewall.kind !== "mcp") throw new Error("Missing tool policy");
+    expect(eligiblePresets("gmail", stored.firewall)).toStrictEqual([
+      ["messages.read", { defaultPolicy: "deny" }],
+    ]);
+    expect(stored.permissionSummary).toMatchObject({
+      hasPermissions: true,
+      permissionCount: 1,
+    });
   });
 
   it("uses the same inline MCP firewall for source and artifact, with no legacy split declarations", () => {

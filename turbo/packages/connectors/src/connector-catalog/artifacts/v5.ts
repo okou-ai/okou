@@ -27,6 +27,7 @@ import { attempt } from "../safe";
 import { firewallAuthSchema } from "./firewall";
 import { deriveConnectorCatalogFirewallPermissions } from "./relationships";
 import { mcpEndpointFirewallBase } from "./mcp-endpoint";
+import { productAllowsTool } from "./tool-policy";
 
 export const CATALOG_V5 = 5;
 export const CATALOG_V5_ACTIVE_KEY = "connectors/v5/active.json";
@@ -329,6 +330,10 @@ function prepareConnector({
     if (!auth) throw new Error("Invalid MCP access-token template");
     policy.servers[id] = { endpoint, transport, auth };
     for (const [name, tool] of Object.entries(target.permissions.tools)) {
+      // A blocked tool cannot replace the editable HTTP rule with that name.
+      if (policy.permissions[name] && !productAllowsTool(entry.slug, name)) {
+        continue;
+      }
       policy.permissions[name] = {
         ...policy.permissions[name],
         ...tool,
