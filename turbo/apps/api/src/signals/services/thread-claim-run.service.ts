@@ -1569,18 +1569,8 @@ export function createThreadClaimRunObjects(
     if (isRouteError(route)) {
       return route;
     }
-    const sandboxSubscriptionUsageEnabled = isFeatureEnabled(
-      FeatureSwitchKey.SandboxSubscriptionUsage,
-      featureSwitchContext,
-    );
-    const admitAntigravityQuotaSummary =
-      route.modelProvider.type === "antigravity" &&
-      route.modelProvider.credentialOwner === "member" &&
-      sandboxSubscriptionUsageEnabled;
     const providerPermissions = safeSync(() => {
-      return modelProviderPermissionManifest(route.modelProvider, vars, {
-        admitAntigravityQuotaSummary,
-      });
+      return modelProviderPermissionManifest(route.modelProvider, vars);
     });
     if ("error" in providerPermissions) {
       if (providerPermissions.error instanceof FirewallBaseUrlResolutionError) {
@@ -3259,10 +3249,6 @@ function prepareRunnerLaunch(input: {
     featureFlags: {
       [FeatureSwitchKey.ArtifactThreePointTiming]: isFeatureEnabled(
         FeatureSwitchKey.ArtifactThreePointTiming,
-        args.featureSwitchContext,
-      ),
-      [FeatureSwitchKey.SandboxSubscriptionUsage]: isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
         args.featureSwitchContext,
       ),
       agentLiveProgress: isFeatureEnabled(

@@ -199,9 +199,7 @@ async function addCodexAccountViaDeviceAuth(
   return completed.body.provider;
 }
 
-async function setupCodexRunEnvironment(options: {
-  readonly enableSubscriptionUsage: boolean;
-}) {
+async function setupCodexRunEnvironment() {
   const actor = bdd.user({ orgRole: "org:admin" });
   chatCallbacks.acceptChatObjectStorage();
   runsApi.acceptStorageDownloads();
@@ -210,30 +208,17 @@ async function setupCodexRunEnvironment(options: {
   mockOptionalEnv("OPENROUTER_API_KEY", undefined);
   const runnerId = randomUUID();
   const runnerHostname = `sandbox-usage-${runnerId.slice(0, 8)}.runner.vm0.ai`;
-  let heartbeatSequence = 1;
-  const runnerGroup = await runsApi.configureRunnerGroup({
+  await runsApi.configureRunnerGroup({
     runnerIdentity: { runnerId, heartbeatGeneration: 1 },
     hostname: runnerHostname,
-    heartbeat: { snapshotSequence: heartbeatSequence },
+    heartbeat: { snapshotSequence: 1 },
   });
   await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
-  await setFeatureSwitches(actor, {
-    [FeatureSwitchKey.SandboxSubscriptionUsage]:
-      options.enableSubscriptionUsage,
-  });
   const tokens = new Map<string, string>();
   registerRunCleanup(actor, tokens);
   return {
     actor,
     tokens,
-    refreshRunnerHeartbeat: async () => {
-      heartbeatSequence += 1;
-      await runsApi.registerDirectRunner(runnerGroup, {
-        runnerIdentity: { runnerId, heartbeatGeneration: 1 },
-        hostname: runnerHostname,
-        heartbeat: { snapshotSequence: heartbeatSequence },
-      });
-    },
   };
 }
 
@@ -303,14 +288,12 @@ describe("Unified MITM subscription usage webhook", () => {
   });
 
   it(
-    "enforces host firewall-token auth, feature switch, active Run status, and A->B switch isolation",
+    "enforces host firewall-token auth, active Run status, and A->B switch isolation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 1, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens } = await setupCodexRunEnvironment({
-        enableSubscriptionUsage: false,
-      });
+      const { actor, tokens } = await setupCodexRunEnvironment();
 
       const accountA = await createCodexAccount(actor, "ws-account-a");
       const { runId, execution } = await launchCodexRun(
@@ -318,7 +301,6 @@ describe("Unified MITM subscription usage webhook", () => {
         tokens,
         "Run on Codex Account A",
       );
-      expect(execution.featureFlags).toBeUndefined();
       const validBody: WebhookSubscriptionUsageRequest = {
         accountId: accountA.providerId,
         endpoint: "codex_usage",
@@ -343,15 +325,7 @@ describe("Unified MITM subscription usage webhook", () => {
         );
       }
 
-      // Feature switch disabled ignores observations.
-      await expect(
-        publishUsage(execution.firewallToken, validBody),
-      ).resolves.toStrictEqual({ status: "ignored" });
-
-      // Enable flag and switch active default to Account B.
-      await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-      });
+      // Switch active default to Account B.
       const accountB = await addCodexAccountViaDeviceAuth(
         actor,
         "ws-account-b",
@@ -442,15 +416,12 @@ describe("Unified MITM subscription usage webhook", () => {
   );
 
   it(
-    "emits _sandboxSubscriptionUsage whenever enabled, populates fresh cache passively, falls back to direct reads after TTL, and rolls back cleanly when disabled",
+    "populates fresh cache passively across runs, falls back to direct reads after TTL, and enforces 401 cooldown",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 2, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens, refreshRunnerHeartbeat } =
-        await setupCodexRunEnvironment({
-          enableSubscriptionUsage: true,
-        });
+      const { actor, tokens } = await setupCodexRunEnvironment();
 
       let directCalls = 0;
       let directSucceeds = false;
@@ -481,10 +452,11 @@ describe("Unified MITM subscription usage webhook", () => {
       const account = await createCodexAccount(actor, "ws-passive-push");
       directCalls = 0;
 
-      // Flag enabled -> Run admission emits _sandboxSubscriptionUsage.
+      // Personal Codex runs carry subscriptionUsageIdentity.
       const run1 = await launchCodexRun(actor, tokens, "First Codex run");
-      expect(run1.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+      expect(run1.execution.subscriptionUsageIdentity).toMatchObject({
+        providerType: "codex-oauth-token",
+        accountId: account.providerId,
       });
 
       const published = await publishUsage(run1.execution.firewallToken, {
@@ -503,10 +475,11 @@ describe("Unified MITM subscription usage webhook", () => {
       });
       expect(published).toStrictEqual({ status: "published" });
 
-      // Fresh cache -> next Run admission still emits _sandboxSubscriptionUsage (no TTL gate).
+      // Fresh cache -> next Run admission still carries subscriptionUsageIdentity (no TTL gate).
       const run2 = await launchCodexRun(actor, tokens, "Second Codex run");
-      expect(run2.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+      expect(run2.execution.subscriptionUsageIdentity).toMatchObject({
+        providerType: "codex-oauth-token",
+        accountId: account.providerId,
       });
 
       // List reads receive fresh snapshot with 0 direct reads.
@@ -540,33 +513,17 @@ describe("Unified MITM subscription usage webhook", () => {
       expect(directCalls).toBe(0);
       expect(duringCooldown?.subscriptionUsage).toBeNull();
 
-      // Disabling the flag ignores running-sandbox webhooks, omits featureFlags on new runs,
-      // and allows direct reads again after cooldown expires.
-      await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
-      });
-      await expect(
-        publishUsage(run1.execution.firewallToken, {
-          accountId: account.providerId,
-          endpoint: "codex_usage",
-          observedAtMs: now(),
-          httpStatus: 200,
-          responseBody: makeChatgptUsageJson({ baseMs: now() }),
-        }),
-      ).resolves.toStrictEqual({ status: "ignored" });
-      await refreshRunnerHeartbeat();
-      const runDisabled = await launchCodexRun(
-        actor,
-        tokens,
-        "Disabled flag Codex run",
-      );
-      expect(runDisabled.execution.featureFlags).toBeUndefined();
-
+      // After 60m cooldown expires, direct list reads resume.
       directCalls = 0;
       mockNow(start + 70 * 60_000);
-      const directRollback = await listSubscription(actor, account.providerId);
+      const directAfterCooldown = await listSubscription(
+        actor,
+        account.providerId,
+      );
       expect(directCalls).toBe(1);
-      expect(directRollback?.subscriptionUsage?.fiveHour?.usedPercent).toBe(22);
+      expect(
+        directAfterCooldown?.subscriptionUsage?.fiveHour?.usedPercent,
+      ).toBe(22);
     },
   );
 
@@ -576,9 +533,7 @@ describe("Unified MITM subscription usage webhook", () => {
     async () => {
       const start = Date.UTC(2030, 6, 3, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens } = await setupCodexRunEnvironment({
-        enableSubscriptionUsage: false,
-      });
+      const { actor, tokens } = await setupCodexRunEnvironment();
 
       const initialExpiryIso = new Date(start + 7_200_000).toISOString();
       const upstream = seedDirectCodexServer(start, initialExpiryIso);
@@ -591,9 +546,6 @@ describe("Unified MITM subscription usage webhook", () => {
         subscriptionResetCreditsNextExpiresAt: initialExpiryIso,
       });
 
-      await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-      });
       const { execution } = await launchCodexRun(
         actor,
         tokens,
@@ -770,9 +722,7 @@ describe("Unified MITM subscription usage webhook", () => {
     async () => {
       const start = Date.UTC(2030, 6, 4, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens } = await setupCodexRunEnvironment({
-        enableSubscriptionUsage: false,
-      });
+      const { actor, tokens } = await setupCodexRunEnvironment();
 
       const futureExpiry = new Date(start + 7_200_000).toISOString();
       const upstream = seedDirectCodexServer(start, futureExpiry);
@@ -791,9 +741,6 @@ describe("Unified MITM subscription usage webhook", () => {
         subscriptionResetCreditsNextExpiresAt: futureExpiry,
       });
 
-      await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-      });
       const { execution } = await launchCodexRun(
         actor,
         tokens,
@@ -991,9 +938,7 @@ function makeAntigravityQuotaSummaryJson(options: {
   });
 }
 
-async function setupAntigravityRunEnvironment(options: {
-  readonly enableSandboxSubscriptionUsage: boolean;
-}) {
+async function setupAntigravityRunEnvironment() {
   mockSecretKmsHttp();
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
@@ -1008,32 +953,20 @@ async function setupAntigravityRunEnvironment(options: {
   chatCallbacks.disableVapid();
   const runnerId = randomUUID();
   const runnerHostname = `agy-sandbox-usage-${runnerId.slice(0, 8)}.runner.vm0.ai`;
-  let heartbeatSequence = 1;
-  const runnerGroup = await runsApi.configureRunnerGroup({
+  await runsApi.configureRunnerGroup({
     runnerIdentity: { runnerId, heartbeatGeneration: 1 },
     hostname: runnerHostname,
-    heartbeat: { snapshotSequence: heartbeatSequence },
+    heartbeat: { snapshotSequence: 1 },
   });
   await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
   await setFeatureSwitches(actor, {
     [FeatureSwitchKey.GeminiAntigravity]: true,
-    [FeatureSwitchKey.ChatRunActivity]: false,
-    [FeatureSwitchKey.SandboxSubscriptionUsage]:
-      options.enableSandboxSubscriptionUsage,
   });
   const tokens = new Map<string, string>();
   registerRunCleanup(actor, tokens);
   return {
     actor,
     tokens,
-    refreshRunnerHeartbeat: async () => {
-      heartbeatSequence += 1;
-      await runsApi.registerDirectRunner(runnerGroup, {
-        runnerIdentity: { runnerId, heartbeatGeneration: 1 },
-        hostname: runnerHostname,
-        heartbeat: { snapshotSequence: heartbeatSequence },
-      });
-    },
   };
 }
 
@@ -1131,15 +1064,12 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
   });
 
   it(
-    "handles both arrival orders, concurrent startup webhooks, switch-gated admission, 403 cooldown preservation, and rollback",
+    "handles both arrival orders, concurrent startup webhooks, unconditional quota-summary admission, and 403 cooldown preservation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 7, 1, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens, refreshRunnerHeartbeat } =
-        await setupAntigravityRunEnvironment({
-          enableSandboxSubscriptionUsage: true,
-        });
+      const { actor, tokens } = await setupAntigravityRunEnvironment();
 
       let directCalls = 0;
       let directSucceeds = false;
@@ -1184,7 +1114,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       });
       directCalls = 0;
 
-      // Flag enabled -> admission grants antigravity:quota-summary and sets _sandboxSubscriptionUsage.
+      // Personal Antigravity runs always grant antigravity:quota-summary.
       const run1 = await launchAntigravityRun(
         actor,
         tokens,
@@ -1194,9 +1124,6 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         run1.execution.networkPolicies?.["model-provider:antigravity"],
       ).toMatchObject({
         allow: expect.arrayContaining(["antigravity:quota-summary"]),
-      });
-      expect(run1.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
       });
 
       // Order A: load_code_assist arrives first (updates plan without marking quota fresh), then quota_summary.
@@ -1250,7 +1177,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         subscriptionUsageCachedAt: new Date(t + 200).toISOString(),
       });
 
-      // Fresh cache -> next Run admission still grants antigravity:quota-summary and sets _sandboxSubscriptionUsage (no TTL gate).
+      // Fresh cache -> next Run admission still grants antigravity:quota-summary.
       const run2 = await launchAntigravityRun(
         actor,
         tokens,
@@ -1260,9 +1187,6 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         run2.execution.networkPolicies?.["model-provider:antigravity"],
       ).toMatchObject({
         allow: expect.arrayContaining(["antigravity:quota-summary"]),
-      });
-      expect(run2.execution.featureFlags).toStrictEqual({
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
       });
 
       // Order B: quota_summary arrives with a newer timestamp first, then load_code_assist with an earlier
@@ -1430,41 +1354,12 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         subscriptionUsage: null,
       });
 
-      // Disabling _sandboxSubscriptionUsage ignores webhooks, denies quota-summary on new runs,
-      // and rolls back immediately to direct reads once cooldown expires.
-      await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
-      });
-      await expect(
-        publishUsage(run2.execution.firewallToken, {
-          accountId,
-          endpoint: "antigravity_quota_summary",
-          observedAtMs: t + 1000,
-          httpStatus: 200,
-          responseBody: makeAntigravityQuotaSummaryJson({
-            remainingFraction: 0.9,
-            resetTime: resetAt,
-          }),
-        }),
-      ).resolves.toStrictEqual({ status: "ignored" });
-
-      await refreshRunnerHeartbeat();
-      const runDisabled = await launchAntigravityRun(
-        actor,
-        tokens,
-        "Disabled Antigravity run",
-      );
-      expect(
-        runDisabled.execution.networkPolicies?.["model-provider:antigravity"]
-          ?.deny,
-      ).toContain("antigravity:quota-summary");
-      expect(runDisabled.execution.featureFlags).toBeUndefined();
-
+      // After 60m cooldown expires, direct list reads resume.
       directSucceeds = true;
       mockNow(t + 65 * 60_000);
-      const rolledBack = await listSubscription(actor, accountId);
+      const directAfterCooldown = await listSubscription(actor, accountId);
       expect(directCalls).toBe(2);
-      expect(rolledBack).toMatchObject({
+      expect(directAfterCooldown).toMatchObject({
         planType: "free",
         subscriptionUsage: { fiveHour: { usedPercent: 75 } },
       });
@@ -1477,9 +1372,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
     async () => {
       const start = Date.UTC(2030, 7, 2, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens } = await setupAntigravityRunEnvironment({
-        enableSandboxSubscriptionUsage: true,
-      });
+      const { actor, tokens } = await setupAntigravityRunEnvironment();
 
       const codexAccount = await createCodexAccount(actor, "ws-cross-check");
       const agyAccountA = await connectAntigravityAccount(actor, {

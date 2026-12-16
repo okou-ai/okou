@@ -2246,8 +2246,6 @@ pub(super) async fn register_proxy(
             .model_usage_long_context_min_total_input_tokens,
         pi_model_config: context.pi_model_config.as_ref(),
     };
-    let observe_subscription_usage =
-        should_observe_subscription_usage(cli_agent_type, context.feature_flags.as_ref());
     let publication = config
         .registry
         .register_run(
@@ -2258,7 +2256,6 @@ pub(super) async fn register_proxy(
                 .platform_environment
                 .get("OKOU_LIVE_AGENT_CONTEXT")
                 .is_some_and(|v| v == "1"),
-            observe_subscription_usage,
         )
         .await
         .map_err(|e| RunnerError::Internal(format!("register sandbox in proxy registry: {e}")))?;
@@ -2388,36 +2385,4 @@ pub(super) async fn post_job_cleanup(
     )
     .await;
     unregister_proxy_registry(config, source_ip, context.run_id).await
-}
-
-fn should_observe_subscription_usage(
-    cli_agent_type: &str,
-    feature_flags: Option<&std::collections::HashMap<String, bool>>,
-) -> bool {
-    matches!(cli_agent_type, "codex" | "antigravity")
-        && feature_flags
-            .and_then(|flags| flags.get("_sandboxSubscriptionUsage"))
-            .copied()
-            == Some(true)
-}
-
-#[cfg(test)]
-mod subscription_usage_observation_tests {
-    use std::collections::HashMap;
-
-    use super::should_observe_subscription_usage;
-
-    #[test]
-    fn observation_requires_supported_provider_and_sandbox_subscription_usage_flag() {
-        let on = HashMap::from([("_sandboxSubscriptionUsage".to_string(), true)]);
-        let off = HashMap::from([("_sandboxSubscriptionUsage".to_string(), false)]);
-        for provider in ["codex", "antigravity"] {
-            assert!(should_observe_subscription_usage(provider, Some(&on)));
-            assert!(!should_observe_subscription_usage(provider, Some(&off)));
-            assert!(!should_observe_subscription_usage(provider, None));
-        }
-        assert!(!should_observe_subscription_usage("claude-code", Some(&on)));
-        assert!(!should_observe_subscription_usage("claude", Some(&on)));
-        assert!(!should_observe_subscription_usage("pi", Some(&on)));
-    }
 }

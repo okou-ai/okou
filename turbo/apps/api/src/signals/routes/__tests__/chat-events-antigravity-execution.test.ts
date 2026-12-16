@@ -307,9 +307,12 @@ describe("Antigravity execution", () => {
         expect(
           execution.networkPolicies?.["model-provider:antigravity"],
         ).toStrictEqual({
-          allow: ["antigravity:cloud-code", "antigravity:userinfo"],
-          deny: [
+          allow: [
+            "antigravity:cloud-code",
             "antigravity:quota-summary",
+            "antigravity:userinfo",
+          ],
+          deny: [
             "antigravity:cloud-code-extended",
             "antigravity:aicode-shadow",
           ],
@@ -2001,80 +2004,6 @@ describe("Antigravity execution", () => {
             );
           }),
         ).toHaveLength(2);
-      });
-    },
-  );
-
-  it(
-    "admits antigravity:quota-summary and _sandboxSubscriptionUsage whenever _sandboxSubscriptionUsage is enabled regardless of quota cache freshness",
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, orgId, owner, provision } = prepareAntigravityMember();
-      await owner.run(async () => {
-        await provision();
-
-        await updateFeatureSwitchesForUser(
-          context,
-          { ...actor, orgId },
-          { [FeatureSwitchKey.ChatRunActivity]: false },
-        );
-
-        // 1. Flag disabled: antigravity:quota-summary stays denied and featureFlags is omitted.
-        const runOff = await fixture.sendChatRun(actor, {
-          model: "gemini-4-neon",
-          prompt: "Flag disabled run",
-        });
-        const off = await fixture.runExecution(runOff.runId);
-        owner.rememberExecution(runOff.runId, off.execution.sandboxToken);
-        expect(
-          off.execution.networkPolicies?.["model-provider:antigravity"],
-        ).toStrictEqual({
-          allow: ["antigravity:cloud-code", "antigravity:userinfo"],
-          deny: [
-            "antigravity:quota-summary",
-            "antigravity:cloud-code-extended",
-            "antigravity:aicode-shadow",
-          ],
-          ask: [],
-          unknownPolicy: "deny",
-        });
-        expect(off.execution.featureFlags).toBeUndefined();
-        await fixture.webhooks.requestAgentComplete(
-          { runId: runOff.runId, exitCode: 0 },
-          off.sandboxHeaders,
-          [200],
-        );
-
-        // 2. Flag enabled (even with a fresh sign-in quota cache): admit antigravity:quota-summary and set _sandboxSubscriptionUsage.
-        await updateFeatureSwitchesForUser(
-          context,
-          { ...actor, orgId },
-          { [FeatureSwitchKey.SandboxSubscriptionUsage]: true },
-        );
-        const runOn = await fixture.sendChatRun(actor, {
-          model: "gemini-4-neon",
-          prompt: "Flag enabled run",
-        });
-        const on = await fixture.runExecution(runOn.runId);
-        owner.rememberExecution(runOn.runId, on.execution.sandboxToken);
-        expect(
-          on.execution.networkPolicies?.["model-provider:antigravity"],
-        ).toStrictEqual({
-          allow: [
-            "antigravity:cloud-code",
-            "antigravity:quota-summary",
-            "antigravity:userinfo",
-          ],
-          deny: [
-            "antigravity:cloud-code-extended",
-            "antigravity:aicode-shadow",
-          ],
-          ask: [],
-          unknownPolicy: "deny",
-        });
-        expect(on.execution.featureFlags).toStrictEqual({
-          [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-        });
       });
     },
   );

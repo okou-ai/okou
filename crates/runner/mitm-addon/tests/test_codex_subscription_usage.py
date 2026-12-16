@@ -35,21 +35,23 @@ def _ok_response() -> platform_http_transport.HttpResponse:
 def _sandbox(
     *,
     run_id: str = RUN_ID,
-    account_id: str = ACCOUNT_ID,
+    account_id: str | None = ACCOUNT_ID,
     user_id: str = USER_ID,
-    provider_type: str = "codex-oauth-token",
+    provider_type: str | None = "codex-oauth-token",
     firewall_token: str | None = FIREWALL_TOKEN,
-    observe_subscription_usage: bool | None = True,
     metadata_map: dict | None = None,
 ) -> dict:
+    identity: dict[str, object] = {
+        "userId": user_id,
+        "orgId": ORG_ID,
+    }
+    if provider_type is not None:
+        identity["providerType"] = provider_type
+    if account_id is not None:
+        identity["accountId"] = account_id
     entry: dict = {
         "runId": run_id,
-        "subscriptionUsageIdentity": {
-            "userId": user_id,
-            "orgId": ORG_ID,
-            "providerType": provider_type,
-            "accountId": account_id,
-        },
+        "subscriptionUsageIdentity": identity,
         "secretConnectorMetadataMap": (
             metadata_map
             if metadata_map is not None
@@ -71,8 +73,6 @@ def _sandbox(
     }
     if firewall_token is not None:
         entry["firewallToken"] = firewall_token
-    if observe_subscription_usage is not None:
-        entry["observeSubscriptionUsage"] = observe_subscription_usage
     return entry
 
 
@@ -183,10 +183,9 @@ async def test_forwards_compact_json_response_body_with_firewall_token() -> None
     assert body["responseBody"] == json.dumps(payload, separators=(",", ":"))
 
 
-async def test_skips_observation_when_sandbox_is_not_opted_in_or_missing_token() -> None:
+async def test_skips_observation_when_missing_token_or_personal_identity() -> None:
     for sandbox in (
-        _sandbox(observe_subscription_usage=False),
-        _sandbox(observe_subscription_usage=None),
+        _sandbox(provider_type=None, account_id=None),
         _sandbox(firewall_token=None),
         _sandbox(firewall_token=""),
     ):
@@ -374,19 +373,18 @@ ANTIGRAVITY_QUOTA_URL = (
 def _antigravity_sandbox(
     *,
     run_id: str = RUN_ID,
-    account_id: str = ACCOUNT_ID,
+    account_id: str | None = ACCOUNT_ID,
     user_id: str = USER_ID,
+    provider_type: str | None = "antigravity",
     firewall_token: str | None = FIREWALL_TOKEN,
-    observe_subscription_usage: bool | None = True,
     metadata_map: dict | None = None,
 ) -> dict:
     return _sandbox(
         run_id=run_id,
         account_id=account_id,
         user_id=user_id,
-        provider_type="antigravity",
+        provider_type=provider_type,
         firewall_token=firewall_token,
-        observe_subscription_usage=observe_subscription_usage,
         metadata_map={} if metadata_map is None else metadata_map,
     )
 
@@ -532,12 +530,12 @@ async def test_antigravity_forwards_403_with_optional_body_and_ignores_401() -> 
     )
 
 
-async def test_antigravity_rejects_unopted_conflicting_or_non_exact_requests() -> None:
-    # Opt-out sandbox or wrong provider identity.
+async def test_antigravity_rejects_missing_identity_conflicting_or_non_exact_requests() -> None:
+    # Missing personal subscription identity or wrong provider identity.
     assert (
         await _run_and_capture(
             _make_antigravity_flow(),
-            sandbox=_antigravity_sandbox(observe_subscription_usage=False),
+            sandbox=_antigravity_sandbox(provider_type=None, account_id=None),
             firewall_name=ANTIGRAVITY_FIREWALL,
         )
         == []

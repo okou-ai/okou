@@ -271,12 +271,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.SandboxSubscriptionUsage]: {
-    maintainer: "liangyou@okou.ai",
-    description:
-      "Observe personal subscription quota and plan metadata passively from running sandboxes.",
-    enabled: false,
-  },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
     description: "Enable Lark bot setup, account connections, and messaging.",

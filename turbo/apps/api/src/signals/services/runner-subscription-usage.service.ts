@@ -3,8 +3,6 @@ import type {
   WebhookSubscriptionUsageRequest,
   WebhookSubscriptionUsageResponse,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
@@ -22,7 +20,6 @@ import {
 } from "./antigravity-usage.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import {
   storedSubscription,
   subscriptionCacheUpdate,
@@ -500,21 +497,6 @@ export const publishSubscriptionUsageWebhook$ = command(
     if (
       !eligible ||
       shouldIgnoreRunObservation(eligible.account, parsed, nowMs)
-    ) {
-      return { status: "ignored" };
-    }
-
-    const featureSwitchContext = await set(
-      loadUserFeatureSwitchContext$,
-      eligible.scope.orgId,
-      eligible.scope.userId,
-      signal,
-    );
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
-        featureSwitchContext,
-      )
     ) {
       return { status: "ignored" };
     }

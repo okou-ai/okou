@@ -37,7 +37,6 @@ interface SingleSecretFirewallProviderConfig {
 }
 
 export const ANTIGRAVITY_FIREWALL_SECRET = "ANTIGRAVITY_ACCESS_TOKEN";
-export const ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION = "antigravity:quota-summary";
 const antigravityAuth = {
   headers: {
     Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
@@ -48,7 +47,7 @@ const antigravityCloudCodePermission = {
   description: "Use the Antigravity bootstrap and model API.",
 } as const;
 const antigravityQuotaSummaryPermission = {
-  name: ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION,
+  name: "antigravity:quota-summary",
   description: "Read the Antigravity account's subscription quota summary.",
 } as const;
 const antigravityCloudCodeExtendedPermission = {
@@ -210,7 +209,6 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
     defaultPolicies: {
       unknownPolicy: "deny",
       deny: [
-        antigravityQuotaSummaryPermission.name,
         antigravityCloudCodeExtendedPermission.name,
         antigravityAiCodeShadowPermission.name,
       ],
