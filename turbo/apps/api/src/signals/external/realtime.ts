@@ -1,3 +1,5 @@
+import { NODE_RENDEZVOUS_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import { nodeRequest } from "../services/pipe-grant";
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { HTTPException } from "hono/http-exception";
 import Ably, { type CapabilityOp } from "ably";
@@ -90,6 +92,7 @@ function readLatency(data: unknown, timestamp: number): number | undefined {
 }
 
 interface ComputerUseHostTarget {
+  readonly supportedCapabilities?: readonly string[];
   readonly userId: string;
   readonly orgId: string;
   readonly hostId: string;
@@ -386,6 +389,17 @@ function publishComputerUseHostEventSafely(
   payload: unknown,
   warningMessage: string,
 ): void {
+  if (target.supportedCapabilities?.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+    waitUntil(
+      tapError(
+        nodeRequest(target, undefined, { name: event, data: payload }),
+        () => {
+          L.warn(warningMessage, { hostId: target.hostId });
+        },
+      ),
+    );
+    return;
+  }
   publishChannelEventSafely(
     computerUseHostChannelName(
       target.userId,

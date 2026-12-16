@@ -1,4 +1,6 @@
+import { NodeRendezvous, nodeRequest } from "./node";
 import { DurableObject } from "cloudflare:workers";
+export { NodeRendezvous };
 
 // Rendezvous relay for `okou pipe`: a sandbox (client) and a user's computer
 // (host) each dial out to the same unguessable pipe ID, and this Worker pairs
@@ -19,6 +21,7 @@ import { DurableObject } from "cloudflare:workers";
 // one structured `pipe.closed` JSON log when the pipe terminates.
 
 interface Env {
+  readonly NODE_RENDEZVOUS: DurableObjectNamespace<NodeRendezvous>;
   readonly PIPE_RENDEZVOUS: DurableObjectNamespace<PipeRendezvous>;
   /** Dedicated 256-bit HMAC-SHA256 signing subkey, encoded as 64 hex digits. */
   readonly PIPE_SIGNING_SECRET?: string;
@@ -741,6 +744,14 @@ async function verifyPipeGrant(
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/v1/nodes/")) {
+      return nodeRequest(
+        request,
+        env.NODE_RENDEZVOUS,
+        await getSigningKey(env.PIPE_SIGNING_SECRET),
+        bytesFromBase64Url,
+      );
+    }
     if (url.pathname === "/healthz") {
       if (!(await getSigningKey(env.PIPE_SIGNING_SECRET))) {
         return new Response("Pipe signing secret is not configured", {

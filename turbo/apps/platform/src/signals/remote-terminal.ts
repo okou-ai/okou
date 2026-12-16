@@ -90,7 +90,10 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           using rtc = prepareTrickle(get(rtcSignaling$), signal);
           const response = await accept(
             issue.openTerminal({
-              query: { rtcSession: rtc?.session },
+              query: {
+                rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+                rtcSession: rtc?.session,
+              },
               body: { connectionId },
               fetchOptions: { signal },
             }),

@@ -254,6 +254,7 @@ export const computerUseSessionHostsContract = c.router({
       200: sessionHostGenerationSchema.extend({
         hostId: uuid(),
         commandNotifications: computerUseCommandNotificationsSchema,
+        rendezvous: boolean().optional(),
         livenessMode: zEnum(["heartbeat", "presence"]).optional(),
         presenceOnly: boolean().optional(),
       }),
@@ -293,6 +294,18 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Synchronize changed computer-use host state",
+  },
+  rendezvous: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/rendezvous",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: sessionHostGenerationSchema,
+    responses: {
+      200: object({ url: string(), key: string() }),
+      ...sessionHostResponses,
+    },
+    summary: "Authorize a Node rendezvous socket for this host generation",
   },
   realtimeToken: {
     method: "POST",

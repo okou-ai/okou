@@ -197,7 +197,10 @@ export const openTunnel$ = command(
           }
           const pipe = await accept(
             get(apiClient$)(nodeTunnelContract).createPipe({
-              query: { rtcSession },
+              query: {
+                rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+                rtcSession,
+              },
               body: { connectionId, services: options.services },
               fetchOptions: { signal },
             }),

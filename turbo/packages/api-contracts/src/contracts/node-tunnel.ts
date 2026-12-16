@@ -20,6 +20,7 @@ export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";
 export const NODE_SCREEN_CAPABILITY = "node.screen.v2";
 export const NODE_TERMINAL_CAPABILITY = "node.terminal.v1";
 export const NODE_MANAGED_RTC_CAPABILITY = "node.webrtc.managed.v1";
+export const NODE_RENDEZVOUS_CAPABILITY = "node.rendezvous.v1";
 export const NODE_TRICKLE_CAPABILITY = "node.webrtc.trickle.v1";
 export const NODE_WEBRTC_CAPABILITY = "node.webrtc.v1";
 
@@ -63,6 +64,7 @@ const nodeTunnelPipeGrantSchema = object({
   port: number().int().min(1).max(65_535),
   exp: number().int().positive(),
   clientSig: pipeTokenSchema,
+  rtcSocket: string().min(1).optional(),
   webRtcToken: string().min(1).optional(),
   rtcChannels: object({
     offer: string().min(1),
@@ -206,6 +208,7 @@ export const nodeTunnelContract = initContract().router({
     path: "/api/node-tunnel/tickets",
     query: object({
       wake: literal("resources").optional(),
+      rtcSocket: literal("1").optional(),
       rtcSession: uuid().optional(),
     }),
     headers: authHeadersSchema,
@@ -230,7 +233,10 @@ export const nodeTunnelContract = initContract().router({
   openTerminal: {
     method: "POST",
     path: "/api/node-tunnel/terminal",
-    query: object({ rtcSession: uuid().optional() }),
+    query: object({
+      rtcSocket: literal("1").optional(),
+      rtcSession: uuid().optional(),
+    }),
     headers: authHeadersSchema,
     body: object({ connectionId: uuid() }).strict(),
     responses: {
@@ -247,7 +253,11 @@ export const nodeTunnelContract = initContract().router({
   openDesktop: {
     method: "POST",
     path: "/api/node-tunnel/desktop",
-    query: object({ screen: literal("native"), rtcSession: uuid().optional() }),
+    query: object({
+      screen: literal("native"),
+      rtcSocket: literal("1").optional(),
+      rtcSession: uuid().optional(),
+    }),
     headers: authHeadersSchema,
     body: object({ connectionId: uuid() }).strict(),
     responses: {
@@ -265,7 +275,10 @@ export const nodeTunnelContract = initContract().router({
   createPipe: {
     method: "POST",
     path: "/api/node-tunnel/pipes",
-    query: object({ rtcSession: uuid().optional() }),
+    query: object({
+      rtcSocket: literal("1").optional(),
+      rtcSession: uuid().optional(),
+    }),
     headers: authHeadersSchema,
     body: object({
       services: nodeTunnelServicesSchema.optional(),

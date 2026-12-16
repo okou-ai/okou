@@ -24,6 +24,7 @@ export interface NodeTunnelPipeGrant {
   readonly port: number;
   readonly exp: number;
   readonly clientSig: string;
+  readonly rtcSocket?: string;
   readonly webRtcToken?: string;
   readonly rtcChannels?: RtcChannels;
 }
@@ -81,26 +82,25 @@ type TunnelOptions = RelayTunnelOptions & { readonly dial?: RelayDial };
 
 async function tryDirect(options: RelayTunnelOptions) {
   options.onStage?.("grant");
-  const { webRtcToken, rtcChannels, port } = options.grant;
+  const { webRtcToken, rtcChannels, rtcSocket, port } = options.grant;
   const { rtc } = options;
-  if (!rtc) return;
-  if (!webRtcToken || !rtcChannels || port === DELEGATED_PORT) {
-    rtc[Symbol.dispose]();
+  const transport = rtcSocket
+    ? { socket: rtcSocket }
+    : rtc && webRtcToken && rtcChannels
+      ? { rtc, token: webRtcToken, channels: rtcChannels }
+      : undefined;
+  if (!transport || port === DELEGATED_PORT) {
+    rtc?.[Symbol.dispose]();
     return;
   }
+  if (rtcSocket) rtc?.[Symbol.dispose]();
 
   const signal = AbortSignal.any([
     options.signal,
     AbortSignal.timeout(DIRECT_SETUP_MS),
   ]);
   try {
-    const link = await openWebRtcLink(
-      rtc,
-      rtcChannels,
-      webRtcToken,
-      signal,
-      options.onStage,
-    );
+    const link = await openWebRtcLink(transport, signal, options.onStage);
     return await startTunnelSession(link, { ...options, signal });
   } catch {
     // Only setup may fall back. Both carriers verify the same signed ticket.

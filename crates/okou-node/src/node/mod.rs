@@ -21,6 +21,7 @@ pub mod pipe;
 pub mod policy;
 pub(crate) mod process_group;
 mod registry;
+pub(crate) mod rendezvous;
 mod resources;
 pub mod sandbox;
 mod sandbox_client;

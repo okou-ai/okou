@@ -2,7 +2,12 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { server } from "../../../mocks/server";
 import { http, HttpResponse } from "msw";
-import { createPublicKey, randomUUID, verify } from "node:crypto";
+import {
+  createDecipheriv,
+  createPublicKey,
+  randomUUID,
+  verify,
+} from "node:crypto";
 import {
   nodeTunnelContract,
   type NodeTunnelService,
@@ -248,6 +253,73 @@ describe("node tunnel routes", () => {
       }),
       [404],
     );
+  });
+  it("authenticates a generation, checks socket presence and encrypts its private wake", async () => {
+    const owner = member();
+    const hosts = createComputerUseBddApi(context);
+    const { connection, rendezvous } = await hosts.startComputerUseHost(owner, {
+      presenceOnly: true,
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.resources.v1",
+        "node.webrtc.v1",
+        "node.webrtc.trickle.v1",
+        "node.rendezvous.v1",
+      ],
+    });
+    expect(rendezvous).toBeTruthy();
+    const { body: credentials } = await hosts.rendezvous(connection);
+    const prefix = `/v1/nodes/${connection.hostId}/${connection.connectionGeneration}/`;
+    expect(new URL(credentials.url).pathname).toBe(prefix + "host");
+    const wakes: string[] = [];
+    let online = true;
+    server.use(
+      http.get("*" + prefix + "presence", () => {
+        return new HttpResponse(null, { status: online ? 204 : 409 });
+      }),
+      http.post("*" + prefix + "event", async ({ request }) => {
+        wakes.push(await request.text());
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.NodeTrickleIce]: true,
+    });
+    const open = () => {
+      return nodeTunnelApi.createTicket({
+        headers,
+        query: { wake: "resources", rtcSocket: "1" },
+        body: { connectionId: connection.hostId, services: ["svc:resources"] },
+      });
+    };
+    const {
+      body: { grant },
+    } = await accept(open(), [200]);
+    expect(new URL(string().parse(grant?.rtcSocket)).pathname).toBe(
+      prefix + grant?.pipeId,
+    );
+    expect(wakes).toHaveLength(1);
+    const bytes = Buffer.from(string().parse(wakes[0]), "base64url");
+    const decrypt = createDecipheriv(
+      "aes-256-gcm",
+      Buffer.from(credentials.key, "base64url"),
+      bytes.subarray(0, 12),
+    );
+    decrypt.setAuthTag(bytes.subarray(-16));
+    expect(
+      JSON.parse(
+        Buffer.concat([
+          decrypt.update(bytes.subarray(12, -16)),
+          decrypt.final(),
+        ]).toString(),
+      ),
+    ).toMatchObject({
+      name: "pipeWake",
+      data: { pipeId: grant?.pipeId, direct: true },
+    });
+    online = false;
+    await accept(open(), [409]);
+    expect(wakes).toHaveLength(1);
   });
   it("limits trickle publication to the opposite peer of this resource wake", async () => {
     const owner = member();

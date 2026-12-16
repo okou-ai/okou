@@ -32,6 +32,7 @@ export interface ComputerUseTestConnection {
 }
 
 interface ComputerUseHostStartOptions {
+  readonly presenceOnly?: boolean;
   readonly permissions?: {
     readonly accessibility: boolean;
     readonly screenRecording: boolean;
@@ -50,6 +51,9 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
   return {
     // Every Desktop registers with its installation; a new one per start
     // unless the test is exercising reactivation of the same installation.
+    ...(options.presenceOnly
+      ? { presenceOnly: true, livenessMode: "presence" as const }
+      : {}),
     installationId: options.installationId ?? randomUUID(),
     hostName: options.hostName ?? "BDD Desktop",
     appVersion: options.appVersion ?? "1.9.1",
@@ -153,6 +157,14 @@ export function createComputerUseBddApi(
       });
     },
 
+    rendezvous(connection: ComputerUseTestConnection) {
+      return run(() => {
+        return accept(
+          sessionHostsClient().rendezvous(hostRequest(connection)),
+          [200],
+        );
+      });
+    },
     async startComputerUseHost(
       actor: ApiTestUser,
       options: ComputerUseHostStartOptions = {},
