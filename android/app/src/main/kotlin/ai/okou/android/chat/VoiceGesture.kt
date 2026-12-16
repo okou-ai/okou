@@ -158,14 +158,14 @@ internal fun ComposerActionButton(
     val colors = MaterialTheme.colorScheme
     // Retire the old press and semantics immediately. Only the glyphs share the transition.
     key(showMic) {
-        val gesture =
-            if (request == null) Modifier
-            else voiceGesture(capture, request, enabled) { anchor = it }
         FilledIconButton(
             onClick = { if (request == null) onSend() else request(false) },
             enabled = enabled,
             shape = CircleShape,
-            modifier = modifier.semantics { contentDescription = label }.then(gesture),
+            modifier =
+                modifier
+                    .semantics { contentDescription = label }
+                    .voiceGesture(capture, request, enabled) { anchor = it },
             colors =
                 IconButtonDefaults.filledIconButtonColors(
                     containerColor = colors.primary,
@@ -187,18 +187,19 @@ internal fun ComposerActionButton(
 }
 
 @Composable
-private fun voiceGesture(
+private fun Modifier.voiceGesture(
     capture: () -> VoiceCapture?,
-    request: (Boolean) -> Unit,
+    request: ((Boolean) -> Unit)?,
     enabled: Boolean,
     onHold: (Offset) -> Unit,
 ): Modifier {
+    if (request == null) return this
     var corner by remember { mutableStateOf(Offset.Zero) }
     val keyboard by rememberUpdatedState(LocalSoftwareKeyboardController.current)
     val haptic = LocalHapticFeedback.current
     val latestRequest by rememberUpdatedState(request)
     val currentCapture by rememberUpdatedState(capture)
-    return Modifier.onGloballyPositioned { corner = it.positionOnScreen() }
+    return onGloballyPositioned { corner = it.positionOnScreen() }
         .pointerInput(enabled) {
             if (!enabled) return@pointerInput
             awaitEachGesture {

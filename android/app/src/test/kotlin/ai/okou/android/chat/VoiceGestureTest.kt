@@ -67,7 +67,9 @@ class VoiceGestureTest {
     private var inset by mutableIntStateOf(0)
     private val keyboard =
         object : SoftwareKeyboardController {
-            override fun show() = error("The action button should never reopen the keyboard")
+            override fun show() {
+                error("The action button should never reopen the keyboard")
+            }
 
             override fun hide() {
                 hides++
