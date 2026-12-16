@@ -14,6 +14,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
   Skeleton,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
@@ -127,11 +131,13 @@ function RemoteDeviceApprovalActions({
 
 function RemoteDeviceApprovalSummary({
   title,
+  scope,
   reason,
   loading,
   status,
 }: {
   readonly title: string;
+  readonly scope?: string;
   readonly reason: string;
   readonly loading: boolean;
   readonly status: ReactNode;
@@ -141,21 +147,35 @@ function RemoteDeviceApprovalSummary({
       <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-divider/60 bg-gray-50 text-muted-foreground">
         <Laptop size={22} aria-hidden />
       </div>
-      <div className="min-h-0 min-w-0 flex-1">
-        {loading ? (
-          <Skeleton className="h-5 w-48 max-w-full" />
-        ) : (
-          <div
-            className="truncate text-sm font-medium leading-5 text-foreground"
-            title={title}
+      <div className="min-w-0 flex-1 text-sm leading-5 text-muted-foreground">
+        {loading && <Skeleton className="h-5 w-48 max-w-full" />}
+        <Popover>
+          <PopoverTrigger
+            openOnHover
+            delay={240}
+            closeDelay={180}
+            className="block w-full rounded-md text-left hover:bg-state-hover focus-visible:bg-state-hover"
           >
-            {title}
-          </div>
-        )}
-        <div className="mt-0.5 max-h-16 space-y-1 overflow-y-auto overscroll-contain break-words text-sm leading-5 text-muted-foreground">
-          <p className="whitespace-pre-line">{reason}</p>
-          {status}
-        </div>
+            {!loading && (
+              <span className="mb-0.5 block truncate font-medium text-foreground">
+                {title}
+              </span>
+            )}
+            {scope && <span className="block truncate">{scope}</span>}
+            <span className="block truncate">{reason}</span>
+          </PopoverTrigger>
+          <PopoverContent
+            side="top"
+            align="start"
+            className="max-h-[var(--available-height)] w-96 max-w-[var(--available-width)] space-y-1 overflow-y-auto overscroll-contain p-3 text-sm wrap-anywhere"
+          >
+            <PopoverTitle>{title}</PopoverTitle>
+            {scope && <p>{scope}</p>}
+            <p className="whitespace-pre-wrap">{reason}</p>
+            {status}
+          </PopoverContent>
+        </Popover>
+        <div className="[&>p]:truncate [&>p]:leading-4">{status}</div>
       </div>
     </div>
   );
@@ -174,7 +194,7 @@ function approvalFailure(
 function RemoteDeviceApprovalLayout({
   presentation,
   title,
-  reason: purpose,
+  reason,
   scope,
   refreshing,
   showSkeleton,
@@ -193,7 +213,6 @@ function RemoteDeviceApprovalLayout({
   readonly actions: ReactNode;
 }) {
   const { t } = useTranslation();
-  const reason = scope ? scope + "\n" + purpose : purpose;
   const detail = (
     <>
       <DialogHeader className="pr-8 text-left">
@@ -201,7 +220,7 @@ function RemoteDeviceApprovalLayout({
       </DialogHeader>
       <div className="space-y-2" aria-busy={refreshing}>
         <DialogDescription className="break-words whitespace-pre-line">
-          {reason}
+          {scope ? scope + "\n" + reason : reason}
         </DialogDescription>
         {status}
       </div>
@@ -222,6 +241,7 @@ function RemoteDeviceApprovalLayout({
       >
         <RemoteDeviceApprovalSummary
           title={title}
+          scope={scope}
           reason={reason}
           loading={showSkeleton}
           status={status}

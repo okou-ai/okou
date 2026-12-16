@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import cardStyles from "./remote-device-approval-fixture.css?inline";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -94,6 +95,68 @@ test("the reply carries only missing device requests and keeps each one actionab
   expect(within(cards[1]!).getByText("Read the build log.")).toBeVisible();
   click(await findFastControl("button", "Cancel", cards[1]!));
   expect(screen.getByTestId("remote-device-approval-card")).toBe(cards[0]);
+});
+
+test("hovering a device request reveals its full scope and multiline reason without approving it", async () => {
+  const user = userEvent.setup();
+  const reason =
+    "Read the build log and check the failed steps in the release directory.\nLeave the build settings unchanged.";
+  const link = new URL(authorizationLink(crypto.randomUUID(), reason));
+  link.searchParams.set("remoteService", "exec");
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [],
+          batchAccess: true,
+          services: [{ service: "exec", action: "ask", expiresAt: null }],
+        },
+      ],
+    });
+  });
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "request",
+        role: "assistant",
+        content: link.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  const title = "Control · Allow access to Build Mac?";
+  await within(card).findByText(title);
+  const css = document.createElement("style");
+  css.textContent = cardStyles;
+  document.head.append(css);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      css.remove();
+    },
+    { once: true },
+  );
+  const summary = within(card).getByText(/Read the build log/);
+  expect(getComputedStyle(summary).whiteSpace).toBe("nowrap");
+  expect(getComputedStyle(summary).textOverflow).toBe("ellipsis");
+  await user.hover(summary);
+  const preview = await screen.findByRole("dialog", { name: title });
+  expect(preview).toHaveTextContent("Run commands");
+  expect(preview.textContent).toContain(reason);
+  await user.keyboard("{Escape}");
+  expect(preview).not.toBeInTheDocument();
+  await expect(
+    findFastControl("button", "Allow for 1 hour", card),
+  ).resolves.toBeEnabled();
 });
 
 test("cancelling one device request leaves its policy alone and a later card approves the exact device", async () => {
