@@ -42,7 +42,7 @@ export function ComputerVersion({
   }
   const { version, product, supportsRemoteUpdate } = software;
   const latest = releases.state === "hasData" ? releases.data[product] : null;
-  const label = `${product === "desktop" ? "Desktop" : "Node"} v${version}`;
+  const label = `v${version}`;
   if (request.state === "loading") {
     return (
       <span role="status" className="text-xs text-muted-foreground">
@@ -67,6 +67,7 @@ export function ComputerVersion({
       name: device.displayName,
     },
   );
+  const targetLabel = `v${latest}`;
   const canUpdate = online && supportsRemoteUpdate;
   const failed =
     request.state === "hasError" ||
@@ -95,7 +96,7 @@ export function ComputerVersion({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {label} → v{latest}
+            {label} → {targetLabel}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>

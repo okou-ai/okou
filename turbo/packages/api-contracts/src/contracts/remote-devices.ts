@@ -82,11 +82,6 @@ const remoteAudience = discriminatedUnion("scope", [
 export type RemoteAudience = Infer<typeof remoteAudience>;
 export const REMOTE_UPDATE_CAPABILITY = "node.update.v1";
 const directoryDevice = device.extend({
-  software: object({
-    product: zEnum(["desktop", "node"]),
-    version: string(),
-    supportsRemoteUpdate: boolean(),
-  }).optional(),
   connections: array(connection),
   sharing: remoteAudience.optional(),
   sharedWithMe: boolean().optional(),
@@ -97,6 +92,11 @@ const directoryDevice = device.extend({
   unifiedAccess: boolean().optional(),
   batchAccess: boolean().optional(),
   services: array(servicePolicy).optional(),
+  software: object({
+    product: zEnum(["desktop", "node"]),
+    version: string(),
+    supportsRemoteUpdate: boolean(),
+  }).optional(),
 });
 // Installed directory readers decode a closed set of service names.
 const wireDevice = directoryDevice.extend({

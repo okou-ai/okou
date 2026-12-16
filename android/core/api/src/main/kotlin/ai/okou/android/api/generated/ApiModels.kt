@@ -18810,19 +18810,6 @@ object InputStatusSerializer : KSerializer<InputStatus> {
 }
 
 @Serializable
-enum class RemoteDeviceDirectoryDevicesItemSoftwareProduct {
-    @SerialName("desktop") DESKTOP,
-    @SerialName("node") NODE,
-}
-
-@Serializable
-data class RemoteDeviceDirectoryDevicesItemSoftware(
-    val `product`: RemoteDeviceDirectoryDevicesItemSoftwareProduct,
-    val `version`: String,
-    val `supportsRemoteUpdate`: Boolean,
-)
-
-@Serializable
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
     @SerialName("ios") IOS,
@@ -18974,6 +18961,19 @@ data class RemoteDeviceDirectoryDevicesItemServicesItem(
 )
 
 @Serializable
+enum class RemoteDeviceDirectoryDevicesItemSoftwareProduct {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("node") NODE,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemSoftware(
+    val `product`: RemoteDeviceDirectoryDevicesItemSoftwareProduct,
+    val `version`: String,
+    val `supportsRemoteUpdate`: Boolean,
+)
+
+@Serializable
 enum class RemoteDeviceDirectoryDevicesItemResourcePolicyAction {
     @SerialName("ask") ASK,
     @SerialName("allow") ALLOW,
@@ -18992,7 +18992,6 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `displayName`: String,
     val `accessAllowed`: Boolean,
     val `accessExpiresAt`: String?,
-    val `software`: RemoteDeviceDirectoryDevicesItemSoftware? = null,
     val `connections`: List<RemoteDeviceDirectoryDevicesItemConnectionsItem>,
     val `sharing`: RemoteDeviceDirectoryDevicesItemSharing? = null,
     val `sharedWithMe`: Boolean? = null,
@@ -19003,6 +19002,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `unifiedAccess`: Boolean? = null,
     val `batchAccess`: Boolean? = null,
     val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
+    val `software`: RemoteDeviceDirectoryDevicesItemSoftware? = null,
     val `resourcePolicy`: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
 )
 

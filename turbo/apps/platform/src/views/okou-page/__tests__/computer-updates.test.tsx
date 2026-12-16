@@ -77,7 +77,9 @@ async function openComputer(
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  click(await findFastControl("button", "Update Studio?"));
+  const trigger = await findFastControl("button", "Update Studio?");
+  expect(trigger).toHaveTextContent(/^v1\.9\.0$/u);
+  click(trigger);
   const dialog = await screen.findByRole("dialog", { name: "Update Studio?" });
   return {
     id,
@@ -95,18 +97,18 @@ test("a desktop update requires confirmation and a new version after reconnect",
     "desktop",
     true,
   );
-  expect(dialog).toHaveTextContent("Desktop v1.9.0 → v1.10.0");
+  expect(dialog).toHaveTextContent("v1.9.0 → v1.10.0");
   expect(requests).toStrictEqual([]);
   click(await findFastControl("button", "Update now", dialog));
   await screen.findByText("Updating…");
   expect(requests).toStrictEqual([id, "1.9.0"]);
   reconnect();
-  await screen.findByText("Desktop v1.10.0");
+  await screen.findByText("v1.10.0");
 });
 
 test("an old node gets local instructions for its own release line", async () => {
   const { dialog } = await openComputer("node", false);
-  expect(dialog).toHaveTextContent("Node v1.9.0 → v1.11.0");
+  expect(dialog).toHaveTextContent("v1.9.0 → v1.11.0");
   expect(dialog).toHaveTextContent("okou-node update");
 });
 
