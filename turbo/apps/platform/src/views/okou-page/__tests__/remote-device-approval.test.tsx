@@ -44,11 +44,18 @@ const { installMessageExperienceChat } =
 const deviceId = "b0000000-0000-4000-8000-000000000001";
 const runId = "c0000000-0000-4000-8000-000000000001";
 
-function authorizationLink(actionId: string, reason = "Read the build log.") {
+function authorizationLink(
+  actionId: string,
+  reason = "Read the build log.",
+  callbackPrompt?: string,
+) {
   const url = new URL(`http://localhost/chats/${context.resourceId}`);
   url.searchParams.set("remoteConnectionApproval", deviceId);
   url.searchParams.set("reason", reason);
   url.searchParams.set("actionId", actionId);
+  if (callbackPrompt !== undefined) {
+    url.searchParams.set("callbackPrompt", callbackPrompt);
+  }
   return url.href;
 }
 
@@ -183,9 +190,18 @@ test("cancelling one device request leaves its policy alone and a later card app
     },
   );
   const first = authorizationLink("a0000000-0000-4000-8000-000000000002");
-  const second = authorizationLink("a0000000-0000-4000-8000-000000000003");
+  const actionId = "a0000000-0000-4000-8000-000000000003";
+  const second = authorizationLink(
+    actionId,
+    "Check the deployment.",
+    "Resume + report",
+  );
+  const continuations: unknown[] = [];
   installMessageExperienceChat({
     threadId: context.resourceId,
+    onSendRequest(body) {
+      continuations.push(body);
+    },
     chatEvents: [
       {
         id: "approval-message",
@@ -219,6 +235,15 @@ test("cancelling one device request leaves its policy alone and a later card app
   expect(approvals).toStrictEqual([]);
   challenge.resolve(undefined);
   await within(secondCard!).findByText("Device access granted");
+  await waitFor(() => {
+    expect(continuations).toMatchObject([
+      {
+        threadId: context.resourceId,
+        prompt: "Resume + report",
+        clientEventId: actionId,
+      },
+    ]);
+  });
   expect(approvals).toStrictEqual([
     { threadId: context.resourceId, body: { deviceId } },
   ]);
@@ -581,6 +606,35 @@ test.each(["remoteService", "remoteConnectionApproval"])(
   },
 );
 
+test("a remote callback cannot target another chat or use ambiguous thread claims", async () => {
+  const otherThread = crypto.randomUUID();
+  const link = authorizationLink(crypto.randomUUID(), "Read logs.", "Resume");
+  const invalid = [
+    link.replace(context.resourceId, otherThread),
+    `${link}&threadId=${otherThread}`,
+    `${link}&threadId=${context.resourceId}&threadId=${otherThread}`,
+    authorizationLink(crypto.randomUUID(), "Read logs.", " "),
+  ];
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "invalid-requests",
+        role: "assistant",
+        content: invalid.join("\n\n"),
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  await expect(
+    screen.findAllByText("Action unavailable"),
+  ).resolves.toHaveLength(invalid.length);
+  expect(screen.queryByTestId("remote-device-approval-card")).toBeNull();
+});
+
 test("the exact approval link opens an owner confirmation without a transcript card", async () => {
   installMessageExperienceChat({
     threadId: context.resourceId,
@@ -600,7 +654,11 @@ test("the exact approval link opens an owner confirmation without a transcript c
     });
   });
   const url = new URL(
-    authorizationLink("a0000000-0000-4000-8000-000000000004"),
+    authorizationLink(
+      "a0000000-0000-4000-8000-000000000004",
+      "Read the build log.",
+      "Resume after approval",
+    ),
   );
   await setupPage({ context, path: `${url.pathname}${url.search}` });
   const dialog = await screen.findByRole("dialog", {
