@@ -150,12 +150,33 @@ function neverExpires(grant: CreditAddition): boolean {
   return !Number.isNaN(expiresAt) && expiresAt - now() > NEVER_EXPIRES_AFTER_MS;
 }
 
+function CreditAdjustmentFooter({ adjustment }: { adjustment: number }) {
+  const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  return (
+    <tfoot>
+      <tr className="border-t border-border/50 text-muted-foreground">
+        <th scope="row" colSpan={3} className="py-2.5 font-normal">
+          {t(($) => {
+            return $.billing.usage.grantsTable.balanceAdjustment;
+          })}
+        </th>
+        <td className="whitespace-nowrap text-right tabular-nums">
+          {numberFormat.format(adjustment)}
+        </td>
+      </tr>
+    </tfoot>
+  );
+}
+
 export function CreditAdditionTable({
   grants,
+  adjustment = 0,
   showHeading = true,
   testIdPrefix = "credit-grants",
 }: {
   grants: readonly CreditAddition[];
+  adjustment?: number;
   showHeading?: boolean;
   testIdPrefix?: string;
 }) {
@@ -266,6 +287,9 @@ export function CreditAdditionTable({
               })}
             </tbody>
           </TooltipProvider>
+          {adjustment < 0 ? (
+            <CreditAdjustmentFooter adjustment={adjustment} />
+          ) : null}
         </table>
       </div>
     </div>
@@ -389,6 +413,12 @@ function CreditBalanceChart({
       };
     });
   const total = billing.credits;
+  // Prior overdrafts can reduce the org balance without reducing a specific grant.
+  const adjustment =
+    total -
+    billing.creditGrants.reduce((sum, grant) => {
+      return sum + grant.remaining;
+    }, 0);
   const showFreeEmptyPrompt = billing.tier === "limited-free-1" && total <= 0;
   const grants = billing.creditGrants.map((grant: CreditGrant) => {
     return {
@@ -432,7 +462,7 @@ function CreditBalanceChart({
       ) : null}
 
       <CreditSegmentBar segments={segments} total={total} />
-      <CreditAdditionTable grants={grants} />
+      <CreditAdditionTable grants={grants} adjustment={adjustment} />
       <CreditBalanceActions billing={billing} onBuyCredits={onBuyCredits} />
     </div>
   );

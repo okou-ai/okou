@@ -1144,6 +1144,7 @@
       "creditAdditions": "크레딧 추가",
       "expires": "{{date}}에 만료",
       "grantsTable": {
+        "balanceAdjustment": "잔액 조정",
         "credits": "크레딧",
         "date": "날짜",
         "expires": "만료일",

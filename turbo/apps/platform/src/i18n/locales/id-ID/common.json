@@ -1144,6 +1144,7 @@
       "creditAdditions": "Penambahan kredit",
       "expires": "Kedaluwarsa {{date}}",
       "grantsTable": {
+        "balanceAdjustment": "Penyesuaian saldo",
         "credits": "Kredit",
         "date": "Tanggal",
         "expires": "Kedaluwarsa",

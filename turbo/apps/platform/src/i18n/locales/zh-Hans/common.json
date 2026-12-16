@@ -1144,6 +1144,7 @@
       "creditAdditions": "积分增加",
       "expires": "{{date}} 过期",
       "grantsTable": {
+        "balanceAdjustment": "余额调整",
         "credits": "积分",
         "date": "日期",
         "expires": "到期日期",

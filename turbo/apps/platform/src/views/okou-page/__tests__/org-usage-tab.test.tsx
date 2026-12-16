@@ -44,6 +44,7 @@ test("org-usage-tab-001 Finance sees when each credit addition expires, includin
   });
   await openWorkspace(context, "/?settings=usage");
   const card = await screen.findByTestId("credit-balance-info");
+  expect(within(card).queryByText("Balance adjustment")).toBeNull();
   expect(within(card).getByText("Org credits")).toBeInTheDocument();
   expect(within(card).getByText("12,000")).toBeInTheDocument();
   const grant = within(card).getByTestId("credit-grants-march-grant");
@@ -56,6 +57,43 @@ test("org-usage-tab-001 Finance sees when each credit addition expires, includin
   expect(
     within(card).queryByText("March internal grant"),
   ).not.toBeInTheDocument();
+});
+test("org-usage-tab-010 Finance sees the deduction reconciling outstanding grants with the org balance", async () => {
+  setBilling(context, () => {
+    return billing("pro", {
+      credits: 39_213,
+      creditGrants: [
+        {
+          id: "march-grant",
+          source: "monthly",
+          label: "March internal grant",
+          amount: 20_000,
+          remaining: 19_519,
+          createdAt: "2026-03-01T12:00:00Z",
+          expiresAt: april,
+        },
+        {
+          id: "purchased-grant",
+          source: "credit_purchase",
+          label: "Pay as you go",
+          amount: 20_000,
+          remaining: 20_000,
+          createdAt: "2026-03-01T12:00:00Z",
+          expiresAt: "2999-12-31T00:00:00Z",
+        },
+      ],
+    });
+  });
+  await openWorkspace(context, "/?settings=usage");
+  const card = await screen.findByTestId("credit-balance-info");
+  expect(within(card).getByText("39,213")).toBeInTheDocument();
+  const table = within(card).getByRole("table", { name: "Credit additions" });
+  expect(within(table).getByText("19,519")).toBeInTheDocument();
+  expect(within(table).getByText("20,000")).toBeInTheDocument();
+  const adjustment = within(table).getByRole("row", {
+    name: /Balance adjustment/u,
+  });
+  expect(within(adjustment).getByText("-306")).toBeInTheDocument();
 });
 test("org-usage-tab-005 Hovering Finance's purchased balance identifies its value", async () => {
   setBilling(context, () => {

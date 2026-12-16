@@ -1148,6 +1148,7 @@
       "creditAdditions": "Hinzugefügte Credits",
       "expires": "Verfällt am {{date}}",
       "grantsTable": {
+        "balanceAdjustment": "Guthabenkorrektur",
         "credits": "Credits",
         "date": "Datum",
         "expires": "Gültig bis",

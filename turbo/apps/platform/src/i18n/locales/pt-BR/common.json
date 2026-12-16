@@ -1159,6 +1159,7 @@
       "creditAdditions": "Adições de créditos",
       "expires": "Expira em {{date}}",
       "grantsTable": {
+        "balanceAdjustment": "Ajuste de saldo",
         "credits": "Créditos",
         "date": "Data",
         "expires": "Validade",

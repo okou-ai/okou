@@ -1148,6 +1148,7 @@
       "creditAdditions": "क्रेडिट परिवर्धन",
       "expires": "{{date}} समाप्त हो रहा है",
       "grantsTable": {
+        "balanceAdjustment": "शेष राशि का समायोजन",
         "credits": "क्रेडिट",
         "date": "तारीख",
         "expires": "समाप्ति तिथि",
