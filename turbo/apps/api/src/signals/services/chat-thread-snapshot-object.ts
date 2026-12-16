@@ -13,11 +13,28 @@ export function chatThreadSnapshotObjectPrefix(
   return `${SNAPSHOT_OBJECT_PREFIX}/${scopeDigest(userId, orgId)}/`;
 }
 
+// Only this generation was built after atomic event publication became
+// mandatory. Bump it when a projection change requires refreshing untouched rows.
+const BASELINE_VERSION = "delta1-";
+
+export function isIncrementalChatThreadSnapshot(
+  objectKey: string,
+  userId: string,
+  orgId: string,
+): boolean {
+  return (
+    isOwnedChatThreadSnapshotObjectKey(objectKey, userId, orgId) &&
+    objectKey.startsWith(
+      chatThreadSnapshotObjectPrefix(userId, orgId) + BASELINE_VERSION,
+    )
+  );
+}
+
 export function chatThreadSnapshotObjectKey(args: {
   readonly userId: string;
   readonly orgId: string;
 }): string {
-  return `${chatThreadSnapshotObjectPrefix(args.userId, args.orgId)}${randomUUID()}.json.gz`;
+  return `${chatThreadSnapshotObjectPrefix(args.userId, args.orgId)}${BASELINE_VERSION}${randomUUID()}.json.gz`;
 }
 
 export function isOwnedChatThreadSnapshotObjectKey(
