@@ -11090,6 +11090,29 @@ data class DeleteProjectRequest(
 )
 
 @Serializable
+data class VoiceQuota(
+    val `allowed`: Boolean,
+    val `count`: Long,
+    val `limit`: Long?,
+)
+
+@Serializable
+data class VoiceTranscript(
+    val `transcript`: String,
+    val `language`: String,
+)
+
+@Serializable
+data class PolishVoiceRequest(
+    val `segments`: List<String>,
+)
+
+@Serializable
+data class PolishedVoice(
+    val `text`: String,
+)
+
+@Serializable
 enum class PrepareChatUploadRequestPurpose {
     @SerialName("artifact") ARTIFACT,
 }

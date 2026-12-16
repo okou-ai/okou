@@ -21,6 +21,7 @@ enum class HistoryBlockKind {
     Text,
     Reference,
     Feedback,
+    Voice,
     Attachment,
     Unsupported,
     Error,
@@ -84,6 +85,7 @@ data class HistoryBlock(
     val inlineReference: HistoryInlineReference? = null,
     val feedback: HistoryFeedback? = null,
     internal val annotatedFileId: String? = null,
+    internal val voiceClipIds: List<String> = emptyList(),
 ) {
     init {
         require(kind != HistoryBlockKind.Feedback || feedback != null) {
@@ -571,6 +573,10 @@ private fun userBlocks(value: JsonElement?, parts: JsonArray?): List<HistoryBloc
                 when (objectPart?.stringField("type")) {
                     "chat_fork",
                     "chat_thread" -> part.inlineUserBlock() ?: continue
+                    "voice" ->
+                        objectPart.voiceClipIds()?.let { ids ->
+                            HistoryBlock(HistoryBlockKind.Voice, "", voiceClipIds = ids)
+                        } ?: HistoryBlock(HistoryBlockKind.Unsupported, "")
                     "file" -> {
                         add(objectPart.fileBlock())
                         continue

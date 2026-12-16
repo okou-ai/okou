@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalDocumentSave
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -149,11 +151,7 @@ internal fun ChatDraftAttachments(
                     restoreFocus = resumed && restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
-                        if (
-                            attachment.failure == AttachmentFailure.UploadFailed &&
-                                attachment.staged
-                        )
-                            model.retryAttachment(attachment.key)
+                        if (attachment.canRetryUpload) model.retryAttachment(attachment.key)
                         else reselect(attachment)
                     },
                     remove = { model.removeAttachment(attachment.key) },
@@ -263,6 +261,59 @@ internal fun ChatDraftAttachmentCount(
     }
 }
 
+/** Keep the full editor width when a draft grows beyond the space above the keyboard. */
+@Composable
+internal fun ChatDraftAttachmentSummary(
+    attachments: List<DraftChatAttachment>,
+    voiceCount: Int,
+    open: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val count = attachments.size
+    val label =
+        listOfNotNull(
+                if (count > voiceCount)
+                    stringResource(R.string.chat_attachment_count, count - voiceCount)
+                else null,
+                if (voiceCount > 0) "${stringResource(R.string.voice_message)} $voiceCount"
+                else null,
+            )
+            .joinToString(", ")
+    val foreground =
+        if (attachments.any { it.failure != null }) colors.error else colors.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(colors.surfaceContainerHigh)
+            .clickable(role = Role.Button, onClick = open)
+            .clearAndSetSemantics { contentDescription = label }
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (count > voiceCount) {
+            Icon(painterResource(R.drawable.ic_folder_open), null, tint = foreground)
+            Text(
+                (count - voiceCount).toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = foreground,
+            )
+        }
+        if (voiceCount > 0) {
+            Icon(painterResource(R.drawable.ic_mic), null, tint = foreground)
+            Text(
+                voiceCount.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = foreground,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Icon(painterResource(UiR.drawable.ic_expand_more), null, tint = foreground)
+    }
+}
+
 @Composable
 internal fun ChatDraftAttachmentsSheet(dismiss: () -> Unit, content: @Composable () -> Unit) {
     SettingsSheet(
@@ -283,6 +334,8 @@ internal fun ChatDraftAttachmentsSheet(dismiss: () -> Unit, content: @Composable
         content()
     }
 }
+
+internal fun attachmentRetryStatus(failed: String, retry: String) = "$failed · $retry"
 
 @Composable
 private fun ChatDraftAttachmentCard(
@@ -314,10 +367,10 @@ private fun ChatDraftAttachmentCard(
             .testTag("chat-draft-attachment")
     val failed = stringResource(R.string.chat_attachment_failed)
     val retry = stringResource(R.string.retry)
-    val retryStatus = "$failed · $retry"
+    val retryStatus = attachmentRetryStatus(failed, retry)
     val reselect = stringResource(R.string.chat_attachment_reselect)
     val oversized = stringResource(R.string.chat_attachment_too_large)
-    val retryable = attachment.failure == AttachmentFailure.UploadFailed && attachment.staged
+    val retryable = attachment.canRetryUpload
     val recoverable = attachment.failure != null
     val status =
         when (attachment.failure) {

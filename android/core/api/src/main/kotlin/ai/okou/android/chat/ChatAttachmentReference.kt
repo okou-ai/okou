@@ -11,6 +11,7 @@ data class ChatAttachmentReference(
     val contentType: String,
     val size: Long? = null,
     val url: String? = null,
+    val voice: Boolean = false,
 ) {
     fun part() =
         SendRequestVariant1UserMessagePartsItemVariant9(
