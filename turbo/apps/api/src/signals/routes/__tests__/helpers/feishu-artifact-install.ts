@@ -16,6 +16,7 @@ import {
   type FeishuPlatform,
 } from "@okouai/core/feishu-platform";
 import { createStore } from "ccstate";
+import { useClerkMembershipHttp } from "./clerk-http";
 import { seedOrgMembership$ } from "./org-membership";
 import { HttpResponse, http } from "msw";
 import { expect } from "vitest";
@@ -126,6 +127,7 @@ async function installArtifactFeishuWithClients(
     }[];
   } = {},
 ) {
+  useClerkMembershipHttp();
   const memberships = createStore();
   const appId = `cli_${randomUUID()}`;
   const ownerOpenId = `ou_${randomUUID()}`;
@@ -237,6 +239,11 @@ async function installArtifactFeishuWithClients(
         return HttpResponse.json({ code: 0 });
       },
     ),
+  );
+  await memberships.set(
+    seedOrgMembership$,
+    { ...actor, role: "admin" },
+    context.signal,
   );
   await updateFeatureSwitchesForUser(context, actor, {
     [FEISHU_PLATFORMS[platform].featureSwitch]: true,
@@ -409,11 +416,6 @@ async function installArtifactFeishuWithClients(
     const started = await startBindOauth(prepared);
     await finishBindOauth(started);
   }
-  await memberships.set(
-    seedOrgMembership$,
-    { ...actor, role: "admin" },
-    context.signal,
-  );
   const membersToBind = [
     ...(options.bindOwner === false
       ? []

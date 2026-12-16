@@ -49,39 +49,34 @@ const channelPreviewImage$ = command(
   },
 );
 
-const fileChannelPreview$ = command(
-  async (
-    { set },
-    resource: ChannelSharingResource,
-    signal: AbortSignal,
-  ): Promise<ArtifactChannelPreview | null> => {
-    const file = await set(privateArtifactRecord$, resource.id, signal);
-    if (
-      !file ||
-      file.userId !== resource.userId ||
-      file.orgId !== resource.orgId ||
-      !file.isReady
-    ) {
-      return null;
-    }
-    const image = file.contentType.startsWith("image/")
-      ? { bucket: file.bucket, key: file.key, contentType: file.contentType }
-      : null;
-    return {
-      title: file.filename,
-      image,
-      description: GENERIC_ARTIFACT_DESCRIPTION,
-      imageUrl: await set(channelPreviewImage$, image, signal),
-    };
-  },
-);
-
-const siteChannelPreview$ = command(
+/** Prepares a preview for an explicitly authorized conversation, not a public OG response. */
+export const artifactChannelPreview$ = command(
   async (
     { get, set },
     resource: ChannelSharingResource,
     signal: AbortSignal,
   ): Promise<ArtifactChannelPreview | null> => {
+    if (resource.kind === "file") {
+      const file = await set(privateArtifactRecord$, resource.id, signal);
+      if (
+        !file ||
+        file.userId !== resource.userId ||
+        file.orgId !== resource.orgId ||
+        !file.isReady
+      ) {
+        return null;
+      }
+      const image = file.contentType.startsWith("image/")
+        ? { bucket: file.bucket, key: file.key, contentType: file.contentType }
+        : null;
+      return {
+        title: file.filename,
+        image,
+        description: GENERIC_ARTIFACT_DESCRIPTION,
+        imageUrl: await set(channelPreviewImage$, image, signal),
+      };
+    }
+
     const [row] = await get(db$)
       .select({ site: hostedSites, deployment: hostedDeployments })
       .from(hostedSites)
@@ -150,14 +145,5 @@ const siteChannelPreview$ = command(
       description: metadata?.description || GENERIC_ARTIFACT_DESCRIPTION,
       imageUrl: await set(channelPreviewImage$, image, signal),
     };
-  },
-);
-
-/** Prepares a preview for an explicitly authorized conversation, not a public OG response. */
-export const artifactChannelPreview$ = command(
-  ({ set }, resource: ChannelSharingResource, signal: AbortSignal) => {
-    return resource.kind === "file"
-      ? set(fileChannelPreview$, resource, signal)
-      : set(siteChannelPreview$, resource, signal);
   },
 );

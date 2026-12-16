@@ -80,7 +80,11 @@ export async function uploadHostedTextFiles(
     if (body === undefined) {
       throw new Error(`Missing upload content for ${upload.path}`);
     }
-    const response = await fetch(upload.uploadUrl, { method: "PUT", body });
+    const response = await fetch(upload.uploadUrl, {
+      method: "PUT",
+      headers: upload.headers,
+      body,
+    });
     if (response.status !== 200) {
       throw new Error(`Hosted upload failed: ${response.status}`);
     }

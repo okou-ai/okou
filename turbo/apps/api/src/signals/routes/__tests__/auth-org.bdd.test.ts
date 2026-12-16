@@ -1,3 +1,4 @@
+import { serveClerkInvitations } from "./helpers/clerk-http";
 import { randomUUID } from "node:crypto";
 
 import { testContext } from "../../../__tests__/test-context";
@@ -112,9 +113,7 @@ describe("ORG-01 and ORG-02", () => {
     await api.bootstrapLimitedFreeOnboarding(admin);
     const plan = publicPlanLifecycle(context, admin, "pro");
     await plan.update("canceled");
-    const invitations =
-      context.mocks.clerk.organizations.createOrganizationInvitation;
-    invitations.mockClear();
+    const invitations = serveClerkInvitations(admin);
 
     const blocked = await api.requestInviteMember(
       admin,
@@ -124,15 +123,15 @@ describe("ORG-01 and ORG-02", () => {
     expect(blocked.body).toMatchObject({
       error: { message: "Reactivate your workspace plan to invite members" },
     });
-    expect(invitations).not.toHaveBeenCalled();
+    expect(invitations.created).toStrictEqual([]);
 
     await plan.update("active");
     await expect(runs.readBillingStatus(admin)).resolves.toMatchObject({
       status: "active",
     });
     await api.inviteMember(admin, { email: inviteeEmail, role: "member" });
-    expect(invitations).toHaveBeenCalledWith(
-      expect.objectContaining({ emailAddress: inviteeEmail }),
+    expect(invitations.created).toContainEqual(
+      expect.objectContaining({ email_address: inviteeEmail }),
     );
   });
 
@@ -177,18 +176,17 @@ describe("ORG-01 and ORG-02", () => {
     ).toContain(member.email);
 
     const inviteeEmail = `invitee_${randomUUID()}@example.test`;
+    const invitations = serveClerkInvitations(admin);
     const invited = await api.inviteMember(admin, {
       email: inviteeEmail,
       role: "member",
     });
     expect(invited.message).toContain("Invitation sent");
-    expect(
-      context.mocks.clerk.organizations.createOrganizationInvitation,
-    ).toHaveBeenCalledWith(
+    expect(invitations.created).toContainEqual(
       expect.objectContaining({
-        emailAddress: inviteeEmail,
+        email_address: inviteeEmail,
         role: "org:member",
-        redirectUrl: "http://localhost:3002",
+        redirect_url: "http://localhost:3002",
       }),
     );
     const memberInvite = await api.requestInviteMember(
@@ -204,6 +202,9 @@ describe("ORG-01 and ORG-02", () => {
       await onboardedBddOrg();
     await renameBddOrg(admin, workspace);
 
+    const invitations = serveClerkInvitations(admin, {
+      pendingId: invitation.id,
+    });
     const messages = [
       (await api.revokeInvitation(admin, invitation.id)).message,
       (
@@ -218,6 +219,7 @@ describe("ORG-01 and ORG-02", () => {
         .message,
       (await api.removeMember(admin, { email: member.email })).message,
     ];
+    expect(invitations.revoked).toStrictEqual([invitation.id]);
     expect(messages).toStrictEqual([
       "Invitation revoked",
       `Updated role for ${member.email}`,

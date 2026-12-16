@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Readable } from "node:stream";
-import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
@@ -25,8 +24,10 @@ import { hostedSiteAccessRoutes } from "../hosted-site-access";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createHostBddApi } from "./helpers/api-bdd-host";
-import { hostedTextFile } from "./helpers/api-bdd-host-files";
+import {
+  hostedTextFile,
+  uploadHostedTextFiles,
+} from "./helpers/api-bdd-host-files";
 import {
   createBddIntegrationApi,
   mockSlackIdentityLookup,
@@ -97,55 +98,6 @@ function directory(users: readonly ApiTestUser[]) {
   );
 }
 
-/** Serves stored private artifact bytes for uploads made by the case. */
-function privateArtifactStorage() {
-  const stored = createHostBddApi(context).captureHostedSitesS3();
-  const storage = context.mocks.s3.send.getMockImplementation();
-  if (!storage) {
-    throw new Error("Expected captured hosted-site storage");
-  }
-  context.mocks.s3.send.mockImplementation((operation, ...rest) => {
-    const key =
-      operation instanceof HeadObjectCommand ||
-      operation instanceof GetObjectCommand
-        ? operation.input.Key
-        : undefined;
-    if (
-      operation instanceof HeadObjectCommand &&
-      key?.startsWith("private-artifacts/")
-    ) {
-      return Promise.resolve({
-        ContentLength: 13,
-        ContentType: "application/pdf",
-        Metadata: { "artifact-id": key.split("/")[1] },
-      });
-    }
-    if (
-      operation instanceof GetObjectCommand &&
-      key?.startsWith("artifact-shares/") &&
-      !stored.objects.has(key)
-    ) {
-      return Promise.reject(
-        Object.assign(new Error("Missing publication policy"), {
-          name: "NoSuchKey",
-        }),
-      );
-    }
-    if (
-      operation instanceof GetObjectCommand &&
-      key?.startsWith("private-artifacts/") &&
-      !stored.objects.has(key)
-    ) {
-      return Promise.resolve({
-        Body: Readable.from([Buffer.from("report bytes!")]),
-        ContentLength: 13,
-      });
-    }
-    return storage(operation, ...rest);
-  });
-  return stored;
-}
-
 interface Artifact {
   readonly kind: "file" | "site";
   readonly id: string;
@@ -169,6 +121,18 @@ async function uploadFile(
     }),
     [200],
   );
+  if ("multipart" in prepared.body) {
+    throw new Error("Expected a single upload");
+  }
+  const upload = await fetch(prepared.body.uploadUrl, {
+    method: "PUT",
+    headers: {
+      "content-type": "application/pdf",
+      ...prepared.body.uploadHeaders,
+    },
+    body: "report bytes!",
+  });
+  expect(upload.status).toBe(200);
   const completed = await accept(
     client(owner)(uploadsContract).complete({
       headers,
@@ -197,7 +161,6 @@ async function uploadFile(
 
 async function publishSite(
   owner: Owner,
-  stored: ReturnType<typeof privateArtifactStorage>,
   visibility: "private" | "public",
   link: "site" | "artifact" = "site",
 ): Promise<Artifact> {
@@ -217,11 +180,7 @@ async function publishSite(
     }),
     [200],
   );
-  for (const key of stored.objects.keys()) {
-    if (key.endsWith("/index.html")) {
-      stored.objects.set(key, html);
-    }
-  }
+  await uploadHostedTextFiles(prepared.body, { "/index.html": html });
   const completed = await accept(
     client(owner)(hostContract).complete({
       headers,
@@ -255,7 +214,7 @@ async function workspace() {
   );
   const accounts: ApiTestUser[] = [owner];
   directory(accounts);
-  const stored = privateArtifactStorage();
+  installArtifactStorageHttp(context);
   const members: string[] = [];
   /** Slack reports the channel membership at the time of each read. */
   function syncMembers() {
@@ -501,7 +460,6 @@ async function workspace() {
   return {
     ...installed,
     owner,
-    stored,
     callbacks,
     leave,
     emailMember,
@@ -603,7 +561,7 @@ describe("Slack artifact channel sharing", () => {
 
   it("slack-artifact-channel-sharing-006 does not prompt or read members for a public site and unfurls it", async () => {
     const w = await workspace();
-    const site = await publishSite(w.owner, w.stored, "public");
+    const site = await publishSite(w.owner, "public");
     w.emailMember();
     await w.postLink(site.url);
     expect(context.mocks.slack.chat.postEphemeral).not.toHaveBeenCalled();
@@ -660,7 +618,7 @@ describe("Slack artifact channel sharing", () => {
 
   it("slack-artifact-channel-sharing-022 can make a hosted site public and refresh the original Slack preview", async () => {
     const w = await workspace();
-    const site = await publishSite(w.owner, w.stored, "private");
+    const site = await publishSite(w.owner, "private");
     w.emailMember();
     await w.postLink(site.url);
     await w.click("artifact_share_public");
@@ -677,7 +635,7 @@ describe("Slack artifact channel sharing", () => {
 
   it("slack-artifact-channel-sharing-024 shares a website through its App artifact reference", async () => {
     const w = await workspace();
-    const site = await publishSite(w.owner, w.stored, "private", "artifact");
+    const site = await publishSite(w.owner, "private", "artifact");
     const member = await w.workspaceEmailMember();
     await w.postLink(site.url);
     await w.click("artifact_share_channel");
@@ -802,7 +760,7 @@ describe("Slack artifact channel sharing", () => {
 
   it("slack-artifact-channel-sharing-002 (1/3) privately prompts the site owner before any shares exist", async () => {
     const w = await workspace();
-    const site = await publishSite(w.owner, w.stored, "private");
+    const site = await publishSite(w.owner, "private");
     await w.connectedMember();
     w.emailMember();
 
@@ -819,7 +777,7 @@ describe("Slack artifact channel sharing", () => {
 
   it("slack-artifact-channel-sharing-002 (2/3) shares the site only with members present at click time", async () => {
     const w = await workspace();
-    const site = await publishSite(w.owner, w.stored, "private");
+    const site = await publishSite(w.owner, "private");
     const viewer = await w.connectedMember();
     const departed = await w.workspaceEmailMember();
     await w.postLink(site.url);
@@ -839,7 +797,7 @@ describe("Slack artifact channel sharing", () => {
 
   it("slack-artifact-channel-sharing-002 (3/3) does not unfurl or re-prompt missing access when reposting the shared site", async () => {
     const w = await workspace();
-    const site = await publishSite(w.owner, w.stored, "private");
+    const site = await publishSite(w.owner, "private");
     await w.connectedMember();
     const departed = w.emailMember();
     await w.postLink(site.url);
