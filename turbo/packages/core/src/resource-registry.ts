@@ -94,17 +94,17 @@ function privateR2ArchiveSource(
 // the private R2 version ids served by the API download route.
 const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
   "swiss-modernism-poster":
-    "ca6e4eaaa4962652bedf7b6ae74f1df146161055e958796b3c0222f4815ec7f0",
+    "81643d7a4564fc28677538a1a1f80aa0c43f37fdec11206aae1d47bbcac780c0",
   "bauhaus-poster":
-    "814cc457b957d732b9eb9d3be8b5e804c674566394bb6da780a51662d6108db7",
+    "4b3c7f9a42f63b621a92b33e9a6ec073e95bc011c3dc98118510faf44d9dfed2",
   "brutalist-design-poster":
-    "09af86d9d3239fd13741d6c966e2172922bc9b2eec740dae301f325ec524d11f",
+    "b0b149391d7f1a8c14a49c877eb85da56bc196a81804c2e5a5e30d64e60b72db",
   "risograph-poster":
-    "b4b240c238db4eabbeeb228992c9ed85af4f1536154be6a6637b7962a478b673",
+    "4d930795bcb6181cce9abe22c9be029c10e222cec19e7d5d89248d87ced28b15",
   "art-deco-poster":
-    "89dbe78d904242948d07a142144e3ce6384e0c6999ceb359cc6b6ca43f85954d",
+    "9a6998deae7956f41ba8ded43a2c52e9445b1fc9142c754350b539450e6e8f42",
   "mid-century-modern-poster":
-    "7cdea6a05568daf0f64e98a7eb170074d44cd5239abf1efd2a796f632c2165f1",
+    "fafa2b6ee332bc85b6414f98ff414aef2a116dfb6b94f2b39f40b8b491110179",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
