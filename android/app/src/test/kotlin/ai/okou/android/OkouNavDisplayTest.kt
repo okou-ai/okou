@@ -802,10 +802,12 @@ internal class OkouNavDisplayTest {
                 assertEquals(Lifecycle.State.CREATED, lifecycles[0])
             }
 
-            // Finish page 2's 90ms exit fade while keeping page 1's 250ms enter unsettled, then
-            // perform a programmatic non-drag Pop 1 -> 0; it must use standard exit/enter timing
-            // rather than the stale predictive pop scale-out with EnterTransition.None.
-            compose.mainClock.advanceTimeBy(80)
+            // Advance past page 2's 90ms exit and well into page 1's 90ms..250ms fade-in while
+            // keeping page 1 unsettled (page 2 still mounted in transition), then perform a
+            // programmatic non-drag Pop 1 -> 0; it must use standard exit/enter timing rather than
+            // the stale predictive pop scale-out with EnterTransition.None.
+            compose.mainClock.advanceTimeBy(176)
+            compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertExists()
             compose.runOnIdle {
                 backStack = listOf(0)
                 Snapshot.sendApplyNotifications()
@@ -817,11 +819,11 @@ internal class OkouNavDisplayTest {
             compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
             compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
             val frame = compose.onNodeWithTag("nav-container").captureToImage().toPixelMap()
-            val topCenter = frame[(frame.width * 0.5f).toInt(), (frame.height * 0.02f).toInt()]
+            val bottomCenter = frame[(frame.width * 0.5f).toInt(), (frame.height * 0.99f).toInt()]
             assertTrue(
                 "Expected standard non-scaled exit of blue page 1 over hidden red page 0, " +
-                    "saw $topCenter",
-                topCenter.blue > 0.7f && topCenter.red < 0.5f,
+                    "saw $bottomCenter",
+                bottomCenter.blue > 0.7f && bottomCenter.red < 0.5f && bottomCenter.green < 0.5f,
             )
 
             compose.mainClock.advanceTimeBy(300)
