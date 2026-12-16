@@ -11,6 +11,20 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.57.0](https://github.com/okou-ai/okou/compare/api-v3.56.0...api-v3.57.0) (2026-12-16)
+
+
+### Features
+
+* **api:** steer runs on all plans to wrap up as credits run low ([#56905](https://github.com/okou-ai/okou/issues/56905)) ([86e93b7](https://github.com/okou-ai/okou/commit/86e93b75784d7a7b70fc19642e0895515baaea35))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/db bumped to 3.26.0
+
 ## [3.56.0](https://github.com/okou-ai/okou/compare/api-v3.55.0...api-v3.56.0) (2026-12-16)
 
 
