@@ -21,6 +21,7 @@ export interface BuiltinTemplateCatalog {
   readonly presentations: readonly BuiltinPresentationTemplateItem[];
   readonly documents: readonly BuiltinDocumentTemplateItem[];
   readonly illustrations: readonly BuiltinIllustrationTemplateItem[];
+  readonly posters: readonly BuiltinIllustrationTemplateItem[];
   readonly websites: readonly BuiltinWebsiteTemplateItem[];
   readonly workflows: readonly BuiltinWorkflowTemplateItem[];
   findPresentationByTemplateId(
@@ -54,6 +55,7 @@ export function createBuiltinTemplateCatalog(
     presentations: response.presentations,
     documents: response.documents,
     illustrations: response.illustrations,
+    posters: response.posters ?? [],
     websites: response.websites,
     workflows: response.workflows,
     findPresentationByTemplateId(templateId) {

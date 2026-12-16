@@ -2581,6 +2581,7 @@
     "templates": {
       "categories": {
         "illustration": "插畫",
+        "poster": "海報",
         "presentation": "簡報",
         "video": "影片",
         "website": "網站",

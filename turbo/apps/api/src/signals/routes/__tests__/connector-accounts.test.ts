@@ -1,3 +1,5 @@
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -295,6 +297,40 @@ const NOT_FOUND = Object.freeze({
 });
 
 describe("connector account lifecycle routes", () => {
+  it("notifies only the account owner when a custom account changes", async () => {
+    const owner = newActor();
+    const connector = await createCustomConnector(
+      owner,
+      manualHttpCustomConnectorCreateBody({
+        displayName: "Custom notifications",
+        prefixTemplates: [`https://${randomUUID()}.example.test/api`],
+      }),
+    );
+    const target = custom(connector.id);
+    const notice = {
+      channel: `user:${owner.userId}`,
+      payload: { customConnectorId: connector.id },
+    };
+    const values = [
+      { key: "secret", kind: "secret" as const, value: randomUUID() },
+    ];
+    const first = await addCustomAccount(owner, connector.id, values);
+    const second = await addCustomAccount(
+      owner,
+      connector.id,
+      values,
+      "Second",
+    );
+    await addCustomAccount(owner, connector.id, values, undefined, first);
+    await rename(owner, target, second, "Renamed");
+    await setDefault(owner, target, second);
+    await deleteAccount(owner, target, second);
+    await flushWaitUntilForTest();
+    expect(
+      publishedChannelMessages(context.mocks, "connector:changed"),
+    ).toStrictEqual([notice, notice, notice, notice, notice, notice]);
+  });
+
   it("connector-accounts-022 projects a no-auth custom HTTP account as connected", async () => {
     const owner = newActor();
     const connector = await createCustomConnector(owner, {

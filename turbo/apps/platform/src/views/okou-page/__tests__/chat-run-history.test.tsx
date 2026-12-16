@@ -943,3 +943,74 @@ test("hiding the tab cancels an in-flight activity connection before a first fra
   });
   release.resolve();
 });
+
+test.each(["empty", "completed"])(
+  "a queued prompt starts activity in the same %s thread when claimed",
+  async (initial) => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1700);
+    const prior = crypto.randomUUID();
+    const events: MockChatEventInput[] =
+      initial === "empty"
+        ? []
+        : [
+            input(prior, 1, "Previous request"),
+            output(prior, 2, "Previous result"),
+            end(prior, 3),
+          ];
+    const stream =
+      context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
+    mockLiveDiagnostics({}, (send) => {
+      stream.resolve(send);
+    });
+    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+      return respond(200, { artifacts: [], nextCursor: null });
+    });
+    createChatRunFixtures(context).installRunChat({ chatEvents: events });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+    });
+    if (initial === "empty") {
+      await screen.findByRole("textbox", { name: "Message" });
+    } else {
+      await screen.findByText("Previous result");
+    }
+    const seq = events.length + 1;
+    const prompt = "Prepare the launch report";
+    const queued = crypto.randomUUID();
+    events.push(promptEvent({ id: queued, seqId: seq, text: prompt }));
+    publishRunUpdate();
+    await screen.findByText("Waiting in");
+    expect(stream.settled()).toBeFalsy();
+    const run = crypto.randomUUID();
+    events.push({ ...input(run, seq + 1, prompt), revokesEventId: queued });
+    publishRunUpdate();
+    await findEnabledButton("Stop");
+    const send = await stream.promise;
+    send({
+      panel: {
+        tasks: [
+          {
+            id: "review",
+            label: "Review the launch metrics",
+            status: "inProgress",
+          },
+        ],
+        connectors: [],
+        connections: [],
+      },
+    });
+    const rail = await screen.findByRole("complementary", {
+      name: "Run activity",
+    });
+    await within(rail).findByText("Review the launch metrics");
+    events.push(output(run, seq + 2, "Report ready"), end(run, seq + 3));
+    publishRunUpdate();
+    await screen.findByText("Report ready");
+    await waitFor(() => {
+      expect(rail).not.toBeInTheDocument();
+    });
+  },
+);

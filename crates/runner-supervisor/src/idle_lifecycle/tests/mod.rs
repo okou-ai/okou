@@ -22,7 +22,7 @@ use runner_storage::storage_fingerprints::StorageFingerprints;
 
 fn accepted_idle_pool(
     gate: ParkingGate,
-    native_generation_run_id: RunId,
+    source_run_id: RunId,
 ) -> (SharedIdlePool, Arc<ResourceBudget>, SandboxId) {
     let budget = Arc::new(ResourceBudget::new(2, 2048, 1.0, 0));
     let lease = ResourceBudget::try_reserve_lease(&budget, 2, 2048).unwrap();
@@ -32,8 +32,7 @@ fn accepted_idle_pool(
         pool.park(
             ParkedIdleCandidateBuilder::new("thread:job-idle", lease)
                 .with_sandbox_id(sandbox_id)
-                .with_source_run_id(native_generation_run_id)
-                .with_native_generation_run_id(native_generation_run_id)
+                .with_source_run_id(source_run_id)
                 .build()
         ),
         ParkResult::Parked
@@ -109,7 +108,7 @@ async fn claimed_exact_reservation_classifies_miss_without_mutation() {
             tx_bytes_per_sec: 1024,
         },
     };
-    for (reuse_key, profile, device_rate_limits, native_generation_run_id, expected) in [
+    for (reuse_key, profile, device_rate_limits, source_run_id, expected) in [
         (
             "missing-key",
             "vm0/default",
@@ -144,7 +143,7 @@ async fn claimed_exact_reservation_classifies_miss_without_mutation() {
             reuse_key,
             profile,
             &device_rate_limits,
-            native_generation_run_id,
+            source_run_id,
         )
         .await;
         assert!(matches!(miss, Err(reason) if reason == expected));
@@ -383,8 +382,6 @@ async fn destroy_idle_jobs_and_wait_reports_home_cache_promotion() {
         budget_lease: lease,
         source_ip: "10.0.0.1".into(),
         storage_fingerprints: StorageFingerprints::default(),
-        restored_session_identity: None,
-        native_generation_run_id: None,
         guest_timezone_intent: runner_lifecycle::guest_timezone::GuestTimezoneIntent::Unknown,
         home_image_size_bytes:
             runner_lifecycle::home_promotion::test_support::TEST_HOME_IMAGE_SIZE_BYTES,

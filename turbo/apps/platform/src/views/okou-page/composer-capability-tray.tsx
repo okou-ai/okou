@@ -50,6 +50,7 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ComposerDocumentTemplateCategories,
+  ComposerImageTemplateCategories,
   ComposerTaskTemplates,
 } from "./composer-task-chips.tsx";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
@@ -290,6 +291,7 @@ export function CapabilityTray(props: CapabilityTrayProps) {
     switches.data[FeatureSwitchKey.ComposerTrayCategories] ? (
     <KindTabsTray
       {...props}
+      imageCategories={switches.data[FeatureSwitchKey.ComposerImageCategories]}
       websiteCategories={
         switches.data[FeatureSwitchKey.ComposerWebsiteCategories]
       }
@@ -399,15 +401,19 @@ function CapabilityTabsTray({
  * panel's top edge or from the foot of that line, never from a strip of empty
  * tint below it (see `CapabilityTrayBody`). The panel clips to its own
  * corners, so a cover scrolled into a rounded corner follows the curve.
- * Document and, when enabled, Website have their own category filters.
+ * Document, Image and Website can each have their own category filters.
  */
 function KindTabsTray({
   signals,
   selected,
   closeButton,
   className,
+  imageCategories,
   websiteCategories,
-}: CapabilityTrayProps & { readonly websiteCategories: boolean }) {
+}: CapabilityTrayProps & {
+  readonly imageCategories: boolean;
+  readonly websiteCategories: boolean;
+}) {
   const offered = useGet(signals.taskChips.home.kindTabs$);
   const kinds = useTrayKinds(signals, selected);
   const titled = !offered || kinds.tabs === null;
@@ -432,6 +438,8 @@ function KindTabsTray({
       />
     ) : selected === "document" ? (
       <ComposerDocumentTemplateCategories signals={signals} />
+    ) : selected === "image" && imageCategories ? (
+      <ComposerImageTemplateCategories signals={signals} />
     ) : selected === "website" && websiteCategories ? (
       <ComposerWebsiteExamples signals={signals} />
     ) : (

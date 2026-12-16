@@ -179,7 +179,10 @@ import type {
   ChatQueueHeadContext,
   ChatQueueHeadRejection,
 } from "./chat-queue-run-assembly";
-import type { ChatThreadContinuation } from "./chat-session-continuity.service";
+import {
+  NATIVE_CONTEXT_RECOVERY_PROMPT,
+  type ChatThreadContinuation,
+} from "./chat-session-continuity.service";
 
 import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-context.service";
 import { WechatLaunchUnavailableError } from "./wechat-context.service";
@@ -1732,8 +1735,7 @@ export function createThreadClaimRunObjects(
           modelProvider,
         },
         runner: {
-          nativeContinuation:
-            args.threadContinuation.executionSnapshot.nativeContinuation,
+          continueSession: args.threadContinuation.continueSession,
           realAgentInPreview: args.realAgentInPreview,
           profile: launchSnapshot.runnerProfile,
           featureSwitchContext,
@@ -1951,7 +1953,7 @@ export function createThreadClaimRunObjects(
     ]);
     return ready && validSource;
   });
-  // The pick captured Memory alongside the predecessor session binding.
+  // The pick captured Memory alongside the predecessor placement.
   const memoryHead$ = computed(async (get) => {
     return decodeMemberMemoryHead((await get(preparation$)).memoryHead);
   });
@@ -2317,7 +2319,7 @@ export function createThreadClaimRunObjects(
       signal.throwIfAborted();
       const optimisticIsFirstRun =
         pickedEvent !== null &&
-        pickedEvent.thread.frameworkSessionRunId === null &&
+        pickedEvent.thread.predecessorRunId === null &&
         pickedEvent.preparation.promptHistory === "no_run_events";
       await timing.run.measure(
         "api_dispatch_prepare_launch_queue_observation",
@@ -2726,7 +2728,7 @@ export function createThreadClaimRunObjects(
       }
       return warmCapturedDirectRunCandidates(
         runnerCandidates,
-        pickedEvent.thread.frameworkSessionRunId,
+        pickedEvent.thread.predecessorRunId,
       );
     })();
     const context = (async () => {
@@ -2901,10 +2903,7 @@ const queueFirstAdmissionOutcome = Object.freeze({
   "org-full": "org_full",
 } as const);
 
-type PendingThreadContinuation = Pick<
-  ChatThreadContinuation,
-  "expected" | "admission"
->;
+type PendingThreadContinuation = Pick<ChatThreadContinuation, "admission">;
 /** Explicit facts the atomic launch persists; owners assemble them privately. */
 interface ThreadRunPersistenceArgs {
   readonly userId: string;
@@ -3084,18 +3083,6 @@ function returnedCteId(cte: ReturnedIdCte): SQL {
   return sql`(SELECT ${returnedCteColumn(cte, "id")} FROM ${cte})`;
 }
 
-function launchThreadContinuationCondition(
-  threadContinuation: ThreadRunPersistenceArgs["threadContinuation"],
-) {
-  const { expected, admission } = threadContinuation;
-  return and(
-    sql`${chatThreads.framework} IS NOT DISTINCT FROM ${expected.framework}::text`,
-    sql`${chatThreads.frameworkSessionId} IS NOT DISTINCT FROM ${expected.frameworkSessionId}::text`,
-    sql`${chatThreads.frameworkSessionRunId} IS NOT DISTINCT FROM ${expected.frameworkSessionRunId}::uuid`,
-    sql`${chatThreads.frameworkSessionRunId} IS NOT DISTINCT FROM ${admission.finalizingSourceRunId}::uuid`,
-  );
-}
-
 function launchThreadBindingCte({
   createArgs,
   identity,
@@ -3113,7 +3100,6 @@ function launchThreadBindingCte({
           eq(chatThreads.id, createArgs.chatThreadId),
           eq(chatThreads.userId, createArgs.userId),
           chatThreadOrganizationCondition(createArgs.orgId),
-          launchThreadContinuationCondition(createArgs.threadContinuation),
         ),
       ),
   );
@@ -3243,7 +3229,7 @@ interface ThreadRunnerFacts {
     | "userTimezone"
     | "runContext"
   >;
-  readonly nativeContinuation: ChatThreadContinuation["executionSnapshot"]["nativeContinuation"];
+  readonly continueSession: boolean;
   readonly realAgentInPreview?: boolean;
   readonly profile: string;
   readonly apiStartTime: number | undefined;
@@ -3266,7 +3252,7 @@ function prepareRunnerLaunch(input: {
       FeatureSwitchKey.OkouDebug,
       args.featureSwitchContext,
     ),
-    nativeContinuation: args.nativeContinuation,
+    continueSession: args.continueSession,
     nodeAccess: input.nodeAccess,
     piDelegation: isFeatureEnabled(
       FeatureSwitchKey.PiDelegation,
@@ -3386,7 +3372,9 @@ function buildThreadRunArgs(
     orgId: command.owner.orgId,
     userId: command.owner.userId,
     codexServiceTier: command.codexServiceTier,
-    prompt: prompt.userPrompt,
+    prompt: args.threadContinuation.recoverHistory
+      ? `${NATIVE_CONTEXT_RECOVERY_PROMPT}\n\n${prompt.userPrompt}`
+      : prompt.userPrompt,
     realAgentInPreview: command.realAgentInPreview,
     captureNetworkBodies: command.captureNetworkBodies,
     triggerSource: command.triggerSource,
@@ -3550,7 +3538,7 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
     profile: args.launch.profile,
     reuseKey: args.launch.reuseKey,
     predecessorRunId:
-      args.input.args.threadContinuation.expected.frameworkSessionRunId,
+      args.input.args.threadContinuation.admission.finalizingSourceRunId,
   };
 }
 
@@ -3623,32 +3611,6 @@ function pendingAtomicLaunchPlan(
     context,
     pendingLaunchBarrier(names),
   );
-  // Active owner -> Thread preserves the existing terminal lock order.
-  const startedThreadCte =
-    args.commit.initialOwner !== null
-      ? sql`, launch_started_thread AS (${chatThreadMutation({
-          kind: "runtime",
-          set: {
-            framework: null,
-            frameworkSessionId: null,
-            frameworkSessionRunId: context.rowsArgs.identity.runId,
-          },
-          where: sql`${and(
-            eq(chatThreads.id, sql`(SELECT chat_thread_id FROM launch_active)`),
-            eq(chatThreads.userId, args.commit.createArgs.userId),
-            chatThreadOrganizationCondition(args.commit.createArgs.orgId),
-            launchThreadContinuationCondition(
-              args.commit.createArgs.threadContinuation,
-            ),
-          )}`,
-        })})`
-      : sql.empty();
-  const startedThreadGuard =
-    args.commit.initialOwner !== null
-      ? sql` AND (CASE WHEN EXISTS (SELECT 1 FROM launch_active)
-          AND NOT EXISTS (SELECT 1 FROM launch_started_thread)
-          THEN '__TX0263_THREAD__' ELSE '0' END)::integer = 0`
-      : sql.empty();
   const earlierRunEvents = new QueryBuilder()
     .select({ id: chatEvents.id })
     .from(chatEvents)
@@ -3662,7 +3624,7 @@ function pendingAtomicLaunchPlan(
   const eligibility = launchQueueEligibility(args);
   return sql`WITH ${eligibility.capacityCte}${pendingLaunchPublicationCtes(args, eligibility.input)},
     ${sql.join(planned, sql`, `)},
-    launch_active AS (${active})${startedThreadCte}
+    launch_active AS (${active})
     SELECT CASE
       WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN 'pending'
       ${eligibility.capacityOutcome}
@@ -3673,7 +3635,7 @@ function pendingAtomicLaunchPlan(
         ${notExists(earlierRunEvents)}
       END AS "isFirstRun",
       (SELECT ${returnedCteColumn(context.updatedThread, "hidden")} FROM ${context.updatedThread}) AS "threadHidden"
-    WHERE (SELECT ${count()} FROM launch_active) >= 0${startedThreadGuard}`;
+    WHERE (SELECT ${count()} FROM launch_active) >= 0`;
 }
 
 function returnedCteColumn(cte: WithSubquery, name: string): SQL {

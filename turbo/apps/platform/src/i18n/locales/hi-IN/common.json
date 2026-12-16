@@ -2604,6 +2604,7 @@
     "templates": {
       "categories": {
         "illustration": "चित्रण",
+        "poster": "पोस्टर",
         "presentation": "प्रस्तुति",
         "video": "वीडियो",
         "website": "वेबसाइट",

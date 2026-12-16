@@ -13,16 +13,7 @@ export type ChatThreadInsertValues = Values<Thread>;
 type Update = Pick<PgUpdateConfig, "from"> & { readonly where: SQL };
 type RuntimeUpdate = Update & {
   readonly kind: "runtime";
-  readonly set: Values<
-    Pick<
-      Thread,
-      | "lastReadAt"
-      | "lastTerminalAt"
-      | "framework"
-      | "frameworkSessionId"
-      | "frameworkSessionRunId"
-    >
-  >;
+  readonly set: Values<Pick<Thread, "lastReadAt" | "lastTerminalAt">>;
 };
 interface Deletion {
   readonly kind: "delete";
@@ -153,8 +144,8 @@ function eventRow(event: ThreadListEvent, index: number) {
   )`;
 }
 
-// Keep the batched project write narrow. For other updates omit session
-// state and avoid copying large JSON payloads unless the event needs them.
+// Keep the batched project write narrow. For other updates avoid copying
+// large JSON payloads unless the event needs them.
 function returnedColumns(input: Publication) {
   const t = chatThreads;
   const columns = [t.id, t.userId, t.orgId, t.projectId];
@@ -297,21 +288,12 @@ export function chatThreadMutation(
     ) AS result`;
   }
   if (input.kind === "runtime") {
-    const {
-      lastReadAt,
-      lastTerminalAt,
-      framework,
-      frameworkSessionId,
-      frameworkSessionRunId,
-    } = input.set;
+    const { lastReadAt, lastTerminalAt } = input.set;
     // Project the allowlist explicitly. A widened object cannot smuggle a
     // sidebar column through a structurally compatible TypeScript type.
     const set = {
       lastReadAt,
       lastTerminalAt,
-      framework,
-      frameworkSessionId,
-      frameworkSessionRunId,
     };
     return sql`${threadWrite({ ...input, set })} RETURNING ${chatThreads.id}`;
   }

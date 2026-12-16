@@ -49,6 +49,7 @@ let rpcHostPreparation: ReturnType<typeof buildProcessEntry> | undefined;
 const CONFIG: PiSandboxAgentConfig = {
   runId: RUN_ID,
   sessionId: SESSION_ID,
+  continueSession: false,
   reportPreparationTiming: true,
   launchPayload: {
     schemaVersion: 1,
@@ -432,7 +433,7 @@ function occurrences(value: string, needle: string): number {
 async function startSandboxHost(args: {
   readonly root: string;
   readonly liveEnv?: NodeJS.ProcessEnv;
-  /** History the Runner restored from the run's `resumeSession`, if any. */
+  readonly continueSession?: boolean;
   readonly restoredJsonl?: string;
   readonly providerBaseUrl: string;
   readonly model?: "openrouter-v41" | "openrouter-luna";
@@ -465,6 +466,9 @@ async function startSandboxHost(args: {
     ...process.env,
     OKOU_RUN_ID: RUN_ID,
     ...args.liveEnv,
+    OKOU_PI_CONTINUE: String(
+      args.continueSession ?? args.restoredJsonl !== undefined,
+    ),
     OKOU_PI_SESSION_ID: SESSION_ID,
     OKOU_PI_LAUNCH_PAYLOAD_FILE: payloadFile,
     OKOU_PI_MODEL_CONFIG: JSON.stringify({
@@ -505,7 +509,7 @@ describe("sandbox Pi agent loop", () => {
     });
     try {
       const state = await host.state("startup-observation-state");
-      expect(state.sessionId).toBe(SESSION_ID);
+      expect(state.sessionId).toEqual(expect.any(String));
       await host.terminate();
       const records = host.preparationRecords();
       expect(
@@ -517,7 +521,6 @@ describe("sandbox Pi agent loop", () => {
           "cli_config",
           "cli_launch_payload",
           "cli_credentials",
-          "cli_session_file",
           "session_manager",
           "runtime_initialize",
           "resources_prompt",
@@ -971,17 +974,14 @@ describe("sandbox Pi agent loop", () => {
         type: "response",
         id: "sandbox-first-state",
       });
-      expect(state).toMatchObject({ sessionId: SESSION_ID, messageCount: 0 });
-      expect(String(state.sessionFile)).toBe(
-        join(
-          root,
-          ".pi",
-          "agent",
-          "sessions",
-          "--test--",
-          `${SESSION_ID}.jsonl`,
-        ),
+      expect(state).toMatchObject({
+        sessionId: expect.any(String),
+        messageCount: 0,
+      });
+      expect(String(state.sessionFile)).toContain(
+        join(root, ".pi", "agent", "sessions", "--test--"),
       );
+      expect(String(state.sessionFile)).toContain(String(state.sessionId));
 
       host.send({ id: "sandbox-first", type: "prompt", message: prompt });
       const request = await provider.nextRequest();
@@ -1034,7 +1034,7 @@ describe("sandbox Pi agent loop", () => {
       const skillDir = join(root, ".pi", "agent", "skills", "handoff-skill");
       const skillFile = join(skillDir, "SKILL.md");
       const skillBody = "Use the mounted handoff skill body for this request.";
-      let h0: string | undefined;
+      let previous: { file: string; id: unknown; contents: string } | undefined;
       let host: RpcHost | undefined;
       try {
         // Use the existing user-skill discovery root, without settings,
@@ -1050,13 +1050,13 @@ describe("sandbox Pi agent loop", () => {
         for (const turn of [1, 2]) {
           host = await startSandboxHost({
             root,
-            restoredJsonl: h0,
+            continueSession: turn === 2,
             providerBaseUrl: provider.baseUrl,
             model: "openrouter-luna",
           });
           const state = await host.state(`native-input-state-${turn}`);
           expect(state).toMatchObject({
-            sessionId: SESSION_ID,
+            sessionId: expect.any(String),
             // A fresh session has projected nothing yet. Once the first turn
             // has run, 0.86's single leading transcript system message is part
             // of the projection this count reports, alongside each completed
@@ -1067,18 +1067,12 @@ describe("sandbox Pi agent loop", () => {
             type: "response",
             id: `native-input-state-${turn}`,
           });
-          const installed = await readFile(String(state.sessionFile), "utf8");
-          // The first turn opens a fresh session; a resumed turn opens the
-          // Runner-restored H0, which must remain byte-for-byte intact.
-          if (h0 === undefined) {
-            expect(String(state.sessionFile)).toMatch(
-              new RegExp(`/${SESSION_ID}\\.jsonl$`),
+          if (previous) {
+            expect(state.sessionId).toBe(previous.id);
+            expect(state.sessionFile).toBe(previous.file);
+            expect(await readFile(previous.file, "utf8")).toBe(
+              previous.contents,
             );
-          } else {
-            expect(String(state.sessionFile)).toMatch(
-              new RegExp(`/restored-${SESSION_ID}\\.jsonl$`),
-            );
-            expect(installed).toBe(h0);
           }
 
           host.send({
@@ -1108,9 +1102,14 @@ describe("sandbox Pi agent loop", () => {
           await host.close();
           host = undefined;
 
-          h0 = await readFile(String(state.sessionFile), "utf8");
+          const h0 = await readFile(String(state.sessionFile), "utf8");
+          previous = {
+            file: String(state.sessionFile),
+            id: state.sessionId,
+            contents: h0,
+          };
           const persisted = MemoryPiSession.fromJsonl(h0);
-          expect(persisted.getSessionId()).toBe(SESSION_ID);
+          expect(persisted.getSessionId()).toBe(state.sessionId);
           expect(persisted.isSettledHistory()).toBe(true);
           const messages = persisted.buildSessionContext().messages;
           // 0.86 declares the prompt and tool loadout as one leading transcript

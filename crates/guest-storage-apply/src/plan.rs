@@ -145,7 +145,11 @@ fn append_storage_download_tasks(tasks: &mut Vec<DownloadTask<'_>>, entries: &[S
 
 fn append_artifact_download_tasks(tasks: &mut Vec<DownloadTask<'_>>, entries: &[ArtifactEntry]) {
     for (idx, entry) in entries.iter().enumerate() {
-        if entry.empty || entry.cached && Path::new(&entry.mount_path).is_dir() {
+        if entry.empty
+            || entry.cached
+                && crate::cleanup_directory::CleanupDirectory::open(Path::new(&entry.mount_path))
+                    .is_ok()
+        {
             continue;
         }
         if !is_valid_url(&entry.archive_url) {

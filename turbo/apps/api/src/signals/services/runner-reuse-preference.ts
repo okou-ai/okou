@@ -193,7 +193,6 @@ export function predecessorWarmHostnameSql(
     .where(
       and(
         eq(predecessorMeta.chatThreadId, chatThreads.id),
-        eq(predecessorMeta.lastRunId, chatThreads.frameworkSessionRunId),
         eq(predecessorMeta.runnerGroup, runnerGroup),
         eq(predecessorMeta.runnerProfile, DEFAULT_RUNNER_PROFILE),
         dispatchableRunnerCondition({

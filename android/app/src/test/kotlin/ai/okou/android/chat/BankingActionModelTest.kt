@@ -749,4 +749,62 @@ class BankingActionModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun activeWriteAndFailedWriteDistinguishSaveConnectAndRevoke() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(connected = false)
+                val model = createModel(store, api)
+                model.activate(key)
+                model.state.first { !it.reading && it.status != null }
+
+                val connectEntered = CompletableDeferred<Unit>()
+                val releaseConnect = CountDownLatch(1)
+                api.mutationStatus = 503
+                api.beforeWrite = {
+                    connectEntered.complete(Unit)
+                    assertTrue(releaseConnect.await(5, TimeUnit.SECONDS))
+                }
+                model.startConnect(key)
+                connectEntered.await()
+                assertEquals(BankingWrite.Connect, model.state.value.activeWrite)
+                assertTrue(model.state.value.busy)
+                releaseConnect.countDown()
+                model.state.first { !it.busy }
+                assertNull(model.state.value.activeWrite)
+                assertEquals(BankingWrite.Connect, model.state.value.failedWrite)
+
+                api.beforeWrite = {}
+                api.status = bankingStatusFixture(connected = true)
+                model.refresh()
+                model.state.first { !it.reading && it.status?.connection != null }
+                api.mutationStatus = 400
+                model.saveGrant(
+                    bankingRequest,
+                    setOf(BANK_ACCOUNT),
+                    SaveBankingGrantRequestDuration.VALUE_7D,
+                )
+                model.state.first { !it.busy }
+                assertNull(model.state.value.activeWrite)
+                assertEquals(BankingWrite.Save, model.state.value.failedWrite)
+
+                api.status = bankingStatusFixture(granted = true)
+                model.refresh()
+                model.state.first { !it.reading && it.activeGrant != null }
+                api.mutationStatus = 502
+                model.revokeGrant(checkNotNull(model.state.value.activeGrant))
+                model.state.first { !it.busy }
+                assertNull(model.state.value.activeWrite)
+                assertEquals(BankingWrite.Revoke, model.state.value.failedWrite)
+                store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
 }

@@ -27,16 +27,6 @@ export function chatThreadColumns() {
      * context, so the prompt is only applied once.
      */
     sourceScheduleRunId: uuid("source_schedule_run_id"),
-    /** Confirmed native identity; cleared when the next Run starts execution. */
-    framework: varchar("framework", { length: 64 }),
-    frameworkSessionId: varchar("framework_session_id", { length: 255 }),
-    /**
-     * Latest started Run, without a Run FK. Framework/session remain null until
-     * that Run confirms native identity; together they identify its native files.
-     * Continuation and resource discovery use this identity even after its
-     * settled Run is deleted; a non-null ID alone does not certify native files.
-     */
-    frameworkSessionRunId: uuid("framework_session_run_id"),
     /**
      * Slack-style watermark: the last timestamp up to which the user has read
      * messages in this thread. It normally advances to the latest run-finish

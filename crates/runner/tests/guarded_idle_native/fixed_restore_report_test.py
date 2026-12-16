@@ -39,7 +39,7 @@ class FixedRestoreReportTests(unittest.TestCase):
 
     def test_original_evidence_mutations_are_rejected(self):
         original=copy.deepcopy(self.witnesses)
-        changes=[lambda v:v[0]["evidence"].update(final_identity_verified=False),
+        changes=[lambda v:v[0]["evidence"].update(history_read=False),
             lambda v:v[0]["evidence"].update(history_hex="00"),
             lambda v:v[0]["evidence"]["physical_history"].update(path="/home/user/../different"),
             lambda v:v[1]["evidence"].update(guest_sync_completed=False),

@@ -343,9 +343,9 @@ not proof that the final database has no executable advisory acquisition.
 Use `chatThreadMutation()` from `@okouai/db/operations/chat-thread-mutation`
 for every application write to `chat_threads`, including writes inside CTEs.
 List changes must publish events from the affected rows in the same statement.
-Use the runtime variant only for read markers, terminal timestamps and session
-state. The delete variant calls the database function that finishes foreign key
-actions before reserving the event sequence. Keep that call inside the helper.
+Use the runtime variant only for read markers and terminal timestamps. The
+delete variant calls the database function that finishes foreign key actions
+before reserving the event sequence. Keep that call inside the helper.
 
 `api/no-direct-chat-thread-write` checks Drizzle targets, SQL templates and
 standalone SQL in the API and DB packages. Review computed table names and

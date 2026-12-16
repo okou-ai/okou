@@ -33,7 +33,6 @@ thiserror = { workspace = true, features = ["std"] }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }
 uuid = { workspace = true, features = ["std", "v4", "v5"] }
-zstd.workspace = true
 
 [dev-dependencies]
 cli-test-support = { workspace = true, features = ["test-support"] }

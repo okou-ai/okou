@@ -2609,7 +2609,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           orgId: setup.actor.orgId,
           chatThreadId: launched.threadId,
           failureReason: "unknown",
-          sessionId: null,
           framework: "claude-code",
           triggerSource: "web",
           selectedModel: CLAUDE_MODEL,

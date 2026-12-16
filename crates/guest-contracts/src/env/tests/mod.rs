@@ -150,7 +150,7 @@ fn run_payload_uses_camel_case_wire_keys() {
     let payload = RunPayload {
         prompt: "hello".to_string(),
         append_system_prompt: "system".to_string(),
-        native_continuation: "{}".to_string(),
+        continue_session: true,
         disallowed_tools: "WebFetch".to_string(),
         artifacts: "[]".to_string(),
         feature_flags: r#"{"flag":true}"#.to_string(),
@@ -165,7 +165,7 @@ fn run_payload_uses_camel_case_wire_keys() {
 
     assert_eq!(json["prompt"], "hello");
     assert_eq!(json["appendSystemPrompt"], "system");
-    assert_eq!(json["nativeContinuation"], "{}");
+    assert_eq!(json["continueSession"], true);
     assert_eq!(json["disallowedTools"], "WebFetch");
     assert_eq!(json["featureFlags"], r#"{"flag":true}"#);
     assert_eq!(
@@ -182,7 +182,7 @@ fn run_payload_fields_returns_logical_names_and_values() {
     let payload = RunPayload {
         prompt: "prompt".to_string(),
         append_system_prompt: "system".to_string(),
-        native_continuation: "{}".to_string(),
+        continue_session: true,
         disallowed_tools: "WebFetch".to_string(),
         artifacts: "[]".to_string(),
         feature_flags: r#"{"flag":true}"#.to_string(),
@@ -198,10 +198,6 @@ fn run_payload_fields_returns_logical_names_and_values() {
     assert_eq!(
         fields,
         [
-            RunPayloadField {
-                name: "nativeContinuation",
-                value: "{}"
-            },
             RunPayloadField {
                 name: PROMPT_RUN_PAYLOAD_FIELD,
                 value: "prompt"

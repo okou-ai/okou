@@ -6,6 +6,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConversationWorkspaceRequest.Browser as BrowserRequest
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +44,7 @@ internal constructor(
         val approval: ApprovalState = ApprovalState.Reading,
         val browserId: String? = null,
         val followup: FollowupState = FollowupState.Idle,
+        val reading: Boolean = approval == ApprovalState.Reading,
     )
 
     private val continuation = ChatActionContinuation(composer, history)
@@ -69,20 +71,41 @@ internal constructor(
     }
 
     internal fun deactivate(request: BrowserRequest) {
-        if (cards.deactivate(request)) pruneInactive(request)
+        if (!cards.deactivate(request)) return
+        val current = mutable.value[request]
+        val readingOnly =
+            current != null &&
+                current.reading &&
+                current.approval != ApprovalState.Applying &&
+                current.followup != FollowupState.Sending &&
+                inFlight[request.token] != request
+        if (readingOnly) {
+            cards.cancel(request)
+            mutable.update { entries ->
+                val latest = entries[request] ?: return@update entries
+                if (!latest.reading) entries
+                else entries + (request to latest.copy(reading = false))
+            }
+        }
+        pruneInactive(request)
     }
 
     internal fun cancel(request: BrowserRequest) {
         val entry = mutable.value[request]?.let { reconcile(request, it, history?.value) } ?: return
-        if (entry.approval != ApprovalState.Ready && entry.approval != ApprovalState.ApplyFailed) {
+        if (
+            entry.reading ||
+                (entry.approval != ApprovalState.Ready &&
+                    entry.approval != ApprovalState.ApplyFailed)
+        ) {
             return
         }
-        put(request, entry.copy(approval = ApprovalState.Canceled))
+        put(request, entry.copy(approval = ApprovalState.Canceled, reading = false))
         pruneInactive(request)
     }
 
     internal fun allow(request: BrowserRequest) {
         val entry = mutable.value[request]?.let { reconcile(request, it, history?.value) } ?: return
+        if (entry.reading) return
         val id = entry.browserId ?: return
         val continuing =
             entry.approval == ApprovalState.Authorized &&
@@ -134,7 +157,7 @@ internal constructor(
         val entry = mutable.value[request]
         if (
             cards.hasJob(request) ||
-                entry?.approval == ApprovalState.Reading ||
+                entry?.reading == true ||
                 entry?.approval == ApprovalState.Applying ||
                 entry?.followup == FollowupState.Sending
         ) {
@@ -157,28 +180,43 @@ internal constructor(
                     request.prompt != null &&
                     previous.followup.canSend
         if (!canRead) return
+        val preserveUsable =
+            previous != null &&
+                (previous.approval == ApprovalState.Ready ||
+                    previous.approval == ApprovalState.ApplyFailed ||
+                    previous.approval == ApprovalState.Authorized)
         cards.launchExclusive(
             key = request,
             onStarted = {
                 put(
                     request,
-                    (previous ?: Entry(ApprovalState.Reading)).copy(
-                        approval = ApprovalState.Reading,
-                    ),
+                    if (preserveUsable) previous.copy(reading = true)
+                    else
+                        (previous ?: Entry()).copy(
+                            approval = ApprovalState.Reading,
+                            reading = true,
+                        ),
                 )
             },
-            onFinally = { drainRefresh(request) },
+            onFinally = {
+                mutable.update { entries ->
+                    val latest = entries[request] ?: return@update entries
+                    if (!latest.reading) entries
+                    else entries + (request to latest.copy(reading = false))
+                }
+                drainRefresh(request)
+            },
         ) {
             try {
                 val entry =
-                    readWithBoundedRetry({ scope.isActive }) {
+                    readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
                         readBrowserEntry(request, previous)
                     }
+                ensureActive()
                 put(request, entry ?: Entry(ApprovalState.Unavailable))
             } catch (error: ApiFailure) {
-                val fallback =
-                    if (previous?.approval == ApprovalState.Authorized) ApprovalState.Authorized
-                    else ApprovalState.ReadFailed
+                ensureActive()
+                val fallback = if (preserveUsable) previous.approval else ApprovalState.ReadFailed
                 fail(request, previous ?: Entry(ApprovalState.Reading), error, fallback)
             }
         }
@@ -241,9 +279,9 @@ internal constructor(
         val settled = reconcile(request, entry, history?.value)
         val next =
             when {
-                settled.followup.isReceipt -> settled
+                settled.followup.isReceipt -> settled.copy(reading = false)
                 error.targetUnavailable() -> Entry(ApprovalState.Unavailable, entry.browserId)
-                else -> entry.copy(approval = fallback)
+                else -> entry.copy(approval = fallback, reading = false)
             }
         put(request, next)
         if (error.isWorkspaceSessionFailure()) onFailure(error)
@@ -274,7 +312,8 @@ internal constructor(
                 ApprovalState.Ready,
                 ApprovalState.ReadFailed,
                 ApprovalState.ApplyFailed -> entry.browserId != null
-                else -> return
+                ApprovalState.Reading -> false
+                ApprovalState.Applying -> return
             }
         val evicted = cards.keyToEvict(request, retain) ?: return
         mutable.update { it - evicted }

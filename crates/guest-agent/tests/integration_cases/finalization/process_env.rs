@@ -17,7 +17,6 @@ async fn success_finalization_uses_captured_startup_environment() {
     let history = "{\"type\":\"system\"}\n";
     std::fs::create_dir_all(history_path.parent().unwrap()).unwrap();
     std::fs::write(&history_path, history).unwrap();
-    guest_agent::paths::write_private(paths.session_id_file(), "startup-session").unwrap();
     let payload_file = crate::common::write_run_payload_file_for_test(
         &runtime_dir,
         &guest_contracts::env::RunPayload {
@@ -66,7 +65,6 @@ async fn success_finalization_uses_captured_startup_environment() {
     run_finalization_child(&mut command).await.unwrap();
 
     complete.assert_calls_async(1).await;
-    assert!(std::path::Path::new(paths.final_session_history_identity_file()).exists());
     assert!(std::path::Path::new(paths.system_log_file()).exists());
     assert!(std::path::Path::new(paths.sandbox_ops_file()).exists());
     assert!(
@@ -82,7 +80,7 @@ async fn captured_startup_environment_child() {
     assert_eq!(runtime.config.prompt, "startup finalization prompt");
     let finalization = guest_agent::finalization::prepare_finalization_for_runtime(
         &runtime,
-        &finalization_session_metadata(&runtime),
+        &guest_agent::session_metadata::CapturedSessionMetadata::for_test("startup-session"),
     )
     .await
     .unwrap();

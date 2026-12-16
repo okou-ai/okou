@@ -163,8 +163,8 @@ describe("chat-events-pi-activity", () => {
 
       expect(exec3.execution.cliAgentType).toBe("pi");
       expect(exec3.execution.piSessionId).toBe(run1.threadId);
-      expect(exec3.execution.nativeContinuation.sessionId).toBeNull();
-      expect(exec3.execution.nativeContinuation.generationRunId).toBeNull();
+      expect(exec3.execution.continueSession).toBeTruthy();
+
       expect(exec3.execution.nativeContinuation.recoveryPrompt).toContain(
         CHAT_RECOVERY_COMMAND_SNIPPET,
       );
@@ -603,10 +603,8 @@ describe("chat-events-pi-activity", () => {
       const exec2 = await chatActor.runExecution(run2.runId);
       expect(exec2.execution.cliAgentType).toBe("pi");
       expect(exec2.execution.piSessionId).toBe(run1.threadId);
-      expect(exec2.execution.nativeContinuation.sessionId).toBe(run1.threadId);
-      expect(exec2.execution.nativeContinuation.generationRunId).toBe(
-        run1.runId,
-      );
+      expect(exec2.execution.continueSession).toBeTruthy();
+
       expect(exec2.execution.nativeContinuation.recoveryPrompt).toContain(
         CHAT_RECOVERY_COMMAND_SNIPPET,
       );
@@ -663,11 +661,9 @@ describe("chat-events-pi-activity", () => {
       expect(claudeExec.execution.piSessionId).toBeUndefined();
       expect(claudeExec.execution.piLaunchConfig).toBeUndefined();
       expect(claudeExec.execution.piModelConfig).toBeUndefined();
-      expect(claudeExec.execution.nativeContinuation.sessionId).toBeNull();
-      expect(
-        claudeExec.execution.nativeContinuation.generationRunId,
-      ).toBeNull();
-      expect(claudeExec.execution.nativeContinuation.recoveryPrompt).toContain(
+      expect(claudeExec.execution.continueSession).toBeFalsy();
+
+      expect(claudeExec.execution.prompt).toContain(
         CHAT_RECOVERY_COMMAND_SNIPPET,
       );
     },

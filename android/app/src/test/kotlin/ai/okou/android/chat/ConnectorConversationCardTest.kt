@@ -855,6 +855,64 @@ class ConnectorConversationCardTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun permissionReviewShowsAlreadySatisfiedStatusAndPreservesChosenDurationAcrossRecomposition() {
+        val apiFixture = PermissionApi()
+        apiFixture.setGrant("github", "repo:read")
+        val batch = batchRequest()
+        val permission = batch.request.action as ConnectorConversationAction.Permissions
+        val satisfiedBlock =
+            batch.copy(
+                request =
+                    batch.request.copy(
+                        prompt = null,
+                        action =
+                            permission.copy(
+                                items = listOf(permission.items.first()),
+                                batch = false,
+                            ),
+                    ),
+            )
+        withPermissions(apiFixture) { service ->
+            val showSatisfied = mutableStateOf(true)
+            val showPending = mutableStateOf(false)
+            val recomposeTick = mutableStateOf(0)
+            renderConversation(service, send = { AcceptedInput(checkNotNull(it.threadId)) }) {
+                recomposeTick.value
+                if (showSatisfied.value) {
+                    ConnectorConversationCard(satisfiedBlock, "assistant-message", Modifier)
+                }
+                if (showPending.value) {
+                    ConnectorConversationCard(batch, "assistant-message-2", Modifier)
+                }
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Already allowed"), 10_000)
+            compose.onNodeWithText("Review").performClick()
+            // Hide the underlying card so "Already allowed" must come from the review sheet itself.
+            compose.runOnIdle { showSatisfied.value = false }
+            compose.onNodeWithText("Review").assertDoesNotExist()
+            compose.onNodeWithText("Already allowed").assertIsDisplayed()
+            compose.onNodeWithText("Close").performClick()
+
+            apiFixture.setGrant("github", null)
+            compose.runOnIdle { showPending.value = true }
+            compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 10_000)
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Access duration").performClick()
+            compose.onNodeWithText("7 days").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("7 days")
+
+            // Hide card and force recomposition; store-backed chosenDuration remains "7 days".
+            compose.runOnIdle {
+                showPending.value = false
+                recomposeTick.value++
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText("Access duration").assertTextContains("7 days")
+        }
+    }
+
     private fun withPermissions(apiFixture: PermissionApi, verify: (ConnectorService) -> Unit) {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture

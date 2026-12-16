@@ -10,7 +10,7 @@ use guest_contracts::agent_instructions::{
 };
 use guest_contracts::env::CliAgentTypeSelection;
 use guest_contracts::home_mount::HOME_DIR;
-use guest_contracts::storage_manifest::member_memory_mount;
+use guest_contracts::storage_manifest::MEMBER_MEMORY_DIR;
 use runner_storage::storage_plan::{StoragePlan, build_storage_plan};
 use runner_types::{storage_fingerprints::StorageFingerprints, types::ExecutionContext};
 use sandbox::{AgentInstructionsRequest, ExecResult, Sandbox};
@@ -92,7 +92,7 @@ pub(in crate::executor) fn plan_instruction_reuse(
     if plan.replaces_existing_file(&target, Path::new(HOME_DIR)) {
         return Ok(InstructionReusePlan::Repair);
     }
-    let memory_mount = member_memory_mount(selection.framework());
+    let memory_mount = MEMBER_MEMORY_DIR;
     Ok(InstructionReusePlan::Check(InstructionCheck {
         framework: framework.into(),
         check_memory_root: plan.needs_only_memory_root_check(memory_mount),
