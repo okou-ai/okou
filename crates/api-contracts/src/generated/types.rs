@@ -684,7 +684,7 @@ pub mod webhooks {
                 /// Optional sandbox identifier used by the run.
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub sandbox_id: Option<String>,
-                /// Native history and published file outputs saved with completion.
+                /// Writeback Storage outputs published with completion.
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub completion: Option<RequestCompletion>,
             }

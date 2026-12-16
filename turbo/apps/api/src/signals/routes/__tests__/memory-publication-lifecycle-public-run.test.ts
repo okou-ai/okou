@@ -344,7 +344,8 @@ test(
         versionId: prepared.versionId,
         fileCount: 1,
       });
-      // Guests before #57068 still send their native identity.
+      // Guests before #57068 still send their native identity. Remove this
+      // shape with identityRunCompletionMetadataSchema in webhooks.ts.
       await owner.webhooks.requestAgentComplete(
         {
           runId: first.run.runId,

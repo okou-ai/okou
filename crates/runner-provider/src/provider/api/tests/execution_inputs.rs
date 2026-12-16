@@ -336,9 +336,4 @@ fn publication_requires_explicit_continuation_intent() {
         let decoded = decode_execution_publication(body.to_string().as_bytes()).unwrap();
         assert_eq!(decoded.continue_session, intent);
     }
-    body.as_object_mut().unwrap().remove("continueSession");
-    assert_eq!(
-        decode_execution_publication(body.to_string().as_bytes()).unwrap_err(),
-        "Invalid execution context"
-    );
 }

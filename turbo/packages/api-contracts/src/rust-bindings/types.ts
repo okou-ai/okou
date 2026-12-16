@@ -733,9 +733,7 @@ export const rustTypeBindings = [
           ],
           sandboxId: ["Optional sandbox identifier used by the run."],
           diagnostics: ["Optional aggregate counters for the completed run."],
-          completion: [
-            "Native history and published file outputs saved with completion.",
-          ],
+          completion: ["Writeback Storage outputs published with completion."],
         },
       },
     ],

@@ -35,7 +35,7 @@ Archive keys and mounted version IDs remain unchanged. Home format 4 rejects
 older layouts. A rollback also discards incompatible cache entries.
 
 The API renders the profile instruction against the shared mount and always
-publishes `continueSession`. A local submission can still name an explicit
+publishes `continueSession`. A local submission can name an explicit
 session. A finalizing Home is selected by reuse key, profile and its unique
 producer independently of the CLI continuation decision.
 
