@@ -12,12 +12,11 @@ pub(super) fn is_subagent_event(event: &serde_json::Value) -> bool {
 }
 
 pub(super) fn has_background_agents(event: &serde_json::Value) -> bool {
-    event["subtype"] == "background_tasks_changed"
-        && event["tasks"].as_array().is_some_and(|tasks| {
-            tasks
-                .iter()
-                .any(|task| task["task_type"] == "local_agent" && task["ambient"] != true)
-        })
+    event["tasks"].as_array().is_some_and(|tasks| {
+        tasks
+            .iter()
+            .any(|task| task["task_type"] == "local_agent" && task["ambient"] != true)
+    })
 }
 
 /// Expose shared skills without replacing user files or persisting links in a cached Home.

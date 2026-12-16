@@ -35,8 +35,15 @@ async fn background_agent_waits_for_session_idle_within_the_original_cap()
     let mut offset = 0;
     for (events, trigger, status) in [
         (vec![&agents, &result], "total_cap", Success),
+        // Claude can report the parent idle while a background agent is still running.
+        (vec![&agents, &result, &idle], "total_cap", Success),
         // The parent can still be processing a notification after the last agent exits.
         (vec![&agents, &result, &empty], "total_cap", Success),
+        (
+            vec![&agents, &result, &idle, &empty, &follow_up, &idle],
+            "quiet_timeout",
+            Success,
+        ),
         (
             vec![&agents, &result, &empty, &follow_up, &idle],
             "quiet_timeout",

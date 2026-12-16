@@ -1380,6 +1380,7 @@ async fn execute_cli_inner(
     let mut pi_user_cancelled = false;
     let mut jsonl_result = None;
     let mut post_result_cleanup_jsonl_result: Option<JsonlResultSummary> = None;
+    let mut claude_background_agents_running = false;
     // Keep the event loop inside an async block so early `?` returns from
     // process-exit probes still await background usage probe cleanup.
     let loop_result: Result<Result<(), AgentError>, AgentError> = async {
@@ -1601,27 +1602,36 @@ async fn execute_cli_inner(
                                     }
                                 }
                             }
-                            let claude_system_event = runtime.framework == env::Framework::ClaudeCode
-                                && event.get("type").and_then(serde_json::Value::as_str) == Some("system");
-                            if claude_system_event {
-                                if event.get("subtype").and_then(serde_json::Value::as_str) == Some("session_state_changed") {
-                                    if event.get("state").and_then(serde_json::Value::as_str) == Some("idle") {
-                                        termination_runtime.resume_quiet_timeout(termination_deadline.as_mut());
-                                    }
-                                    continue;
+                            let claude_system_subtype = if runtime.framework == env::Framework::ClaudeCode
+                                && event.get("type").and_then(serde_json::Value::as_str) == Some("system")
+                            {
+                                event.get("subtype").and_then(serde_json::Value::as_str)
+                            } else {
+                                None
+                            };
+                            if claude_system_subtype == Some("session_state_changed") {
+                                // With CLAUDE_CODE_BG_TASKS_REPORT_RUNNING=0 the parent can
+                                // report idle while its background agents are still running.
+                                if !claude_background_agents_running
+                                    && event.get("state").and_then(serde_json::Value::as_str) == Some("idle")
+                                {
+                                    termination_runtime.resume_quiet_timeout(termination_deadline.as_mut());
                                 }
-                                // The task list empties before Claude processes the completion
-                                // notification. Only session idle ends that follow-up turn.
-                                if claude::has_background_agents(&event)
+                                continue;
+                            }
+                            if claude_system_subtype == Some("background_tasks_changed") {
+                                // An empty list precedes the notification turn. Wait for
+                                // the next idle event before resuming quiet cleanup.
+                                claude_background_agents_running = claude::has_background_agents(&event);
+                                if claude_background_agents_running
                                     && post_result_cleanup_jsonl_result
                                         .is_none_or(|result| result.status == JsonlResultStatus::Success)
                                 {
                                     termination_runtime.wait_for_idle();
                                 }
                             }
-                            if claude_system_event
+                            if claude_system_subtype == Some("init")
                                 && claude_publisher.is_none()
-                                && event.get("subtype").and_then(serde_json::Value::as_str) == Some("init")
                                 && let Some(id) = event.get("session_id").and_then(serde_json::Value::as_str)
                                 && guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id(id)
                             {
