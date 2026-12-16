@@ -1169,7 +1169,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       });
       const env = first.execution.platformEnvironment;
       expect(
-        parseDisabledPaidTools(env[DISABLED_PAID_TOOLS_ENV_VAR]).toSorted(),
+        [...parseDisabledPaidTools(env[DISABLED_PAID_TOOLS_ENV_VAR])].sort(),
       ).toStrictEqual(["image-generation", "scrape", "web-search"]);
       expect(env[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR]).toBe("true");
       expect(first.execution.appendSystemPrompt).not.toContain(
