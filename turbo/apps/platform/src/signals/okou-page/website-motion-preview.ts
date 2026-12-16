@@ -112,8 +112,7 @@ export const bindWebsitePreviews$ = onRef(
   }),
 );
 
-// A presentation clip is the bare scene. Only load it for deliberate hover or
-// keyboard focus, leaving the complete cover visible while browsing the grid.
+// Only load the animated cover on deliberate hover or keyboard focus.
 export const bindAmbientClip$ = onRef(
   command((_, video: HTMLVideoElement, signal: AbortSignal) => {
     const tile = video.closest("button");

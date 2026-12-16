@@ -45,7 +45,7 @@ export function ambientShowcase(item: BuiltinPresentationTemplateItem) {
   if (new URL(url).origin === window.location.origin) {
     return undefined;
   }
-  return { title, url, clip: url.replace(/\.html$/u, ".mp4") };
+  return { title, url, clip: url.replace(/\.html$/u, "-cover.mp4") };
 }
 
 export function hasPresentationTemplateThemes(
