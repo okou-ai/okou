@@ -5,22 +5,33 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -52,10 +63,9 @@ internal class ChatDraftAttachmentLayoutTest {
     private val interactive = mutableStateOf(true)
     private val opened = mutableListOf<ChatAttachmentReference>()
 
-    private fun withAttachment(
-        attachment: DraftChatAttachment,
-        fontScale: Float = 1f,
-        check: (ChatComposerModel) -> Unit,
+    private fun withDraft(
+        draft: EditableComposerDraft,
+        test: (ChatComposerModel) -> Unit,
     ) {
         ComposerApiFixture().use { fixture ->
             val journal = ComposerJournalStore(compose.activity, temporary.root)
@@ -73,10 +83,7 @@ internal class ChatDraftAttachmentLayoutTest {
                                     format = CURRENT_COMPOSER_JOURNAL_FORMAT,
                                     drafts =
                                         mapOf(
-                                            ServerDraftTarget().key to
-                                                EditableComposerDraft(
-                                                    attachments = listOf(attachment),
-                                                ),
+                                            ServerDraftTarget().key to draft,
                                         ),
                                 ),
                             )
@@ -99,32 +106,103 @@ internal class ChatDraftAttachmentLayoutTest {
                                 }
                             },
                         )[ChatComposerModel::class]
-                restoration.setContent {
-                    val density = Density(LocalDensity.current.density, fontScale)
-                    CompositionLocalProvider(
-                        LocalDensity provides density,
-                        LocalDestinationInteractive provides interactive.value,
-                    ) {
-                        OkouTheme {
-                            ChatDraftAttachments(
-                                model,
-                                listOf(attachment),
-                                emptyMap(),
-                                reselect = {},
-                                openUploaded = { opened.add(it) },
-                                remoteImages = null,
-                                threadId = "",
-                                openLocalPreview = { error("Unexpected full-screen preview") },
-                                restoreImage = null,
-                                onImageFocusRestored = {},
-                            )
-                        }
-                    }
-                }
-                check(model)
+                test(model)
             } finally {
                 viewModels.clear()
                 runBlocking { journal.close() }
+            }
+        }
+    }
+
+    private fun withAttachment(
+        attachment: DraftChatAttachment,
+        fontScale: Float = 1f,
+        check: (ChatComposerModel) -> Unit,
+    ) {
+        withDraft(EditableComposerDraft(attachments = listOf(attachment))) { model ->
+            restoration.setContent {
+                val density = Density(LocalDensity.current.density, fontScale)
+                CompositionLocalProvider(
+                    LocalDensity provides density,
+                    LocalDestinationInteractive provides interactive.value,
+                ) {
+                    OkouTheme {
+                        ChatDraftAttachments(
+                            model,
+                            listOf(attachment),
+                            emptyMap(),
+                            reselect = {},
+                            openUploaded = { opened.add(it) },
+                            remoteImages = null,
+                            threadId = "",
+                            openLocalPreview = { error("Unexpected full-screen preview") },
+                            restoreImage = null,
+                            onImageFocusRestored = {},
+                        )
+                    }
+                }
+            }
+            check(model)
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun crowdedNewChatKeepsDestinationAndMixedDraftActionsAboveTheKeyboard() {
+        val file =
+            ChatAttachmentReference(
+                "12345678-1234-4234-8234-123456789abc",
+                "notes.txt",
+                "text/plain",
+                4L,
+                "/notes",
+            )
+        val clips = List(4) { voiceReference(java.util.UUID.randomUUID().toString()) }
+        val draft =
+            EditableComposerDraft(
+                dirty = true,
+                text = "Review the findings and follow-up questions.\n".repeat(12),
+                attachments = (listOf(file) + clips).map { it.restoredAttachment() },
+            )
+        withDraft(draft) { model ->
+            val target = ComposerTarget()
+            compose.runOnUiThread { model.open(target) }
+            restoration.setContent {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.6f),
+                ) {
+                    OkouTheme {
+                        // The space left between the top bar and keyboard in a narrow window.
+                        Box(
+                            Modifier.width(320.dp).height(204.dp).testTag("viewport"),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            ChatComposerField(model, target, sendProjects = emptyList())
+                        }
+                    }
+                }
+            }
+            val name = "Attachment count 1, Voice message 4"
+            compose.waitUntilExactlyOneExists(hasContentDescription(name), 5_000)
+            val summary = compose.onNodeWithContentDescription(name).assertIsDisplayed()
+            val top = compose.onNodeWithTag("viewport").getUnclippedBoundsInRoot().top
+            val chip =
+                compose
+                    .onNodeWithTag("composer_destination")
+                    .assertIsDisplayed()
+                    .getUnclippedBoundsInRoot()
+            assertTrue(chip.top >= top)
+            assertTrue(chip.bottom <= summary.getUnclippedBoundsInRoot().top)
+            compose.onNodeWithContentDescription("Send").assertIsDisplayed()
+            summary.performClick()
+            compose.waitUntilExactlyOneExists(hasText("Done"), 5_000)
+            compose.onAllNodesWithContentDescription("Delete voice draft").assertCountEquals(4)
+            compose.onNodeWithContentDescription(file.filename).assertIsDisplayed()
+            compose.onNodeWithText("Done").performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription(name), 5_000)
+            compose.runOnIdle {
+                assertEquals(draft.text, model.uiState.value.entry(target).text)
+                assertEquals(5, model.uiState.value.attachments(target).size)
             }
         }
     }

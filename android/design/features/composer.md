@@ -61,9 +61,18 @@ with a 48 × 48dp attachment-count entry. Use an 18dp
 
 Follow the union of keyboard and navigation insets with the platform
 animation. Preserve the horizontal frame bounds when the keyboard opens.
-In chats, preserve the composer mode and text height cap.
-In very low remaining space allow the input region to scroll to
-attachments and Send. Messages use remaining height. When the user
+Keep the composer mode and text height cap. In New Chat, reserve the
+destination's touch area and gap below the top bar even as the keyboard
+rises. Give an inline recording its own 48dp row before sizing the editor.
+When the attachment and voice rows cannot fit above two text lines, or
+there are more than two clips, show one full-width 48dp summary above the
+editor. Show file and voice counts separately with Material folder and
+microphone symbols. Open the existing attachment sheet for all clips in
+order and the ordinary file strip. Keep the sheet open across IME changes.
+In short windows or with less than one row to spare, use the existing
+attachment-count button beside the editor for the combined draft instead.
+Allow scrolling when even the minimum input cannot fit. Messages use
+remaining height. When the user
 is at the end, keep following. During older reading keep its anchor.
 Jump placement follows [reading and live history](conversation.md#reading-and-live-history).
 Stop stays in the [conversation activity row](conversation.md#activity-and-stop).
@@ -109,7 +118,9 @@ action outside the finger. There is no lock or cancel bubble.
 | No speech, quota, failure or an edit during dictation | Keep the recording and the current editor text. |
 
 Show drafts above the editor with playback, conversion, deletion and upload
-retry. Bound the list height and keep the editor accessible. Each clip uses
+retry. Show up to two clips inline when space allows. In the attachment
+sheet keep every clip accessible by scrolling the sheet body. Return to
+the editor for dictation. Each clip uses
 the private attachment staging and retry lifecycle, with up to 32 clips and
 25 MiB of audio per message. Sync ordered clip IDs in a voice part, separate
 from ordinary file parts and draft attachments. Failed voice uploads block

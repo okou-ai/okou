@@ -175,8 +175,9 @@ title. Title matches full-screen entry titles: `headlineMedium` (28/36sp,
 weight 600) in regular height, with `bodyMedium` (14/20sp) supporting text
 12dp below. In compact height use start-aligned `titleLarge` (22/28sp,
 weight 600) welcome title without an avatar, 4dp to the body, and 12dp top
-and bottom spacing. Show [input](composer.md#input-layout) independently of
-the transcript's read state.
+and bottom spacing. Hide the greeting as a unit when the composer and
+keyboard leave too little room to display it in full. Show
+[input](composer.md#input-layout) independently of the transcript's read state.
 
 ### Trigger sources
 

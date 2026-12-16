@@ -17,11 +17,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -107,12 +104,7 @@ internal fun rememberVoiceControls(
 }
 
 @Composable
-internal fun VoiceComposer(
-    input: VoiceInput?,
-    model: ChatComposerModel,
-    clips: List<DraftChatAttachment>,
-    enabled: Boolean,
-) {
+internal fun VoiceComposerStatus(input: VoiceInput?) {
     val active = input?.capture
     val failure = input?.error ?: 0
     if (active != null && !active.holding) {
@@ -171,13 +163,20 @@ internal fun VoiceComposer(
         )
         LinearProgressIndicator(Modifier.fillMaxWidth())
     }
+}
+
+@Composable
+internal fun VoiceDrafts(
+    input: VoiceInput?,
+    model: ChatComposerModel,
+    clips: List<DraftChatAttachment>,
+    enabled: Boolean,
+    onConvert: () -> Unit,
+) {
     if (clips.isEmpty()) return
     val canEdit = enabled && input?.busy != true
     Column(
-        Modifier.fillMaxWidth()
-            .heightIn(max = 136.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for (clip in clips) {
@@ -199,7 +198,7 @@ internal fun VoiceComposer(
                             file,
                             seconds,
                             Modifier.weight(1f),
-                            enabled = active == null && input?.converting != true,
+                            enabled = input?.capture == null && input?.converting != true,
                         )
                         if (clip.failure == AttachmentFailure.UploadFailed) {
                             VoiceButton(R.drawable.ic_refresh, R.string.retry, canEdit) {
@@ -212,6 +211,7 @@ internal fun VoiceComposer(
                                 R.string.voice_text,
                                 canEdit && (file != null || clip.reference != null),
                             ) {
+                                onConvert()
                                 input.convert(clip)
                             }
                         }

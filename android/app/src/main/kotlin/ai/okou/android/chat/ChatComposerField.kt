@@ -537,7 +537,6 @@ internal fun ChatComposerField(
             }
         }
     val workflowCatalog = model.workflowCatalog
-    val showAttachmentCount = compactAttachments && attachments.isNotEmpty()
     val workflowState =
         key(workflowCatalog) {
             workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
@@ -920,11 +919,34 @@ internal fun ChatComposerField(
             )
             .testTag("chat_composer"),
     ) {
-        val textSpace = maxHeight - cardVerticalPadding * 2
+        // New Chat floats the destination above the card. Keep its touch target inside
+        // the space below the app bar, including while the chip is animating out.
+        val headroom =
+            if (sendProjects != null)
+                composerDestinationHeadroom(interactive = true) - ChatComposerTopInset
+            else 0.dp
+        val viewport =
+            (maxHeight - headroom).coerceAtLeast(
+                minOf(maxHeight, minimumTextHeight + cardVerticalPadding * 2),
+            )
+        val textSpace = viewport - cardVerticalPadding * 2
+        val recording = voice?.input?.capture?.holding == false
+        val layout =
+            composerAttachmentLayout(
+                textSpace = textSpace,
+                minimumTextHeight = minimumTextHeight,
+                lineHeight = lineHeight,
+                compact = compactAttachments,
+                hasFiles = attachments.isNotEmpty(),
+                clips = clips.size,
+                recording = recording,
+            )
+        val showAttachmentCount = layout.display == AttachmentDisplay.Count
         val availableTextHeight =
-            minOf(maximumTextHeight, textSpace).coerceAtLeast(minimumTextHeight)
+            minOf(maximumTextHeight, layout.textSpace).coerceAtLeast(minimumTextHeight)
         ComposerScroll(
             destination,
+            viewport,
             keepEditorAnchored = { inputFocused && textSpace >= minimumTextHeight },
         ) { cardAnchor ->
             Column(
@@ -1003,20 +1025,29 @@ internal fun ChatComposerField(
                         )
                     }
                 }
-                VoiceComposer(voice?.input, model, clips, editingEnabled)
+                VoiceComposerStatus(voice?.input)
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
                 val attachmentsOpen =
-                    if (attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
+                    if (state.attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
                 LaunchedEffect(dismissOverlaysToken) {
                     if (dismissOverlaysToken > 0) attachmentsOpen?.value = false
                 }
                 if (attachmentsOpen?.value == true)
-                    ChatDraftAttachmentsSheet(
-                        dismiss = { attachmentsOpen.value = false },
-                        content = { attachmentContent(0.dp) },
-                    )
-                else if (!compactAttachments && attachments.isNotEmpty())
-                    Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent(8.dp) }
+                    ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
+                        VoiceDrafts(voice?.input, model, clips, editingEnabled) {
+                            attachmentsOpen.value = false
+                        }
+                        if (attachments.isNotEmpty()) attachmentContent(0.dp)
+                    }
+                else if (layout.display == AttachmentDisplay.Summary && attachmentsOpen != null)
+                    ChatDraftAttachmentSummary(state.attachments, clips.size) {
+                        attachmentsOpen.value = true
+                    }
+                else if (layout.display == AttachmentDisplay.Inline) {
+                    VoiceDrafts(voice?.input, model, clips, editingEnabled) {}
+                    if (attachments.isNotEmpty())
+                        Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent(8.dp) }
+                }
                 Row(
                     Modifier.fillMaxWidth()
                         .padding(start = focusOutline, end = if (wide) 4.dp else 5.dp),
@@ -1099,7 +1130,7 @@ internal fun ChatComposerField(
                                 },
                     )
                     if (showAttachmentCount && attachmentsOpen != null)
-                        ChatDraftAttachmentCount(attachments) { attachmentsOpen.value = true }
+                        ChatDraftAttachmentCount(state.attachments) { attachmentsOpen.value = true }
                     // Scroll state saved by Compose belongs to this orientation.
                     key(shortWindow) {
                         val branchInputTransformation =
@@ -1503,6 +1534,37 @@ internal fun insertConversationFollowup(text: String, prompt: String): ComposerD
 
 internal val ChatComposerTopInset = 4.dp
 
+internal enum class AttachmentDisplay {
+    Inline,
+    Summary,
+    Count,
+}
+
+internal data class ComposerAttachmentLayout(val display: AttachmentDisplay, val textSpace: Dp)
+
+internal fun composerAttachmentLayout(
+    textSpace: Dp,
+    minimumTextHeight: Dp,
+    lineHeight: Dp,
+    compact: Boolean,
+    hasFiles: Boolean,
+    clips: Int,
+    recording: Boolean,
+): ComposerAttachmentLayout {
+    // Recording always has a full row. Keep a line of text even in compact windows.
+    val available = if (recording) textSpace - 48.dp else textSpace
+    if (!hasFiles && clips == 0)
+        return ComposerAttachmentLayout(AttachmentDisplay.Inline, available)
+    val room = available - minimumTextHeight
+    if (compact || room < 48.dp) return ComposerAttachmentLayout(AttachmentDisplay.Count, available)
+    // Reserve a thumbnail strip with insets and full voice rows. Replace a long list
+    // with one full-width control before it squeezes the editor down to a single line.
+    val rows = (if (hasFiles) 88.dp else 0.dp) + 56.dp * clips
+    return if (clips > 2 || room < rows + lineHeight)
+        ComposerAttachmentLayout(AttachmentDisplay.Summary, available - 48.dp)
+    else ComposerAttachmentLayout(AttachmentDisplay.Inline, available - rows)
+}
+
 internal fun composerHorizontalInset(window: IntSize) =
     when {
         isShortWindowHeight(window.height) -> 12.dp
@@ -1514,6 +1576,7 @@ internal fun composerHorizontalInset(window: IntSize) =
 @Composable
 private fun ComposerScroll(
     destination: ComposerDestination?,
+    viewport: Dp,
     keepEditorAnchored: () -> Boolean,
     content: @Composable (Modifier) -> Unit,
 ) {
@@ -1537,7 +1600,9 @@ private fun ComposerScroll(
         }
     ComposerDestinationOverlay(destination) { cardAnchor ->
         CompositionLocalProvider(LocalBringIntoViewSpec provides composerSpec) {
-            Column(Modifier.verticalScroll(scroll, reverseScrolling = true)) {
+            Column(
+                Modifier.heightIn(max = viewport).verticalScroll(scroll, reverseScrolling = true),
+            ) {
                 CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
                     content(cardAnchor)
                 }
