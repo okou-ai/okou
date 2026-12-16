@@ -584,6 +584,19 @@ function createDiscoveryTargets(
       };
     },
   );
+  const creationMembership$ = command(
+    ({ get }, observation: TargetObservation) => {
+      const inventory = get(model.inventoryState$);
+      const entry = inventory.entries.get(observation.id);
+      if (
+        inventory.epoch !== observation.epoch ||
+        entry?.generation !== observation.generation
+      ) {
+        return "retired";
+      }
+      return entry.membership?.member ?? null;
+    },
+  );
   const created$ = command(
     (
       { get, set },
@@ -592,8 +605,11 @@ function createDiscoveryTargets(
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
-      if (!get(active$)) {
-        return false;
+      if (
+        !get(active$) ||
+        set(creationMembership$, observation) === "retired"
+      ) {
+        return;
       }
       const dirty = new Set(get(dirty$));
       dirty.delete(target.id);
@@ -603,13 +619,9 @@ function createDiscoveryTargets(
       if (get(validating$) || scanning) {
         set(fullWanted$, true);
       }
-      return (
-        get(model.inventoryState$).entries.get(target.id)?.membership
-          ?.member === true
-      );
     },
   );
-  return { removed$, beginCreation$, created$ };
+  return { removed$, beginCreation$, created$, creationMembership$ };
 }
 
 function createDiscoveryEvents(
@@ -620,7 +632,13 @@ function createDiscoveryEvents(
   drain$: Command<Promise<void>, [AbortSignal]>,
 ) {
   const { active$, dirty$ } = nodes;
-  return command(
+  const refreshTarget$ = command(
+    async ({ get, set }, id: string, signal: AbortSignal) => {
+      set(dirty$, new Set(get(dirty$)).add(id));
+      await set(drain$, signal);
+    },
+  );
+  const event$ = command(
     async (
       { get, set },
       event: CdpEvent,
@@ -652,12 +670,12 @@ function createDiscoveryEvents(
       } else {
         set(lifecycle.commit$, { type: "metadata", target }, signal);
         if (!present) {
-          set(dirty$, new Set(get(dirty$)).add(id));
-          await set(drain$, signal);
+          await set(refreshTarget$, id, signal);
         }
       }
     },
   );
+  return { event$, refreshTarget$ };
 }
 
 /** One cold snapshot, owning target events, and bounded native invalidations. */
@@ -722,7 +740,7 @@ export function createTargetDiscovery(
     return { ...snapshot, inventory };
   });
   const targets = createDiscoveryTargets(nodes, model, lifecycle);
-  const event$ = createDiscoveryEvents(
+  const events = createDiscoveryEvents(
     nodes,
     model,
     lifecycle,
@@ -739,7 +757,7 @@ export function createTargetDiscovery(
     refreshMembers$,
     resume$: drain$,
     ...targets,
-    event$,
+    ...events,
     close$: lifecycle.close$,
   };
 }

@@ -208,6 +208,101 @@ test("browser-discovery-startup-036 A tab created during a sibling lookup surviv
     return expect(input()).toBeEnabled();
   });
 });
+
+async function startNewTab() {
+  const { cdp, openPage } = arrange();
+  await openPage();
+  await expectStreamingAt(first.url);
+  const creation = cdp.holdNextNative("createTab");
+  click(newTab());
+  await creation.received;
+  const close = await screen.findByLabelText("Close New tab");
+  return { cdp, creation, close };
+}
+
+async function holdCreatedMembership({
+  cdp,
+  creation,
+}: Awaited<ReturnType<typeof startNewTab>>) {
+  // Pause the window refresh after the native open has verified the blank page.
+  const refresh = cdp.holdNextNative("getWindow");
+  await creation.release();
+  await refresh.received;
+  const membership = cdp.holdNextMembership("created-1");
+  await refresh.release();
+  await membership.received;
+  return membership;
+}
+
+test("A temporary window lookup failure keeps the created page usable without duplicating it", async () => {
+  const tab = await startNewTab();
+  const membership = await holdCreatedMembership(tab);
+  await membership.releaseFailure("Window lookup failed");
+  await expectStreamingAt("");
+  selected("New tab");
+  expect(tab.cdp.targets).toStrictEqual([
+    first,
+    later,
+    sibling,
+    expect.objectContaining({ targetId: "created-1", url: "about:blank" }),
+  ]);
+});
+
+test("Closing a new tab before selection returns input to First without an error", async () => {
+  const tab = await startNewTab();
+  const close = tab.cdp.holdClose("created-1");
+  click(tab.close);
+  await close.received;
+  const membership = await holdCreatedMembership(tab);
+  await close.release();
+  await membership.release();
+  await expectStreamingAt(first.url);
+  selected(first.title);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(tab.cdp.targets).toStrictEqual([first, later, sibling]);
+  await textTo(tab.cdp, first.targetId, "after close");
+});
+
+test("Moving a new tab to another window leaves input on First", async () => {
+  const tab = await startNewTab();
+  const membership = await holdCreatedMembership(tab);
+  tab.cdp.move("created-1", sibling.windowId);
+  await membership.release();
+  await expectStreamingAt(first.url);
+  selected(first.title);
+  expect(screen.queryByLabelText("Close New tab")).toBeNull();
+  await textTo(tab.cdp, first.targetId, "after move");
+});
+
+async function holdNewTabRetry() {
+  const tab = await startNewTab();
+  const membership = await holdCreatedMembership(tab);
+  const retry = tab.cdp.holdNextMembership("created-1");
+  await membership.releaseFailure("Window lookup failed");
+  await retry.received;
+  return { cdp: tab.cdp, retry };
+}
+
+test("An unverified tab stays hidden after a second lookup failure and First remains usable", async () => {
+  const { cdp, retry } = await holdNewTabRetry();
+  await retry.releaseFailure("Window lookup failed");
+  await screen.findByRole("alert");
+  await expectStreamingAt(first.url);
+  selected(first.title);
+  expect(screen.queryByLabelText("Close New tab")).toBeNull();
+  await textTo(cdp, first.targetId, "after unavailable tab");
+});
+
+test("A new tab lookup finishing after an explicit selection keeps Later active", async () => {
+  const { cdp, retry } = await holdNewTabRetry();
+  click(screen.getByLabelText(later.title));
+  await expectStreamingAt(later.url);
+  await retry.release();
+  await expect(screen.findByLabelText("Close New tab")).resolves.toBeEnabled();
+  selected(later.title);
+  await textTo(cdp, later.targetId, "deliberate choice");
+});
+
 test("browser-discovery-startup-038 Destroying First leaves the viewer connecting until Later is discovered", async () => {
   const { cdp, openPage } = inventoryScan();
   const inventory = cdp.holdNextMembership(later.targetId);

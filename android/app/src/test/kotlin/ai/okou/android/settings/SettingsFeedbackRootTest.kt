@@ -204,7 +204,7 @@ class SettingsFeedbackRootTest {
         compose.onNodeWithText("This chat is too long").assertDoesNotExist()
         compose.activityRule.scenario.recreate()
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(compose.onNodeWithTag("message_input"))
+        back.assertSlides(compose.onNodeWithTag("message_input"))
         back.commit()
         compose.waitUntilExactlyOneExists(hasText("This chat is too long"), 10_000)
         compose.onNodeWithTag("message_input").assertTextContains("Source draft")

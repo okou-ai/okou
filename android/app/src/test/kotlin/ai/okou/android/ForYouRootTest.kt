@@ -265,7 +265,7 @@ class ForYouPredictiveBackRootTest : ForYouRootFixture() {
         val conversation = compose.onNodeWithTag("conversation")
         compose.waitUntil(10_000) { conversation.fetchSemanticsNodeOrNull() != null }
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(conversation)
+        back.assertSlides(conversation)
         back.commit()
         awaitText(FIRST_SUGGESTION_TITLE)
         conversation.assertDoesNotExist()

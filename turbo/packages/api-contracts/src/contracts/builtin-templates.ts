@@ -72,6 +72,7 @@ export const builtinWebsiteTemplateItemSchema = object({
   description: string().min(1),
   templateId: string().min(1),
   previewUrl: string().min(1),
+  previewVideoUrl: string().min(1).optional(),
   previewImageUrl: string().min(1),
 });
 

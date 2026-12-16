@@ -31,6 +31,27 @@ describe("builtin templates catalog", () => {
     expect(payload.workflows[0]).not.toHaveProperty("promptGuidance");
   });
 
+  it("delivers optional video previews alongside the website posters", () => {
+    const { websites } = builtinTemplatesResponseSchema.parse(
+      buildBuiltinTemplatesResponse(),
+    );
+    const clips = websites.filter((item) => {
+      return item.previewVideoUrl !== undefined;
+    });
+    expect(clips.length).toBeGreaterThan(0);
+    for (const item of clips) {
+      expect(item.previewVideoUrl).toMatch(
+        /^https:\/\/static\.vm0\.io\/vm0\/artifact-templates\/website\/motion\/[a-z-]+-[a-f0-9]{12}\.mp4$/u,
+      );
+      expect(item.previewImageUrl).toBeTruthy();
+    }
+    expect(
+      websites.some((item) => {
+        return !item.previewVideoUrl;
+      }),
+    ).toBe(true);
+  });
+
   it("keeps official preview allowlist synchronized with presentation and illustration catalogs", () => {
     for (const item of PRESENTATION_TEMPLATE_PICKER_ITEMS) {
       expect(isOfficialTemplatePreviewUrl(item.embedUrl), item.slug).toBe(true);

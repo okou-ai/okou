@@ -72,7 +72,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
         val back = PredictiveBackGesture(compose)
         val underlay = compose.onNodeWithText("Peer chat", substring = true, useUnmergedTree = true)
-        back.assertShrinks(conversation)
+        back.assertSlides(conversation)
         underlay.assertExists()
         compose.onNodeWithText("Peer chat", substring = true).assertDoesNotExist()
         back.cancel()
@@ -80,7 +80,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
         assertEquals(before, sourceReads.toList())
         compose.onNodeWithText("Peer transcript").assertIsDisplayed()
 
-        back.assertShrinks(conversation)
+        back.assertSlides(conversation)
         underlay.assertExists()
         back.commit()
         awaitText("Peer chat", partial = true)
@@ -120,14 +120,14 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
         val conversation = compose.onNodeWithTag("conversation").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
         val underlay = compose.onNodeWithText("Peer chat", substring = true, useUnmergedTree = true)
-        back.assertShrinks(conversation)
+        back.assertSlides(conversation)
         underlay.assertExists()
         compose.onNodeWithText("Peer chat", substring = true).assertDoesNotExist()
         back.cancel()
         underlay.assertDoesNotExist()
         compose.onNodeWithText("Peer transcript").assertIsDisplayed()
 
-        back.assertShrinks(conversation)
+        back.assertSlides(conversation)
         underlay.assertExists()
         back.commit()
         awaitText("Peer chat", partial = true)
@@ -160,7 +160,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
         val back = PredictiveBackGesture(compose)
         val peerUnderlay =
             compose.onNodeWithText("Back to personal", substring = true, useUnmergedTree = true)
-        back.assertShrinks(conversation)
+        back.assertSlides(conversation)
         peerUnderlay.assertExists()
         compose.onNodeWithText("Back to personal", substring = true).assertDoesNotExist()
         back.commit()
@@ -168,7 +168,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
         val personalUnderlay =
             compose.onNodeWithText("Peer chat", substring = true, useUnmergedTree = true)
-        back.assertShrinks(conversation)
+        back.assertSlides(conversation)
         personalUnderlay.assertExists()
         compose.onNodeWithText("Peer chat", substring = true).assertDoesNotExist()
         back.commit()
@@ -273,7 +273,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
         back.commit()
         awaitText("Jump inside peer", partial = true)
 
-        back.assertShrinks(conversation)
+        back.assertSlides(conversation)
         olderThread.assertExists()
         back.commit()
         awaitText("Project update", partial = true)
@@ -305,7 +305,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
         val back = PredictiveBackGesture(compose)
         val source =
             compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
-        back.assertShrinks(conversation)
+        back.assertSlides(conversation)
         source.assertExists()
         compose.onNodeWithText("Project update", substring = true).assertDoesNotExist()
         back.commit()

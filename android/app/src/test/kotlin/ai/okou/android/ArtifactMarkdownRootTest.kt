@@ -68,7 +68,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
 
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(compose.onNodeWithContentDescription("Back to artifact preview"))
+        back.assertSlides(compose.onNodeWithContentDescription("Back to artifact preview"))
         compose.onNode(image, useUnmergedTree = true).assertExists()
         compose.onNode(image).assertDoesNotExist()
         back.commit()
@@ -96,7 +96,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         viewer.assertIsDisplayed()
         assertEquals(paneWidth, viewport.getUnclippedBoundsInRoot().width)
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(compose.onNodeWithContentDescription("Back to artifact preview"))
+        back.assertSlides(compose.onNodeWithContentDescription("Back to artifact preview"))
         back.commit()
         compose.waitUntilExactlyOneExists(image and isFocused(), 10_000)
     }
@@ -686,7 +686,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_transform"), 10_000)
 
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(compose.onNodeWithContentDescription("Back"))
+        back.assertSlides(compose.onNodeWithContentDescription("Back"))
         compose.onNode(diagram, useUnmergedTree = true).assertExists()
         compose.onNode(diagram).assertDoesNotExist()
         back.commit()

@@ -34,6 +34,10 @@ import {
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
 import { ComposerVisualizationOptions } from "./composer-visualization-options.tsx";
+import {
+  TemplateCoverImage,
+  TemplatePreviewGroup,
+} from "./website-motion-preview.tsx";
 import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
 
 /**
@@ -71,6 +75,7 @@ const TASK_TEMPLATE_SHELF = {
 function ComposerTemplateCover({
   title,
   coverUrl,
+  previewVideoUrl,
   ratio,
   documentPage,
   onSelect,
@@ -78,6 +83,7 @@ function ComposerTemplateCover({
 }: {
   readonly title: string;
   readonly coverUrl: string | null;
+  readonly previewVideoUrl?: string;
   readonly ratio: string;
   /**
    * A document's first page sits on the tile's ground, cropped at the bottom.
@@ -106,11 +112,9 @@ function ComposerTemplateCover({
             hasMorePages={documentPage.hasMorePages}
           />
         ) : coverUrl ? (
-          <img
-            src={coverUrl}
-            alt=""
-            loading="lazy"
-            className="h-full w-full object-cover object-center"
+          <TemplateCoverImage
+            coverUrl={coverUrl}
+            previewVideoUrl={previewVideoUrl}
           />
         ) : (
           <Image size={24} aria-hidden />
@@ -144,7 +148,8 @@ function ComposerTemplateShelf({
   };
   const label = labels[task];
   return (
-    <div
+    <TemplatePreviewGroup
+      websiteRevision={task === "website" ? String(previews.length) : undefined}
       className="flex min-w-0 flex-col gap-3"
       role="group"
       aria-label={label}
@@ -157,7 +162,7 @@ function ComposerTemplateShelf({
         previews={previews}
         isLoading={builtinLoading}
       />
-    </div>
+    </TemplatePreviewGroup>
   );
 }
 
@@ -241,6 +246,7 @@ function ComposerTemplateRail({
                   key={preview.slug}
                   title={preview.title}
                   coverUrl={preview.coverUrl}
+                  previewVideoUrl={websiteItem?.previewVideoUrl}
                   ratio={ratio}
                   onPreview={
                     websiteItem === null

@@ -11,8 +11,6 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
 import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
@@ -826,6 +824,7 @@ describe("Native Computer Use session authentication", () => {
           supportedCapabilities: [
             "node.tunnel.v2",
             "node.team.v1",
+            "node.update.v1",
             "node.resources.v1",
             "node.webrtc.v1",
             "node.webrtc.managed.v1",
@@ -966,11 +965,6 @@ describe("Native Computer Use session authentication", () => {
         return [event.action, event.details.displayName];
       });
     };
-    for (const actor of [owner, recipient]) {
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.AuditEvents]: true,
-      });
-    }
     setProviderAuthority(recipient, "sess_" + recipient.userId);
     setAuthToken(owner, "sess_" + owner.userId);
     const share = () => {
@@ -1495,6 +1489,11 @@ describe("Native Computer Use session authentication", () => {
     signInDesktop(recipient);
     await expect(list()).resolves.toMatchObject({
       sharedWithMe: true,
+      software: {
+        product: "node",
+        version: "1.12.0",
+        supportsRemoteUpdate: false,
+      },
       ownerAccess: true,
       supportsResources: true,
       accessAllowed: false,
@@ -1508,6 +1507,10 @@ describe("Native Computer Use session authentication", () => {
         { service: "fs", action: "ask", expiresAt: null },
       ]),
     });
+    await accept(
+      devices.update({ headers, params, body: { currentVersion: "1.12.0" } }),
+      [404],
+    );
     await accept(
       devices.rename({ headers, params, body: { displayName: "Hijacked" } }),
       [404],
@@ -1525,9 +1528,6 @@ describe("Native Computer Use session authentication", () => {
       }),
       [404],
     );
-    await updateFeatureSwitchesForUser(context, recipient, {
-      [FeatureSwitchKey.AuditEvents]: true,
-    });
     const view = (await accept(terminal(), [200])).body;
     expect(view.authorization.localPort).toBeNull();
     expect(view.grant.sub).toBe(owner.orgId + ":" + recipient.userId);

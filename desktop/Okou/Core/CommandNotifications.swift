@@ -16,6 +16,7 @@ public enum CommandNotificationEvent: Sendable {
   case ready
   case pipeWake(JSONValue)
   case rtcSignal(String, JSONValue)
+  case updateRequested
   case accessChanged
   case agentAccessRevoked
   case accessRevoked

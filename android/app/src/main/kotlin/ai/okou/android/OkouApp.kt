@@ -29,6 +29,7 @@ import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ChatModelPickerState
 import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
@@ -57,6 +58,7 @@ import ai.okou.android.chat.ConversationShareChrome
 import ai.okou.android.chat.ConversationShareSelectAll
 import ai.okou.android.chat.ConversationShareSheet
 import ai.okou.android.chat.ConversationToolbarActions
+import ai.okou.android.chat.ConversationToolbarActionsButton
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.ForYouRowKey
 import ai.okou.android.chat.HistoryPhase
@@ -4620,6 +4622,85 @@ internal fun OkouApp(
                                     R.string.artifact_return_preview
                                 else R.string.back,
                             )
+                        val liveBarActive = currentMain && shareVisit == null
+                        val liveChrome =
+                            if (currentMain) {
+                                WorkspaceDetailChromeSnapshot(
+                                    title = detailTitle(target, thread),
+                                    barModel = barModel.takeIf { liveBarActive },
+                                    projectSubtitle = projectSubtitle.takeIf { liveBarActive },
+                                    queueCount =
+                                        if (liveBarActive) queueCountState?.value ?: 0 else 0,
+                                    hasToolbarActions = liveBarActive && actionableThread != null,
+                                    forkSource = forkSource,
+                                )
+                            } else null
+                        val retainedLiveChrome = retainLivePageContent(currentMain, liveChrome)
+                        val pageChrome =
+                            liveChrome
+                                ?: retainedLiveChrome
+                                ?: run {
+                                    val underlayProjectId =
+                                        (page.target as? WorkspaceTarget.NewChat)?.projectId
+                                            ?: pageThread?.projectId
+                                    val underlayProjectSubtitle = underlayProjectId?.let { id ->
+                                        projects.firstOrNull { it.id == id }?.name
+                                            ?: awaitingProjectChildren[id]?.name
+                                    }
+                                    val underlayConversationModel =
+                                        if (chats != null && pageThread != null) {
+                                            val edits by
+                                                remember(listState, pageThread.id) {
+                                                    derivedStateOf(structuralEqualityPolicy()) {
+                                                        listState.value.conversationModelEdits[
+                                                                pageThread.id,
+                                                            ]
+                                                    }
+                                                }
+                                            ConversationModelControls(chats, pageThread, edits)
+                                        } else null
+                                    val underlayBarModel =
+                                        rememberChatModelPicker(
+                                                defaultModel,
+                                                underlayConversationModel,
+                                                pageDraft,
+                                                composerInput,
+                                            )
+                                            ?.takeIf {
+                                                page.target != WorkspaceTarget.ForYou &&
+                                                    workspaceReady &&
+                                                    it.visible &&
+                                                    it.selectionKnown &&
+                                                    (pageDraft != null || pendingNewChat == null)
+                                            }
+                                    val underlayQueueCount =
+                                        if (
+                                            runControlModel != null &&
+                                                runHistory != null &&
+                                                pageThread != null
+                                        ) {
+                                            rememberConversationQueueCount(
+                                                    runControlModel,
+                                                    runHistory,
+                                                    pageThread.id,
+                                                )
+                                                .value
+                                        } else 0
+                                    WorkspaceDetailChromeSnapshot(
+                                        title = detailTitle(page.target, pageThread),
+                                        barModel = underlayBarModel,
+                                        projectSubtitle = underlayProjectSubtitle,
+                                        queueCount = underlayQueueCount,
+                                        hasToolbarActions = pageThread != null,
+                                        forkSource =
+                                            pageThread?.takeIf {
+                                                workspaceReady &&
+                                                    draftsLoaded &&
+                                                    pageShareVisit == null &&
+                                                    pageReplyShare == null
+                                            },
+                                    )
+                                }
                         if (
                             (page.target != WorkspaceTarget.List || wideWelcome) &&
                                 !(page.target == WorkspaceTarget.ForYou && compactForYouEditor)
@@ -4627,7 +4708,17 @@ internal fun OkouApp(
                             if (currentMain) workspaceDetailBar(page.key)
                             else
                                 WorkspaceDetailTopBar(
-                                    title = detailTitle(page.target, pageThread),
+                                    title = pageChrome.title,
+                                    titleActionModifier =
+                                        pageChrome.barModel?.let {
+                                            Modifier.chatModelSelector(it) {}
+                                        },
+                                    subtitle = {
+                                        ChatModelSubtitle(
+                                            pageChrome.barModel,
+                                            pageChrome.projectSubtitle,
+                                        )
+                                    },
                                     titleStyle =
                                         if (pageConversationTitle) conversationTitleStyle
                                         else MaterialTheme.typography.titleLarge,
@@ -4637,6 +4728,23 @@ internal fun OkouApp(
                                         if (pageConversationTitle && window.width < 360) 8.dp
                                         else 12.dp,
                                     noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+                                    actions =
+                                        if (
+                                            pageChrome.queueCount > 0 ||
+                                                pageChrome.hasToolbarActions
+                                        ) {
+                                            {
+                                                if (pageChrome.queueCount > 0) {
+                                                    ConversationQueueButton(
+                                                        pageChrome.queueCount,
+                                                        onClick = {},
+                                                    )
+                                                }
+                                                if (pageChrome.hasToolbarActions) {
+                                                    ConversationToolbarActionsButton(onClick = {})
+                                                }
+                                            }
+                                        } else null,
                                 )
                         }
                         val contentWidth =
@@ -4795,12 +4903,15 @@ internal fun OkouApp(
                                             onForkReply =
                                                 if (
                                                     hasComposer &&
-                                                        forkSource != null &&
-                                                        forkSource.id == threadId
+                                                        pageChrome.forkSource != null &&
+                                                        pageChrome.forkSource.id == threadId
                                                 ) {
                                                     { output ->
                                                         composer
-                                                            .startFork(forkSource, output)
+                                                            .startFork(
+                                                                pageChrome.forkSource,
+                                                                output,
+                                                            )
                                                             .also {
                                                                 if (it) cancelNotificationRouting()
                                                             }
@@ -5243,3 +5354,12 @@ internal fun OkouApp(
         }
     }
 }
+
+private data class WorkspaceDetailChromeSnapshot(
+    val title: String,
+    val barModel: ChatModelPickerState?,
+    val projectSubtitle: String?,
+    val queueCount: Int,
+    val hasToolbarActions: Boolean,
+    val forkSource: ConfirmedChat?,
+)

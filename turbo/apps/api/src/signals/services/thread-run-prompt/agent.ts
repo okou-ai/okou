@@ -35,7 +35,7 @@ export function agentInstructions(
       buildAgentToolsPrompt(tools),
       tools.markdownHtmlPreviewEnabled &&
         (contextType === "web" || contextType === "agent_run") &&
-        "Inline visuals in web chat: see okou run context for html-preview rules.",
+        "Use tables for values, Mermaid for flows, html-preview for charts, artifacts for interaction. See okou run context.",
       personalScopePrompt(framework),
       limited &&
         `Free: above ${FREE_PRESENTATION_SLIDE_LIMIT} slides stop before planning. Offer ${FREE_PRESENTATION_SLIDE_LIMIT} and return okou upgrade pro --presentation-limit URL.`,

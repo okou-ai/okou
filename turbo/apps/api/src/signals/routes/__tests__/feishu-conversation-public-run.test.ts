@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -8,6 +9,7 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createBddApi } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import {
   createFeishuPublicInbox,
   expectFeishuFile,
@@ -44,6 +46,9 @@ test(
 
 async function chatAndReply(platform: FeishuPlatform) {
   const inbox = await createFeishuPublicInbox(context, platform);
+  await updateFeatureSwitchesForUser(context, inbox.admin, {
+    [FeatureSwitchKey.MarkdownHtmlPreview]: true,
+  });
   const prompt = "Review the pending release tasks";
   const incoming = inbox.message(prompt);
   inbox.history.chat.push(
@@ -63,6 +68,10 @@ async function chatAndReply(platform: FeishuPlatform) {
   expect(execution.prompt).toContain("The release is scheduled for Thursday");
   expect(execution.prompt).toContain("The checklist is ready");
   expect(execution.appendSystemPrompt).not.toContain(prompt);
+  expect(execution.appendSystemPrompt).not.toContain("html-preview");
+  expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
+    "html-preview",
+  );
   expect(JSON.stringify(await inbox.projected(execution))).toContain(
     `"kind":"${platform}"`,
   );

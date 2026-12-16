@@ -95,7 +95,6 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     args.artifactThreePointTimingEnabled &&
       "Artifacts: `okou run mark --help` before research. Mark research-start immediately before research and generation-start immediately before creation. Never block or retry marks.",
     "Honor explicit format and templates. Default to Markdown for text, HTML for interaction. Read okou generate <type> --help before authoring (slides: okou generate presentation --help).",
-    args.markdownHtmlPreviewEnabled && "Markdown: static html-preview blocks.",
     isManagedToolEnabled("image-generation", args.disabledPaidTools) &&
       "Built-in images: okou generate image --help.",
     "Sites: verify okou host screenshot before --preview, check previewImageUrl. Domains: okou host domain --help. Share/edit: okou artifact --help. Preserve access and URL. Reject conflicts.",
