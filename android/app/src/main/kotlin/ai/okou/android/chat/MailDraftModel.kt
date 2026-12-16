@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -211,8 +212,7 @@ internal constructor(
                 .distinctUntilChanged()
                 .collect { (batch, bounce) ->
                     if (batch == null && bounce == null) return@collect
-                    val current = mutableSwitches.value
-                    mutableSwitches.value =
+                    mutableSwitches.update { current ->
                         Switches(
                             batchEnabled = batch ?: current.batchEnabled,
                             bounceEnabled =
@@ -223,6 +223,7 @@ internal constructor(
                                 },
                             failed = if (batch != null && bounce != null) false else current.failed,
                         )
+                    }
                 }
         }
     }
@@ -274,11 +275,11 @@ internal constructor(
                 current.copy(presented = true) == request &&
                     overlay.overlays.show(ConversationAuthorizationOwner.MailDraft)
             )
-                reconnecting.value = request
+                reconnecting.update { request }
             return
         }
         if (!overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, request.slug)) return
-        reconnecting.value = request
+        reconnecting.update { request }
     }
 
     internal fun closeReconnect(draftId: String): Boolean {
@@ -292,7 +293,7 @@ internal constructor(
     }
 
     private fun clearReconnect(overlay: ConversationConnectorAuthorization) {
-        reconnecting.value = null
+        reconnecting.update { null }
         overlay.release(ConversationAuthorizationOwner.MailDraft)
     }
 
@@ -301,7 +302,10 @@ internal constructor(
         if (draftId != null && draftId != current.draftId) return
         if (!closeReconnect(current.draftId)) {
             overlayAuthorization?.overlays?.close(ConversationAuthorizationOwner.MailDraft)
-            reconnecting.value = current.copy(presented = false)
+            reconnecting.update {
+                it?.takeIf { item -> item.draftId == current.draftId }?.copy(presented = false)
+                    ?: it
+            }
         }
     }
 
@@ -334,7 +338,7 @@ internal constructor(
     internal fun unmountSwitches() {
         // A pause keeps mounted content. A new visit must confirm bounce visibility again.
         if (--mountedSwitchObservers == 0) {
-            mutableSwitches.value = mutableSwitches.value.copy(bounceEnabled = false)
+            mutableSwitches.update { it.copy(bounceEnabled = false) }
         }
     }
 
@@ -376,23 +380,25 @@ internal constructor(
         }
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
-                mutableSwitches.value = mutableSwitches.value.copy(failed = false)
+                mutableSwitches.update { it.copy(failed = false) }
                 try {
                     val enabled =
                         readWithBoundedRetry({ resumedSwitchObservers > 0 }) {
                             featureSwitches.read()
                         }
                     currentCoroutineContext().ensureActive()
-                    mutableSwitches.value =
+                    mutableSwitches.update {
                         Switches(
                             batchEnabled = "mailBatchSend" in enabled,
                             bounceEnabled = "mailBounceStatus" in enabled,
                         )
+                    }
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
-                    mutableSwitches.value =
+                    mutableSwitches.update {
                         if (error.isWorkspaceSessionFailure()) Switches(failed = true)
-                        else mutableSwitches.value.copy(failed = true)
+                        else it.copy(failed = true)
+                    }
                     report(error)
                 } finally {
                     if (switchRead === currentCoroutineContext()[Job]) {
@@ -420,16 +426,17 @@ internal constructor(
         visibleBatches.leave(id)
         if (id in visibleBatches.keys) return
         batchReads.remove(id)?.job?.cancel()
-        batchEntries.value = batchEntries.value - id
-        if (mutableBatchActions.value[id]?.busy != true) {
-            mutableBatchActions.value = mutableBatchActions.value - id
+        batchEntries.update { it - id }
+        mutableBatchActions.update { actions ->
+            if (actions[id]?.busy != true) actions - id else actions
         }
     }
 
     internal fun clearBatchActionResult(batchId: String) {
-        val current = mutableBatchActions.value[batchId] ?: return
-        if (current.busy || current.result == null) return
-        mutableBatchActions.value = mutableBatchActions.value - batchId
+        mutableBatchActions.update { actions ->
+            val current = actions[batchId] ?: return@update actions
+            if (current.busy || current.result == null) actions else actions - batchId
+        }
     }
 
     internal suspend fun confirmBatchSendEnabled(): BatchSendSwitchCheck =
@@ -438,21 +445,22 @@ internal constructor(
             currentCoroutineContext().ensureActive()
             val batchEnabled = "mailBatchSend" in enabled
             val bounceEnabled = "mailBounceStatus" in enabled
-            mutableSwitches.value =
+            mutableSwitches.update { current ->
                 Switches(
                     batchEnabled = batchEnabled,
                     bounceEnabled =
                         when {
                             !bounceEnabled -> false
                             resumedSwitchObservers > 0 -> true
-                            else -> mutableSwitches.value.bounceEnabled
+                            else -> current.bounceEnabled
                         },
                 )
+            }
             if (batchEnabled) BatchSendSwitchCheck.Enabled else BatchSendSwitchCheck.Disabled
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
             if (error.isWorkspaceSessionFailure()) {
-                mutableSwitches.value = Switches(failed = true)
+                mutableSwitches.update { Switches(failed = true) }
             }
             report(error)
             BatchSendSwitchCheck.Failed
@@ -499,13 +507,14 @@ internal constructor(
                             failed = true,
                             unavailable = unavailable,
                         )
-                    batchEntries.value = batchEntries.value + (id to entry)
+                    batchEntries.update { it + (id to entry) }
                     if (unavailable) {
                         // Keep canonical misses after an inline review leaves composition.
-                        val recent = (batchMisses.value - id) + id
-                        batchMisses.value =
+                        batchMisses.update { misses ->
+                            val recent = (misses - id) + id
                             if (recent.size <= RecentBatchMissLimit) recent
                             else recent.drop(recent.size - RecentBatchMissLimit).toSet()
+                        }
                     }
                     report(error)
                 } finally {
@@ -544,8 +553,8 @@ internal constructor(
                 }
             }
         val accepted = if (reconciled) batch.copy(drafts = drafts) else batch
-        batchEntries.value = batchEntries.value + (id to BatchEntry(accepted))
-        if (id in batchMisses.value) batchMisses.value = batchMisses.value - id
+        batchEntries.update { it + (id to BatchEntry(accepted)) }
+        batchMisses.update { if (id in it) it - id else it }
         accepted.commonProvider?.let(::readProviderMark)
         for (member in accepted.drafts) {
             val status = member.draftStatus ?: continue
@@ -584,7 +593,7 @@ internal constructor(
         for (id in ids) {
             if (!drafts.deactivate(id)) continue
             drafts.cancel(id)
-            if (mutable.value[id]?.busy != true) mutable.value = mutable.value - id
+            mutable.update { entries -> if (entries[id]?.busy != true) entries - id else entries }
         }
     }
 
@@ -650,8 +659,9 @@ internal constructor(
     ) {
         val target = MailDraftBatchDraftsItemStatus.valueOf(status.name)
         var missingBounce = false
-        batchEntries.value =
-            batchEntries.value.mapValues { (_, entry) ->
+        batchEntries.update { entries ->
+            missingBounce = false
+            entries.mapValues { (_, entry) ->
                 val batch = entry.batch ?: return@mapValues entry
                 var changed = false
                 val drafts =
@@ -673,6 +683,7 @@ internal constructor(
                     }
                 if (changed) entry.copy(batch = batch.copy(drafts = drafts)) else entry
             }
+        }
         // acceptBatch can refresh a loaded draft, but the first read may still be in flight
         // when the batch learns about a bounce. Recheck once if that read missed it.
         if (missingBounce && mutable.value[id]?.draft == null) drafts.requestPending(id)
@@ -699,7 +710,8 @@ internal constructor(
         if (marks.value.containsKey(provider) || !loadingMarks.add(provider)) return
         scope.launch {
             try {
-                marks.value = marks.value + (provider to providerMark(provider))
+                val mark = providerMark(provider)
+                marks.update { it + (provider to mark) }
             } catch (_: ApiFailure) {
                 // Mail details remain available even if the decorative provider mark fails.
             } finally {
@@ -782,10 +794,11 @@ internal constructor(
             cancelRead(id)
             unconfirmedWrites[id] = PendingWrite.Send
         }
-        mutableBatchActions.value =
-            mutableBatchActions.value +
+        mutableBatchActions.update {
+            it +
                 (batchId to
                     BatchActionState(active = Write.Send, completed = 0, total = activeIds.size))
+        }
         scope.launch {
             var sent = 0
             var queued = 0
@@ -1025,14 +1038,15 @@ internal constructor(
             put(id, current.copy(writing = Write.Delete, error = null))
             cancelRead(id)
         }
-        mutableBatchActions.value =
-            mutableBatchActions.value +
+        mutableBatchActions.update {
+            it +
                 (batchId to
                     BatchActionState(
                         active = Write.Delete,
                         completed = 0,
                         total = activeIds.size,
                     ))
+        }
         scope.launch {
             var discarded = 0
             var failed = 0
@@ -1211,34 +1225,37 @@ internal constructor(
     }
 
     private fun updateBatchProgress(batchId: String, completed: Int, total: Int) {
-        val current = mutableBatchActions.value[batchId] ?: return
-        if (!current.busy) return
-        mutableBatchActions.value =
-            mutableBatchActions.value +
-                (batchId to current.copy(completed = completed, total = total))
+        mutableBatchActions.update { actions ->
+            val current = actions[batchId] ?: return@update actions
+            if (!current.busy) return@update actions
+            actions + (batchId to current.copy(completed = completed, total = total))
+        }
     }
 
     private fun publishBatchResult(batchId: String, result: BatchActionResult) {
-        if (batchId in visibleBatches.keys) {
-            mutableBatchActions.value =
-                mutableBatchActions.value + (batchId to BatchActionState(result = result))
-        } else {
-            mutableBatchActions.value = mutableBatchActions.value - batchId
+        mutableBatchActions.update { actions ->
+            if (batchId in visibleBatches.keys) {
+                actions + (batchId to BatchActionState(result = result))
+            } else {
+                actions - batchId
+            }
         }
     }
 
     private fun finishWrite(id: String, allowPendingRefresh: Boolean = true) {
-        val updated = mutable.value[id]
         val unconfirmed = unconfirmedWrites[id]
-        if (!drafts.isVisible(id)) mutable.value = mutable.value - id
-        else if (updated != null)
-            put(
-                id,
-                updated.copy(
-                    writing = null,
-                    error = unconfirmed?.unconfirmedError ?: updated.error,
-                ),
-            )
+        mutable.update { entries ->
+            if (!drafts.isVisible(id)) entries - id
+            else {
+                val updated = entries[id] ?: return@update entries
+                entries +
+                    (id to
+                        updated.copy(
+                            writing = null,
+                            error = unconfirmed?.unconfirmedError ?: updated.error,
+                        ))
+            }
+        }
         if (drafts.takePending(id) && allowPendingRefresh) refresh(id)
     }
 
@@ -1325,7 +1342,7 @@ internal constructor(
     }
 
     private fun put(id: String, entry: Entry) {
-        mutable.value = mutable.value + (id to entry)
+        mutable.update { it + (id to entry) }
     }
 
     private fun report(error: ApiFailure) {

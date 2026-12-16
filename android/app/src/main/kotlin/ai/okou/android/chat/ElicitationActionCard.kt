@@ -33,7 +33,7 @@ internal fun ElicitationActionCard(
         rememberCardOverlayFocus(
             cards,
             request,
-            busy = entry == FollowupState.Sending,
+            busy = entry == FollowupState.Sending || state.editor != null,
             enabled = state.editor == null && entry.canSend,
         )
 
@@ -119,12 +119,15 @@ internal fun ElicitationActionModel.activeCard(
 @Composable
 internal fun ElicitationStatus(entry: FollowupState) {
     val status =
-        when {
-            entry.isReceipt -> ActionStatusNote(R.string.elicitation_submitted)
-            entry == FollowupState.Sending -> ActionStatusNote(R.string.elicitation_submitting)
-            entry == FollowupState.Failed ->
+        when (entry) {
+            FollowupState.Sent -> ActionStatusNote(R.string.elicitation_submitted)
+            FollowupState.Rejected ->
+                ActionStatusNote(R.string.chat_followup_rejected, error = true)
+            FollowupState.Revoked -> ActionStatusNote(R.string.chat_followup_revoked, error = true)
+            FollowupState.Sending -> ActionStatusNote(R.string.elicitation_submitting)
+            FollowupState.Failed ->
                 ActionStatusNote(R.string.elicitation_write_failed, error = true)
-            else -> null
+            FollowupState.Idle -> null
         }
     status?.let { ConversationActionNote(it) }
 }

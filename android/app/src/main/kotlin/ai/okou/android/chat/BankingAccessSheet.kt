@@ -12,7 +12,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -27,32 +26,20 @@ internal fun BankingAccessSheet(
     key: BankingCardKey,
     request: BankingAccessRequest,
     state: BankingState,
+    editor: BankingEditor,
     followup: FollowupState,
     dismiss: () -> Unit,
 ) {
     val matches = state.matches(request)
-    // A null draft shows the summary. Only Change may prefill a selection.
-    var draft by
-        remember(model, key, state.saveRevision) {
-            mutableStateOf<Set<String>?>(if (matches) null else emptySet())
-        }
-    var duration by
-        remember(model, key) { mutableStateOf(SaveBankingGrantRequestDuration.VALUE_7D) }
+    val draft = editor.selectedAccountIds
+    val duration = editor.duration
     val activeGrant = state.activeGrant
     var confirmingRevoke by remember(model, key, activeGrant) { mutableStateOf(false) }
     val showEditor = draft != null || !matches
     val healthy = state.healthyAccounts
     val healthyIds = state.healthyAccountIds
-    fun selectedAccounts() = draft.orEmpty().filterTo(linkedSetOf()) { it in healthyIds }
-    val ids = selectedAccounts()
+    val ids = draft.orEmpty().filterTo(linkedSetOf()) { it in healthyIds }
     val enabled = !state.busy && !state.disabled
-    LaunchedEffect(matches, healthyIds) {
-        draft =
-            when (val current = draft) {
-                null -> if (matches) null else emptySet()
-                else -> current.filterTo(linkedSetOf()) { it in healthyIds }
-            }
-    }
     SettingsSheet(
         title = stringResource(R.string.banking_title),
         onDismiss = dismiss,
@@ -81,7 +68,7 @@ internal fun BankingAccessSheet(
                         },
                     cancel = dismiss,
                     confirm = {
-                        if (showEditor) model.saveGrant(request, selectedAccounts(), duration)
+                        if (showEditor) model.saveEditorGrant(key)
                         else model.continueRequest(key, request)
                     },
                     confirmEnabled =
@@ -154,8 +141,7 @@ internal fun BankingAccessSheet(
                     enabled = enabled,
                     supportingText = details.takeIf { it.isNotEmpty() },
                 ) { next ->
-                    val current = selectedAccounts()
-                    draft = if (next) current + account.id else current - account.id
+                    model.toggleAccount(key, account.id, next)
                 }
             }
             ConnectorPolicyMenuRow(
@@ -169,7 +155,7 @@ internal fun BankingAccessSheet(
                             key = choice,
                         ) {
                             close()
-                            duration = choice
+                            model.selectDuration(key, choice)
                         }
                     }
                 },
@@ -181,10 +167,7 @@ internal fun BankingAccessSheet(
             ConversationActionButtons {
                 if (!showEditor)
                     TextButton(
-                        onClick = {
-                            if (!model.recheckGrant(activeGrant)) return@TextButton
-                            draft = state.activeGrantAccountIds.toCollection(linkedSetOf())
-                        },
+                        onClick = { model.beginChange(key, activeGrant) },
                         enabled = enabled,
                     ) {
                         Text(stringResource(R.string.banking_change))
@@ -205,7 +188,7 @@ internal fun BankingAccessSheet(
             onDismiss = { confirmingRevoke = false },
             onConfirm = {
                 confirmingRevoke = false
-                model.revokeGrant(activeGrant)
+                model.revokeGrant(activeGrant, key.clientEventId)
             },
             confirmEnabled = enabled,
             destructive = true,

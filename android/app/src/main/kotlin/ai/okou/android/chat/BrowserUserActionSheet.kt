@@ -127,6 +127,8 @@ internal fun BrowserUserActionSheet(
                 ActionStatusNote(R.string.browser_input_preflight_failed)
             editor.problem == BrowserEditorProblem.FileFailed ->
                 ActionStatusNote(R.string.browser_input_files_failed, error = true)
+            entry.problem == BrowserActionProblem.WriteFailed ->
+                ActionStatusNote(R.string.browser_input_write_failed, error = true)
             entry.problem == BrowserActionProblem.ReadFailed ->
                 ActionStatusNote(R.string.conversation_action_check_failed)
             form?.resetFields == true -> ActionStatusNote(R.string.browser_input_fields_changed)
@@ -213,6 +215,7 @@ private val browserFormStatusLabels =
         R.string.browser_input_invalid,
         R.string.browser_input_preflight_failed,
         R.string.browser_input_files_failed,
+        R.string.browser_input_write_failed,
         R.string.conversation_action_check_failed,
         R.string.browser_input_fields_changed,
     )

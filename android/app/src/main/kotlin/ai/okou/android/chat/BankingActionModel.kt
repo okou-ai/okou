@@ -59,6 +59,14 @@ internal data class BankingConnectLaunch(
     val url: HttpUrl?,
 )
 
+internal data class BankingEditor(
+    val key: BankingCardKey,
+    val request: BankingAccessRequest,
+    // A null selection shows the summary. Only Change may prefill a selection.
+    val selectedAccountIds: Set<String>? = null,
+    val duration: SaveBankingGrantRequestDuration = SaveBankingGrantRequestDuration.VALUE_7D,
+)
+
 private val BankingWorkspaceStatus?.healthyAccounts
     get() = this?.connection?.accounts.orEmpty().filterNot { it.repairRequired }
 
@@ -77,7 +85,8 @@ internal data class BankingState(
     val disabled: Boolean = false,
     val busy: Boolean = false,
     val writeFailed: Boolean = false,
-    val saveRevision: Int = 0,
+    val writeFailedCardId: String? = null,
+    val editor: BankingEditor? = null,
     val continuations: Map<String, FollowupState> = emptyMap(),
     val connectLaunch: BankingConnectLaunch? = null,
 ) {
@@ -161,9 +170,15 @@ internal constructor(
         recorded: FollowupDelivery?,
     ): BankingCardState {
         val stored = state.continuations[key.clientEventId] ?: FollowupState.Idle
+        val cardWriteFailed =
+            state.writeFailed &&
+                (state.writeFailedCardId == null || state.writeFailedCardId == key.clientEventId)
         return BankingCardState(
             workspace =
                 state.copy(
+                    writeFailed = cardWriteFailed,
+                    writeFailedCardId = state.writeFailedCardId.takeIf { cardWriteFailed },
+                    editor = state.editor?.takeIf { it.key == key },
                     continuations = emptyMap(),
                     connectLaunch = state.connectLaunch?.takeIf { it.cardId == key.clientEventId },
                 ),
@@ -226,13 +241,111 @@ internal constructor(
         val deadline = mutable.value.activeDeadline ?: return
         if (deadline <= clock.now()) {
             mutable.update {
-                it.copy(
-                    locallyExpired = true,
-                    continuations =
-                        it.continuations.filterValues { phase -> phase != FollowupState.Failed },
-                )
+                val updated =
+                    it.copy(
+                        locallyExpired = true,
+                        continuations =
+                            it.continuations.filterValues { phase ->
+                                phase != FollowupState.Failed
+                            },
+                    )
+                updated.copy(editor = updated.editor?.reconcile(updated))
             }
         }
+    }
+
+    private fun BankingEditor.reconcile(
+        state: BankingState,
+        resetSelection: Boolean = false,
+    ): BankingEditor {
+        val matches = state.matches(request)
+        val healthyIds = state.healthyAccountIds
+        val nextSelection =
+            when {
+                resetSelection -> if (matches) null else emptySet()
+                selectedAccountIds == null -> if (matches) null else emptySet()
+                else -> selectedAccountIds.filterTo(linkedSetOf()) { it in healthyIds }
+            }
+        return if (nextSelection == selectedAccountIds) this
+        else copy(selectedAccountIds = nextSelection)
+    }
+
+    internal fun openEditor(key: BankingCardKey, request: BankingAccessRequest): Boolean {
+        checkExpiry()
+        var opened = false
+        mutable.update { state ->
+            opened = false
+            if (state.disabled || state.editor != null) return@update state
+            opened = true
+            state.copy(
+                editor =
+                    BankingEditor(
+                        key = key,
+                        request = request,
+                        selectedAccountIds = if (state.matches(request)) null else emptySet(),
+                    ),
+            )
+        }
+        return opened
+    }
+
+    internal fun dismissEditor(key: BankingCardKey): Boolean {
+        if (mutable.value.busy) return false
+        closeEditor(key)
+        return true
+    }
+
+    internal fun closeEditor(key: BankingCardKey? = null) {
+        mutable.update { state ->
+            val editor = state.editor ?: return@update state
+            if (key != null && editor.key != key) state else state.copy(editor = null)
+        }
+    }
+
+    internal fun beginChange(key: BankingCardKey, displayed: BankingWorkspaceStatusGrant) {
+        if (!recheckGrant(displayed)) return
+        mutable.update { state ->
+            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            if (state.busy || state.disabled || state.activeGrant != displayed) return@update state
+            state.copy(
+                editor =
+                    editor.copy(
+                        selectedAccountIds =
+                            state.activeGrantAccountIds.toCollection(linkedSetOf()),
+                    ),
+            )
+        }
+    }
+
+    internal fun toggleAccount(key: BankingCardKey, accountId: String, checked: Boolean) {
+        mutable.update { state ->
+            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            if (state.busy || state.disabled) return@update state
+            val healthyIds = state.healthyAccountIds
+            val current =
+                editor.selectedAccountIds.orEmpty().filterTo(linkedSetOf()) { it in healthyIds }
+            val next =
+                if (checked && accountId in healthyIds) current + accountId else current - accountId
+            state.copy(editor = editor.copy(selectedAccountIds = next))
+        }
+    }
+
+    internal fun selectDuration(key: BankingCardKey, duration: SaveBankingGrantRequestDuration) {
+        mutable.update { state ->
+            val editor = state.editor?.takeIf { it.key == key } ?: return@update state
+            if (state.busy || state.disabled) return@update state
+            state.copy(editor = editor.copy(duration = duration))
+        }
+    }
+
+    internal fun saveEditorGrant(key: BankingCardKey) {
+        val editor = mutable.value.editor?.takeIf { it.key == key } ?: return
+        saveGrant(
+            editor.request,
+            editor.selectedAccountIds.orEmpty(),
+            editor.duration,
+            cardId = key.clientEventId,
+        )
     }
 
     private fun publish(
@@ -243,19 +356,21 @@ internal constructor(
         val expired = status.activeDeadline?.let { deadline -> deadline <= now } == true
         mutable.update {
             val clearFailedFollowups = resetDraft || expired || it.status?.grant != status.grant
-            it.copy(
-                status = status,
-                locallyExpired = expired,
-                reading = false,
-                failed = false,
-                writeFailed = false,
-                disabled = false,
-                saveRevision = if (resetDraft) it.saveRevision + 1 else it.saveRevision,
-                continuations =
-                    if (clearFailedFollowups)
-                        it.continuations.filterValues { phase -> phase != FollowupState.Failed }
-                    else it.continuations,
-            )
+            val updated =
+                it.copy(
+                    status = status,
+                    locallyExpired = expired,
+                    reading = false,
+                    failed = false,
+                    writeFailed = false,
+                    writeFailedCardId = null,
+                    disabled = false,
+                    continuations =
+                        if (clearFailedFollowups)
+                            it.continuations.filterValues { phase -> phase != FollowupState.Failed }
+                        else it.continuations,
+                )
+            updated.copy(editor = updated.editor?.reconcile(updated, resetSelection = resetDraft))
         }
     }
 
@@ -263,7 +378,9 @@ internal constructor(
         val current = mutable.value
         if (current.busy || current.disabled || current.status == null) return false
         reads.cancel(Unit)
-        mutable.update { it.copy(busy = true, reading = false, writeFailed = false) }
+        mutable.update {
+            it.copy(busy = true, reading = false, writeFailed = false, writeFailedCardId = null)
+        }
         return true
     }
 
@@ -294,11 +411,12 @@ internal constructor(
                                 BankingConnectLaunch(key.clientEventId, result.sessionId, url)
                             else null,
                         writeFailed = url == null,
+                        writeFailedCardId = key.clientEventId.takeIf { url == null },
                     )
                 }
             } catch (error: ApiFailure) {
                 ensureActive()
-                failure(error, reading = false)
+                failure(error, reading = false, cardId = key.clientEventId)
             } finally {
                 finish(needsRefresh = needsRefresh)
             }
@@ -317,6 +435,7 @@ internal constructor(
         request: BankingAccessRequest,
         accountIds: Set<String>,
         duration: SaveBankingGrantRequestDuration,
+        cardId: String? = null,
     ) {
         val eligible = mutable.value.healthyAccountIds
         val filtered = accountIds.filter { it in eligible }
@@ -329,7 +448,7 @@ internal constructor(
                 publish(result, resetDraft = true)
             } catch (error: ApiFailure) {
                 ensureActive()
-                failure(error, reading = false)
+                failure(error, reading = false, cardId = cardId)
             } finally {
                 finish(needsRefresh = false)
             }
@@ -341,7 +460,10 @@ internal constructor(
         return mutable.value.activeGrant == displayed
     }
 
-    internal fun revokeGrant(confirmedGrant: BankingWorkspaceStatusGrant) {
+    internal fun revokeGrant(
+        confirmedGrant: BankingWorkspaceStatusGrant,
+        cardId: String? = null,
+    ) {
         if (!recheckGrant(confirmedGrant) || !begin()) return
         scope.launch {
             try {
@@ -350,7 +472,7 @@ internal constructor(
                 publish(result, resetDraft = true)
             } catch (error: ApiFailure) {
                 ensureActive()
-                failure(error, reading = false)
+                failure(error, reading = false, cardId = cardId)
             } finally {
                 finish(needsRefresh = false)
             }
@@ -381,7 +503,7 @@ internal constructor(
                         ?: FollowupState.Failed
                 setContinuation(key, settled)
                 if (error.isWorkspaceSessionFailure()) {
-                    failure(error, reading = false)
+                    failure(error, reading = false, cardId = key.clientEventId)
                 }
             } finally {
                 finish(needsRefresh = false)
@@ -425,17 +547,20 @@ internal constructor(
         }
     }
 
-    private fun failure(error: ApiFailure, reading: Boolean) {
+    private fun failure(error: ApiFailure, reading: Boolean, cardId: String? = null) {
         val disabled = error is ApiFailure.Http && error.status == 403 && error.code == "FORBIDDEN"
         val sessionFailure = !disabled && error.isWorkspaceSessionFailure()
+        val writeFailed = !reading && !disabled
         mutable.update {
             it.copy(
                 status = it.status.takeUnless { sessionFailure || disabled },
                 locallyExpired = !sessionFailure && !disabled && it.locallyExpired,
                 reading = false,
                 failed = reading && !disabled,
-                writeFailed = !reading && !disabled,
+                writeFailed = writeFailed,
+                writeFailedCardId = cardId.takeIf { writeFailed },
                 disabled = disabled,
+                editor = it.editor.takeUnless { sessionFailure || disabled },
                 connectLaunch = it.connectLaunch.takeUnless { sessionFailure || disabled },
             )
         }

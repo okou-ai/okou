@@ -343,8 +343,11 @@ internal class ConnectorPolicyApprovalStore(
             } else {
                 entry.copy(phase = Phase.Applying)
             }
-        book.put(id, applying)
-        scope.launch {
+        book.launchExclusive(
+            id = id,
+            request = entry.request,
+            onStarted = { book.put(id, applying) },
+        ) {
             try {
                 when (action) {
                     is MemberApproval -> {
@@ -373,11 +376,11 @@ internal class ConnectorPolicyApprovalStore(
                         )
                 }
                 val applied = entries.value.getValue(id)
-                if (book.publishRecorded(id, applied)) return@launch
+                if (book.publishRecorded(id, applied)) return@launchExclusive
                 val active = applied.withActivePermissions(clock.now())
                 if (active.needsPolicyChange) {
                     book.put(id, active.withDuration(null).copy(phase = Phase.Ready))
-                    return@launch
+                    return@launchExclusive
                 }
                 val target = active.withDuration(null)
                 val prompt = target.followupPrompt
@@ -398,8 +401,6 @@ internal class ConnectorPolicyApprovalStore(
                     book.put(id, current.copy(phase = phase))
                 }
                 book.report(error)
-            } finally {
-                book.drainRefresh(id, entry.request)
             }
         }
     }

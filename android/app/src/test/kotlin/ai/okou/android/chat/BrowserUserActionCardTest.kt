@@ -641,6 +641,12 @@ class BrowserUserActionCardTest {
             ) {
                 it.error
             }
+            verify(
+                "Couldn’t update this request. Try again.",
+                readProblem = BrowserActionProblem.WriteFailed,
+            ) {
+                it.error
+            }
         }
     }
 

@@ -132,6 +132,22 @@ internal fun ConnectorPolicyApprovalCard(
                     else R.string.conversation_action_continue
                 is Permissions -> R.string.chat_connector_review
             }
+        val permissionsFocus =
+            if (action is Permissions) {
+                rememberCardOverlayFocus(
+                    cards,
+                    id,
+                    busy =
+                        phase == Phase.Reading ||
+                            phase == Phase.Applying ||
+                            followup == FollowupState.Sending,
+                    enabled =
+                        followup == FollowupState.Idle &&
+                            (phase == Phase.Ready || phase == Phase.ApplyFailed),
+                )
+            } else {
+                null
+            }
         ConnectorCardFooter(
             id,
             phase,
@@ -139,6 +155,7 @@ internal fun ConnectorPolicyApprovalCard(
             hasDetails,
             applied = R.string.chat_connector_saved,
             button = button,
+            focusRequester = permissionsFocus?.requester,
         ) {
             if (phase == Phase.Applied && followup == FollowupState.Failed) {
                 model.retryFollowup(id)
@@ -146,7 +163,7 @@ internal fun ConnectorPolicyApprovalCard(
                 when (action) {
                     is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
                     is Permissions ->
-                        cards.showOverlay(ConversationCardOverlay.Permissions(id, request))
+                        permissionsFocus?.open(ConversationCardOverlay.Permissions(id, request))
                 }
             }
         }
@@ -186,25 +203,46 @@ internal fun PermissionReviewSheet(
         stringResource(
             if (action.allow) R.string.chat_connector_allow else R.string.chat_connector_deny,
         )
+    val savingLabel = stringResource(R.string.settings_saving)
+    val status =
+        when {
+            busy -> null
+            entry.phase == Phase.Reading -> ActionStatusNote(R.string.conversation_action_checking)
+            entry.phase == Phase.ApplyFailed ->
+                ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
+            else -> null
+        }
     SettingsSheet(
         title = stringResource(R.string.chat_connector_review_permissions),
         onDismiss = onDismiss,
         fullScreenInShortWindow = true,
         dismissible = !busy,
         pinActions = true,
+        actionStatusHeight = conversationFormFooterAllowance(),
         actions = {
-            OkouFormActions(
-                cancelLabel =
-                    stringResource(
-                        if (canConfirm) R.string.settings_cancel else R.string.updates_close,
-                    ),
-                confirmLabel = if (needed) changeLabel else continueLabel.takeIf { canConfirm },
-                cancel = onDismiss,
-                confirm = { onConfirm(duration.takeIf { needed && action.allow }) },
-                confirmEnabled = !busy && !reading,
-                cancelEnabled = !busy,
-                confirmLayoutLabels = listOf(continueLabel, changeLabel),
-            )
+            ConversationFormFooter(
+                statusLabels = permissionFormStatusLabels,
+                status = { status?.let { ConversationActionNote(it) } },
+            ) {
+                OkouFormActions(
+                    cancelLabel =
+                        stringResource(
+                            if (canConfirm) R.string.settings_cancel else R.string.updates_close,
+                        ),
+                    confirmLabel =
+                        when {
+                            busy -> savingLabel
+                            needed -> changeLabel
+                            else -> continueLabel.takeIf { canConfirm }
+                        },
+                    cancel = onDismiss,
+                    confirm = { onConfirm(duration.takeIf { needed && action.allow }) },
+                    confirmEnabled = !busy && !reading,
+                    cancelEnabled = !busy,
+                    confirmLayoutLabels = listOf(continueLabel, changeLabel, savingLabel),
+                    keepConfirmFocusWhilePending = busy,
+                )
+            }
         },
     ) {
         for (rows in entry.permissions.groupBy { it.permission.slug }.values) {
@@ -266,21 +304,14 @@ internal fun PermissionReviewSheet(
                 Text(stringResource(R.string.chat_connector_access_duration))
             }
         }
-        when (entry.phase) {
-            Phase.Reading ->
-                ConversationActionNote(
-                    stringResource(R.string.conversation_action_checking),
-                    announced = true,
-                )
-            Phase.ApplyFailed ->
-                ConversationActionNote(
-                    stringResource(R.string.chat_connector_apply_failed),
-                    error = true,
-                )
-            else -> Unit
-        }
     }
 }
+
+private val permissionFormStatusLabels =
+    listOf(
+        R.string.conversation_action_checking,
+        R.string.chat_connector_apply_failed,
+    )
 
 private fun PermissionDuration.label(): Int =
     when (this) {

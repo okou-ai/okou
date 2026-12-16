@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.api.RemoteDeviceService
+import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
@@ -61,6 +62,11 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 }
         }
 
+    val initialLoad =
+        cardState.deviceName == null &&
+            (cardState.directoryStatus == DirectoryStatus.Initial ||
+                cardState.directoryStatus == DirectoryStatus.Loading)
+
     ConversationActionCard(
         R.string.chat_remote_access,
         modifier,
@@ -73,7 +79,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-        } else if (status.canRequestGrant && !cardState.directoryFailed) {
+        } else if (status.canRequestGrant && initialLoad) {
             ConversationActionSkeleton(request.key, "remote_device_name_skeleton")
         }
         if (cardState.unifiedAccess) {
@@ -86,7 +92,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         ConversationActionText(request.reason)
         note?.let { ConversationActionNote(it) }
 
-        if (status.canRequestGrant || status == Status.Approving) {
+        if ((status.canRequestGrant && !initialLoad) || status == Status.Approving) {
             ConversationActionButtons {
                 Button(onClick = { model.allow(request) }, enabled = cardState.canAllow) {
                     Text(stringResource(R.string.conversation_action_allow_hour))
@@ -99,8 +105,9 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 }
             }
         } else if (
-            (status == Status.Allowed || status == Status.FollowupFailed) &&
-                request.callbackPrompt != null
+            (status == Status.Allowed ||
+                status == Status.FollowupFailed ||
+                status == Status.Continuing) && request.callbackPrompt != null
         ) {
             ConversationActionButtons {
                 Button(

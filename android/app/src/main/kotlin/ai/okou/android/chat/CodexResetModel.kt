@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 interface CodexResetService {
     suspend fun subscription(accountId: String): SubscriptionItem
@@ -50,7 +49,6 @@ internal constructor(
 
     private val mutable = MutableStateFlow<Map<ResetRequest, Entry>>(emptyMap())
     private val cards = ConversationCardTracker<ResetRequest>(scope)
-    private val refreshingCompleted = mutableSetOf<ResetRequest>()
     internal val state = mutable.asStateFlow()
 
     internal fun onChatChanges(changes: ChatChanges) {
@@ -90,7 +88,7 @@ internal constructor(
     }
 
     private fun refresh(request: ResetRequest) {
-        if (request in refreshingCompleted) {
+        if (cards.hasJob(request)) {
             cards.requestPending(request)
             return
         }
@@ -105,8 +103,13 @@ internal constructor(
     private fun read(request: ResetRequest) {
         val previous = mutable.value[request]
         if (previous != null && previous.phase !in setOf(Phase.Ready, Phase.ReadFailed)) return
-        put(request, (previous ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
-        scope.launch {
+        cards.launchExclusive(
+            key = request,
+            onStarted = {
+                put(request, (previous ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
+            },
+            onFinally = { drainRefresh(request) },
+        ) {
             try {
                 val entry =
                     readWithBoundedRetry({ scope.isActive }) {
@@ -115,45 +118,45 @@ internal constructor(
                 put(request, entry ?: Entry(Phase.Unavailable))
             } catch (error: ApiFailure) {
                 fail(request, previous ?: Entry(Phase.Reading), error, Phase.ReadFailed)
-            } finally {
-                drainRefresh(request)
             }
         }
     }
 
     private fun refreshCompleted(request: ResetRequest, entry: Entry) {
-        refreshingCompleted.add(request)
-        cards.markActive(request)
-        scope.launch {
+        cards.launchExclusive(
+            key = request,
+            onStarted = { cards.markActive(request) },
+            onFinally = { drainRefresh(request) },
+        ) {
             try {
                 val account = readWithBoundedRetry({ scope.isActive }) { resetAccount(request) }
                 put(request, entry.copy(account = account))
             } catch (error: ApiFailure) {
                 if (error.targetUnavailable()) put(request, entry.copy(account = null))
                 if (error.isWorkspaceSessionFailure()) onFailure(error)
-            } finally {
-                refreshingCompleted.remove(request)
-                drainRefresh(request)
             }
         }
     }
 
     private fun submitReset(request: ResetRequest, entry: Entry) {
         val submission = entry.copy(phase = Phase.Applying)
-        put(request, submission)
-        scope.launch {
-            try {
-                val receipt = service.resetSubscription(request.accountId, request.idempotencyKey)
-                put(request, submission.copy(phase = Phase.ResetDone, outcome = receipt.outcome))
-            } catch (error: ApiFailure) {
-                fail(request, submission, error, Phase.RetryApply)
-            } finally {
+        cards.launchExclusive(
+            key = request,
+            onStarted = { put(request, submission) },
+            onFinally = {
                 if (mutable.value[request]?.phase == Phase.ResetDone) {
                     cards.clearPending(request)
                     refresh(request)
                 } else {
                     drainRefresh(request)
                 }
+            },
+        ) {
+            try {
+                val receipt = service.resetSubscription(request.accountId, request.idempotencyKey)
+                put(request, submission.copy(phase = Phase.ResetDone, outcome = receipt.outcome))
+            } catch (error: ApiFailure) {
+                fail(request, submission, error, Phase.RetryApply)
             }
         }
     }
@@ -182,8 +185,7 @@ internal constructor(
     private fun pruneInactive(request: ResetRequest) {
         val entries = mutable.value
         val entry = entries[request] ?: return
-        if (cards.isVisible(request) || cards.hasPending(request) || request in refreshingCompleted)
-            return
+        if (cards.isVisible(request) || cards.hasPending(request) || cards.hasJob(request)) return
         val retain =
             when (entry.phase) {
                 Phase.ResetDone,
@@ -194,7 +196,7 @@ internal constructor(
                 else -> return
             }
         val evicted = cards.keyToEvict(request, retain) ?: return
-        mutable.value = entries - evicted
+        mutable.update { it - evicted }
     }
 }
 

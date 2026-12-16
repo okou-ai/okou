@@ -642,4 +642,64 @@ class ConversationActionCardsTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun mailReviewBlocksOtherOverlaysAllowsMailDraftStackingAndRestoresOnClose() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        var ownerJob: Job? = null
+        try {
+            val overlays = ConversationCardOverlaySlot()
+            val cards =
+                ConversationActionCards.forTesting(
+                    ConversationActionCardStores(),
+                    overlays = overlays,
+                )
+            ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+            store.put("cards", cards)
+
+            val mailReview = ConversationCardOverlay.MailReview(MailReviewLink.Single(firstMailId))
+            assertTrue(cards.showMailReview(mailReview))
+            assertTrue(cards.isMailReviewActive(mailReview))
+            assertFalse(cards.showOverlay(ConversationCardOverlay.RecoveryReset("reset-1")))
+
+            // MailDraft reconnect may stack over MailReview and restores it when closed.
+            assertTrue(overlays.show(ConversationAuthorizationOwner.MailDraft))
+            assertTrue(cards.activeOverlay === ConversationAuthorizationOwner.MailDraft)
+            assertTrue(cards.isMailReviewActive(mailReview))
+            assertTrue(
+                overlays.close(ConversationAuthorizationOwner.MailDraft, returnFocus = true),
+            )
+            assertTrue(cards.activeOverlay === mailReview)
+            assertTrue(
+                cards.overlayState.value.focusReturnTarget ===
+                    ConversationAuthorizationOwner.MailDraft,
+            )
+
+            assertTrue(cards.closeMailReview(mailReview))
+            assertNull(cards.activeOverlay)
+            assertFalse(cards.isMailReviewActive(mailReview))
+
+            // dismissOverlays clears stacked MailDraft and suspendedMailReview together.
+            assertTrue(cards.showMailReview(mailReview))
+            assertTrue(overlays.show(ConversationAuthorizationOwner.MailDraft))
+            cards.dismissOverlays()
+            assertNull(cards.activeOverlay)
+            assertNull(cards.overlayState.value.suspendedMailReview)
+            assertNull(cards.overlayState.value.focusReturnTarget)
+            assertFalse(cards.isMailReviewActive(mailReview))
+
+            val recoveryReset = ConversationCardOverlay.RecoveryReset("reset-1")
+            assertTrue(cards.showOverlay(recoveryReset))
+            assertFalse(cards.showMailReview(mailReview))
+            assertTrue(cards.closeOverlay(recoveryReset))
+            assertNull(cards.activeOverlay)
+            assertTrue(cards.overlayState.value.focusReturnTarget === recoveryReset)
+        } finally {
+            store.clear()
+            runCurrent()
+            withContext(NonCancellable) { ownerJob?.join() }
+            Dispatchers.resetMain()
+        }
+    }
 }

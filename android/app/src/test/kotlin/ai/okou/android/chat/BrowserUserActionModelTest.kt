@@ -97,27 +97,34 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     }
 
     @Test
-    fun rejectedAppliesAllowAnotherAttempt() = runTest {
+    fun rejectedAppliesPreserveDraftAndAllowDirectRetry() = runTest {
         withModel { api, model, _ ->
+            model.open(request)
+            model.settled { it.editor?.form != null }
+            model.edit(request, "password", BrowserFieldEdit.Text("fixture input"))
             for (status in listOf(429, 422, 413)) {
                 api.apply = { MockResponse().setResponseCode(status) }
-                model.open(request)
-                model.settled { it.editor?.form != null }
-                model.edit(request, "password", BrowserFieldEdit.Text("fixture input"))
                 model.submit(request)
 
-                val rejected = model.settled { true }
+                val rejected = model.settled { it.problem == BrowserActionProblem.WriteFailed }
                 assertEquals("HTTP $status", BrowserActionProblem.WriteFailed, rejected.problem)
-                assertNull(rejected.editor)
+                assertNotNull("HTTP $status keeps editor open", rejected.editor)
+                assertEquals(
+                    BrowserFieldEdit.Text("fixture input"),
+                    rejected.editor?.form?.edits?.get("password"),
+                )
                 assertFalse(rejected.showsCheck)
-                assertTrue(rejected.canStart)
+                assertFalse(rejected.canStart)
             }
             assertEquals(3, api.requests.count { it.path.orEmpty().endsWith("/apply") })
+            assertTrue(model.dismiss(request))
+            val dismissed = model.settled { it.editor == null }
+            assertTrue(dismissed.canStart)
         }
     }
 
     @Test
-    fun connectionFailureKeepsActionsAvailable() = runTest {
+    fun connectionFailurePreservesDraftAndDismissRestoresCardActions() = runTest {
         withModel { api, model, _ ->
             val preflight = api.preflight
             api.preflight = { preflight().setHeader("Connection", "close") }
@@ -127,10 +134,16 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             api.composer.chats.server.shutdown()
             model.submit(request)
 
-            val rejected = model.settled { true }
+            val rejected = model.settled { it.problem == BrowserActionProblem.WriteFailed }
             assertEquals(BrowserActionProblem.WriteFailed, rejected.problem)
+            assertNotNull(rejected.editor)
+            assertEquals(
+                BrowserFieldEdit.Text("fixture input"),
+                rejected.editor?.form?.edits?.get("password"),
+            )
             assertFalse(rejected.showsCheck)
-            assertTrue(rejected.canStart)
+            assertTrue(model.dismiss(request))
+            assertTrue(model.settled { it.editor == null }.canStart)
             assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
         }
     }
@@ -178,7 +191,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     }
 
     @Test
-    fun lostApplyStillPendingWipesSecretAndAllowsRetryWithoutReplayingApply() = runTest {
+    fun lostApplyStillPendingPreservesDraftUntilDismissWithoutReplayingApply() = runTest {
         withModel { api, model, _ ->
             api.apply = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
             model.open(request)
@@ -186,9 +199,18 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
             val failed = model.settled { it.problem == BrowserActionProblem.WriteFailed }
-            assertNull(failed.editor)
-            assertTrue(failed.canStart)
+            assertNotNull(failed.editor)
+            assertEquals(
+                BrowserFieldEdit.Text("fixture secret"),
+                failed.editor?.form?.edits?.get("password"),
+            )
+            assertFalse(failed.canStart)
             assertFalse(failed.showsCheck)
+            assertEquals(1, api.requests.count { it.path.orEmpty().endsWith("/apply") })
+
+            assertTrue(model.dismiss(request))
+            val dismissed = model.settled { it.editor == null }
+            assertTrue(dismissed.canStart)
             model.open(request)
             val fresh = model.settled { it.editor?.form != null }
             assertTrue(fresh.editor!!.form!!.edits.isEmpty())
@@ -364,9 +386,14 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             model.edit(request, "password", BrowserFieldEdit.Text("fixture secret"))
             model.submit(request)
             val bad = model.settled { it.problem == BrowserActionProblem.WriteFailed }
-            assertNull(bad.editor)
+            assertNotNull(bad.editor)
+            assertEquals(
+                BrowserFieldEdit.Text("fixture secret"),
+                bad.editor?.form?.edits?.get("password"),
+            )
             assertFalse(bad.showsCheck)
-            assertTrue(bad.canStart)
+            assertTrue(model.dismiss(request))
+            assertTrue(model.settled { it.editor == null }.canStart)
         }
         withModel { api, model, _ ->
             api.preflight = {

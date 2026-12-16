@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 interface BrowserAuthorizationService {
     suspend fun browserRequest(token: String): BrowserAuthorizationRequest
@@ -97,19 +96,27 @@ internal constructor(
             return
         }
         if (inFlight.putIfAbsent(request.token, request) != null) return
-        if (continuing) {
-            put(request, Entry(ApprovalState.Authorized, id, FollowupState.Sending))
-        } else {
-            put(request, entry.copy(approval = ApprovalState.Applying))
-        }
-        scope.launch {
-            try {
+        val started =
+            cards.launchExclusive(
+                key = request,
+                onStarted = {
+                    if (continuing) {
+                        put(request, Entry(ApprovalState.Authorized, id, FollowupState.Sending))
+                    } else {
+                        put(request, entry.copy(approval = ApprovalState.Applying))
+                    }
+                },
+                onFinally = {
+                    inFlight.remove(request.token)
+                    drainRefresh(request)
+                },
+            ) {
                 if (!continuing) {
                     try {
                         service.allowBrowser(request.token)
                     } catch (error: ApiFailure) {
                         fail(request, entry, error, ApprovalState.ApplyFailed)
-                        return@launch
+                        return@launchExclusive
                     }
                 }
                 val prompt = request.prompt
@@ -119,17 +126,15 @@ internal constructor(
                     put(request, Entry(ApprovalState.Authorized, id, FollowupState.Sending))
                     sendFollowup(request, id, prompt)
                 }
-            } finally {
-                inFlight.remove(request.token)
-                drainRefresh(request)
             }
-        }
+        if (!started) inFlight.remove(request.token)
     }
 
     private fun refresh(request: BrowserRequest) {
         val entry = mutable.value[request]
         if (
-            entry?.approval == ApprovalState.Reading ||
+            cards.hasJob(request) ||
+                entry?.approval == ApprovalState.Reading ||
                 entry?.approval == ApprovalState.Applying ||
                 entry?.followup == FollowupState.Sending
         ) {
@@ -152,11 +157,18 @@ internal constructor(
                     request.prompt != null &&
                     previous.followup.canSend
         if (!canRead) return
-        put(
-            request,
-            (previous ?: Entry(ApprovalState.Reading)).copy(approval = ApprovalState.Reading),
-        )
-        scope.launch {
+        cards.launchExclusive(
+            key = request,
+            onStarted = {
+                put(
+                    request,
+                    (previous ?: Entry(ApprovalState.Reading)).copy(
+                        approval = ApprovalState.Reading,
+                    ),
+                )
+            },
+            onFinally = { drainRefresh(request) },
+        ) {
             try {
                 val entry =
                     readWithBoundedRetry({ scope.isActive }) {
@@ -168,8 +180,6 @@ internal constructor(
                     if (previous?.approval == ApprovalState.Authorized) ApprovalState.Authorized
                     else ApprovalState.ReadFailed
                 fail(request, previous ?: Entry(ApprovalState.Reading), error, fallback)
-            } finally {
-                drainRefresh(request)
             }
         }
     }
@@ -249,6 +259,7 @@ internal constructor(
         val entry = entries[request] ?: return
         if (
             cards.isVisible(request) ||
+                cards.hasJob(request) ||
                 cards.hasPending(request) ||
                 inFlight[request.token] == request ||
                 entry.followup == FollowupState.Sending
@@ -266,6 +277,6 @@ internal constructor(
                 else -> return
             }
         val evicted = cards.keyToEvict(request, retain) ?: return
-        mutable.value = entries - evicted
+        mutable.update { it - evicted }
     }
 }
