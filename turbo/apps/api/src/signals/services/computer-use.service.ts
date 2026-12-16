@@ -1,3 +1,5 @@
+import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
+import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { sharedConnection } from "./remote-audience";
 import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
 
@@ -24,10 +26,11 @@ import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
 import { command } from "ccstate";
 import { uuid } from "zod";
-import { and, or, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, or, desc, eq, isNull, sql } from "drizzle-orm";
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
+import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import {
   desktopMinimumSupportedVersion,
@@ -430,19 +433,6 @@ export const resolveRunThreadContext$ = command(
   },
 );
 
-function desktopRegistrationAudit() {
-  return remoteConnectionAuditSql(
-    computerUseHosts,
-    "desktop",
-    sql`CASE WHEN xmax = 0 THEN 'connection.created' ELSE 'connection.updated' END`,
-  ).as("audit_event_id");
-}
-
-/**
- * Registers or reactivates the Desktop installation's host with one upsert:
- * one active host per (org, user, installation), keeping its id and
- * `created_at` and advancing its connection generation.
- */
 interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
   readonly installationId: string;
   readonly livenessMode?: "presence";
@@ -514,6 +504,146 @@ const clearHostSharesAndRevokePipes$ = command(
   },
 );
 
+type ComputerLimitReached = {
+  readonly status: "computer_limit_reached";
+  readonly limit: number;
+};
+
+// Both registration paths consume the same per-member allowance. Reconnecting
+// updates the original row even after a downgrade or before slots were assigned.
+const registerInstallation$ = command(
+  async (
+    { set },
+    params:
+      | StartComputerUseHostParams
+      | (EnrollNodeHostParams & { readonly credentialHash: string }),
+    signal: AbortSignal,
+  ) => {
+    const db = set(writeDb$);
+    const hosts = computerUseHosts;
+    const node = "credentialHash" in params;
+    const { displayName, appVersion, osVersion, supportedCapabilities } =
+      normalizeHostRegistration(params);
+    const now = nowDate();
+    const livenessMode = resolveHostLivenessMode(
+      params,
+      node ? "presence-only" : "heartbeat",
+    );
+    const status = node ? "offline" : "online";
+    const candidateId = randomUUID();
+    const owned = and(
+      eq(hosts.orgId, params.orgId),
+      eq(hosts.userId, params.userId),
+      isNull(hosts.revokedAt),
+    );
+    const fields = {
+      id: hosts.id,
+      connectionGeneration: hosts.connectionGeneration,
+    };
+    const plan = db.$with("computer_plan").as(
+      db
+        .select({
+          maxHosts:
+            sql`COALESCE(${orgPlanEntitlements.computerLimit}, ${ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit}::int)`
+              .mapWith(pgIntegerDecoder)
+              .as("max_hosts"),
+        })
+        .from(sql`(SELECT 1) AS workspace`)
+        .leftJoin(
+          orgPlanEntitlements,
+          eq(orgPlanEntitlements.orgId, params.orgId),
+        ),
+    );
+    const active = db.$with("active_hosts").as(
+      db
+        .select({
+          slot: hosts.planSlot,
+          installationId: hosts.installationId,
+        })
+        .from(hosts)
+        .where(owned),
+    );
+    // Count legacy and out-of-tier slots too. Offer remaining slots in order:
+    // concurrent registrations can take different slots, while the installation
+    // unique index permits only one successful insert per request.
+    const inserted = db.$with("added_host", fields).as(sql`
+      INSERT INTO ${hosts} (
+        id, org_id, user_id, installation_id, plan_slot, display_name,
+        session_id, session_validated_at, gateway_credential_hash, connection_generation,
+        app_version, os_version, supported_capabilities, permissions, liveness_mode,
+        status, last_seen_at, created_at, updated_at
+      )
+      SELECT ${candidateId}, ${params.orgId}, ${params.userId}, ${params.installationId},
+        slot, ${displayName}, ${node ? nodeHostSessionId(candidateId) : params.sessionId},
+        ${sql.param(now, hosts.sessionValidatedAt)}, ${node ? params.credentialHash : null},
+        ${node ? 0 : 1}, ${appVersion}, ${osVersion},
+        ${sql.param(supportedCapabilities, hosts.supportedCapabilities)},
+        ${sql.param(params.permissions, hosts.permissions)}, ${livenessMode}, ${status},
+        ${sql.param(now, hosts.lastSeenAt)}, ${sql.param(now, hosts.createdAt)}, ${sql.param(now, hosts.updatedAt)}
+      FROM ${plan}, generate_series(1, ${plan.maxHosts}) AS slots(slot)
+      WHERE NOT EXISTS (SELECT 1 FROM ${active} WHERE ${active.installationId} = ${params.installationId})
+        AND NOT EXISTS (SELECT 1 FROM ${active} WHERE ${active.slot} = slots.slot)
+      ORDER BY slot
+      LIMIT GREATEST(0, (SELECT ${plan.maxHosts} FROM ${plan}) - (SELECT count(*) FROM ${active}))
+      ON CONFLICT DO NOTHING
+      RETURNING id, connection_generation,
+        ${remoteConnectionAuditSql(hosts, "desktop", node ? "connection.node_added" : "connection.created")} AS audit_event_id
+    `);
+    const [row] = await db
+      .with(plan, active, inserted)
+      .select({
+        limit: plan.maxHosts,
+        inserted: {
+          id: inserted.id,
+          connectionGeneration: inserted.connectionGeneration,
+        },
+      })
+      .from(plan)
+      .leftJoin(inserted, sql`true`);
+    signal.throwIfAborted();
+    if (!row) {
+      throw new Error("Missing computer plan");
+    }
+    if (row.inserted) {
+      return { status: "registered" as const, ...row.inserted, livenessMode };
+    }
+    // A concurrent first start of the same installation can win the insert.
+    // A fresh statement sees that winner and advances its generation as usual.
+    const [host] = await db
+      .update(hosts)
+      .set({
+        displayName: sql`CASE WHEN ${hosts.nameCustomized} THEN ${hosts.displayName} ELSE ${displayName} END`,
+        sessionId: node
+          ? sql`${NODE_HOST_SESSION_PREFIX} || ${hosts.id}::text`
+          : params.sessionId,
+        sessionValidatedAt: now,
+        nodeCredentialHash: node ? params.credentialHash : undefined,
+        connectionGeneration: sql`${hosts.connectionGeneration} + 1`,
+        appVersion,
+        osVersion,
+        supportedCapabilities,
+        permissions: params.permissions,
+        livenessMode,
+        status,
+        lastSeenAt: now,
+        updatedAt: now,
+      })
+      .where(and(owned, eq(hosts.installationId, params.installationId)))
+      .returning({
+        ...fields,
+        auditEventId: remoteConnectionAuditSql(
+          hosts,
+          "desktop",
+          "connection.updated",
+        ).as("audit_event_id"),
+      });
+    signal.throwIfAborted();
+    return host
+      ? { status: "registered" as const, ...host, livenessMode }
+      : { status: "computer_limit_reached" as const, limit: row.limit };
+  },
+);
+
 export const startComputerUseHost$ = command(
   async (
     { set },
@@ -521,15 +651,11 @@ export const startComputerUseHost$ = command(
     signal: AbortSignal,
   ): Promise<
     | StartComputerUseHostResult
+    | ComputerLimitReached
     | DesktopUpgradeRequired
     | { readonly status: "invalid_session" }
   > => {
     signal.throwIfAborted();
-    const db = set(writeDb$);
-    const { displayName, appVersion, osVersion, supportedCapabilities } =
-      normalizeHostRegistration(params);
-    const now = nowDate();
-    const livenessMode = resolveHostLivenessMode(params, "heartbeat");
     if (!(await set(verifyComputerUseHostSession$, params, signal))) {
       return { status: "invalid_session" };
     }
@@ -540,71 +666,9 @@ export const startComputerUseHost$ = command(
     if (upgradeRequired) {
       return upgradeRequired;
     }
-    const paired = db.$with("registered_desktop_host").as(
-      db
-        .insert(computerUseHosts)
-        .values({
-          orgId: params.orgId,
-          userId: params.userId,
-          installationId: params.installationId,
-          displayName,
-          sessionId: params.sessionId,
-          sessionValidatedAt: now,
-          connectionGeneration: 1,
-          appVersion,
-          osVersion,
-          supportedCapabilities,
-          permissions: params.permissions,
-          livenessMode,
-          status: "online",
-          lastSeenAt: now,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [
-            computerUseHosts.orgId,
-            computerUseHosts.userId,
-            computerUseHosts.installationId,
-          ],
-          targetWhere: and(
-            isNotNull(computerUseHosts.installationId),
-            isNull(computerUseHosts.revokedAt),
-          ),
-          set: {
-            displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
-            sessionId: params.sessionId,
-            sessionValidatedAt: now,
-            connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
-            appVersion,
-            osVersion,
-            supportedCapabilities,
-            permissions: params.permissions,
-            livenessMode,
-            status: "online",
-            lastSeenAt: now,
-            updatedAt: now,
-          },
-        })
-        .returning({
-          auditEventId: desktopRegistrationAudit(),
-          id: computerUseHosts.id,
-          orgId: computerUseHosts.orgId,
-          userId: computerUseHosts.userId,
-          connectionGeneration: computerUseHosts.connectionGeneration,
-        }),
-    );
-
-    const [host] = await db
-      .with(paired)
-      .select({
-        id: paired.id,
-        connectionGeneration: paired.connectionGeneration,
-      })
-      .from(paired);
-    signal.throwIfAborted();
-    if (!host) {
-      throw new Error("Failed to start computer-use host");
+    const host = await set(registerInstallation$, params, signal);
+    if (host.status === "computer_limit_reached") {
+      return host;
     }
     await publishComputerUseHostsChanged(params.userId);
     signal.throwIfAborted();
@@ -612,7 +676,7 @@ export const startComputerUseHost$ = command(
       status: "started",
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
-      livenessMode,
+      livenessMode: host.livenessMode,
     };
   },
 );
@@ -635,6 +699,7 @@ interface EnrollNodeHostParams {
 }
 
 type EnrollNodeHostResult =
+  | ComputerLimitReached
   | {
       readonly status: "enrolled";
       readonly hostId: string;
@@ -661,80 +726,14 @@ export const enrollNodeComputerUseHost$ = command(
       return upgradeRequired;
     }
 
-    const db = set(writeDb$);
-    const { displayName, appVersion, osVersion, supportedCapabilities } =
-      normalizeHostRegistration(params);
-    const now = nowDate();
-    const livenessMode = resolveHostLivenessMode(params, "presence-only");
     const { credential, hash } = generateNodeHostCredential();
-    const candidateHostId = randomUUID();
-
-    const paired = db.$with("enrolled_node_host").as(
-      db
-        .insert(computerUseHosts)
-        .values({
-          id: candidateHostId,
-          orgId: params.orgId,
-          userId: params.userId,
-          installationId: params.installationId,
-          displayName,
-          sessionId: nodeHostSessionId(candidateHostId),
-          sessionValidatedAt: now,
-          nodeCredentialHash: hash,
-          connectionGeneration: 0,
-          appVersion,
-          osVersion,
-          supportedCapabilities,
-          permissions: params.permissions,
-          livenessMode,
-          status: "offline",
-          lastSeenAt: now,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [
-            computerUseHosts.orgId,
-            computerUseHosts.userId,
-            computerUseHosts.installationId,
-          ],
-          targetWhere: and(
-            isNotNull(computerUseHosts.installationId),
-            isNull(computerUseHosts.revokedAt),
-          ),
-          set: {
-            displayName: sql`CASE WHEN ${computerUseHosts.nameCustomized} THEN ${computerUseHosts.displayName} ELSE ${displayName} END`,
-            sessionId: sql`${NODE_HOST_SESSION_PREFIX} || ${computerUseHosts.id}::text`,
-            sessionValidatedAt: now,
-            nodeCredentialHash: hash,
-            connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
-            appVersion,
-            osVersion,
-            supportedCapabilities,
-            permissions: params.permissions,
-            livenessMode,
-            status: "offline",
-            lastSeenAt: now,
-            updatedAt: now,
-          },
-        })
-        .returning({
-          auditEventId: remoteConnectionAuditSql(
-            computerUseHosts,
-            "desktop",
-            "connection.node_added",
-            sql`${computerUseHosts.id} = ${candidateHostId}::uuid`,
-          ).as("audit_event_id"),
-          id: computerUseHosts.id,
-          orgId: computerUseHosts.orgId,
-          userId: computerUseHosts.userId,
-        }),
+    const host = await set(
+      registerInstallation$,
+      { ...params, credentialHash: hash },
+      signal,
     );
-
-    const [host] = await db.with(paired).select({ id: paired.id }).from(paired);
-    signal.throwIfAborted();
-    if (!host) {
-      throw new Error("Failed to enroll node host");
+    if (host.status === "computer_limit_reached") {
+      return host;
     }
     await set(
       clearHostSharesAndRevokePipes$,

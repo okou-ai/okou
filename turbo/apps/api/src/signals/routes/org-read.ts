@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { writeDb$ } from "../external/db";
 import { recentlyVerified$ } from "../auth/clerk-session";
@@ -211,8 +212,13 @@ const setReverification$ = command(
     const changed = await set(writeDb$)
       .update(orgMetadata)
       .set({ requireReverification: body.data.enabled })
+      .from(orgPlanEntitlements)
       .where(
-        and(eq(orgMetadata.orgId, auth.orgId), eq(orgMetadata.tier, "team")),
+        and(
+          eq(orgMetadata.orgId, auth.orgId),
+          eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+          eq(orgPlanEntitlements.reverificationAllowed, true),
+        ),
       );
     signal.throwIfAborted();
     if (!changed.rowCount) {

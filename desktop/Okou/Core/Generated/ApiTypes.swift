@@ -256,6 +256,34 @@ public struct AuthenticatedUser: Codable, Equatable, Sendable {
 
 /// `GET /api/org` success body.
 public struct CurrentOrganization: Codable, Equatable, Sendable {
+  public struct ComputerUpgrade: Codable, Equatable, Sendable {
+    /// Known wire values are constants; unknown values decode with their raw string.
+    public struct Tier: RawRepresentable, Codable, Hashable, Sendable {
+      public let rawValue: String
+
+      public init(rawValue: String) {
+        self.rawValue = rawValue
+      }
+
+      public static let pro = Self(rawValue: "pro")
+      public static let team = Self(rawValue: "team")
+
+      /// Every value the contract declared when this file was generated.
+      public static let knownValues: [Tier] = [
+        .pro,
+        .team,
+      ]
+    }
+
+    public let tier: Tier
+    public let limit: Int
+
+    public init(tier: Tier, limit: Int) {
+      self.tier = tier
+      self.limit = limit
+    }
+  }
+
   /// Known wire values are constants; unknown values decode with their raw string.
   public struct Role: RawRepresentable, Codable, Hashable, Sendable {
     public let rawValue: String
@@ -277,6 +305,8 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
   public let id: String
   public let name: String
   public let tier: String?
+  public let computerLimit: Int?
+  public let computerUpgrade: ComputerUpgrade?
   public let requireReverification: Bool?
   public let role: Role?
   public let createdBy: String?
@@ -285,6 +315,8 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
     id: String,
     name: String,
     tier: String? = nil,
+    computerLimit: Int? = nil,
+    computerUpgrade: ComputerUpgrade? = nil,
     requireReverification: Bool? = nil,
     role: Role? = nil,
     createdBy: String? = nil
@@ -292,6 +324,8 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
     self.id = id
     self.name = name
     self.tier = tier
+    self.computerLimit = computerLimit
+    self.computerUpgrade = computerUpgrade
     self.requireReverification = requireReverification
     self.role = role
     self.createdBy = createdBy

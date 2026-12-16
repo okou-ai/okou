@@ -99,6 +99,8 @@ describe("trusted organization identity cache", () => {
       createdBy: ws.adminId,
       role: "admin",
       tier: "limited-free-1",
+      computerLimit: 1,
+      computerUpgrade: { tier: "pro", limit: 5 },
     });
     expect(
       context.mocks.clerk.organizations.getOrganization,
@@ -134,6 +136,8 @@ describe("trusted organization identity cache", () => {
       createdBy: ws.adminId,
       role: "admin",
       tier: "limited-free-1",
+      computerLimit: 1,
+      computerUpgrade: { tier: "pro", limit: 5 },
     });
     expect(
       context.mocks.clerk.organizations.getOrganization,
@@ -161,6 +165,8 @@ describe("trusted organization identity cache", () => {
       name: "Renamed workspace",
       role: "admin",
       tier: "limited-free-1",
+      computerLimit: 1,
+      computerUpgrade: { tier: "pro", limit: 5 },
     });
     expect(
       context.mocks.clerk.organizations.getOrganization,

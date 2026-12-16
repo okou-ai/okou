@@ -10,10 +10,15 @@ import {
   type OrgMessageResponse,
   type OrgRole,
 } from "@okouai/api-contracts/contracts/org-members";
-import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
+import {
+  type OrgResponse,
+  isOrgTier,
+} from "@okouai/api-contracts/contracts/orgs";
 import { orgCache } from "@okouai/db/schema/org-cache";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
+import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
+import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
@@ -175,6 +180,19 @@ export const createdOrganizationsCount$ = command(
   },
 );
 
+function computerAllowance(tier: string, limit: number) {
+  const next = isOrgTier(tier)
+    ? ORG_PLAN_ENTITLEMENT_TIER_VALUES[tier].computerUpgradeTier
+    : null;
+  const target = next && ORG_PLAN_ENTITLEMENT_TIER_VALUES[next];
+  return {
+    computerLimit: limit,
+    ...(next && target && target.computerLimit > limit
+      ? { computerUpgrade: { tier: next, limit: target.computerLimit } }
+      : {}),
+  } satisfies Pick<OrgResponse, "computerLimit" | "computerUpgrade">;
+}
+
 export const orgDetail$ = command(
   async (
     { get, set },
@@ -195,9 +213,15 @@ export const orgDetail$ = command(
       db
         .select({
           tier: orgMetadata.tier,
+          computerLimit: orgPlanEntitlements.computerLimit,
+          reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
           requireReverification: orgMetadata.requireReverification,
         })
         .from(orgMetadata)
+        .leftJoin(
+          orgPlanEntitlements,
+          eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+        )
         .where(eq(orgMetadata.orgId, args.orgId))
         .limit(1),
       db
@@ -278,11 +302,17 @@ export const orgDetail$ = command(
       );
     }
 
+    const tier = meta[0]?.tier ?? "limited-free-1";
     return {
       id: args.orgId,
       name: identity.name,
-      tier: meta[0]?.tier ?? "limited-free-1",
-      ...(meta[0]?.tier === "team"
+      tier,
+      ...computerAllowance(
+        tier,
+        meta[0]?.computerLimit ??
+          ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit,
+      ),
+      ...(meta[0]?.reverificationAllowed
         ? { requireReverification: meta[0].requireReverification }
         : {}),
       role,

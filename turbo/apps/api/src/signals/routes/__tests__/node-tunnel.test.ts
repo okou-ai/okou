@@ -1,3 +1,4 @@
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { server } from "../../../mocks/server";
 import { http, HttpResponse } from "msw";
 import {
@@ -405,6 +406,7 @@ describe("node tunnel routes", () => {
   it("issues signed owner tickets and wakes the owned host for tunnel and desktop sessions", async () => {
     const desktops = createComputerUseBddApi(context);
     const owner = member();
+    await publicPlanLifecycle(context, owner).update("active");
     const nodeHost = await desktops.startComputerUseHost(owner, {
       hostName: "Node Mac",
       supportedCapabilities: [
