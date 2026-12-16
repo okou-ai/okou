@@ -86,74 +86,76 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
     return null;
   }
   return (
-    <aside
-      aria-label={t(($) => {
-        return $.agentContext.activity.title;
-      })}
-      className="pointer-events-auto absolute top-4 right-4 max-h-[calc(100%-2rem)] w-80 overflow-y-auto rounded-2xl border border-surface-border bg-background/90 px-4 text-sm shadow-sm backdrop-blur-sm"
-    >
-      <div className="divide-y divide-divider [&>section]:py-4">
-        {tasks.length > 0 && (
-          <ActivityTasks tasks={tasks} truncated={truncated} />
-        )}
-        {agents.length > 0 && <Subagents agents={agents} />}
-        {connectors.length > 0 && (
-          <section>
-            <h3 className={heading}>
-              <Blocks className="size-4" />
-              {t(($) => {
-                return $.agentContext.activity.connectors;
-              })}
-            </h3>
-            <TooltipProvider>
-              <ul className="flex flex-wrap gap-1.5">
-                {connectors.map((connector) => {
-                  return (
-                    <ConnectorLogo key={connector.id} connector={connector} />
-                  );
+    <div className="@container/run-activity pointer-events-none absolute inset-0">
+      <aside
+        aria-label={t(($) => {
+          return $.agentContext.activity.title;
+        })}
+        className="pointer-events-auto absolute top-4 right-4 hidden max-h-[calc(100%-2rem)] w-80 overflow-y-auto rounded-2xl border border-surface-border bg-background/90 px-4 text-sm shadow-sm backdrop-blur-sm run-activity-wide:block"
+      >
+        <div className="divide-y divide-divider [&>section]:py-4">
+          {tasks.length > 0 && (
+            <ActivityTasks tasks={tasks} truncated={truncated} />
+          )}
+          {agents.length > 0 && <Subagents agents={agents} />}
+          {connectors.length > 0 && (
+            <section>
+              <h3 className={heading}>
+                <Blocks className="size-4" />
+                {t(($) => {
+                  return $.agentContext.activity.connectors;
                 })}
-              </ul>
-            </TooltipProvider>
-          </section>
-        )}
-        {devices.length > 0 && (
-          <section>
-            <h3 className={heading}>
-              <Monitor className="size-4" />
-              {t(($) => {
-                return $.agentContext.activity.computers;
+              </h3>
+              <TooltipProvider>
+                <ul className="flex flex-wrap gap-1.5">
+                  {connectors.map((connector) => {
+                    return (
+                      <ConnectorLogo key={connector.id} connector={connector} />
+                    );
+                  })}
+                </ul>
+              </TooltipProvider>
+            </section>
+          )}
+          {devices.length > 0 && (
+            <section>
+              <h3 className={heading}>
+                <Monitor className="size-4" />
+                {t(($) => {
+                  return $.agentContext.activity.computers;
+                })}
+              </h3>
+              {devices.map((device) => {
+                return (
+                  <p key={device.id} className="wrap-anywhere">
+                    {device.displayName}
+                  </p>
+                );
               })}
-            </h3>
-            {devices.map((device) => {
-              return (
-                <p key={device.id} className="wrap-anywhere">
-                  {device.displayName}
-                </p>
-              );
-            })}
-          </section>
-        )}
-        {files.length > 0 && (
-          <section>
-            <h3 className={heading}>
-              <Files className="size-4" />
-              {t(($) => {
-                return $.agentContext.activity.artifacts;
+            </section>
+          )}
+          {files.length > 0 && (
+            <section>
+              <h3 className={heading}>
+                <Files className="size-4" />
+                {t(($) => {
+                  return $.agentContext.activity.artifacts;
+                })}
+              </h3>
+              {files.map((artifact) => {
+                return (
+                  <ActivityFile
+                    key={artifact.id}
+                    thread={thread}
+                    artifact={artifact}
+                  />
+                );
               })}
-            </h3>
-            {files.map((artifact) => {
-              return (
-                <ActivityFile
-                  key={artifact.id}
-                  thread={thread}
-                  artifact={artifact}
-                />
-              );
-            })}
-          </section>
-        )}
-      </div>
-    </aside>
+            </section>
+          )}
+        </div>
+      </aside>
+    </div>
   );
 }
 
