@@ -63,8 +63,8 @@ final class DesktopInstallLocationTests: XCTestCase {
       try FileManager.default.moveItem(at: $0, to: retired)
     }
 
-    XCTAssertEqual(try version(of: destination), "1.27.0")
-    XCTAssertEqual(try version(of: retired), "0.60.0")
+    XCTAssertEqual(try bundleVersion(of: destination), "1.27.0")
+    XCTAssertEqual(try bundleVersion(of: retired), "0.60.0")
     XCTAssertEqual(
       try FileManager.default.contentsOfDirectory(atPath: applications.path), ["Okou.app"])
     XCTAssertEqual(
@@ -93,7 +93,7 @@ final class DesktopInstallLocationTests: XCTestCase {
     ) { error in
       XCTAssertEqual((error as? CocoaError)?.code, CocoaError.Code.fileWriteNoPermission)
     }
-    XCTAssertEqual(try version(of: destination), "0.60.0")
+    XCTAssertEqual(try bundleVersion(of: destination), "0.60.0")
     XCTAssertEqual(
       try FileManager.default.contentsOfDirectory(atPath: applications.path), ["Okou.app"])
   }
@@ -122,7 +122,7 @@ private func writeBundle(at bundle: URL, version: String) throws {
   try info.write(to: contents.appendingPathComponent("Info.plist"))
 }
 
-private func version(of bundle: URL) throws -> String? {
+private func bundleVersion(of bundle: URL) throws -> String? {
   let data = try Data(contentsOf: bundle.appendingPathComponent("Contents/Info.plist"))
   let info = try PropertyListSerialization.propertyList(from: data, format: nil)
   return (info as? [String: Any])?["CFBundleShortVersionString"] as? String
