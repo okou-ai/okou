@@ -165,7 +165,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.assertSlides(code)
         back.cancel()
         assertEquals(expanded, code.getUnclippedBoundsInRoot())
-        back.assertSlides(code)
+        back.assertSlides(code, progress = 0.5f)
         compose.onNodeWithTag("conversation", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("conversation").assertDoesNotExist()
 
@@ -631,16 +631,20 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
     }
 
-    fun start(edge: Int = NavigationEvent.EDGE_LEFT) {
+    fun start(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.8f) {
         compose.runOnIdle {
             input.backStarted(NavigationEvent(swipeEdge = edge))
-            input.backProgressed(NavigationEvent(swipeEdge = edge, progress = 0.8f))
+            input.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
         }
     }
 
-    fun assertSlides(page: SemanticsNodeInteraction, edge: Int = NavigationEvent.EDGE_LEFT) {
+    fun assertSlides(
+        page: SemanticsNodeInteraction,
+        edge: Int = NavigationEvent.EDGE_LEFT,
+        progress: Float = 0.8f,
+    ) {
         val initial = page.getUnclippedBoundsInRoot()
-        start(edge)
+        start(edge, progress)
         val dragged = page.getUnclippedBoundsInRoot()
         val moved =
             when (edge) {

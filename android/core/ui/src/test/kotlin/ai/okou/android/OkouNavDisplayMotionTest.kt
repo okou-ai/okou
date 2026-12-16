@@ -192,8 +192,7 @@ internal class OkouNavDisplayMotionTest {
         }
     }
 
-    private fun unclippedBounds(tag: String) =
-        compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+    private fun unclippedBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
     private fun render() {
         compose.setContent {

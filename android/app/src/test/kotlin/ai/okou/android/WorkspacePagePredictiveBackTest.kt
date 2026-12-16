@@ -109,13 +109,18 @@ internal class WorkspacePagePredictiveBackTest {
         render(allowPop = false)
         navigate(1)
         compose.mainClock.autoAdvance = false
-        drag()
+        drag(progress = 0.55f)
         awaitPixel(0.02f, ::isRed)
         compose.runOnIdle { back.backCompleted() }
         compose.mainClock.advanceTimeByFrame()
         assertRed(pixel(0.02f))
-        drag(edge = NavigationEvent.EDGE_RIGHT)
-        assertRed(pixel(0.98f))
+        drag(edge = NavigationEvent.EDGE_RIGHT, progress = 0.55f)
+        assertRed(pixel(0.94f))
+        val oppositeEdgeCenter = pixel(0.5f)
+        assertTrue(
+            "Expected opposite-edge takeover to keep fade synchronized, saw $oppositeEdgeCenter",
+            oppositeEdgeCenter.blue > 0.35f && oppositeEdgeCenter.red > 0.25f,
+        )
         compose.runOnIdle { back.backCancelled() }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
