@@ -493,7 +493,10 @@ describe("Okou Official Lark bot", () => {
       const { tenantKey } = await connectedMember();
       const orgId = `org_official_external_${randomUUID()}`;
       const actor = { ...createBddApi(context).user({ orgId }), orgId };
-      const executing = await publicChatActor(context, { actor });
+      const executing = await publicChatActor(context, {
+        actor,
+        skipPersonalModel: true,
+      });
       executing.ownsFeatureSwitches();
       await updateFeatureSwitchesForUser(context, actor, {
         [FeatureSwitchKey.LarkOfficialBot]: true,

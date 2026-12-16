@@ -43,7 +43,10 @@ test.each(["feishu", "lark"] as const)(
   async (platform) => {
     const orgId = `org_retained_${randomUUID()}`;
     const actor = { ...createBddApi(context).user({ orgId }), orgId };
-    const external = await publicChatActor(context, { actor });
+    const external = await publicChatActor(context, {
+      actor,
+      skipPersonalModel: true,
+    });
     external.ownsFeatureSwitches();
     await updateFeatureSwitchesForUser(context, actor, {
       [FeatureSwitchKey.FeishuIntegration]: true,
@@ -51,6 +54,7 @@ test.each(["feishu", "lark"] as const)(
     });
     const openId = `ou_retained_${randomUUID()}`;
     const inbox = await createFeishuPublicInbox(context, platform, {
+      skipPersonalModel: true,
       extraMembers: [{ user: actor, openId }],
     });
     const incoming = inbox.message("Prepare the retained account report", {
@@ -117,7 +121,10 @@ test.each(["feishu", "lark"] as const)(
     const runs = createRunsApi(context);
     const orgId = `org_external_${randomUUID()}`;
     const actor = { ...bdd.user({ orgId }), orgId };
-    const external = await publicChatActor(context, { actor });
+    const external = await publicChatActor(context, {
+      actor,
+      skipPersonalModel: true,
+    });
     external.ownsFeatureSwitches();
     await updateFeatureSwitchesForUser(context, actor, {
       [FeatureSwitchKey.FeishuIntegration]: true,
@@ -125,6 +132,7 @@ test.each(["feishu", "lark"] as const)(
     });
     const openId = `ou_external_${randomUUID()}`;
     const inbox = await createFeishuPublicInbox(context, platform, {
+      skipPersonalModel: true,
       extraMembers: [{ user: actor, openId }],
     });
     const incoming = inbox.message("Analyze this request using my workspace", {
@@ -271,7 +279,10 @@ test.each(["feishu", "lark"] as const)(
   async (platform) => {
     const orgId = `org_external_files_${randomUUID()}`;
     const actor = { ...createBddApi(context).user({ orgId }), orgId };
-    const external = await publicChatActor(context, { actor });
+    const external = await publicChatActor(context, {
+      actor,
+      skipPersonalModel: true,
+    });
     external.ownsFeatureSwitches();
     await updateFeatureSwitchesForUser(context, actor, {
       [FeatureSwitchKey.FeishuIntegration]: true,
@@ -279,6 +290,7 @@ test.each(["feishu", "lark"] as const)(
     });
     const openId = `ou_external_${randomUUID()}`;
     const inbox = await createFeishuPublicInbox(context, platform, {
+      skipPersonalModel: true,
       extraMembers: [{ user: actor, openId }],
     });
     const bytes = "%PDF-1.7 private workspace report";
