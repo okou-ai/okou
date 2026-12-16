@@ -195,6 +195,8 @@ internal constructor(
     internal val reconnect = reconnecting.asStateFlow()
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
     internal val state = mutable.asStateFlow()
+    private val mutableChecking = MutableStateFlow<Set<String>>(emptySet())
+    internal val checking = mutableChecking.asStateFlow()
     private val batchEntries = MutableStateFlow<Map<String, BatchEntry>>(emptyMap())
     internal val batches = batchEntries.asStateFlow()
     private val mutableBatchActions = MutableStateFlow<Map<String, BatchActionState>>(emptyMap())
@@ -994,6 +996,7 @@ internal constructor(
             if (id in resumedDrafts.keys) continue
             if (drafts.isVisible(id)) pausedDrafts += id
             drafts.cancel(id)
+            clearChecking(id)
         }
     }
 
@@ -1002,11 +1005,26 @@ internal constructor(
             if (!drafts.deactivate(id)) continue
             pausedDrafts.remove(id)
             drafts.cancel(id)
+            clearChecking(id)
             mutable.update { entries ->
                 if (entries[id]?.busy != true && !isPinnedByBatchSendCheck(id)) entries - id
                 else entries
             }
         }
+    }
+
+    internal fun checkStatus(id: String) {
+        if (
+            !drafts.isVisible(id) ||
+                id in pausedDrafts ||
+                mutable.value[id]?.busy == true ||
+                id in mutableChecking.value
+        ) {
+            return
+        }
+        mutableChecking.update { it + id }
+        refresh(id)
+        if (!drafts.hasJob(id)) clearChecking(id)
     }
 
     internal fun refresh(id: String) {
@@ -1017,6 +1035,7 @@ internal constructor(
             shouldContinue = {
                 drafts.isVisible(id) && id !in pausedDrafts && mutable.value[id]?.busy != true
             },
+            onFinally = { clearChecking(id) },
         ) {
             try {
                 val draft =
@@ -1037,6 +1056,11 @@ internal constructor(
     private fun cancelRead(id: String) {
         // Keep queued invalidations so writes can still trigger a trailing refresh.
         drafts.cancel(id, clearPending = false)
+        clearChecking(id)
+    }
+
+    private fun clearChecking(id: String) {
+        mutableChecking.update { if (id in it) it - id else it }
     }
 
     private fun acceptRead(id: String, draft: MailDraft) {

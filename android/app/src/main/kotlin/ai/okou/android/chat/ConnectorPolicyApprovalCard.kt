@@ -61,6 +61,7 @@ internal fun ConnectorPolicyApprovalCard(
                 val name = entry?.branding?.label ?: action.connector.takeUnless { action.custom }
                 if (name != null) {
                     Row(
+                        Modifier.padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -72,7 +73,7 @@ internal fun ConnectorPolicyApprovalCard(
                                 size = 24.dp,
                             )
                         } else {
-                            entry?.branding?.icon?.let { ConnectorMark(it, 24.dp) }
+                            ConnectorMark(entry?.branding?.icon, 24.dp)
                         }
                         Text(name, style = MaterialTheme.typography.bodyMedium)
                     }

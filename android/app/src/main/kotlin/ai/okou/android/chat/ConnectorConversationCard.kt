@@ -300,7 +300,7 @@ internal fun ConnectorCardFooter(
                     (phase == Phase.Ready ||
                         phase == Phase.Applying ||
                         phase == Phase.ApplyFailed ||
-                        phase == Phase.Reading && hasDetails))
+                        (phase == Phase.Reading || phase == Phase.ReadFailed) && hasDetails))
     if (showButton) {
         ConversationActionButtons {
             Button(
@@ -309,6 +309,7 @@ internal fun ConnectorCardFooter(
                 enabled =
                     retryFollowup ||
                         (phase != Phase.Reading &&
+                            phase != Phase.ReadFailed &&
                             phase != Phase.Applying &&
                             !sendingFollowup &&
                             enabled),

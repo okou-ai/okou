@@ -6,6 +6,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -27,10 +28,12 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -129,7 +132,7 @@ class ElicitationActionCardTest {
         await("This field is required.")
         compose.onNode(hasSetTextAction()).performTextInput("Discard")
         compose.onNodeWithText("Cancel").performClick()
-        await("Answer")
+        compose.waitUntilAtLeastOneExists(hasText("Answer") and isEnabled(), 5_000)
         compose.onNodeWithText("Answer").performClick()
         compose.onNodeWithText("Submit").performClick()
         await("This field is required.")
@@ -236,7 +239,7 @@ class ElicitationActionCardTest {
             answer.performKeyInput { pressKey(Key.Enter) }
             await("Cancel")
             compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
-            await("Answer")
+            compose.waitUntilAtLeastOneExists(hasText("Answer") and isEnabled(), 5_000)
             answer.assertIsFocused()
         } finally {
             instrumentation.resetInTouchMode()
@@ -403,6 +406,47 @@ class ElicitationActionCardTest {
             SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
         compose.onNodeWithText("This field is required.").assert(polite)
         compose.onNodeWithText("Select at least one option.").assert(polite)
+    }
+
+    @Test
+    fun openingSheetKeepsCardButtonsDisabledAndUpdatesNonTextValidationAtZeroMotion() {
+        val resolver = compose.activity.contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val savedScale = Settings.Global.getString(resolver, setting)
+        try {
+            Settings.Global.putFloat(resolver, setting, 0f)
+            val form =
+                elicitationFixtureRequest(
+                    """
+                    "mode":{"type":"string","title":"Mode","oneOf":[{"const":"fast","title":"Fast"},{"const":"safe","title":"Safe"}]},
+                    "tags":{"type":"array","title":"Tags","items":{"anyOf":[{"const":"work","title":"Work"}]}}
+                    """
+                        .trimIndent(),
+                    """"mode","tags"""",
+                )
+            render { ElicitationActionCard(form) }
+            await("Answer")
+            val card = compose.onNodeWithTag("elicitation-action-card")
+            val initialHeight = card.getUnclippedBoundsInRoot().run { bottom - top }
+
+            compose.onNodeWithText("Answer").performClick()
+            compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+            assertEquals(initialHeight, card.getUnclippedBoundsInRoot().run { bottom - top })
+            compose.onNodeWithText("Answer").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("Decline to answer").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("Cancel request").assertIsDisplayed().assertIsNotEnabled()
+
+            compose.onNodeWithText("Submit").performClick()
+            compose.onNodeWithText("This field is required.").assertIsDisplayed()
+            compose.onNodeWithText("Fast").performClick()
+            compose.onNodeWithText("This field is required.").assertDoesNotExist()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Answer") and isEnabled(), 5_000)
+            compose.onNodeWithText("Decline to answer").assertIsEnabled()
+            compose.onNodeWithText("Cancel request").assertIsEnabled()
+        } finally {
+            Settings.Global.putString(resolver, setting, savedScale)
+        }
     }
 
     private fun render(
