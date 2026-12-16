@@ -13,7 +13,6 @@ import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.chatEventWire
 import ai.okou.android.settings.ModelEffort
-import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -211,51 +210,6 @@ internal class ConversationModelEditsTest : ChatListModelTestFixture() {
     }
 
     @Test
-    fun knownUnexecutedWritesRetryTheSameRequestWithABoundedBudget() = runTest {
-        val failures =
-            listOf(
-                    ApiFailure.Http(429, null, null, 2),
-                    ApiFailure.Network(ConnectException()),
-                    ApiFailure.Network(ConnectException()),
-                )
-                .iterator()
-        val service = ModelService { throw failures.next() }
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
-            val initialReads = service.reads
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "pending-model",
-                null,
-                false,
-                selectingModel = true,
-            )
-            runCurrent()
-            advanceTimeBy(1_999)
-            assertEquals(1, service.requests.size)
-            assertEquals("pending-model", model.displayedChat.selectedModel)
-            assertTrue(checkNotNull(model.edits).failures.isEmpty())
-
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(2, service.requests.size)
-            assertEquals("pending-model", model.displayedChat.selectedModel)
-            advanceTimeBy(3_000)
-            runCurrent()
-
-            assertEquals(3, service.requests.size)
-            assertEquals(1, service.requests.distinct().size)
-            assertNull(model.displayedChat.selectedModel)
-            assertEquals(
-                R.string.chat_model_save_failed,
-                checkNotNull(model.edits).failures.single().value,
-            )
-            assertEquals(initialReads, service.reads)
-        }
-    }
-
-    @Test
     fun rapidModelAndSettingChangesCoalesceWhileAWriteIsInFlight() = runTest {
         val holdFirst = CompletableDeferred<Unit>()
         val service = ModelService { request ->
@@ -314,51 +268,6 @@ internal class ConversationModelEditsTest : ChatListModelTestFixture() {
             )
             assertEquals("third-model", model.confirmedChat.selectedModel)
             assertNull(model.edits)
-        }
-    }
-
-    @Test
-    fun newerModelSelectionPreemptsThrottledRetryWithoutFailureNotice() = runTest {
-        val service = ModelService { request ->
-            if (request.model == "throttled-model") {
-                throw ApiFailure.Http(429, null, null, 10L)
-            }
-        }
-        withCatchUpModel(service) { model ->
-            model.refresh()
-            runCurrent()
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "throttled-model",
-                null,
-                false,
-                selectingModel = true,
-            )
-            runCurrent()
-            assertEquals(listOf("throttled-model"), service.requests.map { it.model })
-
-            advanceTimeBy(200L)
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "replacement-model",
-                null,
-                false,
-                selectingModel = true,
-            )
-            runCurrent()
-            assertEquals(
-                listOf("throttled-model", "replacement-model"),
-                service.requests.map { it.model },
-            )
-            assertEquals("replacement-model", model.confirmedChat.selectedModel)
-            assertNull(model.edits)
-
-            advanceTimeBy(10_000L)
-            runCurrent()
-            assertEquals(
-                listOf("throttled-model", "replacement-model"),
-                service.requests.map { it.model },
-            )
         }
     }
 

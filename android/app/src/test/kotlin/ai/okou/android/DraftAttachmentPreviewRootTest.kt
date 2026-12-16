@@ -1,6 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.push.NotificationDestination
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -17,9 +19,11 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -32,6 +36,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -112,6 +118,158 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             }
             compose.waitUntilExactlyOneExists(hasText("File saved"), 10_000)
             assertEquals(contents, written.toString(Charsets.UTF_8.name()))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h600dp")
+    fun widePreviewableDraftAttachmentOpensInDetailPaneWithoutDialogAndKeepsChatListInteractive() {
+        val fileName = "wide-draft.txt"
+        val contents = "Wide route preview body"
+        withStagedDraftFile(fileName, contents) { app, _, _ ->
+            compose.waitUntilExactlyOneExists(hasTestTag("chat_list"), 10_000)
+            compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
+            compose.onNodeWithContentDescription(fileName).performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+
+            assertTrue(
+                "Expected workspace draft preview in detail route rather than Dialog",
+                compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty(),
+            )
+            compose.onNodeWithTag("chat_list").assertIsDisplayed()
+
+            val expandLabel = app.getString(R.string.artifact_preview_expand)
+            val collapseLabel = app.getString(R.string.artifact_preview_collapse)
+            compose.onNodeWithContentDescription(expandLabel).assertIsDisplayed().performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription(collapseLabel), 10_000)
+            compose.onNodeWithTag("chat_list").assertDoesNotExist()
+
+            compose.onNodeWithContentDescription(collapseLabel).performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription(expandLabel), 10_000)
+            compose.onNodeWithTag("chat_list").assertIsDisplayed()
+
+            compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodes(hasTestTag("artifact_preview_title"))
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+            }
+            compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
+
+            // Reopen preview and switch chats directly from the live list pane.
+            compose.onNodeWithContentDescription(fileName).performClick()
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+            compose
+                .onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
+                .performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodes(hasTestTag("artifact_preview_title"))
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h600dp")
+    fun workspaceDraftPreviewSurvivesSettingsAndRetiresStaleVisits() {
+        val fileName = "stale-draft.txt"
+        val contents = "Draft preview ownership check"
+        withStagedDraftFile(fileName, contents) { app, _, _ ->
+            val composer = checkNotNull(editor)
+            compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
+            compose.onNodeWithContentDescription(fileName).performClick()
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+            compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+
+            // Opening and closing Settings preserves an active workspace draft preview.
+            val settingsLabel = app.getString(R.string.settings)
+            compose.openChatListSettings(settings = settingsLabel)
+            compose.waitUntilExactlyOneExists(
+                hasText(settingsLabel) and hasClickAction().not(),
+                10_000,
+            )
+            compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+            compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+
+            // Changing the owning draft key retires the stale visit instead of leaving it queued.
+            compose.runOnIdle {
+                val active = checkNotNull(composer.draftPreviewVisit)
+                composer.showDraftPreview(active.copy(draftKey = "superseded-draft"))
+            }
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodes(hasTestTag("artifact_preview_title"))
+                    .fetchSemanticsNodes()
+                    .isEmpty() && composer.draftPreviewVisit == null
+            }
+            compose.runOnIdle { assertNull(composer.draftPreviewVisit) }
+
+            // Reopen and verify a visit targeting another route is also retired immediately.
+            compose.onNodeWithContentDescription(fileName).performClick()
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+            compose.runOnIdle {
+                val active = checkNotNull(composer.draftPreviewVisit)
+                composer.showDraftPreview(active.copy(targetKey = "thread:stale-chat"))
+            }
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodes(hasTestTag("artifact_preview_title"))
+                    .fetchSemanticsNodes()
+                    .isEmpty() && composer.draftPreviewVisit == null
+            }
+            compose.runOnIdle { assertNull(composer.draftPreviewVisit) }
+        }
+    }
+
+    @Test
+    fun openingDraftPreviewCancelsInFlightNotificationRouting() {
+        val fileName = "notify-draft.txt"
+        val contents = "Keep draft preview visible"
+        val resolveStarted = CountDownLatch(1)
+        val releaseResolve = CountDownLatch(1)
+        withStagedDraftFile(fileName, contents) { app, _, _ ->
+            val previousBeforeResponse = app.fixture.chats.beforeResponse
+            val composer = checkNotNull(editor)
+            compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
+            app.fixture.chats.beforeResponse = {
+                previousBeforeResponse()
+                resolveStarted.countDown()
+                check(releaseResolve.await(10, TimeUnit.SECONDS))
+            }
+            try {
+                compose.runOnIdle {
+                    app.notificationTaps.submit(
+                        NotificationDestination(
+                            userId = "user-a",
+                            workspaceId = "org-a",
+                            threadId = "99999999-9999-4999-8999-999999999999",
+                            runId = "run-pending",
+                            notificationId = "draft-preview-notification",
+                        ),
+                    )
+                }
+                awaitConversation { resolveStarted.count == 0L }
+
+                compose.onNodeWithContentDescription(fileName).performClick()
+                compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle { app.notificationTaps.pending.value == null }
+                }
+
+                releaseResolve.countDown()
+                compose.waitForIdle()
+                compose.onNodeWithText(contents).assertIsDisplayed()
+                compose.onNodeWithText(app.getString(R.string.history_missing)).assertDoesNotExist()
+                compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+            } finally {
+                releaseResolve.countDown()
+                app.fixture.chats.beforeResponse = previousBeforeResponse
+            }
         }
     }
 

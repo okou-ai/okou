@@ -141,8 +141,6 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">繼續傳送會從這次草稿移除以下 %1$d 個附件：</item>
     </plurals>
-    <string name="push_channel_chat_runs_name">對話更新</string>
-    <string name="push_channel_chat_runs_description">已完成與失敗的智能體回覆</string>
     <string name="conversation_action_unavailable_title">操作不可用</string>
     <string name="conversation_action_unavailable_description">這個操作不屬於當前對話，或者已經失效。</string>
     <string name="chat_remote_access">遠端裝置存取</string>
@@ -158,7 +156,7 @@
     <string name="conversation_action_checking">正在檢查請求…</string>
     <string name="conversation_action_check_failed">無法檢查此請求。</string>
     <string name="chat_remote_approving">正在授權…</string>
-    <string name="chat_remote_approval_failed">無法連線至 Okou。</string>
+    <string name="chat_remote_approval_failed">無法允許存取。</string>
     <string name="chat_remote_allowed">已授權存取</string>
     <string name="conversation_action_access_sending_followup">已授權存取。正在傳送後續訊息…</string>
     <string name="conversation_action_access_followup_failed">已授權存取。無法傳送後續訊息。</string>
@@ -184,6 +182,8 @@
     <string name="banking_connect_start_failed">無法開始銀行連接。請重試。</string>
     <string name="banking_revoke_failed">無法撤銷銀行存取權限。請重試。</string>
     <string name="banking_read_failed">無法載入銀行存取權限。</string>
+    <string name="banking_connecting">正在開始銀行連接…</string>
+    <string name="banking_revoking">正在撤銷銀行存取權限…</string>
     <string name="banking_pending">正在等待銀行連接…</string>
     <string name="banking_connect_failed">銀行連接失敗。請重新連接以繼續。</string>
     <string name="banking_repair_needed">銀行連接需要修復。</string>

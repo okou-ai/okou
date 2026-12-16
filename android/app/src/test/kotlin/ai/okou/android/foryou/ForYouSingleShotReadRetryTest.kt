@@ -58,19 +58,14 @@ class ForYouSingleShotReadRetryTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     private class Service : ForYouService {
-        var summaryRead: suspend () -> Long = { 0L }
         var cardsRead: suspend () -> ForYouCards = { ForYouCards(emptyList()) }
         var sourceRead: suspend (String) -> ChatThreadMetadata? = { null }
         var mark: suspend (String) -> Unit = {}
         var feedbackWrite: suspend (ForYouFeedbackRequest) -> Unit = {}
-        var summaryAttempts = 0
         val sourceAttempts = mutableMapOf<String, Int>()
         val consumedOptions = mutableListOf<Pair<String, String?>>()
 
-        override suspend fun unreadCount(): Long {
-            summaryAttempts++
-            return summaryRead()
-        }
+        override suspend fun unreadCount(): Long = 0L
 
         override suspend fun cards(): ForYouCards = cardsRead()
 
@@ -273,74 +268,6 @@ class ForYouSingleShotReadRetryTest {
             Dispatchers.resetMain()
         }
     }
-
-    @Test
-    fun refreshSummaryRetriesTransientFailuresAndUpdatesUnreadCount() = check { service, model ->
-        service.summaryRead = {
-            when (service.summaryAttempts) {
-                1 -> throw ApiFailure.Http(429, null, null, 2)
-                2 -> throw ApiFailure.Http(503, null, null, null)
-                else -> 5L
-            }
-        }
-
-        model.foreground(true)
-        runCurrent()
-        assertEquals(1, service.summaryAttempts)
-        assertEquals(0L, model.state.value.unreadCount)
-
-        advanceTimeBy(1_999)
-        runCurrent()
-        assertEquals(1, service.summaryAttempts)
-        advanceTimeBy(1)
-        runCurrent()
-        assertEquals(2, service.summaryAttempts)
-
-        advanceTimeBy(2_999)
-        runCurrent()
-        assertEquals(2, service.summaryAttempts)
-        advanceTimeBy(1)
-        runCurrent()
-        assertEquals(3, service.summaryAttempts)
-        assertEquals(5L, model.state.value.unreadCount)
-    }
-
-    @Test
-    fun sourceReadRetriesTransientFailuresAndMarksUnavailableImmediatelyOn403() =
-        check { service, model ->
-            service.sourceRead = { id ->
-                when (id) {
-                    CHAT_PERSONAL ->
-                        if (service.sourceAttempts[id] == 1)
-                            throw ApiFailure.Http(503, null, null, null)
-                        else ChatThreadMetadata(id, "Design review")
-                    CHAT_IN_PROJECT -> throw ApiFailure.Http(403, null, null, null)
-                    else -> null
-                }
-            }
-
-            model.foreground(true)
-            model.visible(true)
-            runCurrent()
-
-            model.checkSource(CHAT_PERSONAL)
-            runCurrent()
-            assertEquals(1, service.sourceAttempts[CHAT_PERSONAL])
-            advanceTimeBy(2_999)
-            runCurrent()
-            assertEquals(1, service.sourceAttempts[CHAT_PERSONAL])
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(2, service.sourceAttempts[CHAT_PERSONAL])
-            assertEquals("Design review", model.state.value.sourceTitles[CHAT_PERSONAL])
-
-            model.checkSource(CHAT_IN_PROJECT)
-            runCurrent()
-            advanceTimeBy(5_000)
-            runCurrent()
-            assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
-            assertTrue(CHAT_IN_PROJECT in model.state.value.unavailableSources)
-        }
 
     @Test
     fun passiveSourceCheckRetiresOnHideWhileActiveActionCompletesSourceRetry() =

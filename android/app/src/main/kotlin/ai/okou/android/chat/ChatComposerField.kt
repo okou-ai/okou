@@ -12,7 +12,6 @@ import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.ConnectorAccountTarget
-import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
@@ -52,16 +51,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -105,7 +100,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -289,6 +283,7 @@ internal fun ChatComposerField(
     onDirectModelOpened: () -> Unit = {},
     openConnectorPermissions: ((String) -> Unit)? = null,
     restoreConnectorPermissionFocus: (() -> Unit)? = null,
+    hostDraftPreviewInRoute: Boolean = false,
 ) {
     val inputState = model.uiState.collectAsStateWithLifecycle()
     val state by
@@ -332,7 +327,6 @@ internal fun ChatComposerField(
     val placeholder =
         if (inputLabel == R.string.composer_message) stringResource(R.string.composer_empty_prompt)
         else label
-    val sendLabel = stringResource(R.string.composer_send)
     val cameraUnavailable = stringResource(R.string.chat_attachment_camera_unavailable)
     val feedbackScope = rememberCoroutineScope()
     var inputFocused by remember { mutableStateOf(false) }
@@ -787,6 +781,7 @@ internal fun ChatComposerField(
             destinationReturn = null
             inputBeforeOptions = null
             uploadedAttachmentReturn = null
+            model.consumeDraftPreviewReturn(target.key, draftKey)
             returnImage = null
             restoreKeyboard = false
             restoreSendFocus = false
@@ -823,17 +818,25 @@ internal fun ChatComposerField(
     val chatComposer = target.fork == null && target.suggestionId == null
     val voice =
         if (chatComposer) {
-            rememberVoiceControls(controller, draftKey, voiceAvailable) { send(null) }
+            rememberVoiceControls(
+                controller,
+                draftKey,
+                voiceAvailable,
+                onHoldToText = { restoreKeyboard = true },
+                send = { send(null) },
+            )
         } else null
     val voiceBusy = voice?.input?.busy == true
+    val micEnabled = voiceAvailable && (!voiceBusy || voice.input.capture?.holding == true)
     val sendEnabled = sendAvailable && state.canSend && !voiceBusy
-    val showMic =
-        voice != null &&
+    val micRequest =
+        voice?.request?.takeIf {
             entry.pending == null &&
-            state.attachments.isEmpty() &&
-            mentions.isEmpty() &&
-            input.state.text.isEmpty() &&
-            !state.canSend
+                state.attachments.isEmpty() &&
+                mentions.isEmpty() &&
+                input.state.text.isEmpty() &&
+                !state.canSend
+        }
     fun dismissAttachmentConfirmation() {
         val request = attachmentConfirmation ?: return
         attachmentConfirmation = null
@@ -864,6 +867,19 @@ internal fun ChatComposerField(
         model.draftPreviewVisit?.takeIf {
             it.targetKey == target.key && it.draftKey == draftKey
         }
+    val draftPreviewReturn =
+        model.draftPreviewReturn?.takeIf {
+            it.targetKey == target.key && it.draftKey == draftKey
+        }
+    LaunchedWhenInteractive(model.draftPreviewReturn, target.key, draftKey, dismissOverlaysToken) {
+        if (dismissOverlaysToken > 0) {
+            model.consumeDraftPreviewReturn(target.key, draftKey)
+            return@LaunchedWhenInteractive
+        }
+        val returning =
+            model.consumeDraftPreviewReturn(target.key, draftKey) ?: return@LaunchedWhenInteractive
+        if (returning.restoreKeyboard) restoreKeyboard = true else returnImage = returning.returnKey
+    }
     LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
         if (returnImage != null && attachments.isEmpty()) {
             attachmentOptionsFocus.requestFocus()
@@ -897,7 +913,15 @@ internal fun ChatComposerField(
         editorFocus.requestFocus()
     }
     LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft) {
-        if (focusOnOpen && hasDraft && editAvailable && uploadedAttachmentReturn == null) {
+        if (
+            focusOnOpen &&
+                hasDraft &&
+                editAvailable &&
+                uploadedAttachmentReturn == null &&
+                draftPreviewReturn == null &&
+                returnImage == null &&
+                !restoreKeyboard
+        ) {
             withFrameNanos {}
             editorFocus.requestFocus()
             keyboard?.show()
@@ -1035,10 +1059,12 @@ internal fun ChatComposerField(
                                 if (restoreImageKeyboard) keyboard?.hide()
                                 model.showDraftPreview(
                                     ChatDraftPreviewVisit(
-                                        target.key,
-                                        draftKey,
-                                        previewTarget,
-                                        restoreImageKeyboard,
+                                        composerTarget = target,
+                                        targetKey = target.key,
+                                        draftKey = draftKey,
+                                        target = previewTarget,
+                                        restoreKeyboard = restoreImageKeyboard,
+                                        inModal = !hostDraftPreviewInRoute,
                                     ),
                                 )
                             },
@@ -1056,7 +1082,7 @@ internal fun ChatComposerField(
                 LaunchedEffect(dismissOverlaysToken) {
                     if (dismissOverlaysToken > 0) attachmentsOpen?.value = false
                 }
-                val sheetOpen = attachmentsOpen?.value == true
+                val sheetOpen = attachmentsOpen?.value == true && previewVisit == null
                 val inline = !sheetOpen && layout.display == AttachmentDisplay.Inline
                 val summary = !sheetOpen && layout.display == AttachmentDisplay.Summary
                 val rows = if (inline || summary) clips else emptyList()
@@ -1074,7 +1100,7 @@ internal fun ChatComposerField(
                 ) {
                     attachmentsOpen?.value = true
                 }
-                if (attachmentsOpen?.value == true)
+                if (sheetOpen)
                     ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
                         VoiceDrafts(voice?.input, model, clips, editingEnabled) {
                             attachmentsOpen.value = false
@@ -1327,78 +1353,76 @@ internal fun ChatComposerField(
                             LaunchedWhenInteractive(editorFocus) { editorFocus.requestFocus() }
                         }
                     }
-                    val action = Modifier.focusRequester(sendFocus).contentFade(showMic)
-                    if (voice != null) {
-                        VoiceMicButton(
-                            voice.input::capture,
-                            voice.request,
-                            enabled =
-                                voiceAvailable &&
-                                    (!voiceBusy || voice.input.capture?.holding == true),
-                            modifier = action,
-                            visible = showMic,
-                        )
-                    }
-                    if (!showMic)
-                        FilledIconButton(
-                            onClick = {
-                                controller.synchronize()
-                                val current = model.uiState.value
-                                if (canRequestSend(current)) {
-                                    val skip = current.attachmentSkip(target)
-                                    if (skip == null) send(null)
-                                    else
-                                        attachmentConfirmation =
-                                            AttachmentSendConfirmation(skip, imeVisible)
-                                }
-                            },
-                            modifier =
-                                action.semantics {
-                                    contentDescription = sendLabel
-                                },
-                            enabled = sendEnabled,
-                            shape = CircleShape,
-                            colors =
-                                IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = colors.primary,
-                                    contentColor = colors.onPrimary,
-                                    disabledContainerColor = colors.surfaceVariant,
-                                    disabledContentColor = colors.onSurfaceVariant,
-                                ),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_arrow_upward),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
+                    ComposerActionButton(
+                        capture = { voice?.input?.capture },
+                        request = micRequest,
+                        enabled = if (micRequest != null) micEnabled else sendEnabled,
+                        modifier = Modifier.focusRequester(sendFocus),
+                        onSend = {
+                            controller.synchronize()
+                            val current = model.uiState.value
+                            if (canRequestSend(current)) {
+                                val skip = current.attachmentSkip(target)
+                                if (skip == null) send(null)
+                                else
+                                    attachmentConfirmation =
+                                        AttachmentSendConfirmation(skip, imeVisible)
+                            }
+                        },
+                    )
+                }
+                val activeSuggestion =
+                    when {
+                        workflowOpen ->
+                            ActiveComposerSuggestion.Workflow(
+                                heightLimit = workflowHeight,
+                                state = displayedWorkflowState,
+                                candidates = workflowCandidates,
+                                position = workflowPosition,
+                                highlighted = highlightedWorkflow,
+                                token = workflowToken,
                             )
-                        }
-                }
-                if (workflowOpen) {
-                    ComposerWorkflowPopup(
-                        workflowAnchor,
-                        workflowHeight,
-                        displayedWorkflowState,
-                        workflowCandidates,
-                        workflowPosition,
-                        highlightedWorkflow,
-                    ) {
-                        chooseWorkflow(it, workflowToken)
+                        mentionOpen && mentionSource != null && mentionPosition != null ->
+                            ActiveComposerSuggestion.Mention(
+                                heightLimit = mentionHeight,
+                                source = mentionSource,
+                                candidates = mentionCandidates,
+                                position = mentionPosition,
+                                highlighted = highlightedMention,
+                                token = mentionToken,
+                            )
+                        else -> null
                     }
-                }
-                if (mentionOpen && mentionSource != null && mentionPosition != null) {
+                key(target.key) {
                     ComposerSuggestionPopup(
-                        workflowAnchor,
-                        mentionHeight,
-                        "composer-mention-popup",
-                    ) {
-                        ComposerMentionRows(
-                            mentionSource,
-                            mentionCandidates,
-                            mentionPosition,
-                            highlightedMention,
-                            focusableRows = false,
-                        ) {
-                            chooseMention(it, mentionToken)
+                        state = activeSuggestion,
+                        anchor = workflowAnchor,
+                        heightLimit = activeSuggestion?.heightLimit,
+                        tag = ActiveComposerSuggestion::tag,
+                    ) { suggestion, interactive ->
+                        when (suggestion) {
+                            is ActiveComposerSuggestion.Workflow ->
+                                ComposerWorkflowRows(
+                                    suggestion.state,
+                                    suggestion.candidates,
+                                    suggestion.position,
+                                    suggestion.highlighted,
+                                    focusableRows = false,
+                                    interactive = interactive,
+                                ) {
+                                    chooseWorkflow(it, suggestion.token)
+                                }
+                            is ActiveComposerSuggestion.Mention ->
+                                ComposerMentionRows(
+                                    suggestion.source,
+                                    suggestion.candidates,
+                                    suggestion.position,
+                                    suggestion.highlighted,
+                                    focusableRows = false,
+                                    interactive = interactive,
+                                ) {
+                                    chooseMention(it, suggestion.token)
+                                }
                         }
                     }
                 }
@@ -1489,18 +1513,19 @@ internal fun ChatComposerField(
             }
         }
     }
-    if (previewVisit != null) {
-        key(previewVisit) {
-            ChatDraftPreviewViewer(
-                model,
-                target,
-                previewVisit,
-                attachments,
-                listPaneWidth?.dp,
-            ) {
-                model.showDraftPreview(null)
-                if (previewVisit.restoreKeyboard) restoreKeyboard = true
-                else returnImage = previewVisit.target.returnKey
+    if (!hostDraftPreviewInRoute && previewVisit != null) {
+        val closePreview = { model.closeDraftPreview(restoreFocus = true) }
+        ModalLocalFileViewerDialog(onBack = closePreview) {
+            key(previewVisit) {
+                ChatDraftPreviewViewer(
+                    model = model,
+                    target = target,
+                    visit = previewVisit,
+                    attachments = attachments,
+                    wide = false,
+                    handleSystemBack = false,
+                    onBack = closePreview,
+                )
             }
         }
     }
@@ -1594,6 +1619,33 @@ internal fun insertConversationFollowup(text: String, prompt: String): ComposerD
 }
 
 internal val ChatComposerTopInset = 4.dp
+
+private sealed interface ActiveComposerSuggestion {
+    val heightLimit: Int
+    val tag: String
+
+    data class Workflow(
+        override val heightLimit: Int,
+        val state: ComposerWorkflowState,
+        val candidates: WorkflowCandidates,
+        val position: LazyListState,
+        val highlighted: String?,
+        val token: WorkflowToken,
+    ) : ActiveComposerSuggestion {
+        override val tag: String = "composer-workflow-popup"
+    }
+
+    data class Mention(
+        override val heightLimit: Int,
+        val source: ComposerMentionSource,
+        val candidates: List<MentionCandidate>,
+        val position: LazyListState,
+        val highlighted: ComposerMentionTarget?,
+        val token: MentionToken,
+    ) : ActiveComposerSuggestion {
+        override val tag: String = "composer-mention-popup"
+    }
+}
 
 private enum class AttachmentDisplay {
     Inline,

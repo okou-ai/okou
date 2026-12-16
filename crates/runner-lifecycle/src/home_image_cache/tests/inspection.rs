@@ -34,7 +34,9 @@ async fn locked_inspection_is_unavailable_while_fresh_capacity_accounting_is_not
         unavailable.entries[0].status,
         HomeImageCacheInspectionStatus::Locked
     );
-    assert!(unavailable.entries[0].rootfs_hash.is_none());
+    assert!(unavailable.entries[0].cache_scope.is_none());
+    assert!(unavailable.entries[0].profile_name.is_none());
+    assert!(unavailable.entries[0].last_completed_at.is_none());
     assert!(
         unavailable.entries[0]
             .reason
@@ -48,7 +50,11 @@ async fn locked_inspection_is_unavailable_while_fresh_capacity_accounting_is_not
     assert_eq!(available.summary.reusable_entries, 1);
     assert!(available.budget.complete);
     assert!(available.budget.max_cache_bytes > 0);
-    assert_eq!(available.entries[0].rootfs_hash.as_deref(), Some(ROOTFS));
+    assert_eq!(available.entries[0].profile_name.as_deref(), Some(PROFILE));
+    assert_eq!(
+        available.entries[0].last_completed_at.as_deref(),
+        Some("2026-10-09T09:00:00Z")
+    );
     assert!(available.summary.total_allocated_bytes > 0);
     assert_eq!(available.summary.total_logical_image_bytes, SIZE);
 }

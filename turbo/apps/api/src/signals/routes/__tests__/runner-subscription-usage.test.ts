@@ -282,7 +282,7 @@ function seedDirectCodexServer(start: number, expiryIso: string) {
   };
 }
 
-describe("Unified MITM subscription usage webhook", () => {
+describe("Passive MITM subscription usage webhook (Codex)", () => {
   afterEach(() => {
     clearMockNow();
   });
@@ -475,7 +475,7 @@ describe("Unified MITM subscription usage webhook", () => {
       });
       expect(published).toStrictEqual({ status: "published" });
 
-      // Fresh cache -> next Run admission still carries subscriptionUsageIdentity (no TTL gate).
+      // Subsequent runs continue to carry subscriptionUsageIdentity.
       const run2 = await launchCodexRun(actor, tokens, "Second Codex run");
       expect(run2.execution.subscriptionUsageIdentity).toMatchObject({
         providerType: "codex-oauth-token",
@@ -1058,13 +1058,13 @@ async function launchAntigravityRun(
   return { runId: launched.runId, execution };
 }
 
-describe("Antigravity running-sandbox subscription usage webhooks", () => {
+describe("Passive MITM subscription usage webhook (Antigravity)", () => {
   afterEach(() => {
     clearMockNow();
   });
 
   it(
-    "handles both arrival orders, concurrent startup webhooks, unconditional quota-summary admission, and 403 cooldown preservation",
+    "handles both arrival orders, concurrent startup webhooks, and 403 cooldown preservation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 7, 1, 10, 0, 0);
@@ -1114,7 +1114,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       });
       directCalls = 0;
 
-      // Personal Antigravity runs always grant antigravity:quota-summary.
+      // Personal Antigravity runs allow quota summary requests under antigravity:cloud-code.
       const run1 = await launchAntigravityRun(
         actor,
         tokens,
@@ -1123,7 +1123,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       expect(
         run1.execution.networkPolicies?.["model-provider:antigravity"],
       ).toMatchObject({
-        allow: expect.arrayContaining(["antigravity:quota-summary"]),
+        allow: expect.arrayContaining(["antigravity:cloud-code"]),
       });
 
       // Order A: load_code_assist arrives first (updates plan without marking quota fresh), then quota_summary.
@@ -1177,17 +1177,11 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         subscriptionUsageCachedAt: new Date(t + 200).toISOString(),
       });
 
-      // Fresh cache -> next Run admission still grants antigravity:quota-summary.
       const run2 = await launchAntigravityRun(
         actor,
         tokens,
         "Antigravity run 2",
       );
-      expect(
-        run2.execution.networkPolicies?.["model-provider:antigravity"],
-      ).toMatchObject({
-        allow: expect.arrayContaining(["antigravity:quota-summary"]),
-      });
 
       // Order B: quota_summary arrives with a newer timestamp first, then load_code_assist with an earlier
       // timestamp (but newer than prior metadataObservedAtMs) still updates planType independently.

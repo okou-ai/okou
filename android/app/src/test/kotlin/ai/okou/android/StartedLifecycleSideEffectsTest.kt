@@ -324,7 +324,6 @@ internal class StartedLifecycleSideEffectsTest {
                 ImageViewerGroup(
                     pager = pager,
                     wide = false,
-                    back = {},
                     activeUnavailable = true,
                     keepNeighbors = true,
                     toolbar = { _, _ -> },
@@ -999,12 +998,11 @@ internal class StartedLifecycleSideEffectsTest {
         compose.setContent {
             OkouTheme {
                 ScopedEntryLifecycleOwner(maxState) {
-                    if (showMenu) {
-                        WorkspaceMenu(
-                            items = listOf(WorkspaceMenuItem("Reset action") {}),
-                            close = {},
-                        )
-                    }
+                    WorkspaceMenu(
+                        expanded = showMenu,
+                        items = listOf(WorkspaceMenuItem("Reset action") {}),
+                        close = {},
+                    )
                     if (showDialog) {
                         OkouConfirmationDialog(
                             title = "Delete item?",

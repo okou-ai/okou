@@ -545,20 +545,23 @@ internal fun MailPartPreview(
             }
         }
     if (previewKind != null) {
-        LocalFileViewer(
-            item =
-                LocalFilePreviewItem(
-                    accessKey = "$id:${part.partId ?: part.filename}:${revision.orEmpty()}",
-                    kind = previewKind,
-                    filename = part.filename,
-                    contentType = resolvedType,
-                    size = size,
-                    file = preview,
-                ),
-            listPaneWidth = null,
-            onBack = close,
-            scopeTitle = stringResource(R.string.chat_attachments),
-        )
+        ModalLocalFileViewerDialog(onBack = close) {
+            LocalFileViewer(
+                item =
+                    LocalFilePreviewItem(
+                        accessKey = "$id:${part.partId ?: part.filename}:${revision.orEmpty()}",
+                        kind = previewKind,
+                        filename = part.filename,
+                        contentType = resolvedType,
+                        size = size,
+                        file = preview,
+                    ),
+                wide = false,
+                handleSystemBack = false,
+                onBack = close,
+                scopeTitle = stringResource(R.string.chat_attachments),
+            )
+        }
     } else {
         ChatAttachmentFilePreview(
             filename = part.filename,

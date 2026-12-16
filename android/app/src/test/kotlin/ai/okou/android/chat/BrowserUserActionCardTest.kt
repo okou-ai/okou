@@ -879,6 +879,42 @@ class BrowserUserActionCardTest {
         }
     }
 
+    @Test
+    fun checkStatusSwapsToCheckingAndRetainsKeyboardFocus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val checkEntered = CountDownLatch(1)
+        val releaseCheck = CountDownLatch(1)
+        try {
+            compose.activityRule.scenario.recreate()
+            BrowserUserActionFixture().use { api ->
+                api.response = browserInputResponse(state = BrowserUserActionResponseState.APPLYING)
+                render(api) { BrowserUserActionCard(browserInputRequest) }
+                compose.waitUntilAtLeastOneExists(hasText("Check status") and isEnabled(), 5_000)
+                val checkButton = compose.onNodeWithText("Check status")
+                checkButton.performSemanticsAction(SemanticsActions.RequestFocus) {
+                    assertTrue(it())
+                }
+                checkButton.assertIsFocused()
+                api.beforeRead = {
+                    checkEntered.countDown()
+                    assertTrue(releaseCheck.await(5, TimeUnit.SECONDS))
+                }
+                checkButton.performClick()
+                assertTrue(checkEntered.await(5, TimeUnit.SECONDS))
+                compose.waitUntilAtLeastOneExists(hasText("Checking…"), 5_000)
+                compose.onNodeWithText("Checking…").assertIsNotEnabled().assertIsFocused()
+                api.response =
+                    browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
+                releaseCheck.countDown()
+                compose.waitUntilAtLeastOneExists(hasText("Continue") and isEnabled(), 5_000)
+            }
+        } finally {
+            releaseCheck.countDown()
+            instrumentation.resetInTouchMode()
+        }
+    }
+
     private fun render(
         api: BrowserUserActionFixture,
         changes: Flow<ChatChanges> = emptyFlow(),

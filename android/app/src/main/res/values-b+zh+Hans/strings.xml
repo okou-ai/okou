@@ -141,8 +141,6 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">继续发送会从本次草稿移除以下 %1$d 个附件：</item>
     </plurals>
-    <string name="push_channel_chat_runs_name">对话更新</string>
-    <string name="push_channel_chat_runs_description">已完成和失败的智能体回复</string>
     <string name="conversation_action_unavailable_title">操作不可用</string>
     <string name="conversation_action_unavailable_description">这个操作不属于当前对话，或者已经失效。</string>
     <string name="chat_remote_access">远程设备访问</string>
@@ -158,7 +156,7 @@
     <string name="conversation_action_checking">正在检查请求…</string>
     <string name="conversation_action_check_failed">无法检查此请求。</string>
     <string name="chat_remote_approving">正在授权…</string>
-    <string name="chat_remote_approval_failed">无法连接 Okou。</string>
+    <string name="chat_remote_approval_failed">无法允许访问。</string>
     <string name="chat_remote_allowed">已授权访问</string>
     <string name="conversation_action_access_sending_followup">已授权访问。正在发送后续消息…</string>
     <string name="conversation_action_access_followup_failed">已授权访问。无法发送后续消息。</string>
@@ -184,6 +182,8 @@
     <string name="banking_connect_start_failed">无法开始银行连接。请重试。</string>
     <string name="banking_revoke_failed">无法撤销银行访问权限。请重试。</string>
     <string name="banking_read_failed">无法加载银行访问权限。</string>
+    <string name="banking_connecting">正在开始银行连接…</string>
+    <string name="banking_revoking">正在撤销银行访问权限…</string>
     <string name="banking_pending">正在等待银行连接…</string>
     <string name="banking_connect_failed">银行连接失败。请重新连接以继续。</string>
     <string name="banking_repair_needed">银行连接需要修复。</string>

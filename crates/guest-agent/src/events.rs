@@ -1,10 +1,10 @@
 //! Event sending — forwards JSONL events to the webhook endpoint.
 //!
-//! Captures Claude session metadata for local diagnostics and prepares
+//! Captures local session identities for copying and diagnostics and prepares
 //! event payloads for webhook delivery.
 
 use crate::constants;
-use crate::env::GuestConfig;
+use crate::env::{Framework, GuestConfig};
 use crate::error::AgentError;
 use crate::failure_patterns::{
     has_exact_codex_oauth_connector, is_codex_chatgpt_account_unsupported_model_message,
@@ -562,13 +562,26 @@ pub(crate) fn extract_claude_tool_info(event: &Value) -> Vec<ClaudeToolEvent<'_>
     results
 }
 
-/// Failure diagnostics inspect the local history of the first Claude session.
-pub(crate) fn capture_claude_session(store: &SessionMetadataStore, event: &Value) {
-    if event.get("type").and_then(Value::as_str) == Some("system")
-        && event.get("subtype").and_then(Value::as_str) == Some("init")
-        && let Some(id) = event.get("session_id").and_then(Value::as_str)
-    {
-        store.capture(id.to_owned());
+/// Pi records its native ID in the RPC projection before emitting the public init.
+pub(crate) fn capture_session(store: &SessionMetadataStore, framework: Framework, event: &Value) {
+    let kind = event.get("type").and_then(Value::as_str);
+    let id = match (framework, kind) {
+        (Framework::Codex, Some("thread.started")) => event
+            .get("thread_id")
+            .and_then(Value::as_str)
+            .and_then(guest_contracts::codex_thread_id::canonical_codex_thread_id),
+        (Framework::ClaudeCode | Framework::Antigravity | Framework::Pi, Some("system"))
+            if event.get("subtype").and_then(Value::as_str) == Some("init") =>
+        {
+            event
+                .get("session_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        }
+        _ => None,
+    };
+    if let Some(id) = id {
+        store.capture(framework, id);
     }
 }
 

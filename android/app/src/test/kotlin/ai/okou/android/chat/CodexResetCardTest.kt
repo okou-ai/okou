@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -128,6 +130,7 @@ class CodexResetCardTest {
             try {
                 tap("Check original reset")
                 compose.waitUntil(5_000) { writes.size == 2 }
+                waitFor("Checking the original request…")
                 compose.onNodeWithText(identity).performScrollTo().assertIsDisplayed()
             } finally {
                 releaseRetry.countDown()
@@ -178,7 +181,7 @@ class CodexResetCardTest {
                 reset.assertIsNotEnabled()
 
                 releaseRefresh.countDown()
-                waitFor("Recovery options are unavailable.")
+                waitFor("Couldn’t check this request.")
                 account.assertIsDisplayed()
                 reset.assertIsNotEnabled()
                 compose.onNodeWithText("Try again").assertDoesNotExist()
@@ -367,13 +370,62 @@ class CodexResetCardTest {
                 tap("Reset usage")
                 tap("Reset usage", fromDialog = true)
                 assertTrue(applyEntered.await(5, TimeUnit.SECONDS))
-                waitFor("Checking the original request…")
+                waitFor("Resetting Codex usage…")
                 compose.onNode(resetButton).assertIsDisplayed().assertIsNotEnabled()
             } finally {
                 releaseRefresh.countDown()
                 releaseApply.countDown()
             }
             waitFor("Codex usage reset")
+        }
+    }
+
+    @Test
+    fun retryResetRetainsKeyboardFocusWhileApplying() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            ChatListApiFixture().use { fixture ->
+                val writes = AtomicInteger()
+                val retryEntered = CountDownLatch(1)
+                val releaseRetry = CountDownLatch(1)
+                fixture.commandResponse = { request ->
+                    when (request.path) {
+                        "/api/me/subscriptions/$accountId" -> subscriptionResponse(1)
+                        "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
+                            if (writes.incrementAndGet() == 1) MockResponse().setResponseCode(503)
+                            else {
+                                retryEntered.countDown()
+                                check(releaseRetry.await(5, TimeUnit.SECONDS))
+                                jsonResponse("""{"outcome":"alreadyRedeemed"}""")
+                            }
+                        }
+                        else -> null
+                    }
+                }
+                try {
+                    render(fixture, "[Reset usage]($resetLink)")
+                    tap("Reset usage")
+                    tap("Reset usage", fromDialog = true)
+                    waitFor("The original reset is still unconfirmed.")
+                    val retryButton = hasText("Check original reset") and hasClickAction()
+                    compose.onNode(retryButton).performSemanticsAction(
+                        SemanticsActions.RequestFocus,
+                    ) {
+                        assertTrue(it())
+                    }
+                    compose.onNode(retryButton).assertIsFocused().performClick()
+                    assertTrue(retryEntered.await(5, TimeUnit.SECONDS))
+                    waitFor("Checking the original request…")
+                    compose.onNode(retryButton).assertIsNotEnabled().assertIsFocused()
+                } finally {
+                    releaseRetry.countDown()
+                }
+                waitFor("This reset request has already been redeemed.")
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
         }
     }
 

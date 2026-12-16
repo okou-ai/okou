@@ -707,9 +707,7 @@ impl<'a> CliEventIngestor<'a> {
             timing::record_e2e_from_api_start("api_to_cli_init", &self.api_start_time);
             self.first_event_seen = true;
         }
-        if matches!(framework, env::Framework::ClaudeCode) {
-            events::capture_claude_session(&self.session_metadata, event);
-        }
+        events::capture_session(&self.session_metadata, framework, event);
 
         if matches!(framework, env::Framework::Codex)
             && let Some(diagnostic) = events::codex_failure_diagnostic(event)
@@ -1197,6 +1195,7 @@ async fn execute_cli_inner(
     let mut pi_rpc_projection = pi_execution.then(|| {
         let projection =
             pi_rpc::PiRpcProjection::new(runtime.run_id.as_ref(), runtime.pi_session_id.as_ref())
+                .with_session_metadata(session_metadata.clone())
                 .with_active_input(active_input_controller.clone());
         match pi_session_output {
             Some(output) => projection.with_session_output(output),

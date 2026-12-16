@@ -1,11 +1,9 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
@@ -221,11 +219,6 @@ internal fun VideoViewerPage(
                     size = 56.dp,
                     iconSize = 28.dp,
                 )
-            } else if (preparingSpinner) {
-                OkouCircularProgressIndicator(
-                    modifier = Modifier.testTag("artifact_video_buffering"),
-                    reducedMotion = animationScale == 0f || rememberReducedMotion(),
-                )
             }
         }
     }
@@ -304,6 +297,8 @@ internal fun VideoViewerPage(
                 MediaPlaybackControlBar(
                     controller = controller,
                     active = active && !paging,
+                    showBuffering = preparingSpinner,
+                    bufferingTag = "artifact_video_buffering",
                 )
             }
         }

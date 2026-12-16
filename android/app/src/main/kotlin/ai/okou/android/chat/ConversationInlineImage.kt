@@ -15,6 +15,7 @@ import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -140,15 +141,22 @@ internal fun ConversationInlineImage(
         val grant = state?.result?.grant
         val bitmap = state?.result?.bitmap
         val isVideo = grant?.isVideo == true || (source != null && isKnownInlineVideoSource(source))
-        val imageOpacity by
+        val reducedMotion = rememberReducedMotion()
+        val targetOpacity = if (bitmap != null) 1f else 0f
+        val animatedOpacity by
             animateFloatAsState(
-                if (bitmap != null) 1f else 0f,
+                targetOpacity,
                 animationSpec =
-                    if (state?.visible == true && state.result?.newlyLoaded == true)
+                    if (
+                        !reducedMotion &&
+                            state?.visible == true &&
+                            state.result?.newlyLoaded == true
+                    )
                         tween(OkouMotion.Short3, easing = OkouMotion.Enter)
                     else snap(),
                 label = "Inline image opacity",
             )
+        val imageOpacity = if (reducedMotion) targetOpacity else animatedOpacity
         val description = alt.ifBlank {
             grant?.filename
                 ?: stringResource(

@@ -4,6 +4,7 @@ import ai.okou.android.CommittedSearchInput
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.OkouMotion
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.WorkspaceSearchInput
@@ -11,10 +12,16 @@ import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
+import android.view.WindowManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,6 +57,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -59,7 +69,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -76,6 +88,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -141,42 +154,95 @@ private fun Density.workflowMinimumHeight(grouped: Boolean): Int =
             16.dp.roundToPx(),
     ) + if (grouped) OkouTypography.labelMedium.lineHeight.roundToPx() + 8.dp.roundToPx() else 0
 
-@Composable
-internal fun ComposerWorkflowPopup(
-    anchor: IntRect,
-    heightLimit: Int,
-    state: ComposerWorkflowState,
-    candidates: WorkflowCandidates,
-    position: LazyListState,
-    highlighted: String?,
-    select: (ComposerWorkflowsItem) -> Unit,
-) {
-    ComposerSuggestionPopup(anchor, heightLimit, "composer-workflow-popup") {
-        ComposerWorkflowRows(
-            state,
-            candidates,
-            position,
-            highlighted,
-            focusableRows = false,
-            select,
-        )
-    }
-}
+private val ComposerSuggestionGap = 8.dp
+private val ComposerSuggestionOffsetY = 6.dp
+private const val ComposerSuggestionMinScale = 0.96f
+private val ComposerSuggestionEnter = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Enter)
+private val ComposerSuggestionExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
+private val ComposerSuggestionOpenProperties =
+    PopupProperties(
+        focusable = false,
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
+    )
+private val ComposerSuggestionExitingProperties =
+    PopupProperties(
+        flags =
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
+    )
+
+private data class SuggestionPopupSnapshot<T : Any>(
+    val state: T,
+    val anchor: IntRect,
+    val heightLimit: Int,
+    val tag: String,
+)
 
 @Composable
 internal fun ComposerSuggestionPopup(
     anchor: IntRect,
     heightLimit: Int,
     tag: String,
+    expanded: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    if (!rememberDestinationResumed()) return
+    ComposerSuggestionPopup(
+        state = if (expanded) Unit else null,
+        anchor = anchor,
+        heightLimit = heightLimit,
+        tag = { tag },
+    ) { _, _ ->
+        content()
+    }
+}
+
+@Composable
+internal fun <T : Any> ComposerSuggestionPopup(
+    state: T?,
+    anchor: IntRect,
+    heightLimit: Int?,
+    tag: (T) -> String,
+    content: @Composable (state: T, interactive: Boolean) -> Unit,
+) {
+    val resumed = rememberDestinationResumed()
+    val reducedMotion = rememberReducedMotion()
+    val current =
+        if (resumed && state != null && heightLimit != null) {
+            SuggestionPopupSnapshot(state, anchor, heightLimit, tag(state))
+        } else null
+    val visible = current != null
+    val progress = remember { Animatable(0f) }
+    var retained by remember { mutableStateOf<SuggestionPopupSnapshot<T>?>(null) }
+    SideEffect {
+        if (!resumed) retained = null else if (current != null) retained = current
+    }
+    LaunchedEffect(visible, resumed, reducedMotion) {
+        if (!resumed) {
+            retained = null
+            progress.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val target = if (visible) 1f else 0f
+        if (progress.value != target) {
+            if (reducedMotion) progress.snapTo(target)
+            else
+                progress.animateTo(
+                    target,
+                    if (visible) ComposerSuggestionEnter else ComposerSuggestionExit,
+                )
+        }
+        if (!visible) retained = null
+    }
+    if (!resumed) return
+    val rendered = current ?: retained.takeUnless { reducedMotion } ?: return
     val density = LocalDensity.current
-    val gap = with(density) { 8.dp.roundToPx() }
     val shape = RoundedCornerShape(12.dp)
     Popup(
         popupPositionProvider =
-            remember(anchor, gap) {
+            remember(rendered.anchor) {
                 object : PopupPositionProvider {
                     override fun calculatePosition(
                         anchorBounds: IntRect,
@@ -185,33 +251,39 @@ internal fun ComposerSuggestionPopup(
                         popupContentSize: IntSize,
                     ) =
                         IntOffset(
-                            anchor.left,
-                            anchor.top - gap - popupContentSize.height,
+                            rendered.anchor.left,
+                            rendered.anchor.top - popupContentSize.height,
                         )
                 }
             },
         // The chat pane handles outside presses. IME windows can also send ACTION_OUTSIDE.
         properties =
-            PopupProperties(
-                focusable = false,
-                dismissOnBackPress = false,
-                dismissOnClickOutside = false,
-            ),
+            if (visible) ComposerSuggestionOpenProperties else ComposerSuggestionExitingProperties,
     ) {
-        Surface(
-            Modifier.width(with(density) { anchor.width.toDp() })
-                .heightIn(max = with(density) { heightLimit.toDp() })
-                .testTag(tag),
-            shape = shape,
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 2.dp,
-            border =
-                androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant,
-                ),
+        Box(
+            Modifier.padding(bottom = ComposerSuggestionGap).graphicsLayer {
+                val fraction = if (reducedMotion) (if (visible) 1f else 0f) else progress.value
+                alpha = fraction
+                translationY = lerp(ComposerSuggestionOffsetY.toPx(), 0f, fraction)
+                scaleX = lerp(ComposerSuggestionMinScale, 1f, fraction)
+                scaleY = scaleX
+                transformOrigin = TransformOrigin(0.5f, 1f)
+            },
         ) {
-            androidx.compose.foundation.layout.Box(Modifier.padding(4.dp)) { content() }
+            Surface(
+                Modifier.width(with(density) { rendered.anchor.width.toDp() })
+                    .heightIn(max = with(density) { rendered.heightLimit.toDp() })
+                    .then(
+                        if (visible) Modifier.testTag(rendered.tag)
+                        else Modifier.clearAndSetSemantics { hideFromAccessibility() },
+                    ),
+                shape = shape,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Box(Modifier.padding(4.dp)) { content(rendered.state, visible) }
+            }
         }
     }
 }
@@ -285,7 +357,7 @@ internal fun ComposerWorkflowPickerContent(
             pickerState.position,
             null,
             focusableRows = true,
-            select,
+            select = select,
         )
     }
 }
@@ -331,12 +403,13 @@ internal fun ComposerSuggestionPickerLayout(
 }
 
 @Composable
-private fun ComposerWorkflowRows(
+internal fun ComposerWorkflowRows(
     state: ComposerWorkflowState,
     candidates: WorkflowCandidates,
     position: LazyListState,
     highlighted: String?,
     focusableRows: Boolean,
+    interactive: Boolean = true,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
     val grouped = candidates.recent.isNotEmpty()
@@ -363,13 +436,19 @@ private fun ComposerWorkflowRows(
         if (grouped) {
             item("recent-heading") { WorkflowHeading(R.string.composer_workflow_recent) }
             items(candidates.recent, key = { it.workflow.id }) {
-                WorkflowCandidate(it, it.workflow.id == highlighted, focusableRows, select)
+                WorkflowCandidate(
+                    it,
+                    it.workflow.id == highlighted,
+                    focusableRows,
+                    interactive,
+                    select,
+                )
             }
             if (candidates.all.isNotEmpty())
                 item("all-heading") { WorkflowHeading(R.string.composer_workflow_all) }
         }
         items(candidates.all, key = { it.workflow.id }) {
-            WorkflowCandidate(it, it.workflow.id == highlighted, focusableRows, select)
+            WorkflowCandidate(it, it.workflow.id == highlighted, focusableRows, interactive, select)
         }
     }
 }
@@ -389,6 +468,7 @@ private fun WorkflowCandidate(
     match: WorkflowMatch,
     highlighted: Boolean,
     focusable: Boolean,
+    interactive: Boolean,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
     val item = match.workflow
@@ -429,9 +509,12 @@ private fun WorkflowCandidate(
                     if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
                     else Modifier,
                 )
-                .focusProperties { canFocus = focusable }
+                .focusProperties { canFocus = focusable && interactive }
                 .onFocusChanged { focused = it.isFocused }
-                .clickable(role = Role.Button) { select(item) }
+                .then(
+                    if (interactive) Modifier.clickable(role = Role.Button) { select(item) }
+                    else Modifier,
+                )
                 .semantics { selected = active && highlighted }
                 .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,

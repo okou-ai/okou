@@ -4,7 +4,7 @@ use super::super::HOME_PUBLICATION_IO_SLOTS;
 use super::super::fs::{
     PinnedImage, StagingFile, move_noreplace, sparse_copy_pinned, sync_directory,
 };
-use super::super::metadata::{HomeImageFileIdentity, LegacyV4MetadataWriteFields};
+use super::super::metadata::HomeImageFileIdentity;
 use super::*;
 use std::os::unix::fs::MetadataExt;
 use tokio::time::Instant;
@@ -48,12 +48,9 @@ struct PublicationRequest {
     run_id: RunId,
     cache_key: String,
     profile_name: String,
-    rootfs_hash: String,
     reuse_key: String,
-    working_dir: String,
     active_image: PathBuf,
     image_size_bytes: u64,
-    terminal_status: HomeCacheTerminalStatus,
     completed_at: String,
     storage_fingerprints: StorageFingerprints,
 }
@@ -64,12 +61,9 @@ impl PublicationRequest {
             run_id: self.run_id,
             cache_key: &self.cache_key,
             profile_name: &self.profile_name,
-            rootfs_hash: &self.rootfs_hash,
             reuse_key: &self.reuse_key,
-            working_dir: &self.working_dir,
             active_image: &self.active_image,
             image_size_bytes: self.image_size_bytes,
-            terminal_status: self.terminal_status,
             completed_at: &self.completed_at,
             storage_fingerprints: &self.storage_fingerprints,
         }
@@ -110,12 +104,9 @@ impl HomeImagePromotionContext {
             run_id: self.run_id,
             cache_key: self.cache_key.clone(),
             profile_name: self.profile_name.clone(),
-            rootfs_hash: self.rootfs_hash.clone(),
             reuse_key: self.reuse_key.clone(),
-            working_dir: self.working_dir.clone(),
             active_image: self.active_image.clone(),
             image_size_bytes: self.image_size_bytes,
-            terminal_status: self.terminal_status,
             completed_at: self.completed_at.clone(),
             storage_fingerprints: self.storage_fingerprints.clone(),
         };
@@ -211,10 +202,7 @@ impl HomeImageCache {
         let candidate = paths
             .image(&generation)
             .ok_or_else(|| LifecycleError::Internal("invalid publication generation".into()))?;
-        if input.rootfs_hash.is_empty()
-            || input.image_size_bytes == 0
-            || !input.image_size_bytes.is_multiple_of(1024 * 1024)
-        {
+        if input.image_size_bytes == 0 || !input.image_size_bytes.is_multiple_of(1024 * 1024) {
             self.observe_publication(
                 &input,
                 HomeObservationOutcome::Skipped,
@@ -559,7 +547,7 @@ impl HomeImageCache {
                     );
                     return Ok(HomeImagePromotionOutcome::SkippedUnpublished);
                 }
-                let observed_allocated = *progress
+                progress
                     .allocated_bytes
                     .get_or_insert_with(|| allocated_bytes(&observed));
                 let metadata = progress.metadata.get_or_insert_with(|| HomeCacheMetadata {
@@ -577,14 +565,7 @@ impl HomeImageCache {
                 let metadata_bytes = match &progress.metadata_bytes {
                     Some(bytes) => bytes.as_slice(),
                     None => {
-                        let legacy = LegacyV4MetadataWriteFields {
-                            rootfs_hash: input.rootfs_hash.to_owned(),
-                            working_dir: input.working_dir.to_owned(),
-                            last_used_at: local_timestamp(),
-                            last_terminal_status: input.terminal_status,
-                            allocated_bytes: observed_allocated,
-                        };
-                        let bytes = Self::serialize_legacy_v4_metadata(metadata, &legacy)?;
+                        let bytes = Self::serialize_metadata(metadata)?;
                         progress.metadata_bytes.insert(bytes).as_slice()
                     }
                 };

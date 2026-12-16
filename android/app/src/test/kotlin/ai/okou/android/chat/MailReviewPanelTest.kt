@@ -916,7 +916,8 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
         fixture.switchFailure = ApiFailure.IncompatibleResponse()
         try {
             content(fixture)
-            val failedCard = hasTestTag("mail-review-card") and hasText("Couldn’t load")
+            val failedCard =
+                hasTestTag("mail-review-card") and hasText("Couldn’t load this mail batch.")
             compose.waitUntilExactlyOneExists(failedCard, 5_000)
             compose.runOnIdle {
                 assertTrue(fixture.batchReads.isEmpty())
@@ -1115,19 +1116,31 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
 
     @Test
     fun sendAndDeleteShowTheirPendingLabelDuringPreflight() {
+        val instrumentation =
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
         val fixture =
             Fixture(batchEnabled = false, sendFailure = ApiFailure.Http(400, null, null, null))
         val sendRead = CompletableDeferred<Unit>()
         val deleteRead = CompletableDeferred<Unit>()
         val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
         try {
+            compose.activityRule.scenario.recreate()
             content(fixture)
             compose.waitUntilAtLeastOneExists(hasText("Release review"), 10_000)
             compose.onNodeWithTag("mail-review-card").performClick()
             compose.runOnIdle { fixture.firstDraftReadGate = sendRead }
-            compose.onNodeWithText("Send").performClick()
-            compose.onNode(hasText("Sending…") and inPanel).assertIsDisplayed()
-            compose.onNodeWithText("Send").assertIsNotEnabled()
+            val sendButton = compose.onNode(hasText("Send") and inPanel and hasClickAction())
+            sendButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            sendButton.assertIsFocused().performClick()
+            compose
+                .onNode(hasText("Sending…") and inPanel and !hasClickAction())
+                .assertIsDisplayed()
+            compose
+                .onNode(hasText("Sending…") and inPanel and hasClickAction())
+                .assertIsDisplayed()
+                .assertIsNotEnabled()
+                .assertIsFocused()
             compose.onNodeWithText("Delete").assertIsNotEnabled()
             sendRead.complete(Unit)
             compose.waitUntilAtLeastOneExists(
@@ -1144,15 +1157,21 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
                         hasAnyAncestor(hasAnyDescendant(hasText("Delete email draft?"))),
                 )
                 .performClick()
-            compose.onNode(hasText("Deleting…") and inPanel).assertIsDisplayed()
+            compose
+                .onNode(hasText("Deleting…") and inPanel and !hasClickAction())
+                .assertIsDisplayed()
+            compose
+                .onNode(hasText("Deleting…") and inPanel and hasClickAction())
+                .assertIsDisplayed()
+                .assertIsNotEnabled()
             compose.onNodeWithText("Send").assertIsNotEnabled()
-            compose.onNodeWithText("Delete").assertIsNotEnabled()
             deleteRead.complete(Unit)
             compose.waitUntilAtLeastOneExists(hasText("Deleted") and inPanel, 10_000)
         } finally {
             sendRead.complete(Unit)
             deleteRead.complete(Unit)
             compose.runOnIdle { fixture.close() }
+            instrumentation.resetInTouchMode()
         }
     }
 

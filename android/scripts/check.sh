@@ -19,7 +19,18 @@ python3 scripts/check-saved-state.py
 python3 scripts/check-compose-effects.py
 python3 scripts/check-module-layers.py
 python3 ../.github/scripts/checks/android_launcher.py ..
-bash scripts/gradle.sh spotlessCheck :checks:test :core:api:test :core:auth:testDebugUnitTest \
-  :core:markdown:testDebugUnitTest :core:ui:testDebugUnitTest :app:testDebugUnitTest \
-  :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:ui:lintDebug \
-  :app:lintDebug :app:assembleDebug "$@"
+
+checks=(
+  spotlessCheck :checks:test :core:api:test :core:auth:testDebugUnitTest
+  :core:markdown:testDebugUnitTest :core:push:testDebugUnitTest :core:ui:testDebugUnitTest
+  :app:testDebugUnitTest :core:auth:lintDebug :core:database:lintDebug
+  :core:markdown:lintDebug :core:push:lintDebug :core:ui:lintDebug
+)
+if [[ ${1:-} == --app-lint-first ]]; then
+  # Let Gradle schedule the app's dependencies alongside independent project checks.
+  shift
+  checks=(:app:lintDebug "${checks[@]}")
+else
+  checks+=(:app:lintDebug)
+fi
+bash scripts/gradle.sh "${checks[@]}" :app:assembleDebug "$@"

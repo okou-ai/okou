@@ -62,7 +62,7 @@ inflation policy or available-memory threshold that a workload must cross
 before regaining its configured capacity.
 
 This can increase active Firecracker RSS, particularly for file-cache-heavy
-workloads. Foreground Run admission accounts for profile memory and applies
+workloads. Run admission accounts for profile memory and applies
 `concurrency_factor`; it does not measure RSS or reserve host memory overhead.
 Overcommit therefore has no worst-case resident-memory safety guarantee.
 Size concurrency against the full active profile working set plus host/Runner
@@ -148,8 +148,9 @@ paths retain mount/device/no-symlink and user UID/GID validation.
 
 `HomeImageCache` uses `home-image-cache`, `home-drive-v1` and canonical metadata.
 Eligibility binds the group, profile, reuse key, layout and exact home image
-bytes. Producer rootfs identity is provenance; it does not invalidate a compatible
-Home by itself. The fixed home scope is independent of cwd.
+bytes. Changing rootfs does not invalidate a compatible Home by itself; cache
+metadata does not record rootfs identity. The fixed home scope is independent
+of cwd.
 New build/snapshot identities require a supported Guest/Runner pair.
 
 Exact VM reuse remains preferred. An available compatible blank can also host a

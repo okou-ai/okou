@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.api.generated.BankingWorkspaceStatusSessionStatus
 import ai.okou.android.openWebLink
@@ -62,26 +63,26 @@ internal fun BankingActionCard(
             if (state.status != null) {
                 ConversationActionButtons {
                     when {
-                        matchesRequest && !settled ->
-                            Button(
+                        matchesRequest && !settled -> {
+                            val continueLabel =
+                                stringResource(R.string.conversation_action_continue)
+                            val sendingLabel = stringResource(R.string.composer_sending)
+                            val sending = followup == FollowupState.Sending
+                            OkouActionButton(
+                                label = if (sending) sendingLabel else continueLabel,
                                 onClick = { model.continueRequest(key, block.request) },
                                 enabled = ready,
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (followup == FollowupState.Sending)
-                                            R.string.composer_sending
-                                        else R.string.conversation_action_continue,
-                                    ),
-                                )
-                            }
+                                layoutLabels = listOf(continueLabel, sendingLabel),
+                                retainDisabledFocus = sending,
+                            )
+                        }
                         !state.hasManageableAccounts ->
-                            Button(
+                            OkouActionButton(
+                                label = stringResource(R.string.banking_connect),
                                 onClick = { model.startConnect(key) },
                                 enabled = ready,
-                            ) {
-                                Text(stringResource(R.string.banking_connect))
-                            }
+                                retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                            )
                         !matchesRequest ->
                             Button(
                                 onClick = review,
@@ -148,6 +149,9 @@ internal fun BankingStatusNote(
         }
     val note =
         when {
+            state.activeWrite == BankingWrite.Connect ->
+                ActionStatusNote(R.string.banking_connecting)
+            state.activeWrite == BankingWrite.Revoke -> ActionStatusNote(R.string.banking_revoking)
             writeErrorRes != null -> ActionStatusNote(writeErrorRes, error = true)
             followup == FollowupState.Failed && state.matches(request) ->
                 followupStatusCopy(followup, failedRes = R.string.chat_connector_followup_failed)

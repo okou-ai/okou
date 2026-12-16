@@ -3,17 +3,25 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.MultipartReader
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,7 +31,10 @@ import org.junit.rules.TemporaryFolder
 class VoiceServiceTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun withService(test: suspend MockWebServer.(VoiceService) -> Unit) = runTest {
+    private fun withService(
+        canRead: () -> Boolean = { true },
+        test: suspend MockWebServer.(VoiceService) -> Unit,
+    ) = runTest {
         MockWebServer().use { server ->
             ApiClient(
                     server.url("/"),
@@ -33,7 +44,7 @@ class VoiceServiceTest {
                 )
                 .use { api ->
                     SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                        server.test(CanonicalVoiceService(api, transfers))
+                        server.test(CanonicalVoiceService(api, transfers, canRead))
                     }
                 }
         }
@@ -127,4 +138,117 @@ class VoiceServiceTest {
         assertEquals(429, (failure as ApiFailure.Http).status)
         assertEquals(3, requestCount)
     }
+
+    @Test
+    fun resolveAndVoiceQuotaRetryTransientFailuresWhileTranscriptionDoesNot() =
+        withService { service ->
+            val fileId = "12345678-1234-4234-8234-123456789abc"
+            val signed = url("/audio")
+            enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+            enqueue(
+                jsonResponse(
+                    """{"url":"$signed","downloadUrl":"$signed","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                ),
+            )
+            enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+            enqueue(quota())
+            enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+
+            assertEquals(signed, service.resolve(fileId))
+            val wav = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
+            val failure = runCatching { service.dictate(wav, "", 0, 0) }.exceptionOrNull()
+            assertEquals(503, (failure as ApiFailure.Http).status)
+
+            assertEquals("/api/web/file-url", requireRequest().requestUrl?.encodedPath)
+            assertEquals("/api/web/file-url", requireRequest().requestUrl?.encodedPath)
+            assertEquals("/api/voice-io/quota", requireRequest().path)
+            assertEquals("/api/voice-io/quota", requireRequest().path)
+            assertEquals("/api/voice-io/transcribe/segment", requireRequest().path)
+            assertEquals(5, requestCount)
+        }
+
+    @Test
+    fun resolveAndVoiceQuotaStopWhenReadGateRetiresBeforeOrDuringRetry() {
+        val authorized = AtomicBoolean(false)
+        withService(canRead = authorized::get) { service ->
+            val fileId = "12345678-1234-4234-8234-123456789abc"
+            val wav = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
+            assertTrue(
+                runCatching { service.resolve(fileId) }.exceptionOrNull() is CancellationException,
+            )
+            assertTrue(
+                runCatching { service.dictate(wav, "", 0, 0) }.exceptionOrNull()
+                    is CancellationException,
+            )
+            assertEquals(0, requestCount)
+
+            val attempts = AtomicInteger(0)
+            dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        attempts.incrementAndGet()
+                        authorized.set(false)
+                        return MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+                    }
+                }
+            authorized.set(true)
+            assertTrue(
+                runCatching { service.resolve(fileId) }.exceptionOrNull() is CancellationException,
+            )
+            assertEquals(1, attempts.get())
+
+            authorized.set(true)
+            assertTrue(
+                runCatching { service.dictate(wav, "", 0, 0) }.exceptionOrNull()
+                    is CancellationException,
+            )
+            assertEquals(2, attempts.get())
+        }
+    }
+
+    @Test
+    fun signedTransferAuthFailureStaysIsolatedWhileCanonicalAuthAndUpgradePropagate() =
+        withService { service ->
+            val fileId = "12345678-1234-4234-8234-123456789abc"
+            val signed = url("/audio")
+            val wav = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
+
+            enqueue(
+                jsonResponse(
+                    """{"url":"$signed","downloadUrl":"$signed","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                ),
+            )
+            enqueue(MockResponse().setResponseCode(401))
+            val downloadFailure = runCatching { service.readClip(null, fileId) }.exceptionOrNull()
+            assertTrue(downloadFailure is SignedTransferHttpException)
+            assertEquals(401, (downloadFailure as SignedTransferHttpException).status)
+            assertFalse(downloadFailure.isWorkspaceSessionFailure())
+
+            enqueue(MockResponse().setResponseCode(401))
+            val resolveUnauthorized = runCatching { service.resolve(fileId) }.exceptionOrNull()
+            assertEquals(401, (resolveUnauthorized as ApiFailure.Http).status)
+            assertTrue(resolveUnauthorized.isWorkspaceSessionFailure())
+
+            enqueue(quota())
+            enqueue(speech("Raw"))
+            enqueue(MockResponse().setResponseCode(401))
+            val polishFailure = runCatching { service.dictate(wav, "", 0, 0) }.exceptionOrNull()
+            assertEquals(401, (polishFailure as ApiFailure.Http).status)
+            assertTrue(polishFailure.isWorkspaceSessionFailure())
+
+            enqueue(
+                jsonResponse(
+                        """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update required"},"minimumSupportedVersion":"0.3.0"}""",
+                    )
+                    .setResponseCode(426),
+            )
+            val upgradeFailure = runCatching { service.resolve(fileId) }.exceptionOrNull()
+            assertTrue(upgradeFailure is ApiFailure.UpdateRequired)
+            assertEquals(
+                "0.3.0",
+                (upgradeFailure as ApiFailure.UpdateRequired).requirement.minimumSupportedVersion,
+            )
+            assertTrue(upgradeFailure.isWorkspaceSessionFailure())
+            assertEquals(7, requestCount)
+        }
 }

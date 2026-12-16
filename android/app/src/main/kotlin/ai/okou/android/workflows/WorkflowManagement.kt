@@ -13,6 +13,7 @@ import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouMotion
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
@@ -1133,18 +1134,21 @@ private fun WorkflowChoice(
 ) {
     val title = stringResource(label)
     Box {
-        SettingsTrigger(
+        SettingsMenuTrigger(
             enabled = enabled,
-            content = { dismiss ->
+            menu = { expanded, dismiss ->
                 WorkspaceMenu(
+                    expanded = expanded,
                     items =
-                        options.mapIndexed { index, option ->
-                            WorkspaceMenuItem(option, selected = index == selected) {
-                                dismiss()
-                                fieldFocus.rememberControl(control)
-                                if (index != selected) pick(index)
-                            }
-                        },
+                        if (!expanded) emptyList()
+                        else
+                            options.mapIndexed { index, option ->
+                                WorkspaceMenuItem(option, selected = index == selected) {
+                                    dismiss()
+                                    fieldFocus.rememberControl(control)
+                                    if (index != selected) pick(index)
+                                }
+                            },
                     close = dismiss,
                     showSelectedOnOpen = showSelectedOnOpen,
                 )

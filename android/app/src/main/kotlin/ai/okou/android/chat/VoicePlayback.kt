@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
 import ai.okou.android.contentFade
@@ -39,13 +40,40 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 
-internal class VoicePlayback(val service: VoiceService, val workspace: String) {
+internal class VoicePlayback(
+    val service: VoiceService,
+    val workspace: String,
+    private val authorized: () -> Boolean = { true },
+    private val onSessionFailure: (Exception) -> Unit = {},
+) {
+    private val resolvedService =
+        (service as? CanonicalVoiceService)?.withReadGate(authorized) ?: service
+
     // A capture owns the same exclusive slot as a player until the microphone is released.
     var active by mutableStateOf<Any?>(null)
 
     val recording: Boolean
         get() = active is VoiceCapture
+
+    internal fun isAuthorized(): Boolean = authorized()
+
+    internal suspend fun resolve(fileId: String): HttpUrl {
+        if (!authorized()) throw CancellationException("Voice playback retired")
+        val url =
+            try {
+                resolvedService.resolve(fileId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (!authorized()) throw CancellationException("Voice playback retired")
+                if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                throw error
+            }
+        if (!authorized()) throw CancellationException("Voice playback retired")
+        return url
+    }
 }
 
 internal val LocalVoicePlayback = staticCompositionLocalOf<VoicePlayback?> { null }
@@ -94,7 +122,7 @@ internal fun VoicePlayer(
                     if (local != null && withContext(Dispatchers.IO) { local.isFile }) {
                         readable = local
                     } else {
-                        val url = playback.service.resolve(checkNotNull(fileId))
+                        val url = playback.resolve(checkNotNull(fileId))
                         content =
                             ArtifactContent.Media(
                                 url,
@@ -103,9 +131,10 @@ internal fun VoicePlayer(
                             )
                     }
                 } catch (cancelled: CancellationException) {
+                    if (!playback.isAuthorized()) stop()
                     throw cancelled
-                } catch (_: Exception) {
-                    failed = true
+                } catch (error: Exception) {
+                    if (!error.isWorkspaceSessionFailure()) failed = true
                     stop()
                 }
             }
@@ -121,7 +150,25 @@ internal fun VoicePlayer(
                     playbackPosition = position,
                     failed = failed,
                     onRenewMediaAccess =
-                        fileId?.let { id -> suspend { playback.service.resolve(id) } },
+                        fileId?.let { id ->
+                            suspend {
+                                try {
+                                    playback.resolve(id)
+                                } catch (cancelled: CancellationException) {
+                                    if (!playback.isAuthorized()) stop()
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    if (error.isWorkspaceSessionFailure()) {
+                                        stop()
+                                        throw CancellationException(
+                                            "Voice playback session failed",
+                                            error,
+                                        )
+                                    }
+                                    throw error
+                                }
+                            }
+                        },
                     onPlaybackFailure = {
                         failed = true
                         stop()

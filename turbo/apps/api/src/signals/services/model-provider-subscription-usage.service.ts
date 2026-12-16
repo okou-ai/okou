@@ -69,7 +69,6 @@ const L = logger("model-provider-subscription-usage.service");
 const CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME = "CLAUDE_CODE_OAUTH_TOKEN";
 
 const READ_TIMEOUT_MS = 30_000;
-const MAX_CONCURRENT_LIST_MISSES = 2;
 const OBSERVATION_DELAYS_MS = Object.freeze([75, 225, 600]);
 
 interface SubscriptionMetadata {
@@ -502,106 +501,6 @@ function logRefreshProviderError(account: AccountRow, error: unknown): void {
   });
 }
 
-function hasOwnedPendingRead(
-  credentials: PersonalSubscriptionAccountCiphertexts | undefined,
-  pendingReadId: string,
-): credentials is PersonalSubscriptionAccountCiphertexts {
-  return (
-    credentials !== undefined &&
-    credentials.account.subscriptionUsageCache?.pendingRead?.id ===
-      pendingReadId
-  );
-}
-
-const refreshCandidateBatch$ = command(
-  async (
-    { set },
-    args: {
-      readonly request: SubscriptionRequest;
-      readonly candidates: readonly AccountRow[];
-      readonly startedAtMs: number;
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-    signal: AbortSignal,
-  ): Promise<AccountRow | undefined> => {
-    const { request, candidates, startedAtMs, featureSwitchContext } = args;
-    const pendingRead: PendingRead = {
-      id: randomUUID(),
-      startedAtMs,
-      expiresAtMs: startedAtMs + READ_TIMEOUT_MS,
-    };
-    const started = await set(
-      startSubscriptionReads$,
-      { request, candidates, pendingRead },
-      signal,
-    );
-    if (!started || now() >= pendingRead.expiresAtMs) {
-      return undefined;
-    }
-    // Publish independently, so other requests can reuse early results.
-    const reads: Promise<AccountRow | undefined>[] = [];
-    for (const candidate of candidates) {
-      const credentials = started.get(candidate.id);
-      if (!hasOwnedPendingRead(credentials, pendingRead.id)) {
-        continue;
-      }
-      reads.push(
-        set(
-          refreshSubscription$,
-          {
-            request,
-            pendingRead,
-            credentials,
-            featureSwitchContext,
-          },
-          signal,
-        ),
-      );
-    }
-    const [firstDetail] = await joinAll(reads);
-    signal.throwIfAborted();
-    return firstDetail;
-  },
-);
-
-// Bound multi-account list misses to two concurrent slots and claim each
-// account just-in-time so queued accounts keep a full lease and abort cleanly
-// without leaving unclaimed locks behind.
-const refreshCandidatesBounded$ = command(
-  async (
-    { set },
-    args: {
-      readonly request: SubscriptionRequest;
-      readonly candidates: readonly AccountRow[];
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    let nextIndex = 0;
-    const worker = async (): Promise<void> => {
-      while (nextIndex < args.candidates.length) {
-        signal.throwIfAborted();
-        const candidate = args.candidates[nextIndex];
-        nextIndex += 1;
-        if (!candidate) {
-          continue;
-        }
-        await set(
-          refreshCandidateBatch$,
-          { ...args, candidates: [candidate], startedAtMs: now() },
-          signal,
-        );
-      }
-    };
-    await joinAll(
-      Array.from({ length: MAX_CONCURRENT_LIST_MISSES }, () => {
-        return worker();
-      }),
-    );
-    signal.throwIfAborted();
-  },
-);
-
 const observeRefreshedSubscriptions$ = command(
   async (
     { set },
@@ -644,53 +543,54 @@ const refreshDueSubscriptions$ = command(
     signal: AbortSignal,
   ) => {
     const { request, due, startedAtMs } = args;
-    // Prioritize active accounts before inactive siblings while preserving
-    // personalModelProviderAccountOrder() within each tier.
-    const candidates = Array.from(due.values())
-      .filter((account) => {
-        return !readInProgress(account, startedAtMs);
-      })
-      .sort((left, right) => {
-        return left.isActive === right.isActive ? 0 : left.isActive ? -1 : 1;
+    const candidates = Array.from(due.values()).filter((account) => {
+      return !readInProgress(account, startedAtMs);
+    });
+    const pendingRead: PendingRead = {
+      id: randomUUID(),
+      startedAtMs,
+      expiresAtMs: startedAtMs + READ_TIMEOUT_MS,
+    };
+    const started = candidates.length
+      ? await set(
+          startSubscriptionReads$,
+          { request, candidates, pendingRead },
+          signal,
+        )
+      : null;
+
+    if (started && now() < pendingRead.expiresAtMs) {
+      const owned = Array.from(started.values()).filter((credentials) => {
+        return (
+          credentials.account.subscriptionUsageCache?.pendingRead?.id ===
+          pendingRead.id
+        );
       });
-
-    let detail: AccountRow | undefined;
-
-    if (candidates.length > 0) {
-      const featureSwitchContext = await get(
-        userFeatureSwitchContext(request.orgId, request.userId),
-      );
-      signal.throwIfAborted();
-
-      if (
-        candidates.length <= MAX_CONCURRENT_LIST_MISSES ||
-        request.accountId !== undefined
-      ) {
-        detail = await set(
-          refreshCandidateBatch$,
-          {
-            request,
-            candidates,
-            startedAtMs,
-            featureSwitchContext,
-          },
-          signal,
+      if (owned.length > 0) {
+        const featureSwitchContext = await get(
+          userFeatureSwitchContext(request.orgId, request.userId),
         );
-      } else {
-        await set(
-          refreshCandidatesBounded$,
-          {
-            request,
-            candidates,
-            featureSwitchContext,
-          },
-          signal,
+        signal.throwIfAborted();
+        // Publish independently, so other requests can reuse early results.
+        const [detail] = await joinAll(
+          owned.map((credentials) => {
+            return set(
+              refreshSubscription$,
+              {
+                request,
+                pendingRead,
+                credentials,
+                featureSwitchContext,
+              },
+              signal,
+            );
+          }),
         );
+        signal.throwIfAborted();
+        if (detail) {
+          return [storedSubscription(detail)];
+        }
       }
-    }
-
-    if (detail) {
-      return [storedSubscription(detail)];
     }
 
     return await set(observeRefreshedSubscriptions$, { request, due }, signal);

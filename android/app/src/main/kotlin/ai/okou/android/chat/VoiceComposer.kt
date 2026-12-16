@@ -78,6 +78,7 @@ internal fun rememberVoiceControls(
     controller: ComposerTextController,
     draftKey: String,
     enabled: Boolean,
+    onHoldToText: () -> Unit,
     send: () -> Boolean,
 ): VoiceControls? {
     val service = controller.model.voiceService ?: return null
@@ -85,10 +86,19 @@ internal fun rememberVoiceControls(
     val context = LocalContext.current
     val interactive = LocalDestinationInteractive.current && enabled
     val resumed = rememberDestinationResumed()
+    val latestHoldToText by rememberUpdatedState(onHoldToText)
     val latestSend by rememberUpdatedState(send)
     val input =
         remember(controller, draftKey, playback) {
-            VoiceInput(controller, draftKey, service, playback) { latestSend() }
+            VoiceInput(
+                controller,
+                draftKey,
+                service,
+                playback,
+                onHoldToText = { latestHoldToText() },
+            ) {
+                latestSend()
+            }
         }
     var requestedHold by remember(input) { mutableStateOf<Boolean?>(null) }
     var startAfterGrant by remember(input) { mutableStateOf(false) }

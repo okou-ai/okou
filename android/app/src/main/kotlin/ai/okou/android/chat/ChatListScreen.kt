@@ -1838,55 +1838,57 @@ private fun ProjectRow(
                 ProjectRowContent(name, archived, activity, runningFrame, row)
             }
         }
-        if (menuOpen && canOpenMenu) {
-            val items = buildList {
-                if (newChat != null)
-                    add(
-                        WorkspaceMenuItem(
-                            stringResource(R.string.composer_new_project),
-                            R.drawable.ic_edit_square,
-                        ) {
-                            restoreMenuFocus = false
-                            menuOpen = false
-                            newChat()
-                        },
-                    )
-                add(
-                    WorkspaceMenuItem(
-                        stringResource(R.string.chat_rename_confirm),
-                        R.drawable.ic_edit,
-                        enabled = canRename,
-                    ) {
-                        menuOpen = false
-                        rename(restoreMenuFocus)
-                        restoreMenuFocus = false
-                    },
-                )
-                for (action in organizationActions) {
-                    add(
-                        action.copy(
-                            onClick = {
+        val showMenu = menuOpen && canOpenMenu
+        val items =
+            if (!showMenu) emptyList()
+            else
+                buildList {
+                    if (newChat != null)
+                        add(
+                            WorkspaceMenuItem(
+                                stringResource(R.string.composer_new_project),
+                                R.drawable.ic_edit_square,
+                            ) {
                                 restoreMenuFocus = false
                                 menuOpen = false
-                                action.onClick()
+                                newChat()
                             },
-                        ),
+                        )
+                    add(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.chat_rename_confirm),
+                            R.drawable.ic_edit,
+                            enabled = canRename,
+                        ) {
+                            menuOpen = false
+                            rename(restoreMenuFocus)
+                            restoreMenuFocus = false
+                        },
+                    )
+                    for (action in organizationActions) {
+                        add(
+                            action.copy(
+                                onClick = {
+                                    restoreMenuFocus = false
+                                    menuOpen = false
+                                    action.onClick()
+                                },
+                            ),
+                        )
+                    }
+                    add(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.chat_project_delete),
+                            R.drawable.ic_delete,
+                            enabled = canDelete,
+                            destructive = true,
+                        ) {
+                            menuOpen = false
+                            delete()
+                        },
                     )
                 }
-                add(
-                    WorkspaceMenuItem(
-                        stringResource(R.string.chat_project_delete),
-                        R.drawable.ic_delete,
-                        enabled = canDelete,
-                        destructive = true,
-                    ) {
-                        menuOpen = false
-                        delete()
-                    },
-                )
-            }
-            WorkspaceMenu(items, close = { menuOpen = false })
-        }
+        WorkspaceMenu(expanded = showMenu, items = items, close = { menuOpen = false })
     }
 }
 
@@ -2095,9 +2097,12 @@ private fun ChatRow(
                 }
             }
         }
-        if (menuOpen && canOpenMenu) {
-            WorkspaceMenu(
-                items =
+        val showMenu = menuOpen && canOpenMenu
+        WorkspaceMenu(
+            expanded = showMenu,
+            items =
+                if (!showMenu) emptyList()
+                else
                     actions.map { action ->
                         WorkspaceMenuItem(
                             stringResource(action.label()),
@@ -2112,9 +2117,8 @@ private fun ChatRow(
                             } else performAction(action)
                         }
                     },
-                close = { menuOpen = false },
-            )
-        }
+            close = { menuOpen = false },
+        )
     }
 }
 

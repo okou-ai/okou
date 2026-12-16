@@ -1100,6 +1100,11 @@ class AssistantRecoveryModelTest {
                     ResetSubscriptionResultOutcome.RESET,
                     peer.uiState.value.entry(target).recovery!!.outcome,
                 )
+                assertEquals(
+                    peer.uiState.value.entry(target).recovery!!.selection,
+                    f.composer.uiState.value.recoveryResetNewerMessage[target.key],
+                )
+                assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
             } finally {
                 release.countDown()
             }
@@ -1190,6 +1195,76 @@ class AssistantFailureTest {
                 input,
                 failure,
                 historyEventWire("answer", 3, payload = """{"content":"Later answer"}"""),
+            ),
+        )
+    }
+
+    @Test
+    fun hasNewerMessageAfterFailureDetectsQueuedAndDeliveredMessagesOnly() {
+        fun checkpoint(vararg wire: String): HistoryCheckpoint {
+            val rows = wire.map(HistoryEvent::decode)
+            return HistoryCheckpoint(
+                CHAT_PERSONAL,
+                rows,
+                HistoryCursor(rows.last().id, rows.last().seqId),
+            )
+        }
+        val input = RecoveryApiFixture.input()
+        val failure = RecoveryApiFixture.failure()
+        val queuedAutomation =
+            historyEventWire(
+                "queued-automation",
+                3,
+                type = "input.automation",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
+                run = null,
+            )
+        val queuedPrompt =
+            historyEventWire(
+                "queued-prompt",
+                3,
+                type = "input.prompt",
+                payload = """{"prompt":"Follow-up"}""",
+                run = null,
+            )
+        val cancelled = historyEventWire("cancelled", 3, type = "run.cancelled", payload = "{}")
+        val rejected =
+            historyEventWire(
+                "rejected",
+                4,
+                type = "input.rejected",
+                payload = """{"error":"Rejected"}""",
+            )
+
+        assertFalse(
+            hasNewerMessageAfterFailure(
+                checkpoint(input, failure),
+                failureId = RecoveryApiFixture.FAILURE,
+            ),
+        )
+        assertFalse(
+            hasNewerMessageAfterFailure(
+                checkpoint(input, failure, cancelled, rejected),
+                failureId = RecoveryApiFixture.FAILURE,
+            ),
+        )
+        assertTrue(
+            hasNewerMessageAfterFailure(
+                checkpoint(input, failure, queuedAutomation),
+                failureId = RecoveryApiFixture.FAILURE,
+            ),
+        )
+        assertTrue(
+            hasNewerMessageAfterFailure(
+                checkpoint(input, failure, queuedPrompt),
+                failureId = RecoveryApiFixture.FAILURE,
+            ),
+        )
+        assertTrue(
+            hasNewerMessageAfterFailure(
+                checkpoint(input, failure, RecoveryApiFixture.input(3)),
+                failureId = RecoveryApiFixture.FAILURE,
             ),
         )
     }

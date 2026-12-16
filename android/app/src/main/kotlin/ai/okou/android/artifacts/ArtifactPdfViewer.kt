@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormFieldSupport
@@ -14,7 +16,7 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberSystemAnimationScale
-import ai.okou.android.showFeedbackResult
+import ai.okou.android.showFeedbackFailure
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -63,11 +65,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -241,15 +246,22 @@ internal fun PdfViewerPage(
     val model = source.model
     val localState = (source as? ViewerMediaSource.Local)?.file
     val context = LocalContext.current
+    val resources = LocalResources.current
     val dark = LocalOkouDarkMode.current
     val scope = rememberCoroutineScope()
     val opener = LocalPdfDocumentOpener.current
     val passwordUnlockSupported = LocalPdfPasswordUnlockSupported.current
     val linkLauncher = LocalPdfExternalLinkLauncher.current
     val snackbar = chrome.shareSnackbar ?: remember { SnackbarHostState() }
-    val browserUnavailable = stringResource(R.string.browser_unavailable)
-    val mailAppUnavailable = stringResource(R.string.mail_app_unavailable)
-    val linkUnsupported = stringResource(R.string.artifact_pdf_link_unsupported)
+    val currentOnFeedback by rememberUpdatedState(chrome.onFeedback)
+    fun reportLinkError(@StringRes messageRes: Int) {
+        val report = currentOnFeedback
+        if (report != null) {
+            report(CopyFeedbackNotice(messageRes, isError = true))
+        } else {
+            scope.launch { snackbar.showFeedbackFailure(resources.getString(messageRes)) }
+        }
+    }
     val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
 
     val unavailableLocal = localState is LocalFileState.Unavailable
@@ -517,7 +529,7 @@ internal fun PdfViewerPage(
                                 if (validated != null) {
                                     pendingExternalLink = validated
                                 } else {
-                                    scope.launch { snackbar.showFeedbackResult(linkUnsupported) }
+                                    reportLinkError(R.string.artifact_pdf_link_unsupported)
                                 }
                                 true
                             },
@@ -534,6 +546,7 @@ internal fun PdfViewerPage(
             }
             loadState is PdfDocumentLoadState.PasswordRequired -> {
                 val required = loadState as PdfDocumentLoadState.PasswordRequired
+                val announceLocked = active && LocalDestinationInteractive.current
                 if (!required.promptOpen) {
                     Column(
                         Modifier.fillMaxSize().padding(horizontal = 24.dp),
@@ -542,6 +555,9 @@ internal fun PdfViewerPage(
                     ) {
                         Text(
                             stringResource(R.string.artifact_pdf_password_locked),
+                            Modifier.semantics {
+                                if (announceLocked) liveRegion = LiveRegionMode.Polite
+                            },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyLarge,
@@ -630,12 +646,12 @@ internal fun PdfViewerPage(
             onConfirm = {
                 pendingExternalLink = null
                 if (!linkLauncher.launch(context, link)) {
-                    val failure =
+                    reportLinkError(
                         when (link) {
-                            is PdfExternalLink.Web -> browserUnavailable
-                            is PdfExternalLink.Mail -> mailAppUnavailable
-                        }
-                    scope.launch { snackbar.showFeedbackResult(failure) }
+                            is PdfExternalLink.Web -> R.string.browser_unavailable
+                            is PdfExternalLink.Mail -> R.string.mail_app_unavailable
+                        },
+                    )
                 }
             },
         ) {
@@ -732,10 +748,10 @@ private fun PdfPasswordDialog(
 private fun ArtifactProblem.pdfProblemLabel(): Int =
     when (this) {
         ArtifactProblem.Denied -> R.string.artifact_access_denied
-        ArtifactProblem.Missing -> R.string.artifact_pdf_unavailable
+        ArtifactProblem.Missing -> R.string.artifact_preview_source_unavailable
         ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
-        ArtifactProblem.Temporary,
-        ArtifactProblem.Unavailable -> R.string.artifact_pdf_load_failed
+        ArtifactProblem.Temporary -> R.string.artifact_pdf_load_failed
+        ArtifactProblem.Unavailable -> R.string.artifact_pdf_unavailable
     }
 
 private fun disablePdfViewStateSaving(view: View) {

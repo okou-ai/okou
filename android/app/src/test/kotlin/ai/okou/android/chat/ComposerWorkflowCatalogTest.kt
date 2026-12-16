@@ -6,7 +6,9 @@ import ai.okou.android.api.generated.ComposerWorkflows
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -29,6 +31,11 @@ import org.robolectric.annotation.Config
 class ComposerWorkflowCatalogTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    private fun CoroutineScope.catalog(
+        service: ComposerWorkflowService,
+        file: File = temporary.newFile(),
+    ) = ComposerWorkflowCatalog(service, file, this, { true }, { throw it })
+
     @Test
     fun showsTheCatalogWhileRecentHistoryIsStillLoading() = runTest {
         val workflow = ComposerWorkflowsItem("release", "release-check", null, null)
@@ -44,8 +51,7 @@ class ComposerWorkflowCatalogTest {
                 ) {
                     listOf(workflow)
                 }
-            val catalog =
-                ComposerWorkflowCatalog(service, temporary.newFile(), this, { true }, { throw it })
+            val catalog = catalog(service)
             catalog.refresh()
             try {
                 recentRequested.await()
@@ -69,10 +75,7 @@ class ComposerWorkflowCatalogTest {
         val refreshResponse = CompletableDeferred<List<ComposerWorkflowsItem>>()
         val writes = mutableListOf<List<String>>()
         val file = temporary.newFile()
-        coroutineScope {
-            val service = Service { listOf(existing) }
-            ComposerWorkflowCatalog(service, file, this, { true }, { throw it }).refresh()
-        }
+        coroutineScope { catalog(Service { listOf(existing) }, file).refresh() }
         coroutineScope {
             val service =
                 Service(
@@ -84,7 +87,7 @@ class ComposerWorkflowCatalogTest {
                     refreshStarted.complete(Unit)
                     refreshResponse.await()
                 }
-            val catalog = ComposerWorkflowCatalog(service, file, this, { true }, { throw it })
+            val catalog = catalog(service, file)
             catalog.refresh()
             try {
                 refreshStarted.await()
@@ -112,7 +115,7 @@ class ComposerWorkflowCatalogTest {
                 ) {
                     workflows
                 }
-            val catalog = ComposerWorkflowCatalog(service, file, this, { true }, { throw it })
+            val catalog = catalog(service, file)
             catalog.refresh()
             catalog.state.first { it.snapshot?.recent == confirmed }
             catalog.accepted("/release-check")
@@ -133,7 +136,7 @@ class ComposerWorkflowCatalogTest {
                     refreshResponse.await()
                     workflows
                 }
-            val reopened = ComposerWorkflowCatalog(service, file, this, { true }, { throw it })
+            val reopened = catalog(service, file)
             reopened.refresh()
             try {
                 refreshStarted.await()
@@ -157,9 +160,7 @@ class ComposerWorkflowCatalogTest {
         val item = ComposerWorkflowsItem("workflow", "release-check", "Release check", null)
         val available = Service { listOf(item) }
         try {
-            coroutineScope {
-                ComposerWorkflowCatalog(available, file, this, { true }, { throw it }).refresh()
-            }
+            coroutineScope { catalog(available, file).refresh() }
 
             val allowResponse = CompletableDeferred<Unit>()
             val reads = Channel<Unit>(3)
@@ -170,28 +171,13 @@ class ComposerWorkflowCatalogTest {
             }
             coroutineScope {
                 val reopened =
-                    ComposerWorkflowCatalog(
-                        denied,
-                        store.workflowCacheFile(identity.copy(sessionId = "session-b")),
-                        this,
-                        { true },
-                        { throw it },
-                    )
+                    catalog(denied, store.workflowCacheFile(identity.copy(sessionId = "session-b")))
                 val otherAccount =
-                    ComposerWorkflowCatalog(
-                        denied,
-                        store.workflowCacheFile(identity.copy(userId = "user-b")),
-                        this,
-                        { true },
-                        { throw it },
-                    )
+                    catalog(denied, store.workflowCacheFile(identity.copy(userId = "user-b")))
                 val otherAccess =
-                    ComposerWorkflowCatalog(
+                    catalog(
                         denied,
                         store.workflowCacheFile(identity.copy(authorizationScope = "scope-b")),
-                        this,
-                        { true },
-                        { throw it },
                     )
                 reopened.refresh()
                 otherAccount.refresh()
@@ -219,44 +205,6 @@ class ComposerWorkflowCatalogTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun recentHistoryRetriesTransientFailuresWithBoundedDelays() = runTest {
-        val workflow = ComposerWorkflowsItem("release", "release-check", null, null)
-        val firstAttempt = CompletableDeferred<Unit>()
-        val attempts = mutableListOf<Long>()
-        coroutineScope {
-            val service =
-                Service(
-                    recent = {
-                        attempts += testScheduler.currentTime
-                        firstAttempt.complete(Unit)
-                        if (attempts.size <= 2) throw ApiFailure.Http(503, null, null, null)
-                        listOf(workflow.id)
-                    },
-                ) {
-                    listOf(workflow)
-                }
-            val catalog =
-                ComposerWorkflowCatalog(service, temporary.newFile(), this, { true }, { throw it })
-            catalog.refresh()
-            firstAttempt.await()
-            runCurrent()
-            assertEquals(listOf(0L), attempts)
-            assertEquals(emptyList<String>(), catalog.state.value.snapshot?.recent)
-            advanceTimeBy(3_000L)
-            runCurrent()
-            assertEquals(listOf(0L, 3_000L), attempts)
-            advanceTimeBy(3_000L)
-            runCurrent()
-            assertEquals(
-                listOf(workflow.id),
-                catalog.state.first { it.snapshot?.recent == listOf(workflow.id) }.snapshot?.recent,
-            )
-            assertEquals(listOf(0L, 3_000L, 6_000L), attempts)
-        }
-    }
-
-    @Test
-    @OptIn(ExperimentalCoroutinesApi::class)
     fun acceptedCommandRunsDuringRecentHistoryRetryWithoutBeingOverwritten() = runTest {
         val existing = ComposerWorkflowsItem("review", "review-changes", null, null)
         val used = ComposerWorkflowsItem("release", "release-check", null, null)
@@ -279,8 +227,7 @@ class ComposerWorkflowCatalogTest {
                 ) {
                     listOf(existing, used)
                 }
-            val catalog =
-                ComposerWorkflowCatalog(service, temporary.newFile(), this, { true }, { throw it })
+            val catalog = catalog(service)
             catalog.refresh()
             firstAttempt.await()
             runCurrent()

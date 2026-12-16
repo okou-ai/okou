@@ -125,7 +125,7 @@ class VoiceMessageTest {
         for (edge in listOf(32f, 608f)) {
             val origin = Offset(edge, 40f)
             val local = voiceTargets(origin, IntSize(640, 100), 1f)
-            val targets = local.onScreen(inset)
+            val targets = local.translated(inset)
             assertTrue((targets.text - targets.send).getDistance() > 2 * targets.radius)
             for (dx in listOf(-24f, 0f, 24f)) {
                 for (dy in listOf(-24f, 0f, 24f)) {

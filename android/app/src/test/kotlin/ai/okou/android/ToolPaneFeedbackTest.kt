@@ -58,7 +58,7 @@ class ToolPaneFeedbackTest {
                     failure.value,
                     dismissFailure = { failure.value = null },
                     saveResult = saved.value,
-                    dismissSaved = { if (saved.value == it) saved.value = null },
+                    dismissSaveResult = { if (saved.value == it) saved.value = null },
                     copyResult = null,
                     dismissCopied = {},
                 )

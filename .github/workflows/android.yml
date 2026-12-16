@@ -222,7 +222,7 @@ jobs:
       - name: Run source checks and lint
         working-directory: android
         run: >-
-          bash scripts/check.sh --no-daemon
+          bash scripts/check.sh --app-lint-first --no-daemon --parallel
           --exclude-task :app:testDebugUnitTest --exclude-task :app:assembleDebug --stacktrace
       - name: Check core JVM test class size
         run: >-
@@ -230,6 +230,7 @@ jobs:
           android/core/api/build/test-results/test
           android/core/auth/build/test-results/testDebugUnitTest
           android/core/markdown/build/test-results/testDebugUnitTest
+          android/core/push/build/test-results/testDebugUnitTest
           android/core/ui/build/test-results/testDebugUnitTest
 
   instrumentation:

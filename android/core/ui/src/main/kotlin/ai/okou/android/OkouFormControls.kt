@@ -281,14 +281,29 @@ fun OkouActionButton(
                 content = { text() },
             )
         }
-        OkouActionTreatment.Outline ->
+        OkouActionTreatment.Outline -> {
+            val colors =
+                if (destructive) {
+                    ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    )
+                } else ButtonDefaults.outlinedButtonColors()
             OutlinedButton(
-                onClick,
-                modifier,
-                enabled,
+                onClick = activate,
+                modifier = availability,
+                enabled = enabled || pending,
+                colors =
+                    if (pending)
+                        colors.copy(
+                            containerColor = colors.disabledContainerColor,
+                            contentColor = colors.disabledContentColor,
+                        )
+                    else colors,
+                border = ButtonDefaults.outlinedButtonBorder(enabled = enabled),
                 contentPadding = contentPadding,
                 content = { text() },
             )
+        }
         OkouActionTreatment.Primary -> {
             val defaults = ButtonDefaults.buttonColors()
             Button(

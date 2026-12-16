@@ -143,8 +143,6 @@
         <item quantity="one">Prima dell’invio verrà rimosso %1$d allegato dalla bozza:</item>
         <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
     </plurals>
-    <string name="push_channel_chat_runs_name">Aggiornamenti chat</string>
-    <string name="push_channel_chat_runs_description">Risposte completate e non riuscite</string>
     <string name="conversation_action_unavailable_title">Azione non disponibile</string>
     <string name="conversation_action_unavailable_description">Questa azione non appartiene a questa chat o non è più valida.</string>
     <string name="chat_remote_access">Accesso a un dispositivo remoto</string>
@@ -160,7 +158,7 @@
     <string name="conversation_action_checking">Verifica della richiesta…</string>
     <string name="conversation_action_check_failed">Impossibile verificare questa richiesta.</string>
     <string name="chat_remote_approving">Concessione dell’accesso…</string>
-    <string name="chat_remote_approval_failed">Impossibile raggiungere Okou.</string>
+    <string name="chat_remote_approval_failed">Impossibile consentire l’accesso.</string>
     <string name="chat_remote_allowed">Accesso consentito</string>
     <string name="conversation_action_access_sending_followup">Accesso consentito. Invio del messaggio di seguito…</string>
     <string name="conversation_action_access_followup_failed">Accesso consentito. Impossibile inviare il messaggio di seguito.</string>
@@ -186,6 +184,8 @@
     <string name="banking_connect_start_failed">Impossibile avviare la connessione bancaria. Riprova.</string>
     <string name="banking_revoke_failed">Impossibile revocare l’accesso bancario. Riprova.</string>
     <string name="banking_read_failed">Impossibile caricare l’accesso bancario.</string>
+    <string name="banking_connecting">Avvio della connessione bancaria…</string>
+    <string name="banking_revoking">Revoca dell’accesso bancario…</string>
     <string name="banking_pending">In attesa della connessione bancaria…</string>
     <string name="banking_connect_failed">Connessione bancaria non riuscita. Ricollega la banca.</string>
     <string name="banking_repair_needed">La connessione bancaria richiede una riparazione.</string>
