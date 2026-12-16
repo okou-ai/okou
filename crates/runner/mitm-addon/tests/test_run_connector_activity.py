@@ -34,8 +34,12 @@ async def test_live_connector_activity_is_cumulative_and_run_scoped(
             ],
         },
     )
-    sandbox["firewalls"].append({"kind": "builtin", "name": "axiom"})
-    sandbox["networkPolicies"]["axiom"] = {"allow": ["read"], "unknownPolicy": "deny"}
+    firewalls = sandbox["firewalls"]
+    policies = sandbox["networkPolicies"]
+    assert isinstance(firewalls, list)
+    assert isinstance(policies, dict)
+    firewalls.append({"kind": "builtin", "name": "axiom"})
+    policies["axiom"] = {"allow": ["read"], "unknownPolicy": "deny"}
     axiom = cache_firewall("axiom", "https://api.axiom.co", rules=["POST /query"])
     axiom["apis"][0]["auth"] = {"headers": {}}
     path, cache = write_registry_with_cache(tmp_path, {"10.200.0.5": sandbox}, {"axiom": axiom})
