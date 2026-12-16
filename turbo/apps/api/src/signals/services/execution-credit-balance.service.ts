@@ -12,6 +12,15 @@ export interface ExecutionCreditBalance {
   readonly usagePackCredits: number;
 }
 
+export function hasSpendableCredits(
+  balance: ExecutionCreditBalance | null,
+): boolean {
+  return (
+    balance !== null &&
+    (balance.usagePackCredits > 0 || balance.spendableCredits > 0)
+  );
+}
+
 /** Pure query definitions; the owning computed executes both reads. */
 export function executionCreditQueries(
   owner: {

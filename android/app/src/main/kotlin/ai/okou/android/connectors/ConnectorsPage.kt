@@ -22,7 +22,6 @@ import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.chat.ChatSkeletonBlock
-import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -95,7 +94,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -229,7 +227,6 @@ internal fun ConnectorDetailHost(
     initialPermissions: Boolean = false,
     pendingPermissionExit: (() -> Unit)? = null,
     dismissPermissionExit: () -> Unit = {},
-    viewport: IntSize = currentWindowSizeDp(),
     permissionTime: Instant? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
@@ -346,7 +343,6 @@ internal fun ConnectorDetailHost(
             OkouNavDisplay(
                 backStack = backStack,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                viewport = viewport,
                 enabled = !initialPermissions,
                 onBack =
                     if (showPermissions && !initialPermissions && !guardedBack) ::closePermissions

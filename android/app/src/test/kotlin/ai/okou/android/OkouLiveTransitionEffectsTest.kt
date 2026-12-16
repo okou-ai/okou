@@ -68,7 +68,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -313,7 +312,6 @@ internal class OkouLiveTransitionEffectsTest {
             MaterialTheme {
                 OkouNavDisplay(
                     backStack = listOf(parent, page),
-                    viewport = IntSize(360, 640),
                     modifier = Modifier.size(360.dp, 640.dp),
                     onBack = { page = parent },
                     transition = { from, to ->
@@ -409,7 +407,6 @@ internal class OkouLiveTransitionEffectsTest {
             }
             OkouNavDisplay(
                 backStack = if (showingConversation) listOf(false, true) else listOf(false),
-                viewport = IntSize(360, 640),
                 modifier = Modifier.fillMaxSize(),
                 onBack =
                     if (showingConversation) {
@@ -1130,7 +1127,6 @@ internal class OkouLiveTransitionEffectsTest {
             MaterialTheme {
                 OkouNavDisplay(
                     backStack = if (showingDetail) listOf(false, true) else listOf(false),
-                    viewport = IntSize(360, 640),
                     modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
                     onBack =
                         if (showingDetail) {

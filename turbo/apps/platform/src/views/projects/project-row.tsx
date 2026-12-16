@@ -47,8 +47,8 @@ import {
 } from "@okouai/ui";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import {
-  projects$,
   setProjectArchived$,
+  unarchivedProjects$,
 } from "../../signals/projects/projects.ts";
 import {
   projectReorderEnabled$,
@@ -130,7 +130,7 @@ function ProjectFoldMenuItem({
 function ProjectMoveMenuItems({ project }: { project: Project }) {
   const { t } = useTranslation();
   const enabled = useGet(projectReorderEnabled$);
-  const projects = useGet(projects$);
+  const projects = useGet(unarchivedProjects$);
   const [moving, move] = useLoadableSet(stepProject$);
   const signal = useGet(pageSignal$);
   if (!enabled) {

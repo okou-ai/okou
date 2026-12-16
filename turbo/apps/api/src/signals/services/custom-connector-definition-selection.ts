@@ -48,6 +48,7 @@ export function customConnectorDefinitionSelection() {
     mcpTransport: orgCustomConnectors.mcpTransport,
     skillMarkdown: orgCustomConnectors.skillMarkdown,
     storageVersion: orgCustomConnectors.storageVersion,
+    accessMode: orgCustomConnectors.accessMode,
     createdBy: orgCustomConnectors.createdBy,
     createdAt: orgCustomConnectors.createdAt,
     updatedAt: orgCustomConnectors.updatedAt,
@@ -56,7 +57,10 @@ export function customConnectorDefinitionSelection() {
 
 export type CustomConnectorDefinitionRow = Pick<
   typeof orgCustomConnectors.$inferSelect,
-  keyof ReturnType<typeof customConnectorDefinitionSelection>
+  Exclude<
+    keyof ReturnType<typeof customConnectorDefinitionSelection>,
+    "accessMode"
+  >
 >;
 
 export function customConnectorExecutionDefinitionSelection() {

@@ -248,11 +248,13 @@ internal fun ArtifactSelectionPreview(
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     openingMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
     chatReturn: ArtifactChatReturnChannel? = null,
+    retainedPreviewVisit: ArtifactPreviewVisit? = null,
 ) {
     // Back clears the shared selection before the outgoing preview finishes drawing.
     val interactive = LocalDestinationInteractive.current
+    val retainedGallery = retainLivePageContent(interactive, model.previewVisit)
     val gallery =
-        retainLivePageContent(interactive, model.previewVisit)?.takeIf {
+        (if (interactive) model.previewVisit else retainedPreviewVisit ?: retainedGallery)?.takeIf {
             it.initialLink == selectedId
         }
     if (gallery != null) {

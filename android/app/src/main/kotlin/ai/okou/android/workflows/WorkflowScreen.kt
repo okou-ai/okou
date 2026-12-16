@@ -32,7 +32,6 @@ import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.contentFade
-import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreDirectoryFocus
@@ -119,7 +118,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
 private const val SECTION_EDITOR_FOCUS = "section"
@@ -187,7 +185,6 @@ internal fun WorkflowDetailHost(
     onClearPendingDiscard: () -> Unit = {},
     handleSystemBack: Boolean = true,
     handleRootBack: Boolean = handleSystemBack,
-    viewport: IntSize = currentWindowSizeDp(),
 ) {
     val interactive = LocalDestinationInteractive.current
     val rawState = state ?: remember { WorkflowState() }
@@ -339,7 +336,6 @@ internal fun WorkflowDetailHost(
     OkouNavDisplay(
         backStack = backStack,
         modifier = modifier.fillMaxSize(),
-        viewport = viewport,
         onBack = if (cleanEditorBack) ::exitEditor else null,
         transition = { from, to ->
             when {

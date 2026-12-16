@@ -25,6 +25,7 @@ import {
   type MemberConnectorFacts,
 } from "../member-status";
 import {
+  shareCustomConnectorCommand,
   showCustomConnectorCommand,
   deleteCustomConnectorCommand,
 } from "./manage";
@@ -293,6 +294,7 @@ export const customConnectorCommand = new Command()
   .description("Create, update, and inspect org custom connectors")
   .addCommand(createCustomConnectorCommand)
   .addCommand(updateCustomConnectorCommand)
+  .addCommand(shareCustomConnectorCommand)
   .addCommand(showCustomConnectorCommand)
   .addCommand(deleteCustomConnectorCommand)
   .addCommand(listCommand)

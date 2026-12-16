@@ -204,6 +204,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Test-only feature switch for flag system validation",
     enabled: true,
   },
+  [FeatureSwitchKey.CustomConnectorSharing]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Let workspace members create custom connectors and share view or edit access.",
+    enabled: false,
+  },
   [FeatureSwitchKey.DocuSignConnector]: {
     maintainer: "yuma@okou.ai",
     description: "Enable the DocuSign e-signature connector",
@@ -291,13 +297,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Connect WeChat by QR code and chat with Okou in direct messages.",
     enabled: false,
     enabledOrgIdHashes: [...STAFF_ORG_ID_HASHES, "3043664c"],
-  },
-  [FeatureSwitchKey.WhatsappIntegration]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Connect WhatsApp to Okou through the shared AgentPhone number.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.LarkOfficialBot]: {
     maintainer: "yuma@okou.ai",

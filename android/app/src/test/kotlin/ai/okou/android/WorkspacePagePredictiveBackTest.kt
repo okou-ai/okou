@@ -34,7 +34,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
@@ -61,7 +60,7 @@ internal class WorkspacePagePredictiveBackTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     private val back = DirectNavigationEventInput()
     private var page by mutableIntStateOf(0)
-    private var viewport by mutableStateOf(IntSize(400, 320))
+    private var hostWidth by mutableStateOf(400.dp)
     private var primary by mutableStateOf(Color.Green)
     private var rootBacks = 0
 
@@ -91,7 +90,7 @@ internal class WorkspacePagePredictiveBackTest {
         render()
         navigate(1)
         compose.mainClock.autoAdvance = false
-        drag()
+        drag(progress = 0.7f)
         awaitPixel(0.02f, ::isRed)
         compose.runOnIdle { back.backCompleted() }
         awaitLivePage(0)
@@ -117,16 +116,14 @@ internal class WorkspacePagePredictiveBackTest {
             awaitLivePage(0)
             assertEquals(Color.Blue, pixel(0.5f))
 
-            // Start sampling from the first frame that visibly advances the release animation.
-            awaitPixel(0.5f) { it.blue in 0.8f..<1f }
-            compose.mainClock.advanceTimeBy(192)
+            compose.mainClock.advanceTimeBy(160)
             val finishing = pixel(0.5f)
             assertTrue(
-                "Expected the release fade to still be visible, saw $finishing",
-                finishing.blue > 0f,
+                "Expected the release transition to still be visible, saw $finishing",
+                finishing.blue > 0.5f,
             )
 
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(96)
             assertEquals(Color.Red, pixel(0.5f))
         } finally {
             compose.mainClock.autoAdvance = true
@@ -185,7 +182,7 @@ internal class WorkspacePagePredictiveBackTest {
     fun viewportAndThemeChangesUpdateTheLiveUnderlay() {
         render(useThemeColor = true)
         navigate(1)
-        compose.runOnIdle { viewport = IntSize(399, 320) }
+        compose.runOnIdle { hostWidth = 399.dp }
         drag()
         val green = pixel(0.02f)
         assertTrue(
@@ -246,7 +243,7 @@ internal class WorkspacePagePredictiveBackTest {
         val page = compose.onNodeWithTag("page-1")
         val bounds = page.fetchSemanticsNode().boundsInRoot
         compose.mainClock.autoAdvance = false
-        drag()
+        drag(progress = 0.45f)
         val released = awaitPixel(0.5f) { it.red > 0.25f && it.blue > 0.5f }
         assertEquals(released, pixel(0.02f))
         assertEquals(bounds, page.fetchSemanticsNode().boundsInRoot)
@@ -256,7 +253,7 @@ internal class WorkspacePagePredictiveBackTest {
         compose.mainClock.advanceTimeBy(256)
         awaitPixel(0.5f) { it == Color.Blue }
 
-        drag()
+        drag(progress = 0.45f)
         val secondRelease = awaitPixel(0.5f) { it.red > 0.25f && it.blue > 0.5f }
         compose.runOnIdle { back.backCompleted() }
         awaitLivePage(0)
@@ -316,9 +313,10 @@ internal class WorkspacePagePredictiveBackTest {
                     val parent = if (page > 0) previous(page) else null
                     OkouNavDisplay(
                         backStack = if (parent != null) listOf(parent, page) else listOf(page),
-                        viewport = viewport,
                         modifier =
-                            Modifier.size(400.dp, 320.dp).background(Color.White).testTag("host"),
+                            Modifier.size(hostWidth, 320.dp)
+                                .background(Color.White)
+                                .testTag("host"),
                         transition = { from, to ->
                             WorkspacePageTransition(
                                 if (to > from) WorkspacePageDirection.Push

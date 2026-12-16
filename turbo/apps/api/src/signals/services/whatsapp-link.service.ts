@@ -12,7 +12,6 @@ import {
   findUniqueActiveConnectionCode$,
 } from "./agentphone-link.service";
 import type { AgentPhoneUserLink } from "./agentphone-shared.service";
-import { whatsappEnabled$ } from "./whatsapp-config";
 
 const resolveWhatsappLinkConflict$ = command(
   async (
@@ -72,10 +71,7 @@ export const linkWhatsappIdentity$ = command(
       { table: whatsappConnectionCodes, codeHash: args.codeHash, at },
       signal,
     );
-    if (
-      !candidate ||
-      !(await set(whatsappEnabled$, candidate.orgId, candidate.userId, signal))
-    ) {
+    if (!candidate) {
       return { kind: "invalid" };
     }
 

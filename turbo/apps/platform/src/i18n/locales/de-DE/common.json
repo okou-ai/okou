@@ -3227,6 +3227,15 @@
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "Weitere Optionen",
+      "sharing": {
+        "edit": "Auch Einstellungen bearbeiten",
+        "failed": "Speichern fehlgeschlagen. Versuche es erneut.",
+        "help": "Nur die Einstellungen werden geteilt. Jedes Mitglied verbindet sein eigenes Konto.",
+        "revoke": "Andere Mitglieder verlieren den Zugriff. Ihre Workflows funktionieren eventuell nicht mehr.",
+        "saved": "Zugriff aktualisiert",
+        "title": "{{connector}} teilen",
+        "view": "Einstellungen ansehen und Konto verbinden"
+      },
       "toasts": {
         "connected": "Verbunden",
         "connectorMissing": "Dieser benutzerdefinierte Connector ist nicht mehr verfügbar.",

@@ -1,3 +1,7 @@
+import {
+  AccessBadge,
+  CustomConnectorShareDialog,
+} from "./custom-connector-share-dialog.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { EllipsisVertical } from "lucide-react";
@@ -13,6 +17,8 @@ import {
 } from "@okouai/ui";
 import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
+  canEditCustomConnector,
+  openCustomConnectorShare$,
   customConnectorDialog$,
   openCustomConnectorDeleteDialog$,
   openCustomConnectorEditDialog$,
@@ -81,11 +87,13 @@ function useCustomConnectorAccountConnect() {
 }
 
 function CustomConnectorActions({
+  onShare,
   onEdit,
   onDelete,
 }: {
   readonly onEdit: () => void;
-  readonly onDelete: () => void;
+  readonly onShare?: () => void;
+  readonly onDelete?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -112,14 +120,23 @@ function CustomConnectorActions({
               return $.connectors.actions.edit;
             })}
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={onDelete}
-            className="text-destructive focus:text-destructive"
-          >
-            {t(($) => {
-              return $.connectors.actions.delete;
-            })}
-          </DropdownMenuItem>
+          {onShare && (
+            <DropdownMenuItem onClick={onShare}>
+              {t(($) => {
+                return $.artifacts.actions.share;
+              })}
+            </DropdownMenuItem>
+          )}
+          {onDelete && (
+            <DropdownMenuItem
+              onClick={onDelete}
+              className="text-destructive focus:text-destructive"
+            >
+              {t(($) => {
+                return $.connectors.actions.delete;
+              })}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -148,6 +165,12 @@ function CustomConnectorRow({
   readonly connecting: boolean;
 }) {
   const { t } = useTranslation();
+  const open = useSet(openCustomConnectorShare$);
+  const share = () => {
+    return open(connector);
+  };
+  const access = connector.access;
+  const canEdit = canEditCustomConnector(connector, isAdmin);
   const focusCreated = useSet(focusCreatedDirectoryConnector$);
   const canActivate = inventoryStatus === "ready";
   const connectorType =
@@ -212,10 +235,11 @@ function CustomConnectorRow({
               </span>
             </span>
           </span>
+          {access && <AccessBadge access={access} onClick={share} />}
         </div>
         <div
           className={`flex h-11 items-center justify-between gap-2 border-t border-border/50 pl-5 ${
-            isAdmin ? "pr-12" : "pr-2"
+            canEdit ? "pr-12" : "pr-4"
           }`}
         >
           <ConnectorMembershipText
@@ -224,8 +248,12 @@ function CustomConnectorRow({
           />
         </div>
       </div>
-      {isAdmin ? (
-        <CustomConnectorActions onEdit={onEdit} onDelete={onDelete} />
+      {canEdit ? (
+        <CustomConnectorActions
+          onEdit={onEdit}
+          onShare={access?.owner ? share : undefined}
+          onDelete={access && !access.owner ? undefined : onDelete}
+        />
       ) : null}
     </div>
   );
@@ -347,6 +375,12 @@ export function CustomConnectorDirectoryDialogs() {
       {dialog.kind === "create" && <CustomConnectorCreateDialog />}
       {dialog.kind === "edit" && (
         <CustomConnectorCreateDialog connector={dialog.connector} />
+      )}
+      {dialog.kind === "share" && (
+        <CustomConnectorShareDialog
+          connector={dialog.connector}
+          mode={dialog.mode}
+        />
       )}
       {dialog.kind === "delete" && (
         <CustomConnectorDeleteConfirm

@@ -2,6 +2,7 @@ import {
   integrationsAgentPhoneContract,
   type AgentPhoneLinkStatusResponse,
 } from "@okouai/api-contracts/contracts/integrations-agentphone";
+import { integrationsWhatsappContract } from "@okouai/api-contracts/contracts/integrations-whatsapp";
 import { mockApi } from "../msw-contract.ts";
 
 let mockAgentPhoneStatus: AgentPhoneLinkStatusResponse = {
@@ -52,6 +53,14 @@ export const apiIntegrationsAgentPhoneHandlers = [
 
   mockApi(integrationsAgentPhoneContract.getLinkStatus, ({ respond }) => {
     return respond(200, mockAgentPhoneStatus);
+  }),
+
+  mockApi(integrationsWhatsappContract.getLinkStatus, ({ respond }) => {
+    return respond(200, {
+      linked: false,
+      agentPhoneNumber: "+12025550199",
+      configured: true,
+    });
   }),
 
   mockApi(integrationsAgentPhoneContract.startLink, ({ body, respond }) => {

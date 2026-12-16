@@ -31,7 +31,7 @@ import {
 } from "./artifact-visibility";
 
 const FORMAT_PARAMETER_GUIDANCE =
-  "The CLI output format is a package-selection parameter, not proof of an explicit user choice. Resolve the format from the current input before authoring; if it differs, select the matching package with --format. Do not query or update saved preferences.";
+  "The CLI output format is the requested delivery format, not proof of an explicit user choice. Resolve the format from the current input before authoring; if it differs, select the matching package with --format. Do not query or update saved preferences.";
 
 type PresentationRunbookPackage = ReturnType<
   typeof listPresentationRunbookPackages
@@ -93,7 +93,7 @@ function formatPresentationTemplateListing(
 export function createPresentationGenerateCommand(): Command {
   return new Command()
     .name("presentation")
-    .description("Generate an HTML or native PPTX presentation from a prompt")
+    .description("Generate an HTML or PPTX presentation from a prompt")
     .option(
       "--prompt <text>",
       "Presentation prompt; can also be piped via stdin",
@@ -101,10 +101,7 @@ export function createPresentationGenerateCommand(): Command {
     .option("--site-slug <slug>", "Hosted HTML site slug override")
     .option("--title <text>", "Requested deck title")
     .addOption(
-      new Option(
-        "--format <format>",
-        "Output format; selects the matching presentation template package",
-      )
+      new Option("--format <format>", "Final delivery format")
         .choices(PRESENTATION_OUTPUT_FORMATS)
         .default("html"),
     )
@@ -132,9 +129,9 @@ Output:
 Notes:
   - Authenticates via OKOU_TOKEN
   - Without --template, the agent reads the source and selects a built-in template by tone, audience fit, and visual preferences
-  - --format selects separate HTML or native PPTX template packages; HTML is the default
+  - --format selects the delivery format; HTML is the default
   - For --format html, author and check HTML, then deliver it with okou host
-  - For --format pptx, follow the native PPTX workflow and upload the .pptx file; do not author HTML and convert it
+  - For --format pptx, use native PPTX when available. With an explicitly selected HTML-only template, author HTML and use okou presentation convert. Upload the .pptx file.
   - Deliver one format unless the user requests multiple formats
   - Use --format pptx --help to see the native PPTX package catalog
 

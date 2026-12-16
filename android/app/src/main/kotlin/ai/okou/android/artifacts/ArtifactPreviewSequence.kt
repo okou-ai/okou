@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
@@ -360,7 +359,7 @@ private fun ArtifactPreviewSequenceContent(
     val currentHasContent = current?.content != null
     val currentUnavailableForReturn =
         revoked != null || (current?.content == null && current?.problem != null)
-    LaunchedEffect(
+    LaunchedWhenInteractive(
         chatReturn,
         allowDocumentOverlay,
         selected,

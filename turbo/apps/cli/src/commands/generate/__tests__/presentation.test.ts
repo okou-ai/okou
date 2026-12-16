@@ -79,7 +79,7 @@ describe("okou generate presentation command", () => {
     expect(stdout).toContain("API migration plan");
     expect(stdout).toContain("Requested output format: html");
     expect(stdout).toContain(
-      "The CLI output format is a package-selection parameter, not proof of an explicit user choice",
+      "The CLI output format is the requested delivery format, not proof of an explicit user choice",
     );
     expect(stdout).toContain("Do not query or update saved preferences");
     expect(stdout).toContain("Requested slide count: 10");
@@ -379,6 +379,9 @@ describe("okou generate presentation command", () => {
       expect(helpOutput).toContain("--format <format>");
       expect(helpOutput).toContain(
         "An existing HTML deck requires an explicit conversion request",
+      );
+      expect(helpOutput).toContain(
+        "With an explicitly selected HTML-only template, author HTML and use okou presentation convert",
       );
       expect(helpOutput).toContain('choices: "html", "pptx"');
       expect(helpOutput).toMatch(/default:\s+"html"/);

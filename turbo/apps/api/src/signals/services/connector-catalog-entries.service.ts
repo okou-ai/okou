@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import {
   and,
@@ -189,6 +190,7 @@ export function bootstrapMemberCatalogSlugsCte(member: ConnectorMember) {
     .where(
       and(
         eq(orgCustomConnectors.orgId, orgId),
+        customConnectorVisibleTo(userId),
         eq(orgCustomConnectors.enabled, true),
         isNotNull(orgCustomConnectors.permissionBundleRef),
         ne(

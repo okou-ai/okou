@@ -1,3 +1,4 @@
+import { customConnectorSharing } from "../services/custom-connector-access";
 import { command } from "ccstate";
 import { customConnectorByIdContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
@@ -19,7 +20,9 @@ const adminRequired = Object.freeze({
 
 const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
+  const sharing = await get(customConnectorSharing(auth));
+  signal.throwIfAborted();
+  if (!sharing && auth.orgRole !== "admin") {
     return adminRequired;
   }
   const params = get(pathParamsOf(customConnectorByIdContract.delete));
@@ -27,7 +30,7 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const result = await set(
     deleteCustomConnector$,
-    { orgId: auth.orgId, id: params.id },
+    { orgId: auth.orgId, id: params.id, userId: auth.userId, sharing },
     signal,
   );
   signal.throwIfAborted();

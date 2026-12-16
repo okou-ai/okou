@@ -1162,17 +1162,22 @@ export function createThreadClaimRunObjects(
           );
         },
       );
-      const voiceClipFileIds =
-        parts?.length &&
-        parts.every((part) => {
+      const titleFileIds = parts?.flatMap((part) => {
+        if (part.type === "file") {
+          return [part.annotatedFileId ?? part.fileId];
+        }
+        if (part.type === "voice") {
+          return part.clips.map((clip) => {
+            return clip.fileId;
+          });
+        }
+        return [];
+      });
+      const voiceOnly =
+        Boolean(titleFileIds?.length) &&
+        parts?.every((part) => {
           return part.type === "voice";
-        })
-          ? parts.flatMap((part) => {
-              return part.clips.map((clip) => {
-                return clip.fileId;
-              });
-            })
-          : undefined;
+        });
       return {
         kind: "assembled",
         source: "prompt",
@@ -1203,7 +1208,8 @@ export function createThreadClaimRunObjects(
             threadId: args.threadId,
             prompt: runPrompt.titlePrompt,
             incompleteRequests: runPrompt.incompleteRequests,
-            voiceClipFileIds,
+            titleFileIds,
+            voiceOnly,
             triggerSource,
             channel,
             titled: (await get(pickedEvent$))?.thread.titled ?? false,

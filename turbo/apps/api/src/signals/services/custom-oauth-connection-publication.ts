@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
@@ -64,6 +65,7 @@ function customOAuthDefinition(args: CustomOAuthPublication) {
       and(
         eq(orgCustomConnectors.id, args.connectorId),
         eq(orgCustomConnectors.orgId, args.orgId),
+        customConnectorVisibleTo(args.userId),
         eq(orgCustomConnectors.storageVersion, args.storageVersion),
         eq(orgCustomConnectors.authMode, args.authMode),
         customConnectorNetworkPublicationCondition(args),

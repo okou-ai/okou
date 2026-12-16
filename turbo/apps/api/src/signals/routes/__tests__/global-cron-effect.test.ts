@@ -2635,7 +2635,7 @@ describe("invoice grant reconciliation", () => {
     )(cronReconcileBillingEntitlementsContract);
     const secret = "cron-reconcile-invoice-gifts-test";
     mockEnv("CRON_SECRET", secret);
-    const legacy = await workspace();
+    const legacy = await workspace({ provisionOnly: true });
     await deliver(
       "invoice.paid",
       grantInvoice(legacy.customer, teamPrice, 1, {
@@ -2643,7 +2643,7 @@ describe("invoice grant reconciliation", () => {
         planExpiresAt: ends,
       }),
     );
-    const current = await workspace();
+    const current = await workspace({ provisionOnly: true });
     await deliver(
       "invoice.paid",
       grantInvoice(current.customer, proPrice, 1, {
@@ -2651,7 +2651,7 @@ describe("invoice grant reconciliation", () => {
         planExpiresAt: ends,
       }),
     );
-    const purchased = await workspace();
+    const purchased = await workspace({ provisionOnly: true });
     await deliver(
       "invoice.paid",
       grantInvoice(purchased.customer, proPrice, 1, {

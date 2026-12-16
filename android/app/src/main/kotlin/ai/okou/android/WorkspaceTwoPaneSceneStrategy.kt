@@ -281,7 +281,6 @@ internal fun WorkspaceTwoPaneLayout(
     OkouNavDisplay(
         backStack = backStack,
         modifier = modifier.fillMaxSize(),
-        viewport = currentWindowSizeDp(),
         enabled = animateNavigation,
         contentKey = WorkspacePaneEntry::contentKey,
         onBack = predictiveBack?.onBack,
@@ -330,7 +329,10 @@ internal fun buildWorkspacePaneBackStack(
     if (listWidth == null) {
         val current = compactPaneEntry(pane, composerKey)
         val previous = previousPane?.let { compactPaneEntry(it, composerKey) }
-        return routeBackStack(current, previous, WorkspacePaneEntry::contentKey)
+        return deduplicateBackStack(
+            listOfNotNull(previous, current),
+            WorkspacePaneEntry::contentKey,
+        )
     }
     if (pane == WorkspacePane.ExpandedCode) {
         val previous = previousPane?.takeIf { it.start }
