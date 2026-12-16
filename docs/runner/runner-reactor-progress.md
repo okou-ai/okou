@@ -220,7 +220,13 @@ Cheap pressure probes and completed invalid/temp maintenance have independent
 cadences. A probe or cooperative reclaim turn never advances the maintenance
 completion marker. Pressure discovery retains the collector owner; each bounded
 mutation turn reacquires that owner and tries entries, revalidates generation,
-inode and last-use authority, and retains its LRU continuation between turns.
+inode and last-use authority, and retains the same eviction order between turns.
+When the inventory exceeds the entry cap, evict least recently used entries
+first. Within the cap, only space pressure can evict an entry. Rank images with
+at least 1 GiB of allocated blocks at twice their idle age, using one clock
+sample for the batch and LRU order for ties. This favors reclaiming large cold
+images without protecting small ones indefinitely. The size hint comes from
+the existing image stat and never counts as space freed.
 Only actual available space establishes recovery: an unlinked image can remain
 allocated while another descriptor is open.
 
