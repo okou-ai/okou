@@ -9,7 +9,7 @@ python3 scripts/release-diagnostics.test.py
 python3 scripts/retrace-release.test.py
 python3 scripts/version-code.test.py
 python3 scripts/check-auth-manifest.test.py
-python3 scripts/screenshots.test.py
+python3 scripts/capture.test.py
 python3 scripts/check-saved-state.test.py
 python3 scripts/check-compose-effects.test.py
 python3 scripts/check-jvm-test-counts.test.py

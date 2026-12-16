@@ -18,7 +18,7 @@ LAUNCHER_ACTIVITY = ".MainActivity"
 SHARE_ACTIVITY = ".ShareEntryActivity"
 SHARE_ACTIONS = {"android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"}
 ALWAYS_SKIP_DIRS = frozenset({"build", "node_modules"})
-ROOT_SKIP_DIRS = frozenset({"design", "gradle", "screenshots", "scripts"})
+ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
 
 
 @dataclass(frozen=True)

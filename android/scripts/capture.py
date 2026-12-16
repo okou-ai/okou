@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run one committed recipe and collect its declared Test Storage PNGs and MP4s.
 
-Run from the repository root. Outputs replace android/build/screenshots only.
-The recipe inherits OKOU_SCREENSHOT_RUN and uses capture-screenshot-scenario.sh.
+Run from the repository root. Outputs replace android/build/capture only.
+The recipe inherits OKOU_CAPTURE_RUN_ID and uses run-capture-scenario.sh.
 No production credentials are required. A failed recipe or incomplete bundle exits nonzero.
 """
 
@@ -23,8 +23,8 @@ import zlib
 
 
 ROOT = Path(__file__).resolve().parents[2]
-RECIPES = ROOT / "android/screenshots"
-OUTPUT = ROOT / "android/build/screenshots"
+RECIPES = ROOT / "android/capture"
+OUTPUT = ROOT / "android/build/capture"
 RAW = ROOT / "android/app/build/outputs/managed_device_android_test_additional_output"
 SHA = re.compile(r"[0-9a-f]{40}")
 CAPTURE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.(png|mp4)")
@@ -105,7 +105,7 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
-def checked_digest(path, device, run_id):
+def verify_capture(path, device, run_id):
     if device.get("runId") != run_id:
         raise ValueError("Capture device metadata differs from this run")
     if path.suffix == ".png":
@@ -123,15 +123,14 @@ def checked_digest(path, device, run_id):
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
-    if path.suffix == ".mp4" and device.get("sha256") != digest.hexdigest():
-        raise ValueError(f"Recording differs from device output: {path.name}")
-    return digest.hexdigest()
+    if device["sha256"] != digest.hexdigest():
+        raise ValueError(f"Capture differs from device output: {path.name}")
 
 
 def collect(names):
     names = capture_names(names)
-    run_id = os.environ["OKOU_SCREENSHOT_RUN"]
-    bundle = {"runId": run_id, "images": []}
+    run_id = os.environ["OKOU_CAPTURE_RUN_ID"]
+    bundle = {"runId": run_id, "images": [], "videos": []}
     cards = []
     for name in names:
         matches = []
@@ -144,33 +143,34 @@ def collect(names):
         if len(matches) != 1:
             raise ValueError(f"Expected exactly one current capture: {name}; found {len(matches)}")
         path, metadata = matches[0]
-        digest = checked_digest(path, metadata, run_id)
+        verify_capture(path, metadata, run_id)
         group = "videos" if name.endswith(".mp4") else "images"
         relative = f"{group}/{name}"
         (OUTPUT / group).mkdir(exist_ok=True)
         shutil.copyfile(path, OUTPUT / relative)
-        bundle.setdefault(group, []).append({"file": relative, "sha256": digest, "device": metadata})
+        bundle[group].append({"file": relative, "device": metadata})
         media = (f'<video controls preload="metadata" src="{relative}"></video>' if group == "videos"
                  else f'<a href="{relative}"><img src="{relative}"></a>')
         cards.append(f'<figure>{media}<figcaption><a href="{relative}">{html.escape(name)}</a>'
                      '</figcaption></figure>')
-    write_json(OUTPUT / "screenshots.json", bundle)
+    write_json(OUTPUT / "captures.json", bundle)
     (OUTPUT / "index.html").write_text(
-        '<!doctype html><meta charset="utf-8"><title>Android captures</title>'
+        '<!doctype html><meta charset="utf-8"><title>Android Capture</title>'
         '<style>img,video{max-width:min(100%,420px);max-height:80vh}</style>'
-        '<h1>Android captures</h1><p><a href="run.json">Source and execution</a> · '
-        '<a href="screenshots.json">Device metadata</a></p>' + "\n".join(cards), encoding="utf-8")
+        '<h1>Android Capture</h1><p><a href="run.json">Source and execution</a> · '
+        '<a href="captures.json">Device metadata</a></p>' + "\n".join(cards), encoding="utf-8")
 
 
 def verify_bundle(run_id):
-    bundle = json.loads((OUTPUT / "screenshots.json").read_text(encoding="utf-8"))
-    if bundle.get("runId") != run_id or not (bundle.get("images") or bundle.get("videos")):
+    bundle = json.loads((OUTPUT / "captures.json").read_text(encoding="utf-8"))
+    if bundle["runId"] != run_id or not (bundle["images"] or bundle["videos"]):
         raise ValueError("Recipe produced no current capture bundle")
     for group, suffix in (("images", ".png"), ("videos", ".mp4")):
-        for capture in bundle.get(group, []):
+        for capture in bundle[group]:
             path = confined(OUTPUT / capture["file"], OUTPUT / group)
-            if path.suffix != suffix or checked_digest(path, capture["device"], run_id) != capture["sha256"]:
-                raise ValueError(f"Capture changed after collection: {path.name}")
+            if path.suffix != suffix:
+                raise ValueError(f"Unexpected capture type in {group}: {path.name}")
+            verify_capture(path, capture["device"], run_id)
 
 
 def execute(args):
@@ -194,7 +194,7 @@ def execute(args):
     if committed.returncode or committed.stdout != script_bytes:
         raise ValueError("Recipe must match a file stored in the requested commit")
     if OUTPUT.resolve() != OUTPUT:
-        raise ValueError("Screenshot output directory must not be a symlink")
+        raise ValueError("Capture output directory must not be a symlink")
     if OUTPUT.exists():
         shutil.rmtree(OUTPUT)
     OUTPUT.mkdir(parents=True)
@@ -202,7 +202,7 @@ def execute(args):
     metadata = {"commitSha": actual, "driverSha": args.driver, "scriptPath": args.script,
                 "scriptSha256": hashlib.sha256(script_bytes).hexdigest(), "runId": run_id,
                 "status": "failed"}
-    env = {**os.environ, "OKOU_SCREENSHOT_RUN": run_id, "OKOU_SCREENSHOT_OUTPUT": str(OUTPUT)}
+    env = {**os.environ, "OKOU_CAPTURE_RUN_ID": run_id, "OKOU_CAPTURE_OUTPUT_DIR": str(OUTPUT)}
     process = None
     def interrupt(*_):
         raise KeyboardInterrupt()
@@ -272,7 +272,7 @@ def main():
             collect(args.captures)
         return 0
     except (ValueError, OSError, KeyError, zlib.error) as error:
-        print(f"Screenshot capture failed: {error}", file=sys.stderr)
+        print(f"Capture failed: {error}", file=sys.stderr)
         return 1
 
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 BOUNDARY = Path("app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt")
 ALWAYS_SKIP_DIRS = frozenset({"build", "node_modules"})
-ROOT_SKIP_DIRS = frozenset({"design", "gradle", "screenshots", "scripts"})
+ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
 RESTRICTED = re.compile(
     r"\bandroidx\s*\.\s*compose\s*\.\s*runtime\s*\.\s*saveable\b"
     r"|\bandroidx\s*\.\s*lifecycle\s*\.\s*(?:SavedStateHandle|createSavedStateHandle)\b"

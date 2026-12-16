@@ -93,9 +93,9 @@ assert shlex.split(smoke_opts) == [
     *shlex.split(publisher['env']['GRADLE_OPTS']),
     '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
 ]
-screenshot_workflow = json.loads(subprocess.check_output(
-    ['yq', '-o=json', '.', str(root / '.github/workflows/android-screenshots.yml')], text=True))
-screenshots = screenshot_workflow['jobs']['capture']
+capture_workflow = json.loads(subprocess.check_output(
+    ['yq', '-o=json', '.', str(root / '.github/workflows/android-capture.yml')], text=True))
+capture_job = capture_workflow['jobs']['capture']
 manual_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-release-apk.yml')], text=True))
 manual_job = manual_workflow['jobs']['build-release-apk']
@@ -167,7 +167,7 @@ with tempfile.TemporaryDirectory() as temp:
                     assert args[:2] == ['s3api', 'put-object']
                     assert args[args.index('--key') + 1] == key
 for consumer in (android['build-test'], android['build'], android['instrumentation'],
-                 android['release-smoke'], screenshots, job, manual_job):
+                 android['release-smoke'], capture_job, job, manual_job):
     steps = consumer['steps']
     setup, = (s for s in steps if s.get('uses', '').startswith('gradle/actions/setup-gradle@'))
     assert setup['with']['cache-provider'] == 'external'
@@ -206,8 +206,8 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     assert pr_head_expr == '${{ github.event.pull_request.head.sha }}'
     assert 'github.event.pull_request.head.repo.full_name == github.repository' in reader['if']
     assert 'dependabot[bot]' in reader['if']
-    if consumer is screenshots:
-        screenshot_restore = reader['run']
+    if consumer is capture_job:
+        capture_restore = reader['run']
     else:
         ci_restores.add(reader['run'])
     writers = [s for s in steps if s.get('id') == 'publish-gradle']
@@ -235,7 +235,7 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
 assert len(cache_drivers) == 1
 assert len(ci_restores) == 1
 ci_restore, = ci_restores
-assert screenshot_restore.endswith(ci_restore)
+assert capture_restore.endswith(ci_restore)
 assert all(spec == checksums[0] for spec in checksums)
 
 # Compilation is the only producer of task outputs. The CI gate still checks device coverage.
@@ -323,7 +323,7 @@ for previous, invalid in [('', {}), ('9', {}), ('11', {}), ('9', {'DEBUG_SHA': '
             assert (saved / 'debug.sha256').read_text().strip() == digests['DEBUG_SHA']
             assert (saved / 'release.sha256').read_text().strip() == digests['RELEASE_SHA']
 
-# A PR or screenshot target can contain its own helper and merge history.
+# A PR or capture target can contain its own helper and merge history.
 # Exercise both shared restore steps across shallow PR merges, target checkouts,
 # push/merge_group/dispatch events, and safe online resolution failures.
 with tempfile.TemporaryDirectory() as tmp:
@@ -364,21 +364,21 @@ with tempfile.TemporaryDirectory() as tmp:
     assert git_fixture(shallow_pr, 'rev-parse', '--is-shallow-repository') == 'true'
     assert git_fixture(shallow_pr, 'rev-parse', 'HEAD') == merge_sha
 
-    # Screenshot capture checks out inputs.commit_sha, which can be a different
+    # The capture job checks out inputs.commit_sha, which can be a different
     # merge commit with untrusted parents and its own gradle-cache.py.
-    screenshot_checkout = work / 'screenshot-target'
-    screenshot_checkout.mkdir()
-    git_fixture(screenshot_checkout, 'init', '-q', '--initial-branch=attacker-base')
-    (screenshot_checkout / 'android/scripts').mkdir(parents=True)
-    (screenshot_checkout / 'android/scripts/gradle-cache.py').write_text("raise SystemExit('executed target revision')\n")
-    git_fixture(screenshot_checkout, 'add', 'android/scripts/gradle-cache.py')
-    git_fixture(screenshot_checkout, *git_author, 'commit', '-q', '-m', 'untrusted base')
-    git_fixture(screenshot_checkout, 'checkout', '-q', '-b', 'attacker-side')
-    git_fixture(screenshot_checkout, *git_author, 'commit', '-q', '--allow-empty', '-m', 'untrusted side')
-    git_fixture(screenshot_checkout, 'checkout', '-q', 'attacker-base')
-    git_fixture(screenshot_checkout, *git_author, 'commit', '-q', '--allow-empty', '-m', 'untrusted base tip')
-    git_fixture(screenshot_checkout, *git_author, 'merge', '-q', '--no-ff', 'attacker-side', '-m', 'untrusted target merge')
-    assert git_fixture(screenshot_checkout, 'rev-parse', 'HEAD') != merge_sha
+    capture_checkout = work / 'capture-target'
+    capture_checkout.mkdir()
+    git_fixture(capture_checkout, 'init', '-q', '--initial-branch=attacker-base')
+    (capture_checkout / 'android/scripts').mkdir(parents=True)
+    (capture_checkout / 'android/scripts/gradle-cache.py').write_text("raise SystemExit('executed target revision')\n")
+    git_fixture(capture_checkout, 'add', 'android/scripts/gradle-cache.py')
+    git_fixture(capture_checkout, *git_author, 'commit', '-q', '-m', 'untrusted base')
+    git_fixture(capture_checkout, 'checkout', '-q', '-b', 'attacker-side')
+    git_fixture(capture_checkout, *git_author, 'commit', '-q', '--allow-empty', '-m', 'untrusted side')
+    git_fixture(capture_checkout, 'checkout', '-q', 'attacker-base')
+    git_fixture(capture_checkout, *git_author, 'commit', '-q', '--allow-empty', '-m', 'untrusted base tip')
+    git_fixture(capture_checkout, *git_author, 'merge', '-q', '--no-ff', 'attacker-side', '-m', 'untrusted target merge')
+    assert git_fixture(capture_checkout, 'rev-parse', 'HEAD') != merge_sha
 
     gh = bin_dir / 'gh'
     gh.write_text("""#!/usr/bin/env python3
@@ -443,7 +443,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         CACHE_DRIVER=stale_base,
         PULL_REQUEST_HEAD_SHA=pr_head,
     )
-    screenshot_caller_env = dict(
+    capture_caller_env = dict(
         GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android.yml@refs/pull/56143/merge',
         AWS_ACCESS_KEY_ID='key',
         AWS_SECRET_ACCESS_KEY='secret',
@@ -459,7 +459,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     ], calls
     assert git_fixture(shallow_pr, 'rev-parse', '--is-shallow-repository') == 'true'
 
-    out, calls = run_restore(screenshot_restore, screenshot_checkout, pr_env | screenshot_caller_env,
+    out, calls = run_restore(capture_restore, capture_checkout, pr_env | capture_caller_env,
                              {'commit_stdout': valid_merge_json, 'expected_ref': tested_base})
     assert out == f'trusted restore:{tested_base}', out
     assert calls == [
@@ -471,10 +471,10 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     main_sha = '1' * 40
     queue_base = '2' * 40
     queue_sha = '3' * 40
-    for ref, sha, driver_sha, screenshot_env in [
+    for ref, sha, driver_sha, capture_env in [
         (
             'refs/heads/main', main_sha, main_sha,
-            dict(GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android-screenshots.yml@refs/heads/main',
+            dict(GITHUB_WORKFLOW_REF='owner/repo/.github/workflows/android-capture.yml@refs/heads/main',
                  AWS_ACCESS_KEY_ID='', AWS_SECRET_ACCESS_KEY=''),
         ),
         (
@@ -488,27 +488,27 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         assert out == f'trusted restore:{driver_sha}', out
         assert calls == [f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={driver_sha}'], calls
         out, calls = run_restore(
-            screenshot_restore, screenshot_checkout,
-            event_env | screenshot_env,
+            capture_restore, capture_checkout,
+            event_env | capture_env,
             {'expected_ref': driver_sha},
         )
         assert out == f'trusted restore:{driver_sha}', out
         assert calls == [f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={driver_sha}'], calls
 
-    # A reusable caller can run with only the two screenshot inputs. Direct
+    # A reusable caller can run with only the two capture inputs. Direct
     # dispatch and partial grants must still reach the CLI's configuration checks.
-    grants = screenshot_workflow['on']['workflow_call']['secrets']
+    grants = capture_workflow['on']['workflow_call']['secrets']
     for key in ('R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'):
         assert not grants[key]['required']
     for workflow_name, access, secret, selected in [
-        ('android-screenshots', '', '', True),
+        ('android-capture', '', '', True),
         ('android', '', '', False),
         ('android', 'key', '', True),
         ('android', 'key', 'secret', True),
     ]:
         caller = f'owner/repo/.github/workflows/{workflow_name}.yml@refs/heads/main'
         out, calls = run_restore(
-            screenshot_restore, screenshot_checkout,
+            capture_restore, capture_checkout,
             pr_env | dict(GITHUB_WORKFLOW_REF=caller, AWS_ACCESS_KEY_ID=access, AWS_SECRET_ACCESS_KEY=secret),
             {'commit_stdout': valid_merge_json, 'expected_ref': tested_base},
         )
@@ -519,7 +519,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     # Missing helper at the resolved trusted base exits 0 with warning and leaves Gradle online.
     for script, cwd, extra in [
         (ci_restore, shallow_pr, pr_env),
-        (screenshot_restore, screenshot_checkout, pr_env | screenshot_caller_env),
+        (capture_restore, capture_checkout, pr_env | capture_caller_env),
     ]:
         out, calls = run_restore(script, cwd, extra,
                                  {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'content_exit': 1})
@@ -549,7 +549,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     for extra, config in bad_pr_cases:
         for script, cwd, caller_extra in [
             (ci_restore, shallow_pr, {}),
-            (screenshot_restore, screenshot_checkout, screenshot_caller_env),
+            (capture_restore, capture_checkout, capture_caller_env),
         ]:
             out, calls = run_restore(script, cwd, extra | caller_extra, config)
             assert '::warning::Unable to resolve the trusted Android cache helper revision' in out, (extra, config, out)

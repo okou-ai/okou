@@ -6,35 +6,36 @@ import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import androidx.test.core.app.takeScreenshot
+import androidx.test.core.app.takeScreenshot as captureBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
 import java.io.Closeable
 import java.io.File
-import java.security.DigestInputStream
+import java.io.OutputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import org.json.JSONObject
 
-/** Shared device-only output support; feature scenarios live outside ordinary test sources. */
-object ScreenshotCapture {
-    fun capture(name: String) {
+/** Writes screenshots and recordings from manual capture scenarios to Test Storage. */
+object ScreenCapture {
+    fun takeScreenshot(name: String) {
         require(Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.png").matches(name))
         val metadata = deviceMetadata()
-        val bitmap = takeScreenshot()
+        val bitmap = captureBitmap()
         try {
-            TestStorage().openOutputFile(name).use {
+            metadata.put("width", bitmap.width).put("height", bitmap.height)
+            saveCapture(name, metadata) {
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
-            saveMetadata(name, metadata.put("width", bitmap.width).put("height", bitmap.height))
         } finally {
             bitmap.recycle()
         }
     }
 
     /** Record a single interaction on the managed phone, including its final UI assertion. */
-    fun record(
+    fun recordVideo(
         name: String,
         bitRate: Int = 6_000_000,
         timeLimitSeconds: Int = 180,
@@ -109,16 +110,11 @@ object ScreenshotCapture {
                 .put("durationMs", duration)
                 .put("frames", frames)
         }
-        val digest = MessageDigest.getInstance("SHA-256")
-        DigestInputStream(video.inputStream(), digest).use { stream ->
-            TestStorage().openOutputFile(name).use { stream.copyTo(it) }
-        }
-        saveMetadata(name, metadata.put("sha256", digest.digest().toHexString()))
+        saveCapture(name, metadata) { output -> video.inputStream().use { it.copyTo(output) } }
     }
 
     private fun deviceMetadata(): JSONObject {
-        val run =
-            checkNotNull(InstrumentationRegistry.getArguments().getString("okouScreenshotRun"))
+        val run = checkNotNull(InstrumentationRegistry.getArguments().getString("okouCaptureRunId"))
         val configuration =
             InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration
         return JSONObject()
@@ -131,8 +127,12 @@ object ScreenshotCapture {
             .put("nightMode", configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
     }
 
-    private fun saveMetadata(name: String, metadata: JSONObject) {
-        TestStorage().openOutputFile("$name.json").use {
+    private fun saveCapture(name: String, metadata: JSONObject, write: (OutputStream) -> Unit) {
+        val storage = TestStorage()
+        val digest = MessageDigest.getInstance("SHA-256")
+        DigestOutputStream(storage.openOutputFile(name), digest).use(write)
+        metadata.put("sha256", digest.digest().toHexString())
+        storage.openOutputFile("$name.json").use {
             it.write(metadata.toString().toByteArray(Charsets.UTF_8))
         }
     }

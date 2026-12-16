@@ -598,7 +598,7 @@ The `androidTest` suite runs against Debug. It covers native navigation, the
 keyboard and system Back, Activity recreation, appearance, locale, and other
 interactions that need a device. The JVM and Robolectric tests cover the broader
 state and error matrix. The device suite and the
-[PR screenshot recipes](screenshots/README.md) use Debug fixtures, including a
+[PR capture recipes](capture/README.md) use Debug fixtures, including a
 test-process trust provider for the local HTTPS fixtures.
 
 On a Linux x64 host with read/write access to `/dev/kvm`, run from `android/`:
@@ -772,7 +772,7 @@ releases or configure FCM credentials.
 
 ### Gradle dependency cache
 
-Android CI, screenshots and signed APK builds use the same private R2 bucket
+Android CI, capture runs and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
 `R2_SECRET_ACCESS_KEY`. Android objects are content-addressed and immutable at
@@ -805,10 +805,10 @@ verified seed is at least 7 days old (half of the 14-day lifecycle TTL) or its
 `LastModified` timestamp is unavailable, restore still unpacks the warm seed
 and schedules a refresh so active seeds renew before expiration. Restore and
 publish steps log numeric per-phase timing diagnostics (`helper_ms` on
-CI/screenshots, `transfer_ms`, `sha256_ms`, `extract_ms`, `archive_ms`,
+CI and capture runs, `transfer_ms`, `sha256_ms`, `extract_ms`, `archive_ms`,
 `validate_ms`, `upload_ms`, `total_ms`, `bytes`, and `files`) without exposing
 object URLs, keys or credentials. If the checksum is missing, the archive fails
-validation or storage is unavailable, CI, screenshots and signed builds use
+validation or storage is unavailable, CI, capture runs and signed builds use
 normal Gradle downloads.
 
 Fork and Dependabot PRs skip credentialed reads. Cache commands require the
@@ -850,7 +850,7 @@ leaves Gradle to compile normally. Dependency and task misses are independent.
 
 With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle matches its own input keys for
 Kotlin and Java compilation, KSP and cacheable artifact transforms. Tests,
-lint and packaging still run. Screenshot, signing and local builds do not
+lint and packaging still run. Capture, signing and local builds do not
 consume the shared task snapshots.
 
 Check for `FROM-CACHE` on `:app:compileDebugKotlin`,

@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ALWAYS_SKIP_DIRS = frozenset({"build", "node_modules"})
-ROOT_SKIP_DIRS = frozenset({"design", "gradle", "screenshots", "scripts"})
+ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
 
 BACK_HANDLER_ALLOWED = frozenset(
     {
