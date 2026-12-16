@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Background only",
       "fullPreview": "{{title}} website full preview",
       "htmlPreview": "{{title}} HTML preview",
       "importDeck": "Import your own deck",
@@ -510,6 +511,7 @@
       "previousSlide": "Preview previous slide",
       "selectStyle": "Select style {{style}}",
       "selectTemplate": "Select template {{title}}",
+      "showContent": "Show content",
       "singleAccent": "Single-accent",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} slide preview",
@@ -2407,6 +2409,9 @@
       "unsupported": "Manual reset is not supported; usage recovers naturally."
     },
     "taskChips": {
+      "colorPlay": "Color Play",
+      "inMotion": "In Motion",
+      "motionBadge": "Motion",
       "presentationTemplates": "Presentation templates",
       "removeTask": "Remove {{task}}",
       "shelf": {
@@ -2416,6 +2421,7 @@
         "previousPage": "Previous page",
         "website": "Website templates"
       },
+      "signatureStyles": "Signature Styles",
       "tasks": {
         "document": "Document",
         "image": "Image",

@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "虛擬形象",
+      "backgroundOnly": "只看背景",
       "fullPreview": "{{title}} 網站完整預覽",
       "htmlPreview": "{{title}} HTML 預覽",
       "importDeck": "匯入你自己的簡報",
@@ -509,6 +510,7 @@
       "previousSlide": "預覽上一頁",
       "selectStyle": "選擇風格 {{style}}",
       "selectTemplate": "選擇模板 {{title}}",
+      "showContent": "顯示內容",
       "singleAccent": "單一口音",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} 投影片預覽",
@@ -2384,6 +2386,9 @@
       "unsupported": "不支援手動重設；用量將自然恢復。"
     },
     "taskChips": {
+      "colorPlay": "隨心換色",
+      "inMotion": "流動光影",
+      "motionBadge": "動態",
       "presentationTemplates": "簡報模板",
       "removeTask": "移除{{task}}",
       "shelf": {
@@ -2393,6 +2398,7 @@
         "previousPage": "上一頁",
         "website": "網站模板"
       },
+      "signatureStyles": "風格精選",
       "tasks": {
         "document": "文件",
         "image": "圖片",

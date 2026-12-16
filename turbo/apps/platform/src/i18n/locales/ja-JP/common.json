@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "アバター",
+      "backgroundOnly": "背景のみ",
       "fullPreview": "{{title}} Web サイトの完全なプレビュー",
       "htmlPreview": "{{title}} HTML プレビュー",
       "importDeck": "自分のデッキをインポート",
@@ -509,6 +510,7 @@
       "previousSlide": "前のスライドをプレビューする",
       "selectStyle": "スタイル {{style}} を選択してください",
       "selectTemplate": "テンプレート {{title}} を選択します",
+      "showContent": "内容を表示",
       "singleAccent": "シングルアクセント",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} スライド プレビュー",
@@ -2384,6 +2386,9 @@
       "unsupported": "手動リセットには対応していません。使用量は自動的に回復します。"
     },
     "taskChips": {
+      "colorPlay": "カラーアレンジ",
+      "inMotion": "光の動き",
+      "motionBadge": "モーション",
       "presentationTemplates": "プレゼンテンプレート",
       "removeTask": "{{task}}を削除",
       "shelf": {
@@ -2393,6 +2398,7 @@
         "previousPage": "前のページ",
         "website": "ウェブサイトテンプレート"
       },
+      "signatureStyles": "厳選スタイル",
       "tasks": {
         "document": "ドキュメント",
         "image": "画像",

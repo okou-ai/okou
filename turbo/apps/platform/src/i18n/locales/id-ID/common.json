@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Latar saja",
       "fullPreview": "pratinjau penuh website {{title}}",
       "htmlPreview": "pratinjau HTML {{title}}",
       "importDeck": "Impor dek Anda sendiri",
@@ -509,6 +510,7 @@
       "previousSlide": "Pratinjau slide sebelumnya",
       "selectStyle": "Pilih gaya {{style}}",
       "selectTemplate": "Pilih template {{title}}",
+      "showContent": "Tampilkan konten",
       "singleAccent": "Satu aksen",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "pratinjau slide {{title}}",
@@ -2384,6 +2386,9 @@
       "unsupported": "Reset manual tidak didukung; penggunaan akan pulih secara otomatis."
     },
     "taskChips": {
+      "colorPlay": "Permainan Warna",
+      "inMotion": "Dalam Gerak",
+      "motionBadge": "Animasi",
       "presentationTemplates": "Template presentasi",
       "removeTask": "Hapus {{task}}",
       "shelf": {
@@ -2393,6 +2398,7 @@
         "previousPage": "Halaman sebelumnya",
         "website": "Templat situs web"
       },
+      "signatureStyles": "Gaya Pilihan",
       "tasks": {
         "document": "Dokumen",
         "image": "Gambar",

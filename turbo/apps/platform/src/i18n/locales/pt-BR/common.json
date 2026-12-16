@@ -497,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Só fundo",
       "fullPreview": "Visualização completa do site {{title}}",
       "htmlPreview": "Visualização HTML de {{title}}",
       "importDeck": "Importe sua própria apresentação",
@@ -514,6 +515,7 @@
       "previousSlide": "Visualizar slide anterior",
       "selectStyle": "Selecionar estilo {{style}}",
       "selectTemplate": "Selecionar modelo {{title}}",
+      "showContent": "Mostrar conteúdo",
       "singleAccent": "Uma cor de destaque",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "Visualização dos slides de {{title}}",
@@ -2451,6 +2453,9 @@
       "unsupported": "A redefinição manual não é compatível; o uso se recupera automaticamente."
     },
     "taskChips": {
+      "colorPlay": "Jogo de cores",
+      "inMotion": "Em movimento",
+      "motionBadge": "Animado",
       "presentationTemplates": "Modelos de apresentação",
       "removeTask": "Remover {{task}}",
       "shelf": {
@@ -2460,6 +2465,7 @@
         "previousPage": "Página anterior",
         "website": "Modelos de site"
       },
+      "signatureStyles": "Estilos autorais",
       "tasks": {
         "document": "Documento",
         "image": "Imagem",

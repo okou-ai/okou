@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Nur Hintergrund",
       "fullPreview": "Vollständige Vorschau der Website {{title}}",
       "htmlPreview": "{{title}} HTML-Vorschau",
       "importDeck": "Eigenes Deck importieren",
@@ -510,6 +511,7 @@
       "previousSlide": "Vorschau der vorherigen Folie",
       "selectStyle": "Stil auswählen {{style}}",
       "selectTemplate": "Wählen Sie die Vorlage {{title}} aus.",
+      "showContent": "Inhalt zeigen",
       "singleAccent": "Einzelakzent",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} Folienvorschau",
@@ -2407,6 +2409,9 @@
       "unsupported": "Manuelles Zurücksetzen wird nicht unterstützt; die Nutzung erholt sich automatisch."
     },
     "taskChips": {
+      "colorPlay": "Farbenspiel",
+      "inMotion": "In Bewegung",
+      "motionBadge": "Animiert",
       "presentationTemplates": "Präsentationsvorlagen",
       "removeTask": "{{task}} entfernen",
       "shelf": {
@@ -2416,6 +2421,7 @@
         "previousPage": "Vorherige Seite",
         "website": "Website-Vorlagen"
       },
+      "signatureStyles": "Stilauswahl",
       "tasks": {
         "document": "Dokument",
         "image": "Bild",

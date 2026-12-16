@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "अवतार",
+      "backgroundOnly": "सिर्फ़ बैकग्राउंड",
       "fullPreview": "{{title}} वेबसाइट पूर्ण पूर्वावलोकन",
       "htmlPreview": "{{title}} HTML पूर्वावलोकन",
       "importDeck": "अपना डेक इंपोर्ट करें",
@@ -510,6 +511,7 @@
       "previousSlide": "पिछली स्लाइड का पूर्वावलोकन करें",
       "selectStyle": "शैली {{style}} चुनें",
       "selectTemplate": "टेम्पलेट {{title}} चुनें",
+      "showContent": "कॉन्टेंट दिखाएँ",
       "singleAccent": "एकल-उच्चारण",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} स्लाइड पूर्वावलोकन",
@@ -2407,6 +2409,9 @@
       "unsupported": "मैन्युअल रीसेट समर्थित नहीं है; उपयोग अपने आप पुनः उपलब्ध होगा।"
     },
     "taskChips": {
+      "colorPlay": "रंगों का खेल",
+      "inMotion": "गतिमान दृश्य",
+      "motionBadge": "गतिमान",
       "presentationTemplates": "प्रस्तुति टेम्पलेट",
       "removeTask": "{{task}} हटाएँ",
       "shelf": {
@@ -2416,6 +2421,7 @@
         "previousPage": "पिछला पृष्ठ",
         "website": "वेबसाइट टेम्पलेट"
       },
+      "signatureStyles": "चुनिंदा शैलियाँ",
       "tasks": {
         "document": "दस्तावेज़",
         "image": "चित्र",

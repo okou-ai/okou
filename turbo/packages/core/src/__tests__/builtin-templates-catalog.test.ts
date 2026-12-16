@@ -52,6 +52,20 @@ describe("builtin templates catalog", () => {
     ).toBe(true);
   });
 
+  it("preserves the original presentation cover for previously sent Ambient links", () => {
+    const url = new URL(
+      "https://static.vm0.io/vm0/artifact-templates/presentation/d50ccbf7-4245-5213-81a2-9bdd708ba85d/ambient-tide.html",
+    );
+    expect(officialStaticTemplatePreview(url)).toMatchObject({
+      artifactKind: "presentation-html",
+      previewImageUrl:
+        "https://static.vm0.io/vm0/artifact-templates/presentation/cd3eacb0-807b-5d98-a1b4-2f249117cd4f/ambient-tide.png",
+    });
+    expect(
+      officialStaticTemplatePreview(new URL("other.html", url)),
+    ).toBeNull();
+  });
+
   it("keeps official preview allowlist synchronized with presentation and illustration catalogs", () => {
     for (const item of PRESENTATION_TEMPLATE_PICKER_ITEMS) {
       expect(isOfficialTemplatePreviewUrl(item.embedUrl), item.slug).toBe(true);
