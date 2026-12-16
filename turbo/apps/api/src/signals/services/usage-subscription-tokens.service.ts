@@ -223,35 +223,6 @@ function resolveModelSeriesIdentity(row: {
   };
 }
 
-function buildUserSubscriptionUsageApl(params: {
-  readonly dataset: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly startTime: string;
-  readonly endTime: string;
-  readonly binSize: "15m" | "1h";
-}): string {
-  return [
-    `['${params.dataset}']`,
-    `| where _time between (datetime(${params.startTime}) .. datetime(${params.endTime}))`,
-    `| where tostring(column_ifexists("org_id", "")) == "${params.orgId}"`,
-    `| where tostring(column_ifexists("user_id", "")) == "${params.userId}"`,
-    `| extend bucket_time = bin(_time, ${params.binSize}),`,
-    `    provider_type = tostring(column_ifexists("provider_type", "")),`,
-    `    model = tostring(column_ifexists("model", "")),`,
-    `    speed = tostring(column_ifexists("speed", "")),`,
-    `    service_tier = tostring(column_ifexists("service_tier", ""))`,
-    `| where isnotempty(model)`,
-    `| summarize`,
-    `    input_tokens = sum(coalesce(tolong(column_ifexists("input_tokens", 0)), 0)),`,
-    `    output_tokens = sum(coalesce(tolong(column_ifexists("output_tokens", 0)), 0)),`,
-    `    cache_read_tokens = sum(coalesce(tolong(column_ifexists("cache_read_tokens", 0)), 0)),`,
-    `    cache_write_tokens = sum(coalesce(tolong(column_ifexists("cache_write_tokens", 0)), 0)),`,
-    `    requests = count()`,
-    `  by bucket_time, provider_type, model, speed, service_tier`,
-  ].join(" ");
-}
-
 function parseTabularRows(payload: unknown): RawAxiomUsageRow[] | null {
   if (!payload || typeof payload !== "object") {
     return null;
@@ -593,14 +564,26 @@ export const querySubscriptionTokenUsage$ = command(
 
     const startTime = period.start.toISOString();
     const endTime = period.end.toISOString();
-    const apl = buildUserSubscriptionUsageApl({
-      dataset,
-      orgId: args.orgId,
-      userId: args.userId,
-      startTime,
-      endTime,
-      binSize: granularity === "hour" ? "15m" : "1h",
-    });
+    const binSize = granularity === "hour" ? "15m" : "1h";
+    const apl = [
+      `['${dataset}']`,
+      `| where _time between (datetime(${startTime}) .. datetime(${endTime}))`,
+      `| where tostring(column_ifexists("org_id", "")) == "${args.orgId}"`,
+      `| where tostring(column_ifexists("user_id", "")) == "${args.userId}"`,
+      `| extend bucket_time = bin(_time, ${binSize}),`,
+      `    provider_type = tostring(column_ifexists("provider_type", "")),`,
+      `    model = tostring(column_ifexists("model", "")),`,
+      `    speed = tostring(column_ifexists("speed", "")),`,
+      `    service_tier = tostring(column_ifexists("service_tier", ""))`,
+      `| where isnotempty(model)`,
+      `| summarize`,
+      `    input_tokens = sum(coalesce(tolong(column_ifexists("input_tokens", 0)), 0)),`,
+      `    output_tokens = sum(coalesce(tolong(column_ifexists("output_tokens", 0)), 0)),`,
+      `    cache_read_tokens = sum(coalesce(tolong(column_ifexists("cache_read_tokens", 0)), 0)),`,
+      `    cache_write_tokens = sum(coalesce(tolong(column_ifexists("cache_write_tokens", 0)), 0)),`,
+      `    requests = count()`,
+      `  by bucket_time, provider_type, model, speed, service_tier`,
+    ].join(" ");
 
     const settledResponse = await settle(
       fetch(AXIOM_APL_URL, {

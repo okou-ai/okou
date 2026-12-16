@@ -116,16 +116,6 @@ function printSensitivePermissionGuidance(
   }
 }
 
-function printPermissionRequestMessage(args: {
-  readonly permission: string;
-  readonly label: string;
-  readonly url: string;
-}): void {
-  console.log(
-    `You can allow ${permissionDescription(args.permission)} for your connector access: [Manage ${args.label} permissions](${args.url})`,
-  );
-}
-
 function printComputerUsePermissionRequestMessage(
   callbackPrompt: string | undefined,
 ): void {
@@ -196,11 +186,9 @@ async function outputPermissionRequestMessage(
   const url = finalizePermissionActionUrl(actionUrl, callbackPrompt);
 
   printSensitivePermissionGuidance(connectorSlug, permission);
-  printPermissionRequestMessage({
-    permission,
-    label,
-    url,
-  });
+  console.log(
+    `You can allow ${permissionDescription(permission)} for your connector access: [Manage ${label} permissions](${url})`,
+  );
   if (callbackPrompt !== undefined) {
     printCallbackTurnInstruction();
   }

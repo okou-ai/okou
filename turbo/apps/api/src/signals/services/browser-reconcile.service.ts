@@ -907,40 +907,6 @@ const recoverBrowserCreations$ = command(
   },
 );
 
-function browserStopCondition(
-  owner: Owner | null,
-  closedInstances: readonly string[],
-  at: Date,
-) {
-  return and(
-    ownerScope(owner),
-    isNotNull(profiles.providerSessionId),
-    noWindows("active"),
-    or(
-      eq(profiles.status, "stopping"),
-      and(
-        eq(profiles.status, "active"),
-        or(
-          // Fresh setup keeps its deadline; final retirement stops immediately.
-          lte(profiles.creationExpiresAt, at),
-          inArray(profiles.instanceId, closedInstances),
-          exists(
-            new QueryBuilder()
-              .select({ id: windows.chatThreadId })
-              .from(windows)
-              .where(
-                and(
-                  eq(windows.instanceId, profiles.instanceId),
-                  eq(windows.state, "closing"),
-                ),
-              ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 const reconcileBrowserWindow$ = command(
   async (
     { set },
@@ -1134,7 +1100,35 @@ const reconcileBrowserWindows$ = command(
     const empty = await get(db$)
       .select()
       .from(profiles)
-      .where(browserStopCondition(owner, reconciled.closedInstances, nowDate()))
+      .where(
+        and(
+          ownerScope(owner),
+          isNotNull(profiles.providerSessionId),
+          noWindows("active"),
+          or(
+            eq(profiles.status, "stopping"),
+            and(
+              eq(profiles.status, "active"),
+              or(
+                // Fresh setup keeps its deadline; final retirement stops immediately.
+                lte(profiles.creationExpiresAt, nowDate()),
+                inArray(profiles.instanceId, reconciled.closedInstances),
+                exists(
+                  new QueryBuilder()
+                    .select({ id: windows.chatThreadId })
+                    .from(windows)
+                    .where(
+                      and(
+                        eq(windows.instanceId, profiles.instanceId),
+                        eq(windows.state, "closing"),
+                      ),
+                    ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
       .orderBy(profiles.updatedAt)
       .limit(BATCH_SIZE);
     signal.throwIfAborted();

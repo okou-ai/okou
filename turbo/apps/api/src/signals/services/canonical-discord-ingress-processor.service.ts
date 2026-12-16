@@ -1313,7 +1313,6 @@ export const processCanonicalDiscordIngress$ = command(
         createdAt: ingress.createdAt,
         eventId: args.ingressId,
         authorizedScope: { userId: ingress.userId, orgId: ingress.orgId },
-        propagateThreadListError: true,
         waitPayload: {
           ingressId: args.ingressId,
           connectionId: ingress.connectionId,

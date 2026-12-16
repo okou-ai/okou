@@ -62,7 +62,23 @@ export function createConnectorAdmissionSignals(
       "api_dispatch_prepare_context_build_permission_manifest",
       "nested",
       () => {
-        return buildPreparedPermissionManifest(input);
+        return buildConnectorPermissionManifest({
+          connectorCatalogSelection: input.connectorCatalogSelection,
+          permissionPolicies: input.permissionPolicies,
+          vars: input.vars,
+          connectorVars: input.storedConnectorMetadataContext.vars,
+          connectorSlugs: input.storedConnectorMetadataContext.connectorSlugs,
+          connectorSourceIdBySlug:
+            input.storedConnectorMetadataContext.connectorSourceIdBySlug,
+          customConnectorFirewalls: input.customConnectorContext.firewalls,
+          customConnectorPermissionPolicies:
+            input.customConnectorContext.permissionPolicies,
+          customConnectorIdByFirewallName:
+            input.customConnectorContext.customConnectorIdByFirewallName,
+          customConnectorSourceIdByFirewallName:
+            input.customConnectorContext.customConnectorSourceIdByFirewallName,
+          timing: input.timing,
+        });
       },
     );
     const finalizeStartedAt = performance.now();
@@ -387,33 +403,6 @@ interface RunPreparedConnectorInputs {
   readonly storedConnectorMetadataContext: BuiltinConnectorRuntimeContext;
   readonly customConnectorContext: CustomConnectorRuntimeContext;
   readonly timing: ApiDispatchTimingCollector;
-}
-
-function buildPreparedPermissionManifest(args: {
-  readonly connectorCatalogSelection: RunConnectorCatalogSelection;
-  readonly vars: Record<string, string> | undefined;
-  readonly permissionPolicies: FirewallPolicies | undefined;
-  readonly storedConnectorMetadataContext: BuiltinConnectorRuntimeContext;
-  readonly customConnectorContext: CustomConnectorRuntimeContext;
-  readonly timing: ApiDispatchTimingCollector;
-}): PermissionManifest | undefined {
-  return buildConnectorPermissionManifest({
-    connectorCatalogSelection: args.connectorCatalogSelection,
-    permissionPolicies: args.permissionPolicies,
-    vars: args.vars,
-    connectorVars: args.storedConnectorMetadataContext.vars,
-    connectorSlugs: args.storedConnectorMetadataContext.connectorSlugs,
-    connectorSourceIdBySlug:
-      args.storedConnectorMetadataContext.connectorSourceIdBySlug,
-    customConnectorFirewalls: args.customConnectorContext.firewalls,
-    customConnectorPermissionPolicies:
-      args.customConnectorContext.permissionPolicies,
-    customConnectorIdByFirewallName:
-      args.customConnectorContext.customConnectorIdByFirewallName,
-    customConnectorSourceIdByFirewallName:
-      args.customConnectorContext.customConnectorSourceIdByFirewallName,
-    timing: args.timing,
-  });
 }
 
 function expandStoredConnectorEnvironment(args: {

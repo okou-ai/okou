@@ -63,7 +63,7 @@ import {
 } from "../services/workflow-recap.service";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishChatThreadWorkflowsChangedSafely } from "../external/realtime";
+import { publishUserSignal } from "../external/realtime";
 import { publishSkillImportAfterCommit } from "../services/skill-import-telemetry";
 import { ApiDispatchTimingCollector } from "../services/api-dispatch-timing.service";
 import {
@@ -204,7 +204,10 @@ async function publishCreatedWorkflow(
   signal: AbortSignal,
 ): Promise<void> {
   if (chatThreadId) {
-    await publishChatThreadWorkflowsChangedSafely(userId, chatThreadId);
+    await publishUserSignal(
+      [userId],
+      `chatThreadWorkflowsChanged:${chatThreadId}`,
+    );
     signal.throwIfAborted();
   }
 }
@@ -279,21 +282,6 @@ function workflowCreationRowValues(
     updatedAt: currentTime,
   };
 }
-
-const validateWorkflowCreation$ = command(
-  async ({ set }, args: WorkflowCreationInput, signal: AbortSignal) => {
-    return await set(
-      requireWorkflowSlugAvailable$,
-      {
-        orgId: args.orgId,
-        ownerUserId: args.member.userId,
-        name: args.body.name,
-        visibility: args.visibility,
-      },
-      signal,
-    );
-  },
-);
 
 interface PreparedWorkflowCreation
   extends WorkflowCreationInput, PreparedWorkflowAttachments {
@@ -647,7 +635,16 @@ export const createWorkflowRecord$ = command(
         ),
       };
     }
-    const error = await set(validateWorkflowCreation$, args, signal);
+    const error = await set(
+      requireWorkflowSlugAvailable$,
+      {
+        orgId: args.orgId,
+        ownerUserId: args.member.userId,
+        name: args.body.name,
+        visibility: args.visibility,
+      },
+      signal,
+    );
     if (error) {
       return { kind: "error", response: error };
     }

@@ -629,28 +629,6 @@ const stoppedPhoneRun$ = command(
     return Boolean(stopped);
   },
 );
-const closeRunAdmission$ = command(
-  async (
-    { set },
-    claim: { runId: string; grantId: string; deviceGeneration: number },
-    signal: AbortSignal,
-  ) => {
-    await set(
-      retirePhoneOperations$,
-      {
-        status: sql`case when ${operations.status} = 'queued' then 'failed' else 'unknown' end`,
-        error:
-          "Run phone admission closed; authorized in-flight effects may finish",
-        where: and(
-          eq(operations.runId, claim.runId),
-          eq(operations.grantId, claim.grantId),
-          phoneOperationGenerationMatches(claim.deviceGeneration),
-        ),
-      },
-      signal,
-    );
-  },
-);
 type PhoneRunGrant = Awaited<ReturnType<(typeof runGrant$)["write"]>>;
 const publishPhoneOperation$ = command(
   async (
@@ -786,8 +764,17 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   if (stopping) {
     await set(
-      closeRunAdmission$,
-      { runId: grant.runId, grantId: grant.id, deviceGeneration },
+      retirePhoneOperations$,
+      {
+        status: sql`case when ${operations.status} = 'queued' then 'failed' else 'unknown' end`,
+        error:
+          "Run phone admission closed; authorized in-flight effects may finish",
+        where: and(
+          eq(operations.runId, grant.runId),
+          eq(operations.grantId, grant.id),
+          phoneOperationGenerationMatches(deviceGeneration),
+        ),
+      },
       signal,
     );
   }
@@ -908,41 +895,6 @@ const screenshot$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   return { status: 200 as const, body: { url } };
 });
-const retireEndedOperations$ = command(
-  async (
-    { get, set },
-    device: typeof devices.$inferSelect,
-    signal: AbortSignal,
-  ) => {
-    await set(
-      retirePhoneOperations$,
-      {
-        status: sql`case when ${operations.status} = 'queued' then 'failed' else 'unknown' end`,
-        error:
-          "Operation expired or its Run/grant ended; inspect uncertain effects before another input",
-        where: and(
-          eq(operations.deviceId, device.id),
-          exists(
-            get(db$)
-              .select({ id: devices.id })
-              .from(devices)
-              .where(
-                and(
-                  eq(devices.id, device.id),
-                  eq(devices.generation, device.generation),
-                ),
-              ),
-          ),
-          or(
-            lte(operations.expiresAt, nowDate()),
-            not(phoneOperationDeviceAuthority(device, false)),
-          ),
-        ),
-      },
-      signal,
-    );
-  },
-);
 const activeNativeRun$ = command(
   async (
     { get, set },
@@ -1079,8 +1031,34 @@ const claimPhoneOperation$ = command(
 const next$ = hostRouteCommand(
   bodyResultOf(contract.next),
   pathParamsOf(contract.next),
-  command(async ({ set }, device, data, signal: AbortSignal) => {
-    await set(retireEndedOperations$, device, signal);
+  command(async ({ get, set }, device, data, signal: AbortSignal) => {
+    await set(
+      retirePhoneOperations$,
+      {
+        status: sql`case when ${operations.status} = 'queued' then 'failed' else 'unknown' end`,
+        error:
+          "Operation expired or its Run/grant ended; inspect uncertain effects before another input",
+        where: and(
+          eq(operations.deviceId, device.id),
+          exists(
+            get(db$)
+              .select({ id: devices.id })
+              .from(devices)
+              .where(
+                and(
+                  eq(devices.id, device.id),
+                  eq(devices.generation, device.generation),
+                ),
+              ),
+          ),
+          or(
+            lte(operations.expiresAt, nowDate()),
+            not(phoneOperationDeviceAuthority(device, false)),
+          ),
+        ),
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (data.activeRunId) {
       const active = await set(

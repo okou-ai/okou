@@ -619,25 +619,6 @@ function usagePackLineItems(
   });
 }
 
-const pendingUsagePackCheckoutContexts$ = command(
-  async function pendingUsagePackCheckoutContexts(
-    { get },
-    orgId: string,
-  ): Promise<readonly UsagePackContext[]> {
-    const db = get(db$);
-    return await loadUsagePackSubscriptionsWithAllocations(
-      db,
-      and(
-        eq(usagePackSubscriptions.orgId, orgId),
-        inArray(usagePackSubscriptions.subscriptionStatus, [
-          ...USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES,
-        ]),
-      ),
-      { orderByUpdatedAtDesc: true },
-    );
-  },
-);
-
 export interface PreparedPendingUsagePackCheckout {
   /** The Checkout-bearing rows whose Stripe Sessions were read below. */
   readonly fingerprint: string;
@@ -666,13 +647,22 @@ function hasCheckoutSession(context: UsagePackContext): boolean {
  */
 const preparePendingUsagePackCheckout$ = command(
   async function preparePendingUsagePackCheckout(
-    { set },
+    { get },
     args: CreateUsagePackCheckoutSessionArgs,
     customerId: string,
     signal: AbortSignal,
   ): Promise<PreparedPendingUsagePackCheckout> {
     const stripe = getStripeClient();
-    const contexts = await set(pendingUsagePackCheckoutContexts$, args.orgId);
+    const contexts = await loadUsagePackSubscriptionsWithAllocations(
+      get(db$),
+      and(
+        eq(usagePackSubscriptions.orgId, args.orgId),
+        inArray(usagePackSubscriptions.subscriptionStatus, [
+          ...USAGE_PACK_PURCHASE_SNAPSHOT_STATUSES,
+        ]),
+      ),
+      { orderByUpdatedAtDesc: true },
+    );
     signal.throwIfAborted();
     const resolved: {
       readonly context: UsagePackContext;
@@ -721,39 +711,6 @@ const preparePendingUsagePackCheckout$ = command(
  * Session-less snapshots are resolved from the rows read here, so concurrent
  * identical requests converge on one snapshot without any re-run.
  */
-
-type PreparedUsagePackPurchaseSnapshot =
-  | { readonly kind: "conflict" }
-  | { readonly kind: "redirect"; readonly url: string }
-  | { readonly kind: "snapshot"; readonly usagePackSubscriptionId: string };
-
-/**
- * One pass: provider reads, then one local commit. A concurrent request that
- * changed a Checkout-bearing row makes this one a deterministic conflict.
- */
-const prepareUsagePackPurchaseSnapshot$ = command(
-  async function prepareUsagePackPurchaseSnapshot(
-    { set },
-    args: CreateUsagePackCheckoutSessionArgs,
-    customerId: string,
-    signal: AbortSignal,
-  ): Promise<PreparedUsagePackPurchaseSnapshot> {
-    const prepared = await set(
-      preparePendingUsagePackCheckout$,
-      args,
-      customerId,
-      signal,
-    );
-    return pendingSnapshotResult(
-      await set(
-        writeUsagePackPendingSnapshots$,
-        { kind: "prepare-purchase", purchase: args, customerId, prepared },
-        signal,
-      ),
-      "prepare-purchase",
-    );
-  },
-);
 
 type UsagePackCheckoutCorrelation =
   "correlated" | "superseded" | "retired" | "changed";
@@ -1262,11 +1219,24 @@ export const startUsagePackPurchase$ = command(
     ) {
       return { status: "invalid_promotion" };
     }
-    const prepared = await set(
-      prepareUsagePackPurchaseSnapshot$,
+    const pendingCheckout = await set(
+      preparePendingUsagePackCheckout$,
       args,
       customerId,
       signal,
+    );
+    const prepared = pendingSnapshotResult(
+      await set(
+        writeUsagePackPendingSnapshots$,
+        {
+          kind: "prepare-purchase",
+          purchase: args,
+          customerId,
+          prepared: pendingCheckout,
+        },
+        signal,
+      ),
+      "prepare-purchase",
     );
     if (prepared.kind === "conflict") {
       return { status: "conflict" };
@@ -1329,28 +1299,6 @@ function checkoutAllocationsFromRows(
 interface UsagePackPurchaseSnapshot {
   readonly subscription: UsagePackSubscriptionRow;
   readonly allocations: readonly UsagePackCheckoutAllocation[];
-}
-
-function competingUsagePackPurchase(
-  subscriptions: readonly StripeSubscription[],
-  args: {
-    readonly orgId: string;
-    readonly sourceSubscriptionId: string | null;
-    readonly ownSubscriptionId: string | undefined;
-  },
-): boolean {
-  return subscriptions.some((candidate) => {
-    return (
-      candidate.id !== args.sourceSubscriptionId &&
-      candidate.metadata?.orgId === args.orgId &&
-      candidate.id !== args.ownSubscriptionId &&
-      candidate.items.data.some((item) => {
-        return tierForKnownPriceId(item.price.id) !== null;
-      }) &&
-      candidate.status !== "canceled" &&
-      candidate.status !== "incomplete_expired"
-    );
-  });
 }
 
 /**
@@ -1420,29 +1368,6 @@ const retireUsagePackPurchaseClaim$ = command(
       .set({ status: "inactive", updatedAt })
       .from(retired)
       .where(eq(usagePackAllocations.usagePackSubscriptionId, retired.id));
-  },
-);
-
-/**
- * Publish the winner's subscription to its claimed snapshot. A webhook that
- * already bound the same idempotent subscription counts as published.
- */
-const publishUsagePackPurchaseSubscription$ = command(
-  async function publishUsagePackPurchaseSubscription(
-    { set },
-    orgId: string,
-    usagePackSubscriptionId: string,
-    subscription: StripeSubscription,
-  ): Promise<boolean> {
-    return pendingSnapshotResult(
-      await set(writeUsagePackPendingSnapshots$, {
-        kind: "publish-purchase",
-        orgId,
-        rootId: usagePackSubscriptionId,
-        subscription,
-      }),
-      "publish-purchase",
-    );
   },
 );
 
@@ -1624,10 +1549,17 @@ async function admitClaimedUsagePackPurchase(
     );
   });
   if (
-    competingUsagePackPurchase(subscriptions, {
-      orgId,
-      sourceSubscriptionId: preview.sourceSubscriptionId,
-      ownSubscriptionId: existingSummary?.id,
+    subscriptions.some((candidate) => {
+      return (
+        candidate.id !== preview.sourceSubscriptionId &&
+        candidate.metadata?.orgId === orgId &&
+        candidate.id !== existingSummary?.id &&
+        candidate.items.data.some((item) => {
+          return tierForKnownPriceId(item.price.id) !== null;
+        }) &&
+        candidate.status !== "canceled" &&
+        candidate.status !== "incomplete_expired"
+      );
     })
   ) {
     return { kind: "invalid" };
@@ -1819,12 +1751,15 @@ const confirmUsagePackPurchaseSnapshot$ = command(
     }
     providerSignal.throwIfAborted();
     if (
-      !(await set(
-        publishUsagePackPurchaseSubscription$,
-        orgId,
-        preview.usagePackSubscriptionId,
-        subscription,
-      ))
+      !pendingSnapshotResult(
+        await set(writeUsagePackPendingSnapshots$, {
+          kind: "publish-purchase",
+          orgId,
+          rootId: preview.usagePackSubscriptionId,
+          subscription,
+        }),
+        "publish-purchase",
+      )
     ) {
       // Only reachable if stale-claim recovery retired this snapshot while the
       // winner was still running; the subscription was never paid here.

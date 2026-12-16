@@ -203,23 +203,6 @@ function stripeSubscriptionLooksBillingRelated(
   );
 }
 
-async function listStripeSubscriptionPages(
-  stripe: ReturnType<typeof getStripeClient>,
-  params: {
-    readonly status: StripeSubscriptionListStatus;
-  },
-  signal: AbortSignal,
-): Promise<readonly StripeSubscription[]> {
-  return await listAllStripeSubscriptions(
-    stripe,
-    {
-      ...params,
-      expand: ["data.latest_invoice"],
-    },
-    signal,
-  );
-}
-
 const loadKnownStripeSubscriptionIds$ = command(
   async function loadKnownStripeSubscriptionIds({
     get,
@@ -280,7 +263,11 @@ const discoverStripeSubscriptions$ = command(
     const listedSubscriptions = (
       await Promise.all(
         DISCOVERABLE_STRIPE_SUBSCRIPTION_STATUSES.map(async (status) => {
-          return await listStripeSubscriptionPages(stripe, { status }, signal);
+          return await listAllStripeSubscriptions(
+            stripe,
+            { status, expand: ["data.latest_invoice"] },
+            signal,
+          );
         }),
       )
     ).flat();

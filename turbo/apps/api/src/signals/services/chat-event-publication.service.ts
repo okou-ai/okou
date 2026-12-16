@@ -5,7 +5,7 @@ import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { waitUntil } from "../context/wait-until";
-import { publishChatThreadMessageCreatedSafely } from "../external/realtime";
+import { publishChatDatabaseSignal } from "../external/realtime";
 import { isAbortError, onRejection, settle } from "../utils";
 import { projectChatThreadSearch$ } from "./cron-project-chat-event-search.service";
 
@@ -46,7 +46,13 @@ export const publishChatThreadMessageCreated$ = command(
     args: ChatEventPublicationScope & { readonly syncThroughSeqId?: number },
     signal: AbortSignal,
   ): Promise<void> => {
-    await publishChatThreadMessageCreatedSafely(args);
+    await publishChatDatabaseSignal(
+      args,
+      `chatThreadMessageCreated:${args.threadId}`,
+      args.syncThroughSeqId === undefined
+        ? null
+        : { syncThroughSeqId: args.syncThroughSeqId },
+    );
     signal.throwIfAborted();
   },
 );

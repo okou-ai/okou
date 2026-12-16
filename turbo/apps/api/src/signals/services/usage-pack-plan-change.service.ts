@@ -1830,26 +1830,6 @@ export const previewUsagePackSubscriptionChange$ = command(
   },
 );
 
-function newUsagePackChangeScheduleParams(args: {
-  readonly subscription: StripeSubscription;
-  readonly period: { readonly start: number; readonly end: number };
-  readonly targetPlanPriceId: string;
-  readonly quantities: ReadonlyMap<string, number>;
-}): StripeSubscriptionScheduleUpdateParams {
-  return releaseTwoPhaseScheduleParams({
-    subscription: args.subscription,
-    period: args.period,
-    nextDuration: subscriptionRecurringDuration(args.subscription),
-    nextItems: usagePackScheduleTargetItems(
-      args.subscription,
-      args.quantities,
-      {
-        targetPlanPriceId: args.targetPlanPriceId,
-      },
-    ),
-  });
-}
-
 function projectedPackageQuantities(
   allocations: readonly UsagePackAllocationRow[],
   changes: readonly UsagePackAllocationChangeRow[],
@@ -1915,16 +1895,6 @@ async function loadStoredSubscriptionChange(
     allocations: row.allocations,
   };
 }
-
-// These financial reads keep the original caller-owned cancellation phase.
-const loadStoredSubscriptionChange$ = command(
-  async (
-    { get },
-    changeId: string,
-  ): Promise<StoredSubscriptionChange | null> => {
-    return await loadStoredSubscriptionChange(get(db$), changeId);
-  },
-);
 
 const storedSubscriptionChange$ = command(
   async (
@@ -2477,11 +2447,13 @@ const scheduleDeferredSubscriptionChange$ = command(
           targetPlanPriceId,
           quantities,
         })
-      : newUsagePackChangeScheduleParams({
+      : releaseTwoPhaseScheduleParams({
           subscription,
           period: { start: period.start, end: effectiveAt },
-          targetPlanPriceId,
-          quantities,
+          nextDuration: subscriptionRecurringDuration(subscription),
+          nextItems: usagePackScheduleTargetItems(subscription, quantities, {
+            targetPlanPriceId,
+          }),
         });
     const root = await set(storeDeferredScheduleRequest$, stored.root, {
       scheduleId,
@@ -3955,7 +3927,7 @@ export const handleUsagePackSubscriptionChangeInvoicePaid$ = command(
       periodEnd: period.end,
       invoice,
     });
-    const refreshed = await set(loadStoredSubscriptionChange$, root.id);
+    const refreshed = await loadStoredSubscriptionChange(db, root.id);
     if (!refreshed) {
       throw new Error(`Subscription change ${root.id} disappeared`);
     }
@@ -4055,20 +4027,6 @@ const rollbackUnpaidSubscriptionChange$ = command(
   },
 );
 
-const expireSubscriptionChangePreviews$ = command(
-  async ({ set }, at: Date): Promise<void> => {
-    await failSubscriptionChangeWithChildren(set(writeDb$), {
-      cteName: "expired_subscription_previews",
-      failureReason: "preview_expired",
-      completedAt: at,
-      rootWhere: and(
-        eq(usagePackSubscriptionChanges.status, "previewed"),
-        lte(usagePackSubscriptionChanges.previewExpiresAt, at),
-      ),
-    });
-  },
-);
-
 async function subscriptionChangeInvoice(
   root: UsagePackSubscriptionChangeRow,
   subscription: StripeSubscription,
@@ -4127,7 +4085,7 @@ function immediateSubscriptionProjectionMatches(
 
 const reconcileSubscriptionChangeCandidate$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly root: UsagePackSubscriptionChangeRow;
       readonly at: Date;
@@ -4135,7 +4093,7 @@ const reconcileSubscriptionChangeCandidate$ = command(
     },
     providerSignal: AbortSignal,
   ): Promise<void> => {
-    const stored = await set(loadStoredSubscriptionChange$, args.root.id);
+    const stored = await loadStoredSubscriptionChange(get(db$), args.root.id);
     const subscriptionId = stored?.subscription.stripeSubscriptionId;
     if (!stored || !subscriptionId) {
       return;
@@ -4188,7 +4146,15 @@ export const reconcileUsagePackSubscriptionChanges$ = command(
     const paymentExpiredBefore = new Date(
       at.getTime() - PAYMENT_CONFIRMATION_TTL_MS,
     );
-    await set(expireSubscriptionChangePreviews$, at);
+    await failSubscriptionChangeWithChildren(db, {
+      cteName: "expired_subscription_previews",
+      failureReason: "preview_expired",
+      completedAt: at,
+      rootWhere: and(
+        eq(usagePackSubscriptionChanges.status, "previewed"),
+        lte(usagePackSubscriptionChanges.previewExpiresAt, at),
+      ),
+    });
     const candidates = await db
       .select()
       .from(usagePackSubscriptionChanges)

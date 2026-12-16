@@ -123,51 +123,6 @@ function paneForThread(
   return null;
 }
 
-function setupKeyboardScrollPrepareListener(
-  {
-    activeThreadId,
-    containingThread,
-    currentLeftThread,
-    currentRightThread,
-    doc,
-    prepareScroll,
-    root,
-  }: {
-    activeThreadId: () => string | null;
-    containingThread: (target: EventTarget | null) => ChatPanelSignals | null;
-    currentLeftThread: () => ChatPanelSignals | null;
-    currentRightThread: () => ChatPanelSignals | null;
-    doc: Document;
-    prepareScroll: (thread: ChatPanelSignals) => void;
-    root: HTMLElement;
-  },
-  signal: AbortSignal,
-): void {
-  doc.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.defaultPrevented) {
-        return;
-      }
-      if (
-        !isPlainArrowScroll(event) ||
-        !isKeyboardScrollAllowedTarget(root, event.target)
-      ) {
-        return;
-      }
-      const thread = resolveKeyboardScrollThread(
-        currentLeftThread(),
-        currentRightThread(),
-        containingThread(event.target)?.threadId ?? activeThreadId(),
-      );
-      if (thread) {
-        prepareScroll(thread);
-      }
-    },
-    { signal },
-  );
-}
-
 interface ChatPageShortcutActions {
   canToggleThreadState: (event: KeyboardEvent) => boolean;
   clearEmoji: () => void | Promise<void>;
@@ -256,13 +211,13 @@ const setupChatPageShortcutActions$ = command(
         scrollBottom: async () => {
           const thread = focusedThread();
           if (thread) {
-            await set(scrollCurrentThread$, thread, "bottom", signal);
+            await set(thread.scrollToBottom$, signal);
           }
         },
         scrollTop: async () => {
           const thread = focusedThread();
           if (thread) {
-            await set(scrollCurrentThread$, thread, "top", signal);
+            await set(thread.scrollToTop$, signal);
           }
         },
         setEmoji: async (emoji) => {
@@ -430,21 +385,6 @@ export const chatThreadContainerElement$ = command(
   },
 );
 
-const scrollCurrentThread$ = command(
-  async (
-    { set },
-    thread: ChatPanelSignals,
-    position: "top" | "bottom",
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (position === "top") {
-      await set(thread.scrollToTop$, signal);
-      return;
-    }
-    await set(thread.scrollToBottom$, signal);
-  },
-);
-
 export const setChatKeyboardScrollRoot$ = onRef(
   command(({ get, set }, el: HTMLElement, signal: AbortSignal) => {
     let activeThreadId: string | null = null;
@@ -515,30 +455,31 @@ export const setChatKeyboardScrollRoot$ = onRef(
       },
       signal,
     );
-    setupKeyboardScrollPrepareListener(
-      {
-        containingThread,
-        doc,
-        root: el,
-        activeThreadId() {
-          return activeThreadId;
-        },
-        currentLeftThread() {
-          return get(currentLeftThread$);
-        },
-        currentRightThread() {
-          return get(currentRightThread$);
-        },
-        prepareScroll(thread) {
-          const scrollContainer = get(thread.containerEl$)?.querySelector(
-            "[data-scroll-container]",
-          );
-          if (scrollContainer instanceof HTMLElement) {
-            scrollContainer.focus({ preventScroll: true });
-          }
-        },
+    doc.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.defaultPrevented) {
+          return;
+        }
+        if (
+          !isPlainArrowScroll(event) ||
+          !isKeyboardScrollAllowedTarget(el, event.target)
+        ) {
+          return;
+        }
+        const thread = resolveKeyboardScrollThread(
+          get(currentLeftThread$),
+          get(currentRightThread$),
+          containingThread(event.target)?.threadId ?? activeThreadId,
+        );
+        const scrollContainer = thread
+          ? get(thread.containerEl$)?.querySelector("[data-scroll-container]")
+          : null;
+        if (scrollContainer instanceof HTMLElement) {
+          scrollContainer.focus({ preventScroll: true });
+        }
       },
-      signal,
+      { signal },
     );
   }),
 );

@@ -28,7 +28,7 @@ import {
 import { waitUntil } from "../context/wait-until";
 import type { WechatMessage } from "@okouai/api-contracts/contracts/wechat-protocol";
 import { monotonicNow, nowDate } from "../../lib/time";
-import { recordWechatMessageReceived } from "./wechat-delivery-timing.service";
+import { recordWechatDeliveryPhase } from "./wechat-delivery-timing.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import {
   integrationChatThreadValues,
@@ -370,7 +370,14 @@ export const receiveWechatMessage$ = command(
     signal.throwIfAborted();
     if (inserted.length > 0) {
       const owner = { orgId: connection.orgId, userId: connection.userId };
-      recordWechatMessageReceived(id, threadId, receivedAt, receivedStartedAt);
+      recordWechatDeliveryPhase({
+        phase: "message_received",
+        inputEventId: id,
+        chatThreadId: threadId,
+        timestamp: receivedAt,
+        durationMs: monotonicNow() - receivedStartedAt,
+        success: true,
+      });
       waitUntil(
         set(
           reconcileWechatThreadTyping$,

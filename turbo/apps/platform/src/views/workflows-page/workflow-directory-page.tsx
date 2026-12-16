@@ -480,28 +480,6 @@ function nextWorkflowRun(entries: readonly WorkflowAutomationEntry[]): number {
   }, Number.POSITIVE_INFINITY);
 }
 
-function sortWorkflows(
-  workflows: readonly WorkflowSummary[],
-  sortMode: WorkflowSortMode,
-  entriesByWorkflowId: WorkflowAutomationEntryMap,
-): readonly WorkflowSummary[] {
-  return [...workflows].sort((a, b) => {
-    const alphabetical = workflowTitle(a).localeCompare(
-      workflowTitle(b),
-      i18n.resolvedLanguage,
-    );
-    if (sortMode === "created") {
-      return Date.parse(b.createdAt) - Date.parse(a.createdAt) || alphabetical;
-    }
-    if (sortMode === "next-run") {
-      const aNext = nextWorkflowRun(entriesByWorkflowId.get(a.id) ?? []);
-      const bNext = nextWorkflowRun(entriesByWorkflowId.get(b.id) ?? []);
-      return aNext === bNext ? alphabetical : aNext < bNext ? -1 : 1;
-    }
-    return alphabetical;
-  });
-}
-
 function WorkflowFilterBar({
   sortMode,
 }: {
@@ -648,17 +626,35 @@ export function WorkflowDirectoryPage() {
   const automationEntriesByWorkflowId =
     workflowAutomationEntryMap(automationEntries);
   const filteredWorkflows = workflows
-    ? sortWorkflows(
-        applyWorkflowFilters(
+    ? [
+        ...applyWorkflowFilters(
           workflows,
           automationEntriesByWorkflowId,
           filter,
           automationFilter,
           searchQuery,
         ),
-        sortMode,
-        automationEntriesByWorkflowId,
-      )
+      ].sort((a, b) => {
+        const alphabetical = workflowTitle(a).localeCompare(
+          workflowTitle(b),
+          i18n.resolvedLanguage,
+        );
+        if (sortMode === "created") {
+          return (
+            Date.parse(b.createdAt) - Date.parse(a.createdAt) || alphabetical
+          );
+        }
+        if (sortMode === "next-run") {
+          const aNext = nextWorkflowRun(
+            automationEntriesByWorkflowId.get(a.id) ?? [],
+          );
+          const bNext = nextWorkflowRun(
+            automationEntriesByWorkflowId.get(b.id) ?? [],
+          );
+          return aNext === bNext ? alphabetical : aNext < bNext ? -1 : 1;
+        }
+        return alphabetical;
+      })
     : null;
 
   return (

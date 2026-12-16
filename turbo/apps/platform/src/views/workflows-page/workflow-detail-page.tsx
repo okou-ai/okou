@@ -4164,16 +4164,6 @@ function WorkflowDayOfWeekPicker({
   );
 }
 
-function updateGmailMatchCondition(
-  conditions: readonly GmailMatchCondition[],
-  index: number,
-  update: Partial<GmailMatchCondition>,
-): readonly GmailMatchCondition[] {
-  return conditions.map((condition, conditionIndex) => {
-    return conditionIndex === index ? { ...condition, ...update } : condition;
-  });
-}
-
 function gmailMatchConditionUsed(
   conditions: readonly GmailMatchCondition[],
   index: number,
@@ -4280,7 +4270,13 @@ function GmailMatchConditionRow({
     currentLocale(),
   )}`;
   const updateCondition = (update: Partial<GmailMatchCondition>) => {
-    onChange(updateGmailMatchCondition(conditions, index, update));
+    onChange(
+      conditions.map((condition, conditionIndex) => {
+        return conditionIndex === index
+          ? { ...condition, ...update }
+          : condition;
+      }),
+    );
   };
 
   return (

@@ -358,27 +358,6 @@ function persistedCanonicalSlackIngress(
   };
 }
 
-async function setCanonicalSlackThinkingStatus(args: {
-  readonly client: SlackClient;
-  readonly ingressId: string;
-  readonly channelId: string;
-  readonly threadTs: string;
-}): Promise<void> {
-  await tapError(
-    args.client.setThreadStatus(
-      args.channelId,
-      args.threadTs,
-      "is thinking...",
-    ),
-    (error) => {
-      L.warn("Failed to set canonical Slack thinking status", {
-        ingressId: args.ingressId,
-        error,
-      });
-    },
-  );
-}
-
 /**
  * The input waits for an org slot, not for the agent: replace the admission
  * "is thinking..." status with the wait notice. The launched run's progress
@@ -706,12 +685,15 @@ const persistClaimedCanonicalSlackIngress$ = command(
     );
     signal.throwIfAborted();
     const client = createSlackClient(botToken);
-    await setCanonicalSlackThinkingStatus({
-      client,
-      ingressId,
-      channelId: ingress.channelId,
-      threadTs,
-    });
+    await tapError(
+      client.setThreadStatus(ingress.channelId, threadTs, "is thinking..."),
+      (error) => {
+        L.warn("Failed to set canonical Slack thinking status", {
+          ingressId,
+          error,
+        });
+      },
+    );
     signal.throwIfAborted();
     const userInfoResolver = client.createUserInfoResolver();
     const messageContent = event.text.trim();

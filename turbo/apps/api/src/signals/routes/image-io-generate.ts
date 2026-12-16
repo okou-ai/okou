@@ -4,7 +4,10 @@ import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
 import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contracts/contracts/built-in-generation";
-import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
+import {
+  isImageModelId,
+  type ImageModelId,
+} from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
 import {
   DEFAULT_IMAGE_MODEL,
@@ -195,19 +198,6 @@ const submitImageProviderWebhookJob$ = command(
   },
 );
 
-const startImageProviderJob$ = command(
-  async (
-    { set },
-    args: ImageJobArgs,
-    signal: AbortSignal,
-  ): Promise<BuiltInGenerationErrorResponse | null> => {
-    if (args.options.provider === "openai") {
-      return await set(submitOpenAiImageJob$, args.generationId, signal);
-    }
-    return await set(submitImageProviderWebhookJob$, args, signal);
-  },
-);
-
 const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const db = get(db$);
@@ -223,11 +213,8 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
       : undefined;
   const orgId = auth.orgId;
   const userId = auth.userId;
-  const runImageModel = await (async (querySignal: AbortSignal) => {
-    if (!runId) {
-      return null;
-    }
-
+  let runImageModel: ImageModelId | null = null;
+  if (runId) {
     const [run] = await db
       .select({ selectedImageModel: activeAgentRuns.selectedImageModel })
       .from(activeAgentRuns)
@@ -240,14 +227,12 @@ const prepareImage$ = command(async ({ get, set }, signal: AbortSignal) => {
         ),
       )
       .limit(1);
-    querySignal.throwIfAborted();
-    if (!run) {
-      return null;
-    }
-    return isImageModelId(run.selectedImageModel)
-      ? run.selectedImageModel
-      : null;
-  })(signal);
+    signal.throwIfAborted();
+    runImageModel =
+      run && isImageModelId(run.selectedImageModel)
+        ? run.selectedImageModel
+        : null;
+  }
   const preference =
     runImageModel === null
       ? await get(userModelPreference({ orgId, userId }))
@@ -393,16 +378,19 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     );
   }
 
-  const submitError = await set(
-    startImageProviderJob$,
-    {
-      generationId,
-      orgId: auth.orgId,
-      userId: auth.userId,
-      options,
-    },
-    signal,
-  );
+  const submitError =
+    options.provider === "openai"
+      ? await set(submitOpenAiImageJob$, generationId, signal)
+      : await set(
+          submitImageProviderWebhookJob$,
+          {
+            generationId,
+            orgId: auth.orgId,
+            userId: auth.userId,
+            options,
+          },
+          signal,
+        );
   signal.throwIfAborted();
   if (submitError) {
     return submitError;

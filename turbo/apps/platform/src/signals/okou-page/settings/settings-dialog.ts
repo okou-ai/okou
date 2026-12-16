@@ -219,16 +219,6 @@ const openSettingsUsagePackPlan$ = command(
   },
 );
 
-const openSettingsMemberUsagePacks$ = command(
-  (
-    { set },
-    management: UsagePackManagementResponse,
-    entryPoint: BillingEntryPoint,
-  ) => {
-    set(openSettingsUsagePackPlan$, management, management.tier, entryPoint);
-  },
-);
-
 export const openSettingsUsagePackConfiguration$ = command(
   async ({ get, set }, entryPoint: BillingEntryPoint, signal: AbortSignal) => {
     const management = await get(usagePackManagementAsync$);
@@ -237,7 +227,7 @@ export const openSettingsUsagePackConfiguration$ = command(
       set(openSettingsBillingPlans$, entryPoint);
       return;
     }
-    set(openSettingsMemberUsagePacks$, management, entryPoint);
+    set(openSettingsUsagePackPlan$, management, management.tier, entryPoint);
   },
 );
 

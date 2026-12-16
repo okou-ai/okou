@@ -1,21 +1,9 @@
 import type {
   ConnectorAuthMethodRuntimeConfig,
-  ConnectorDeviceAuthStartOptionConfig,
   ConnectorDeviceAuthStartOptions,
   ConnectorDeviceAuthStartOptionsConfig,
 } from "@okouai/connectors/connector-config";
 import { parseConnectorDeviceAuthStartOptionsConfig } from "@okouai/connectors/connector-auth-method";
-
-interface PublicManualGrantFieldDescriptor {
-  readonly publicId: string;
-  readonly privateName: string;
-}
-
-interface PublicDeviceAuthStartOptionDescriptor {
-  readonly publicId: string;
-  readonly privateName: string;
-  readonly config: ConnectorDeviceAuthStartOptionConfig;
-}
 
 type ManualGrantSubmittedValuesNormalizationResult =
   | {
@@ -35,69 +23,27 @@ function formatFieldList(names: readonly string[]): string {
   return [...names].sort().join(", ");
 }
 
-function publicManualGrantFieldDescriptors(
-  grant: Extract<
-    ConnectorAuthMethodRuntimeConfig["grant"],
-    { readonly kind: "manual" }
-  >,
-): readonly PublicManualGrantFieldDescriptor[] {
-  return Object.entries(grant.fields).map(([privateName, config]) => {
-    return {
-      publicId: config.publicId,
-      privateName,
-    };
-  });
-}
-
-function publicDeviceAuthStartOptionDescriptors(
-  grant: Extract<
-    ConnectorAuthMethodRuntimeConfig["grant"],
-    { readonly kind: "device-auth" }
-  >,
-): readonly PublicDeviceAuthStartOptionDescriptor[] {
-  return Object.entries(grant.startOptions ?? {}).map(
-    ([privateName, config]) => {
-      return {
-        publicId: config.publicId,
-        privateName,
-        config,
-      };
-    },
-  );
-}
-
 export function normalizeManualGrantSubmittedValuesWithMethod(args: {
   readonly connectorSlug: string;
   readonly authMethodId: string;
   readonly method: ConnectorAuthMethodRuntimeConfig;
   readonly values: Readonly<Record<string, string>>;
 }): ManualGrantSubmittedValuesNormalizationResult {
-  const descriptors =
-    args.method.grant.kind === "manual"
-      ? publicManualGrantFieldDescriptors(args.method.grant)
-      : null;
-  return normalizeManualGrantSubmittedValuesFromDescriptors({
-    connectorSlug: args.connectorSlug,
-    authMethodId: args.authMethodId,
-    descriptors,
-    values: args.values,
-  });
-}
-
-function normalizeManualGrantSubmittedValuesFromDescriptors(args: {
-  readonly connectorSlug: string;
-  readonly authMethodId: string;
-  readonly descriptors: readonly PublicManualGrantFieldDescriptor[] | null;
-  readonly values: Readonly<Record<string, string>>;
-}): ManualGrantSubmittedValuesNormalizationResult {
-  const descriptors = args.descriptors;
-  if (!descriptors) {
+  if (args.method.grant.kind !== "manual") {
     return {
       ok: false,
       message: `${args.connectorSlug} ${args.authMethodId} auth method does not use a manual grant`,
     };
   }
 
+  const descriptors = Object.entries(args.method.grant.fields).map(
+    ([privateName, config]) => {
+      return {
+        publicId: config.publicId,
+        privateName,
+      };
+    },
+  );
   const descriptorByPublicId = new Map(
     descriptors.map((descriptor) => {
       return [descriptor.publicId, descriptor];
@@ -139,31 +85,22 @@ export function normalizeDeviceAuthStartOptionsWithMethod(args: {
   readonly method: ConnectorAuthMethodRuntimeConfig;
   readonly options: ConnectorDeviceAuthStartOptions | undefined;
 }): DeviceAuthStartOptionsNormalizationResult {
-  const descriptors =
-    args.method.grant.kind === "device-auth"
-      ? publicDeviceAuthStartOptionDescriptors(args.method.grant)
-      : null;
-  return normalizeDeviceAuthStartOptionsFromDescriptors({
-    authMethodId: args.authMethodId,
-    connectorSlug: args.connectorSlug,
-    descriptors,
-    options: args.options,
-  });
-}
-
-function normalizeDeviceAuthStartOptionsFromDescriptors(args: {
-  readonly authMethodId: string;
-  readonly connectorSlug: string;
-  readonly descriptors: readonly PublicDeviceAuthStartOptionDescriptor[] | null;
-  readonly options: ConnectorDeviceAuthStartOptions | undefined;
-}): DeviceAuthStartOptionsNormalizationResult {
-  const descriptors = args.descriptors;
-  if (!descriptors) {
+  if (args.method.grant.kind !== "device-auth") {
     return {
       ok: false,
       message: `${args.connectorSlug} ${args.authMethodId} auth method does not use a device-auth grant`,
     };
   }
+
+  const descriptors = Object.entries(args.method.grant.startOptions ?? {}).map(
+    ([privateName, config]) => {
+      return {
+        publicId: config.publicId,
+        privateName,
+        config,
+      };
+    },
+  );
 
   const startOptionsByPublicId: ConnectorDeviceAuthStartOptionsConfig =
     Object.fromEntries(

@@ -8,7 +8,10 @@ import {
   getFrameworkForType,
   isBuiltInModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
-import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
+import {
+  resolveRouteReasoningEffort,
+  type ReasoningEffort,
+} from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import {
   AUTO_RUN_KEY_VENDOR,
   PROACTIVE_RUN_KEY_VENDOR,
@@ -36,7 +39,10 @@ import {
   builtInRoutePricingFromSnapshot,
   type PricedBuiltInRoute,
 } from "./built-in-route-pricing";
-import { resolveReasoningEffortForDispatch } from "./chat-reasoning-effort.service";
+import {
+  catalogRouteDefaultEffort,
+  catalogRouteEfforts,
+} from "./model-route-capabilities.service";
 import { isMemberSubscriptionRoute } from "./effective-model-route.service";
 import { memberSubscriptionModelRoutesFromCatalog } from "./member-subscription-models.service";
 import {
@@ -401,14 +407,22 @@ function createModelSelection(
         pin: model.pin,
         pricedBuiltInRoute,
         codexServiceTier: model.runCodexServiceTier,
-        reasoningEffort: resolveReasoningEffortForDispatch({
-          catalog,
-          selectedModel: model.pin.selectedModel,
-          modelProviderType,
+        reasoningEffort: resolveRouteReasoningEffort({
+          model: model.pin.selectedModel,
           effort: model.reasoningEffort,
+          efforts: catalogRouteEfforts(
+            catalog,
+            model.pin.selectedModel,
+            modelProviderType,
+          ),
+          defaultEffort: catalogRouteDefaultEffort(
+            catalog,
+            model.pin.selectedModel,
+            modelProviderType,
+          ),
+          piExecution,
           runtimeProviderType:
             pricedBuiltInRoute?.runtimeRoute.providerType ?? modelProviderType,
-          piExecution,
         }),
         piExecution,
         cliAgentType: piExecution

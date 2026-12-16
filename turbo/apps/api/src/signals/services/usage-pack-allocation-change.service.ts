@@ -2667,37 +2667,6 @@ function allocationChangeBatchInput(
 
 type AllocationChangeBatchInput = ReturnType<typeof allocationChangeBatchInput>;
 
-/** Actual captured change rows, carried in one parameter without a bind-count limit. */
-function canceledUsagePackChangeInput(
-  subscription: Pick<
-    typeof usagePackSubscriptions.$inferSelect,
-    "id" | "orgId"
-  >,
-  finalizable: readonly UsagePackAllocationChangeRow[],
-) {
-  return allocationChangeBatchInput(
-    "canceled_change_input",
-    finalizable,
-    (change) => {
-      if (
-        change.orgId !== subscription.orgId ||
-        change.usagePackSubscriptionId !== subscription.id
-      ) {
-        throw new Error(
-          "Canceled usage pack change belongs to another billing owner",
-        );
-      }
-      if (
-        change.kind === "removal" &&
-        (change.status === "scheduled" || change.status === "applying") &&
-        (!change.sourceAllocationId || !change.sourceStripePriceId)
-      ) {
-        throw new Error(`Usage pack removal ${change.id} has no source`);
-      }
-    },
-  );
-}
-
 /** Repeated references to the same real source need only one identical UPDATE. */
 function canceledUsagePackRemovalSources(input: AllocationChangeBatchInput) {
   const query = new QueryBuilder();
@@ -2786,9 +2755,26 @@ const finalizeCanceledUsagePackChanges$ = command(
       return;
     }
     const at = nowDate();
-    const input = canceledUsagePackChangeInput(
-      context.subscription,
+    const input = allocationChangeBatchInput(
+      "canceled_change_input",
       finalizable,
+      (change) => {
+        if (
+          change.orgId !== context.subscription.orgId ||
+          change.usagePackSubscriptionId !== context.subscription.id
+        ) {
+          throw new Error(
+            "Canceled usage pack change belongs to another billing owner",
+          );
+        }
+        if (
+          change.kind === "removal" &&
+          (change.status === "scheduled" || change.status === "applying") &&
+          (!change.sourceAllocationId || !change.sourceStripePriceId)
+        ) {
+          throw new Error(`Usage pack removal ${change.id} has no source`);
+        }
+      },
     );
     const sources = canceledUsagePackRemovalSources(input);
     // Keep source allocations before their referencing changes. Every old
@@ -4037,8 +4023,9 @@ export const handleUsagePackAllocationChangeInvoicePaid$ = command(
     invoice: UsagePackChangeInvoiceInput,
   ): Promise<UsagePackChangeInvoiceOutcome> {
     const usagePackSubscriptionId = await set(
-      invoiceUsagePackSubscriptionIdOwned$,
-      invoice,
+      resolveUsagePackSubscriptionIdOwned$,
+      invoiceSubscriptionId(invoice),
+      [invoice.metadata, invoice.parent?.subscription_details?.metadata],
     );
     if (!usagePackSubscriptionId) {
       return await set(refundCanceledChangeOfTerminalSubscription$, invoice);
@@ -4294,10 +4281,23 @@ const reconcileUsagePackAllocationChangeCandidate$ = command(
       return null;
     }
     if (deferred.kind === "schedule") {
-      await set(
-        finishCandidateDeferredSchedule$,
-        deferred,
+      const scheduleId = await updateProjectedUsagePackSchedule(
         subscription,
+        {
+          existingScheduleId: deferred.existingScheduleId,
+          createdSchedule: deferred.createdSchedule,
+          renewalQuantities: deferred.targetQuantities,
+          operationId: deferred.change.id,
+        },
+        signal,
+      );
+      await set(
+        markAllocationChangeScheduled$,
+        {
+          changeId: deferred.change.id,
+          stripeScheduleId: scheduleId,
+          effectiveAt: new Date(deferred.period.end * 1000),
+        },
         signal,
       );
     }
@@ -5082,38 +5082,6 @@ const prepareCandidateDeferredSchedule$ = command(
   },
 );
 
-const finishCandidateDeferredSchedule$ = command(
-  async (
-    { set },
-    prepared: Extract<
-      UsagePackCandidateDeferredPreparation,
-      { kind: "schedule" }
-    >,
-    subscription: StripeSubscription,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const scheduleId = await updateProjectedUsagePackSchedule(
-      subscription,
-      {
-        existingScheduleId: prepared.existingScheduleId,
-        createdSchedule: prepared.createdSchedule,
-        renewalQuantities: prepared.targetQuantities,
-        operationId: prepared.change.id,
-      },
-      signal,
-    );
-    await set(
-      markAllocationChangeScheduled$,
-      {
-        changeId: prepared.change.id,
-        stripeScheduleId: scheduleId,
-        effectiveAt: new Date(prepared.period.end * 1000),
-      },
-      signal,
-    );
-  },
-);
-
 /** A failed ending-plan change plus its response is one terminal phase. */
 const finishEndingUsagePackChange$ = command(
   async ({ set }, changeId: string): Promise<UsagePackChangeConfirmResult> => {
@@ -5188,19 +5156,6 @@ const resolveUsagePackSubscriptionIdOwned$ = command(
       metadata,
       conflictMessage: "Stripe usage pack invoice metadata has conflicting IDs",
     });
-  },
-);
-
-const invoiceUsagePackSubscriptionIdOwned$ = command(
-  async function invoiceUsagePackSubscriptionIdOwned(
-    { set },
-    invoice: UsagePackChangeInvoiceInput,
-  ): Promise<string | null> {
-    return await set(
-      resolveUsagePackSubscriptionIdOwned$,
-      invoiceSubscriptionId(invoice),
-      [invoice.metadata, invoice.parent?.subscription_details?.metadata],
-    );
   },
 );
 

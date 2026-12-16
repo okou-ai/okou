@@ -21,7 +21,6 @@ import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
 import {
   scheduleTriggerContext,
   type AutomationRow,
-  type RunWorkflowAutomationResult,
   type WorkflowRecurringScheduleClaim,
 } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
@@ -52,45 +51,6 @@ interface DueWorkflowAutomationRow {
   readonly chatThreadId: string | null;
   readonly userTimezone: string | null;
 }
-
-const startDueWorkflowAutomation$ = command(
-  async (
-    { set },
-    args: {
-      readonly automation: AutomationRow;
-      readonly chatThreadId: string;
-      readonly row: DueWorkflowAutomationRow;
-      readonly currentTime: Date;
-      readonly scheduleContext: ReturnType<typeof scheduleTriggerContext>;
-      readonly recurringScheduleClaim:
-        WorkflowRecurringScheduleClaim | undefined;
-    },
-    signal: AbortSignal,
-  ): Promise<RunWorkflowAutomationResult> => {
-    const { automation } = args;
-    return await set(
-      runWorkflowAutomationNow$,
-      {
-        automation,
-        chatThreadId: args.chatThreadId,
-        automationContext: args.scheduleContext,
-        apiStartTime: now(),
-        recurringScheduleClaim: args.recurringScheduleClaim,
-        triggerBrief:
-          buildWorkflowScheduleAutomationBrief({
-            createdAt: args.currentTime,
-            scheduleType: automation.scheduleType,
-            cronExpression: automation.cronExpression,
-            intervalSeconds: automation.intervalSeconds,
-            atTime: automation.atTime,
-            automationTimezone: automation.timezone,
-            userTimezone: args.row.userTimezone,
-          }) ?? undefined,
-      },
-      signal,
-    );
-  },
-);
 
 /**
  * Claim a due workflow automation via an optimistic lock on `next_run_at`: clear
@@ -346,14 +306,23 @@ const launchClaimedDueRow$ = command(
     });
     const result = await tapError(
       set(
-        startDueWorkflowAutomation$,
+        runWorkflowAutomationNow$,
         {
           automation: claimed,
           chatThreadId,
-          row,
-          currentTime,
-          scheduleContext,
+          automationContext: scheduleContext,
+          apiStartTime: now(),
           recurringScheduleClaim: args.recurringScheduleClaim,
+          triggerBrief:
+            buildWorkflowScheduleAutomationBrief({
+              createdAt: currentTime,
+              scheduleType: claimed.scheduleType,
+              cronExpression: claimed.cronExpression,
+              intervalSeconds: claimed.intervalSeconds,
+              atTime: claimed.atTime,
+              automationTimezone: claimed.timezone,
+              userTimezone: row.userTimezone,
+            }) ?? undefined,
         },
         signal,
       ),

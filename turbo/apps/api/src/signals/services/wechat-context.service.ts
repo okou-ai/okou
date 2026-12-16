@@ -28,7 +28,7 @@ import {
 } from "../../lib/conversation-guidance";
 import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
 import type { WechatAttachments } from "@okouai/db/jsonb-contracts/wechat";
-import { wechatConversationContext } from "../../lib/wechat-conversation-context";
+import { formatConversationContext } from "../../lib/integration-conversation-context";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 
 interface Source {
@@ -173,11 +173,32 @@ function launchMaterial(
       }),
     ].join("\n\n"),
     turnContext: [
-      wechatConversationContext({
-        connectionId: row.connectionId,
-        senderId: row.senderId,
-        botId: row.botId,
-        messages: [...history].reverse(),
+      formatConversationContext({
+        integration: "WeChat",
+        contextType: "thread",
+        messages: [...history].reverse().map((message) => {
+          const text = message.content;
+          return {
+            sender:
+              message.direction === "inbound"
+                ? { id: row.senderId }
+                : { id: row.botId, name: "Okou" },
+            text:
+              message.direction === "outbound" && message.status !== "sent"
+                ? `[Delivery status: ${message.status}; not confirmed sent]\n${text}`
+                : text,
+            files: text.includes("[Web file]")
+              ? []
+              : message.attachments.map((file) => {
+                  return [
+                    `[WeChat file] ${file.filename} (${file.kind})`,
+                    `   [ID] ${file.id}`,
+                    `   [Channel ID] ${row.connectionId}`,
+                    `   [Message ID] ${message.id}`,
+                  ].join("\n");
+                }),
+          };
+        }),
       }),
       ...(row.quotedText
         ? [

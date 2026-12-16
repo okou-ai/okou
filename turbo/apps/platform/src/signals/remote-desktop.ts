@@ -43,30 +43,6 @@ export function desktopHref(id: string) {
   return "/connectors?scope=remote-control&desktop=" + encodeURIComponent(id);
 }
 
-const requestDesktopPairing$ = command(
-  (
-    { get },
-    connectionId: string,
-    rtcSession: string | undefined,
-    signal: AbortSignal,
-  ) => {
-    return accept(
-      get(apiClient$)(nodeTunnelContract).openDesktop({
-        query: {
-          rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
-          screen: "native",
-          rtcSession,
-        },
-        body: { connectionId },
-        fetchOptions: { signal },
-      }),
-      [200, 400, 403, 404, 409, 503],
-      signal,
-      { showErrorToast: false },
-    );
-  },
-);
-
 interface CapturePreference {
   readonly connectionId: string;
   readonly resolution: CaptureHeight;
@@ -122,7 +98,20 @@ function desktopMount(
         }
         using rtc = prepareTrickle(get(rtcSignaling$), signal);
         const [response] = await Promise.allSettled([
-          set(requestDesktopPairing$, connectionId, rtc?.session, signal),
+          accept(
+            get(apiClient$)(nodeTunnelContract).openDesktop({
+              query: {
+                rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+                screen: "native",
+                rtcSession: rtc?.session,
+              },
+              body: { connectionId },
+              fetchOptions: { signal },
+            }),
+            [200, 400, 403, 404, 409, 503],
+            signal,
+            { showErrorToast: false },
+          ),
         ]);
         signal.throwIfAborted();
         if (response.status === "rejected") {

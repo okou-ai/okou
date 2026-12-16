@@ -5437,12 +5437,26 @@ function SharePickerGroup({
         data-chat-share-selectable-group
         data-chat-scroll-anchor-alias-event-ids={aliasEventIds}
         data-selected={hasSelection || undefined}
-        className={shareGroupClassName({
-          nameLine,
-          role: group.role,
-          phase,
-          hasSelection,
-        })}
+        className={cn(
+          "group/share-group relative -mx-2 -my-1 grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2 rounded-xl px-2 py-1.5 transition-colors",
+          // Keep the checkbox outside the reading column only once the pane
+          // has enough gutter for it and, in the avatar layout, the avatar.
+          nameLine
+            ? "@[960px]:-mr-3 @[960px]:-ml-[54px] @[960px]:grid-cols-[2.25rem_minmax(0,1fr)] @[960px]:gap-2.5 @[960px]:pr-3"
+            : "@[1060px]:-mr-3 @[1060px]:-ml-[100px] @[1060px]:grid-cols-[2.25rem_minmax(0,1fr)] @[1060px]:gap-2.5 @[1060px]:pr-3",
+          // Sharing offers no per-message action, so a user message drops the
+          // action row under its bubble. Every group then sits the same 16px
+          // from the next, and the tint hugs the bubble.
+          group.role === "user" &&
+            "[&_[data-chat-user-message-actions]]:hidden",
+          // Keep the warm surface tint when adding hover feedback to a selection.
+          "data-selected:bg-secondary-hover",
+          phase === "selecting" && "cursor-default",
+          phase === "selecting" &&
+            (hasSelection
+              ? "data-selected:hover:bg-state-hover-overlay"
+              : "hover:bg-secondary"),
+        )}
         onClick={(event) => {
           if (phase === "selecting" && isShareGroupSelectionClick(event)) {
             toggleGroup();
@@ -5480,38 +5494,6 @@ function isShareGroupSelectionClick(event: ReactMouseEvent<HTMLDivElement>) {
     !selection.isCollapsed &&
     selection.rangeCount > 0 &&
     selection.getRangeAt(0).intersectsNode(event.currentTarget)
-  );
-}
-
-function shareGroupClassName({
-  nameLine,
-  role,
-  phase,
-  hasSelection,
-}: {
-  readonly nameLine: boolean;
-  readonly role: ChatEventGroup["role"];
-  readonly phase: SharedThreadSelectionPhase;
-  readonly hasSelection: boolean;
-}): string {
-  return cn(
-    "group/share-group relative -mx-2 -my-1 grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2 rounded-xl px-2 py-1.5 transition-colors",
-    // Keep the checkbox outside the reading column only once the pane
-    // has enough gutter for it and, in the avatar layout, the avatar.
-    nameLine
-      ? "@[960px]:-mr-3 @[960px]:-ml-[54px] @[960px]:grid-cols-[2.25rem_minmax(0,1fr)] @[960px]:gap-2.5 @[960px]:pr-3"
-      : "@[1060px]:-mr-3 @[1060px]:-ml-[100px] @[1060px]:grid-cols-[2.25rem_minmax(0,1fr)] @[1060px]:gap-2.5 @[1060px]:pr-3",
-    // Sharing offers no per-message action, so a user message drops the
-    // action row under its bubble. Every group then sits the same 16px
-    // from the next, and the tint hugs the bubble.
-    role === "user" && "[&_[data-chat-user-message-actions]]:hidden",
-    // Keep the warm surface tint when adding hover feedback to a selection.
-    "data-selected:bg-secondary-hover",
-    phase === "selecting" && "cursor-default",
-    phase === "selecting" &&
-      (hasSelection
-        ? "data-selected:hover:bg-state-hover-overlay"
-        : "hover:bg-secondary"),
   );
 }
 

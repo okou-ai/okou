@@ -116,21 +116,6 @@ const loadOrgBillingReferences$ = command(
   },
 );
 
-async function listCustomerSubscriptions(
-  stripe: StripeClient,
-  customerId: string,
-  signal: AbortSignal,
-): Promise<readonly StripeSubscription[]> {
-  return await listAllStripeSubscriptions(
-    stripe,
-    {
-      customer: customerId,
-      status: "all",
-    },
-    signal,
-  );
-}
-
 async function retrieveSubscriptionIfPresent(
   stripe: StripeClient,
   subscriptionId: string,
@@ -154,7 +139,14 @@ async function loadOrgSubscriptions(
 ): Promise<readonly StripeSubscription[]> {
   const subscriptions = new Map<string, StripeSubscription>();
   for (const customerId of references.customerIds) {
-    const listed = await listCustomerSubscriptions(stripe, customerId, signal);
+    const listed = await listAllStripeSubscriptions(
+      stripe,
+      {
+        customer: customerId,
+        status: "all",
+      },
+      signal,
+    );
     for (const subscription of listed) {
       subscriptions.set(subscription.id, subscription);
     }

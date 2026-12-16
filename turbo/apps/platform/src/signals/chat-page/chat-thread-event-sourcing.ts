@@ -113,13 +113,6 @@ const bootstrapThreadMetaState$ = state<
 >(new Map());
 const chatThreadEventSyncVersion$ = state(0);
 
-const clearBootstrapThreadMeta$ = command(({ get, set }) => {
-  if (get(bootstrapThreadMetaState$).size > 0) {
-    set(bootstrapThreadMetaState$, new Map());
-  }
-  set(chatThreadEventSyncVersion$, get(chatThreadEventSyncVersion$) + 1);
-});
-
 const registerBootstrapThreadMeta$ = command(
   (
     { get, set },
@@ -280,7 +273,10 @@ export const catchUpChatThreadEventSource$ = command(
     );
     signal.throwIfAborted();
     set(applyPersistedChatThreadEventResult$, result, signal);
-    set(clearBootstrapThreadMeta$);
+    if (get(bootstrapThreadMetaState$).size > 0) {
+      set(bootstrapThreadMetaState$, new Map());
+    }
+    set(chatThreadEventSyncVersion$, get(chatThreadEventSyncVersion$) + 1);
 
     const canonicalReady = get(initialChatThreadEventCanonicalReadyDeferred$);
     if (!canonicalReady.settled()) {

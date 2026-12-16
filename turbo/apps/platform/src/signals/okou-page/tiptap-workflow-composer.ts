@@ -3017,23 +3017,6 @@ function createPromptTextCommands(editor: Editor) {
   };
 }
 
-function inlineTemplateNode(
-  editor: Editor,
-  request: GenerationTemplateRequest,
-  attachment: ComposerTemplateAttachment,
-): ProseMirrorNode {
-  return editor.schema.nodeFromJSON({
-    type: INLINE_TEMPLATE_NODE_NAME,
-    attrs: {
-      templateType: attachment.type,
-      template: request,
-      title: attachment.title,
-      category: attachment.category,
-      previewImageUrl: attachment.previewImageUrl ?? null,
-    },
-  });
-}
-
 function createInsertTemplateCommand(editor: Editor) {
   return command(
     (
@@ -3041,7 +3024,16 @@ function createInsertTemplateCommand(editor: Editor) {
       request: GenerationTemplateRequest,
       attachment: ComposerTemplateAttachment,
     ) => {
-      const node = inlineTemplateNode(editor, request, attachment);
+      const node = editor.schema.nodeFromJSON({
+        type: INLINE_TEMPLATE_NODE_NAME,
+        attrs: {
+          templateType: attachment.type,
+          template: request,
+          title: attachment.title,
+          category: attachment.category,
+          previewImageUrl: attachment.previewImageUrl ?? null,
+        },
+      });
       const { selection } = editor.state;
       if (
         selection instanceof NodeSelection &&

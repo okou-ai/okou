@@ -105,11 +105,10 @@ function automationErrorResponse(
 const createAutomationBody$ = bodyResultOf(workflowAutomationsContract.create);
 const updateAutomationBody$ = bodyResultOf(workflowAutomationsContract.update);
 
-const workspaceWorkflowAutomationEntries$ = command(
+const listWorkspaceAutomationsInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-
-    return await set(
+    const entries = await set(
       listWorkspaceWorkflowAutomations$,
       {
         orgId: auth.orgId,
@@ -117,12 +116,6 @@ const workspaceWorkflowAutomationEntries$ = command(
       },
       signal,
     );
-  },
-);
-
-const listWorkspaceAutomationsInner$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    const entries = await set(workspaceWorkflowAutomationEntries$, signal);
     signal.throwIfAborted();
     return { status: 200 as const, body: [...entries] };
   },

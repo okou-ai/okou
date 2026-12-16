@@ -908,26 +908,6 @@ export const resolveConnectorRuntimeTargets$ = command(
   },
 );
 
-function diagnosticCustomApis(
-  result: Extract<
-    ConnectorRuntimeSyncResult,
-    {
-      readonly target: { readonly kind: "custom" };
-      readonly state: "available";
-    }
-  >,
-): readonly ConnectorRuntimeDiagnosticApi[] {
-  return result.firewall.firewall.apis.map((api) => {
-    return {
-      base: api.base,
-      usesAwsSigv4: api.auth.awsSigv4 !== undefined,
-      permissions: (api.permissions ?? []).map((permission) => {
-        return { name: permission.name, rules: [...permission.rules] };
-      }),
-    };
-  });
-}
-
 function diagnosticCustomCredentialResolution(
   result: Extract<
     ConnectorRuntimeSyncResult,
@@ -990,7 +970,15 @@ export const resolveConnectorRuntimeDiagnosticTargets$ = command(
         state: result.state,
         label: resolved.customSnapshot.connector.displayName,
         credentialResolution: diagnosticCustomCredentialResolution(result),
-        apis: diagnosticCustomApis(result),
+        apis: result.firewall.firewall.apis.map((api) => {
+          return {
+            base: api.base,
+            usesAwsSigv4: api.auth.awsSigv4 !== undefined,
+            permissions: (api.permissions ?? []).map((permission) => {
+              return { name: permission.name, rules: [...permission.rules] };
+            }),
+          };
+        }),
         networkPolicy: result.networkPolicy,
       };
     });

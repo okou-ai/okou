@@ -154,29 +154,6 @@ function activeInstance(
   );
 }
 
-function ownedWindow(
-  owner: BrowserPublicAuthority,
-  action: { readonly instanceId: string; readonly primaryWindowId: number },
-  now: Date,
-) {
-  return and(
-    eq(windows.primaryWindowId, action.primaryWindowId),
-    eq(windows.instanceId, action.instanceId),
-    eq(windows.chatThreadId, owner.chatThreadId),
-    exists(
-      new QueryBuilder()
-        .select({ id: profiles.id })
-        .from(profiles)
-        .where(
-          and(
-            eq(profiles.instanceId, windows.instanceId),
-            activeInstance(owner, action.instanceId, now),
-          ),
-        ),
-    ),
-  );
-}
-
 function windowHardDeadline() {
   return sql`(${new QueryBuilder().select({ timeoutAt: profiles.timeoutAt }).from(profiles).where(eq(profiles.instanceId, windows.instanceId))})`;
 }
@@ -452,7 +429,22 @@ const mutateOwnerBrowserWindow$ = command(
               })
               .where(
                 and(
-                  ownedWindow(owner, action, now),
+                  and(
+                    eq(windows.primaryWindowId, action.primaryWindowId),
+                    eq(windows.instanceId, action.instanceId),
+                    eq(windows.chatThreadId, owner.chatThreadId),
+                    exists(
+                      new QueryBuilder()
+                        .select({ id: profiles.id })
+                        .from(profiles)
+                        .where(
+                          and(
+                            eq(profiles.instanceId, windows.instanceId),
+                            activeInstance(owner, action.instanceId, now),
+                          ),
+                        ),
+                    ),
+                  ),
                   eq(windows.state, "active"),
                   gt(windows.expiresAt, now),
                 ),

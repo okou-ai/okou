@@ -1098,23 +1098,6 @@ const processSlackArtifactSharingAction$ = command(
   },
 );
 
-const scheduleCanonicalSlackIngress$ = command(({ set }, ingressId: string) => {
-  // Admission is durable and already acknowledged to Slack. Keep the
-  // processor alive if the request signal is cancelled afterward.
-  const backgroundSignal = new AbortController().signal;
-  waitUntil(
-    tapError(
-      set(processCanonicalSlackIngress$, { ingressId }, backgroundSignal),
-      (error) => {
-        L.error("Canonical Slack ingress background processing failed", {
-          ingressId,
-          error,
-        });
-      },
-    ),
-  );
-});
-
 export const handleSlackEvents$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<Response> => {
     const request = get(request$);
@@ -1214,7 +1197,26 @@ export const handleSlackEvents$ = command(
             status: ingress.status,
           });
           if (ingress.status !== "processed") {
-            set(scheduleCanonicalSlackIngress$, ingress.id);
+            // Admission is durable and already acknowledged to Slack. Keep the
+            // processor alive if the request signal is cancelled afterward.
+            waitUntil(
+              tapError(
+                set(
+                  processCanonicalSlackIngress$,
+                  { ingressId: ingress.id },
+                  new AbortController().signal,
+                ),
+                (error) => {
+                  L.error(
+                    "Canonical Slack ingress background processing failed",
+                    {
+                      ingressId: ingress.id,
+                      error,
+                    },
+                  );
+                },
+              ),
+            );
           }
           return okResponse();
         }

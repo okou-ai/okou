@@ -136,29 +136,6 @@ export function maskMarkdownInlineMath(
   return masked;
 }
 
-function embedMath(
-  tree: Root,
-  marker: string,
-  formulas: readonly MarkdownMath[],
-): void {
-  visit(tree, "comment", (node, index, parent) => {
-    if (index === undefined || !parent || !node.value.startsWith(marker)) {
-      return;
-    }
-    const formula = formulas[Number(node.value.slice(marker.length))];
-    if (!formula) {
-      throw new Error("Markdown math marker is invalid");
-    }
-    parent.children[index] = {
-      type: "element",
-      tagName: formula.displayMode ? "div" : "span",
-      properties: {},
-      data: { math: formula },
-      children: [{ type: "text", value: formula.raw }],
-    };
-  });
-}
-
 interface MarkdownMathContext {
   readonly embed: (tree: Root) => void;
   readonly extension: MarkedExtension;
@@ -199,7 +176,22 @@ export function createMarkdownMathContext(): MarkdownMathContext {
   return {
     extension: { extensions: [block, inline] },
     embed(tree) {
-      embedMath(tree, marker, formulas);
+      visit(tree, "comment", (node, index, parent) => {
+        if (index === undefined || !parent || !node.value.startsWith(marker)) {
+          return;
+        }
+        const formula = formulas[Number(node.value.slice(marker.length))];
+        if (!formula) {
+          throw new Error("Markdown math marker is invalid");
+        }
+        parent.children[index] = {
+          type: "element",
+          tagName: formula.displayMode ? "div" : "span",
+          properties: {},
+          data: { math: formula },
+          children: [{ type: "text", value: formula.raw }],
+        };
+      });
     },
   };
 }

@@ -373,28 +373,6 @@ async function createOrAdoptGoogleFormsWatch(
       };
 }
 
-async function renewGoogleFormsWatch(
-  args: {
-    readonly accessToken: string;
-    readonly formId: string;
-    readonly watchId: string;
-  },
-  signal: AbortSignal,
-): Promise<GoogleFormsFetchResult<zInfer<typeof googleFormsWatchSchema>>> {
-  return await googleFormsFetchJson(
-    {
-      schema: googleFormsWatchSchema,
-      accessToken: args.accessToken,
-      url: formApiUrl(
-        args.formId,
-        `/watches/${encodeURIComponent(args.watchId)}:renew`,
-      ),
-      init: { method: "POST", body: JSON.stringify({}) },
-    },
-    signal,
-  );
-}
-
 export async function deleteGoogleFormsWatch(
   args: {
     readonly accessToken: string;
@@ -576,25 +554,6 @@ const GOOGLE_FORMS_WATCH_CHANGED = {
   message: "Google Forms watch changed during setup; retry the request",
 } as const;
 
-function googleFormsCursorTargetCondition(args: {
-  readonly automationId: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly connectorId: string;
-  readonly formId: string;
-}) {
-  return and(
-    eq(workflowAutomations.id, args.automationId),
-    eq(workflowAutomations.orgId, args.orgId),
-    eq(workflowAutomations.ownerUserId, args.userId),
-    eq(workflowAutomations.eventType, "google-forms-response-submitted"),
-    eq(workflowAutomations.eventConnectorId, args.connectorId),
-    sql`${workflowAutomations.eventConfig} ->> 'connectorId' = ${args.connectorId}`,
-    sql`${workflowAutomations.eventConfig} -> 'form' ->> 'id' = ${args.formId}`,
-    eq(workflowAutomations.enabled, true),
-  );
-}
-
 /** Reads the watch state for the publication, persisting a prepared watch. */
 const upsertPreparedGoogleFormsWatchState$ = command(
   async (
@@ -672,10 +631,16 @@ const publishGoogleFormsWatchCursor$ = command(
         ${timestamp}, ${timestamp}
       WHERE EXISTS (
         SELECT 1 FROM ${workflowAutomations}
-        WHERE ${googleFormsCursorTargetCondition({
-          ...args,
-          automationId: args.resetAutomationId,
-        })}
+        WHERE ${and(
+          eq(workflowAutomations.id, args.resetAutomationId),
+          eq(workflowAutomations.orgId, args.orgId),
+          eq(workflowAutomations.ownerUserId, args.userId),
+          eq(workflowAutomations.eventType, "google-forms-response-submitted"),
+          eq(workflowAutomations.eventConnectorId, args.connectorId),
+          sql`${workflowAutomations.eventConfig} ->> 'connectorId' = ${args.connectorId}`,
+          sql`${workflowAutomations.eventConfig} -> 'form' ->> 'id' = ${args.formId}`,
+          eq(workflowAutomations.enabled, true),
+        )}
       )
       ON CONFLICT (automation_id) DO UPDATE SET
         watch_state_id = EXCLUDED.watch_state_id,
@@ -960,11 +925,15 @@ export const reconcileGoogleFormsWatchState$ = command(
       return { kind: "unchanged" };
     }
     const renewAttempt = remote
-      ? await renewGoogleFormsWatch(
+      ? await googleFormsFetchJson(
           {
+            schema: googleFormsWatchSchema,
             accessToken: access.access.accessToken,
-            formId: state.formId,
-            watchId: state.watchId,
+            url: formApiUrl(
+              state.formId,
+              `/watches/${encodeURIComponent(state.watchId)}:renew`,
+            ),
+            init: { method: "POST", body: JSON.stringify({}) },
           },
           signal,
         )

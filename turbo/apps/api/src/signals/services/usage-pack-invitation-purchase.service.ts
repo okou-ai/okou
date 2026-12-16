@@ -1625,20 +1625,6 @@ const refundPurchase$ = command(
   },
 );
 
-const handleRecordedPayment$ = command(
-  async (
-    { set },
-    purchase: UsagePackInvitationPurchaseRow,
-    signal: AbortSignal,
-  ): Promise<string | undefined> => {
-    if (purchase.status === "refund_pending") {
-      await set(refundPurchase$, purchase.id, false, signal);
-      return;
-    }
-    return await set(ensurePaidInvitationCreated$, purchase.id, false, signal);
-  },
-);
-
 interface InvitationPaymentWebhookOutcome {
   readonly handled: boolean;
   readonly orgId: string | null;
@@ -1652,11 +1638,17 @@ const completeInvitationPaymentWebhook$ = command(
     signal: AbortSignal,
   ): Promise<InvitationPaymentWebhookOutcome> => {
     const purchase = await set(recordSuccessfulPayment$, payment, signal);
-    const getStartedTaskEventId = await set(
-      handleRecordedPayment$,
-      purchase,
-      signal,
-    );
+    let getStartedTaskEventId: string | undefined;
+    if (purchase.status === "refund_pending") {
+      await set(refundPurchase$, purchase.id, false, signal);
+    } else {
+      getStartedTaskEventId = await set(
+        ensurePaidInvitationCreated$,
+        purchase.id,
+        false,
+        signal,
+      );
+    }
     return { handled: true, orgId: purchase.orgId, getStartedTaskEventId };
   },
 );

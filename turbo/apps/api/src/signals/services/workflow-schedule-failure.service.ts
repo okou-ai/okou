@@ -263,28 +263,6 @@ export const recordPreRunFailure$ = command(
   },
 );
 
-export const settleJournaledSchedulePreRunFailure$ = command(
-  async (
-    { set },
-    args: {
-      readonly automation: AutomationRow;
-      readonly claimId: string;
-      readonly failure: PreRunFailure;
-    },
-    signal?: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      settleMorningBriefSchedulePreRunFailure$,
-      {
-        automationId: args.automation.id,
-        claimId: args.claimId,
-        isCreditError: args.failure.isCreditError,
-      },
-      signal,
-    );
-  },
-);
-
 /** Resolve the exact rejected input before settling its own schedule occurrence. */
 export const settleRejectedAutomationInput$ = command(
   async (
@@ -330,8 +308,12 @@ export const settleRejectedAutomationInput$ = command(
     };
     if (target.claimId) {
       await set(
-        settleJournaledSchedulePreRunFailure$,
-        { automation: target.automation, claimId: target.claimId, failure },
+        settleMorningBriefSchedulePreRunFailure$,
+        {
+          automationId: target.automation.id,
+          claimId: target.claimId,
+          isCreditError: failure.isCreditError,
+        },
         signal,
       );
     } else {

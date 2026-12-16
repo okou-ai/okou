@@ -808,9 +808,10 @@ const revokeWalletConnection$ = command(
   },
 );
 
-const cancelWalletOAuthAttempts$ = command(
-  async ({ set }, owner: WalletOwner) => {
-    await set(writeDb$)
+export const disconnectWallet$ = command(
+  async ({ set }, owner: WalletOwner, signal: AbortSignal) => {
+    const db = set(writeDb$);
+    await db
       .delete(linkWalletOAuthAttempts)
       .where(
         and(
@@ -818,13 +819,6 @@ const cancelWalletOAuthAttempts$ = command(
           eq(linkWalletOAuthAttempts.userId, owner.userId),
         ),
       );
-  },
-);
-
-export const disconnectWallet$ = command(
-  async ({ set }, owner: WalletOwner, signal: AbortSignal) => {
-    const db = set(writeDb$);
-    await set(cancelWalletOAuthAttempts$, owner);
     signal.throwIfAborted();
     // Disable locally before provider I/O, retaining encrypted material solely so
     // a failed provider revocation can be retried through this same endpoint.
