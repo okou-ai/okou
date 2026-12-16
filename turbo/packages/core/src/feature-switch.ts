@@ -132,12 +132,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.PresentationDeliveryActions]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Show follow-up actions on delivered PowerPoint presentations.",
-    enabled: true,
-  },
   [FeatureSwitchKey.NewTemplate]: {
     maintainer: "bingjie@okou.ai",
     description:

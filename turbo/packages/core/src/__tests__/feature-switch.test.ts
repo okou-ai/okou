@@ -69,11 +69,9 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
-    [FeatureSwitchKey.PresentationDeliveryActions, "released"],
-  ] as const)("%s defaults on and honors overrides", (key, stage) => {
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
+  it("enables three-point timing for everyone and honors personal overrides", () => {
+    const key = FeatureSwitchKey.ArtifactThreePointTiming;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
     for (const identity of [
       {},
       { orgId: "external-org" },
