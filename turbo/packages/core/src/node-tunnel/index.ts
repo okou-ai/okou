@@ -6,6 +6,7 @@
  */
 import {
   openWebRtcLink,
+  type AnswerNode,
   type PreparedRtc,
   type RtcChannels,
   type WebRtcStage,
@@ -66,6 +67,7 @@ interface RelayTunnelOptions {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly rtc?: PreparedRtc;
+  readonly answerNode?: AnswerNode;
   readonly onStage?: (stage: TunnelStage) => void;
 }
 
@@ -83,12 +85,13 @@ type TunnelOptions = RelayTunnelOptions & { readonly dial?: RelayDial };
 async function tryDirect(options: RelayTunnelOptions) {
   options.onStage?.("grant");
   const { webRtcToken, rtcChannels, rtcSocket, port } = options.grant;
-  const { rtc } = options;
-  const transport = rtcSocket
-    ? { socket: rtcSocket }
-    : rtc && webRtcToken && rtcChannels
-      ? { rtc, token: webRtcToken, channels: rtcChannels }
-      : undefined;
+  const { rtc, answerNode } = options;
+  const transport =
+    rtcSocket && answerNode
+      ? { socket: rtcSocket, answerNode }
+      : rtc && webRtcToken && rtcChannels
+        ? { rtc, token: webRtcToken, channels: rtcChannels }
+        : undefined;
   if (!transport || port === DELEGATED_PORT) {
     rtc?.[Symbol.dispose]();
     return;
@@ -186,6 +189,7 @@ export async function openWokenRelayTunnel(options: {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly rtc?: PreparedRtc;
+  readonly answerNode?: AnswerNode;
   readonly onStage?: (stage: TunnelStage) => void;
   /** Called before attempt `attempt` (from 2) of `total` wakes the node again. */
   readonly onRewake?: (attempt: number, total: number) => void;

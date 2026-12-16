@@ -32,7 +32,7 @@ export interface ComputerUseTestConnection {
 }
 
 interface ComputerUseHostStartOptions {
-  readonly presenceOnly?: boolean;
+  readonly rendezvous?: boolean;
   readonly permissions?: {
     readonly accessibility: boolean;
     readonly screenRecording: boolean;
@@ -51,8 +51,12 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
   return {
     // Every Desktop registers with its installation; a new one per start
     // unless the test is exercising reactivation of the same installation.
-    ...(options.presenceOnly
-      ? { presenceOnly: true, livenessMode: "presence" as const }
+    ...(options.rendezvous
+      ? {
+          rendezvous: true,
+          presenceOnly: true,
+          livenessMode: "presence" as const,
+        }
       : {}),
     installationId: options.installationId ?? randomUUID(),
     hostName: options.hostName ?? "BDD Desktop",

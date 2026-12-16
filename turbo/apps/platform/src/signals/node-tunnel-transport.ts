@@ -1,4 +1,4 @@
-import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
+import { answerNode, prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
@@ -185,6 +185,7 @@ export const openTunnel$ = command(
     let session = options.rtc?.session;
     const [relay] = await Promise.allSettled([
       openWokenRelayTunnel({
+        answerNode,
         onStage: options.onStage,
         rtc: options.rtc,
         requestPipe: async () => {

@@ -15,7 +15,7 @@ import {
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { describe, expect, it } from "vitest";
-import { number, object, string } from "zod";
+import { literal, number, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -258,28 +258,43 @@ describe("node tunnel routes", () => {
     const owner = member();
     const hosts = createComputerUseBddApi(context);
     const { connection, rendezvous } = await hosts.startComputerUseHost(owner, {
-      presenceOnly: true,
+      rendezvous: true,
       supportedCapabilities: [
         "node.tunnel.v2",
         "node.resources.v1",
         "node.webrtc.v1",
         "node.webrtc.trickle.v1",
-        "node.rendezvous.v1",
       ],
     });
     expect(rendezvous).toBeTruthy();
     const { body: credentials } = await hosts.rendezvous(connection);
     const prefix = `/v1/nodes/${connection.hostId}/${connection.connectionGeneration}/`;
     expect(new URL(credentials.url).pathname).toBe(prefix + "host");
-    const wakes: string[] = [];
+    let acceptWake = true;
     let online = true;
     server.use(
       http.get("*" + prefix + "presence", () => {
         return new HttpResponse(null, { status: online ? 204 : 409 });
       }),
       http.post("*" + prefix + "event", async ({ request }) => {
-        wakes.push(await request.text());
-        return new HttpResponse(null, { status: 204 });
+        const bytes = Buffer.from(await request.text(), "base64url");
+        const decrypt = createDecipheriv(
+          "aes-256-gcm",
+          Buffer.from(credentials.key, "base64url"),
+          bytes.subarray(0, 12),
+          { authTagLength: 16 },
+        );
+        decrypt.setAuthTag(bytes.subarray(-16));
+        const clear = Buffer.concat([
+          decrypt.update(bytes.subarray(12, -16)),
+          decrypt.final(),
+        ]);
+        const wake = object({
+          name: literal("pipeWake"),
+          data: object({ direct: literal(true), pipeId: string().length(43) }),
+        }).safeParse(JSON.parse(clear.toString()));
+        const received = wake.success && acceptWake;
+        return new HttpResponse(null, { status: received ? 204 : 409 });
       }),
     );
     await updateFeatureSwitchesForUser(context, owner, {
@@ -298,28 +313,10 @@ describe("node tunnel routes", () => {
     expect(new URL(string().parse(grant?.rtcSocket)).pathname).toBe(
       prefix + grant?.pipeId,
     );
-    expect(wakes).toHaveLength(1);
-    const bytes = Buffer.from(string().parse(wakes[0]), "base64url");
-    const decrypt = createDecipheriv(
-      "aes-256-gcm",
-      Buffer.from(credentials.key, "base64url"),
-      bytes.subarray(0, 12),
-    );
-    decrypt.setAuthTag(bytes.subarray(-16));
-    expect(
-      JSON.parse(
-        Buffer.concat([
-          decrypt.update(bytes.subarray(12, -16)),
-          decrypt.final(),
-        ]).toString(),
-      ),
-    ).toMatchObject({
-      name: "pipeWake",
-      data: { pipeId: grant?.pipeId, direct: true },
-    });
+    acceptWake = false;
+    await accept(open(), [503]);
     online = false;
     await accept(open(), [409]);
-    expect(wakes).toHaveLength(1);
   });
   it("limits trickle publication to the opposite peer of this resource wake", async () => {
     const owner = member();

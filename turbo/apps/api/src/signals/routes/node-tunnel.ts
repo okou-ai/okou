@@ -585,6 +585,8 @@ function supportsTrickle(
   return access.browser && access.webRtc && access.trickle && !delegated;
 }
 
+// Remove legacy Ably and old viewer negotiation once the replacement
+// clients are live, enforced floors exclude older builds and old hosts drain.
 async function signaling(
   access: Extract<NodeAccess, { status: "allowed" }>,
   grant: ReturnType<typeof createPipeGrant>,

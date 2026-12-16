@@ -330,12 +330,29 @@ const register$ = command(
     if (!body.ok) {
       return body.response;
     }
+    // Old APIs store capabilities verbatim but ignore the separate opt-in.
+    // Retire negotiation after old hosts drain, floors exclude them and
+    // pre-rendezvous APIs are no longer serving or retained for rollback.
+    const supportedCapabilities = body.data.supportedCapabilities.filter(
+      (name) => {
+        return name !== NODE_RENDEZVOUS_CAPABILITY;
+      },
+    );
+    const rendezvous =
+      body.data.rendezvous &&
+      body.data.livenessMode === "presence" &&
+      body.data.presenceOnly &&
+      supportedCapabilities.length < 50;
+    if (rendezvous) {
+      supportedCapabilities.push(NODE_RENDEZVOUS_CAPABILITY);
+    }
+    const registration = { ...body.data, supportedCapabilities };
     const result =
       auth.kind === "node"
         ? await set(
             startNodeComputerUseHost$,
             {
-              ...body.data,
+              ...registration,
               hostId: auth.identity.boundHostId,
               userId: auth.identity.userId,
               orgId: auth.identity.orgId,
@@ -345,7 +362,7 @@ const register$ = command(
           )
         : await set(
             startComputerUseHost$,
-            { ...body.data, ...auth.identity },
+            { ...registration, ...auth.identity },
             signal,
           );
     if (result.status === "upgrade_required") {
@@ -365,9 +382,7 @@ const register$ = command(
           ? { presenceOnly: true }
           : {}),
         connectionGeneration: result.connectionGeneration,
-        ...(body.data.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)
-          ? { rendezvous: true }
-          : {}),
+        ...(rendezvous ? { rendezvous: true } : {}),
         commandNotifications: {
           channelName: computerUseHostChannelName(
             auth.identity.userId,

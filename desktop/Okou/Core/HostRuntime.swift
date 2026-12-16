@@ -189,8 +189,7 @@ public actor HostRuntime {
   private func body() async -> JSONValue {
     var capabilities = await executor.supportedCapabilities()
     // Pin the selected transport across child restarts until the next registration.
-    let supported = await executor.node.supportsRendezvous
-    if connection?.rendezvous ?? supported { capabilities.append("node.rendezvous.v1") }
+    if connection?.rendezvous == true { capabilities.append("node.rendezvous.v1") }
     let fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
@@ -266,6 +265,11 @@ public actor HostRuntime {
     var registrationBody = advertised
     registrationBody["livenessMode"] = .string("presence")
     registrationBody["presenceOnly"] = .bool(true)
+    // Old APIs drop the opt-in field. Retire the Ably branch when older
+    // Desktop builds and helper versions are excluded and API rollback closes.
+    if await executor.node.supportsRendezvous {
+      registrationBody["rendezvous"] = .bool(true)
+    }
     let response = try await api.authenticatedRequest(
       ApiRoutes.computerUseHostRegister, body: registrationBody, timeout: 10,
       tokenProvider: tokenProvider)

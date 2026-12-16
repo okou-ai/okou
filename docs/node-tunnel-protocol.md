@@ -89,8 +89,9 @@ An interrupted stream cannot recall data or guarantee a remote process stopped.
 
 ### Node rendezvous
 
-A host advertising `node.rendezvous.v1` receives `rendezvous: true` at
-registration. The authenticated host exchanges its current generation at
+A capable host requests `rendezvous: true` at registration. Only an API that
+accepts the opt-in persists `node.rendezvous.v1` and echoes the flag. The
+host includes this capability in subsequent state reports only after acceptance. The authenticated host exchanges its current generation at
 `POST /api/computer-use/hosts/:hostId/rendezvous` for a short-lived WebSocket
 URL and a generation-specific event key. Desktop passes both on child stdin.
 The Pipe Worker routes by host ID to one `NodeRendezvous` Durable Object.

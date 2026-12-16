@@ -436,8 +436,23 @@ impl ApiClient {
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
         let url = format!("{}/api/computer-use/hosts/register", self.base_url);
-        self.authed_post_json(&url, body, Duration::from_secs(10))
-            .await
+        // Older APIs discard this request field but persist the capabilities
+        // array verbatim. Advertise the active transport only after acceptance.
+        #[derive(Serialize)]
+        struct Registration<'a> {
+            #[serde(flatten)]
+            host: &'a HostRegisterBody,
+            rendezvous: bool,
+        }
+        self.authed_post_json(
+            &url,
+            &Registration {
+                host: body,
+                rendezvous: true,
+            },
+            Duration::from_secs(10),
+        )
+        .await
     }
 
     pub(crate) async fn publish_state(

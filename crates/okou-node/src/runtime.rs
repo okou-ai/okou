@@ -152,7 +152,11 @@ pub async fn run_node_service(
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
     let runtime_cancel = shutdown.child_token();
 
-    // Start Ably presence + realtime wake/revocation subscription.
+    if registration.rendezvous {
+        capabilities.push("node.rendezvous.v1".to_string());
+    }
+    // Retire legacy registration after pre-rendezvous APIs stop serving
+    // and are excluded from production rollback.
     let mut ably_sub = if registration.rendezvous {
         None
     } else {
@@ -279,8 +283,7 @@ pub async fn run_node_service(
         None
     };
 
-    // Main event loop: handle Ably `pipeWake`, immediate `accessRevoked`
-    // termination, and presence transitions.
+    // A generation uses one control transport for both wakes and revocation.
     let mut wakes = WakeDispatcher::new(node.clone(), options.shareable);
     if registration.rendezvous {
         let serve = async {
@@ -423,7 +426,6 @@ async fn refresh_screen(node: &NodeContext, capabilities: &mut Vec<String>) -> H
 pub fn supported_capabilities() -> Vec<String> {
     vec![
         NODE_TUNNEL_CAPABILITY.to_string(),
-        "node.rendezvous.v1".to_string(),
         "node.webrtc.v1".to_string(),
         "node.webrtc.trickle.v1".to_string(),
         "node.delegate.v1".to_string(),

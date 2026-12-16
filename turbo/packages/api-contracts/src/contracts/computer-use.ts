@@ -85,6 +85,7 @@ const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
   installationId: hostInstallationIdSchema,
   livenessMode: literal("presence").optional(),
   presenceOnly: boolean().optional(),
+  rendezvous: boolean().optional(),
 });
 
 export const computerUseHostSchema = object({
