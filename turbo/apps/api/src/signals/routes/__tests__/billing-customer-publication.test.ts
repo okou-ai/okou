@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingPortalRoutes } from "../billing-portal";
@@ -91,18 +91,53 @@ function managedConfiguration() {
 }
 
 async function stripePortal(
-  options: { fresh?: boolean; outage?: boolean } = {},
+  options: {
+    fresh?: boolean;
+    outage?: boolean;
+    existingOrgId?: string;
+    customerMetadata?: Record<string, string>;
+    ambiguous?: boolean;
+    lookupOutage?: boolean;
+  } = {},
 ) {
   await useStripeHttp(context.signal);
   const url = `https://billing.stripe.test/session/${randomUUID()}`;
   const customerId = stripeCustomerId();
   const customers: { orgId: string | null; key: string | null }[] = [];
   const sessions: Record<string, string>[] = [];
+  const lookups: string[] = [];
   const api = "https://api.stripe.com/v1";
   let configured = !options.fresh;
   server.use(
     http.get(`${api}/products/${apiTestRewardCatalog.id}`, () => {
       return HttpResponse.json(apiTestRewardCatalog);
+    }),
+    http.get(`${api}/customers/search`, ({ request }) => {
+      lookups.push(new URL(request.url).searchParams.get("query") ?? "");
+      if (options.lookupOutage) {
+        return HttpResponse.json(
+          { error: { message: "Search unavailable" } },
+          { status: 503 },
+        );
+      }
+      const data = options.existingOrgId
+        ? [
+            {
+              id: customerId,
+              metadata: {
+                orgId: options.existingOrgId,
+                ...options.customerMetadata,
+              },
+            },
+          ]
+        : [];
+      return HttpResponse.json({
+        data:
+          options.ambiguous && data[0]
+            ? [data[0], { ...data[0], id: stripeCustomerId() }]
+            : data,
+        has_more: false,
+      });
     }),
     http.post(`${api}/customers`, async ({ request }) => {
       const form = new URLSearchParams(await request.text());
@@ -135,7 +170,7 @@ async function stripePortal(
       return HttpResponse.json({ id: `bps_${randomUUID()}`, url });
     }),
   );
-  return { url, customerId, customers, sessions };
+  return { url, customerId, customers, sessions, lookups };
 }
 
 function stripeCustomerId(): string {
@@ -158,6 +193,58 @@ async function workspaceCreated(
 }
 
 describe("billing customer publication", () => {
+  it("billing-customer-publication-007 recovers an existing remote customer without creating another after its original key expires", async () => {
+    const { admin, openPortal, readStatus } = setup();
+    const { customerId, customers, sessions, lookups } = await stripePortal({
+      existingOrgId: admin.orgId,
+    });
+    await openPortal();
+    await openPortal();
+    expect(lookups).toStrictEqual([
+      `metadata['orgId']:'${admin.orgId}' AND -metadata['vm0_environment']:'preview'`,
+    ]);
+    expect(customers).toStrictEqual([]);
+    expect(
+      sessions.map((session) => {
+        return session.customer;
+      }),
+    ).toStrictEqual([customerId, customerId]);
+    await expect(readStatus()).resolves.toMatchObject({
+      tier: "limited-free-1",
+    });
+  });
+
+  it("billing-customer-publication-009 recovers only the customer routed to the current preview job", async () => {
+    const { admin, openPortal } = setup();
+    const jobRef = "pr-56916";
+    mockEnv("ENV", "preview");
+    mockOptionalEnv("OKOU_PREVIEW_JOB_REF", jobRef);
+    const { customerId, customers, sessions, lookups } = await stripePortal({
+      existingOrgId: admin.orgId,
+      customerMetadata: { vm0_environment: "preview", job_ref: jobRef },
+    });
+    await openPortal();
+    expect(lookups).toStrictEqual([
+      `metadata['orgId']:'${admin.orgId}' AND metadata['vm0_environment']:'preview' AND metadata['job_ref']:'${jobRef}'`,
+    ]);
+    expect(sessions[0]?.customer).toBe(customerId);
+    expect(customers).toStrictEqual([]);
+  });
+
+  it.each(["ambiguous", "lookupOutage"] as const)(
+    "billing-customer-publication-008 does not create a replacement when customer lookup is %s",
+    async (condition) => {
+      const { admin, openPortal } = setup();
+      const { customers, sessions } = await stripePortal({
+        existingOrgId: admin.orgId,
+        [condition]: true,
+      });
+      await openPortal(500);
+      expect(customers).toStrictEqual([]);
+      expect(sessions).toStrictEqual([]);
+    },
+  );
+
   it("billing-customer-publication-001 initializes the default Plan through a fresh payment-method portal and reuses its customer", async () => {
     const { admin, openPortal, readStatus } = setup();
     const { customerId, customers, sessions, url } = await stripePortal({
