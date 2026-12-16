@@ -199,9 +199,11 @@ internal fun ArtifactOverflowMenu(
                 Modifier.size(24.dp),
             )
         }
-        if (expanded) {
-            val items = previewItems + (links?.menuItems() ?: emptyList())
-            WorkspaceMenu(
+        val items =
+            if (!expanded) emptyList() else previewItems + (links?.menuItems() ?: emptyList())
+        WorkspaceMenu(
+            expanded = expanded,
+            items =
                 items.map { item ->
                     item.copy(
                         onClick = {
@@ -210,9 +212,8 @@ internal fun ArtifactOverflowMenu(
                         },
                     )
                 },
-                close = { expanded = false },
-            )
-        }
+            close = { expanded = false },
+        )
     }
 }
 

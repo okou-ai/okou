@@ -390,9 +390,15 @@ for its two-line variant.
 
 ## Menus, panels, and confirmation dialogs
 
-- `DropdownMenu` uses its default `SurfaceContainer`, 4dp corners, 3dp shadow,
-  and 8dp vertical padding. Use an Okou width of 244dp, reduced for narrow
-  windows with at least 12dp from each edge and 4dp from the anchor.
+- `DropdownMenu` / `WorkspaceMenu` uses `DropdownMenuPopup` with its default
+  `SurfaceContainer`, 4dp corners, 3dp shadow, and 8dp vertical padding. Use an
+  Okou width of 244dp, reduced for narrow windows with at least 12dp from each
+  edge and 4dp from the anchor. Scale and fade from the anchor-relative
+  transform origin using Material 3 `MotionScheme.standard()`, retain the last
+  items visually during exit without flashing disabled styling, drop touch,
+  focus, Back, and accessibility semantics immediately on dismissal so origin
+  focus restores without waiting for the exit, settle directly at zero animation
+  scale, and drop the popup immediately when its destination leaves `RESUMED`.
   `DropdownMenuItem` has a 48dp minimum height, `labelLarge`, 12dp
   horizontal padding, a 24dp icon and 12dp icon gap. Disabled text and icons
   use the default 38% `OnSurface`. Scroll a constrained menu internally.
@@ -656,6 +662,20 @@ Apply these transitions to draw layers and settle directly on resize or at zero
 animation scale. Use immediate switching between wide detail peers. Fading a
 new live pane can expose the background during loading, and retaining the old
 pane's pixels can obscure the newly selected destination.
+
+Anchored [workspace menus](#menus-panels-and-confirmation-dialogs) use Material 3
+`DropdownMenuPopup` with `MotionScheme.standard()` scale and fade around the
+anchor-relative transform origin, yielding touch, focus, Back, and accessibility
+immediately on dismissal. Anchored
+[composer suggestion popups](../features/composer.md#candidate-presentation)
+(`/` workflows and `@` mentions) share one non-focusable popup host that
+animates over 150ms (`Short3`) with decelerating entry and accelerating exit:
+fade between 0% and 100%, scale between 96% and 100% about the bottom center,
+and lift 6dp into resting position within the 8dp composer gap. Query updates
+and `/` ↔ `@` switches replace rows in place without overlapping popups;
+dismissal retains the last rows visually without touch or accessibility
+semantics, reverses cleanly if reopened mid-exit, settles directly at zero
+animation scale, and drops immediately when the destination leaves `RESUMED`.
 
 ### Adaptive panel transitions
 
