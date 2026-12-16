@@ -199,7 +199,6 @@ type NotionWebhookDispatchResult =
     }
   | { readonly kind: "unauthorized" }
   | { readonly kind: "bad_request"; readonly message: string }
-  | { readonly kind: "config_error"; readonly message: string }
   | { readonly kind: "provider_unavailable"; readonly message: string };
 
 const ACKNOWLEDGED_NOTION_EVENT_RESULT = {
@@ -1500,7 +1499,7 @@ export const dispatchNotionWebhook$ = command(
     const tokens = await set(loadActiveVerificationTokens$, signal);
     if (tokens.length === 0) {
       return {
-        kind: "config_error",
+        kind: "provider_unavailable",
         message: "Notion webhook verification token is not configured",
       };
     }

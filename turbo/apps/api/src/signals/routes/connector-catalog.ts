@@ -100,19 +100,15 @@ const listConnectorCatalogInner$ = command(
     const context = await set(connectorCatalogRequestContext$);
     signal.throwIfAborted();
 
-    const catalogReadFeatureStates = context.featureStates;
     const catalog = await settleConnectorCatalogRead(
       (async () => {
-        return await (async () => {
-          const viewArgs = { featureStates: catalogReadFeatureStates };
-          const snapshot = await set(
-            loadAcceptedDisplayConnectorCatalogSnapshot$,
-          );
-          return connectorCatalogListFromSnapshot({
-            ...viewArgs,
-            catalog: snapshot,
-          });
-        })();
+        const snapshot = await set(
+          loadAcceptedDisplayConnectorCatalogSnapshot$,
+        );
+        return connectorCatalogListFromSnapshot({
+          featureStates: context.featureStates,
+          catalog: snapshot,
+        });
       })(),
       signal,
     );

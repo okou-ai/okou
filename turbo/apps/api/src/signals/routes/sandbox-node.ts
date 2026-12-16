@@ -132,7 +132,6 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
             gt(table.leaseUntil, new Date(instant)),
           ),
         )
-        .returning({ id: table.nodeId })
     : tcpPort === undefined
       ? await db
           .insert(nodes)
@@ -142,7 +141,6 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
             set: { ...values, targets },
             setWhere: lte(nodes.leaseUntil, new Date(instant)),
           })
-          .returning({ id: nodes.nodeId })
       : await db
           .insert(ports)
           .values({ ...values, runId, port: tcpPort })
@@ -150,10 +148,9 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
             target: [ports.runId, ports.port],
             set: values,
             setWhere: lte(ports.leaseUntil, new Date(instant)),
-          })
-          .returning({ id: ports.nodeId });
+          });
   signal.throwIfAborted();
-  if (!result.length) {
+  if (!result.rowCount) {
     return occupied;
   }
   return {

@@ -43,14 +43,6 @@ export interface DisplaySyncHost extends DisplayEffects {
   readonly settled$?: Command<void, []>;
 }
 
-export type DisplayModeResult =
-  | { readonly kind: "policy-updated"; readonly mode: WindowSizeSync }
-  | {
-      readonly kind: "synchronized";
-      readonly mode: WindowSizeSync;
-      readonly completion: DisplayCompletion;
-    };
-
 export interface DisplayExecutionOutcome {
   readonly target: DisplayTarget;
   readonly intent: DisplayIntent;
@@ -65,10 +57,7 @@ export type DisplayRecovery = DisplayExecutionOutcome & {
 export interface DisplaySync {
   readonly state$: Computed<DisplayState>;
   readonly recovery$: Computed<DisplayRecovery | null>;
-  readonly changeMode$: Command<
-    Promise<DisplayModeResult>,
-    [WindowSizeSync, AbortSignal]
-  >;
+  readonly changeMode$: Command<Promise<void>, [WindowSizeSync, AbortSignal]>;
   readonly start$: Command<void, [AbortSignal]>;
   readonly setTarget$: Command<void, [DisplayTarget | null]>;
   readonly setMode$: Command<void, [WindowSizeSync]>;
@@ -95,7 +84,7 @@ interface ModeRequest {
   readonly selection: Selection;
   readonly revision: number;
   readonly mode: WindowSizeSync;
-  readonly done: DeferredPromise<DisplayCompletion>;
+  readonly done: DeferredPromise<void>;
 }
 
 /** The native write currently in flight, kept so cleanup can await its end. */
@@ -400,7 +389,7 @@ function createRequestSettlement(context: SyncCommands & PresentationProof) {
       } else {
         const completion = set(matchPresentation$, receipt);
         if (completion) {
-          mode.done.resolve(completion);
+          mode.done.resolve();
         } else {
           mode.done.reject(cancelled());
         }
@@ -767,7 +756,7 @@ function createModeChange(
       { get, set },
       mode: WindowSizeSync,
       signal: AbortSignal,
-    ): Promise<DisplayModeResult> => {
+    ): Promise<void> => {
       signal.throwIfAborted();
       const previous = get(policy$);
       if (previous.execution.kind === "closed") {
@@ -785,13 +774,13 @@ function createModeChange(
       // These are policy changes, not claims that an unadmitted native write ran.
       if (!admitted || !selection) {
         set(schedule$);
-        return { kind: "policy-updated", mode };
+        return;
       }
       const request: ModeRequest = {
         selection,
         mode,
         revision: get(policy$).revision,
-        done: createDeferredPromise<DisplayCompletion>(signal),
+        done: createDeferredPromise<void>(signal),
       };
       set(modeRequest$, request);
       set(schedule$);
@@ -808,7 +797,6 @@ function createModeChange(
       if (result.status === "rejected") {
         throw result.reason;
       }
-      return { kind: "synchronized", mode, completion: result.value };
     },
   );
   return { changeMode$ };

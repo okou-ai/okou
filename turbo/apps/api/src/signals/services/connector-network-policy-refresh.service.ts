@@ -86,7 +86,6 @@ export const readActiveNetworkPolicyRefreshes$ = command(
       readonly snapshot: Pick<ConnectorRuntimeLookup, "serverFirewalls">;
       readonly memberRules: readonly ResolvedPermissionGrant[];
     },
-    checkedAt: Date = nowDate(),
   ): Promise<readonly ActiveNetworkPolicyRefresh[]> => {
     const { connectorSlugs, snapshot } = args;
     if (connectorSlugs.length === 0) {
@@ -98,7 +97,7 @@ export const readActiveNetworkPolicyRefreshes$ = command(
       connectorSlugs,
       grants: args.memberRules,
     });
-    return activeNetworkPolicyRefreshesAt(inputs, checkedAt);
+    return activeNetworkPolicyRefreshesAt(inputs, nowDate());
   },
 );
 

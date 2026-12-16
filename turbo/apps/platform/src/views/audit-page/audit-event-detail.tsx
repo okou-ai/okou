@@ -45,7 +45,7 @@ function CopyableIdValue({
 }) {
   return (
     <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-      <span>{formatShortId(value, 6, 4)}</span>
+      <span>{formatShortId(value)}</span>
       <CopyButton
         text={value}
         aria-label={copyLabel}
@@ -212,7 +212,7 @@ function ConversationRow({ event }: { readonly event: AuditEvent }) {
       ($) => {
         return $.auditHistory.fallbacks.conversation;
       },
-      { id: formatShortId(event.threadId, 4, 4) },
+      { id: formatShortId(event.threadId, 4) },
     );
   return (
     <DetailRow
@@ -330,7 +330,7 @@ function TechnicalIdRows({
               })}
               className="-ml-1 rounded px-1 py-0.5 font-mono text-foreground transition-colors hover:bg-state-hover hover:underline"
             >
-              {formatShortId(event.runId, 4, 4)}
+              {formatShortId(event.runId, 4)}
             </button>
             <CopyButton
               text={event.runId}

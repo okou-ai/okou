@@ -81,7 +81,7 @@ function matchingThread(
     readonly parentId: string;
     readonly guildId: string;
   },
-): DiscordChannel {
+): void {
   if (
     channel.id !== args.channelId ||
     channel.parent_id !== args.parentId ||
@@ -90,7 +90,6 @@ function matchingThread(
   ) {
     throw new Error("Discord thread does not match its starter message");
   }
-  return channel;
 }
 
 const recordDiscordOutputDestination$ = command(

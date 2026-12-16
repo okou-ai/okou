@@ -1905,18 +1905,17 @@ const markDeleted$ = command(
   ): Promise<MailDraftRow> => {
     const db = set(writeDb$);
     const updatedAt = nowDate();
-    const [deleted] = await get(runMailQuery$)(
+    const deleted = await get(runMailQuery$)(
       db
         .update(mailDrafts)
         .set({ status: "deleted", updatedAt })
         .where(
           and(eq(mailDrafts.id, args.row.id), eq(mailDrafts.status, "draft")),
-        )
-        .returning({ id: mailDrafts.id }),
+        ),
       signal,
     );
     signal.throwIfAborted();
-    if (deleted) {
+    if ((deleted.rowCount ?? 0) > 0) {
       return { ...args.row, status: "deleted", updatedAt };
     }
     // A stale provider miss must not overwrite an overlapping send or its

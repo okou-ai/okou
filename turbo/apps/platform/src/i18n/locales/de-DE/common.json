@@ -2924,10 +2924,8 @@
       "disconnect": "Trennen",
       "disconnecting": "Verbindung trennen...",
       "edit": "Bearbeiten",
-      "grant": "Gewähren",
       "reconnect": "Wieder verbinden",
       "returnToOkou": "Zurück zu Okou",
-      "revoke": "Widerrufen",
       "save": "Speichern",
       "saving": "Speichern...",
       "savingEllipsis": "Speichern…",
@@ -2961,7 +2959,6 @@
       "success": "Verbunden"
     },
     "card": {
-      "accessFor": "{{action}} {{connector}} Zugriff",
       "connectAria": "Verbinden Sie {{connector}}",
       "connected": "Verbunden",
       "connectionExpired": "Verbindung abgelaufen",

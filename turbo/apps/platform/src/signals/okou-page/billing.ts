@@ -545,7 +545,7 @@ const captureBillingRedirect$ = command(
       captureBillingFunnelEvent("billing_checkout_canceled", {
         ...attribution,
       });
-      set(requestBillingFeedback$, "checkout_canceled");
+      set(requestBillingFeedback$);
     } else if (
       billing === "pro" ||
       billing === "team" ||

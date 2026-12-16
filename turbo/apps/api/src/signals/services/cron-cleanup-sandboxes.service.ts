@@ -411,24 +411,19 @@ const cleanupThreadlessRuns$ = command(
   async ({ set }, signal: AbortSignal): Promise<ThreadlessRunCleanupResult> => {
     const db = set(writeDb$);
     const currentTime = nowDate();
-    const candidates = await (async (): Promise<
-      readonly ThreadlessRunCandidate[]
-    > => {
-      const plan = threadlessRunCandidateReadPlan();
-      const rows = await db
-        .select(plan.selection)
-        .from(activeAgentRuns)
-        .where(and(...plan.conditions))
-        .orderBy(asc(activeAgentRuns.createdAt), asc(activeAgentRuns.runId))
-        .limit(THREADLESS_RUN_SWEEP_LIMIT);
-      return rows.map((row) => {
-        return {
-          ...row,
-          status: row.status ?? "pending",
-        };
-      });
-    })();
+    const plan = threadlessRunCandidateReadPlan();
+    const candidateRows = await db
+      .select(plan.selection)
+      .from(activeAgentRuns)
+      .where(and(...plan.conditions))
+      .orderBy(asc(activeAgentRuns.createdAt), asc(activeAgentRuns.runId))
+      .limit(THREADLESS_RUN_SWEEP_LIMIT);
     signal.throwIfAborted();
+    const candidates: readonly ThreadlessRunCandidate[] = candidateRows.map(
+      (row) => {
+        return { ...row, status: row.status ?? "pending" };
+      },
+    );
 
     let cancelled = 0;
     let waiting = 0;

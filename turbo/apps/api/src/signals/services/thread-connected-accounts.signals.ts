@@ -284,23 +284,17 @@ function createConnectorInputSignals(
   );
   const customConnectorDefinitions$ = computed(async (get) => {
     const { timing } = await get(connectorInput$);
-    const collector = timing;
+    const startedAt = performance.now();
     return await (async () => {
-      const startedAt = performance.now();
-      const operation = (async () => {
-        return await get(execution.customConnectorDefinitions$);
-      })();
-      return await (async () => {
-        return await operation;
-      })().finally(() => {
-        collector.recordDuration(
-          "api_dispatch_prepare_context_load_custom_connector_rows",
-          "nested",
-          performance.now() - startedAt,
-          now(),
-        );
-      });
-    })();
+      return await get(execution.customConnectorDefinitions$);
+    })().finally(() => {
+      timing.recordDuration(
+        "api_dispatch_prepare_context_load_custom_connector_rows",
+        "nested",
+        performance.now() - startedAt,
+        now(),
+      );
+    });
   });
   return {
     connectorInput$,

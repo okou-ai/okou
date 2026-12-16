@@ -1163,7 +1163,6 @@ const notifyStep$ = command(
         userId: job.userId,
         downloadUrl,
         expiresAt: published.expiresAt,
-        artifactCount: 0,
       },
       signal,
     );

@@ -17,12 +17,11 @@ const internalChatGreetingShouldAnimate$ = state(false);
  * copy, but they publish it with motion already disabled so a changed React key
  * cannot restart the animation between route-setup writes.
  */
-export const startChatGreetingVisit$ = command(({ get, set }): boolean => {
+export const startChatGreetingVisit$ = command(({ get, set }): void => {
   const shouldAnimate = !get(internalChatGreetingHasEntered$);
   set(internalChatGreetingHasEntered$, true);
   set(internalChatGreetingShouldAnimate$, shouldAnimate);
   set(internalTaglineIndex$, Math.floor(Math.random() * 17));
-  return shouldAnimate;
 });
 
 export const finishChatGreetingEntrance$ = command(({ set }) => {

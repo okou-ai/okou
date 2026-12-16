@@ -52,7 +52,6 @@ import {
   NavigationFault,
   type BrowserAddressAction,
 } from "../../signals/browser/navigation/action.ts";
-import type { DisplayModeResult } from "../../signals/browser/display/sync.ts";
 import { captureResolutions } from "../../signals/browser/viewer/capture.ts";
 import { captureQualityPresets } from "../../signals/browser/capture-quality.ts";
 import type {
@@ -546,7 +545,7 @@ function WindowSettingsMenu({
   readonly signals: BrowserSignals;
   readonly pending: boolean;
   readonly syncing: boolean;
-  readonly onChange: (value: WindowSizeSync) => Promise<DisplayModeResult>;
+  readonly onChange: (value: WindowSizeSync) => Promise<void>;
   readonly onSync: () => Promise<void>;
 }) {
   const { t } = useTranslation();

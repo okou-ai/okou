@@ -49,15 +49,12 @@ export const loadDiscordChatRouteAccess$ = command(
     signal: AbortSignal,
   ) => {
     const db = get(db$);
-    const route = await (async () => {
-      const plan = discordChatRouteReadPlan(args);
-      const [route] = await db
-        .select(plan.columns)
-        .from(discordChatThreadRoutes)
-        .where(plan.condition)
-        .limit(plan.limit);
-      return route;
-    })();
+    const plan = discordChatRouteReadPlan(args);
+    const [route] = await db
+      .select(plan.columns)
+      .from(discordChatThreadRoutes)
+      .where(plan.condition)
+      .limit(plan.limit);
     signal.throwIfAborted();
     if (!route) {
       return null;

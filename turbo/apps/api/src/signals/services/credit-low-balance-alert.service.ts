@@ -243,27 +243,26 @@ export const enqueueCreditLowBalanceAlert$ = command(
     const emails = recipients.map((recipient) => {
       return recipient.email;
     });
-    const suppressed = await (async (): Promise<Set<string>> => {
-      if (emails.length === 0) {
-        return new Set();
-      }
-
-      const lowerEmails = emails.map((email) => {
-        return email.toLowerCase();
-      });
-      const rows = await db
-        .select({ emailAddress: emailSuppressions.emailAddress })
-        .from(emailSuppressions)
-        .where(
-          inArray(sql`lower(${emailSuppressions.emailAddress})`, lowerEmails),
-        );
-
-      return new Set(
-        rows.map((row) => {
-          return row.emailAddress.toLowerCase();
-        }),
-      );
-    })();
+    const suppressed =
+      emails.length === 0
+        ? new Set<string>()
+        : new Set(
+            (
+              await db
+                .select({ emailAddress: emailSuppressions.emailAddress })
+                .from(emailSuppressions)
+                .where(
+                  inArray(
+                    sql`lower(${emailSuppressions.emailAddress})`,
+                    emails.map((email) => {
+                      return email.toLowerCase();
+                    }),
+                  ),
+                )
+            ).map((row) => {
+              return row.emailAddress.toLowerCase();
+            }),
+          );
     signal.throwIfAborted();
 
     const deliverableRecipients = recipients.filter((recipient) => {
@@ -276,17 +275,13 @@ export const enqueueCreditLowBalanceAlert$ = command(
       return;
     }
 
-    const orgId = args.orgId;
-    const orgName = await (async () => {
-      const [cached] = await db
-        .select({ name: orgCache.name })
-        .from(orgCache)
-        .where(eq(orgCache.orgId, orgId))
-        .limit(1);
-      const name = cached?.name.trim();
-      return name || "Your organization";
-    })();
+    const [cachedOrg] = await db
+      .select({ name: orgCache.name })
+      .from(orgCache)
+      .where(eq(orgCache.orgId, args.orgId))
+      .limit(1);
     signal.throwIfAborted();
+    const orgName = cachedOrg?.name.trim() || "Your organization";
     const billingUrl = billingCreditsUrl();
 
     for (const recipient of deliverableRecipients) {

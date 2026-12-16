@@ -346,7 +346,7 @@ async function scheduleDowngradeToPro(
   const currentItem = subscriptionCurrentItem(subscription);
   const proPriceId = isUsagePackPlanPriceId(currentItem.price.id)
     ? activeUsagePackPlanPriceId("pro")
-    : activeLegacyPlanPriceId("pro");
+    : activeLegacyPlanPriceId();
   if (!proPriceId) {
     throw new Error("Pro plan price ID not configured");
   }

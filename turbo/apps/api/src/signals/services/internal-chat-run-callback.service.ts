@@ -1409,22 +1409,3 @@ export const deliverQueuedPromptRejection$ = command(
     }
   },
 );
-
-/** Recover authorized source routing only after an unexpected rejection commits. */
-export const deliverUnexpectedQueuedPromptRejection$ = command(
-  async (
-    { set },
-    args: {
-      readonly head: QueuedRejectionHead;
-      readonly assistantEventId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await set(
-      deliverQueuedPromptRejection$,
-      { kind: "source", head: args.head },
-      args.assistantEventId,
-      signal,
-    );
-  },
-);

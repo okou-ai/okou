@@ -160,7 +160,6 @@ export function auditEventSql(
 export function connectorAccountAuditSql(
   action: AuditAction | SQLWrapper,
   options?: {
-    readonly threadId?: string;
     readonly details?: SQLWrapper;
     readonly sourceEventId?: string;
   },
@@ -173,7 +172,6 @@ export function connectorAccountAuditSql(
     connectorSlug: connectors.connectorSlug,
     customConnectorId: connectors.customConnectorId,
     accountId: connectors.id,
-    threadId: options?.threadId,
     sourceEventId: options?.sourceEventId,
     details:
       options?.details ??

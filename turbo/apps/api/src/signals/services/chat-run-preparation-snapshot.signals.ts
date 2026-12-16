@@ -486,7 +486,7 @@ function materializePreparationSnapshot(
     userMessage: owned ? owned.userMessage : picked.userMessage,
     modelSelection: owned ? owned.modelSelection : picked.modelSelection,
     requiredOfficialWorkflowIds: owned
-      ? (owned.requiredOfficialWorkflowIds ?? null)
+      ? null
       : picked.requiredOfficialWorkflowIds,
     userId: thread.userId,
     thread,

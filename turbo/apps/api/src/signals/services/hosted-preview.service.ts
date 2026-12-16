@@ -114,7 +114,6 @@ export const prepareHostedPreview$ = command(
         uploadKey(deploymentId, preview),
         preview.contentType,
         {
-          usePublicEndpoint: true,
           contentLength: preview.size,
           expiresInSeconds: 3600,
         },

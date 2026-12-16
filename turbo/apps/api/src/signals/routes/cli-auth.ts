@@ -143,7 +143,6 @@ const exchangeTokenInner$ = command(
           {
             userId: session.userId,
             orgId: session.orgId,
-            name: "CLI Device Flow Authentication",
           },
           signal,
         );

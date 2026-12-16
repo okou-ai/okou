@@ -1682,9 +1682,7 @@ function buildCreateRequest(
     case "github-issue-comment-created":
       return buildGithubIssueCommentCreatedCreateRequest(options);
     case "google-calendar-event-created":
-      return buildGoogleCalendarEventCreateRequest(kind, options);
     case "google-calendar-event-updated":
-      return buildGoogleCalendarEventCreateRequest(kind, options);
     case "google-calendar-event-cancelled":
       return buildGoogleCalendarEventCreateRequest(kind, options);
     case "google-forms-response-submitted":

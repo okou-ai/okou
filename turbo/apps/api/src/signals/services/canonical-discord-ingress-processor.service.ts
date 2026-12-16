@@ -1264,15 +1264,15 @@ export const processCanonicalDiscordIngress$ = command(
       readonly admittedBinding?: DiscordVerifiedBinding;
     },
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     // Missing app configuration is an outage: leave ingress unclaimed.
     if (!getDiscordAppConfig()) {
-      return false;
+      return;
     }
     const claim = await set(claimDiscordIngress$, args.ingressId, signal);
     signal.throwIfAborted();
     if (!claim) {
-      return false;
+      return;
     }
     const result = await settle(
       set(
@@ -1301,7 +1301,7 @@ export const processCanonicalDiscordIngress$ = command(
       throw result.error;
     }
     if (!result.value) {
-      return false;
+      return;
     }
     const ingress = result.value;
     set(
@@ -1322,15 +1322,14 @@ export const processCanonicalDiscordIngress$ = command(
       },
       signal,
     );
-    return true;
   },
 );
 
 export const drainStaleCanonicalDiscordIngress$ = command(
-  async ({ set }, signal: AbortSignal): Promise<number> => {
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     // Without app configuration, neither exhaust attempts nor send notices.
     if (!getDiscordAppConfig()) {
-      return 0;
+      return;
     }
     const db = set(writeDb$);
     const currentTime = nowDate();
@@ -1388,7 +1387,7 @@ export const drainStaleCanonicalDiscordIngress$ = command(
       )
       .limit(CANONICAL_INGRESS_SWEEP_LIMIT);
     signal.throwIfAborted();
-    return await drainCanonicalIngressRows(
+    await drainCanonicalIngressRows(
       rows,
       (ingressId) => {
         return set(processCanonicalDiscordIngress$, { ingressId }, signal);

@@ -2320,7 +2320,6 @@ export const confirmUsagePackInvitationPurchase$ = command(
     const route = await resolveBillingPurchaseRoute(
       {
         stripe,
-        supportsInAppPreview: true,
         customerId: activeSubscription.stripeCustomerId,
         subscriptionId: stripeSubscriptionId,
       },

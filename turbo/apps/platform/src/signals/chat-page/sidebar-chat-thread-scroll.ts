@@ -577,13 +577,12 @@ export const scrollToChatListRow$ = command(
     { set },
     request: ScrollToRowRequest,
     signal: AbortSignal,
-  ): Promise<boolean> => {
-    const scrolled = await set(
+  ): Promise<void> => {
+    await set(
       threeColumnSidebarChatThreadScrollSignals.scrollToRow$,
       request,
       signal,
     );
     signal.throwIfAborted();
-    return scrolled;
   },
 );

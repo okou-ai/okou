@@ -19,7 +19,7 @@ import { sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import {
   optimisticChatThreadCreateUnsettled,
-  touchOptimisticChatThreadSort$,
+  registerOptimisticChatThreadEvent$,
 } from "./chat-thread-event-sourcing.ts";
 import {
   registerActiveChatEventSignals$,
@@ -43,7 +43,6 @@ export interface SendInputChatEvent {
   readonly selectedModel?: string | null;
   readonly runOptions?: ChatRunOptionsRequest;
   readonly realAgentInPreview?: boolean;
-  readonly source?: ChatRunSource;
   readonly onOptimisticSend?: () => void;
 }
 
@@ -88,9 +87,10 @@ function createSendInputChatEvent({
                 : input.runOptions?.codexServiceTier,
             )
           : input.userMessage;
-      set(touchOptimisticChatThreadSort$, {
+      set(registerOptimisticChatThreadEvent$, {
         id: chatThreadSortEventId,
-        threadId,
+        kind: "sort_touched",
+        chatThreadId: threadId,
         createdAt,
       });
       const optimisticEventChanged = set(
@@ -128,7 +128,6 @@ function createSendInputChatEvent({
                 ? { realAgentInPreview: true }
                 : {}),
               userMessage,
-              ...(input.source ? { sourceRunId: input.source.runId } : {}),
             },
           },
           signal,

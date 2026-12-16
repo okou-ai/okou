@@ -868,7 +868,6 @@ export const preparePublishedImFile$ = command(
         location.key,
         args.contentType,
         {
-          usePublicEndpoint: true,
           metadata: location.metadata,
         },
         signal,
@@ -893,11 +892,7 @@ export type FinalizedPublishedImFileResult =
     }
   | {
       readonly ok: false;
-      readonly code:
-        | "NOT_FOUND"
-        | "INVALID_FILE"
-        | "STORAGE_UNAVAILABLE"
-        | "storage-verification-failed";
+      readonly code: "NOT_FOUND" | "INVALID_FILE" | "STORAGE_UNAVAILABLE";
       readonly message: string;
     };
 

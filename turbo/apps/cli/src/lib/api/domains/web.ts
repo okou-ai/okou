@@ -516,10 +516,9 @@ export class ImageGenerationWaitError extends ApiRequestError {
   }
 }
 
-async function waitForImageGenerationResult(args: {
-  readonly accepted: ImageGenerationAcceptedResponse;
-  readonly fallback: string;
-}): Promise<GenerateWebImageResult> {
+async function waitForImageGenerationResult(
+  accepted: ImageGenerationAcceptedResponse,
+): Promise<GenerateWebImageResult> {
   let notifier: RealtimeNotifier | null = null;
   const owner = new AbortController();
   const signal = AbortSignal.any([
@@ -538,22 +537,25 @@ async function waitForImageGenerationResult(args: {
     }
     const baseUrl = await getBaseUrl();
     while (!signal.aborted && Date.now() - startedAt < timeoutMs) {
-      if (args.accepted.clientReconciliation) {
+      if (accepted.clientReconciliation) {
         await reconcileBuiltInGeneration(
           baseUrl,
           token,
-          args.accepted.generationId,
+          accepted.generationId,
           signal,
         );
       }
       const status = await getImageGenerationStatus(
         baseUrl,
         token,
-        args.accepted.generationId,
+        accepted.generationId,
         signal,
       );
       terminalFailure = status.status === "failed";
-      const result = readImageGenerationResult(status, args.fallback);
+      const result = readImageGenerationResult(
+        status,
+        "Failed to generate image",
+      );
       if (result) {
         return result;
       }
@@ -562,7 +564,7 @@ async function waitForImageGenerationResult(args: {
       const remaining = timeoutMs - elapsed;
       const waitMs = Math.min(IMAGE_GENERATION_POLL_INTERVAL_MS, remaining);
       if (!notifierCreated) {
-        notifier = createRealtimeNotifier(args.accepted.realtime, signal);
+        notifier = createRealtimeNotifier(accepted.realtime, signal);
         notifierCreated = true;
       }
       if (notifier && !notifier.closed) {
@@ -578,7 +580,7 @@ async function waitForImageGenerationResult(args: {
       const requestTimedOut =
         error instanceof Error && error.name === "TimeoutError";
       const failure = new ImageGenerationWaitError(
-        `${error instanceof Error ? error.message : `${args.fallback} wait failed`} (generationId: ${args.accepted.generationId}). Retrieve this job with okou generate get ${args.accepted.generationId} --refresh --json; do not submit another job.`,
+        `${error instanceof Error ? error.message : "Failed to generate image wait failed"} (generationId: ${accepted.generationId}). Retrieve this job with okou generate get ${accepted.generationId} --refresh --json; do not submit another job.`,
         requestTimedOut
           ? "GENERATION_REQUEST_TIMEOUT"
           : error instanceof ApiRequestError
@@ -589,7 +591,7 @@ async function waitForImageGenerationResult(args: {
           : error instanceof ApiRequestError
             ? error.status
             : 502,
-        args.accepted.generationId,
+        accepted.generationId,
         terminalFailure,
       );
       failure.cause = error;
@@ -601,10 +603,10 @@ async function waitForImageGenerationResult(args: {
   }
 
   throw new ImageGenerationWaitError(
-    `${args.fallback} timed out (generationId: ${args.accepted.generationId}). Retrieve this job with okou generate get ${args.accepted.generationId} --refresh --json; do not submit another job.`,
+    `Failed to generate image timed out (generationId: ${accepted.generationId}). Retrieve this job with okou generate get ${accepted.generationId} --refresh --json; do not submit another job.`,
     "GENERATION_TIMEOUT",
     504,
-    args.accepted.generationId,
+    accepted.generationId,
     false,
   );
 }
@@ -775,10 +777,7 @@ export async function uploadWebFile(
 export async function generateWebImage(
   options: GenerateWebImageOptions,
 ): Promise<GenerateWebImageResult> {
-  return waitForImageGenerationResult({
-    accepted: await submitWebImage(options),
-    fallback: "Failed to generate image",
-  });
+  return waitForImageGenerationResult(await submitWebImage(options));
 }
 
 /** Submit once without polling. */

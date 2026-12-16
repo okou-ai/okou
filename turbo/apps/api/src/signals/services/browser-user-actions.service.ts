@@ -268,7 +268,6 @@ export const prepareBrowserUserFileUpload$ = command(
         temporaryFileKey(row, args.input.index),
         FILE_UPLOAD_CONTENT_TYPE,
         {
-          usePublicEndpoint: true,
           contentLength: args.input.size,
           expiresInSeconds: BROWSER_IDLE_LEASE_MINUTES * 60,
         },
@@ -555,11 +554,7 @@ const cleanupTemporaryBrowserFiles$ = command(
 );
 
 const convertClosedBrowserUserActions$ = command(
-  async (
-    { set },
-    limit: number,
-    maintenanceSignal: AbortSignal,
-  ): Promise<number> => {
+  async ({ set }, maintenanceSignal: AbortSignal): Promise<number> => {
     const db = set(writeDb$);
     const now = nowDate();
     const candidates = await db
@@ -577,7 +572,7 @@ const convertClosedBrowserUserActions$ = command(
         ),
       )
       .orderBy(asc(browserUserActionRequests.requestTokenHash))
-      .limit(limit);
+      .limit(20);
     maintenanceSignal.throwIfAborted();
 
     for (const candidate of candidates) {
@@ -615,11 +610,7 @@ const convertClosedBrowserUserActions$ = command(
 );
 
 const deleteExpiredBrowserUserActions$ = command(
-  async (
-    { set },
-    limit: number,
-    maintenanceSignal: AbortSignal,
-  ): Promise<number> => {
+  async ({ set }, maintenanceSignal: AbortSignal): Promise<number> => {
     const db = set(writeDb$);
     const cutoff = new Date(
       nowDate().getTime() - CALLBACK_RECOVERY_RETENTION_MS,
@@ -642,7 +633,7 @@ const deleteExpiredBrowserUserActions$ = command(
         ),
       )
       .orderBy(asc(browserUserActionRequests.requestTokenHash))
-      .limit(limit);
+      .limit(20);
     maintenanceSignal.throwIfAborted();
 
     for (const candidate of candidates) {
@@ -688,12 +679,10 @@ export const reconcileBrowserUserActions$ = command(
   async ({ set }, signal: AbortSignal): Promise<number> => {
     const checkedForConversion = await set(
       convertClosedBrowserUserActions$,
-      20,
       signal,
     );
     const checkedForCleanup = await set(
       deleteExpiredBrowserUserActions$,
-      20,
       signal,
     );
     return checkedForConversion + checkedForCleanup;

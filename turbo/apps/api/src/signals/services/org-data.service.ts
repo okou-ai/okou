@@ -544,37 +544,26 @@ export const deleteOrg$ = command(
     const db = get(db$);
     const writeDb = set(writeDb$);
     const client = get(clerk$);
-    const orgExistsId = args.orgId;
-    const exists = await (async () => {
-      const [cached] = await db
-        .select({ cachedAt: orgCache.cachedAt })
-        .from(orgCache)
-        .where(eq(orgCache.orgId, orgExistsId))
-        .limit(1);
-
-      if (
-        cached &&
-        nowDate().getTime() - cached.cachedAt.getTime() < CACHE_TTL_MS
-      ) {
-        return true;
-      }
-
+    const [cached] = await db
+      .select({ cachedAt: orgCache.cachedAt })
+      .from(orgCache)
+      .where(eq(orgCache.orgId, args.orgId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (
+      !cached ||
+      nowDate().getTime() - cached.cachedAt.getTime() >= CACHE_TTL_MS
+    ) {
       const clerkOrgSettled = await settle(
-        client.organizations.getOrganization({ organizationId: orgExistsId }),
+        client.organizations.getOrganization({ organizationId: args.orgId }),
+        signal,
       );
       if (!clerkOrgSettled.ok) {
         if (isClerkNotFound(clerkOrgSettled.error)) {
-          return false;
+          return notFound("Resource not found");
         }
         throw clerkOrgSettled.error;
       }
-
-      return true;
-    })();
-    signal.throwIfAborted();
-
-    if (!exists) {
-      return notFound("Resource not found");
     }
 
     const memberships =

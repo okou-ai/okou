@@ -736,11 +736,11 @@ export const processCanonicalFeishuIngress$ = command(
     { set },
     args: { readonly ingressId: string },
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     const claimed = await set(claimIngress$, args.ingressId, nowDate());
     signal.throwIfAborted();
     if (!claimed) {
-      return false;
+      return;
     }
 
     const result = await settle(
@@ -764,7 +764,7 @@ export const processCanonicalFeishuIngress$ = command(
       throw result.error;
     }
     if (!result.value) {
-      return true;
+      return;
     }
     L.debug("Canonical Feishu ingress persisted", {
       type: "canonical_feishu_ingress_processing",
@@ -793,7 +793,6 @@ export const processCanonicalFeishuIngress$ = command(
       },
       signal,
     );
-    return true;
   },
 );
 
@@ -835,7 +834,7 @@ const scheduleFeishuChannelChat$ = createEnqueuedChannelChatScheduler(
 );
 
 export const drainStaleCanonicalFeishuIngress$ = command(
-  async ({ set }, signal: AbortSignal): Promise<number> => {
+  async ({ set }, signal: AbortSignal): Promise<void> => {
     const db = set(writeDb$);
     const rows = await db
       .select({ id: feishuChatIngress.id })
@@ -849,7 +848,7 @@ export const drainStaleCanonicalFeishuIngress$ = command(
       .limit(CANONICAL_INGRESS_SWEEP_LIMIT);
     signal.throwIfAborted();
 
-    return await drainCanonicalIngressRows(
+    await drainCanonicalIngressRows(
       rows,
       (ingressId) => {
         return set(processCanonicalFeishuIngress$, { ingressId }, signal);

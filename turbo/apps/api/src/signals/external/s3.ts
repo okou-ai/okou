@@ -1053,18 +1053,17 @@ export function generatePresignedPutUrl(
   key: string,
   contentType: string,
   options: {
-    readonly usePublicEndpoint?: boolean;
     readonly metadata?: Readonly<Record<string, string>>;
     /** Bind a browser File PUT to the declared byte length as well. */
     readonly contentLength?: number;
     /** Short-lived upload permissions may override the shared artifact URL lifetime. */
     readonly expiresInSeconds?: number;
     readonly immutableChecksum?: string;
-  },
+  } = {},
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
   return generatePresignedPutUrlWithClient(
-    s3ClientForBucket(bucket, options.usePublicEndpoint ?? false),
+    s3ClientForBucket(bucket, true),
     { bucket, key, contentType, ...options },
     signal,
   );
@@ -1690,22 +1689,16 @@ export function putS3ObjectReturningEtag(
   contentType: string,
   signal?: AbortSignal,
 ): Computed<Promise<string>> {
-  return putS3ObjectReturningEtagWithClient(
-    s3ClientForBucket(bucket),
-    { bucket, key, body, contentType },
-    signal,
-  );
-}
-
-function putS3ObjectReturningEtagWithClient(
-  client$: Computed<S3Client>,
-  args: PutS3ObjectArgs,
-  signal?: AbortSignal,
-): Computed<Promise<string>> {
   return computed(async (get): Promise<string> => {
-    const stored = await get(sendPutS3Object(client$, args, signal));
+    const stored = await get(
+      sendPutS3Object(
+        s3ClientForBucket(bucket),
+        { bucket, key, body, contentType },
+        signal,
+      ),
+    );
     if (!stored.ETag) {
-      throw new Error(`S3 put returned no revision for ${args.key}`);
+      throw new Error(`S3 put returned no revision for ${key}`);
     }
     return stored.ETag;
   });

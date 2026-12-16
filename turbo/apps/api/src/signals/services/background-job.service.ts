@@ -195,8 +195,8 @@ export const retryBackgroundJob$ = command(
     { set },
     args: RetryBackgroundJobArgs,
     signal: AbortSignal,
-  ): Promise<boolean> => {
-    return await set(
+  ): Promise<void> => {
+    await set(
       updateLeasedJob$,
       {
         job: args.job,

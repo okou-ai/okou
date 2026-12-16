@@ -1,6 +1,6 @@
 import { requestValidationError } from "@okouai/api-contracts/contracts/request-validation-error";
 
-function httpError<STATUS extends number, CODE extends string>(
+export function httpError<STATUS extends number, CODE extends string>(
   status: STATUS,
   code: CODE,
   message: string,
@@ -80,10 +80,6 @@ export function notConfigured(message: string) {
 
 export function eventDeliveryUnavailable(message: string) {
   return httpError(503, "EVENT_DELIVERY_UNAVAILABLE", message);
-}
-
-export function desktopUpdateUnavailable(message: string) {
-  return httpError(503, "DESKTOP_UPDATE_UNAVAILABLE", message);
 }
 
 export function insufficientCredits(

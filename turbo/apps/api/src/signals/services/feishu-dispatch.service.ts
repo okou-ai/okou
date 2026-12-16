@@ -124,7 +124,6 @@ const replyNotice$ = command(
       readonly message: FeishuInboundMessage;
       readonly title: string;
       readonly text: string;
-      readonly kind?: "error" | "info" | "success" | "warning";
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -135,7 +134,7 @@ const replyNotice$ = command(
         outbound: buildFeishuNoticeMessage({
           title: args.title,
           text: args.text,
-          kind: args.kind,
+          kind: "success",
         }),
       },
       signal,
@@ -441,7 +440,6 @@ const handleDisconnectCommand$ = command(async function handleDisconnectCommand(
       message: args.message,
       title: "Disconnected",
       text: `Your ${FEISHU_PLATFORMS[args.message.platform ?? "feishu"].name} account has been disconnected and its agent access has been revoked.`,
-      kind: "success",
     },
     signal,
   );
@@ -475,7 +473,6 @@ const handleConnectedCommand$ = command(
             message: args.message,
             title: "Already connected",
             text: `Your ${FEISHU_PLATFORMS[args.message.platform ?? "feishu"].name} account is already connected to ${BRAND_PRESENTATION.brandName}. Send a task to start working with your agent.`,
-            kind: "success",
           },
           signal,
         );

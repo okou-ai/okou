@@ -2527,7 +2527,6 @@ interface MessageCommandsDeps {
   readonly sendEvent$: ChatEventSignals["sendEvent$"];
   readonly queuedEvents$: ChatEventSignals["queuedEvents$"];
   readonly liveRunIds$: ChatEventSignals["liveRunIds$"];
-  readonly forward?: ChatForwardContext;
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
 
@@ -2538,7 +2537,6 @@ function createThreadSubmitMessageSignal({
   cancelDraftSync$,
   flushDraftClear$,
   sendEvent$,
-  forward,
   onOptimisticSend,
 }: MessageCommandsDeps) {
   const optimisticCreateUnsettled$ =
@@ -2602,7 +2600,7 @@ function createThreadSubmitMessageSignal({
         modelSelection.selection,
       );
       await Promise.all([
-        forward ? Promise.resolve() : set(flushDraftClear$, signal),
+        set(flushDraftClear$, signal),
         set(
           sendEvent$,
           {
@@ -2617,7 +2615,6 @@ function createThreadSubmitMessageSignal({
             ...(features[FeatureSwitchKey.RealAgentInPreview]
               ? { realAgentInPreview: true }
               : {}),
-            ...(forward ? { source: forward } : {}),
             ...(onOptimisticSend
               ? {
                   onOptimisticSend: () => {
@@ -2755,7 +2752,6 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly queueDraftSync$: Command<Promise<void>, [AbortSignal]>;
   readonly modelSelection: ReturnType<typeof createModelSelection>;
   readonly messageActions: ReturnType<typeof createThreadMessageActions>;
-  readonly forward?: ChatForwardContext;
   /** Writes in a dialog over another page rather than under the thread. */
   readonly inPlace: boolean;
   readonly connector: ComposerSignals["connector"];
@@ -2766,7 +2762,6 @@ interface ChatThreadComposerContext {
   readonly threadMeta$: Computed<ThreadMeta | null>;
   /** A dialog composer that leaves the thread's saved draft untouched. */
   readonly inPlace?: boolean;
-  readonly forward?: ChatForwardContext;
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
 
@@ -2789,17 +2784,15 @@ function createChatThreadComposerSignals(
     connector: options.connector,
     draft: {
       signals: options.draft,
-      load$: options.forward ? noOpComposerDraftAction$ : options.loadDraft$,
-      save$: options.forward
-        ? noOpComposerDraftAction$
-        : options.queueDraftSync$,
+      load$: options.loadDraft$,
+      save$: options.queueDraftSync$,
     },
     eventSignals: options.chatEvents,
     followup: options.followup,
     threadId: options.chatEvents.threadId,
     voiceDraftTarget: `thread:${options.chatEvents.threadId}`,
     singleLineOnMobile: true,
-    forwardComposer: options.forward !== undefined || options.inPlace,
+    forwardComposer: options.inPlace,
     modelSelection$: composerModelSelection$,
     selectedModelOauthAvailable$: modelSelection.selectedModelOauthAvailable$,
     setModelSelection$: modelSelection.setModelSelection$,
@@ -2832,29 +2825,26 @@ function createThreadComposerSignalsWithContext(
   chatEvents: ChatEventSignals,
   context: ChatThreadComposerContext,
   draft: DraftSignals,
-  persistence: ThreadDraftPersistence,
+  persistence?: ThreadDraftPersistence,
 ): ComposerSignals {
   const connector = createComposerConnectorSignals();
   const modelSelection = createModelSelection(threadId, context.threadMeta$);
   const modelSelectionForSend$ = createModelSelectionForSend(modelSelection);
   const { queueDraftSync$, cancelDraftSync$, flushDraftClear$, loadDraft$ } =
-    context.inPlace
-      ? {
-          queueDraftSync$: noOpComposerDraftAction$,
-          cancelDraftSync$: command(() => {
-            return undefined;
-          }),
-          flushDraftClear$: noOpComposerDraftAction$,
-          loadDraft$: noOpComposerDraftAction$,
-        }
-      : persistence;
+    persistence ?? {
+      queueDraftSync$: noOpComposerDraftAction$,
+      cancelDraftSync$: command(() => {
+        return undefined;
+      }),
+      flushDraftClear$: noOpComposerDraftAction$,
+      loadDraft$: noOpComposerDraftAction$,
+    };
   const messageActions = createThreadMessageActions({
     threadId,
     modelSelectionForSend$,
     queuedEvents$: chatEvents.queuedEvents$,
     liveRunIds$: chatEvents.liveRunIds$,
     draft,
-    forward: context.forward,
     onOptimisticSend: context.onOptimisticSend,
     cancelDraftSync$,
     flushDraftClear$,
@@ -2878,38 +2868,8 @@ function createThreadComposerSignalsWithContext(
             chatEvents,
             context.threadMeta$,
           ),
-    forward: context.forward,
     inPlace: context.inPlace === true,
   });
-}
-
-/**
- * Creates the public composer signals for a chat thread.
- *
- * @public
- */
-export function createThreadComposerSignals(
-  threadId: string,
-  chatEvents: ChatEventSignals,
-  options: {
-    readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
-    readonly inPlace?: boolean;
-  } = {},
-): ComposerSignals {
-  const threadMeta$ = createThreadMeta(threadId);
-  const draft = createDraftSignals();
-  const threadDraft$ = createRemoteChatThreadDraft(threadId);
-  return createThreadComposerSignalsWithContext(
-    threadId,
-    chatEvents,
-    {
-      threadMeta$,
-      onOptimisticSend: options.onOptimisticSend,
-      inPlace: options.inPlace,
-    },
-    draft,
-    createThreadDraftPersistence(threadId, draft, threadDraft$),
-  );
 }
 
 /**
@@ -2949,10 +2909,16 @@ export function createInPlaceThreadComposerSignals(
   onOptimisticSend: (submission: ComposerSubmission) => void,
 ) {
   const chatEvents = createChatEventSignals(threadId);
-  const composer = createThreadComposerSignals(threadId, chatEvents, {
-    onOptimisticSend,
-    inPlace: true,
-  });
+  const composer = createThreadComposerSignalsWithContext(
+    threadId,
+    chatEvents,
+    {
+      threadMeta$: createThreadMeta(threadId),
+      onOptimisticSend,
+      inPlace: true,
+    },
+    createDraftSignals(),
+  );
   const setup$ = command(async ({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     set(composer.setup$, signal);

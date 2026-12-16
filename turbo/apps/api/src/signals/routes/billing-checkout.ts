@@ -533,7 +533,6 @@ const usagePackPaymentPreviewToken$ = command(
           operation: args.operation,
           operationId: args.operationId,
           returnUrl: args.returnUrl,
-          useWriteDb: true,
         },
         signal,
       );

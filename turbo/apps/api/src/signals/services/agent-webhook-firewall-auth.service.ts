@@ -742,16 +742,6 @@ type PreparedRefreshTokenContext = {
   readonly context: RefreshTokenContext;
 };
 
-type PrepareRefreshTokenContextResult =
-  | {
-      readonly ok: true;
-      readonly prepared: PreparedRefreshTokenContext;
-    }
-  | {
-      readonly ok: false;
-      readonly reason: "client-unconfigured" | "not-refreshable";
-    };
-
 type RefreshAccessTokenResult =
   | {
       readonly ok: true;
@@ -760,24 +750,9 @@ type RefreshAccessTokenResult =
     }
   | {
       readonly ok: false;
-      readonly reason:
-        | "client-unconfigured"
-        | "not-refreshable"
-        | "refresh-failed"
-        | "refresh-token-missing"
-        | "source-missing";
+      readonly sourceMissing?: true;
       readonly failureReason?: FirewallAuthFailureReason;
     };
-
-function refreshFailedResult(
-  failureReason?: FirewallAuthFailureReason,
-): RefreshAccessTokenResult {
-  return {
-    ok: false,
-    reason: "refresh-failed",
-    ...(failureReason ? { failureReason } : {}),
-  };
-}
 
 interface RefreshExpiredTokensArgs {
   readonly connectorCatalogSnapshot: ConnectorRuntimeAuthSelection;
@@ -1260,7 +1235,7 @@ function connectorRefreshOutputTargets(
 
 function prepareRefreshTokenContext(
   args: RefreshAccessTokenArgs,
-): PrepareRefreshTokenContextResult {
+): PreparedRefreshTokenContext | null {
   const connectorSlug = args.accessSourceKey;
   const runtimeOutputSecrets = runtimeOutputSecretsForConnector({
     connectorSlug,
@@ -1268,13 +1243,13 @@ function prepareRefreshTokenContext(
     connectorAccessBySlug: args.connectorAccessBySlug,
   });
   if (Object.keys(runtimeOutputSecrets).length === 0) {
-    return { ok: false, reason: "not-refreshable" };
+    return null;
   }
 
   const connectorAccess = args.connectorAccessBySlug.get(connectorSlug);
   if (connectorAccess?.accessMetadata.kind !== "refresh-token") {
     L.debug(`${connectorSlug} does not use refresh-token access, skipping`);
-    return { ok: false, reason: "not-refreshable" };
+    return null;
   }
   const accessMetadata = connectorAccess.accessMetadata;
   const clientConfig = connectorAccess.runtimeMethod.method.client;
@@ -1285,22 +1260,19 @@ function prepareRefreshTokenContext(
     L.debug(
       `${connectorSlug} connector client not configured, skipping token refresh`,
     );
-    return { ok: false, reason: "client-unconfigured" };
+    return null;
   }
 
   return {
-    ok: true,
-    prepared: {
-      connectorId: connectorAccess.connectorId,
-      connectorSlug: connectorAccess.runtimeMethod.connectorSlug,
-      authMethodId: connectorAccess.runtimeMethod.authMethodId,
-      runtimeMethod: connectorAccess.runtimeMethod,
-      ...(authClient ? { authClient } : {}),
-      context: {
-        inputSources: connectorRefreshInputSources(accessMetadata),
-        outputTargets: connectorRefreshOutputTargets(accessMetadata),
-        runtimeOutputSecrets,
-      },
+    connectorId: connectorAccess.connectorId,
+    connectorSlug: connectorAccess.runtimeMethod.connectorSlug,
+    authMethodId: connectorAccess.runtimeMethod.authMethodId,
+    runtimeMethod: connectorAccess.runtimeMethod,
+    ...(authClient ? { authClient } : {}),
+    context: {
+      inputSources: connectorRefreshInputSources(accessMetadata),
+      outputTargets: connectorRefreshOutputTargets(accessMetadata),
+      runtimeOutputSecrets,
     },
   };
 }
@@ -1600,16 +1572,16 @@ const resolveRefreshPublicationLost$ = command(
       ),
     });
     if (!state) {
-      return { ok: false, reason: "source-missing" };
+      return { ok: false, sourceMissing: true };
     }
     if (state.needsReconnect) {
-      return refreshFailedResult("reconnect_required");
+      return { ok: false, failureReason: "reconnect_required" };
     }
     if (
       tokenExpiresAtNeedsRefresh(state.tokenExpiresAt) ||
       nonNullRuntimeOutputValues({ context: prepared.context, state }) === null
     ) {
-      return refreshFailedResult("upstream_provider");
+      return { ok: false, failureReason: "upstream_provider" };
     }
     return currentRefreshAccessResult({
       accessSourceKey: args.accessSourceKey,
@@ -1826,11 +1798,11 @@ const refreshStoredAccessToken$ = command(
       ),
     });
     if (!state) {
-      return { ok: false, reason: "source-missing" };
+      return { ok: false, sourceMissing: true };
     }
 
     if (isExpiredAwsSigninRefreshState(args.prepared, state)) {
-      return refreshFailedResult("reconnect_required");
+      return { ok: false, failureReason: "reconnect_required" };
     }
 
     if (
@@ -1859,11 +1831,7 @@ const refreshStoredAccessToken$ = command(
         },
       );
       return marked
-        ? {
-            ok: false,
-            reason: "refresh-token-missing",
-            failureReason: "reconnect_required",
-          }
+        ? { ok: false, failureReason: "reconnect_required" }
         : set(resolveRefreshPublicationLost$, args.refreshArgs, args.prepared);
     }
 
@@ -1965,7 +1933,12 @@ const refreshPreparedStoredAccessToken$ = command(
         failure,
       );
       return marked
-        ? refreshFailedResult(failure.failureReason)
+        ? {
+            ok: false,
+            ...(failure.failureReason
+              ? { failureReason: failure.failureReason }
+              : {}),
+          }
         : set(resolveRefreshPublicationLost$, refreshArgs, prepared);
     }
 
@@ -1985,7 +1958,7 @@ const refreshPreparedStoredAccessToken$ = command(
         retryAttempted,
         attemptCount,
       });
-      return refreshFailedResult("upstream_provider");
+      return { ok: false, failureReason: "upstream_provider" };
     }
 
     const persistedSecrets = await set(
@@ -2029,13 +2002,13 @@ const refreshAccessTokenForSource$ = command(
     { set },
     args: RefreshAccessTokenArgs,
   ): Promise<RefreshAccessTokenResult> {
-    const preparation = prepareRefreshTokenContext(args);
-    if (!preparation.ok) {
-      return { ok: false, reason: preparation.reason };
+    const prepared = prepareRefreshTokenContext(args);
+    if (!prepared) {
+      return { ok: false };
     }
     return await set(refreshStoredAccessToken$, {
       refreshArgs: args,
-      prepared: preparation.prepared,
+      prepared,
     });
   },
 );
@@ -3202,7 +3175,7 @@ const refreshSelectedTokens$ = command(async function refreshSelectedTokens(
           featureSwitchContext: context.featureSwitchContext,
         });
         if (!refreshResult.ok) {
-          if (refreshResult.reason === "source-missing") {
+          if (refreshResult.sourceMissing) {
             return { accessSourceKey, status: "source-missing" };
           }
           return {

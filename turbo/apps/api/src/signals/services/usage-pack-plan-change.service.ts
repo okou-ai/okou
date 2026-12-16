@@ -3243,14 +3243,13 @@ function currentUsagePackScheduleItems(
       return { priceId, quantity };
     }),
   ]);
-  return actual && expected && usagePackQuantityEntriesMatch(actual, expected)
-    ? (() => {
-        if (!phase.items) {
-          throw new Error("Stripe subscription schedule phase has no items");
-        }
-        return phase.items.map(schedulePhaseItem);
-      })()
-    : usagePackScheduleItems(phase, planPriceId, quantities);
+  if (actual && expected && usagePackQuantityEntriesMatch(actual, expected)) {
+    if (!phase.items) {
+      throw new Error("Stripe subscription schedule phase has no items");
+    }
+    return phase.items.map(schedulePhaseItem);
+  }
+  return usagePackScheduleItems(phase, planPriceId, quantities);
 }
 
 function deferredUsagePackChangeScheduleParams(args: {
@@ -3963,28 +3962,21 @@ export const handleUsagePackSubscriptionChangeInvoicePaid$ = command(
     const hasDeferredChanges =
       planIsDowngrade(root.sourceTier, root.targetTier) ||
       refreshed.allocationChanges.some((change) => {
-        return change.kind === "downgrade" || change.kind === "removal";
+        return (
+          change.kind === "downgrade" ||
+          change.kind === "removal" ||
+          change.stripeScheduleId !== null
+        );
       });
     if (
       hasDeferredChanges ||
-      (await (async () => {
-        if (
-          refreshed.allocationChanges.some((change) => {
-            return change.stripeScheduleId !== null;
-          })
-        ) {
-          return true;
-        }
-        return (
-          refreshed.allocationChanges.length === 0 &&
-          (
-            await db
-              .select()
-              .from(usagePackAllocationChanges)
-              .where(scheduledAllocationCondition(refreshed.subscription.id))
-          ).length > 0
-        );
-      })())
+      (refreshed.allocationChanges.length === 0 &&
+        (
+          await db
+            .select()
+            .from(usagePackAllocationChanges)
+            .where(scheduledAllocationCondition(refreshed.subscription.id))
+        ).length > 0)
     ) {
       await set(
         scheduleDeferredSubscriptionChange$,

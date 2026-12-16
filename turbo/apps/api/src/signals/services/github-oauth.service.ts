@@ -289,32 +289,6 @@ function normalizeGithubUsername(
   return normalized || null;
 }
 
-function githubConnectSignaturePayload(args: {
-  readonly installationId: string;
-  readonly githubUserId: string;
-  readonly timestamp: number;
-  readonly githubUsername?: string | null;
-}): string {
-  return [
-    args.installationId,
-    args.githubUserId,
-    String(args.timestamp),
-    normalizeGithubUsername(args.githubUsername) ?? "",
-  ].join(":");
-}
-
-function signGithubConnectParams(args: {
-  readonly installationId: string;
-  readonly githubUserId: string;
-  readonly timestamp: number;
-  readonly secretsEncryptionKey: string;
-  readonly githubUsername?: string | null;
-}): string {
-  return createHmac("sha256", args.secretsEncryptionKey)
-    .update(githubConnectSignaturePayload(args))
-    .digest("hex");
-}
-
 export function verifyGithubConnectSignature(args: {
   readonly installationId: string;
   readonly githubUserId: string;
@@ -328,7 +302,15 @@ export function verifyGithubConnectSignature(args: {
     return false;
   }
 
-  const expected = signGithubConnectParams(args);
+  const payload = [
+    args.installationId,
+    args.githubUserId,
+    String(args.timestamp),
+    normalizeGithubUsername(args.githubUsername) ?? "",
+  ].join(":");
+  const expected = createHmac("sha256", args.secretsEncryptionKey)
+    .update(payload)
+    .digest("hex");
   return signaturesMatch(args.signature, expected);
 }
 

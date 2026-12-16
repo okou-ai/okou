@@ -168,11 +168,11 @@ export function computeSinceIso(
   return new Date(anchorMs - TIME_RANGE_MS[range]).toISOString();
 }
 
-export function formatShortId(id: string, head = 6, tail = 4): string {
-  if (id.length <= head + tail + 1) {
+export function formatShortId(id: string, head = 6): string {
+  if (id.length <= head + 5) {
     return id;
   }
-  return `${id.slice(0, head)}…${id.slice(-tail)}`;
+  return `${id.slice(0, head)}…${id.slice(-4)}`;
 }
 
 export function formatConnectorSlug(slug: string): string {
@@ -197,7 +197,7 @@ function nonEmptyTrimmed(value: string | null | undefined): string | null {
 }
 
 function formatFallbackResource(prefix: string, id: string | null): string {
-  return id ? `${prefix} ${formatShortId(id, 4, 4)}` : prefix;
+  return id ? `${prefix} ${formatShortId(id, 4)}` : prefix;
 }
 
 function resolveRemoteDeviceResource(

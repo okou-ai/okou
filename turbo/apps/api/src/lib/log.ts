@@ -131,9 +131,9 @@ export function writeNativeTelemetry(
   dataset: string,
   event: Readonly<Record<string, unknown>>,
   level: TelemetryLevel = "info",
-): boolean {
+): void {
   if (!currentRequestRuntime()?.nativeTelemetry) {
-    return false;
+    return;
   }
 
   const record = {
@@ -162,7 +162,6 @@ export function writeNativeTelemetry(
       break;
     }
   }
-  return true;
 }
 
 // ── Axiom integration ────────────────────────────────────────────────────

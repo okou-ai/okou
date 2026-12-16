@@ -1202,7 +1202,7 @@ export const changeArtifactEmailInvitation$ = command(
   },
 );
 
-const mutateArtifactShare$ = command(
+export const mutateArtifactShare$ = command(
   async (
     { set },
     args: OwnedArtifactOwner & {
@@ -1243,19 +1243,6 @@ const mutateArtifactShare$ = command(
           .returning({ role: artifactShares.role });
     signal.throwIfAborted();
     return share ?? null;
-  },
-);
-
-export const changeArtifactShareRole$ = command(
-  async (
-    { set },
-    args: OwnedArtifactOwner & {
-      targetUserId: string;
-      role: ArtifactShareRole;
-    },
-    signal: AbortSignal,
-  ) => {
-    return await set(mutateArtifactShare$, args, signal);
   },
 );
 

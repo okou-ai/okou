@@ -59,23 +59,19 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
         }
         // Recheck the silence: a sandbox that resumed heartbeating since the
         // candidate read still has a runner and keeps its row.
-        const releaseRunIds = silent.map((row) => {
-          return row.runId;
-        });
-        const releaseCondition = lt(
-          activeAgentRuns.lastHeartbeatAt,
-          staleBefore,
+        const plan = runSlotReleasePlan(
+          silent.map((row) => {
+            return row.runId;
+          }),
+          lt(activeAgentRuns.lastHeartbeatAt, staleBefore),
         );
-        const released = await (async () => {
-          const plan = runSlotReleasePlan(releaseRunIds, releaseCondition);
-          if (plan === null) {
-            return [];
-          }
-          return await db
-            .delete(plan.from)
-            .where(plan.where)
-            .returning(plan.returning);
-        })();
+        const released =
+          plan === null
+            ? []
+            : await db
+                .delete(plan.from)
+                .where(plan.where)
+                .returning(plan.returning);
         return { released, silent };
       })(),
     );

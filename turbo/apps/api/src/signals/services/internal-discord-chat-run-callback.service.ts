@@ -240,7 +240,6 @@ export const sendDiscordChatReply$ = command(
             content: canonicalChatEventDeliveryContent(),
             error: canonicalChatEventError(),
             runFailureId: canonicalChatEventRunFailureId(),
-            runId: chatEvents.runId,
           })
           .from(chatEvents)
           .innerJoin(chatThreads, eq(chatThreads.id, chatEvents.chatThreadId))

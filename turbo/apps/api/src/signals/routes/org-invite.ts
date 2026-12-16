@@ -544,7 +544,6 @@ const purchasePreviewInner$ = command(
           operation: "usage_pack_invitation",
           operationId: result.preview.purchaseId,
           returnUrl: body.data.returnUrl,
-          useWriteDb: true,
         },
         signal,
       );

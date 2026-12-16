@@ -2971,10 +2971,8 @@
       "disconnect": "Se déconnecter",
       "disconnecting": "Déconnexion...",
       "edit": "Modifier",
-      "grant": "Accorder",
       "reconnect": "Reconnecter",
       "returnToOkou": "Revenir à Okou",
-      "revoke": "Révoquer",
       "save": "Enregistrer",
       "saving": "Enregistrement...",
       "savingEllipsis": "Enregistrement…",
@@ -3008,7 +3006,6 @@
       "success": "Connecté"
     },
     "card": {
-      "accessFor": "{{action}} l'accès à {{connector}}",
       "connectAria": "Connecter {{connector}}",
       "connected": "Connecté",
       "connectionExpired": "Connexion expirée",

@@ -90,7 +90,6 @@ export type EmailTemplate =
       readonly props: {
         readonly downloadUrl: string;
         readonly expiresAt: string;
-        readonly artifactCount: number;
         readonly unsubscribeUrl?: string;
       };
     }

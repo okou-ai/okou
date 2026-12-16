@@ -23,7 +23,6 @@ interface EnqueueBackgroundJobArgs {
   readonly userId: string;
   readonly orgId: string;
   readonly input: BackgroundJobData;
-  readonly checkpoint?: BackgroundJobData;
 }
 
 /**

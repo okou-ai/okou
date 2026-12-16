@@ -451,7 +451,10 @@ function stripePreviewMetadataForEvent(
 ): readonly (Readonly<Record<string, string>> | null | undefined)[] | null {
   switch (event.kind) {
     case "checkout.session.paid":
-    case "checkout.session.failed": {
+    case "checkout.session.failed":
+    case "customer.subscription.created":
+    case "customer.subscription.updated":
+    case "customer.subscription.deleted": {
       return [event.object.metadata];
     }
     case "invoice.paid": {
@@ -459,11 +462,6 @@ function stripePreviewMetadataForEvent(
         event.object.metadata,
         event.object.parent?.subscription_details?.metadata,
       ];
-    }
-    case "customer.subscription.created":
-    case "customer.subscription.updated":
-    case "customer.subscription.deleted": {
-      return [event.object.metadata];
     }
     default: {
       return null;
@@ -1939,7 +1937,6 @@ const publishConcurrencyInvoice$ = command(
     const db = set(writeDb$);
     const [existing] = await db
       .select({
-        subscriptionId: orgConcurrencySubscriptions.stripeSubscriptionId,
         stripePriceId: orgConcurrencySubscriptions.stripePriceId,
         slots: orgConcurrencySubscriptions.slots,
         rowVersion: sql`${orgConcurrencySubscriptions}.xmin::text`.mapWith(
@@ -2035,18 +2032,6 @@ const publishConcurrencyInvoice$ = command(
     }
 
     return { handled: true, drainOrgId: orgId };
-  },
-);
-
-const reconcileConcurrencyInvoice$ = command(
-  async (
-    { set },
-    prepared: PreparedConcurrencyInvoice,
-  ): Promise<PaidWebhookOutcome> => {
-    // One conditional publication. A contending delivery that changed the
-    // projection makes this one fail as a whole; Stripe redelivers it against
-    // the committed state. No in-process re-run.
-    return await set(publishConcurrencyInvoice$, prepared);
   },
 );
 
@@ -2687,7 +2672,7 @@ const handleConcurrencyInvoicePaid$ = command(
     signal.throwIfAborted();
     return "handled" in prepared
       ? prepared
-      : await set(reconcileConcurrencyInvoice$, {
+      : await set(publishConcurrencyInvoice$, {
           ...prepared,
           invoiceId: invoice.id,
         });

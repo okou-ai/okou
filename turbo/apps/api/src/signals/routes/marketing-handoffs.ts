@@ -162,7 +162,7 @@ const authorizedManifest$ = command(
     if (
       !(await set(
         canReadMarketingContent$,
-        { resourceType: "manifest", resourceHash, subjects: context.subjects },
+        { resourceHash, subjects: context.subjects },
         signal,
       ))
     ) {

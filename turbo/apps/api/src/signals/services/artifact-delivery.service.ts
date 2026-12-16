@@ -215,31 +215,3 @@ export const registerLegacyArtifactFile$ = command(
     );
   },
 );
-
-export const registerLegacyHostedSite$ = command(
-  (
-    { set },
-    args: {
-      readonly alias: string;
-      readonly layout: LinkLayout;
-      readonly pointerKey: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    return set(
-      registerArtifactDelivery$,
-      {
-        alias: args.alias,
-        targetKind: "html",
-        record: {
-          version: 1,
-          kind: "legacy-site",
-          audience: "public",
-          publicBrand: linkLayoutSegment(args.layout),
-          pointerKey: args.pointerKey,
-        },
-      },
-      signal,
-    );
-  },
-);

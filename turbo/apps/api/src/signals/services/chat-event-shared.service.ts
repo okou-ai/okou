@@ -275,7 +275,6 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
           ),
         )
         .returning({
-          id: chatThreads.id,
           archived: chatThreads.archived,
           lastReadAt: chatThreads.lastReadAt,
           prevLastReadAt: previousThread.lastReadAt,

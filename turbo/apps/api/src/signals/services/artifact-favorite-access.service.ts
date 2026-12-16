@@ -47,7 +47,7 @@ import {
 } from "./private-artifact-storage.service";
 import {
   resolveArtifactTargetShare$,
-  resolvePublicArtifactUrl$,
+  lookupPublicArtifactUrl$,
 } from "./artifact-shares.service";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { uploadedArtifactPreviewImageUrl$ } from "./uploaded-artifact.service";
@@ -530,11 +530,12 @@ const favoriteFileLocation$ = command(
     }
     if (!preview) {
       const published = await set(
-        resolvePublicArtifactUrl$,
+        lookupPublicArtifactUrl$,
         { kind: "file", id: args.fileId },
         signal,
       );
-      preview = published ? { url: published.downloadUrl } : null;
+      preview =
+        "unavailable" in published ? null : { url: published.downloadUrl };
     }
     signal.throwIfAborted();
     if (!preview) {

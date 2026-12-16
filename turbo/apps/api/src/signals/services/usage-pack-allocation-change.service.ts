@@ -1481,20 +1481,6 @@ const FINANCIAL_ALLOCATION_CHANGE_STATUSES = [
 const FINANCIAL_PLAN_CHANGE_STATUSES = ["applying", "pending_payment"] as const;
 const OPEN_MIGRATION_STATUSES = ["applying", "revising", "scheduled"] as const;
 
-export type UsagePackConfigurationSyncResult =
-  | { readonly status: "unchanged" | "updated" }
-  | {
-      readonly status: "deferred";
-      readonly reason:
-        | "missing_subscription"
-        | "financial_change_in_flight"
-        | "migration_in_flight"
-        | "stripe_pending_update"
-        | "empty_projection"
-        | "scheduled_plan_change"
-        | "missing_renewal_schedule";
-    };
-
 interface UsagePackConfigurationSource {
   readonly context: UsagePackChangeContext;
   readonly financialChangeInFlight: boolean;
@@ -1773,7 +1759,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
     { set },
     usagePackSubscriptionId: string,
     signal?: AbortSignal,
-  ): Promise<UsagePackConfigurationSyncResult> => {
+  ): Promise<boolean> => {
     const source = await set(
       loadUsagePackConfigurationSource$,
       usagePackSubscriptionId,
@@ -1781,18 +1767,17 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
     );
     const stripeSubscriptionId =
       source?.context.subscription.stripeSubscriptionId;
-    if (!source || !stripeSubscriptionId) {
-      return { status: "deferred", reason: "missing_subscription" };
-    }
-    if (source.financialChangeInFlight) {
-      return { status: "deferred", reason: "financial_change_in_flight" };
-    }
-    if (source.migrationInFlight) {
-      return { status: "deferred", reason: "migration_in_flight" };
+    if (
+      !source ||
+      !stripeSubscriptionId ||
+      source.financialChangeInFlight ||
+      source.migrationInFlight
+    ) {
+      return false;
     }
     const desired = desiredUsagePackConfiguration(source.context);
     if (desired.current.size === 0 || desired.renewal.size === 0) {
-      return { status: "deferred", reason: "empty_projection" };
+      return false;
     }
     const stripe = getStripeClient();
     const subscription = (await stripe.subscriptions.retrieve(
@@ -1801,7 +1786,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
     signal?.throwIfAborted();
     validateStripeSubscriptionIdentity(source.context, subscription);
     if (subscription.pending_update) {
-      return { status: "deferred", reason: "stripe_pending_update" };
+      return false;
     }
     const currentMatches = quantitiesMatch(
       desired.current,
@@ -1820,10 +1805,9 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
           signal,
         );
       }
-      if (!quantitiesMatch(desired.current, desired.renewal)) {
-        return { status: "deferred", reason: "missing_renewal_schedule" };
-      }
-      return { status: currentMatches ? "unchanged" : "updated" };
+      return (
+        quantitiesMatch(desired.current, desired.renewal) && !currentMatches
+      );
     }
     const schedule = await stripe.subscriptionSchedules.retrieve(scheduleId);
     signal?.throwIfAborted();
@@ -1835,7 +1819,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
         subscriptionOtherQuantities(subscription),
       )
     ) {
-      return { status: "deferred", reason: "scheduled_plan_change" };
+      return false;
     }
     if (
       currentMatches &&
@@ -1848,7 +1832,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
         desired.renewal,
       )
     ) {
-      return { status: "unchanged" };
+      return false;
     }
     await syncUsagePackProjection(
       subscription,
@@ -1860,7 +1844,7 @@ export const syncUsagePackSubscriptionConfiguration$ = command(
       },
       signal,
     );
-    return { status: "updated" };
+    return true;
   },
 );
 
@@ -1912,7 +1896,7 @@ export const syncUsagePackSubscriptionConfigurations$ = command(
           });
           continue;
         }
-        if (result.value.status === "updated") {
+        if (result.value) {
           updated += 1;
         }
       }

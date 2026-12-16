@@ -24,16 +24,14 @@ const getUsagePackCredits$ = command(async ({ get }, signal: AbortSignal) => {
     orgId: auth.orgId,
     ...(auth.orgRole === "admin" ? {} : { userId: auth.userId }),
   };
-  const hasUsagePack = await (async () => {
-    const plan = activeUsagePackAllocationReadPlan(allocationArgs);
-    const [allocation] = await db
-      .select(plan.columns)
-      .from(usagePackAllocations)
-      .where(plan.condition)
-      .limit(1);
-    return allocation !== undefined;
-  })();
+  const allocationPlan = activeUsagePackAllocationReadPlan(allocationArgs);
+  const [allocation] = await db
+    .select(allocationPlan.columns)
+    .from(usagePackAllocations)
+    .where(allocationPlan.condition)
+    .limit(1);
   signal.throwIfAborted();
+  const hasUsagePack = allocation !== undefined;
   const at = nowDate();
   if (auth.orgRole === "admin") {
     const plan = organizationUsagePackCreditBalancesReadPlan({

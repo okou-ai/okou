@@ -168,67 +168,64 @@ const classify$ = command(
       ),
     ];
     const db = get(db$);
-    const archived = await (async (): Promise<ReadonlyMap<string, number>> => {
-      const rows = await db
-        .select({
-          chatThreadId: chatEventSnapshots.chatThreadId,
-          lastSeqId: chatEventSnapshots.lastSeqId,
-        })
-        .from(chatEventSnapshots)
-        .where(
-          and(
-            inArray(chatEventSnapshots.chatThreadId, chatThreadIds),
-            eq(
-              chatEventSnapshots.archiveSchemaVersion,
-              CURRENT_CHAT_EVENT_SCHEMA_VERSION,
-            ),
-            sql`${chatEventSnapshots.objectKey} ~ '-[0-9a-f]{64}[.]ndjson[.]gz$'`,
+    const archivedRows = await db
+      .select({
+        chatThreadId: chatEventSnapshots.chatThreadId,
+        lastSeqId: chatEventSnapshots.lastSeqId,
+      })
+      .from(chatEventSnapshots)
+      .where(
+        and(
+          inArray(chatEventSnapshots.chatThreadId, chatThreadIds),
+          eq(
+            chatEventSnapshots.archiveSchemaVersion,
+            CURRENT_CHAT_EVENT_SCHEMA_VERSION,
           ),
-        );
-      const archived = new Map<string, number>();
-      for (const row of rows) {
-        archived.set(
-          row.chatThreadId,
-          Math.max(archived.get(row.chatThreadId) ?? 0, row.lastSeqId),
-        );
-      }
-      return archived;
-    })();
-    const indexed = await (async (): Promise<ReadonlyMap<string, number>> => {
-      const rows = await db
-        .select({
-          chatThreadId: chatEventSearchMessageWatermarks.chatThreadId,
-          indexedSeqId: chatEventSearchMessageWatermarks.indexedSeqId,
-        })
-        .from(chatEventSearchMessageWatermarks)
-        .where(
-          inArray(chatEventSearchMessageWatermarks.chatThreadId, chatThreadIds),
-        );
-      return new Map(
-        rows.map((row) => {
-          return [row.chatThreadId, row.indexedSeqId];
-        }),
+          sql`${chatEventSnapshots.objectKey} ~ '-[0-9a-f]{64}[.]ndjson[.]gz$'`,
+        ),
       );
-    })();
+    const archived = new Map<string, number>();
+    for (const row of archivedRows) {
+      archived.set(
+        row.chatThreadId,
+        Math.max(archived.get(row.chatThreadId) ?? 0, row.lastSeqId),
+      );
+    }
+    const indexedRows = await db
+      .select({
+        chatThreadId: chatEventSearchMessageWatermarks.chatThreadId,
+        indexedSeqId: chatEventSearchMessageWatermarks.indexedSeqId,
+      })
+      .from(chatEventSearchMessageWatermarks)
+      .where(
+        inArray(chatEventSearchMessageWatermarks.chatThreadId, chatThreadIds),
+      );
+    const indexed = new Map(
+      indexedRows.map((row) => {
+        return [row.chatThreadId, row.indexedSeqId];
+      }),
+    );
     const revocations = await set(readInputRevocations$, runlessInputIds);
-    const nonterminal = await (async (): Promise<ReadonlySet<string>> => {
-      if (runIds.length === 0) {
-        return new Set();
-      }
-      const rows = await db
-        .select({ id: activeAgentRuns.runId, status: activeAgentRuns.status })
-        .from(activeAgentRuns)
-        .where(inArray(activeAgentRuns.runId, runIds));
-      return new Set(
-        rows
-          .filter((row) => {
-            return row.status === null || !isTerminalRunStatus(row.status);
-          })
-          .map((row) => {
-            return row.id;
-          }),
-      );
-    })();
+    const nonterminal =
+      runIds.length === 0
+        ? new Set<string>()
+        : new Set(
+            (
+              await db
+                .select({
+                  id: activeAgentRuns.runId,
+                  status: activeAgentRuns.status,
+                })
+                .from(activeAgentRuns)
+                .where(inArray(activeAgentRuns.runId, runIds))
+            )
+              .filter((row) => {
+                return row.status === null || !isTerminalRunStatus(row.status);
+              })
+              .map((row) => {
+                return row.id;
+              }),
+          );
 
     return new Map(
       events.map((event) => {
@@ -313,10 +310,7 @@ const loadRetentionScanStart$ = command(async ({ get }) => {
         - ${CHAT_EVENT_RETENTION_DAYS} * interval '1 day'
       )::timestamp AS cutoff
     `;
-  const rowSchema = cutoffRowSchema;
-  const rows = await (async () => {
-    return parseRawRows(rowSchema, await db.execute(cutoffQuery));
-  })();
+  const rows = parseRawRows(cutoffRowSchema, await db.execute(cutoffQuery));
   const cutoffDate = rows[0]?.cutoff;
   if (cutoffDate === undefined) {
     throw new Error("Chat event retention cutoff query returned no row");
@@ -370,22 +364,18 @@ const retainChatEventPage$ = command(
       const sweepStartedAt = sweepRestarted
         ? currentTime
         : cursor.sweepStartedAt;
-      await (async (): Promise<void> => {
-        const db = set(writeDb$);
-
-        const cursor = {
-          lastCreatedAt: last.createdAt,
-          lastEventId: last.id,
-          sweepStartedAt,
-        };
-        await db
-          .insert(chatEventRetentionCursors)
-          .values({ scopeKey: key, ...cursor })
-          .onConflictDoUpdate({
-            target: chatEventRetentionCursors.scopeKey,
-            set: cursor,
-          });
-      })();
+      const nextCursor = {
+        lastCreatedAt: last.createdAt,
+        lastEventId: last.id,
+        sweepStartedAt,
+      };
+      await set(writeDb$)
+        .insert(chatEventRetentionCursors)
+        .values({ scopeKey: key, ...nextCursor })
+        .onConflictDoUpdate({
+          target: chatEventRetentionCursors.scopeKey,
+          set: nextCursor,
+        });
       signal.throwIfAborted();
     }
 

@@ -273,6 +273,5 @@ export const publishDirectRunCache$ = command(
         },
       },
     ]);
-    return publication;
   },
 );

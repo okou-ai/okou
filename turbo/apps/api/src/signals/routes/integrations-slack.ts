@@ -15,7 +15,7 @@ import { queryOf } from "../context/request";
 import { request$ } from "../context/hono";
 import { slackOrgStatus } from "../services/slack-data.service";
 import { resolveSlackReadInstallation$ } from "../services/slack-read-access.service";
-import { publishSlackAdminSignal$ } from "../services/slack-connect.service";
+import { publishOrgAdminSignal$ } from "../services/integration-oauth-callback";
 import {
   getFileInfo,
   isSlackApiClientError,
@@ -175,7 +175,7 @@ const uninstallSlackIntegration$ = command(
     );
 
     await set(
-      publishSlackAdminSignal$,
+      publishOrgAdminSignal$,
       { orgId: args.orgId, topic: "slack:changed" },
       signal,
     );

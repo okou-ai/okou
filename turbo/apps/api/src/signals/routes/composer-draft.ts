@@ -57,40 +57,30 @@ const patchComposerDraft$ = command(
     const draftUserMessage = bodyResult.data.draftUserMessage;
     const writeDb = set(writeDb$);
     const updatedAt = nowDate();
-    const draft = {
-      userId: auth.userId,
-      orgId: auth.orgId,
-      draftUserMessage,
-      draftAttachments,
-      updatedAt,
-    };
-    await (async () => {
-      const keyPredicate = and(
-        eq(composerDrafts.userId, draft.userId),
-        eq(composerDrafts.orgId, draft.orgId),
-      );
-      if (
-        !draft.draftUserMessage &&
-        !(draft.draftAttachments && draft.draftAttachments.length > 0)
-      ) {
-        await writeDb.delete(composerDrafts).where(keyPredicate);
-        return;
-      }
-
-      const update = {
-        draftUserMessage: draft.draftUserMessage,
-        draftAttachments: draft.draftAttachments,
-        updatedAt: draft.updatedAt,
-      };
-
+    const keyPredicate = and(
+      eq(composerDrafts.userId, auth.userId),
+      eq(composerDrafts.orgId, auth.orgId),
+    );
+    if (
+      !draftUserMessage &&
+      !(draftAttachments && draftAttachments.length > 0)
+    ) {
+      await writeDb.delete(composerDrafts).where(keyPredicate);
+    } else {
       await writeDb
         .insert(composerDrafts)
-        .values(draft)
+        .values({
+          userId: auth.userId,
+          orgId: auth.orgId,
+          draftUserMessage,
+          draftAttachments,
+          updatedAt,
+        })
         .onConflictDoUpdate({
           target: [composerDrafts.userId, composerDrafts.orgId],
-          set: update,
+          set: { draftUserMessage, draftAttachments, updatedAt },
         });
-    })();
+    }
     signal.throwIfAborted();
 
     return { status: 204 as const, body: undefined };

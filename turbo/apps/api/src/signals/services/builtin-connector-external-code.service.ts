@@ -544,59 +544,6 @@ function errorMessage(error: unknown): string {
     : "External-code completion failed";
 }
 
-const createExternalCodeSession$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorSlug: ConnectorSlug;
-      readonly authMethod: ConnectorAuthMethodId;
-      readonly account: ConnectorAccountMutationIntent;
-      readonly sessionToken: string;
-      readonly encryptedProviderState: string;
-      readonly authorizationUrl: string;
-      readonly oauthRequestedScopes: readonly string[];
-      readonly now: Date;
-      readonly expiresAt: Date;
-    },
-    signal: AbortSignal,
-  ) => {
-    return await set(
-      createBuiltinAuthSession$,
-      {
-        table: builtinConnectorExternalCodeSessions,
-        orgId: args.orgId,
-        userId: args.userId,
-        connectorSlug: args.connectorSlug,
-        authMethod: args.authMethod,
-        account: args.account,
-        values: {
-          orgId: args.orgId,
-          userId: args.userId,
-          connectorSlug: args.connectorSlug,
-          authMethod: args.authMethod,
-          status: "pending",
-          sessionTokenHash: hashBuiltinAuthSessionToken(args.sessionToken),
-          encryptedProviderState: args.encryptedProviderState,
-          accountMutation: args.account,
-          authorizationUrl: args.authorizationUrl,
-          oauthRequestedScopes: JSON.stringify(args.oauthRequestedScopes),
-          createdAt: args.now,
-          updatedAt: args.now,
-          expiresAt: args.expiresAt,
-        },
-        supersedableStatuses: SUPERSEDABLE_EXTERNAL_CODE_SESSION_STATUSES,
-        supersededErrorMessage: SUPERSEDED_SESSION_ERROR_MESSAGE,
-        now: args.now,
-        createErrorMessage:
-          "Failed to create external-code authorization session",
-      },
-      signal,
-    );
-  },
-);
-
 export const startBuiltinConnectorExternalCodeSession$ = command(
   async (
     { set },
@@ -657,19 +604,36 @@ export const startBuiltinConnectorExternalCodeSession$ = command(
     signal.throwIfAborted();
 
     const sessionResult = await set(
-      createExternalCodeSession$,
+      createBuiltinAuthSession$,
       {
+        table: builtinConnectorExternalCodeSessions,
         orgId: args.orgId,
         userId: args.userId,
         connectorSlug: resolved.connectorSlug,
         authMethod: resolved.authMethodId,
         account: args.account,
-        sessionToken,
-        encryptedProviderState,
-        authorizationUrl: startResult.authorizationUrl,
-        oauthRequestedScopes: connectorGrantScopes(resolved.method.grant),
+        values: {
+          orgId: args.orgId,
+          userId: args.userId,
+          connectorSlug: resolved.connectorSlug,
+          authMethod: resolved.authMethodId,
+          status: "pending",
+          sessionTokenHash: hashBuiltinAuthSessionToken(sessionToken),
+          encryptedProviderState,
+          accountMutation: args.account,
+          authorizationUrl: startResult.authorizationUrl,
+          oauthRequestedScopes: JSON.stringify(
+            connectorGrantScopes(resolved.method.grant),
+          ),
+          createdAt: now,
+          updatedAt: now,
+          expiresAt,
+        },
+        supersedableStatuses: SUPERSEDABLE_EXTERNAL_CODE_SESSION_STATUSES,
+        supersededErrorMessage: SUPERSEDED_SESSION_ERROR_MESSAGE,
         now,
-        expiresAt,
+        createErrorMessage:
+          "Failed to create external-code authorization session",
       },
       signal,
     );

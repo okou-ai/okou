@@ -331,7 +331,6 @@ class AutomaticOAuthChallengeCaptured extends Error {
 
 interface CapturedUnauthorizedContext {
   readonly response: Response;
-  readonly serverUrl: URL;
   readonly fetchFn: FetchLike;
 }
 

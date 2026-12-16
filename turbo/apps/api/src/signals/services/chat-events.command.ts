@@ -264,14 +264,7 @@ interface NormalSendRequest {
   readonly userId: string;
   readonly orgId: string;
   readonly skipThreadSortTouch?: boolean;
-  readonly requiredOfficialWorkflowIds?: readonly string[];
   readonly getStartedWorkflowId?: string;
-  /**
-   * The request-scoped plan of the authenticated organization, supplied by a
-   * caller inside an auth route whose `orgId` is that organization, so the
-   * send and its model selection share one read.
-   */
-  readonly orgPlanCapabilities?: ExecutionOrgPlan | null;
   /**
    * Route-entry time of `POST /api/chat/events`. A run picked by this request
    * for this input is measured from it; other callers omit it.
@@ -1158,7 +1151,6 @@ function normalSendInputFacts(
     id: event.id,
     userMessage: event.userMessage,
     modelSelection: event.modelSelection,
-    requiredOfficialWorkflowIds: args.requiredOfficialWorkflowIds,
     captureNetworkBodies: Boolean(args.body.captureNetworkBodies),
     ...(args.projectReferences?.length
       ? { projectReferences: args.projectReferences }
@@ -1380,22 +1372,6 @@ function existingSendThreadUpdatePlan(
     events: modelEvents,
   };
 }
-/** Reject a server-owned Official Workflow claim that cannot be authoritative. */
-function assertOfficialSourceClaim(
-  args: Pick<NormalSendArgs, "auth" | "requiredOfficialWorkflowIds">,
-  chatRunSource: ChatRunSourceAnnotation | null,
-): void {
-  if (args.requiredOfficialWorkflowIds?.length === 0) {
-    throw new Error("Official Workflow source claim cannot be empty");
-  }
-  if (
-    args.requiredOfficialWorkflowIds !== undefined &&
-    normalSendTriggerSource(args.auth) === "agent" &&
-    chatRunSource === null
-  ) {
-    throw new Error("Official agent queue source is missing its source Run");
-  }
-}
 /**
  * The stored prompt: an agent-sourced send carries its source Run annotation;
  * an MCP send carries its source part.
@@ -1440,7 +1416,6 @@ function normalSendEvent(params: {
   readonly triggerSource: "web" | "agent";
   readonly chatRunSource: ChatRunSourceAnnotation | null;
   readonly sourceAutonomyBudget: number | null;
-  readonly requiredOfficialWorkflowIds: readonly string[] | undefined;
 }): Extract<
   NewChatEvent,
   {
@@ -1457,11 +1432,6 @@ function normalSendEvent(params: {
     modelSelection: params.modelSelection,
     userMessage: params.userMessage,
     runId: null,
-    ...(params.requiredOfficialWorkflowIds === undefined
-      ? {}
-      : {
-          requiredOfficialWorkflowIds: params.requiredOfficialWorkflowIds,
-        }),
     ...(params.triggerSource === "web"
       ? {
           contextType: "web",
@@ -1474,16 +1444,9 @@ function normalSendEvent(params: {
           ...(params.sourceAutonomyBudget === null
             ? {}
             : { autonomyBudget: params.sourceAutonomyBudget }),
-          ...(params.requiredOfficialWorkflowIds === undefined
-            ? {
-                agentRunContext: {
-                  sourceRunId: params.chatRunSource.runId,
-                },
-              }
-            : {
-                contextType: "agent_run",
-                contextId: webChatContextId(),
-              }),
+          agentRunContext: {
+            sourceRunId: params.chatRunSource.runId,
+          },
         }
       : {}),
   };
@@ -2489,7 +2452,6 @@ function preparedNormalSendEvent(
     triggerSource: normalSendTriggerSource(args.auth),
     chatRunSource,
     sourceAutonomyBudget,
-    requiredOfficialWorkflowIds: args.requiredOfficialWorkflowIds,
   });
 }
 /**
@@ -2553,10 +2515,7 @@ interface NormalSendBootstrap {
 const prepareNormalSendAuthorization$ = command(
   (
     _context,
-    args: Pick<
-      NormalSendArgs,
-      "auth" | "body" | "requiredOfficialWorkflowIds" | "enqueueTiming"
-    > & {
+    args: Pick<NormalSendArgs, "auth" | "body" | "enqueueTiming"> & {
       readonly existingThread:
         Promise<ExistingSendThreadRow | null> | undefined;
       readonly chatRunSource: NormalSendChatRunSourceRead;
@@ -2583,7 +2542,6 @@ const prepareNormalSendAuthorization$ = command(
       if ("response" in source) {
         return source.response;
       }
-      assertOfficialSourceClaim(args, source.source);
       const invalidTemplate = invalidGenerationTemplateSelection(
         args.body.userMessage,
       );
@@ -2614,10 +2572,7 @@ const prepareNormalSendAuthorization$ = command(
 const startNormalSendAttachmentPreparation$ = command(
   (
     { set },
-    args: Pick<
-      NormalSendArgs,
-      "auth" | "body" | "requiredOfficialWorkflowIds" | "enqueueTiming"
-    > & {
+    args: Pick<NormalSendArgs, "auth" | "body" | "enqueueTiming"> & {
       readonly chatRunSource: NormalSendChatRunSourceRead;
       readonly existingThread:
         Promise<ExistingSendThreadRow | null> | undefined;
@@ -2770,7 +2725,6 @@ const startNormalSendReads$ = command(
       readonly body: NormalSendBody;
       readonly requireVisibleThread?: boolean;
       readonly enqueueTiming?: ChatEnqueueTimingCollector;
-      readonly requiredOfficialWorkflowIds?: readonly string[];
       readonly concurrentEnqueueReads?: number;
     },
     signal: AbortSignal,

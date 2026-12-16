@@ -551,7 +551,6 @@ const postFalBuiltInGenerationWebhook$ = command(
     const query = get(falWebhookQuery$);
     if (
       !verifyBuiltInGenerationProviderWebhookToken({
-        provider: "fal",
         generationId: params.generationId,
         visualKey: query.visualKey,
         token: query.token,

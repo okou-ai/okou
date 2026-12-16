@@ -121,7 +121,6 @@ type IndicatorScope = {
   readonly userId: string;
   readonly orgId: string;
   readonly includeActiveUnread: boolean;
-  readonly activeLimit: number;
 };
 type IndicatorThreadRow = {
   readonly threadId: string;
@@ -201,7 +200,7 @@ export function chatIndicators(
         ),
       )
       .orderBy(desc(activeAgentRuns.createdAt), desc(activeAgentRuns.runId))
-      .limit(args.activeLimit);
+      .limit(INDICATOR_UNREAD_LIMIT);
 
     const unreadCutoff = new Date(now() - INDICATOR_UNREAD_LOOKBACK_MS);
     const activeRowIds = activeRows.map((row) => {
@@ -541,11 +540,13 @@ const deleteChatThreadContent$ = command(
       ${args.threadId}::uuid, ${args.userId}, ${args.orgId},
       ${args.eventId ?? null}, ${nowDateSql(sql`NULL::timestamp`)}
     ) AS result`;
-    const rowSchema = deletedThreadRowSchema;
     const result = await (async () => {
       const deletion = await settle(
         (async () => {
-          return parseRawRows(rowSchema, await writeDb.execute(query));
+          return parseRawRows(
+            deletedThreadRowSchema,
+            await writeDb.execute(query),
+          );
         })(),
       );
       if (!deletion.ok) {

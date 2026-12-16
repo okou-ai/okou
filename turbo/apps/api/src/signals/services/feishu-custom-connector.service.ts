@@ -838,66 +838,54 @@ export const ensureManagedFeishuConnector$ = command(
         signal,
       );
       signal.throwIfAborted();
-      const prepared = { connectorId, skill };
-      const reconciliation = set(
-        ensureFeishuCustomConnector$,
-        args,
-        prepared,
+      const outcome = await settle(
+        set(ensureFeishuCustomConnector$, args, { connectorId, skill }, signal),
         signal,
       );
-      const result = await (async () => {
-        const outcome = await settle(reconciliation, signal);
-        if (!outcome.ok) {
-          // The losing statement rolled back atomically. Resolve only the
-          // committed definition winner; do not replay an uncertain publication.
-          if (
-            isUniqueViolation(
-              outcome.error,
-              "idx_org_custom_connectors_org_slug",
-            )
-          ) {
-            const [winner] = await db
-              .select(feishuCustomConnectorIdColumns(args.orgId))
-              .from(feishuOrgInstallations)
-              .where(feishuCustomConnectorIdCondition(args))
-              .limit(1);
-            signal.throwIfAborted();
-            if (winner?.customConnectorId) {
-              return {
-                kind: "stale-target" as const,
-                connectorId: winner.customConnectorId,
-              };
-            }
+      if (!outcome.ok) {
+        // The losing statement rolled back atomically. Resolve only the
+        // committed definition winner; do not replay an uncertain publication.
+        if (
+          isUniqueViolation(outcome.error, "idx_org_custom_connectors_org_slug")
+        ) {
+          const [winner] = await db
+            .select(feishuCustomConnectorIdColumns(args.orgId))
+            .from(feishuOrgInstallations)
+            .where(feishuCustomConnectorIdCondition(args))
+            .limit(1);
+          signal.throwIfAborted();
+          if (winner?.customConnectorId) {
+            connectorId = winner.customConnectorId;
+            continue;
           }
-          throw outcome.error;
         }
-        const attempt = outcome.value;
-        if (attempt.kind === "reconciled" && attempt.connector.runtimeChanged) {
-          await set(
-            publishConnectorRuntimeSyncWakeups$,
-            {
-              scope: { orgId: args.orgId },
-              targets: [
-                {
-                  kind: "custom",
-                  customConnectorId: attempt.connector.connectorId,
-                },
-              ],
-            },
-            signal,
-          );
-        }
-        return attempt;
-      })();
+        throw outcome.error;
+      }
+      const attempt = outcome.value;
+      if (attempt.kind === "reconciled" && attempt.connector.runtimeChanged) {
+        await set(
+          publishConnectorRuntimeSyncWakeups$,
+          {
+            scope: { orgId: args.orgId },
+            targets: [
+              {
+                kind: "custom",
+                customConnectorId: attempt.connector.connectorId,
+              },
+            ],
+          },
+          signal,
+        );
+      }
       signal.throwIfAborted();
-      if (result.kind === "installation-missing") {
+      if (attempt.kind === "installation-missing") {
         return null;
       }
-      if (result.kind === "stale-target") {
-        connectorId = result.connectorId;
+      if (attempt.kind === "stale-target") {
+        connectorId = attempt.connectorId;
         continue;
       }
-      return result.connector.connectorId;
+      return attempt.connector.connectorId;
     }
     return null;
   },

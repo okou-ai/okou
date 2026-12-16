@@ -49,9 +49,8 @@ import {
   SharedThreadArtifactUnavailable,
 } from "./shared-thread-artifact-snapshot.service";
 import {
+  changeSharedThreadArtifactPhase$,
   initializeSharedThreadArtifacts$,
-  prepareSharedThreadArtifactCopies$,
-  publishSharedThreadArtifacts$,
   removeSharedThreadArtifactCopies$,
   sharedThreadArtifactsReadable$,
 } from "./shared-thread-artifacts.service";
@@ -354,7 +353,7 @@ const persistSharedThread$ = command(
         signal,
       );
       if (plan) {
-        await set(prepareSharedThreadArtifactCopies$, plan, signal);
+        await set(changeSharedThreadArtifactPhase$, plan, "copy", signal);
         const finalTitle = await title;
         signal.throwIfAborted();
         const updated = await set(writeDb$)
@@ -370,7 +369,7 @@ const persistSharedThread$ = command(
         if ((updated.rowCount ?? 0) === 0) {
           throw new SharedThreadArtifactUnavailable();
         }
-        await set(publishSharedThreadArtifacts$, plan, signal);
+        await set(changeSharedThreadArtifactPhase$, plan, "publish", signal);
       }
     }
     return await onRejection(persistAndPublish(), async () => {

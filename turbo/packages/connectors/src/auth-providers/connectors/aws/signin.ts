@@ -183,7 +183,6 @@ export async function exchangeAwsSigninAuthorizationCode(
     {
       signinRegion: args.signinRegion,
       operation: "exchange",
-      reconnectOnClientError: true,
       dpopKey: args.dpopKey,
       body: {
         clientId: args.clientId,
@@ -210,7 +209,6 @@ export async function refreshAwsSigninToken(
     {
       signinRegion: args.signinRegion,
       operation: "refresh",
-      reconnectOnClientError: true,
       dpopKey: args.dpopKey,
       body: {
         clientId: args.clientId,
@@ -226,7 +224,6 @@ async function fetchAwsSigninToken(
   args: {
     readonly signinRegion: string;
     readonly operation: "exchange" | "refresh";
-    readonly reconnectOnClientError: boolean;
     readonly dpopKey: string;
     readonly body: Readonly<Record<string, string>>;
   },
@@ -250,7 +247,6 @@ async function fetchAwsSigninToken(
     await throwAwsSigninHttpError({
       response,
       operation: args.operation,
-      reconnectOnClientError: args.reconnectOnClientError,
       body: args.body,
     });
   }
@@ -466,7 +462,6 @@ function base64UrlJson(value: AwsDpopJwtHeader | AwsDpopJwtPayload): string {
 async function throwAwsSigninHttpError(args: {
   readonly response: Response;
   readonly operation: "exchange" | "refresh";
-  readonly reconnectOnClientError: boolean;
   readonly body: Readonly<Record<string, string>>;
 }): Promise<never> {
   const details = await readAwsSigninErrorDetails(
@@ -474,7 +469,6 @@ async function throwAwsSigninHttpError(args: {
     awsSigninSensitiveRequestValues(args.body),
   );
   const oauthError =
-    args.reconnectOnClientError &&
     args.response.status >= 400 &&
     args.response.status < 500 &&
     args.response.status !== 429

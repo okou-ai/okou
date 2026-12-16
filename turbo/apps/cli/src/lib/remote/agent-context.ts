@@ -295,7 +295,6 @@ function publisher(
                 live: viewers > 0,
               },
               new DiagnosticsReader(),
-              true,
               AbortSignal.any([signal, AbortSignal.timeout(1500)]),
             );
             liveRates = viewers ? result?.liveRates : undefined;

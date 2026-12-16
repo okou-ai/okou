@@ -190,11 +190,7 @@ const coverage$ = command(
     });
     signal.throwIfAborted();
     for (const { openId, result } of checked) {
-      if (
-        !result.ok ||
-        result.value.kind === "unknown" ||
-        result.value.kind === "invited"
-      ) {
+      if (!result.ok || result.value.kind === "unknown") {
         unresolved.push(openId);
         continue;
       }

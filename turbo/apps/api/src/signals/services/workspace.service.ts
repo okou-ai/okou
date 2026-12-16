@@ -518,7 +518,7 @@ type SyncSkillsResult =
     }
   | { readonly status: "not_found" };
 
-const syncOwnedSkills$ = command(
+export const syncOwnedSkills$ = command(
   async (
     { set },
     args: {
@@ -606,38 +606,5 @@ const syncOwnedSkills$ = command(
       changed: true,
       revision: updated?.revision ?? existing.revision + 1,
     };
-  },
-);
-
-export const syncHostPersonalSkills$ = command(
-  async (
-    { set },
-    params: {
-      readonly hostId: string;
-      readonly orgId: string;
-      readonly userId: string;
-      readonly skillsHash: string;
-      readonly skills: readonly WorkspaceSkill[];
-    },
-    signal: AbortSignal,
-  ): Promise<SyncSkillsResult> => {
-    return await set(syncOwnedSkills$, params, signal);
-  },
-);
-
-export const syncWorkspaceSkills$ = command(
-  async (
-    { set },
-    params: {
-      readonly hostId: string;
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workspaceId: string;
-      readonly skillsHash: string;
-      readonly skills: readonly WorkspaceSkill[];
-    },
-    signal: AbortSignal,
-  ): Promise<SyncSkillsResult> => {
-    return await set(syncOwnedSkills$, params, signal);
   },
 );

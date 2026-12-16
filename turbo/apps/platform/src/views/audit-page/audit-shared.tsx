@@ -93,29 +93,22 @@ export function useAuditConnector(event: AuditEvent) {
     : undefined;
 }
 
+const AUDIT_CONNECTION_ICONS = {
+  ssh: Terminal,
+  vnc: Monitor,
+  ios: Smartphone,
+  desktop: Laptop,
+} as const;
+
 export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
   const connector = useAuditConnector(event);
   const resource = useAuditResourceLine(event);
-  const Icon = (() => {
-    if (event.type === "connector") {
-      return Plug;
-    }
-    switch (event.connectionKind) {
-      case "ssh": {
-        return Terminal;
-      }
-      case "vnc": {
-        return Monitor;
-      }
-      case "ios": {
-        return Smartphone;
-      }
-      case "desktop":
-      case null: {
-        return Laptop;
-      }
-    }
-  })();
+  const Icon =
+    event.type === "connector"
+      ? Plug
+      : event.connectionKind
+        ? AUDIT_CONNECTION_ICONS[event.connectionKind]
+        : Laptop;
 
   return (
     <span

@@ -132,8 +132,6 @@ const okouTokenPayloadSchema = jwtBaseSchema.extend({
   builtinConnectorSourceIds: record(connectorSlugSchema, uuid()).optional(),
 });
 
-type OkouTokenClaims = Omit<zInfer<typeof okouTokenPayloadSchema>, "scope">;
-
 const cliTokenPayloadSchema = jwtBaseSchema.extend({
   scope: literal("cli"),
   orgId: string().min(1),
@@ -439,18 +437,6 @@ export function generateOkouToken(
   featureEnabled: FeatureEnabled,
   options?: OkouTokenOptions,
 ): string {
-  return signOkouToken(
-    buildOkouTokenClaims(userId, runId, orgId, featureEnabled, options),
-  );
-}
-
-function buildOkouTokenClaims(
-  userId: string,
-  runId: string,
-  orgId: string,
-  featureEnabled: FeatureEnabled,
-  options: OkouTokenOptions | undefined,
-): OkouTokenClaims {
   const nowSeconds = Math.floor(now() / 1000);
   const capabilities: Capability[] = [];
   for (const capability of CAPABILITIES) {
@@ -461,7 +447,8 @@ function buildOkouTokenClaims(
       capabilities.push(capability);
     }
   }
-  return {
+  const payload: zInfer<typeof okouTokenPayloadSchema> = {
+    scope: "okou",
     userId,
     runId,
     orgId,
@@ -478,13 +465,6 @@ function buildOkouTokenClaims(
       : {}),
     iat: nowSeconds,
     exp: nowSeconds + 2 * 60 * 60,
-  };
-}
-
-function signOkouToken(claims: OkouTokenClaims): string {
-  const payload: zInfer<typeof okouTokenPayloadSchema> = {
-    scope: "okou",
-    ...claims,
   };
   return SANDBOX_TOKEN_PREFIX + signJwt(payload);
 }

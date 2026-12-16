@@ -230,7 +230,6 @@ function createBatchSaveCommand(
               {
                 owner: descriptor.owner,
                 connectorSlug: group.connectorSlug,
-                mode: "patch",
                 grants: group.grants,
               },
               signal,
