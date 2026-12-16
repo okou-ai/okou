@@ -2,11 +2,16 @@ import { randomUUID } from "node:crypto";
 
 import { billingUsagePackCreditsContract } from "@okouai/api-contracts/contracts/billing";
 import { orgInviteContract } from "@okouai/api-contracts/contracts/org-member-routes";
-import { describe, expect, it } from "vitest";
+import { http, HttpResponse } from "msw";
+import { Webhook } from "svix";
+import { describe, expect, it, vi } from "vitest";
+import { literal, number, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { now } from "../../../lib/time";
+import { env, mockOptionalEnv } from "../../../lib/env";
+import { now, nowDate } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { orgInviteRoutes } from "../org-invite";
@@ -16,7 +21,12 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
 import { taskProgress } from "./helpers/get-started-progress";
-import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
+import {
+  createBillingWebhookFixture,
+  postSubscriptionInvoicePaid,
+  generatedStripeCustomerId,
+  generatedStripeSubscriptionId,
+} from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
 const api = createAuthOrgBddApi(context);
@@ -52,6 +62,85 @@ function invite(
     headers: api.authenticate(admin),
     body: { email, role: "member" },
   });
+}
+
+async function useClerkTransport() {
+  const { createClerkClient } =
+    await vi.importActual<typeof import("@clerk/backend")>("@clerk/backend");
+  const { verifyWebhook } = await vi.importActual<
+    typeof import("@clerk/backend/webhooks")
+  >("@clerk/backend/webhooks");
+  const { organizations } = createClerkClient({
+    secretKey: env("CLERK_SECRET_KEY"),
+    publishableKey: env("CLERK_PUBLISHABLE_KEY"),
+  });
+  const clerk = context.mocks.clerk;
+  // Forward the route's original arguments, including the configured signing secret.
+  clerk.verifyWebhook.mockImplementation((...args) => {
+    return Reflect.apply(verifyWebhook, undefined, args);
+  });
+  for (const name of [
+    "getOrganization",
+    "updateOrganization",
+    "createOrganizationInvitation",
+  ] as const) {
+    clerk.organizations[name].mockImplementation((...args) => {
+      return Reflect.apply(organizations[name], organizations, args);
+    });
+  }
+}
+
+function serveInvitation(inviter: ApiTestUser, email: string) {
+  const url = `https://api.clerk.com/v1/organizations/${inviter.orgId}`;
+  const workspace = {
+    object: "organization",
+    id: inviter.orgId,
+    created_by: inviter.userId,
+    name: "Invitation workspace",
+    slug: `invite-${randomUUID()}`,
+    max_allowed_memberships: 0,
+  };
+  const invitation = {
+    object: "organization_invitation",
+    id: `orginv_${randomUUID()}`,
+    organization_id: inviter.orgId,
+    email_address: email,
+    role: "org:member",
+  };
+  const requestBody = object({
+    inviter_user_id: literal(inviter.userId),
+    email_address: literal(email),
+    role: literal("org:member"),
+    private_metadata: object({ getStartedClaimId: string().min(1) }),
+  });
+  let privateMetadata: { getStartedClaimId: string } | undefined;
+  server.use(
+    http.get(url, () => {
+      return HttpResponse.json(workspace);
+    }),
+    http.patch(url, async ({ request }) => {
+      const body = object({
+        max_allowed_memberships: number().int().nonnegative(),
+      }).parse(await request.json());
+      workspace.max_allowed_memberships = body.max_allowed_memberships;
+      return HttpResponse.json(workspace);
+    }),
+    http.post(`${url}/invitations`, async ({ request }) => {
+      const body = requestBody.parse(await request.json());
+      privateMetadata = body.private_metadata;
+      return HttpResponse.json({
+        ...invitation,
+        private_metadata: privateMetadata,
+        status: "pending",
+      });
+    }),
+  );
+  return () => {
+    if (!privateMetadata) {
+      throw new Error("Expected an invitation sent to Clerk");
+    }
+    return { ...invitation, private_metadata: privateMetadata };
+  };
 }
 
 describe("get-started invitations", () => {
@@ -94,51 +183,54 @@ describe("get-started invitations", () => {
     });
   });
 
-  it("get-started-invitations-005 counts Clerk acceptance once for the original inviter without paying bonus credits", async () => {
-    const inviter = api.user();
-    api.mockClerkOrg(inviter);
-    await publicPlanLifecycle(context, inviter).update("active");
+  it("get-started-invitations-005 rejects an invalid signature and counts signed acceptance once for the original inviter without paying bonus credits", async () => {
+    const secret = "whsec_" + Buffer.from(randomUUID()).toString("base64");
+    mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", secret);
+    const actor = createBillingWebhookFixture();
+    const inviter = api.user(actor);
+    await postSubscriptionInvoicePaid(context.signal, {
+      ...actor,
+      tier: "pro",
+      customerId: generatedStripeCustomerId(),
+      subscriptionId: generatedStripeSubscriptionId(),
+      currentPeriodEnd: new Date(now() + 30 * 86_400_000),
+    });
+    await flushWaitUntilForTest();
+    await useClerkTransport();
     const email = `invitee_${randomUUID()}@example.test`;
-    const invitationId = `orginv_${randomUUID()}`;
-    context.mocks.clerk.organizations.createOrganizationInvitation.mockResolvedValue(
-      {
-        id: invitationId,
-        emailAddress: email,
-        status: "pending",
-      },
-    );
+    const pending = serveInvitation(inviter, email);
     await accept(invite(inviter, email), [200]);
-    await expect(
-      taskProgress(context, inviter, "invite"),
-    ).resolves.toMatchObject({ completedCount: 0 });
+    const progress = () => {
+      return taskProgress(context, inviter, "invite");
+    };
+    const before = await progress();
+    expect(before).toMatchObject({ completedCount: 0 });
 
     const webhooks = createWebhookCallbackApi(context);
-    webhooks.configureClerkWebhookSecret();
-    const event = {
+    const body = JSON.stringify({
+      object: "event",
       type: "organizationInvitation.accepted",
       data: {
-        id: invitationId,
-        organization_id: inviter.orgId,
+        ...pending(),
+        status: "accepted",
         user_id: `user_${randomUUID()}`,
-        email_address: email,
         updated_at: now(),
       },
+    });
+    const signer = new Webhook(secret);
+    const id = `msg_${randomUUID()}`;
+    const time = nowDate();
+    const headers = {
+      "svix-id": id,
+      "svix-timestamp": String(Math.floor(time.getTime() / 1000)),
+      "svix-signature": signer.sign(id, time, body),
     };
     const credits = setupApp({
       context,
       routes: billingUsagePackCreditsRoutes,
     })(billingUsagePackCreditsContract);
-    async function deliver() {
-      webhooks.verifyNextClerkWebhook(event);
-      await webhooks.requestClerkWebhook(
-        JSON.stringify(event),
-        {
-          "svix-id": `msg_${invitationId}`,
-          "svix-timestamp": String(Math.floor(now() / 1000)),
-          "svix-signature": "v1,signed-by-clerk",
-        },
-        [200],
-      );
+    async function deliver(signedHeaders: typeof headers, status: 200 | 401) {
+      await webhooks.requestClerkWebhook(body, signedHeaders, [status]);
       await flushWaitUntilForTest();
       const balance = await accept(
         credits.get({ headers: api.authenticate(inviter) }),
@@ -147,17 +239,21 @@ describe("get-started invitations", () => {
       expect(balance.body.bonusCredits).toBe(0);
     }
 
-    await deliver();
-    const first = await taskProgress(context, inviter, "invite");
+    // The same JSON with one extra byte has a different signature.
+    await deliver(
+      { ...headers, "svix-signature": signer.sign(id, time, body + " ") },
+      401,
+    );
+    await expect(progress()).resolves.toStrictEqual(before);
+    await deliver(headers, 200);
+    const first = await progress();
     expect(first).toMatchObject({
       completedCount: 1,
       claimedCount: 0,
       earnedCredits: 0,
       pendingCount: 0,
     });
-    await deliver();
-    await expect(
-      taskProgress(context, inviter, "invite"),
-    ).resolves.toStrictEqual(first);
+    await deliver(headers, 200);
+    await expect(progress()).resolves.toStrictEqual(first);
   });
 });
