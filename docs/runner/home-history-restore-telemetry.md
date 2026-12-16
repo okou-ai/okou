@@ -79,11 +79,14 @@ CRLF, as the native readers split on LF. Reject malformed records, unsafe
 links, non-regular files, mount crossings and changes to the selected files
 during extraction.
 
-For Antigravity, SQLite determines the last committed transaction. A rollback
-can leave complete, uncommitted frames after that commit. A restarted WAL
-can also retain frames from a previous checkpoint cycle. Leave both out of
-the snapshot. Reject torn frames or evidence of a skipped current commit.
-An empty WAL contributes no frames and stays out of the copy.
+For Antigravity, SQLite determines the last committed transaction. The copier
+runs `integrity_check` on the private copy before checkpointing to detect
+missing or inconsistent index entries.
+
+A rollback can leave complete, uncommitted frames after the last commit.
+A restarted WAL can also retain frames from a previous checkpoint cycle.
+Leave both out of the snapshot. Reject torn frames or evidence of a skipped
+current commit. An empty WAL contributes no frames and stays out of the copy.
 
 A successful copy returns a private temporary Home and the stored file’s
 length and SHA-256. Dropping it discards the copy. Keep the result and

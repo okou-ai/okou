@@ -603,6 +603,32 @@ fn rejects_unsafe_sources_and_changed_files() {
 }
 
 #[test]
+fn rejects_a_database_whose_index_disagrees_with_the_table() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let path = write(&home, DB, &[]);
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE messages(id TEXT PRIMARY KEY, body TEXT);
+             INSERT INTO messages VALUES ('message-123', 'hello');",
+        )
+        .unwrap();
+    let source = SessionSource::Antigravity(ID.into());
+    let mut bytes = fs::read(&path).unwrap();
+    check_copy(&home, &source, DB, &bytes);
+
+    // Change only one of the two copies of the key, keeping both B-trees readable.
+    let key = b"message-123";
+    let offset = bytes.windows(key.len()).position(|w| w == key).unwrap();
+    bytes[offset] ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    assert_eq!(fs::read(path).unwrap(), bytes);
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
 fn empty_wal_does_not_invalidate_a_standalone_database() {
     let home = tempfile::tempdir().unwrap();
     let path = write(&home, DB, &[]);

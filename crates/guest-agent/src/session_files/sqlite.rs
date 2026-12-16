@@ -125,7 +125,8 @@ fn checkpoint(path: &Path) -> rusqlite::Result<(u64, u64, i64)> {
     )?;
     db.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
     db.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
-    let check: String = db.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+    // A readable index can still omit rows from a restored conversation.
+    let check: String = db.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))?;
     if check != "ok" {
         return Err(rusqlite::Error::InvalidQuery);
     }
