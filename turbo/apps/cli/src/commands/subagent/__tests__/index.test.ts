@@ -81,6 +81,9 @@ vi.mock("node:child_process", async (importOriginal) => {
 const fixture = fileURLToPath(
   new URL("../../../test/fixtures/pi-subagent-child.ts", import.meta.url),
 );
+const responsive = fileURLToPath(
+  new URL("../../../test/fixtures/pi-subagent-responsive.ts", import.meta.url),
+);
 const requestSchema = object({
   model: string(),
   messages: array(object({ role: string() }).passthrough()),
@@ -200,6 +203,9 @@ async function waitForRemoval(directory: string): Promise<void> {
     const watcher = watch(dirname(directory), () => {
       void check().catch(reject);
     });
+    onTestFinished(() => {
+      watcher.close();
+    });
     watcher.on("error", reject);
     const check = async () => {
       try {
@@ -230,6 +236,7 @@ describe("okou subagent", () => {
   let server: Server;
   let requests: ProviderRequest[];
   let pending: Array<(request: ProviderRequest) => void>;
+  let operations: Promise<unknown>[];
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
   let compiled: Awaited<ReturnType<typeof buildProcessEntry>>;
@@ -244,13 +251,15 @@ describe("okou subagent", () => {
 
   async function run(...args: string[]): Promise<string[]> {
     log.mockClear();
-    await createSubagentCommand({
+    const command = createSubagentCommand({
       entry,
       execArgv:
         entry === compiled.entry
           ? []
           : ["--import", import.meta.resolve("tsx")],
     }).parseAsync(["node", "okou", ...args]);
+    operations.push(command);
+    await command;
     return log.mock.calls.map((call) => {
       return String(call[0]);
     });
@@ -270,6 +279,7 @@ describe("okou subagent", () => {
     root = await mkdtemp(join(tmpdir(), "okou-subagent-"));
     helper.root = join(root, "guest-tasks");
     helper.mode = "normal";
+    operations = [];
     requests = [];
     pending = [];
     server = createServer((request, response) => {
@@ -333,6 +343,8 @@ describe("okou subagent", () => {
   });
 
   afterEach(async () => {
+    // A timeout can start teardown before a launch publishes its Guest handle.
+    await Promise.allSettled(operations);
     helper.mode = "normal";
     vi.stubEnv("OKOU_PI_SESSION_ROLE", "parent");
     vi.stubEnv("OKOU_RUN_ID", "run-one");
@@ -429,10 +441,13 @@ describe("okou subagent", () => {
     expect((await run("list")).join("\n")).not.toContain(`${first.pid}`);
   });
 
-  it("routes svc:agent edits by live index and returns final text only to control viewers", async () => {
+  it("routes svc:agent edits by live index and returns final text only to control viewers", async ({
+    signal: testSignal,
+  }) => {
     const node = await piControlFixture();
     vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
     const controller = new AbortController();
+    const signal = AbortSignal.any([testSignal, controller.signal]);
     const publishing = publishSandbox(
       {
         ports: [],
@@ -450,14 +465,27 @@ describe("okou subagent", () => {
           return undefined;
         },
       },
-      controller.signal,
+      signal,
     );
-    try {
+    operations.push(publishing);
+    // Either side can fail while the other is waiting for a socket or a child.
+    const stop = () => {
+      controller.abort();
+    };
+    await Promise.all([publishing.finally(stop), checkRouting().finally(stop)]);
+
+    async function checkRouting() {
       await node.register();
+      signal.throwIfAborted();
+      // Only the edited child needs a model turn. Keep a real process at index 0.
+      entry = responsive;
       await run("start", "check the weather");
-      const first = await nextRequest();
+      signal.throwIfAborted();
+      entry = compiled.entry;
       await run("start", "check the sales");
       const second = await nextRequest();
+      signal.throwIfAborted();
+      expect(JSON.stringify(second.body.messages)).toContain("check the sales");
       const viewer = node.connect();
       const progress = node.connect("S");
       const schema = object({
@@ -520,8 +548,10 @@ describe("okou subagent", () => {
           break;
         }
       }
-      completion(first.response, "sunny");
-      await waitForRemoval(join(root, "run-one", "1"));
+      signal.throwIfAborted();
+      await run("kill", "1");
+      await waitForRemoval(join(root, "run-one", "2"));
+      signal.throwIfAborted();
       expect((await node.connect().next("subagents")).subagents).toContainEqual(
         expect.objectContaining({
           id: 1,
@@ -529,9 +559,6 @@ describe("okou subagent", () => {
           result: "Tuesday: 55 cups",
         }),
       );
-    } finally {
-      controller.abort();
-      await publishing;
     }
   });
 
@@ -605,12 +632,7 @@ describe("okou subagent", () => {
   }); // Kernel escalation and reaping are exercised by the native Guest lane.
 
   it("keeps IDs unique within a Run after completed directories are removed", async () => {
-    entry = fileURLToPath(
-      new URL(
-        "../../../test/fixtures/pi-subagent-responsive.ts",
-        import.meta.url,
-      ),
-    );
+    entry = responsive;
     const first = inspectionSchema.parse(
       JSON.parse((await run("start", "first task"))[0] ?? ""),
     );
