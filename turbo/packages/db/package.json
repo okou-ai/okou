@@ -40,10 +40,6 @@
       "import": "./src/operations/chat-thread-mutation.ts",
       "types": "./src/operations/chat-thread-mutation.ts"
     },
-    "./operations/native-thread-binding": {
-      "import": "./src/operations/native-thread-binding.ts",
-      "types": "./src/operations/native-thread-binding.ts"
-    },
     "./operations/last-thread-run-meta": {
       "import": "./src/operations/last-thread-run-meta.ts",
       "types": "./src/operations/last-thread-run-meta.ts"

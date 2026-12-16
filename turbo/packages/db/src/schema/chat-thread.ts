@@ -6,6 +6,7 @@ import {
   pgTable,
   unique,
   uuid,
+  varchar,
 } from "drizzle-orm/pg-core";
 import { computerUseHosts } from "./computer-use-host";
 import { projects } from "./project";
@@ -20,6 +21,11 @@ export const chatThreads = pgTable(
   "chat_threads",
   {
     ...chatThreadColumns(),
+    // #56988 retired session binding in the application. Older builds still
+    // need these physical columns during rollout and rollback.
+    framework: varchar("framework", { length: 64 }),
+    frameworkSessionId: varchar("framework_session_id", { length: 255 }),
+    frameworkSessionRunId: uuid("framework_session_run_id"),
     // Keep the physical FK until API builds selecting the old column drain
     // and are excluded from rollback. #55727 removed its last reader.
     computerUseHostId: uuid("computer_use_host_id").references(
