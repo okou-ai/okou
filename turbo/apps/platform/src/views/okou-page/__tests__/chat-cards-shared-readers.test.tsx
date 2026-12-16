@@ -559,3 +559,52 @@ test("catalog-reconnect cards for the same account become unavailable together w
   await within(remaining[0]!).findByText(/Personal GitHub/);
   await findEnabledButton("Reconnect", remaining[0]!);
 });
+
+test("connectorAccountAccessChanged updates Slack approval card while sibling GitHub reconnect cards stay ready", async () => {
+  const accounts = new Map([
+    [idA, makeAccount(idA, "Slack A", "connected", "slack")],
+    [idB, makeAccount(idB, "GitHub B", "reconnect-required", "github")],
+    [idC, makeAccount(idC, "GitHub C", "reconnect-required", "github")],
+  ]);
+  const allowedById = new Map([[idA, false]]);
+  installAccounts(accounts, allowedById);
+  const runId = crypto.randomUUID();
+  createChatRunFixtures(context).installRunChat({
+    threadId: RUN_THREAD_ID,
+    chatEvents: [
+      assistantEvent({
+        id: "m1",
+        runId,
+        seqId: 1,
+        text: [
+          approvalUrl(idA, crypto.randomUUID(), "Approve Slack A", "slack"),
+          reconnectUrl(idB, "Reconnect GitHub B"),
+          reconnectUrl(idC, "Reconnect GitHub C"),
+        ].join("\n\n"),
+      }),
+      completedEvent({ id: "d1", runId, seqId: 2 }),
+    ],
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  const approvalCard = await screen.findByTestId(
+    "connector-account-action-card",
+  );
+  const reconnectCards = await screen.findAllByTestId("connector-action-card");
+  expect(reconnectCards).toHaveLength(2);
+  await findEnabledButton("Allow for 1h", approvalCard);
+  for (const card of reconnectCards) {
+    await findEnabledButton("Reconnect", card);
+  }
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscription("connectorAccountAccessChanged"),
+    ).toBeTruthy();
+  });
+
+  allowedById.set(idA, true);
+  context.mocks.ably.trigger("connectorAccountAccessChanged");
+  await findEnabledButton("Continue", approvalCard);
+  for (const card of screen.getAllByTestId("connector-action-card")) {
+    await findEnabledButton("Reconnect", card);
+  }
+});

@@ -21,8 +21,6 @@ import { builtinConnectorAccountProjectionVersion$ } from "../okou-page/connecto
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 
 export interface SharedBuiltinConnectorReaders {
-  readonly accessEventRevision$: Computed<number>;
-  readonly bumpAccessEvent$: Command<void, []>;
   readonly slugRevision: (slug: ConnectorSlug) => Computed<number>;
   readonly catalogItem: (
     slug: ConnectorSlug,
@@ -87,17 +85,11 @@ function createBuiltinConnectionComputed(
   deps: {
     readonly slugRevision$: State<number>;
     readonly connectionRevision$: State<number>;
-    readonly accessEventRevision$: State<number>;
-    readonly accessRevision$: Computed<string> | undefined;
   },
 ): Computed<Promise<ConnectorAccountConnection | null>> {
   return computed(async (get) => {
     get(deps.slugRevision$);
     get(deps.connectionRevision$);
-    get(deps.accessEventRevision$);
-    if (deps.accessRevision$) {
-      get(deps.accessRevision$);
-    }
     get(builtinConnectorAccountProjectionVersion$);
     const result = await accept(
       get(apiClient$)(connectorAccountsContract).connection({
@@ -110,13 +102,7 @@ function createBuiltinConnectionComputed(
   });
 }
 
-export function createSharedBuiltinConnectorReaders(
-  accessRevisionForSlug?: (slug: ConnectorSlug) => Computed<string> | undefined,
-): SharedBuiltinConnectorReaders {
-  const accessEventRevisionState$ = state(0);
-  const accessEventRevision$ = computed((get) => {
-    return get(accessEventRevisionState$);
-  });
+export function createSharedBuiltinConnectorReaders(): SharedBuiltinConnectorReaders {
   const revisionsBySlug = new Map<ConnectorSlug, State<number>>();
   const slugRevisionViews = new Map<ConnectorSlug, Computed<number>>();
   const catalogItemsBySlug = new Map<
@@ -153,11 +139,6 @@ export function createSharedBuiltinConnectorReaders(
       connectionKeyFor(slug, connectionId),
     );
   };
-  const bumpAccessEvent$ = command(({ set }) => {
-    set(accessEventRevisionState$, (revision) => {
-      return revision + 1;
-    });
-  });
   const bumpConnection$ = command(
     ({ set }, slug: ConnectorSlug, connectionId: string) => {
       set(connectionRevisionFor(slug, connectionId), (revision) => {
@@ -198,8 +179,6 @@ export function createSharedBuiltinConnectorReaders(
   });
 
   return {
-    accessEventRevision$,
-    bumpAccessEvent$,
     slugRevision,
     catalogItem(slug) {
       let catalogItem$ = catalogItemsBySlug.get(slug);
@@ -220,8 +199,6 @@ export function createSharedBuiltinConnectorReaders(
         connection$ = createBuiltinConnectionComputed(slug, normalizedId, {
           slugRevision$: slugRevisionState(slug),
           connectionRevision$: connectionRevisionFor(slug, normalizedId),
-          accessEventRevision$: accessEventRevisionState$,
-          accessRevision$: accessRevisionForSlug?.(slug),
         });
         connectionsByKey.set(key, connection$);
       }

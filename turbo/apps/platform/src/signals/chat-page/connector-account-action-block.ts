@@ -214,11 +214,8 @@ interface SharedConnectorAccountActionReaders {
 
 function createSharedConnectorAccountSubscriptions(
   sharedBuiltin: SharedBuiltinConnectorReaders,
+  bumpAccess$: Command<boolean, []>,
 ): Command<void, [AbortSignal]> {
-  const bumpAccess$ = command(({ set }) => {
-    set(sharedBuiltin.bumpAccessEvent$);
-    return false;
-  });
   const accessSubscribed$ = state(false);
   return command(({ get, set }, signal: AbortSignal): void => {
     signal.throwIfAborted();
@@ -244,7 +241,7 @@ function createSharedConnectorAccountSubscriptions(
 function createSharedConnectorAccountPoliciesComputed(
   target: ConnectorAccountSelection["target"],
   deps: {
-    readonly accessEventRevision$: Computed<number>;
+    readonly accessEventRevision$: State<number>;
     readonly targetRev$: State<number>;
     readonly builtinRev$: Computed<number> | undefined;
     readonly accessRevision$: Computed<string> | undefined;
@@ -279,7 +276,7 @@ function createSharedConnectorAccountPoliciesComputed(
 function createSharedConnectorAccountConnectionComputed(
   selection: ConnectorAccountSelection,
   deps: {
-    readonly accessEventRevision$: Computed<number>;
+    readonly accessEventRevision$: State<number>;
     readonly connectionRev$: State<number>;
     readonly builtinRev$: Computed<number> | undefined;
     readonly accessRevision$: Computed<string> | undefined;
@@ -354,9 +351,72 @@ function createConnectorAccountActionStatusComputed(
   });
 }
 
+type TrackedBuiltinConnection = {
+  readonly slug: ConnectorSlug;
+  readonly connectionId: string;
+};
+
+function trackBuiltinConnection(
+  tracked: Map<string, TrackedBuiltinConnection>,
+  slug: ConnectorSlug,
+  connectionId: string,
+): void {
+  const normalizedId = connectionId.toLowerCase();
+  const key = `${slug}:${normalizedId}`;
+  if (!tracked.has(key)) {
+    tracked.set(key, { slug, connectionId: normalizedId });
+  }
+}
+
+function resolveSharedActionConnection(
+  selection: ConnectorAccountSelection,
+  deps: {
+    readonly accessEventRevision$: State<number>;
+    readonly builtinRev$: Computed<number> | undefined;
+    readonly accessRevision$: Computed<string> | undefined;
+    readonly projectionVersion$: Computed<number>;
+  },
+  stateBag: {
+    readonly sharedBuiltin: SharedBuiltinConnectorReaders;
+    readonly trackedBuiltinConnections: Map<string, TrackedBuiltinConnection>;
+    readonly customConnectionCache: Map<
+      string,
+      Computed<Promise<ConnectorAccountConnection | null>>
+    >;
+    readonly customConnectionRevisions: Map<string, State<number>>;
+  },
+): Computed<Promise<ConnectorAccountConnection | null>> {
+  if (selection.target.kind === "builtin") {
+    trackBuiltinConnection(
+      stateBag.trackedBuiltinConnections,
+      selection.target.connectorSlug,
+      selection.connectionId,
+    );
+    return stateBag.sharedBuiltin.connection(
+      selection.target.connectorSlug,
+      selection.connectionId,
+    );
+  }
+  const key = customConnectionKey(selection);
+  let cached = stateBag.customConnectionCache.get(key);
+  if (!cached) {
+    cached = createSharedConnectorAccountConnectionComputed(selection, {
+      ...deps,
+      connectionRev$: getOrCreateRevisionState(
+        stateBag.customConnectionRevisions,
+        key,
+      ),
+    });
+    stateBag.customConnectionCache.set(key, cached);
+  }
+  return cached;
+}
+
 function createSharedConnectorAccountActionReaders(
   sharedBuiltin = createSharedBuiltinConnectorReaders(),
 ): SharedConnectorAccountActionReaders {
+  const accessEventRevision$ = state(0);
+  const trackedBuiltinConnections = new Map<string, TrackedBuiltinConnection>();
   const targetRevisions = new Map<string, State<number>>();
   const customConnectionRevisions = new Map<string, State<number>>();
   const policiesCache = new Map<string, ConnectorAccountPoliciesComputed>();
@@ -369,14 +429,6 @@ function createSharedConnectorAccountActionReaders(
     return getOrCreateRevisionState(
       targetRevisions,
       connectorAccountTargetKey(target),
-    );
-  };
-  const customConnectionRevisionFor = (
-    selection: ConnectorAccountSelection,
-  ) => {
-    return getOrCreateRevisionState(
-      customConnectionRevisions,
-      customConnectionKey(selection),
     );
   };
   const bumpTarget$ = command(
@@ -398,13 +450,37 @@ function createSharedConnectorAccountActionReaders(
           selection.connectionId,
         );
       } else {
-        set(customConnectionRevisionFor(selection), (revision) => {
-          return revision + 1;
-        });
+        set(
+          getOrCreateRevisionState(
+            customConnectionRevisions,
+            customConnectionKey(selection),
+          ),
+          (revision) => {
+            return revision + 1;
+          },
+        );
       }
     },
   );
-  const subscribe$ = createSharedConnectorAccountSubscriptions(sharedBuiltin);
+  const bumpAccess$ = command(({ set }): boolean => {
+    set(accessEventRevision$, (revision) => {
+      return revision + 1;
+    });
+    for (const { slug, connectionId } of trackedBuiltinConnections.values()) {
+      set(sharedBuiltin.bumpConnection$, slug, connectionId);
+    }
+    return false;
+  });
+  const subscribe$ = createSharedConnectorAccountSubscriptions(
+    sharedBuiltin,
+    bumpAccess$,
+  );
+  const connectionState = {
+    sharedBuiltin,
+    trackedBuiltinConnections,
+    customConnectionCache,
+    customConnectionRevisions,
+  };
 
   return {
     hasTarget(target) {
@@ -425,7 +501,7 @@ function createSharedConnectorAccountActionReaders(
       const target = descriptor.selection.target;
       const targetKey = connectorAccountTargetKey(target);
       const sharedDeps = {
-        accessEventRevision$: sharedBuiltin.accessEventRevision$,
+        accessEventRevision$,
         builtinRev$:
           target.kind === "builtin"
             ? sharedBuiltin.slugRevision(target.connectorSlug)
@@ -446,29 +522,14 @@ function createSharedConnectorAccountActionReaders(
         policiesCache.set(targetKey, policies$);
       }
 
-      let connection$: Computed<Promise<ConnectorAccountConnection | null>>;
-      if (target.kind === "builtin") {
-        connection$ = sharedBuiltin.connection(
-          target.connectorSlug,
-          descriptor.selection.connectionId,
-        );
-      } else {
-        const key = customConnectionKey(descriptor.selection);
-        let cached = customConnectionCache.get(key);
-        if (!cached) {
-          cached = createSharedConnectorAccountConnectionComputed(
-            descriptor.selection,
-            {
-              ...sharedDeps,
-              connectionRev$: customConnectionRevisionFor(descriptor.selection),
-            },
-          );
-          customConnectionCache.set(key, cached);
-        }
-        connection$ = cached;
-      }
-
-      return createConnectorAccountActionStatusComputed(connection$, policies$);
+      return createConnectorAccountActionStatusComputed(
+        resolveSharedActionConnection(
+          descriptor.selection,
+          sharedDeps,
+          connectionState,
+        ),
+        policies$,
+      );
     },
   };
 }

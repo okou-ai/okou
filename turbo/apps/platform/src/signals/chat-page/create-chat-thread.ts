@@ -1403,14 +1403,7 @@ function createPagedEventResources({
   const subscriptionResetCardSignals =
     createSubscriptionResetCardSignalsRegistry();
   const receipts$ = createCardInputReceipts(chatEvents.chatEvents$);
-  const sharedBuiltinConnectorReaders = createSharedBuiltinConnectorReaders(
-    (slug) => {
-      return connector.chatAccess.targetRevision({
-        kind: "builtin",
-        connectorSlug: slug,
-      });
-    },
-  );
+  const sharedBuiltinConnectorReaders = createSharedBuiltinConnectorReaders();
   const connectorCardSignals = createConnectorCardSignalsRegistry(
     receipts$,
     sharedBuiltinConnectorReaders,
