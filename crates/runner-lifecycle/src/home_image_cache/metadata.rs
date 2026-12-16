@@ -1,6 +1,5 @@
 use super::fs::{StagingFile, sync_directory};
-use super::types::HomeCacheTerminalStatus;
-use super::{CACHE_FORMAT_VERSION, HOME_DRIVE_LAYOUT, HomeImageCache};
+use super::{CACHE_FORMAT_VERSION, HomeImageCache};
 use crate::error::{LifecycleError, LifecycleResult};
 use crate::storage_fingerprints::StorageFingerprints;
 use runner_types::ids::RunId;
@@ -9,87 +8,6 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use tokio::fs;
 use tracing::warn;
-
-// Rollout compatibility fallback (docs/fallback.md §6.1 / §8):
-// Release 1 continues serializing all 18 v4 fields so pre-Release-1 Runners
-// draining during deployment and pre-Release-1 rollback targets can still
-// decode newly published metadata.json under `deny_unknown_fields`.
-// Surface: existing runner / rollback.
-// Gate (§7): Release 1 deployed, draining pre-Release-1 Runners exited, and
-// `.github/rollback-floors/` excludes pre-Release-1 builds.
-// Removal: delete in Release 2 (#57153).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum HomeCacheState {
-    Current,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum HomeTrust {
-    Clean,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct LegacyV4MetadataWriteFields {
-    pub(super) rootfs_hash: String,
-    pub(super) working_dir: String,
-    pub(super) last_used_at: String,
-    pub(super) last_terminal_status: HomeCacheTerminalStatus,
-    pub(super) allocated_bytes: u64,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct LegacyV4MetadataWrite<'a> {
-    format_version: u32,
-    cache_scope: &'a str,
-    profile_name: &'a str,
-    rootfs_hash: &'a str,
-    reuse_key: &'a str,
-    working_dir: &'a str,
-    fingerprint_scope: &'static str,
-    image_generation: &'a str,
-    last_completed_at: &'a str,
-    last_used_at: &'a str,
-    last_terminal_status: HomeCacheTerminalStatus,
-    home_trust: HomeTrust,
-    logical_image_size_bytes: u64,
-    allocated_bytes: u64,
-    current_image: HomeImageFileIdentity,
-    drive_layout: &'static str,
-    storage_fingerprints: &'a StorageFingerprints,
-    state: HomeCacheState,
-}
-
-// Rollout compatibility fallback (docs/fallback.md §6.1 / §8):
-// Release 1 preserves optional legacy fields on `HomeImageCacheInspectionEntry`
-// when present in 18-field v4 files, while treating missing or differently
-// typed legacy fields in slim/future files as `None`.
-// Surface: existing runner / operator CLI transition.
-// Gate (§7): Release 1 deployed and Release 2 retires these columns from
-// `HomeImageCacheInspectionEntry` and `runner home-image-cache list`.
-// Removal: delete in Release 2 (#57153).
-#[derive(Debug, Default)]
-pub(super) struct LegacyInspectionFields {
-    pub(super) rootfs_hash: Option<String>,
-    pub(super) working_dir: Option<String>,
-    pub(super) last_used_at: Option<String>,
-    pub(super) last_terminal_status: Option<HomeCacheTerminalStatus>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawLegacyInspectionFields {
-    #[serde(default)]
-    rootfs_hash: Option<serde_json::Value>,
-    #[serde(default)]
-    working_dir: Option<serde_json::Value>,
-    #[serde(default)]
-    last_used_at: Option<serde_json::Value>,
-    #[serde(default)]
-    last_terminal_status: Option<serde_json::Value>,
-}
 
 /// The only authority selecting an immutable generation image.
 /// Core identity fields are strictly validated; `storageFingerprints` is an
@@ -229,48 +147,8 @@ impl HomeImageCache {
         parse_home_cache_metadata(&bytes, path)
     }
 
-    pub(super) async fn read_metadata_file_for_inspection(
-        &self,
-        path: &Path,
-    ) -> LifecycleResult<(HomeCacheMetadata, LegacyInspectionFields)> {
-        let bytes = runner_host::state_file::read_to_bytes_required(
-            path,
-            runner_host::state_file::HOME_METADATA_MAX_BYTES,
-            runner_host::state_file::OwnerCheck::None,
-        )
-        .await?;
-        let metadata = parse_home_cache_metadata(&bytes, path)?;
-        let legacy = parse_legacy_inspection_fields(&bytes);
-        Ok((metadata, legacy))
-    }
-
-    /// Serialize the bounded Release 1 18-field v4 payload so draining
-    /// pre-Release-1 Runners and rollback targets remain compatible.
-    pub(super) fn serialize_legacy_v4_metadata(
-        metadata: &HomeCacheMetadata,
-        legacy: &LegacyV4MetadataWriteFields,
-    ) -> LifecycleResult<Vec<u8>> {
-        let payload = LegacyV4MetadataWrite {
-            format_version: metadata.format_version,
-            cache_scope: &metadata.cache_scope,
-            profile_name: &metadata.profile_name,
-            rootfs_hash: &legacy.rootfs_hash,
-            reuse_key: &metadata.reuse_key,
-            working_dir: &legacy.working_dir,
-            fingerprint_scope: "/home/user",
-            image_generation: &metadata.image_generation,
-            last_completed_at: &metadata.last_completed_at,
-            last_used_at: &legacy.last_used_at,
-            last_terminal_status: legacy.last_terminal_status,
-            home_trust: HomeTrust::Clean,
-            logical_image_size_bytes: metadata.current_image.len,
-            allocated_bytes: legacy.allocated_bytes,
-            current_image: metadata.current_image,
-            drive_layout: HOME_DRIVE_LAYOUT,
-            storage_fingerprints: &metadata.storage_fingerprints,
-            state: HomeCacheState::Current,
-        };
-        serde_json::to_vec(&payload)
+    pub(super) fn serialize_metadata(metadata: &HomeCacheMetadata) -> LifecycleResult<Vec<u8>> {
+        serde_json::to_vec(metadata)
             .map_err(|e| LifecycleError::Internal(format!("serialize home metadata: {e}")))
     }
 
@@ -284,8 +162,7 @@ impl HomeImageCache {
         run_id: RunId,
         metadata: HomeCacheMetadata,
     ) -> LifecycleResult<()> {
-        let bytes = serde_json::to_vec(&metadata)
-            .map_err(|e| LifecycleError::Internal(format!("serialize home metadata: {e}")))?;
+        let bytes = Self::serialize_metadata(&metadata)?;
         self.write_metadata_bytes_with_progress(key, run_id, &metadata, &bytes, &mut None)
             .await
     }
@@ -418,26 +295,6 @@ fn decode_storage_fingerprints(raw: Option<serde_json::Value>, path: &Path) -> S
         return StorageFingerprints::default();
     }
     decoded
-}
-
-fn parse_legacy_inspection_fields(bytes: &[u8]) -> LegacyInspectionFields {
-    let Ok(raw) = serde_json::from_slice::<RawLegacyInspectionFields>(bytes) else {
-        return LegacyInspectionFields::default();
-    };
-    LegacyInspectionFields {
-        rootfs_hash: raw
-            .rootfs_hash
-            .and_then(|value| serde_json::from_value(value).ok()),
-        working_dir: raw
-            .working_dir
-            .and_then(|value| serde_json::from_value(value).ok()),
-        last_used_at: raw
-            .last_used_at
-            .and_then(|value| serde_json::from_value(value).ok()),
-        last_terminal_status: raw
-            .last_terminal_status
-            .and_then(|value| serde_json::from_value(value).ok()),
-    }
 }
 
 pub(super) fn validate_metadata_structure(metadata: &HomeCacheMetadata) -> LifecycleResult<()> {

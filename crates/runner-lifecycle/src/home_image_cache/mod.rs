@@ -70,7 +70,6 @@ pub use watcher::{HomeCacheChange, HomeCacheWatcher};
 // v4 owns .agents/memory and exposes a symlink at the former Codex mount.
 // Neither reader may reuse the other layout, including after rollback.
 const CACHE_FORMAT_VERSION: u32 = 4;
-const HOME_DRIVE_LAYOUT: &str = runner_host::paths::HOME_DRIVE_LAYOUT;
 const GIB: u64 = 1024 * 1024 * 1024;
 const MIN_FREE_BYTES_FLOOR: u64 = 50 * GIB;
 /// Fixed free-space reserve shared by cache publication and runtime allocation.

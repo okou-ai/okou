@@ -262,13 +262,13 @@ async fn required_retry_rejects_changed_metadata_after_rename() {
     enum TamperMode {
         ValidStorageFingerprints,
         CorruptStorageFingerprints,
-        MutatedLegacyField,
+        InjectedUnknownField,
     }
 
     for mode in [
         TamperMode::ValidStorageFingerprints,
         TamperMode::CorruptStorageFingerprints,
-        TamperMode::MutatedLegacyField,
+        TamperMode::InjectedUnknownField,
     ] {
         let f = Fixture::new().await;
         let old = f.commit("retry", b"old", "2026-10-16T10:00:00Z").await;
@@ -294,8 +294,8 @@ async fn required_retry_rejects_changed_metadata_after_rename() {
             TamperMode::CorruptStorageFingerprints => {
                 raw["storageFingerprints"] = serde_json::json!("corrupted");
             }
-            TamperMode::MutatedLegacyField => {
-                raw["driveLayout"] = serde_json::json!("tampered-layout");
+            TamperMode::InjectedUnknownField => {
+                raw["unexpectedField"] = serde_json::json!("tampered");
             }
         }
         // Rewrite in place so the retained metadata inode still matches.

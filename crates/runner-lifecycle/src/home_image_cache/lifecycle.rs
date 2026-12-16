@@ -20,7 +20,7 @@ use runner_types::types::{
 
 use super::entry::is_cache_key_name;
 use super::fs::{
-    allocated_bytes, has_copy_headroom, local_timestamp, remove_home_cache_path_if_exists,
+    allocated_bytes, has_copy_headroom, remove_home_cache_path_if_exists,
     remove_non_directory_home_cache_entry,
 };
 use super::metadata::{HomeCacheMetadata, HomeCacheScopeClassification};
@@ -112,12 +112,9 @@ struct HomeImagePromotionInput<'a> {
     run_id: RunId,
     cache_key: &'a str,
     profile_name: &'a str,
-    rootfs_hash: &'a str,
     reuse_key: &'a str,
-    working_dir: &'a str,
     active_image: &'a Path,
     image_size_bytes: u64,
-    terminal_status: HomeCacheTerminalStatus,
     completed_at: &'a str,
     storage_fingerprints: &'a StorageFingerprints,
 }
