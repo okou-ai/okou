@@ -1,6 +1,9 @@
 import { pricingManagement$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { billingEntryAttribution$ } from "../../../../signals/billing-attribution.ts";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { computersEnabled$ } from "../../../../signals/computers.ts";
 import { ArrowLeft, CalendarDays, Check, X } from "lucide-react";
 import {
@@ -102,7 +105,6 @@ interface UsagePackPlan {
   readonly tier: UsagePackPlanTier;
   readonly basePriceUsd: number;
   readonly image: string;
-  readonly popular: boolean;
 }
 
 interface MemberDisplay {
@@ -139,13 +141,11 @@ function useUsagePackPlans() {
       tier: "pro",
       basePriceUsd: 0,
       image: planProImg,
-      popular: true,
     },
     {
       tier: "team",
       basePriceUsd: teamBasePriceUsd ?? 160,
       image: planTeamImg,
-      popular: false,
     },
   ] as const satisfies readonly UsagePackPlan[];
 }
@@ -1039,16 +1039,41 @@ function planHighlightsLabel(tier: UsagePackPlanTier): string {
       });
 }
 
-function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
+function PlanHighlights({
+  tier,
+  security,
+}: {
+  readonly tier: UsagePackPlanTier;
+  readonly security: boolean;
+}) {
+  const switches = useLoadable(featureSwitches$);
   const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
+  const highlights = [...planHighlights(computers, tier, numberFormat)];
+  if (security && tier === "team") {
+    if (
+      switches.state === "hasData" &&
+      switches.data[FeatureSwitchKey.ComputerAccessLimit]
+    ) {
+      highlights.unshift(
+        i18n.t(($) => {
+          return $.settings.workspace.security.computerLimit;
+        }),
+      );
+    }
+    highlights.unshift(
+      i18n.t(($) => {
+        return $.settings.workspace.security.title;
+      }),
+    );
+  }
   return (
     <div className="mt-5">
       <p className="text-xs font-medium text-muted-foreground">
         {planHighlightsLabel(tier)}
       </p>
       <ul className="mt-3 flex flex-col gap-2">
-        {planHighlights(computers, tier, numberFormat).map((item) => {
+        {highlights.map((item) => {
           return (
             <li
               key={item}
@@ -1081,13 +1106,15 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
 function PlanSelectionCard({
   action,
   catalog,
-  divided,
+  primary,
+  security,
   onAction,
   plan,
 }: {
   readonly action: PlanSelectionAction | "loading";
   readonly catalog: readonly MemberUsagePackOption[] | null;
-  readonly divided: boolean;
+  readonly primary: boolean;
+  readonly security: boolean;
   readonly onAction: () => void;
   readonly plan: UsagePackPlan;
 }) {
@@ -1128,7 +1155,7 @@ function PlanSelectionCard({
         { plan: name },
       )}
       className={`flex flex-col p-6 sm:row-span-5 sm:grid sm:grid-rows-subgrid ${
-        divided
+        !primary
           ? "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"
           : ""
       }`}
@@ -1162,7 +1189,7 @@ function PlanSelectionCard({
         </div>
       )}
 
-      <PlanHighlights tier={plan.tier} />
+      <PlanHighlights tier={plan.tier} security={security} />
 
       {/* The action closes the column, under everything it buys. */}
       <div className="mt-auto pt-6">
@@ -1171,7 +1198,7 @@ function PlanSelectionCard({
         ) : (
           <Button
             type="button"
-            variant={plan.popular ? "default" : "outline"}
+            variant={primary ? "default" : "outline"}
             className="h-10 w-full text-sm font-medium"
             disabled={action === "disabled" || action === "unavailable"}
             onClick={onAction}
@@ -1507,7 +1534,10 @@ function PlanSelectionStep({
     targetTier: UsagePackPlanTier,
   ) => PlanSelectionAction;
 }) {
-  const plans = useUsagePackPlans();
+  const security =
+    useGet(billingEntryAttribution$)?.entry_point === "workspace_security";
+  const [pro, team] = useUsagePackPlans();
+  const plans = security ? [team, pro] : [pro, team];
   return (
     /* No panel border inside the dialog frame -- the only rule between the two
        plans is the hairline the second column carries, and it runs the full
@@ -1525,7 +1555,8 @@ function PlanSelectionStep({
               key={plan.tier}
               action={action}
               catalog={catalog}
-              divided={index > 0}
+              primary={index === 0}
+              security={security}
               plan={plan}
               onAction={() => {
                 if (action !== "loading") {

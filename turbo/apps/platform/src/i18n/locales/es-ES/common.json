@@ -6060,13 +6060,14 @@
         "computerDays": "{{days}} días",
         "computerDescription": "Se aplica a todos los ordenadores, incluidos los compartidos. Reducir el límite también acorta los accesos vigentes.",
         "computerLimit": "Duración máxima del acceso a ordenadores",
+        "computerUpgradeDescription": "Limita el tiempo de acceso a todos los equipos, incluidos los compartidos.",
         "description": "Tras 10 minutos, los miembros deben volver a verificar su identidad antes de conceder acceso o abrir un terminal o escritorio remoto.",
         "limitFailed": "No se ha podido guardar el límite de acceso.",
         "noLimit": "Sin límite",
         "sectionTitle": "Seguridad",
         "title": "Verificación para acciones sensibles",
         "upgrade": "Mejorar a Team",
-        "upgradeDescription": "Mejora a Team para exigir la verificación de identidad en acciones sensibles."
+        "upgradeDescription": "Pide a los miembros que verifiquen su identidad antes de conceder acceso o abrir una terminal o un escritorio remoto."
       },
       "toasts": {
         "deleted": "Espacio de trabajo eliminado",
