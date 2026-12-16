@@ -253,7 +253,6 @@ export interface ApiTestMocks {
       readonly info: AsyncMock;
       readonly identities: Map<string, SlackFixtureIdentity>;
     };
-    readonly fetchFile: AsyncMock;
   };
   readonly stripe: {
     readonly events: {
@@ -368,7 +367,7 @@ interface ResendClientMock {
 }
 type SlackWebClientMock = Omit<
   ApiTestMocks["slack"],
-  "fetchFile" | "createClient" | "useRealClient"
+  "createClient" | "useRealClient"
 >;
 type AxiomLoggerMock = Omit<ApiTestMocks["axiomLogging"], "useRealTransport">;
 type AxiomJSTransportMock = Readonly<Record<string, never>>;
@@ -480,7 +479,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       info: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       identities: new Map<string, SlackFixtureIdentity>(),
     },
-    fetchFile: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   };
 
   const stripe = {
@@ -1432,16 +1430,6 @@ vi.mock("@slack/web-api", async (importOriginal) => {
   };
 });
 
-vi.mock("../signals/external/slack-file-fetcher", async () => {
-  const actual = await vi.importActual<
-    typeof import("../signals/external/slack-file-fetcher")
-  >("../signals/external/slack-file-fetcher");
-  return {
-    ...actual,
-    fetchSlackFile: apiTestMocks.slack.fetchFile,
-  };
-});
-
 vi.mock("../signals/external/telegram-client", async () => {
   const actual = await vi.importActual<
     typeof import("../signals/external/telegram-client")
@@ -1757,7 +1745,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.slack.views.update.mockReset();
   apiTestMocks.slack.users.info.mockReset();
   apiTestMocks.slack.users.identities.clear();
-  apiTestMocks.slack.fetchFile.mockReset();
   apiTestMocks.stripe.paymentMethods.list.mockReset();
   apiTestMocks.stripe.paymentMethods.list.mockResolvedValue({ data: [] });
   apiTestMocks.stripe.invoices.list.mockReset();
