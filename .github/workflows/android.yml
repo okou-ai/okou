@@ -650,3 +650,54 @@ jobs:
         with:
           path: ~/.gradle/android-build
           key: android-gradle-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  test-compilation-probe:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/perf/issue-56895-android-test-cache'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - *android-checkout
+      - *android-complete-history
+      - *android-java
+      - *android-sdk
+      - name: Cold Debug producer with test compilation
+        working-directory: android
+        shell: bash
+        run: |
+          export GRADLE_USER_HOME="$RUNNER_TEMP/probe-producer"
+          bash scripts/check.sh --no-daemon \
+            --exclude-task :app:testDebugUnitTest --exclude-task :app:assembleDebug --stacktrace \
+            :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin
+      - name: Transfer only hash-named task outputs into a fresh Gradle home
+        working-directory: android
+        shell: bash
+        run: |
+          export GRADLE_USER_HOME="$RUNNER_TEMP/probe-reader"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, runpy, subprocess
+          cache = runpy.run_path("scripts/gradle-cache.py")
+          tmp = Path(os.environ["RUNNER_TEMP"])
+          producer = tmp / "probe-producer"
+          root = cache["BUILD_CACHE"]
+          files = [p.relative_to(producer) for p in (producer / root).iterdir() if cache["BUILD_ENTRY"].fullmatch(p.name)]
+          assert files
+          archive = tmp / "debug.tar.zst"
+          subprocess.run(["tar", "--zstd", "--hard-dereference", "-cf", archive, *files], cwd=producer, check=True)
+          print("Archive bytes", archive.stat().st_size)
+          assert archive.stat().st_size <= cache["MAX_BUILD_ARCHIVE"]
+          print("Restored entries", cache["unpack"](archive, tmp / "probe-stage", "debug"))
+          PY
+      - name: Check both compile hits with fresh project state and shard inputs
+        working-directory: android
+        shell: bash
+        run: |
+          export GRADLE_USER_HOME="$RUNNER_TEMP/probe-reader"
+          ./gradlew clean :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin \
+            --no-daemon --console=plain --project-cache-dir "$RUNNER_TEMP/probe-project" \
+            -Pokou.debugUnitTestForks=2 -Pokou.debugUnitTestShardCount=3 -Pokou.debugUnitTestShardIndex=1 \
+            -Pandroid.testInstrumentationRunnerArguments.shardIndex=1 \
+            -Pandroid.testInstrumentationRunnerArguments.numShards=3 \
+            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect | tee "$RUNNER_TEMP/reader.log"
+          grep -F '> Task :app:compileDebugUnitTestKotlin FROM-CACHE' "$RUNNER_TEMP/reader.log"
+          grep -F '> Task :app:compileDebugAndroidTestKotlin FROM-CACHE' "$RUNNER_TEMP/reader.log"
