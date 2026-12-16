@@ -657,7 +657,11 @@ class BrowserUserActionCardTest {
         BrowserUserActionFixture().use { api ->
             api.response = browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
             api.composer.disconnectSend = true
-            render(api, changes) { BrowserUserActionCard(browserInputRequest) }
+            var cardsRef: ConversationActionCards? = null
+            render(api, changes) {
+                cardsRef = LocalConversationActionCards.current
+                BrowserUserActionCard(browserInputRequest)
+            }
             compose.waitUntilAtLeastOneExists(hasText("Input applied"), 5_000)
             compose.onNodeWithText("Continue").assertIsDisplayed().assertIsEnabled()
 
@@ -672,7 +676,10 @@ class BrowserUserActionCardTest {
                 )
             }
             compose.waitUntil(5_000) {
-                api.requests.count { it.method == "GET" } > getsBeforeFirstFailure
+                api.requests.count { it.method == "GET" } > getsBeforeFirstFailure &&
+                    cardsRef?.browserUserActions?.currentEntry(browserInputRequest)?.let {
+                        it.operation == null && it.problem == BrowserActionProblem.ReadFailed
+                    } == true
             }
             compose.waitForIdle()
             compose.onNodeWithText("Input applied").assertIsDisplayed()
@@ -691,7 +698,10 @@ class BrowserUserActionCardTest {
                 )
             }
             compose.waitUntil(5_000) {
-                api.requests.count { it.method == "GET" } > getsBeforeSecondFailure
+                api.requests.count { it.method == "GET" } > getsBeforeSecondFailure &&
+                    cardsRef?.browserUserActions?.currentEntry(browserInputRequest)?.let {
+                        it.operation == null && it.problem == BrowserActionProblem.ReadFailed
+                    } == true
             }
             compose.waitForIdle()
             compose.onNodeWithText("Couldn’t send the follow-up.").assertIsDisplayed()
