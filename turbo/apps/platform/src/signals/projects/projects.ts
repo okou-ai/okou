@@ -202,6 +202,12 @@ export const projects$ = computed((get) => {
   return pendingOrders.size ? projects.sort(compareProjectSortOrder) : projects;
 });
 
+export const unarchivedProjects$ = computed((get) => {
+  return get(projects$).filter((project) => {
+    return !project.archived;
+  });
+});
+
 /**
  * Projects created on this page that the server has not persisted yet. A chat
  * cannot start inside one until its creation lands.
