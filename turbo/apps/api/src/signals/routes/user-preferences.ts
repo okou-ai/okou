@@ -30,7 +30,7 @@ function isValidUserLocale(locale: string | null): locale is UserLocale {
 
 const updateUserPreferencesBody$ = bodyResultOf(userPreferencesContract.update);
 
-const getUserPreferencesInner$ = computed(async (get): Promise<unknown> => {
+export const userPreferencesResponse$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
   const preferences = await get(
     userPreferences({ orgId: auth.orgId, userId: auth.userId }),
@@ -245,7 +245,7 @@ export const userPreferencesRoutes: readonly RouteEntry[] = [
   },
   {
     route: userPreferencesContract.get,
-    handler: authRoute(orgAuth, getUserPreferencesInner$),
+    handler: authRoute(orgAuth, userPreferencesResponse$),
   },
   {
     route: userPreferencesContract.update,

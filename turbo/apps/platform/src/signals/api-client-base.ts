@@ -80,7 +80,7 @@ function takeBootstrapResponse(
   requestUrl: string,
   baseUrl: string,
 ): {
-  readonly status: 200;
+  readonly status: 200 | 409;
   readonly body: unknown;
   readonly headers: Headers;
 } | null {
@@ -93,12 +93,11 @@ function takeBootstrapResponse(
     return null;
   }
 
-  // The Worker emits this inert script after parsing a successful JSON API
-  // response. Parsing here makes it the first response for the same request.
+  // Bootstrap can also carry the preferences initialization response (409).
   const body: unknown = JSON.parse(script.textContent ?? "");
   const headers = new Headers({ "Content-Type": "application/json" });
   script.remove();
-  return { status: 200, body, headers };
+  return { status: script.dataset.status === "409" ? 409 : 200, body, headers };
 }
 
 export function createAuthedContractClient<T extends ClientRouter>(

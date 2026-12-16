@@ -119,6 +119,7 @@ import { emailSubscriptionRoutes } from "./routes/email-subscription";
 import { notificationsRoutes } from "./routes/notifications";
 import { emailUnsubscribeRoutes } from "./routes/email-unsubscribe";
 import { featureSwitchesRoutes } from "./routes/feature-switches";
+import { appBootstrapRoutes } from "./routes/app-bootstrap";
 import { featureGuidesRoutes } from "./routes/feature-guides";
 import { feishuBrowserConnectRoutes } from "./routes/feishu-browser-connect";
 import { feishuConnectRoutes } from "./routes/feishu-connect";
@@ -392,6 +393,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...integrationsEmailUploadCompleteRoutes,
   ...integrationsEmailSessionRoutes,
   ...featureSwitchesRoutes,
+  ...appBootstrapRoutes,
   ...featureGuidesRoutes,
   ...hostRoutes,
   ...artifactAccessRoutes,
