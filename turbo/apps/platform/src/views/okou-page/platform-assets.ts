@@ -66,7 +66,7 @@ export const planTeamImg = r2ImageTransformUrl(
 );
 export const planEnterpriseImg = r2ImageTransformUrl(
   pageAssetUrl(
-    "components/org-manage/assets/plan-enterprise-8866523d0911.webp",
+    "components/org-manage/assets/plan-enterprise-96b0aa2fa60d.webp",
   ),
   { width: 168, height: 168 },
 );
