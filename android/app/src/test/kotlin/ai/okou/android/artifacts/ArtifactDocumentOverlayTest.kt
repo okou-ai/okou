@@ -513,7 +513,12 @@ class ArtifactDocumentOverlayTest {
             }
             assertNull(model.previewStore.documentReturn)
 
-            compose.runOnUiThread { unavailable.value = emptySet() }
+            compose.runOnUiThread {
+                unavailable.value = emptySet()
+                shadowOf(Looper.getMainLooper()).idle()
+                model.pause()
+                model.resume()
+            }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
@@ -537,7 +542,12 @@ class ArtifactDocumentOverlayTest {
             }
 
             // Shared-model overlay tracks unavailable threads immediately and recovers cleanly.
-            compose.runOnUiThread { unavailable.value = setOf(CHAT_IN_PROJECT) }
+            compose.runOnUiThread {
+                unavailable.value = setOf(CHAT_IN_PROJECT)
+                shadowOf(Looper.getMainLooper()).idle()
+                model.pause()
+                model.resume()
+            }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
@@ -564,7 +574,12 @@ class ArtifactDocumentOverlayTest {
             }
             assertNull(model.observePreview(fixture.checklist.id).value?.content)
 
-            compose.runOnUiThread { unavailable.value = emptySet() }
+            compose.runOnUiThread {
+                unavailable.value = emptySet()
+                shadowOf(Looper.getMainLooper()).idle()
+                model.pause()
+                model.resume()
+            }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
@@ -700,7 +715,6 @@ class ArtifactDocumentOverlayTest {
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
             }
             compose.runOnUiThread {
-                model.previewStore.expectSaveConfirmation(fixture.checklist.id)
                 model.save(fixture.checklist.id) { ByteArrayOutputStream() }
             }
             compose.waitUntil(5_000) {
@@ -828,13 +842,13 @@ class ArtifactDocumentOverlayTest {
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.previewStore.previewVisitProblem(fixture.checklist.id) ==
+                model.observePreview(fixture.checklist.id).value?.problem ==
                     ArtifactProblem.Denied
             }
 
             compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
             assertNull(model.previewStore.documentOverlay)
-            assertNull(model.previewStore.previewVisitProblem(fixture.checklist.id))
+            assertNull(model.observePreview(fixture.checklist.id).value?.problem)
 
             denyChecklist.set(false)
             val reopenedVisit = documentVisit(fixture.checklist.id)
@@ -856,7 +870,7 @@ class ArtifactDocumentOverlayTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
             }
-            assertNull(model.previewStore.previewVisitProblem(fixture.checklist.id))
+            assertNull(model.observePreview(fixture.checklist.id).value?.problem)
             assertTrue(
                 model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
             )
@@ -939,7 +953,12 @@ class ArtifactDocumentOverlayTest {
             }
 
             // Open document-scoped overlay must also evict its cached preview on parent eviction.
-            compose.runOnUiThread { unavailable.value = emptySet() }
+            compose.runOnUiThread {
+                unavailable.value = emptySet()
+                shadowOf(Looper.getMainLooper()).idle()
+                model.pause()
+                model.resume()
+            }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
@@ -1370,7 +1389,12 @@ class ArtifactDocumentOverlayTest {
                 model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
             )
 
-            compose.runOnUiThread { unavailable.value = emptySet() }
+            compose.runOnUiThread {
+                unavailable.value = emptySet()
+                shadowOf(Looper.getMainLooper()).idle()
+                model.pause()
+                model.resume()
+            }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text

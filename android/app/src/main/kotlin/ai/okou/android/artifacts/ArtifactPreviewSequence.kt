@@ -332,7 +332,6 @@ private fun ArtifactPreviewSequenceContent(
     val current by
         remember(model, selected) { model.observePreview(selected) }.collectAsStateWithLifecycle()
     val currentMarkdown = (current?.content as? ArtifactContent.Text)?.markdown
-    val revoked = if (isStandalone) null else model.previewStore.previewVisitProblem(selected)
     val mode =
         resolveArtifactPreviewMode(
             current,
@@ -346,7 +345,7 @@ private fun ArtifactPreviewSequenceContent(
     val fullViewport = mode.isFullViewport
     val context = LocalContext.current
     var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
-    val currentUnavailable = revoked != null || current?.problem.isImageUnavailable
+    val currentUnavailable = current?.problem.isImageUnavailable
     val original = current?.access?.save.takeUnless { currentUnavailable }
     val export =
         rememberArtifactExportControls(
@@ -357,8 +356,7 @@ private fun ArtifactPreviewSequenceContent(
             original,
         )
     val currentHasContent = current?.content != null
-    val currentUnavailableForReturn =
-        revoked != null || (current?.content == null && current?.problem != null)
+    val currentUnavailableForReturn = current?.content == null && current?.problem != null
     LaunchedWhenInteractive(
         chatReturn,
         allowDocumentOverlay,
@@ -401,7 +399,7 @@ private fun ArtifactPreviewSequenceContent(
             onPauseOrDispose {}
         }
     }
-    val currentStarted = current?.hasReadResult == true || revoked != null
+    val currentStarted = current?.hasReadResult == true
     LaunchedWhenInteractive(chatReturn, allowDocumentOverlay, selected) {
         if (allowDocumentOverlay) chatReturn?.onArtifactSelected(selected)
     }
@@ -467,10 +465,9 @@ private fun ArtifactPreviewSequenceContent(
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
         chatReturn?.clearSourceChat(selected)
     }
-    val mediaSourceAvailable = if (isStandalone) !currentUnavailable else revoked == null
     val mediaSource =
         sourceChat(current).takeIf {
-            fullScreenMedia && mediaSourceAvailable && effectiveSource != null
+            fullScreenMedia && !currentUnavailable && effectiveSource != null
         }
     val presentationSource = sourceChat(current).takeIf { presentation && effectiveSource != null }
     val toolbarSource = mediaSource ?: presentationSource
@@ -541,16 +538,9 @@ private fun ArtifactPreviewSequenceContent(
             ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
                 val entry = visit.entries[index]
                 val active = index == pager.settledPage
-                val read by
+                val preview by
                     remember(model, entry.source) { model.observePreview(entry.source) }
                         .collectAsStateWithLifecycle()
-                val problem =
-                    if (isStandalone) null else model.previewStore.previewVisitProblem(entry.source)
-                val preview =
-                    if (problem == null || read?.problem != null) read
-                    else
-                        read?.copy(content = null, access = null, problem = problem)
-                            ?: ArtifactPreviewState(entry.source, entry.item, problem = problem)
                 val entryMode =
                     resolveArtifactPreviewMode(
                         preview,
@@ -574,9 +564,6 @@ private fun ArtifactPreviewSequenceContent(
                                         entryMode == ArtifactPreviewMode.Video
                                 ) {
                                     rememberEntryOpeningThumbnail(model, visit.threadId, entry)
-                                        .takeIf {
-                                            model.previewStore.canUseOpeningThumbnail(id)
-                                        }
                                 } else null
                             val initialAutoPlay =
                                 if (entryMode == ArtifactPreviewMode.Video) {
@@ -682,8 +669,7 @@ private fun ArtifactPreviewSequenceContent(
                                 if (active && visit.hasPaging) {
                                     val activated = rememberDestinationActivated()
                                     val pageUnavailable =
-                                        problem != null ||
-                                            (preview?.content == null && preview?.problem != null)
+                                        preview?.content == null && preview?.problem != null
                                     val restoringDocument =
                                         actions?.restoring == true ||
                                             (allowDocumentOverlay &&

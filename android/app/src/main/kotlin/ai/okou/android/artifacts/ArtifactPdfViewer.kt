@@ -734,8 +734,7 @@ private fun ArtifactProblem.pdfProblemLabel(): Int =
         ArtifactProblem.Missing -> R.string.artifact_pdf_unavailable
         ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
         ArtifactProblem.Temporary,
-        ArtifactProblem.Unavailable,
-        ArtifactProblem.OriginalUnavailable -> R.string.artifact_pdf_load_failed
+        ArtifactProblem.Unavailable -> R.string.artifact_pdf_load_failed
     }
 
 private fun disablePdfViewStateSaving(view: View) {

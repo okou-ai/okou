@@ -142,14 +142,11 @@ class ArtifactCatalogSkeletonTest {
                     )
                     .assertDoesNotExist()
 
-                // Revoking CHAT_PERSONAL through unavailableThreads immediately revokes the
+                // Revoking CHAT_PERSONAL through unavailableThreads immediately evicts the
                 // inactive summary preview while leaving checklist intact.
                 compose.runOnIdle { unavailable.value = setOf(CHAT_PERSONAL) }
                 compose.waitUntil(10_000) {
-                    compose.runOnIdle {
-                        model.observePreview(fixture.summary.id).value?.problem ==
-                            ArtifactProblem.Missing
-                    }
+                    compose.runOnIdle { model.observePreview(fixture.summary.id).value == null }
                 }
                 compose
                     .onNodeWithText(

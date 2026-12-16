@@ -755,7 +755,7 @@ internal fun OkouApp(
     val showChatArtifactPane =
         workspaceActive && (inlineArtifactLink != null || resourcesId != null)
     if (chatArtifacts != null && !showChatArtifactPane) {
-        LaunchedEffect(chatArtifacts) { chatArtifacts.previewStore.clearSaveConfirmation() }
+        LaunchedEffect(chatArtifacts) { chatArtifacts.previewStore.clearSaveSuccess() }
     }
     var conversationFeedbackInOptions by remember(chats, target) { mutableStateOf(false) }
     var connectorSheetVisible by remember(chats, target) { mutableStateOf(false) }

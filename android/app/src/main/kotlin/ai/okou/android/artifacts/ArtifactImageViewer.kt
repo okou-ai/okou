@@ -16,6 +16,7 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.updateFocusOutline
@@ -208,19 +209,16 @@ internal fun ImageViewerPage(
     val unavailable =
         (source is ViewerMediaSource.Local && localFileState is LocalFileState.Unavailable) ||
             preview?.problem.isImageUnavailable
-    val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
     val remoteOriginal =
         (preview?.content as? ArtifactContent.OriginalImage).takeUnless { unavailable }
     val bitmap = preview?.content?.previewBitmap
-    val useOpeningThumbnail =
-        preview == null || model?.previewStore?.canUseOpeningThumbnail(preview.id) != false
     val sourceFile = remoteOriginal?.source
     DisposableEffect(sourceFile) {
         val pin = sourceFile?.pin?.invoke()
         onDispose { pin?.close() }
     }
     val localReady = (localFileState as? LocalFileState.Ready)?.file
-    val data = (sourceFile?.file ?: localReady).takeUnless { unavailable || originalUnavailable }
+    val data = (sourceFile?.file ?: localReady).takeUnless { unavailable }
     val decoded =
         data
             ?.takeIf { imageSize.width > 0 && imageSize.height > 0 }
@@ -243,13 +241,10 @@ internal fun ImageViewerPage(
                 thumbnail == null &&
                 original == null &&
                 !adjacent &&
-                !unavailable &&
-                !originalUnavailable
+                !unavailable
         ) {
             independentThumbnail
-                ?: preview?.info?.thumbnailUrl?.takeIf {
-                    useOpeningThumbnail && preview.access != null
-                }
+                ?: preview?.info?.thumbnailUrl?.takeIf { preview.access != null }
         } else null
     val readThumbnail = thumbnailUrl?.let { url ->
         model?.rememberThumbnail(
@@ -259,10 +254,7 @@ internal fun ImageViewerPage(
             cacheOnly = independentThumbnail == null,
         )
     }
-    val fallback =
-        (bitmap ?: thumbnail.takeIf { useOpeningThumbnail } ?: readThumbnail).takeUnless {
-            unavailable || originalUnavailable && bitmap == null
-        }
+    val fallback = (bitmap ?: thumbnail ?: readThumbnail).takeUnless { unavailable }
     val fallbackPainter = remember(fallback) { fallback?.let { BitmapPainter(it.asImageBitmap()) } }
     val image = original?.painter ?: fallbackPainter
     val tileSource = remember(data) { data?.let { ImageSource.fromFile(it) } }
@@ -283,9 +275,6 @@ internal fun ImageViewerPage(
     val problem =
         when {
             unavailable -> R.string.artifact_image_unavailable
-            originalUnavailable ->
-                if (image != null) R.string.artifact_image_original_unavailable
-                else R.string.artifact_image_unavailable
             preview?.problem != null ||
                 preview?.content == ArtifactContent.Unsupported ||
                 decoded is AsyncImagePainter.State.Error &&
@@ -305,12 +294,17 @@ internal fun ImageViewerPage(
             focusOnCondition = unavailable,
         )
     val waiting = !adjacent && image == null && problem == null
+    val readStartedAt =
+        retainLivePageContent(
+            LocalDestinationInteractive.current || preview != null,
+            preview?.readStartedAt.takeIf { waiting },
+        )
     val loading =
         when {
             chrome.startupLoading != null -> waiting && chrome.startupLoading
             model == null || localFileState is LocalFileState.Loading || localReady != null ->
                 rememberPreparationSkeleton(preparing = waiting, preparationScope = localReady)
-            else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
+            else -> rememberContentReadSkeleton(readStartedAt)
         }
     val skeleton = image == null && problem == null && (loading || adjacent || showEarlySkeleton)
     val ratio =

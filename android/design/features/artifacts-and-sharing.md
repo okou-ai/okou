@@ -300,7 +300,7 @@ radius and elevation, and clip zoomed media at viewport edges.
 | Original ready                | Upgrade in the same viewport, preserving zoom and the same image detail at the same screen position where possible. Respect orientation and clamp to actual boundaries. | Replace the skeleton with the fitted original.                                                                                                                                         |
 | Temporary error               | Use bounded safe retry while retaining the thumbnail.                                                                                                                   | Keep the same skeleton during retry.                                                                                                                                                   |
 | Terminal failure              | Retain thumbnail and overlay `Couldn’t load image` at the viewport bottom.                                                                                              | Use the shared failure illustration with `Couldn’t load image` in the same viewport.                                                                                                   |
-| Original or image unavailable | Keep an authorized thumbnail and overlay `Original image unavailable`, removing original-dependent controls.                                                            | For confirmed expiry or full revocation use the shared illustration with `Image unavailable`, retaining Back and valid paging.                                                         |
+| Original or image unavailable | For confirmed expiry, missing original, or revocation use the shared illustration with `Image unavailable`, removing original-dependent controls while retaining Back and valid paging. | For confirmed expiry, missing original, or revocation use the shared illustration with `Image unavailable`, retaining Back and valid paging. |
 
 The skeleton uses `SurfaceContainerHigh`, 8dp corners, max width 260dp,
 and known aspect ratio or 4:3. Reduce proportionally for a smaller
@@ -507,7 +507,7 @@ Share, and link controls.
 | Copy Link and Share Link   | Use the server-provided address for this resource and version. For private access, explain that the owner and invited people can open the link.                                                                                                                                              |
 | Manage Access              | Show the object, confirmed scope, and supported choices to users with management permission. Keep the draft in the panel. Save updates the effective scope and address after confirmation.                                                                                                   |
 | Share Image and Share File | Verify original/export access for this source. Use readable local draft original or authorized remote original, correct filename and MIME, and a `content://` payload with temporary read grant to Android. Exported formats use their actual output. The receiving app can retain the copy. |
-| Save Image and Save File   | Confirm export permissions and choose destination with the Android file picker. After confirmed writing, use `File saved` once if neither visible result nor system feedback is available.                                                                                                   |
+| Save Image and Save File   | Confirm export permissions and choose destination with the Android file picker. When writing confirms while that preview is active, show `File saved` once if neither visible result nor system feedback is available. |
 
 File copies and later link access follow their own permissions.
 Changing link scope applies to future link access. Already delivered
@@ -567,7 +567,8 @@ the audience. Viewer allows viewing and Editor allows changes to the original.
 
 On preparation keep one source-bound request and retry safe retrieval
 boundedly. Before Android handoff, leaving or switching item cancels
-preparation for the old item. A late result stays with its attempt.
+preparation for the old item. A save that completes after leaving or
+switching away from its preview does not surface a stale confirmation.
 Content load has its own state. In an open menu or panel place failure
 near the action. A direct action failure can use one origin Snackbar.
 In the preview pane, a confirmed export failure takes priority over
@@ -666,12 +667,12 @@ cancelling system UI restores item, zoom, scroll and focus.
   locking while zoomed, immediate `PdfDocument` release on dismissal, and
   visible preview and action retirement on revocation without erasing
   app-owned disk cache bytes.
-- Compare no thumbnail, thumbnail-only, successful original,
+- Compare no thumbnail, missing original, successful original,
   terminal original failure, and access loss during preparation.
-  Preserve allowed content and Back. Change pages during a pending
-  save or share and verify it remains bound to the origin. If an export
-  failure arrives over `File saved`, show the failure immediately and
-  retire the interrupted notice.
+  Preserve allowed content and Back. Leave or change pages during a pending
+  save or share and verify it does not surface a stale `File saved` banner on
+  another preview or on return. If an export failure arrives over `File saved`,
+  show the failure immediately and retire the interrupted notice.
 - Compare a private original export, workspace link, and preview-only
   resource. Verify the confirmed permission and selected version, and
   dismissal of the native chooser to the same view.
