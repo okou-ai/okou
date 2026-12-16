@@ -600,6 +600,10 @@
       "system": "Sistema",
       "user": "Você"
     },
+    "compactTabs": {
+      "all": "Tudo",
+      "devices": "Dispositivos"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",

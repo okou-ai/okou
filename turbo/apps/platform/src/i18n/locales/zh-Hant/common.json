@@ -595,6 +595,10 @@
       "system": "系統",
       "user": "你"
     },
+    "compactTabs": {
+      "all": "全部",
+      "devices": "裝置"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",

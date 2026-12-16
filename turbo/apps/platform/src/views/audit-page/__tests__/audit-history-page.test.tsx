@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   auditEventsContract,
   type AuditEvent,
@@ -267,8 +268,15 @@ function mockGithubCatalog(defaultRead = false) {
   );
 }
 
-async function openAccessHistory(path = "/?settings=access-history") {
-  await setupPage({ context, path });
+async function openAccessHistory(
+  path = "/?settings=access-history",
+  permissions = true,
+) {
+  await setupPage({
+    context,
+    path,
+    featureSwitches: { [FeatureSwitchKey.AuditPermissions]: permissions },
+  });
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   await within(dialog).findByRole("heading", { name: "Access history" });
   return dialog;
@@ -596,6 +604,20 @@ test("appends later pages below the first and retries a failed page in place", a
   expect(hasControl("button", "Load more")).toBeFalsy();
 });
 
+test("keeps all three activity filters available when the permissions tab is disabled", async () => {
+  mockDevices();
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [SAMPLE_EVENTS[0]], nextCursor: null });
+  });
+  const dialog = await openAccessHistory("/?settings=access-history", false);
+  await findControl("button", /^Yuma Mac/u, dialog);
+  expect(queryAllByRoleFast("radio", dialog).map(controlLabel)).toStrictEqual([
+    "All activity",
+    "Connectors",
+    "Remote devices",
+  ]);
+});
+
 test("shows effective account and service permissions independently of the historical activity filters", async () => {
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
   mockGithubCatalog(true);
@@ -678,9 +700,11 @@ test("shows effective account and service permissions independently of the histo
     });
   });
   const dialog = await openAccessHistory();
-  click(getControl("radio", "Remote devices", dialog));
+  const user = userEvent.setup();
+  await user.click(getControl("radio", "Remote devices", dialog));
   await findControl("button", /^Yuma Mac/u, dialog);
-  click(getControl("radio", "Current permissions", dialog));
+  await user.keyboard("{ArrowRight}");
+  expect(getControl("radio", "Current permissions", dialog)).toHaveFocus();
   const github = await findControl("button", /^GitHub/u, dialog);
   expect(github).toHaveTextContent("Team account");
   expect(dialog).not.toHaveTextContent("Disabled account");

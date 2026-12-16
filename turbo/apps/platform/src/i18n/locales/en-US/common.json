@@ -596,6 +596,10 @@
       "system": "System",
       "user": "You"
     },
+    "compactTabs": {
+      "all": "All",
+      "devices": "Devices"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",

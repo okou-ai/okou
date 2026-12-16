@@ -595,6 +595,10 @@
       "system": "시스템",
       "user": "나"
     },
+    "compactTabs": {
+      "all": "전체",
+      "devices": "기기"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",

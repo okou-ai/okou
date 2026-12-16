@@ -596,6 +596,10 @@
       "system": "सिस्टम",
       "user": "आप"
     },
+    "compactTabs": {
+      "all": "सभी",
+      "devices": "डिवाइस"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",

@@ -193,6 +193,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
   },
+  [FeatureSwitchKey.AuditPermissions]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Show current connector and device permissions in Settings under Access history.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ToolsSettingsCards]: {
     maintainer: "ming@okou.ai",
     description:

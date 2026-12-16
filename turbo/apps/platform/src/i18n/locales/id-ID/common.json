@@ -595,6 +595,10 @@
       "system": "Sistem",
       "user": "Anda"
     },
+    "compactTabs": {
+      "all": "Semua",
+      "devices": "Perangkat"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",

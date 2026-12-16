@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   Button,
   buttonVariants,
@@ -371,7 +373,11 @@ function AuditHistoryBody({
 export function AuditHistorySection() {
   const pageSignal = useGet(pageSignal$);
   const mount = useSet(mountAuditHistory$);
-  const permissions = useGet(showAuditPermissions$);
+  const permissionsEnabled =
+    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.AuditPermissions] ===
+    true;
+  const showPermissions = useGet(showAuditPermissions$);
+  const permissions = permissionsEnabled && showPermissions;
   const filters = useGet(auditFilters$);
   const observedResources = useGet(auditObservedResources$);
   const devicesLoadable = useLastLoadable(remoteDeviceDirectory$);
@@ -402,7 +408,11 @@ export function AuditHistorySection() {
 
   return (
     <div ref={mount} className="flex flex-col gap-6">
-      <AuditToolbar filters={filters} resourceOptions={resourceOptions} />
+      <AuditToolbar
+        permissionsEnabled={permissionsEnabled}
+        filters={filters}
+        resourceOptions={resourceOptions}
+      />
       {permissions ? (
         <AuditPermissions formatters={formatters} />
       ) : (

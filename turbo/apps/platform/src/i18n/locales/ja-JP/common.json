@@ -595,6 +595,10 @@
       "system": "システム",
       "user": "あなた"
     },
+    "compactTabs": {
+      "all": "すべて",
+      "devices": "デバイス"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
