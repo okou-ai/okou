@@ -283,8 +283,15 @@ while editing to mark the token's boundaries. Display titles that
 look like URLs or Markdown literally. Keep inline references non-clickable with
 no navigation target, and keep reference-only messages visible. Retain
 `bodySmall` (12/16sp) `OnSurfaceVariant` supporting text for fallback
-placeholders (unknown top-level parts such as `voice`, malformed parts, or
-degraded incomplete-file/legacy references).
+placeholders (unknown top-level parts, malformed parts, or degraded
+incomplete-file/legacy references).
+
+Render a valid `voice` part as an inline Material 3 play/pause control with
+a 48dp target. Resolve private access only on play. Play clips in document
+order and stop other voice playback when recording or switching players.
+Pause on backgrounding or leaving the destination. Preserve the surrounding
+text and ordinary attachments. Never display clip IDs or signed URLs.
+Conversation share previews use a static voice label without fetching audio.
 
 For workspace files and directories, show `@` followed by the full path.
 For skills, show `/` followed by the name trimmed as in the public snapshot.

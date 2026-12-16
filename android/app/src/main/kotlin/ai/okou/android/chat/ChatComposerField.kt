@@ -294,7 +294,8 @@ internal fun ChatComposerField(
     val focus = LocalFocusManager.current
     val entry = state.entry
     val mentions = state.mentions
-    val attachments = state.attachments
+    val attachments = state.attachments.filterNot { it.voice }
+    val clips = state.attachments.filter { it.voice }
     val draftKey = state.draftKey
     val input =
         rememberJournalEditor(
@@ -789,7 +790,6 @@ internal fun ChatComposerField(
             latestInput.select(resetSelection)
         }
     }
-    val sendEnabled = sendAvailable && state.canSend
     fun canRequestSend(current: ComposerState): Boolean = sendAvailable && current.canSend(target)
 
     fun send(skip: AttachmentSkip?): Boolean {
@@ -802,6 +802,26 @@ internal fun ChatComposerField(
         else submitInPlace(skip)
         return true
     }
+    val voiceAvailable =
+        editingEnabled &&
+            sendAvailable &&
+            hasDraft &&
+            entry.pending == null &&
+            !workspacePreparing &&
+            dismissOverlaysToken == 0 &&
+            !dismissChatOptions
+    val voice =
+        if (target.fork == null && target.suggestionId == null) {
+            rememberVoiceControls(controller, draftKey, voiceAvailable) { send(null) }
+        } else null
+    val voiceBusy = voice?.input?.busy == true
+    val sendEnabled = sendAvailable && state.canSend && !voiceBusy
+    val showMic =
+        voice != null &&
+            state.attachments.isEmpty() &&
+            mentions.isEmpty() &&
+            input.state.text.isEmpty() &&
+            !state.canSend
     fun dismissAttachmentConfirmation() {
         val request = attachmentConfirmation ?: return
         attachmentConfirmation = null
@@ -982,6 +1002,7 @@ internal fun ChatComposerField(
                         )
                     }
                 }
+                VoiceComposer(voice?.input, model, clips, editingEnabled)
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
                 val attachmentsOpen =
                     if (attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
@@ -1042,6 +1063,12 @@ internal fun ChatComposerField(
                             inputBeforeOptions = null
                         },
                         attachmentPickerActive = attachmentPicker?.active == true,
+                        recordVoice =
+                            voice
+                                ?.takeIf { voiceAvailable && !voiceBusy }
+                                ?.let { controls ->
+                                    { controls.request(false) }
+                                },
                         selectWorkflow =
                             workflowCatalog?.let { { item -> chooseWorkflow(item, null) } },
                         pickAttachment =
@@ -1218,38 +1245,48 @@ internal fun ChatComposerField(
                             LaunchedWhenInteractive(editorFocus) { editorFocus.requestFocus() }
                         }
                     }
-                    FilledIconButton(
-                        onClick = {
-                            controller.synchronize()
-                            val current = model.uiState.value
-                            if (canRequestSend(current)) {
-                                val skip = current.attachmentSkip(target)
-                                if (skip == null) send(null)
-                                else
-                                    attachmentConfirmation =
-                                        AttachmentSendConfirmation(skip, imeVisible)
-                            }
-                        },
-                        modifier =
-                            Modifier.focusRequester(sendFocus).semantics {
-                                contentDescription = sendLabel
-                            },
-                        enabled = sendEnabled,
-                        shape = CircleShape,
-                        colors =
-                            IconButtonDefaults.filledIconButtonColors(
-                                containerColor = colors.primary,
-                                contentColor = colors.onPrimary,
-                                disabledContainerColor = colors.surfaceVariant,
-                                disabledContentColor = colors.onSurfaceVariant,
-                            ),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_upward),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                    if (showMic && voice != null) {
+                        VoiceMicButton(
+                            voice.input,
+                            voice.request,
+                            enabled =
+                                voiceAvailable &&
+                                    (!voiceBusy || voice.input.capture?.holding == true),
+                            modifier = Modifier.focusRequester(sendFocus),
                         )
-                    }
+                    } else
+                        FilledIconButton(
+                            onClick = {
+                                controller.synchronize()
+                                val current = model.uiState.value
+                                if (canRequestSend(current)) {
+                                    val skip = current.attachmentSkip(target)
+                                    if (skip == null) send(null)
+                                    else
+                                        attachmentConfirmation =
+                                            AttachmentSendConfirmation(skip, imeVisible)
+                                }
+                            },
+                            modifier =
+                                Modifier.focusRequester(sendFocus).semantics {
+                                    contentDescription = sendLabel
+                                },
+                            enabled = sendEnabled,
+                            shape = CircleShape,
+                            colors =
+                                IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary,
+                                    disabledContainerColor = colors.surfaceVariant,
+                                    disabledContentColor = colors.onSurfaceVariant,
+                                ),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_upward),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                 }
                 if (workflowOpen) {
                     ComposerWorkflowPopup(

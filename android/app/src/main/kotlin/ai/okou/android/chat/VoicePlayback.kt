@@ -1,0 +1,174 @@
+package ai.okou.android.chat
+
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.rememberArtifactMediaPlayer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.Player
+import java.io.File
+import kotlinx.coroutines.CancellationException
+
+internal class VoicePlayback(val service: VoiceService, val workspace: String) {
+    var active by mutableStateOf<Any?>(null)
+}
+
+internal val LocalVoicePlayback = staticCompositionLocalOf<VoicePlayback?> { null }
+
+@Composable
+internal fun VoiceMessagePlayer(ids: List<String>) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        VoicePlayer(ids, null, null, Modifier.weight(1f, fill = false))
+    }
+}
+
+/** Only the selected row resolves a signed URL or mounts a player. */
+@Composable
+internal fun VoicePlayer(
+    ids: List<String>,
+    local: File?,
+    duration: Int?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val playback = LocalVoicePlayback.current
+    val interactive = LocalDestinationInteractive.current
+    val owner = remember(playback, ids, local) { Any() }
+    var index by remember(owner) { mutableIntStateOf(0) }
+    var failed by remember(owner) { mutableStateOf(false) }
+    var seconds by remember(owner) { mutableStateOf(duration) }
+    val active = playback != null && playback.active === owner && interactive && enabled
+    fun stop() {
+        if (playback != null && playback.active === owner) playback.active = null
+    }
+    DisposableEffect(owner, interactive, enabled) { onDispose { stop() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { stop() }
+    val position = remember(owner, index) { mutableLongStateOf(0L) }
+    if (active && playback != null) {
+        key(owner, index) {
+            val fileId = ids.getOrNull(index)
+            var content by remember { mutableStateOf<ArtifactContent.Media?>(null) }
+            if (local == null && fileId != null) {
+                LaunchedWhenInteractive(fileId) {
+                    try {
+                        val url = playback.service.resolve(fileId)
+                        content =
+                            ArtifactContent.Media(
+                                url,
+                                video = false,
+                                cacheKey = "voice:${playback.workspace}:$fileId",
+                            )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        failed = true
+                        stop()
+                    }
+                }
+            }
+            val controller =
+                rememberArtifactMediaPlayer(
+                    content = content,
+                    video = false,
+                    active = true,
+                    paging = false,
+                    autoPlay = true,
+                    localFile = local,
+                    playerOpened = remember { mutableStateOf(false) },
+                    playbackPosition = position,
+                    failed = failed,
+                    onRenewMediaAccess =
+                        fileId?.let { id -> suspend { playback.service.resolve(id) } },
+                    onPlaybackFailure = {
+                        failed = true
+                        stop()
+                    },
+                )
+            val player = controller.player
+            if (player != null) {
+                DisposableEffect(player) {
+                    val listener =
+                        object : Player.Listener {
+                            override fun onEvents(player: Player, events: Player.Events) {
+                                if (player.duration > 0)
+                                    seconds = ((player.duration + 999) / 1000).toInt()
+                                if (player.playbackState == Player.STATE_ENDED) {
+                                    if (index + 1 < ids.size) {
+                                        seconds = null
+                                        index++
+                                    } else {
+                                        index = 0
+                                        stop()
+                                    }
+                                } else if (
+                                    !player.playWhenReady &&
+                                        player.playbackState == Player.STATE_READY
+                                ) {
+                                    stop()
+                                }
+                            }
+                        }
+                    player.addListener(listener)
+                    onDispose { player.removeListener(listener) }
+                }
+            }
+        }
+    }
+    IconButton(
+        onClick = {
+            if (active) stop()
+            else {
+                failed = false
+                playback?.active = owner
+            }
+        },
+        enabled = enabled && playback != null && interactive && (ids.isNotEmpty() || local != null),
+        modifier = Modifier.size(48.dp),
+    ) {
+        Icon(
+            painterResource(if (active) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+            stringResource(if (active) R.string.voice_pause else R.string.voice_play),
+        )
+    }
+    val label =
+        if (failed) stringResource(R.string.voice_play_failed)
+        else if (ids.size > 1) stringResource(R.string.voice_clip, index + 1, ids.size)
+        else
+            seconds?.let { stringResource(R.string.voice_seconds, it) }
+                ?: stringResource(R.string.voice_message)
+    Text(
+        label,
+        modifier,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_record">录音</string>
+    <string name="voice_message">语音消息</string>
+    <string name="voice_recording">正在录音</string>
+    <string name="voice_time">%1$02d / %2$d 秒</string>
+    <string name="voice_seconds">%1$02d 秒</string>
+    <string name="voice_text">转文字</string>
+    <string name="voice_release_draft">松手存为语音草稿</string>
+    <string name="voice_release_text">松手转文字</string>
+    <string name="voice_release_send">松手发送语音</string>
+    <string name="voice_stop">停止并保存语音草稿</string>
+    <string name="voice_play">播放语音消息</string>
+    <string name="voice_pause">暂停语音消息</string>
+    <string name="voice_delete">删除语音草稿</string>
+    <string name="voice_clip">第 %1$d 段，共 %2$d 段</string>
+    <string name="voice_converting">正在转文字…</string>
+    <string name="voice_dismiss">关闭</string>
+    <string name="voice_permission">请允许访问麦克风以录音。</string>
+    <string name="voice_hold_again">请再次按住麦克风录音。</string>
+    <string name="voice_record_failed">录音失败，请重试。</string>
+    <string name="voice_upload_failed">语音上传失败。</string>
+    <string name="voice_play_failed">无法播放语音</string>
+    <string name="voice_limit">每条消息最多 32 段语音，共 25 MB。</string>
+    <string name="voice_quota">听写额度已用完，已保留录音。</string>
+    <string name="voice_no_speech">未识别到语音，已保留录音。</string>
+    <string name="voice_dictation_failed">转文字失败，已保留录音。</string>
+    <string name="voice_changed">输入内容已变化，已保留录音。</string>
+</resources>

@@ -32,6 +32,7 @@ class ChatComposerModel(
     onMessageAccepted: () -> Unit = {},
     projectExpansion: ProjectExpansionModel? = null,
 ) : ViewModel() {
+    internal val voiceService = service?.voiceService
     internal val acceptsAttachments = service?.attachmentService != null
     internal val canStageAttachments = service == null || service.attachmentService != null
     internal val mentionSource =
@@ -180,6 +181,9 @@ class ChatComposerModel(
         uris: List<Uri>,
         replacing: String? = null,
     ) = owner.addAttachments(connection, draftKey, source, uris, replacing)
+
+    internal fun addVoice(draftKey: String, source: String, wav: ByteArray) =
+        owner.addVoice(connection, draftKey, source, wav)
 
     internal fun addCapturedPhoto(
         draftKey: String,

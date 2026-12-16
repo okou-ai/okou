@@ -203,7 +203,11 @@ internal class ServerDraftSynchronizer(
                         var failures = 0
                         while (current() && state.value.journal?.drafts?.get(target.key) == draft) {
                             try {
-                                if (draft.structuredParts != null || draft.mentions.isNotEmpty())
+                                if (
+                                    draft.structuredParts != null ||
+                                        draft.mentions.isNotEmpty() ||
+                                        attachments.any { it.voice }
+                                )
                                     connection.service.saveComposerDocument(
                                         target,
                                         plainDraftDocument(

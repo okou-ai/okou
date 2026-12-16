@@ -94,6 +94,7 @@ private fun hydrateEditableDraftParts(
     files: List<ChatAttachmentReference>,
 ): EditableDraftContent? {
     var fileIndex = 0
+    val voice = mutableListOf<ChatAttachmentReference>()
     val mentions = mutableListOf<ComposerInlineMention>()
     val text = buildString {
         for (part in parts) {
@@ -101,6 +102,11 @@ private fun hydrateEditableDraftParts(
                 JsonPrimitive("text") -> {
                     if (fileIndex != 0 || part.keys != setOf("type", "text")) return null
                     append(part.stringField("text") ?: return null)
+                }
+                JsonPrimitive("voice") -> {
+                    val clips = part.voiceClipIds() ?: return null
+                    if (voice.size + clips.size > MaxVoiceClips) return null
+                    voice.addAll(clips.map(::voiceReference))
                 }
                 JsonPrimitive("file") -> {
                     val file = files.getOrNull(fileIndex++) ?: return null
@@ -118,7 +124,8 @@ private fun hydrateEditableDraftParts(
             }
         }
     }
-    return if (fileIndex == files.size) EditableDraftContent(text, files, mentions = mentions)
+    return if (fileIndex == files.size)
+        EditableDraftContent(text, files + voice, mentions = mentions)
     else null
 }
 
@@ -298,6 +305,7 @@ internal fun plainDraftDocument(
     mentions: List<ComposerInlineMention> = emptyList(),
 ): JsonObject = buildJsonObject {
     val parts = composerMessageParts(text, mentions, attachments, structuredParts)
+    val files = attachments.filterNot { it.voice }
     put(
         "draftUserMessage",
         if (parts.isEmpty()) JsonNull
@@ -309,10 +317,10 @@ internal fun plainDraftDocument(
     )
     put(
         "draftAttachments",
-        if (attachments.isEmpty()) JsonNull
+        if (files.isEmpty()) JsonNull
         else
             JsonArray(
-                attachments.map {
+                files.map {
                     buildJsonObject {
                         put("id", JsonPrimitive(it.id))
                         put("url", JsonPrimitive(checkNotNull(it.url)))

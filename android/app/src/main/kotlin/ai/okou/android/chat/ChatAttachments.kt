@@ -10,6 +10,7 @@ import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -32,10 +33,18 @@ data class DraftChatAttachment(
     val staged: Boolean = false,
     val reference: ChatAttachmentReference? = null,
     val failure: AttachmentFailure? = null,
+    val voice: Boolean = false,
 )
 
 internal fun ChatAttachmentReference.restoredAttachment() =
-    DraftChatAttachment(UUID.randomUUID().toString(), filename, contentType, size, reference = this)
+    DraftChatAttachment(
+        UUID.randomUUID().toString(),
+        filename,
+        contentType,
+        size,
+        reference = this,
+        voice = voice,
+    )
 
 @Serializable
 enum class AttachmentFailure {
@@ -297,6 +306,9 @@ internal fun ContentResolver.resolveAttachmentMetadata(
 
 /** The file becomes recoverable only after the entire bounded copy is committed. */
 internal suspend fun ContentResolver.stageChatAttachment(uri: Uri, file: File): Long =
+    stageChatAttachment(file) { openInputStream(uri) ?: throw AttachmentSourceUnavailable() }
+
+internal suspend fun stageChatAttachment(file: File, open: () -> InputStream): Long =
     withContext(Dispatchers.IO) {
         val directory = checkNotNull(file.parentFile)
         val copying = directory.resolve("${file.name}.copy")
@@ -305,7 +317,7 @@ internal suspend fun ContentResolver.stageChatAttachment(uri: Uri, file: File): 
         try {
             val source =
                 try {
-                    openInputStream(uri) ?: throw AttachmentSourceUnavailable()
+                    open()
                 } catch (error: FileNotFoundException) {
                     throw AttachmentSourceUnavailable(error)
                 } catch (error: SecurityException) {

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_record">Sprache aufnehmen</string>
+    <string name="voice_message">Sprachnachricht</string>
+    <string name="voice_recording">Aufnahme</string>
+    <string name="voice_time">%1$02d / %2$d s</string>
+    <string name="voice_seconds">%1$02d s</string>
+    <string name="voice_text">Als Text</string>
+    <string name="voice_release_draft">Loslassen zum Speichern</string>
+    <string name="voice_release_text">Loslassen für Text</string>
+    <string name="voice_release_send">Loslassen zum Senden</string>
+    <string name="voice_stop">Stoppen und Entwurf speichern</string>
+    <string name="voice_play">Sprachnachricht abspielen</string>
+    <string name="voice_pause">Wiedergabe pausieren</string>
+    <string name="voice_delete">Sprachentwurf löschen</string>
+    <string name="voice_clip">Clip %1$d von %2$d</string>
+    <string name="voice_converting">Wird transkribiert…</string>
+    <string name="voice_dismiss">Schließen</string>
+    <string name="voice_permission">Erlaube den Mikrofonzugriff für Aufnahmen.</string>
+    <string name="voice_hold_again">Halte das Mikrofon erneut gedrückt.</string>
+    <string name="voice_record_failed">Aufnahme fehlgeschlagen. Versuche es erneut.</string>
+    <string name="voice_upload_failed">Aufnahme konnte nicht hochgeladen werden.</string>
+    <string name="voice_play_failed">Wiedergabe fehlgeschlagen</string>
+    <string name="voice_limit">Maximal 32 Clips und 25 MB pro Nachricht.</string>
+    <string name="voice_quota">Diktierlimit erreicht. Aufnahme gespeichert.</string>
+    <string name="voice_no_speech">Keine Sprache erkannt. Aufnahme gespeichert.</string>
+    <string name="voice_dictation_failed">Transkription fehlgeschlagen. Aufnahme gespeichert.</string>
+    <string name="voice_changed">Text wurde geändert. Aufnahme gespeichert.</string>
+</resources>

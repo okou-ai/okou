@@ -763,6 +763,7 @@ private fun MessageBody(
                                 block.title ?: stringResource(R.string.history_reference),
                                 color = mutedForeground,
                             )
+                        HistoryBlockKind.Voice -> VoiceMessagePlayer(block.voiceClipIds)
                         HistoryBlockKind.Attachment -> Unit
                         HistoryBlockKind.Error ->
                             Text(block.text, style = style, color = foreground)
@@ -818,6 +819,15 @@ internal fun UserMessageBlocks(
     while (index < visible.size) {
         val block = visible[index]
         when {
+            block.kind == HistoryBlockKind.Voice -> {
+                if (forShare)
+                    ConversationMeta(
+                        stringResource(R.string.voice_message),
+                        color = mutedForeground,
+                    )
+                else VoiceMessagePlayer(block.voiceClipIds)
+                index += 1
+            }
             block.kind == HistoryBlockKind.Feedback -> {
                 val first = checkNotNull(block.feedback)
                 val group = mutableListOf(first)

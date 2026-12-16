@@ -1057,6 +1057,29 @@ internal class ChatComposerOwner(
         if (preparingLocal && !work.isCompleted) retainLocalWork(work)
     }
 
+    fun addVoice(
+        connection: Connection,
+        draftKey: String,
+        source: String,
+        wav: ByteArray,
+    ): String? {
+        if (!connection.current()) return null
+        val journal = mutable.value.journal ?: return null
+        val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
+        if (!draft.attachments.canAddVoice(wav.size.toLong())) return null
+        val clip =
+            DraftChatAttachment(
+                key = UUID.randomUUID().toString(),
+                filename = "voice.wav",
+                contentType = "audio/wav",
+                size = wav.size.toLong(),
+                voice = true,
+            )
+        putAttachments(connection, draftKey, draft.copy(source = source), draft.attachments + clip)
+        attachmentUploads.stageVoice(clip, wav)
+        return clip.key
+    }
+
     fun addCapturedPhoto(
         connection: Connection,
         draftKey: String,
@@ -1523,12 +1546,14 @@ internal class ChatComposerOwner(
         val draftKey = mutable.value.draftKey(target)
         val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
         val uploaded = draft.attachments.filter { it.reference != null }
-        val attachments = uploaded.map { checkNotNull(it.reference) }
+        val hasVoice = uploaded.any { it.voice }
+        val attachments = uploaded.filterNot { it.voice }.map { checkNotNull(it.reference) }
         val hasPlainText = !entry.text.isBlankWebDraft()
-        val hasText = hasPlainText || draft.mentions.isNotEmpty() || draft.hasStructuredContent
+        val hasText =
+            hasPlainText || hasVoice || draft.mentions.isNotEmpty() || draft.hasStructuredContent
         val structuredMessage =
-            if (draft.structuredParts != null || draft.mentions.isNotEmpty())
-                wireMessage(draft.messageParts(attachments))
+            if (hasVoice || draft.structuredParts != null || draft.mentions.isNotEmpty())
+                wireMessage(draft.messageParts())
             else null
         val threadId = target.threadId ?: newProjectOperationId(store.wallMillis())
         val eventId = UUID.randomUUID().toString()
@@ -1541,7 +1566,7 @@ internal class ChatComposerOwner(
                     SendRequestVariant1(
                         prompt =
                             if (hasPlainText) composerPromptText(entry.text, draft.mentions)
-                            else AttachmentOnlyPrompt,
+                            else if (hasVoice) store.voicePrompt else AttachmentOnlyPrompt,
                         threadId = threadId,
                         clientEventId = eventId,
                         chatThreadSortEventId = UUID.randomUUID().toString(),

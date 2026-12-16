@@ -82,6 +82,16 @@ function renderHttpAnnotation(method: string, path: string) {
     : `@${method}(${quote(path)})`;
 }
 
+function isMultipartRoute(route: KotlinRouteBinding["route"]) {
+  return (
+    route.contentType === "multipart/form-data" &&
+    route.method === "POST" &&
+    route.body !== undefined &&
+    !isNoBody(route.body) &&
+    !("safeParse" in route.body)
+  );
+}
+
 function validateRouteBinding(
   { name, response, request, route }: KotlinRouteBinding,
   types: readonly KotlinTypeBinding[],
@@ -113,6 +123,7 @@ function validateRouteBinding(
       : responseType?.schema === success && responseType.direction === "output";
   const validRequest =
     !request ||
+    (request === "MultipartBody" && isMultipartRoute(route)) ||
     (requestType?.schema === route.body && requestType?.direction === "input");
   if (!validResponse || !validRequest) {
     throw new Error(
@@ -201,6 +212,7 @@ export function renderKotlinFiles(
       imports.add("retrofit2.Call");
       imports.add("retrofit2.http.Streaming");
     }
+    if (request === "MultipartBody") imports.add("okhttp3.MultipartBody");
     if (request) imports.add("retrofit2.http.Body");
     if (route.pathParams) imports.add("retrofit2.http.Path");
     if (route.query)

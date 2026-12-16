@@ -1,0 +1,226 @@
+package ai.okou.android.chat
+
+import ai.okou.android.R
+import ai.okou.android.api.ApiFailure
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+internal class VoiceCapture(val holding: Boolean) {
+    val recorder = VoiceRecorder()
+    var seconds by mutableIntStateOf(0)
+    var levels by mutableStateOf(emptyList<Float>())
+    var action by mutableStateOf(VoiceAction.Draft)
+    var targets: VoiceTargets? = null
+    var interrupted = false
+
+    suspend fun record(): VoiceResult? = recorder.record { elapsed, level ->
+        seconds = elapsed
+        levels = levels.takeLast(47) + level
+    }
+
+    fun finish(action: VoiceAction = VoiceAction.Draft) {
+        recorder.finish(action)
+    }
+}
+
+private data class DictationTarget(
+    val text: String,
+    val selection: TextRange,
+    val mentions: List<ComposerInlineMention>,
+)
+
+/** Scoped to one live editor. A pending slide-to-send intent is never persisted. */
+internal class VoiceInput(
+    private val editor: ComposerTextController,
+    private val draftKey: String,
+    private val service: VoiceService,
+    private val playback: VoicePlayback?,
+    private val record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
+    private val send: () -> Boolean,
+) {
+    private val model = editor.model
+    private val target = editor.target
+    var capture by mutableStateOf<VoiceCapture?>(null)
+        private set
+
+    var converting by mutableStateOf(false)
+        private set
+
+    var sending by mutableStateOf(false)
+        private set
+
+    var error by mutableIntStateOf(0)
+    val busy
+        get() = capture != null || converting || sending
+
+    private var pending: Job? = null
+
+    fun interrupt() {
+        capture?.let {
+            it.interrupted = true
+            it.finish()
+        }
+        pending?.cancel()
+    }
+
+    private fun snapshot(): DictationTarget {
+        editor.synchronize()
+        val mentions = model.uiState.value.mentions(target)
+        return DictationTarget(
+            editor.editor.text,
+            snapMentionSelection(editor.editor.selection, null, mentions),
+            mentions,
+        )
+    }
+
+    fun start(holding: Boolean) {
+        if (busy || !editor.editingEnabled) return
+        val input = snapshot()
+        val current = model.uiState.value
+        if (current.draftKey(target) != draftKey || current.entry(target).pending != null) return
+        if (!current.attachments(target).canAddVoice(VoiceMaxWavSize.toLong())) {
+            error = R.string.voice_limit
+            return
+        }
+        error = 0
+        playback?.active = null
+        val session = VoiceCapture(holding)
+        capture = session
+        model.viewModelScope.launch {
+            val result =
+                try {
+                    record(session)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    capture = null
+                }
+            if (result == null) {
+                if (!session.interrupted) error = R.string.voice_record_failed
+                return@launch
+            }
+            val action = if (session.interrupted) VoiceAction.Draft else result.action
+            when (action) {
+                VoiceAction.Draft -> save(result.wav)
+                VoiceAction.Text -> dictate(input, result.wav, null)
+                VoiceAction.Send -> {
+                    val key = save(result.wav) ?: return@launch
+                    sendAfterUpload(key, input)
+                }
+            }
+        }
+    }
+
+    private fun save(wav: ByteArray): String? {
+        val key = model.addVoice(draftKey, target.key, wav)
+        if (key == null) error = R.string.voice_record_failed
+        return key
+    }
+
+    private fun sendAfterUpload(key: String, input: DictationTarget) {
+        sending = true
+        pending =
+            model.viewModelScope.launch {
+                try {
+                    val state =
+                        model.uiState.first { state ->
+                            val clip = state.attachments(target).singleOrNull()
+                            state.draftKey(target) != draftKey ||
+                                clip?.key != key ||
+                                clip.reference != null ||
+                                clip.failure != null ||
+                                state.entry(target).text.isNotEmpty() ||
+                                state.mentions(target).isNotEmpty()
+                        }
+                    val clip = state.attachments(target).singleOrNull()
+                    sending = false
+                    if (
+                        state.draftKey(target) == draftKey &&
+                            clip?.key == key &&
+                            clip.reference != null &&
+                            input.text.isEmpty() &&
+                            input.mentions.isEmpty() &&
+                            snapshot() == input &&
+                            state.canSend(target) &&
+                            state.attachmentSkip(target) == null
+                    ) {
+                        send()
+                    }
+                } finally {
+                    sending = false
+                }
+            }
+    }
+
+    fun convert(clip: DraftChatAttachment) {
+        if (!busy && editor.editingEnabled) dictate(snapshot(), null, clip)
+    }
+
+    private fun dictate(input: DictationTarget, recording: ByteArray?, clip: DraftChatAttachment?) {
+        playback?.active = null
+        error = 0
+        converting = true
+        pending =
+            model.viewModelScope.launch {
+                var inserted = false
+                try {
+                    val wav =
+                        recording
+                            ?: service.readClip(
+                                clip?.takeIf { it.staged }?.let { model.attachmentFile(it.key) },
+                                clip?.reference?.id,
+                            )
+                    val range = input.selection
+                    val transcript = service.dictate(wav, input.text, range.min, range.max)
+                    if (transcript.isNullOrBlank()) {
+                        error = R.string.voice_no_speech
+                        return@launch
+                    }
+                    val current = model.uiState.value
+                    if (
+                        !editor.editingEnabled ||
+                            current.draftKey(target) != draftKey ||
+                            current.entry(target).text != input.text ||
+                            snapshot() != input ||
+                            (clip != null &&
+                                current.attachments(target).none { it.key == clip.key })
+                    ) {
+                        error = R.string.voice_changed
+                        return@launch
+                    }
+                    val text = input.text.replaceRange(range.min, range.max, transcript)
+                    val mentions =
+                        input.mentions.afterTextEdit(range.min, range.max, transcript.length)
+                    editor.editor.replace(text, TextRange(range.min + transcript.length))
+                    model.edit(target, text, mentions)
+                    editor.recordProgrammaticEdit(text)
+                    if (clip != null) model.removeAttachment(clip.key)
+                    inserted = true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    error =
+                        if (
+                            failure is VoiceQuotaExceeded ||
+                                failure is ApiFailure.Http &&
+                                    (failure.status == 402 || failure.status == 429)
+                        )
+                            R.string.voice_quota
+                        else R.string.voice_dictation_failed
+                } finally {
+                    if (!inserted && recording != null) save(recording)
+                    converting = false
+                }
+            }
+    }
+}

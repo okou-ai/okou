@@ -74,6 +74,43 @@ The For You direction editor uses the shared width and mode rules with a
 [vertical layout exception](for-you.md#low-space-above-the-keyboard)
 when space above the keyboard is limited.
 
+## Voice input
+
+In Home, Project New Chat and conversation replies, share the trailing
+48dp action slot between a Material Symbols Outlined microphone and Send.
+Any text, mention, file or voice clip restores Send. Never add a second
+trailing action or reduce the text width. Record voice also appears in
+Chat Options so the user can add to a draft without clearing it.
+
+Ask for microphone permission only after an explicit action. A tap starts
+inline recording. Stop keeps a draft and To text inserts an editable
+transcript. After granting permission for a hold, require a fresh press.
+Show a link to app settings after denial. Both modes use a foreground-only
+60-second limit. Show elapsed and maximum seconds together (08 / 60 s),
+with the error color in the final ten seconds. Use actual microphone levels.
+
+A system long press opens a full-window recording surface. Keep the mic at
+the touch origin. Place two large circular targets within a thumb sweep,
+To text towards the centre and Send above. Highlight and provide haptic
+feedback on crossing without moving either target. Show the current release
+action outside the finger. There is no lock or cancel bubble.
+
+| Event | Result |
+| --- | --- |
+| Release over Send | Privately upload the original clip and request the normal send once while this unchanged composer remains active. |
+| Release over To text | Dictate into the original selection. Never dispatch the transcript. |
+| Other release, Stop, Back, interruption or 60 seconds | Keep a voice draft. The limit takes priority even over a highlighted target. |
+| No speech, quota, failure or an edit during dictation | Keep the recording and the current editor text. |
+
+Show drafts above the editor with playback, conversion, deletion and upload
+retry. Bound the list height and keep the editor accessible. Each clip uses
+the private attachment staging and retry lifecycle, with up to 32 clips and
+25 MiB of audio per message. Sync ordered clip IDs in a voice part, separate
+from ordinary file parts and draft attachments. Failed voice uploads block
+sending. Never restore a pending gesture or automatically resume recording.
+Keep synced recordings playable on re-entry. Dictation accepts WAV segments
+and uses the existing quota, transcription and polish contracts.
+
 ## Draft persistence
 
 Existing chats keep individual drafts of text, inline mentions, and attachments.

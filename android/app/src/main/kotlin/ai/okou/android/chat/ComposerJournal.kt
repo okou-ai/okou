@@ -37,7 +37,7 @@ data class PendingText(
     internal val resolvedAttachments: List<ChatAttachmentReference> by
         lazy(LazyThreadSafetyMode.PUBLICATION) {
             attachmentReferences.ifEmpty {
-                firstInput?.draft?.attachments?.mapNotNull { it.reference }
+                firstInput?.draft?.attachments?.filterNot { it.voice }?.mapNotNull { it.reference }
                     ?: send.userMessage.parts
                         .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
                         .map {
@@ -436,7 +436,7 @@ internal constructor(
             target.threadId?.let(::pendingFirstInputKey) == null &&
             (entry.createdThreadId == null || target.suggestionId != null) &&
             readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
-            attachments.all { it.reference != null || it.failure != null } &&
+            attachments.all { it.reference != null || (!it.voice && it.failure != null) } &&
             (!entry.text.isBlankWebDraft() ||
                 mentions(target).isNotEmpty() ||
                 attachments.any { it.reference != null } ||

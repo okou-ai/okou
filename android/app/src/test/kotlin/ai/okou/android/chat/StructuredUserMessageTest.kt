@@ -545,8 +545,9 @@ class StructuredUserMessageTest {
         val voice = """{"type":"voice","clips":[{"fileId":"$projectId"}]}"""
         val event = eventParts(feedback, voice)
         val projected = message(event)
+        assertEquals(listOf(projectId), projected.blocks.last().voiceClipIds)
         assertEquals(
-            listOf(HistoryBlockKind.Feedback, HistoryBlockKind.Unsupported),
+            listOf(HistoryBlockKind.Feedback, HistoryBlockKind.Voice),
             projected.blocks.map { it.kind },
         )
         val fb = checkNotNull(projected.blocks.first().feedback)

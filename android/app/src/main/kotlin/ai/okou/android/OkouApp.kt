@@ -65,6 +65,7 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.MessageLinkAnchor
@@ -76,6 +77,7 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.ThreadResolution
+import ai.okou.android.chat.VoicePlayback
 import ai.okou.android.chat.WorkspaceHubSearchField
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceRenameTarget
@@ -5324,9 +5326,16 @@ internal fun OkouApp(
                     MarkdownHtmlPreviewHost { startChatWebView(renderContext) }
                 }
             } else null
+        val voicePlayback =
+            remember(composer, workspaceReady) {
+                if (workspaceReady)
+                    composer?.voiceService?.let { VoicePlayback(it, composer.workspaceStorageKey) }
+                else null
+            }
         CompositionLocalProvider(
             LocalConversationMermaidRenderer provides mermaidRenderer,
             LocalMarkdownHtmlPreview provides markdownHtmlPreview,
+            LocalVoicePlayback provides voicePlayback,
         ) {
             Scaffold(
                 modifier =
