@@ -14,12 +14,19 @@ const organizations = "https://api.clerk.com/v1/organizations";
 
 export function serveClerkInvitations(
   admin: { readonly orgId: string | null; readonly userId: string },
-  options: { readonly trackLimit?: boolean; readonly pendingId?: string } = {},
+  options: {
+    readonly trackLimit?: boolean;
+    readonly pendingId?: string;
+    readonly otherAdmins?: readonly string[];
+  } = {},
 ) {
   if (!admin.orgId) {
     throw new Error("Expected an invitation workspace");
   }
   const url = `${organizations}/${admin.orgId}`;
+  const admins = new Set([admin.userId, ...(options.otherAdmins ?? [])]);
+  const pending = new Set(options.pendingId ? [options.pendingId] : []);
+  let lostResponse: "before" | "after" | undefined;
   const created: unknown[] = [];
   const revoked: string[] = [];
   const limits: number[] = [];
@@ -62,12 +69,38 @@ export function serveClerkInvitations(
         inviter_user_id: string(),
         redirect_url: string(),
       }).parse(payload);
-      if (body.inviter_user_id !== admin.userId) {
+      if (!admins.has(body.inviter_user_id)) {
         return new HttpResponse(null, { status: 403 });
+      }
+      const loss = lostResponse;
+      lostResponse = undefined;
+      if (loss === "before") {
+        return HttpResponse.error();
+      }
+      if (
+        workspace.max_allowed_memberships > 0 &&
+        admins.size + pending.size >= workspace.max_allowed_memberships
+      ) {
+        return HttpResponse.json(
+          {
+            errors: [
+              {
+                code: "organization_membership_quota_exceeded",
+                message: "Membership quota exceeded",
+              },
+            ],
+          },
+          { status: 403 },
+        );
+      }
+      const id = `orginv_${randomUUID()}`;
+      pending.add(id);
+      if (loss === "after") {
+        return HttpResponse.error();
       }
       return HttpResponse.json({
         object: "organization_invitation",
-        id: `orginv_${randomUUID()}`,
+        id,
         organization_id: admin.orgId,
         email_address: body.email_address,
         role: body.role,
@@ -75,7 +108,7 @@ export function serveClerkInvitations(
       });
     }),
     http.post(`${url}/invitations/:id/revoke`, ({ params }) => {
-      if (typeof params.id !== "string" || params.id !== options.pendingId) {
+      if (typeof params.id !== "string" || !pending.delete(params.id)) {
         return new HttpResponse(null, { status: 404 });
       }
       revoked.push(params.id);
@@ -87,5 +120,15 @@ export function serveClerkInvitations(
       });
     }),
   );
-  return { created, revoked, limits };
+  function pendingInvitation() {
+    const [id] = pending;
+    if (!id || pending.size !== 1) {
+      throw new Error("Expected one pending invitation");
+    }
+    return id;
+  }
+  function disconnectNextSend(stage: "before" | "after") {
+    lostResponse = stage;
+  }
+  return { created, revoked, limits, pendingInvitation, disconnectNextSend };
 }
