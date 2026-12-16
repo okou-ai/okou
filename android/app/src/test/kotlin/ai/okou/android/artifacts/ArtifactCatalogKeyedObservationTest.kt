@@ -2407,6 +2407,9 @@ class ArtifactCatalogKeyedObservationTest {
                     model.observePreview("art-personal").first {
                         it?.content is ArtifactContent.Text && it.problem == null
                     }
+                    model.observeCatalog(queryA).first {
+                        it.page != null && it.reading == null && it.failedRead == null
+                    }
 
                     // 4. Direct Denied survives same-slot reselect, chat unavailability, and
                     // catalogChanges resync without extra reads.

@@ -479,8 +479,7 @@ private fun ArtifactPreviewSequenceContent(
         chatReturn?.clearSourceChat(selected)
     }
     fun authorizedSourceChat(preview: ArtifactPreviewState?): ConfirmedChat? =
-        if (effectiveSource == null || preview?.problem == ArtifactProblem.Denied) null
-        else sourceChat(preview)
+        if (effectiveSource == null) null else sourceChat(preview)
     val toolbarSource = if (fullViewport) authorizedSourceChat(current) else null
     val presentationBrowserUrl =
         current?.info?.browserUrl.takeIf { presentation && !currentUnavailable }

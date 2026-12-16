@@ -855,24 +855,26 @@ class PreviewDesignAlignmentTest {
                             "text/markdown",
                             "missing103.md",
                         )
-                    "/api/artifacts/catalog/denied-img" ->
+                    "/api/artifacts/catalog/denied-ref-img" ->
                         catalogDetailResponse(
-                            "denied-img",
-                            "Denied photo",
+                            "denied-ref-img",
+                            "Denied ref photo",
                             "image",
                             "denied.png",
                             "image/png",
                             "denied1001.png",
                         )
-                    "/api/artifacts/catalog/denied-doc" ->
+                    "/api/artifacts/catalog/denied-ref-doc" ->
                         catalogDetailResponse(
-                            "denied-doc",
-                            "Denied doc",
+                            "denied-ref-doc",
+                            "Denied ref doc",
                             "file",
                             "denied.md",
                             "text/markdown",
                             "denied1002.md",
                         )
+                    "/api/artifacts/catalog/denied-img",
+                    "/api/artifacts/catalog/denied-doc" -> MockResponse().setResponseCode(403)
                     "/api/artifact-references/missing101.png",
                     "/api/artifact-references/missing102.pdf",
                     "/api/artifact-references/missing103.md" -> MockResponse().setResponseCode(404)
@@ -952,6 +954,44 @@ class PreviewDesignAlignmentTest {
                                     ArtifactItem(
                                         "missing-doc",
                                         "Missing doc",
+                                        ArtifactKind.File,
+                                        null,
+                                    ),
+                            ),
+                        ),
+                    start = 0,
+                )
+            val deniedRefImage =
+                ArtifactPreviewVisit(
+                    threadId = CHAT_PERSONAL,
+                    entries =
+                        listOf(
+                            ArtifactPreviewEntry(
+                                source = "denied-ref-img",
+                                description = "Denied ref photo",
+                                item =
+                                    ArtifactItem(
+                                        "denied-ref-img",
+                                        "Denied ref photo",
+                                        ArtifactKind.Image,
+                                        null,
+                                    ),
+                            ),
+                        ),
+                    start = 0,
+                )
+            val deniedRefDoc =
+                ArtifactPreviewVisit(
+                    threadId = CHAT_PERSONAL,
+                    entries =
+                        listOf(
+                            ArtifactPreviewEntry(
+                                source = "denied-ref-doc",
+                                description = "Denied ref doc",
+                                item =
+                                    ArtifactItem(
+                                        "denied-ref-doc",
+                                        "Denied ref doc",
                                         ArtifactKind.File,
                                         null,
                                     ),
@@ -1049,7 +1089,20 @@ class PreviewDesignAlignmentTest {
             compose.onNodeWithTag("artifact_source_conversation").assertIsDisplayed().performClick()
             assertEquals(3, openedSources.size)
 
-            // Denied Image & Denied Document: hide source conversation action.
+            // Authorized metadata + file-reference 403 keeps View source conversation consistently
+            // across Image and Document (matching Presentation and ArtifactPreviewRootTest).
+            compose.runOnIdle { visitState.value = deniedRefImage }
+            waitForText(imageUnavailable)
+            compose.onNodeWithContentDescription(imageActions).assertIsDisplayed().performClick()
+            compose.onNodeWithText(viewSource).assertIsDisplayed().performClick()
+            assertEquals(4, openedSources.size)
+
+            compose.runOnIdle { visitState.value = deniedRefDoc }
+            waitForText(accessDenied)
+            compose.onNodeWithTag("artifact_source_conversation").assertIsDisplayed().performClick()
+            assertEquals(5, openedSources.size)
+
+            // Catalog-level 403 clears metadata and hides View source conversation across modes.
             compose.runOnIdle { visitState.value = deniedImage }
             waitForText(imageUnavailable)
             compose.onNodeWithContentDescription(imageActions).assertDoesNotExist()

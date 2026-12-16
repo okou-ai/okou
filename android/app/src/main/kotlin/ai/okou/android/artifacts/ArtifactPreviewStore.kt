@@ -895,8 +895,12 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (id !in activePreviews) return null
         val target = parsePreviewTarget(id, service::parseArtifact)
         if (target is PreviewTarget.ExternalMedia) return null
+        val unverifiedTarget =
+            (target as? PreviewTarget.MessageLink)?.artifact is MessageArtifact.PublishedFile
+        var stage = ReadStage.Unverified
         return try {
             val details = service.info(id)
+            if (!unverifiedTarget) stage = ReadStage.Detail
             if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
             val resource = details.resource as? ArtifactResource.File ?: return null
             val access = details.resolvedAccess ?: service.fileAccess(resource, details.item)
@@ -934,7 +938,12 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     } else {
                         target.inlineRevokeSource?.let(inlineImages::revoke)
                     }
-                    copy(content = null, access = null, problem = errorType)
+                    copy(
+                        info = info.takeUnless { stage == ReadStage.Unverified },
+                        content = null,
+                        access = null,
+                        problem = errorType,
+                    )
                 }
             }
             null
