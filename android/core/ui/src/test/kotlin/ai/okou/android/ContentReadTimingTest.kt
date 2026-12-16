@@ -13,7 +13,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeMark
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -196,6 +198,15 @@ class ContentReadTimingTest {
 
     @Test
     fun markContentReadStartKeepsImmediateReplacementReadsDistinct() {
+        val clock = TestTimeSource()
+        val clockedFirst = markContentReadStart(clock)
+        val clockedSecond = markContentReadStart(clock)
+        assertTrue(clockedFirst !== clockedSecond)
+        assertNotEquals(clockedFirst, clockedSecond)
+        clock += 250.milliseconds
+        assertEquals(250.milliseconds, clockedFirst.elapsedNow())
+        assertEquals(250.milliseconds, clockedSecond.elapsedNow())
+
         val first = markContentReadStart()
         val second = markContentReadStart()
         assertTrue(first !== second)

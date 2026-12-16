@@ -1349,37 +1349,29 @@ pnpm -F @okouai/api-contracts check:kotlin
 pnpm -F @okouai/api-contracts lint-android-api-consumption
 ```
 
-Generation/checking also owns test-only chat read fixtures under
-`core/api/src/test/kotlin/ai/okou/android/api/fixtures` and
-`core/api/src/test/resources/api-bindings` (with `chat-history-semantics.json`
-retained in `app/src/test/resources/api-bindings` for `:app`'s
-`HistoryProjectionContractTest`). They are derived from the real canonical
-snapshot, lifecycle, indicator, Project and persisted-archive schemas.
-`ChatReadBindingsTest` compiles/decodes those generated types with the existing
-kotlinx.serialization and Retrofit/MockWebServer setup, including branch rejection,
-nullable/empty values and optional query construction. The archive fixture uses
-the validator's input representation for documented historical/default values;
-semantic normalization remains the consuming domain's responsibility.
+Generation/checking also owns generated JSON wire fixtures under
+`core/api/src/test/resources/api-bindings` (plus `chat-history-semantics.json`
+in `app/src/test/resources/api-bindings` for `:app`'s
+`HistoryProjectionContractTest`) and the typed raw-row proof under
+`core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt`.
+`ChatReadBindingsTest`, `ChatHistoryBindingsTest`, and `ChatCommandBindingsTest`
+exercise the production `ai.okou.android.api.generated` DTOs and Retrofit
+interfaces directly against those canonical wire fixtures using
+kotlinx.serialization and Retrofit/MockWebServer, including branch rejection,
+nullable/empty values, optional and validated query construction, escaped paths,
+no-body mark-read POSTs, 201 command receipts, and compound source tags. The
+archive fixture uses the validator's input representation for documented
+historical/default values; semantic normalization remains the consuming domain's
+responsibility.
 
-The separate `historyfixtures` test namespace and `ChatHistoryBindingsTest` prove
-canonical event snapshots, raw-row pages, paired cold/warm cursors, thread detail
-and the no-body mark-read POST. Real Kotlin codecs and Retrofit/MockWebServer verify
-raw event variants, opaque structured payloads, optional JSON nulls, forbidden
-fields, path escaping and query validation. The production `historySnapshot`,
-`historyRows`, `threadDetail` and `markRead` bindings are installed consumers used
-by the native reader. Their canonical raw event model and event schema version
-are generated alongside the existing list bindings. Selected raw-row envelopes
-use an explicit JSON-object binding representation so transport and cache retain
-unknown members unchanged. The native history reader decodes its consumed event
-facts and payloads separately; opaque transport data is not a validated business
-model. The canonical route schemas and protocol fixture proofs remain typed.
-
-The test-only `commandfixtures` namespace and `ChatCommandBindingsTest` prove
-canonical thread creation and input submission, including their 201 receipts,
-stable client identities, full command variants, structured multilingual content,
-compound source tags and optional/null model choices. A 201 receipt means accepted
-input, not a running or completed task. These fixtures do not register installed
-write consumers or provide a native composer; those belong to their actual feature.
+Production `historySnapshot`, `historyRows`, `threadDetail`, and `markRead`
+bindings are installed consumers used by the native reader. Selected raw-row
+envelopes use an explicit JSON-object binding representation in production so
+transport and cache retain unknown members unchanged, while the test-only
+`historyfixtures` `RawHistoryRow` model retains the typed `chatEventRowSchema`
+codec proof (opaque structured payloads, optional JSON nulls, and forbidden
+fields). The native history reader decodes its consumed event facts and payloads
+separately; opaque transport data is not a validated business model.
 
 `HistoryProjectionContractTest` also consumes generated semantic histories.
 Their expected visibility, ordering, queue flags and run state are computed by
@@ -1390,11 +1382,11 @@ Native opaque usage references and preserved cancellation details remain explici
 presentation differences. These cases establish executable conformance coverage,
 not an exhaustive proof over every possible history.
 
-These test-only fixtures prove compilation/decoding and do not register installed
-consumers. The native chat list uses the production bindings and route inventory
-selected in `bindings.ts`. `check:kotlin` and the focused generator tests detect
-fixture drift; consumption lint checks the production generated-client boundary.
-Run the pure-JVM contract reader proof from `android/`:
+The native client uses the production bindings and route inventory selected in
+`bindings.ts`. `check:kotlin` and the focused generator tests detect generated
+binding and fixture drift; consumption lint checks the production
+generated-client boundary. Run the pure-JVM contract reader proof from
+`android/`:
 
 ```bash
 bash scripts/gradle.sh :core:api:test --tests ai.okou.android.api.ChatReadBindingsTest

@@ -28,7 +28,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -39,36 +38,6 @@ import org.junit.rules.TemporaryFolder
 class WorkspaceSettingsReadRetryTest {
     @get:Rule val temporary = TemporaryFolder()
     private val presentationJobs = mutableListOf<Job>()
-
-    @Test
-    fun reopeningImmediatelyProducesDistinctInitialReadMarks() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val hold = CompletableDeferred<Unit>()
-                val service =
-                    object : WorkspaceSession by api.service {
-                        override suspend fun usagePackCredits() =
-                            hold.await().let { api.service.usagePackCredits() }
-                    }
-                val model = settings(store, api, service = service)
-                model.visible(SettingsDestination.CreditBalance)
-                runCurrent()
-                val first = checkNotNull(model.uiState.value.usagePack.initialReadStartedAt)
-
-                model.visible(null)
-                runCurrent()
-                assertNull(model.uiState.value.usagePack.initialReadStartedAt)
-                model.visible(SettingsDestination.CreditBalance)
-                runCurrent()
-                val second = checkNotNull(model.uiState.value.usagePack.initialReadStartedAt)
-                assertNotSame(first, second)
-            }
-        } finally {
-            closeOwners(store)
-        }
-    }
 
     @Test
     fun billingRetryReusesConfirmedAdminRoleAndClearsCacheOn403() = runTest {
