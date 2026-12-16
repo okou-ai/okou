@@ -46,6 +46,7 @@ struct ChatSharingRow<Content: View>: View {
 }
 
 struct ChatSharingFooter: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   @Bindable var sharing: ConversationSharing
   @State private var copied = false
 
@@ -118,7 +119,7 @@ struct ChatSharingFooter: View {
           .accessibilityIdentifier("chat-sharing-audience")
           Spacer(minLength: OkouSpace.sm)
           Button {
-            sharing.create()
+            requireAIDataSharing { sharing.create() }
           } label: {
             HStack(spacing: OkouSpace.sm) {
               if sharing.isBusy { ProgressView() }

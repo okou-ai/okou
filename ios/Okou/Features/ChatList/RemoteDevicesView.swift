@@ -2,21 +2,6 @@ import CCStateSwiftUI
 import ChatData
 import SwiftUI
 
-struct SettingsRemoteDevicesSection: View {
-  let resources: RemoteDeviceResources
-  let webURL: URL
-
-  var body: some View {
-    Section {
-      NavigationLink {
-        RemoteDevicesView(resources: resources, webURL: webURL)
-      } label: {
-        OkouRowLabel("Remote devices", okouSymbol: "monitor")
-      }
-    }
-  }
-}
-
 struct RemoteDevicesView: View {
   let resources: RemoteDeviceResources
   let webURL: URL

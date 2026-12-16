@@ -37,6 +37,8 @@ final class ConversationActivitySummary {
 
   private let sync: ChatSync
   private let didRequireUpgrade: @MainActor (Error) -> Void
+  /// Whether the account allows sharing with AI services; the server writes the summary with one.
+  private let sharesContent: @MainActor () async -> Bool
   private let threadID: String
   private let sleep: @Sendable (Duration) async throws -> Void
   private var current: Task<ConversationActivitySummaryValue?, Error>?
@@ -54,12 +56,14 @@ final class ConversationActivitySummary {
   init(
     sync: ChatSync, threadID: String, graph: CCState.Store,
     didRequireUpgrade: @escaping @MainActor (Error) -> Void,
+    sharesContent: @escaping @MainActor () async -> Bool,
     sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     lifecycleTasks: LifecycleTasks? = nil
   ) {
     store = graph
     self.lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
     self.didRequireUpgrade = didRequireUpgrade
+    self.sharesContent = sharesContent
     self.sync = sync
     self.threadID = threadID
     self.sleep = sleep
@@ -89,10 +93,15 @@ final class ConversationActivitySummary {
       let demand = try get(activeRun)
       _ = try get(revision)
       let signal = options.signal
-      let task = Task.immediate { @MainActor [sync, threadID] in
+      let task = Task.immediate { @MainActor [sync, threadID, sharesContent] in
         try Task.checkCancellation()
         try signal.checkCancellation()
         guard let demand else { return nil as ConversationActivitySummaryValue? }
+        // Until the account allows sharing with AI services, the Run shows no summary; the next poll
+        // asks again.
+        guard await sharesContent() else { return nil }
+        try Task.checkCancellation()
+        try signal.checkCancellation()
         let summary = try await sync.activitySummary(threadID: threadID, runID: demand.runID)
         try Task.checkCancellation()
         try signal.checkCancellation()

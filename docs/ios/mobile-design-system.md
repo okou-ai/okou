@@ -1051,7 +1051,8 @@ feature; the catalog shows each one.
   Okou?", one line on what it costs, a destructive Sign out and Cancel — the same shape as
   the app's other destructive confirmations ("Disconnect account?").
 - Account preferences live in the grouped Settings sheet: profile, workspace,
-  notifications, appearance, language, support, version, then sign out.
+  notifications, appearance, language, connections, models, AI data sharing, support,
+  version, then sign out.
   Destructive session actions stay apart from preferences. The account photo and
   the workspace mark are one size (`OkouAvatarSize.account`, 40 pt, the height of the
   account row's two lines), and the workspace card's rows share that slot so their text

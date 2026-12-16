@@ -42,6 +42,7 @@ struct ChatSettingsView: View {
   @State private var signingOut = false
   @State private var confirmsSignOut = false
   @State private var connectors: ComposerConnectorStore?
+  @State private var showsRemoteDevices = false
 
   private static let securityURL = URL(string: "https://www.okou.ai/en/security")!
   #if STAGING
@@ -111,11 +112,14 @@ struct ChatSettingsView: View {
           )
           .okouSectionNote()
         }
-        SettingsConnectorsSection(open: openConnectors)
+        SettingsConnectionsSection(
+          openConnectors: openConnectors, openRemoteDevices: openRemoteDevices)
         StoreProvider(store.settingsResources.store) {
-          SettingsRemoteDevicesSection(
-            resources: store.settingsResources.remoteDevices, webURL: store.webURL)
           SettingsModelsSection(models: store.modelStore)
+        }
+        if let consent = store.aiDataSharingConsent {
+          // The switch reads the account's answer from the workspace session's Store.
+          StoreProvider(consent.store) { SettingsAIDataSharingSection(consent: consent) }
         }
         Section {
           Link(destination: URL(string: "mailto:\(Self.supportEmail)")!) {
@@ -206,6 +210,11 @@ struct ChatSettingsView: View {
       ) {
         if let connectors { SettingsConnectorsView(store: connectors) }
       }
+      .navigationDestination(isPresented: $showsRemoteDevices) {
+        StoreProvider(store.settingsResources.store) {
+          RemoteDevicesView(resources: store.settingsResources.remoteDevices, webURL: store.webURL)
+        }
+      }
       .onChange(of: scenePhase) { _, current in
         if current == .active {
           store.prepareSettings()
@@ -225,6 +234,10 @@ struct ChatSettingsView: View {
       connectors?.close()
       connectors = nil
     }
+  }
+
+  private func openRemoteDevices() {
+    showsRemoteDevices = true
   }
 
   private func openConnectors() {
@@ -300,6 +313,49 @@ struct ChatSettingsView: View {
     OkouRowLabel(title, okouSymbol: icon)
   }
 
+}
+
+/// Turns the account's AI data sharing off, or back on, outside the composer's question.
+private struct SettingsAIDataSharingSection: View {
+  let consent: AIDataSharingConsent
+  /// Nil until the saved answer is read.
+  @ResolvedValue private var answer: Bool??
+
+  init(consent: AIDataSharingConsent) {
+    self.consent = consent
+    _answer = ResolvedValue(consent.answer)
+  }
+
+  var body: some View {
+    let granted = answer ?? nil
+    Section {
+      Toggle(
+        isOn: Binding(
+          get: { granted ?? false },
+          set: { allowed in
+            if allowed { consent.grant() } else { consent.withdraw() }
+          })
+      ) {
+        OkouRowLabel(Text("Share with AI services", tableName: "AIDataSharing")) {
+          OkouIcon("share-2", size: OkouIconSize.standard)
+        }
+      }
+      .tint(OkouColor.primary400)
+      .disabled(granted == nil)
+      .accessibilityIdentifier("ai-data-sharing")
+    } header: {
+      Text("Privacy", tableName: "AIDataSharing").okouSectionHeader()
+    } footer: {
+      // On, the switch says enough. Off, the note says what turning it on shares.
+      if granted == false {
+        Text(
+          "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, fal.ai and the image model providers it uses, Anthropic, OpenAI, Google and Perplexity. Nothing is sent unless you allow it.",
+          tableName: "AIDataSharing"
+        )
+        .okouSectionNote()
+      }
+    }
+  }
 }
 
 private struct SettingsModelsSection: View {

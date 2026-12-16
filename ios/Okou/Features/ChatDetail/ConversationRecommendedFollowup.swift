@@ -19,6 +19,8 @@ final class ConversationRecommendedFollowup {
   private let sync: ChatSync
   private let threadID: String
   private let didRequireUpgrade: @MainActor (Error) -> Void
+  /// Whether the account allows sharing with AI services; the server writes the follow-up with one.
+  private let sharesContent: @MainActor () async -> Bool
   private let lifecycleTasks: LifecycleTasks
   private var current: Task<ChatRecommendedFollowupSource?, Error>?
   private var closed = false
@@ -26,12 +28,14 @@ final class ConversationRecommendedFollowup {
   init(
     sync: ChatSync, threadID: String, graph: CCState.Store,
     didRequireUpgrade: @escaping @MainActor (Error) -> Void,
+    sharesContent: @escaping @MainActor () async -> Bool,
     lifecycleTasks: LifecycleTasks? = nil
   ) {
     store = graph
     self.sync = sync
     self.threadID = threadID
     self.didRequireUpgrade = didRequireUpgrade
+    self.sharesContent = sharesContent
     self.lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
     let selectedKey = selectedKey
     let lifetime = lifetime
@@ -47,10 +51,15 @@ final class ConversationRecommendedFollowup {
       guard let self, try get(lifetime) else { throw CancellationError() }
       let key = try get(selectedKey)
       let signal = options.signal
-      let task = Task.immediate { @MainActor [sync, threadID, didRequireUpgrade] in
+      let task = Task.immediate { @MainActor [sync, threadID, didRequireUpgrade, sharesContent] in
         try Task.checkCancellation()
         try signal.checkCancellation()
         guard let key else { return nil as ChatRecommendedFollowupSource? }
+        // Until the account allows sharing with AI services, the turn has no follow-up; a later
+        // completed input asks again.
+        guard await sharesContent() else { return nil }
+        try Task.checkCancellation()
+        try signal.checkCancellation()
         let followup: ChatRecommendedFollowup?
         do {
           followup = try await sync.recommendedFollowup(threadID: threadID, userEventID: key)

@@ -22,6 +22,7 @@ struct ChatDetailView: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.openChatSource) private var openChatSource
   @Environment(\.chatFeedbackClearance) private var feedbackClearance
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   @State private var scrolling: ConversationScrollCoordinator
   @State private var composerHeight: CGFloat = 0
   @State private var activityOwner = UUID()
@@ -130,6 +131,7 @@ struct ChatDetailView: View {
           .environment(\.openURL, openURL)
           .environment(\.openChatSource, openChatSource)
           .environment(\.permissionWorkspaceName, workspaceName)
+          .environment(\.aiDataSharingGate, requireAIDataSharing)
       }
     )
     .ignoresSafeArea(.container, edges: .vertical)
@@ -515,7 +517,9 @@ struct ChatDetailView: View {
         return conversation.webURL.appending(path: "share/threads/\(id)")
       })
   }
+}
 
+extension ChatDetailView {
   private func deliveryFailure(_ message: ChatMessage, isSending: Bool) -> some View {
     HStack {
       Text(conversation.deliveryFailureText(message.id))
@@ -524,15 +528,13 @@ struct ChatDetailView: View {
         guard let pending = conversation.pending.first(where: { $0.id == message.id }) else {
           return
         }
-        Task { await conversation.retry(pending) }
+        requireAIDataSharing { Task { await conversation.retry(pending) } }
       }
       .font(.okou(.caption))
       .disabled(isSending)
     }
   }
-}
 
-extension ChatDetailView {
   private func sharingRow(
     _ group: ChatShareGroup, interiorDates: [String: String], motion: OkouAvatar.Motion,
     loadsAttachments: Bool

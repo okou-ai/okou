@@ -70,6 +70,7 @@ extension ChatElicitation {
 }
 
 private struct ElicitationReview: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let store: ElicitationStore
   let state: ElicitationStore.Presentation
   @LoadableValue private var receipt: Loadable<Bool>
@@ -229,6 +230,6 @@ private struct ElicitationReview: View {
   }
 
   private func respond(_ action: ChatElicitation.Action) {
-    Task { await store.respond(action) }
+    requireAIDataSharing { Task { await store.respond(action) } }
   }
 }

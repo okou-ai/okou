@@ -132,6 +132,7 @@ struct RemoteDeviceApprovalCard: View {
 }
 
 private struct RemoteDeviceApprovalCardContent: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let store: RemoteDeviceApprovalStore
   @LoadableValue private var directory: Loadable<[ChatRemoteDevice]>
   @ResolvedValue private var presentation: RemoteDeviceApprovalStore.Presentation?
@@ -226,7 +227,7 @@ private struct RemoteDeviceApprovalCardContent: View {
         .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
     case .allowed, .continued:
       if value.outcome == .allowed && store.action.callbackPrompt != nil {
-        Button("Continue task") { Task { await store.confirm() } }
+        Button("Continue task") { requireAIDataSharing { Task { await store.confirm() } } }
           .buttonStyle(OkouButtonStyle(isPrimary: true, isCapsule: true))
           .disabled(value.working)
       } else {
@@ -260,7 +261,7 @@ private struct RemoteDeviceApprovalCardContent: View {
       .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
       .disabled(working)
       Button {
-        Task { await store.confirm() }
+        requireAIDataSharing { Task { await store.confirm() } }
       } label: {
         ChatSettingsActionLabel(title: "Allow for 1 hour", isBusy: working)
       }
