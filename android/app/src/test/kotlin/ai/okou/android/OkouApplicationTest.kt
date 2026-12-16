@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.Authentication
 import android.content.Context
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -74,6 +75,34 @@ class OkouApplicationTest {
         assertEquals(1, app.pushRegistrationStarts.get())
         assertTrue(legacyCacheDirs.none(File::exists))
         assertFalse(legacyAnchor.exists())
+    }
+
+    @Test
+    fun fileProvidersIsolateCacheDirectoriesAcrossTestsFirst() {
+        verifyManifestFileProviders("first")
+    }
+
+    @Test
+    fun fileProvidersIsolateCacheDirectoriesAcrossTestsSecond() {
+        verifyManifestFileProviders("second")
+    }
+
+    private fun verifyManifestFileProviders(label: String) {
+        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        for (suffix in listOf("updates", "chat-attachments", "artifact-shares")) {
+            val directory = File(app.cacheDir, suffix).apply { mkdirs() }
+            val file = File(directory, "$label.txt").apply { writeText("$suffix:$label") }
+            try {
+                val authority = "${app.packageName}.$suffix"
+                val uri = FileProvider.getUriForFile(app, authority, file)
+                assertEquals(authority, uri.authority)
+                val stream = checkNotNull(app.contentResolver.openInputStream(uri))
+                val content = stream.use { it.bufferedReader().readText() }
+                assertEquals("$suffix:$label", content)
+            } finally {
+                file.delete()
+            }
+        }
     }
 
     private fun createLegacyCacheDirs(cache: File): List<File> =

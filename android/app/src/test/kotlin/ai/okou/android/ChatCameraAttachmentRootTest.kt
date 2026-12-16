@@ -77,7 +77,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,18 +109,6 @@ class ChatCameraAttachmentRootTest {
 
     private val app: ComposerRootApplication
         get() = ApplicationProvider.getApplicationContext()
-
-    @Before
-    fun initializeAttachmentProvider() {
-        val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        // Resolve the manifest provider for this test's application and cache directory.
-        checkNotNull(
-                context.contentResolver.acquireContentProviderClient(
-                    "${context.packageName}.chat-attachments",
-                ),
-            )
-            .close()
-    }
 
     @After
     fun closeFixture() {
