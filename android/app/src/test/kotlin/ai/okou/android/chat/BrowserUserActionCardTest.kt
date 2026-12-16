@@ -19,6 +19,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -719,6 +722,34 @@ class BrowserUserActionCardTest {
             } finally {
                 releaseSend.countDown()
             }
+        }
+    }
+
+    @Test
+    fun keyboardDismissalReturnsFocusToEnterInputButtonWithHistoryCombine() {
+        BrowserUserActionFixture().use { api ->
+            api.response =
+                browserInputResponse(
+                    fields = listOf(browserInputField("name", label = "Display name")),
+                )
+            val keyboardInput =
+                object : InputModeManager {
+                    override val inputMode = InputMode.Keyboard
+
+                    override fun requestInputMode(inputMode: InputMode) =
+                        inputMode == this.inputMode
+                }
+            render(api, history = MutableStateFlow(ConversationUiState())) {
+                CompositionLocalProvider(LocalInputModeManager provides keyboardInput) {
+                    BrowserUserActionCard(browserInputRequest)
+                }
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+            compose.onNodeWithText("Enter input").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Display name (required)"), 5_000)
+            compose.onNodeWithText("Cancel").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+            compose.onNodeWithText("Enter input").assertIsDisplayed().assertIsFocused()
         }
     }
 

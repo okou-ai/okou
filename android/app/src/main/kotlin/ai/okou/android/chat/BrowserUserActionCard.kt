@@ -31,7 +31,7 @@ internal fun BrowserUserActionCard(
         rememberCardOverlayFocus(
             cards,
             request,
-            busy = entry?.operation != null,
+            busy = entry?.operation != null || entry?.editor != null,
             enabled =
                 entry != null &&
                     !entry.terminalProblem &&

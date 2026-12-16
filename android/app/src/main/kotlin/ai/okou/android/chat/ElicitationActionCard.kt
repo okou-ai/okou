@@ -33,7 +33,7 @@ internal fun ElicitationActionCard(
         rememberCardOverlayFocus(
             cards,
             request,
-            busy = entry == FollowupState.Sending,
+            busy = entry == FollowupState.Sending || state.editor != null,
             enabled = state.editor == null && entry.canSend,
         )
 

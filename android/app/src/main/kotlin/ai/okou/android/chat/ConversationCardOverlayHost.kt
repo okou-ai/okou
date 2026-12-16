@@ -144,18 +144,23 @@ internal fun rememberCardOverlayFocus(
 ): CardOverlayFocus {
     val requester = remember(cards, key) { FocusRequester() }
     val input = LocalInputModeManager.current
+    val keyboard = input.inputMode == InputMode.Keyboard
     var pending by remember(requester) { mutableStateOf<ConversationCardOverlay?>(null) }
     pending?.let { target ->
         val overlayState by cards.overlayState.collectAsStateWithLifecycle()
-        LaunchedWhenInteractive(overlayState, busy, enabled) {
-            if (overlayState.active === target || busy) return@LaunchedWhenInteractive
-            pending = null
+        LaunchedWhenInteractive(target, overlayState, busy, enabled, keyboard) {
+            if (overlayState.active === target) return@LaunchedWhenInteractive
             if (
-                overlayState.active == null &&
-                    overlayState.focusReturnTarget === target &&
-                    enabled &&
-                    input.inputMode == InputMode.Keyboard
+                overlayState.active != null ||
+                    overlayState.focusReturnTarget !== target ||
+                    !keyboard
             ) {
+                pending = null
+                return@LaunchedWhenInteractive
+            }
+            if (busy) return@LaunchedWhenInteractive
+            pending = null
+            if (enabled) {
                 requester.requestFocus()
             }
         }

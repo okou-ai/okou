@@ -15,7 +15,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
@@ -372,6 +375,32 @@ class ElicitationActionCardTest {
             .assertIsDisplayed()
             .assertTextColor(colors.error)
         compose.onNodeWithText("Answer").assertDoesNotExist()
+    }
+
+    @Test
+    fun keyboardDismissalReturnsFocusToAnswerButtonAfterEditorClears() {
+        val form =
+            elicitationFixtureRequest(
+                """"name":{"type":"string","title":"Display name"}""",
+                """"name"""",
+            )
+        val keyboardInput =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        render(history = MutableStateFlow(ConversationUiState())) {
+            CompositionLocalProvider(LocalInputModeManager provides keyboardInput) {
+                ElicitationActionCard(form)
+            }
+        }
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        await("Answer")
+        compose.onNodeWithText("Answer").assertIsDisplayed().assertIsFocused()
     }
 
     private fun render(

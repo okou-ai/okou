@@ -83,7 +83,8 @@ internal fun ConnectorAuthorizationCard(
             busy =
                 phase == Phase.Reading ||
                     phase == Phase.Applying ||
-                    followup == FollowupState.Sending,
+                    followup == FollowupState.Sending ||
+                    !card.canOpenAuthorization,
             enabled =
                 card.canOpenAuthorization &&
                     phase == Phase.Ready &&

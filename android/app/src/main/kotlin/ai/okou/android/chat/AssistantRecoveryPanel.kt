@@ -188,9 +188,26 @@ fun AssistantRecoveryPanel(
         (overlayState?.active as? ConversationCardOverlay.RecoveryReset)?.takeIf {
             it.key === resetOverlayKey
         }
+    val confirmedReset =
+        resolvedData != null &&
+            attempt?.reset?.accountId == resolvedData.account?.id &&
+            attempt?.reset != null &&
+            attempt.outcome != null &&
+            attempt.outcome != ResetSubscriptionResultOutcome.NOCREDIT
     var localConfirmReset by
-        remember(read.selection, account?.id, unknownReset) { mutableStateOf(false) }
-    val canShowResetDialog = account != null && !unknownReset
+        remember(read.selection, account?.id, unknownReset, confirmedReset) {
+            mutableStateOf(false)
+        }
+    val canShowResetDialog =
+        account != null &&
+            !unknownReset &&
+            !confirmedReset &&
+            resolvedData?.classification?.canContinue == true
+    val resetButtonVisible =
+        resolvedData != null &&
+            resolvedData.classification.canContinue &&
+            showActions &&
+            (resolvedData.resetAccount != null && !confirmedReset || unknownReset)
     if (cards != null && activeRecoveryReset != null) {
         DisposableEffect(cards, activeRecoveryReset, canShowResetDialog) {
             if (!canShowResetDialog) cards.closeOverlay(activeRecoveryReset)
@@ -207,13 +224,11 @@ fun AssistantRecoveryPanel(
             it,
             resetOverlayKey,
             busy = busy || savingModel,
-            enabled = resetEnabled && canShowResetDialog,
+            enabled = resetEnabled && resetButtonVisible,
         )
     }
     if (
-        account != null &&
-            !unknownReset &&
-            (activeRecoveryReset != null || (cards == null && localConfirmReset))
+        canShowResetDialog && (activeRecoveryReset != null || (cards == null && localConfirmReset))
     ) {
         OkouConfirmationDialog(
             title = stringResource(R.string.recovery_reset_title),
@@ -266,11 +281,6 @@ fun AssistantRecoveryPanel(
             }
         }
         if (data != null) {
-            val confirmedReset =
-                attempt?.reset?.accountId == data.account?.id &&
-                    attempt?.reset != null &&
-                    attempt.outcome != null &&
-                    attempt.outcome != ResetSubscriptionResultOutcome.NOCREDIT
             RecoveryInformation(data)
             when {
                 recoveryProgress != null ->

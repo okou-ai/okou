@@ -61,11 +61,11 @@ internal class ConversationConnectorAuthorization(
 
     fun release(requester: ConversationAuthorizationOwner, returnFocus: Boolean = false) {
         if (mutableOwner.value != requester) return
-        overlays.close(requester, returnFocus = returnFocus)
         mutableOwner.update { null }
         customCanDismiss = null
         connector.setOpen(false)
         connector.dismissAction()
         connector.select(null)
+        overlays.close(requester, returnFocus = returnFocus)
     }
 }
