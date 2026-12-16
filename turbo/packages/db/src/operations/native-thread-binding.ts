@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "./chat-thread-mutation";
 import { and, eq, exists, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { chatThreads } from "../runtime/chat-thread";
@@ -32,23 +33,14 @@ export function nativeThreadBindingSql(args: {
     ),
     returning: [{ path: ["runId"], field: activeAgentRuns.runId }],
   });
-  const publication = dialect.buildUpdateQuery({
-    table: chatThreads,
+  const publication = chatThreadMutation({
+    kind: "runtime",
     set: {
-      framework: sql.param(framework, chatThreads.framework),
-      frameworkSessionId: sql.param(sessionId, chatThreads.frameworkSessionId),
-      frameworkSessionRunId: sql.param(
-        run.id,
-        chatThreads.frameworkSessionRunId,
-      ),
+      framework,
+      frameworkSessionId: sessionId,
+      frameworkSessionRunId: run.id,
     },
-    joins: [],
-    where: and(
-      exists(sql`(SELECT 1 FROM native_session_owner)`),
-      eq(chatThreads.id, run.chatThreadId),
-      eq(chatThreads.userId, owner.userId),
-      eq(chatThreads.orgId, owner.orgId),
-    ),
+    where: sql`${and(exists(sql`(SELECT 1 FROM native_session_owner)`), eq(chatThreads.id, run.chatThreadId), eq(chatThreads.userId, owner.userId), eq(chatThreads.orgId, owner.orgId))}`,
   });
   return sql`WITH native_session_owner AS (${ownership}) ${publication}`;
 }

@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { db$, writeDb$ } from "../external/db";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -69,24 +70,17 @@ export const selectDirectRunOwner$ = command(
           chatThreadId: activeAgentRuns.chatThreadId,
         }),
     );
-    const thread = db.$with("direct_started_thread").as(
-      db
-        .update(chatThreads)
-        .set({
+    const thread = db.$with("direct_started_thread", { id: chatThreads.id }).as(
+      chatThreadMutation({
+        kind: "runtime",
+        set: {
           framework: null,
           frameworkSessionId: null,
           frameworkSessionRunId: args.runId,
-        })
-        .from(slot)
-        .where(
-          and(
-            sql`${args.previous === null}`,
-            eq(chatThreads.id, slot.chatThreadId),
-            eq(chatThreads.userId, slot.userId),
-            eq(chatThreads.orgId, slot.orgId),
-          ),
-        )
-        .returning({ id: chatThreads.id }),
+        },
+        from: slot,
+        where: sql`${and(sql`${args.previous === null}`, eq(chatThreads.id, slot.chatThreadId), eq(chatThreads.userId, slot.userId), eq(chatThreads.orgId, slot.orgId))}`,
+      }),
     );
     const [row] = await db
       .with(slot, thread)

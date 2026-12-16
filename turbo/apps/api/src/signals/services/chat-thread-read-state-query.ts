@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { command, computed } from "ccstate";
 import {
   and,
@@ -271,15 +272,21 @@ export const advanceChatThreadReadCursors$ = command(
       .orderBy(asc(chatThreads.id))
       .for("no key update", { of: chatThreads })
       .as("eligible_cursor");
-    const updated = await db
-      .update(chatThreads)
-      .set({ lastReadAt: sql`${eligible.watermark}` })
-      .from(eligible)
-      .where(eq(chatThreads.id, eligible.id))
-      .returning({ id: chatThreads.id });
+    const updated = db.$with("read_updates", { id: chatThreads.id }).as(
+      chatThreadMutation({
+        kind: "runtime",
+        set: { lastReadAt: sql`${eligible.watermark}` },
+        from: eligible,
+        where: eq(chatThreads.id, eligible.id),
+      }),
+    );
+    const rows = await db
+      .with(updated)
+      .select({ id: updated.id })
+      .from(updated);
     signal.throwIfAborted();
     const updatedIds = new Set(
-      updated.map(({ id }) => {
+      rows.map(({ id }) => {
         return id;
       }),
     );

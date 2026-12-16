@@ -169,7 +169,7 @@ interface TerminalChatEventBaseArgs {
   readonly threadId: string;
   readonly userId: string;
   readonly orgId: string;
-  readonly threadArchived: boolean;
+
   readonly threadProjectId: string | null;
   readonly threadMuted: boolean;
   readonly threadHidden: boolean;
@@ -219,12 +219,7 @@ const finalizeTerminalChatEvent$ = command(
         orgId: args.orgId,
         unarchive: args.activateThreadState && !externalChannel,
         markRead: args.activateThreadState && externalChannel,
-        threadSnapshot: {
-          id: args.threadId,
-          userId: args.userId,
-          archived: args.threadArchived,
-          hidden: args.threadHidden,
-        },
+        userId: args.userId,
       },
       signal,
     );
@@ -817,7 +812,7 @@ function terminalThreadEventScope(args: TerminalChatCallbackPreparationArgs) {
     threadId: args.chatThread.chatThreadId,
     userId: args.chatThread.userId,
     orgId: args.chatThread.orgId,
-    threadArchived: args.chatThread.archived,
+
     threadProjectId: args.chatThread.projectId,
     threadMuted: args.chatThread.muted,
     threadHidden: args.chatThread.hidden,

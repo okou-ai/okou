@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { runDiagnostics } from "@okouai/db/schema/run-diagnostic";
 import { nativeContinuationSchema } from "@okouai/api-contracts/contracts/runners";
 import {
@@ -156,22 +157,20 @@ function nativeThreadPublication(input: CompletionPublicationInput) {
   // A row condition keeps the parameter's length coercion out of plan-time
   // constant folding, so rejected decisions never evaluate it.
   const ready = sql`d.decision = 'ready'`;
-  return new PgDialect().buildUpdateQuery({
-    table: chatThreads,
+  return chatThreadMutation({
+    kind: "runtime",
     set: {
       framework: sql`CASE WHEN ${ready} THEN ${sql.param(output?.cliAgentType ?? null, chatThreads.framework)} ELSE ${chatThreads.framework} END`,
       frameworkSessionId: sql`CASE WHEN ${ready} THEN ${sql.param(output?.cliAgentSessionId ?? null, chatThreads.frameworkSessionId)} ELSE ${chatThreads.frameworkSessionId} END`,
       frameworkSessionRunId: sql`d.id`,
     },
     from: sql`completion_decision AS d`,
-    joins: [],
-    where: and(
+    where: sql`${and(
       eq(chatThreads.id, sql`d.chat_thread_id`),
       eq(chatThreads.userId, sql`d.user_id`),
       eq(chatThreads.orgId, sql`d.org_id`),
       sql`d.decision = 'ready' AND d.status <> 'timeout' AND ${output !== undefined}`,
-    ),
-    returning: returned({ id: chatThreads.id }),
+    )}`,
   });
 }
 

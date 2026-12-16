@@ -1,9 +1,9 @@
+import { badRequestMessage, notFound } from "../../lib/error";
 import { command } from "ccstate";
 import {
   chatThreadArchiveContract,
   chatThreadMuteContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
@@ -44,6 +44,9 @@ export const chatThreadArchiveAndMuteRoutes: readonly RouteEntry[] =
         signal,
       );
       signal.throwIfAborted();
+      if (written === "conflict") {
+        return badRequestMessage("Thread event ID is already in use");
+      }
       if (!written) {
         return notFound("Chat thread not found");
       }
