@@ -3,7 +3,7 @@ import { eventBodyPlan } from "./parse-body-blocks.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 
-/** A provisional message can still gain more bytes at its current URL tail. */
+/** A provisional message can still complete a URL or close a code fence. */
 export function isTransientOutputMessage(event: ChatEvent): boolean {
   return event.eventType === "output.message" && event.seqId === undefined;
 }
@@ -25,14 +25,14 @@ export function chatEventTreeContent(event: ChatEvent): string | null {
 export function planChatEventBody(
   body: {
     readonly content: string;
-    readonly requireUrlTerminator: boolean;
+    readonly streaming: boolean;
     readonly mailDraftBatchEnabled: boolean;
   },
   eventId: string,
   chatActionContext: ChatActionContext,
 ) {
   return eventBodyPlan(body.content, {
-    requireUrlTerminator: body.requireUrlTerminator,
+    requireUrlTerminator: body.streaming,
     chatActionContext: { ...chatActionContext, eventId },
     mailDraftBatchEnabled: body.mailDraftBatchEnabled,
   });
@@ -48,7 +48,7 @@ export function chatEventTreePlan(
   }
   const body = {
     content,
-    requireUrlTerminator: isTransientOutputMessage(event),
+    streaming: isTransientOutputMessage(event),
     mailDraftBatchEnabled: false,
   };
   return { content, ...planChatEventBody(body, event.id, chatActionContext) };
