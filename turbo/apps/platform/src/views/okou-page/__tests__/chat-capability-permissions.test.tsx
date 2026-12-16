@@ -1,3 +1,4 @@
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -486,6 +487,11 @@ test("Two open Gmail tool cards can approve distinct tools consecutively", async
   server.permissionType = "tool";
   const connectorSlug = "gmail";
   const permissions = ["trash_message", "create_filter"];
+  let preflights = 0;
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    preflights++;
+    return respond(200, { enabled: false, required: false });
+  });
   mockConnectorPermissions(connectorSlug, "Gmail", permissions, server);
   await openPermissionChat(
     permissions.map((permission) => {
@@ -499,6 +505,7 @@ test("Two open Gmail tool cards can approve distinct tools consecutively", async
   await within(first).findByText("Permissions updated");
   await confirm(second);
   await within(second).findByText("Permissions updated");
+  expect(preflights).toBe(2);
   expect(server.writes).toMatchObject({
     trash_message: { action: "allow" },
     create_filter: { action: "allow" },

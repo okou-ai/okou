@@ -1,3 +1,7 @@
+import {
+  permissionGrantTarget,
+  permissionChangeRequiresVerification,
+} from "../../user-permission-grants.ts";
 import { reverify$ } from "../../reverification.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
@@ -35,7 +39,10 @@ async function readPermissionMetadata(
     [200, 404],
     signal,
   );
-  return result.status === 200 ? result.body.permissions : null;
+  return result.status === 200 &&
+    result.body.permissions.connectorSlug === entry.target.connectorSlug
+    ? result.body.permissions
+    : null;
 }
 
 function permissionRequests(
@@ -140,20 +147,12 @@ export function createConnectorPermissionsSignals(
       args: PermissionDrawerChanges,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      const changes = connectorPermissionDraftChanges({
-        ...args,
-        connectorSlug: args.metadata.connectorSlug,
-      });
+      const changes = connectorPermissionDraftChanges(args);
       const requests = get(requests$);
       if (!requests) {
         return true;
       }
-      if (
-        changes.mode === "replace" ||
-        changes.grants.some((grant) => {
-          return grant.action === "allow";
-        })
-      ) {
+      if (permissionChangeRequiresVerification(changes)) {
         if (!(await set(reverify$, signal))) {
           return false;
         }
@@ -164,12 +163,8 @@ export function createConnectorPermissionsSignals(
       await requests.save(
         get(apiClient$),
         {
-          target: entry.target,
-          ...(args.metadata.permissionType
-            ? { permissionType: args.metadata.permissionType }
-            : {}),
-          mode: changes.mode,
-          grants: [...changes.grants],
+          ...permissionGrantTarget(args.metadata),
+          ...changes,
         },
         signal,
       );

@@ -1,3 +1,4 @@
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill } from "../../../__tests__/page-helper.ts";
@@ -240,6 +241,11 @@ test("a filtered tool reset replaces all grants, including the hidden personal e
   const applied = mockConnectorPermissionRules(context, metadata, [
     { permission: "create_filter", action: "allow", expiresAt: null },
   ]);
+  let preflights = 0;
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    preflights++;
+    return respond(200, { enabled: false, required: false });
+  });
   const dialog = await openConnectorPermissions(context, "Gmail");
   expect(within(dialog).queryByText("Other endpoints")).toBeNull();
   await fill(within(dialog).getByRole("textbox"), "trash_message");
@@ -250,6 +256,7 @@ test("a filtered tool reset replaces all grants, including the hidden personal e
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).toBeNull();
   });
+  expect(preflights).toBe(1);
   expect(applied).toStrictEqual([
     {
       target: { kind: "builtin", connectorSlug: "gmail" },

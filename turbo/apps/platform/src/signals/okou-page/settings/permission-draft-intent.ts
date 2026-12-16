@@ -1,3 +1,7 @@
+import {
+  permissionGrantTarget,
+  supportsUnknownEndpoints,
+} from "../../user-permission-grants.ts";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import {
   createFirewallMetadataPolicyResolver,
@@ -32,6 +36,7 @@ export interface PermissionDraftIntent {
 }
 
 export interface PermissionDraftContext {
+  readonly supportsUnknownEndpoints: boolean;
   readonly metadata: PlatformConnectorPermissionMetadata;
   readonly defaultResolver: FirewallMetadataPolicyResolver;
   readonly initialResolver: FirewallMetadataPolicyResolver;
@@ -134,6 +139,7 @@ export function createPermissionDraftContext({
 }): PermissionDraftContext {
   return {
     metadata,
+    supportsUnknownEndpoints: supportsUnknownEndpoints(metadata),
     defaultResolver: createFirewallMetadataPolicyResolver(metadata),
     initialResolver: createFirewallMetadataPolicyResolver(
       metadata,
@@ -146,7 +152,7 @@ export function permissionDraftMetadataKey(
   metadata: PlatformConnectorPermissionMetadata,
 ): string {
   return JSON.stringify({
-    connectorSlug: metadata.connectorSlug,
+    ...permissionGrantTarget(metadata),
     permissions: metadata.permissions.map((permission) => {
       return permission.name;
     }),

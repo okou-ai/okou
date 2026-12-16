@@ -114,8 +114,7 @@ function missingPermissionGroups(
     return missing.length
       ? [
           {
-            connectorSlug: entry.connectorSlug,
-            permissionType: entry.permissionType,
+            metadata: entry,
             grants: missing.map((item) => {
               return {
                 permission: item.permission,
@@ -140,7 +139,7 @@ function mergeBatchAcknowledgements(
     for (const requested of group.grants) {
       const grant = returned.find((candidate) => {
         return (
-          candidate.connectorSlug === group.connectorSlug &&
+          candidate.connectorSlug === group.metadata.connectorSlug &&
           candidate.permission === requested.permission
         );
       });
@@ -212,9 +211,7 @@ function createBatchSaveCommand(
             applyUserPermissionGrants$,
             {
               owner: descriptor.owner,
-              connectorSlug: group.connectorSlug,
-              permissionType: group.permissionType,
-              grants: group.grants,
+              ...group,
             },
             signal,
           );

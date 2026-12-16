@@ -60,7 +60,13 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                         ConnectorFirewallPolicy.Ask
                 },
             overrides = overrides,
-            usesTools = result.permissionType == ConnectorPermissionsPermissionsPermissionType.TOOL,
+            target =
+                ConnectorPermissionTarget(
+                    slug,
+                    if (result.permissionType == ConnectorPermissionsPermissionsPermissionType.TOOL)
+                        ConnectorPermissionScope.Tool
+                    else ConnectorPermissionScope.Http,
+                ),
         )
     }
 
@@ -77,9 +83,10 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
             .activeGrants(slug)
 
     suspend fun save(
-        slug: String,
+        target: ConnectorPermissionTarget,
         plan: ConnectorFirewallSavePlan,
     ): Map<String, ConnectorPermissionGrant> {
+        val slug = target.slug
         if (plan.replace || plan.grants.values.any { it != ConnectorFirewallChoice.Deny }) {
             api.reverify()
         }
@@ -109,7 +116,8 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                             }
                         },
                         permissionType =
-                            if (plan.usesTools) ConnectorPermissionPatchPermissionType.TOOL
+                            if (target.scope == ConnectorPermissionScope.Tool)
+                                ConnectorPermissionPatchPermissionType.TOOL
                             else null,
                     ),
                 )

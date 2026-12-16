@@ -802,7 +802,7 @@ class ConnectorModel(
                 val catalog = read.data
                 val previous = mutableState.value.permissions.data
                 val typeChanged =
-                    catalog != null && previous != null && catalog.usesTools != previous.usesTools
+                    catalog != null && previous != null && catalog.target != previous.target
                 // A same-name HTTP rule and tool are different permissions.
                 if (typeChanged) permissionWriteJobs[slug]?.cancel()
                 if (typeChanged || read.failure == ConnectorReadFailure.Unavailable) {
@@ -890,10 +890,7 @@ class ConnectorModel(
                             } else latest
                         }
                         val catalog = mutableState.value.permissions.data
-                        if (
-                            catalog?.usesTools == true &&
-                                read.data?.keys?.any { !catalog.supports(it) } == true
-                        ) {
+                        if (catalog?.needsRefresh(read.data?.keys.orEmpty()) == true) {
                             refreshPermissionCatalog(slug, force = true)
                         }
                     }
@@ -975,7 +972,7 @@ class ConnectorModel(
         }
 
     fun resetPermissions() = updatePermissionDraft {
-        ConnectorFirewallDraft(resetPending = true)
+        ConnectorFirewallDraft(target = it.target, resetPending = true)
     }
 
     private fun updatePermissionDraft(update: (ConnectorFirewallDraft) -> ConnectorFirewallDraft) {
@@ -989,9 +986,11 @@ class ConnectorModel(
                 state.permissionSave == ConnectorPermissionSave.Saving
         )
             return
+        val current =
+            state.permissionDraft.takeIf { it.target == catalog.target }
+                ?: ConnectorFirewallDraft(target = catalog.target)
         val draft =
-            update(state.permissionDraft)
-                .copy(usesTools = catalog.usesTools)
+            update(current)
                 .prune(
                     catalog,
                     state.confirmedPermissionGrants,
@@ -1009,6 +1008,7 @@ class ConnectorModel(
         val slug = state.slug ?: return
         if (!permissionsRequested || !canLoad() || permissionWriteJobs[slug]?.isActive == true)
             return
+        val target = state.permissions.data?.target ?: return
         val plan = state.permissionSavePlan(Clock.System.now()) ?: return
         permissionGrantJob?.cancel()
         permissionGrantJob = null
@@ -1036,7 +1036,7 @@ class ConnectorModel(
                             }
                         },
                     ) {
-                        service.firewall.save(slug, plan)
+                        service.firewall.save(target, plan)
                     }
                 coroutineContext.ensureActive()
                 if (!authorized()) return@launchTracked

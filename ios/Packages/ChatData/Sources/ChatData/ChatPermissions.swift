@@ -31,6 +31,12 @@ public enum ChatConnectorPermissionType: String, Codable, Sendable {
   case http, tool
 }
 
+/// Identifies the exact permission catalog the user reviewed.
+public struct ChatPermissionTarget: Equatable, Sendable {
+  let slug: String
+  let permissionType: ChatConnectorPermissionType
+}
+
 public struct ChatPermissionMetadata: Decodable, Sendable {
   public enum Policy: String, Decodable, Sendable { case allow, deny, ask }
   public struct Permission: Decodable, Sendable {
@@ -53,9 +59,13 @@ public struct ChatPermissionMetadata: Decodable, Sendable {
   public let defaultPolicy: Defaults
   public let categories: Categories?
 
+  public var target: ChatPermissionTarget {
+    ChatPermissionTarget(slug: connectorSlug, permissionType: permissionType ?? .http)
+  }
+
   public func contains(_ permission: String) -> Bool {
-    (permission == "__unknown__" && permissionType != .tool)
-      || permissions.contains { $0.name == permission }
+    if permission == "__unknown__" { return target.permissionType == .http }
+    return permissions.contains { $0.name == permission }
   }
 
   public func policy(
@@ -107,7 +117,7 @@ public struct ChatPermissions: Sendable {
       return current
     }
     let result = try await applyConnectorPermissions(
-      slug: action.connectorSlug, permissionType: metadata.permissionType,
+      target: metadata.target,
       edits: [
         ChatPermissionEdit(
           permission: action.permission, action: action.action.rawValue,
@@ -146,7 +156,7 @@ public struct ChatPermissions: Sendable {
   }
 
   func applyConnectorPermissions(
-    slug: String, permissionType: ChatConnectorPermissionType?, edits: [ChatPermissionEdit],
+    target: ChatPermissionTarget, edits: [ChatPermissionEdit],
     reset: Bool = false
   ) async throws -> [ChatPermissionRule] {
     struct Body: Encodable {
@@ -160,9 +170,9 @@ public struct ChatPermissions: Sendable {
       "/api/connector-permissions", method: "PUT",
       body: JSONEncoder().encode(
         Body(
-          target: .builtin(slug), mode: reset ? "replace" : "patch", grants: edits,
-          permissionType: permissionType)))
-    return try result.rules(slug: slug)
+          target: .builtin(target.slug), mode: reset ? "replace" : "patch", grants: edits,
+          permissionType: target.permissionType == .http ? nil : target.permissionType)))
+    return try result.rules(slug: target.slug)
   }
 
   public func validateContext(_ action: ChatPermissionAction) async throws {

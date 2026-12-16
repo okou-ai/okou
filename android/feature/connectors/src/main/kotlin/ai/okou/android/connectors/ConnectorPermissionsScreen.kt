@@ -281,7 +281,7 @@ private fun ConnectorPermissionList(
                 }
         }
     val showOther =
-        !catalog.usesTools &&
+        catalog.supports(OTHER_CONNECTOR_ENDPOINTS) &&
             (query.isEmpty() ||
                 otherLabel.contains(query, ignoreCase = true) ||
                 otherEndpoints.description?.contains(query, ignoreCase = true) == true)

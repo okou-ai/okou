@@ -18,6 +18,7 @@ import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-bod
 import type { PermissionSignals } from "../../signals/chat-page/permission-card-signals.ts";
 import { PermissionBatchContent } from "../permission-allow/permission-batch-content.tsx";
 import type { PlanUpgradeSignals } from "../../signals/chat-page/plan-upgrade-block.ts";
+import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   applyPermissionAndResumeChat$,
@@ -958,13 +959,13 @@ function usePermissionActionState(signals: PermissionSignals) {
 
 function PermissionActionEditor({
   signals,
-  permissionType,
+  metadata,
   refreshing,
   saving,
   applyGrant,
 }: {
   signals: PermissionSignals;
-  permissionType?: "http" | "tool";
+  metadata: PlatformConnectorPermissionMetadata;
   refreshing: boolean;
   saving: boolean;
   applyGrant: ReturnType<typeof usePermissionActionState>["applyGrant"];
@@ -990,8 +991,7 @@ function PermissionActionEditor({
       applyGrant(
         {
           owner: signals.owner,
-          connectorSlug: signals.connectorSlug,
-          permissionType,
+          metadata,
           permission: signals.permission,
           action: signals.action,
           ...(expirationAvailable ? { expiresIn } : {}),
@@ -1130,13 +1130,15 @@ function PermissionActionCardContent({
                 {status.label}
               </span>
             ) : (
-              <PermissionActionEditor
-                signals={signals}
-                permissionType={metadata?.permissionType}
-                refreshing={refreshing}
-                saving={status.kind === "saving"}
-                applyGrant={applyGrant}
-              />
+              metadata && (
+                <PermissionActionEditor
+                  signals={signals}
+                  metadata={metadata}
+                  refreshing={refreshing}
+                  saving={status.kind === "saving"}
+                  applyGrant={applyGrant}
+                />
+              )
             )}
           </div>
         )

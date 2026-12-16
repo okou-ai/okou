@@ -1,6 +1,9 @@
 import { command, computed, state } from "ccstate";
 import { activeUserPermissionGrantSnapshot } from "../../user-permission-grants.ts";
-import type { PermissionDrawerSession } from "./permission-drawer-session.ts";
+import type {
+  PermissionDrawerChanges,
+  PermissionDrawerSession,
+} from "./permission-drawer-session.ts";
 import {
   clearPermissionDraftInheritedExpiration,
   createEmptyPermissionDraftIntent,
@@ -239,26 +242,24 @@ export const dismissPermissionDrawer$ = command(
 );
 
 /**
- * Saves the drawer's draft against the owner's current grants, then leaves
- * the drawer. `key` names the draft the member edited.
+ * Save against the catalog the member saw. Resolving it again after a refresh
+ * could apply an old draft to a new permission with the same name.
  */
 export const applyPermissionDrawer$ = command(
   async (
     { get, set },
     session: PermissionDrawerSession,
     key: string,
+    metadata: PermissionDrawerChanges["metadata"],
     signal: AbortSignal,
   ): Promise<void> => {
     const intent = permissionDrawerUiStateForKey(
       get(internalPermissionDrawerUiState$),
       key,
     ).draft;
-    const [grants, metadata] = await Promise.all([
-      get(session.grants$),
-      get(session.metadata$),
-    ]);
+    const grants = await get(session.grants$);
     signal.throwIfAborted();
-    if (!grants || !metadata) {
+    if (!grants) {
       throw new Error("Permission drawer has no grants to save against");
     }
     const snapshot = activeUserPermissionGrantSnapshot(grants);

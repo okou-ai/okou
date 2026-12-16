@@ -7,11 +7,41 @@ import {
   permissionGrantsToFirewallPolicies,
   resolveFirewallMetadataPolicies,
 } from "@okouai/connectors/firewall-metadata/policy";
+import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
 import { now } from "../lib/time.ts";
 import type {
   PlatformConnectorPermissionMetadata,
   PlatformUserPermissionGrant,
 } from "./connector-domain.ts";
+
+export function supportsUnknownEndpoints(
+  metadata: PlatformConnectorPermissionMetadata,
+): boolean {
+  return metadata.permissionType !== "tool";
+}
+
+// Bind edits to the catalog that was displayed, even if it changes before save.
+export function permissionGrantTarget(
+  metadata: PlatformConnectorPermissionMetadata,
+) {
+  return {
+    target: { kind: "builtin" as const, connectorSlug: metadata.connectorSlug },
+    ...(metadata.permissionType
+      ? { permissionType: metadata.permissionType }
+      : {}),
+  };
+}
+
+export function permissionChangeRequiresVerification(
+  changes: Pick<ApplyConnectorPermissions, "mode" | "grants">,
+): boolean {
+  return (
+    changes.mode === "replace" ||
+    changes.grants.some((grant) => {
+      return grant.action === "allow";
+    })
+  );
+}
 
 export function isActiveUserPermissionGrant(
   grant: Pick<PlatformUserPermissionGrant, "expiresAt">,

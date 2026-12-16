@@ -58,7 +58,8 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             fixture.firewallWriteStatus = 400
             model.savePermissions()
             val refreshed = model.await {
-                it.permissions.data?.usesTools == true && it.permissionGrants.data != null
+                it.permissions.data?.target?.scope == ConnectorPermissionScope.Tool &&
+                    it.permissionGrants.data != null
             }
             assertEquals(ConnectorFirewallDraft(), refreshed.permissionDraft)
             assertEquals(
@@ -76,7 +77,8 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             ->
             model.showPermissions()
             model.await {
-                it.permissions.data?.usesTools == true && it.permissionGrants.data != null
+                it.permissions.data?.target?.scope == ConnectorPermissionScope.Tool &&
+                    it.permissionGrants.data != null
             }
             model.editPermissions(listOf(CALENDAR_READ), ConnectorFirewallChoice.AllowHour)
             model.savePermissions()

@@ -759,7 +759,7 @@ function PermissionsSearchBar({
     editDraft(stateKey, {
       kind: "connector-policy",
       policy,
-      includeUnknown: context.metadata.permissionType !== "tool",
+      includeUnknown: context.supportsUnknownEndpoints,
     });
   };
   return (
@@ -1138,7 +1138,7 @@ function LoadedPermissionsDrawerContent({
           saving={saving}
           search={search}
         />
-        {metadata.permissionType !== "tool" && (
+        {context.supportsUnknownEndpoints && (
           <UnknownEndpointsToggle
             stateKey={stateKey}
             context={context}
@@ -1166,7 +1166,7 @@ function LoadedPermissionsDrawerContent({
         onApply={() => {
           if (!saving) {
             detach(
-              applyDrawer(session, stateKey, pageSignal),
+              applyDrawer(session, stateKey, metadata, pageSignal),
               Reason.DomCallback,
             );
           }

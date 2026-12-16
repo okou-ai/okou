@@ -1,6 +1,5 @@
 import {
   UNKNOWN_PERMISSION_GRANT,
-  type FirewallPolicies,
   type FirewallPolicyValue,
 } from "@okouai/connectors/firewall-contracts";
 import type {
@@ -12,21 +11,11 @@ import {
   resolvePermissionDraftPolicy,
   resolvePermissionDraftExpiration,
   resolvePermissionDraftUnknownPolicy,
-  type PermissionDraftIntent,
 } from "./permission-draft-intent.ts";
-import type {
-  PlatformConnectorPermissionMetadata,
-  PlatformUserPermissionGrant,
-} from "../../connector-domain.ts";
+import type { PermissionDrawerChanges } from "./permission-drawer-session.ts";
 
 /** Serialize the editor's resolved intent without expanding a second policy tree. */
-export function connectorPermissionDraftChanges(args: {
-  readonly connectorSlug: string;
-  readonly metadata: PlatformConnectorPermissionMetadata;
-  readonly initialPolicies: FirewallPolicies;
-  readonly initialGrants: readonly PlatformUserPermissionGrant[];
-  readonly intent: PermissionDraftIntent;
-}) {
+export function connectorPermissionDraftChanges(args: PermissionDrawerChanges) {
   const { metadata, intent: draft } = args;
   const context = createPermissionDraftContext(args);
   const base = draft.resetPending
@@ -66,7 +55,7 @@ export function connectorPermissionDraftChanges(args: {
       resolvePermissionDraftExpiration(params),
     );
   }
-  if (metadata.permissionType !== "tool") {
+  if (context.supportsUnknownEndpoints) {
     collectChange(
       UNKNOWN_PERMISSION_GRANT,
       base.unknown(),
@@ -82,7 +71,7 @@ export function connectorPermissionDraftChanges(args: {
   for (const grant of initialGrants) {
     const { permission } = grant;
     if (
-      grant.connectorSlug !== args.connectorSlug ||
+      grant.connectorSlug !== metadata.connectorSlug ||
       !Object.hasOwn(expirationOnly, permission)
     ) {
       continue;

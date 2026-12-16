@@ -12,6 +12,7 @@ class ConnectorFirewallPermissionsDraftTest {
     private val now = Instant.parse("2026-12-10T00:00:00Z")
     private val catalog =
         ConnectorPermissionCatalog(
+            target = ConnectorPermissionTarget("example", ConnectorPermissionScope.Http),
             label = "Example",
             icon = null,
             permissions =
@@ -35,6 +36,7 @@ class ConnectorFirewallPermissionsDraftTest {
     fun toolResetOnlySavesNewExceptions() {
         val tools =
             ConnectorPermissionCatalog(
+                target = ConnectorPermissionTarget("example", ConnectorPermissionScope.Tool),
                 label = "Gmail",
                 icon = null,
                 permissions =
@@ -44,21 +46,19 @@ class ConnectorFirewallPermissionsDraftTest {
                 permissionDefault = ConnectorFirewallPolicy.Deny,
                 unknownPolicy = ConnectorFirewallPolicy.Deny,
                 overrides = emptyMap(),
-                usesTools = true,
             )
         assertFalse(tools.supports(OTHER_CONNECTOR_ENDPOINTS))
         val grants =
             mapOf("create_filter" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, null))
         val draft =
-            ConnectorFirewallDraft(resetPending = true)
+            ConnectorFirewallDraft(target = catalog.target, resetPending = true)
                 .stage(listOf("trash_message"), ConnectorFirewallChoice.AllowHour)
         assertNull(draft.savePlan(tools, grants, now))
-        val plan = draft.copy(usesTools = true).savePlan(tools, grants, now)
+        val plan = draft.copy(target = tools.target).savePlan(tools, grants, now)
         assertEquals(
             ConnectorFirewallSavePlan(
                 true,
                 mapOf("trash_message" to ConnectorFirewallChoice.AllowHour),
-                usesTools = true,
             ),
             plan,
         )
@@ -86,7 +86,8 @@ class ConnectorFirewallPermissionsDraftTest {
                     ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, now + 1.hours),
             )
         val edited =
-            ConnectorFirewallDraft().stage(listOf("events_write"), ConnectorFirewallChoice.Deny)
+            ConnectorFirewallDraft(target = catalog.target)
+                .stage(listOf("events_write"), ConnectorFirewallChoice.Deny)
         assertEquals(
             ConnectorFirewallSavePlan(false, mapOf("events_write" to ConnectorFirewallChoice.Deny)),
             edited.savePlan(catalog, grants, now),
@@ -96,7 +97,7 @@ class ConnectorFirewallPermissionsDraftTest {
                 false,
                 mapOf("events_read" to ConnectorFirewallChoice.AllowAlways),
             ),
-            ConnectorFirewallDraft()
+            ConnectorFirewallDraft(target = catalog.target)
                 .stage(listOf("events_read"), ConnectorFirewallChoice.AllowAlways)
                 .savePlan(catalog, grants, now),
         )
@@ -105,7 +106,7 @@ class ConnectorFirewallPermissionsDraftTest {
     @Test
     fun revertingToPermanentDefaultOrConfirmedRuleMakesTheDraftClean() {
         val draft =
-            ConnectorFirewallDraft()
+            ConnectorFirewallDraft(target = catalog.target)
                 .stage(listOf("events_read"), ConnectorFirewallChoice.AllowHour)
                 .stage(listOf("events_read"), ConnectorFirewallChoice.AllowAlways)
         assertNull(draft.savePlan(catalog, emptyMap(), now))
@@ -120,8 +121,8 @@ class ConnectorFirewallPermissionsDraftTest {
                 OTHER_CONNECTOR_ENDPOINTS to
                     ConnectorPermissionGrant(ConnectorFirewallPolicy.Deny, null),
             )
-        assertTrue(ConnectorFirewallDraft().canReset(catalog, grants, now))
-        val reset = ConnectorFirewallDraft(resetPending = true)
+        assertTrue(ConnectorFirewallDraft(target = catalog.target).canReset(catalog, grants, now))
+        val reset = ConnectorFirewallDraft(target = catalog.target, resetPending = true)
         assertEquals(
             ConnectorFirewallSavePlan(true, emptyMap()),
             reset.savePlan(catalog, grants, now),
@@ -149,7 +150,7 @@ class ConnectorFirewallPermissionsDraftTest {
             mapOf(
                 "events_write" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, expiry),
             )
-        val draft = ConnectorFirewallDraft()
+        val draft = ConnectorFirewallDraft(target = catalog.target)
         assertEquals(
             ConnectorFirewallRule(ConnectorFirewallPolicy.Allow, expiry),
             draft.rule(catalog, grants, "events_write", now),
@@ -168,7 +169,7 @@ class ConnectorFirewallPermissionsDraftTest {
                 "events_read" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, null),
             )
         val draft =
-            ConnectorFirewallDraft()
+            ConnectorFirewallDraft(target = catalog.target)
                 .stage(listOf("events_read"), ConnectorFirewallChoice.Deny)
                 .stage(listOf("events_write"), ConnectorFirewallChoice.Deny)
                 .stage(listOf("events_read"), ConnectorFirewallChoice.AllowAlways)
@@ -196,7 +197,7 @@ class ConnectorFirewallPermissionsDraftTest {
                 "events_write" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, null),
             )
         val draft =
-            ConnectorFirewallDraft(resetPending = true)
+            ConnectorFirewallDraft(target = catalog.target, resetPending = true)
                 .stage(listOf("events_write"), ConnectorFirewallChoice.AllowAlways)
                 .prune(catalog, grants, now)
         assertEquals(ConnectorFirewallDraft(), draft)
@@ -206,6 +207,7 @@ class ConnectorFirewallPermissionsDraftTest {
     fun colonDelimiterTakesPrecedenceOverUnderscoreWhenSortingPermissions() {
         val mixed =
             ConnectorPermissionCatalog(
+                target = catalog.target,
                 label = "Mixed",
                 icon = null,
                 permissions =

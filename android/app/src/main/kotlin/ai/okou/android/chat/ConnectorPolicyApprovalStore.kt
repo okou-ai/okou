@@ -10,6 +10,7 @@ import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorMemberApprovalTarget
 import ai.okou.android.connectors.ConnectorPermissionGrant
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
+import ai.okou.android.connectors.ConnectorPermissionTarget
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.MemberApprovalReview
 import ai.okou.android.connectors.PermissionDuration
@@ -47,7 +48,7 @@ internal class ConnectorPolicyApprovalStore(
         val description: String?,
         val defaultDecision: Boolean?,
         val grant: ConnectorPermissionGrant?,
-        val usesTools: Boolean = false,
+        val target: ConnectorPermissionTarget,
     ) {
         val allowed: Boolean?
             get() = grant?.allowed ?: defaultDecision
@@ -332,7 +333,7 @@ internal class ConnectorPolicyApprovalStore(
                                         review.description(item.name),
                                         review.defaultDecision(item.name),
                                         review.grants[item.name],
-                                        review.usesTools,
+                                        review.target,
                                     )
                                 }
                             }
@@ -475,14 +476,15 @@ internal class ConnectorPolicyApprovalStore(
         allow: Boolean,
         duration: PermissionDuration,
     ) {
-        for ((index, group) in pending.groupBy { it.slug }.entries.withIndex()) {
-            val (slug, items) = group
-            val permissions = items.map { it.name }
+        val changes =
+            review.permissions
+                .filter { it.permission in pending }
+                .groupBy({ it.target }, { it.permission.name })
+        for ((index, group) in changes.entries.withIndex()) {
+            val (target, permissions) = group
             val rules =
                 try {
-                    val usesTools =
-                        review.permissions.first { it.permission.slug == slug }.usesTools
-                    actions.patch(slug, permissions, allow, duration, usesTools)
+                    actions.patch(target, permissions, allow, duration)
                 } catch (error: ApiFailure) {
                     if (index == 0) {
                         val current = entries.value.getValue(id)
@@ -505,7 +507,7 @@ internal class ConnectorPolicyApprovalStore(
                 id,
                 current.withPermissions(
                     current.permissions.map { row ->
-                        if (row.permission.slug == slug && row.permission.name in permissions)
+                        if (row.target == target && row.permission.name in permissions)
                             row.copy(grant = rules[row.permission.name])
                         else row
                     },

@@ -609,8 +609,7 @@ function PermissionAllowDoctorPage({
           applyGrant(
             {
               owner,
-              connectorSlug,
-              permissionType: metadata.permissionType,
+              metadata,
               permission: focusedPermission.name,
               action,
               ...(action === "allow" ? { expiresIn } : {}),
