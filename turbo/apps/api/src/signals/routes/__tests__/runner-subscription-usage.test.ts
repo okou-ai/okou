@@ -1953,6 +1953,7 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       ).not.toContain("claude-code:oauth-usage");
       expect(run1.execution.featureFlags).toStrictEqual({
         [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+        [FeatureSwitchKey.ClaudeBackgroundTasks]: true,
       });
 
       // Publish structured 200 -> updates quota and preserves verified planType/email/workspace.
@@ -2011,7 +2012,9 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
           "model-provider:claude-code-oauth-usage"
         ],
       ).toBeUndefined();
-      expect(run2.execution.featureFlags).toBeUndefined();
+      expect(run2.execution.featureFlags).toStrictEqual({
+        [FeatureSwitchKey.ClaudeBackgroundTasks]: true,
+      });
 
       // Stale delivery older than published observedAtMs is ignored via CAS.
       await expect(
@@ -2100,7 +2103,9 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
           "model-provider:claude-code-oauth-usage"
         ],
       ).toBeUndefined();
-      expect(runCooldown.execution.featureFlags).toBeUndefined();
+      expect(runCooldown.execution.featureFlags).toStrictEqual({
+        [FeatureSwitchKey.ClaudeBackgroundTasks]: true,
+      });
 
       const staleDuringCooldown = await listSubscription(actor, accountId);
       expect(ephemeralCalls).toBe(0);
