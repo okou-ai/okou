@@ -1249,8 +1249,9 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             previews.peekKey(id)?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
             activePreviews[id]?.let { activePreviews[id] = it.copy(state = it.state.withoutSave()) }
         }
-        if (saveDenied && catalog.active && isSelected(id)) {
-            mutableSaveResult.value = id to ArtifactSaveResult.Denied
+        if (saveDenied) {
+            mutableSaveResult.value =
+                if (catalog.active && isSelected(id)) id to ArtifactSaveResult.Denied else null
         }
         previewObservers.sync(id)
     }

@@ -1950,9 +1950,7 @@ class ArtifactCatalogKeyedObservationTest {
                         assertTrue(cachedStates.last()?.content is ArtifactContent.Image)
 
                         releaseCachedSave.countDown()
-                        model.saveResult.first {
-                            it == (cachedId to ArtifactSaveResult.Denied)
-                        }
+                        model.saveResult.first { it == null }
                         runCurrent()
 
                         assertNull(cachedStates.last())
