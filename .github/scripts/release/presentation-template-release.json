@@ -8,6 +8,12 @@
   "deferredTemplates": ["plain"],
   "templates": [
     {
+      "slug": "ambient",
+      "resourceId": "template:html-ppt-ambient-runbook",
+      "defaultColorSystem": "tide",
+      "storageId": "1c148832-63f3-5279-b98c-c19321e2bd42"
+    },
+    {
       "slug": "bloom",
       "resourceId": "template:html-ppt-bloom-pitch-runbook",
       "defaultColorSystem": "carnival",
@@ -18,6 +24,12 @@
       "resourceId": "template:html-ppt-blueprint-academy-runbook",
       "defaultColorSystem": "forest_editorial",
       "storageId": "b8ef50ca-8ee4-415b-a71e-941668916400"
+    },
+    {
+      "slug": "bold-signal",
+      "resourceId": "template:html-ppt-bold-signal-runbook",
+      "defaultColorSystem": "bold-signal",
+      "storageId": "57dbc4a0-820b-5b09-897d-e21cb81bf0e2"
     },
     {
       "slug": "botane-organic",
@@ -48,6 +60,12 @@
       "resourceId": "template:html-ppt-data-report-runbook",
       "defaultColorSystem": "prism",
       "storageId": "34447e8f-84c3-4fa4-9e51-2a4d4e35715d"
+    },
+    {
+      "slug": "editorial-luxury",
+      "resourceId": "template:html-ppt-editorial-luxury-runbook",
+      "defaultColorSystem": "editorial-luxury",
+      "storageId": "af477115-ed7c-5c94-b390-590fbda36d41"
     },
     {
       "slug": "editorial-magazine",
@@ -114,6 +132,12 @@
       "resourceId": "template:html-ppt-playful-pop-runbook",
       "defaultColorSystem": "pop_art",
       "storageId": "a2e89563-3a8c-460a-8e42-036f0d5799b4"
+    },
+    {
+      "slug": "precision-minimal",
+      "resourceId": "template:html-ppt-precision-minimal-runbook",
+      "defaultColorSystem": "precision-minimal",
+      "storageId": "b5dc638a-8ff1-5725-9ece-856df42b8185"
     },
     {
       "slug": "prospectus",
