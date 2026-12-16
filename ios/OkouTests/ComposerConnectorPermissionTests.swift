@@ -38,7 +38,8 @@ final class ComposerConnectorPermissionTests: XCTestCase {
   }
 
   func testToolResetOnlySavesNewExceptions() async throws {
-    let server = PermissionEditorFixture(usesTools: true)
+    let server = PermissionEditorFixture()
+    server.switchToTools()
     let composer = makeComposer(server.http)
     defer { composer.close() }
     let resources = try open(composer)
@@ -55,6 +56,39 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     XCTAssertEqual(body.mode, "replace")
     XCTAssertEqual(body.grants.map(\.permission), ["trash_message"])
     XCTAssertEqual(body.grants.map(\.expiresIn), ["1h"])
+  }
+
+  func testRejectedHTTPDraftDoesNotOverrideToolsOrPreventANewSaveAfterRetry() async throws {
+    let server = PermissionEditorFixture()
+    server.state.withLock {
+      $0.detail =
+        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","permissions":[{"name":"trash_message"}],"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}"#
+    }
+    let composer = makeComposer(server.http)
+    defer { composer.close() }
+    let resources = try open(composer)
+    await resources.apply(.reset)
+    await resources.apply(.allow("trash_message"))
+    server.switchToTools()
+    let firstSave = await resources.save()
+    XCTAssertFalse(firstSave)
+    await resources.retry()
+    let page = try await resources.store.get(resources.page).value
+    XCTAssertEqual(page.policy(for: "trash_message"), .deny)
+    XCTAssertEqual(page.policy(for: "create_filter"), .allow)
+    XCTAssertFalse(try resources.store.get(resources.controls).hasChanges)
+
+    await resources.apply(.deny("create_filter"))
+    let saved = await resources.save()
+    XCTAssertTrue(saved)
+    XCTAssertEqual(server.writes.count, 2)
+    let request = try XCTUnwrap(server.writes.last)
+    let body = try JSONDecoder().decode(
+      PermissionEditorFixture.Write.self, from: chatRequestBody(request))
+    XCTAssertEqual(body.permissionType, "tool")
+    XCTAssertEqual(body.mode, "patch")
+    XCTAssertEqual(body.grants.map(\.permission), ["create_filter"])
+    XCTAssertEqual(body.grants.map(\.action), ["deny"])
   }
 
   func testAlwaysAllowPersistsWithoutExpiration() async throws {
@@ -96,7 +130,7 @@ final class ComposerConnectorPermissionTests: XCTestCase {
     await resources.retry()
     XCTAssertTrue(composer.canSend)
     XCTAssertNil(try resources.store.get(resources.controls).confirmationFailure)
-    await resources.apply(.allow("mail.send"))
+    XCTAssertTrue(try resources.store.get(resources.controls).hasChanges)
     _ = await resources.save()
     let value = try await resources.store.get(resources.page).value
     XCTAssertEqual(value.state.grants.map(\.permission), ["mail.send"])
@@ -207,6 +241,7 @@ final class PermissionEditorFixture: Sendable {
     let permissionType: String?
   }
   struct State: Sendable {
+    var detail = PermissionEditorFixture.metadata
     var writeStatus = 200
     var loseWriteResponse = false
     var grants: [String: Edit] = [:]
@@ -226,39 +261,31 @@ final class PermissionEditorFixture: Sendable {
     state.withLock { $0.requests.filter { $0.url?.path == path } }
   }
 
-  init(
-    usesTools: Bool = false,
-    before: @escaping @Sendable (URLRequest) async -> Void = { _ in }
-  ) {
+  func switchToTools() {
+    state.withLock {
+      $0.detail =
+        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","permissionType":"tool","permissions":[{"name":"trash_message"},{"name":"create_filter"}],"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"deny"}}}"#
+      $0.grants["create_filter"] = Edit(
+        permission: "create_filter", action: "allow", expiresIn: "always")
+    }
+  }
+
+  init(before: @escaping @Sendable (URLRequest) async -> Void = { _ in }) {
     let state = ServerState()
     self.state = state
-    let detail: String
-    if usesTools {
-      detail =
-        #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","permissionType":"tool","permissions":[{"name":"trash_message"},{"name":"create_filter"}],"defaultPolicy":{"permissionDefault":"deny","unknownPolicy":"deny"}}}"#
-      state.withLock {
-        $0.grants["create_filter"] = Edit(
-          permission: "create_filter", action: "allow", expiresIn: "always")
-      }
-    } else {
-      detail = Self.metadata
-    }
-    let metadata = try! JSONDecoder().decode(
-      [String: ChatPermissionMetadata].self, from: Data(detail.utf8))["permissions"]!
     http = ChatHTTPFixture.api { request in
       let path = request.url!.path
       let write: Write?
       if matchesChatRequest(request, method: "PUT", path: "/api/connector-permissions") {
         guard let body = try? JSONDecoder().decode(Write.self, from: chatRequestBody(request)),
-          body.target.kind == "builtin", body.target.connectorSlug == metadata.connectorSlug,
-          Set(body.grants.map(\.permission)).count == body.grants.count,
-          body.grants.allSatisfy({ metadata.contains($0.permission) })
+          body.target.kind == "builtin", body.target.connectorSlug == "gmail",
+          Set(body.grants.map(\.permission)).count == body.grants.count
         else { throw URLError(.unsupportedURL) }
         write = body
       } else {
         let permissionRead = matchesChatRequest(
           request, method: "GET", path: "/api/connector-permissions",
-          query: ["kind": "builtin", "connectorSlug": metadata.connectorSlug])
+          query: ["kind": "builtin", "connectorSlug": "gmail"])
         let reads = [
           "/api/connector-catalog/discovery", "/api/connector-catalog/gmail/permissions",
           "/api/connector-account-access", "/api/remotes/overview"
@@ -274,9 +301,16 @@ final class PermissionEditorFixture: Sendable {
       return try state.withLock { value in
         value.requests.append(request)
         if let body = write {
-          if value.writeStatus != 200 {
+          let detail = try JSONDecoder().decode(
+            [String: ChatPermissionMetadata].self, from: Data(value.detail.utf8))
+          guard let metadata = detail["permissions"],
+            body.grants.allSatisfy({ metadata.contains($0.permission) })
+          else { throw URLError(.unsupportedURL) }
+          let matchesType =
+            (body.permissionType ?? "http") == (metadata.permissionType?.rawValue ?? "http")
+          if !matchesType || value.writeStatus != 200 {
             return ChatHTTPResponse(
-              status: value.writeStatus,
+              status: matchesType ? value.writeStatus : 400,
               body: #"{"error":{"message":"Permission change rejected"}}"#)
           }
           if body.mode == "replace" {
@@ -307,7 +341,7 @@ final class PermissionEditorFixture: Sendable {
         case "/api/connector-catalog/discovery":
           return ChatHTTPResponse(body: Self.catalog)
         case "/api/connector-catalog/gmail/permissions":
-          return ChatHTTPResponse(body: detail)
+          return ChatHTTPResponse(body: value.detail)
         case "/api/connector-permissions":
           return ChatHTTPResponse(body: try Self.grants(value))
         case "/api/connector-account-access":

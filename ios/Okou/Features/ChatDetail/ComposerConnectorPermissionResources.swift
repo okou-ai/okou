@@ -187,8 +187,17 @@ final class ComposerConnectorPermissionResources {
     guard !closed, !Task.isCancelled else { return }
     do {
       try store.set(reload)
-      _ = await (try store.get(read)).result
-      guard !closed else { return }
+      let request = try store.get(read)
+      let result = await request.result
+      guard !closed, !Task.isCancelled, request == current else { return }
+      if case .success(let state) = result {
+        let pending = try store.get(draft)
+        if pending.hasChanges,
+          (pending.permissionType ?? .http) != (state.metadata.permissionType ?? .http)
+        {
+          try store.set(stage, Draft())
+        }
+      }
       let failure =
         composer?.uncertain == true
         ? composer?.error
