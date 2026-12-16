@@ -165,6 +165,7 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
         val text = "before old after"
         model.edit(existing, text)
         val editor = JournalEditor(TextFieldState(text, TextRange(7, 10)))
+        var restores = 0
         val voice =
             VoiceInput(
                 ComposerTextController(editor, model, existing),
@@ -172,11 +173,13 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
                 Speech("new"),
                 null,
                 record = { VoiceResult(wave, VoiceAction.Text) },
+                onHoldToText = { restores++ },
             ) {
                 error("Transcript must not send")
             }
-        voice.start(false)
+        voice.start(true)
         advanceUntilIdle()
+        assertEquals(1, restores)
         assertEquals("before new after", editor.text)
         assertEquals(TextRange(10), editor.selection)
         assertEquals(editor.text, model.uiState.value.entry(existing).text)
@@ -264,6 +267,7 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
                 Speech(null),
                 null,
                 record = { VoiceResult(wave, VoiceAction.Send) },
+                onHoldToText = { error("Direct send must leave the keyboard closed") },
             ) {
                 model.send(existing)
                 sent.complete(Unit)
@@ -420,6 +424,7 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
                 Speech(null),
                 null,
                 record = { VoiceResult(wave, VoiceAction.Text) },
+                onHoldToText = { error("Inline conversion must leave keyboard visibility alone") },
             ) {
                 error("Nothing should be sent")
             }

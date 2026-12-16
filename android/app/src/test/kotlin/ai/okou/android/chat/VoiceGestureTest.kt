@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
@@ -7,18 +8,27 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -29,6 +39,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -41,23 +52,46 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h568dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VoiceGestureTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val scale = mutableFloatStateOf(1f)
+    private val motion =
+        object : MotionDurationScale {
+            override val scaleFactor: Float
+                get() = scale.floatValue
+        }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     private var recording by mutableStateOf<VoiceCapture?>(null)
     private val requests = mutableListOf<Boolean>()
 
-    private fun holdMic(): SemanticsNodeInteraction {
+    private var hides = 0
+    private var inset by mutableIntStateOf(0)
+    private val keyboard =
+        object : SoftwareKeyboardController {
+            override fun show() = error("The action button should never reopen the keyboard")
+
+            override fun hide() {
+                hides++
+            }
+        }
+
+    private fun holdMic(accepted: Boolean = true): SemanticsNodeInteraction {
         compose.setContent {
             OkouTheme(false) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-                    VoiceMicButton(
-                        capture = { recording },
-                        request = { hold ->
-                            requests += hold
-                            recording = VoiceCapture(hold)
-                        },
-                        enabled = true,
-                    )
+                CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                    Box(
+                        Modifier.fillMaxSize().padding(bottom = inset.dp),
+                        contentAlignment = Alignment.BottomEnd,
+                    ) {
+                        ComposerActionButton(
+                            capture = { recording },
+                            request = { hold ->
+                                requests += hold
+                                if (accepted) recording = VoiceCapture(hold)
+                            },
+                            enabled = true,
+                            onSend = { error("Unexpected Send") },
+                        )
+                    }
                 }
             }
         }
@@ -65,8 +99,53 @@ class VoiceGestureTest {
             compose.onNodeWithContentDescription(compose.activity.getString(R.string.voice_record))
         mic.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(1000)
-        compose.runOnIdle { assertEquals(listOf(true), requests) }
+        compose.runOnIdle {
+            assertEquals(listOf(true), requests)
+            assertEquals(if (accepted) 1 else 0, hides)
+        }
         return mic
+    }
+
+    @Test
+    fun permissionRequestWithoutCaptureDoesNotHideKeyboardOrStartInlineRecording() {
+        holdMic(accepted = false).performTouchInput { up() }
+        compose.runOnIdle {
+            assertEquals(listOf(true), requests)
+            assertEquals(0, hides)
+        }
+    }
+
+    @Test
+    fun targetsStayAtTheOriginalMicAsTheKeyboardRetracts() {
+        inset = 132
+        val mic = holdMic()
+        val start = mic.getUnclippedBoundsInRoot()
+        val targets = compose.runOnIdle { checkNotNull(recording?.targets) }
+        compose.runOnIdle { inset = 0 }
+        assertEquals(start.top + 132.dp, mic.getUnclippedBoundsInRoot().top)
+        compose.runOnIdle { assertEquals(targets, recording?.targets) }
+        mic.performTouchInput {
+            // The button dropped 132dp while the finger stayed at its original screen position.
+            moveTo(center - Offset(0f, 132.dp.toPx()))
+        }
+        compose.runOnIdle { assertEquals(VoiceAction.Draft, recording?.action) }
+        mic.performTouchInput {
+            moveTo(center - Offset(132.dp.toPx(), 160.dp.toPx()))
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals(VoiceAction.Text, recording?.recorder?.requestedAction)
+            assertEquals(1, hides)
+        }
+    }
+
+    @Test
+    fun stationaryReleaseAfterKeyboardMovementKeepsDraft() {
+        inset = 132
+        val mic = holdMic()
+        compose.runOnIdle { inset = 0 }
+        mic.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(VoiceAction.Draft, recording?.recorder?.requestedAction) }
     }
 
     @Test
@@ -94,6 +173,7 @@ class VoiceGestureTest {
         }
         compose.runOnIdle {
             assertEquals(listOf(true, false), requests)
+            assertEquals(1, hides)
             assertEquals(false, recording?.holding)
         }
     }
@@ -114,6 +194,60 @@ class VoiceGestureTest {
             assertEquals(VoiceAction.Draft, recording?.recorder?.requestedAction)
             assertEquals(listOf(true), requests)
         }
+    }
+
+    @Test
+    fun glyphsReverseInPlaceWithOnlyTheCurrentActionLiveAndSnapAtZeroScale() {
+        var empty by mutableStateOf(true)
+        var sends = 0
+        val request: (Boolean) -> Unit = { requests += it }
+        compose.setContent {
+            OkouTheme(false) {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                    ComposerActionButton(
+                        capture = { null },
+                        request = if (empty) request else null,
+                        enabled = true,
+                        onSend = { sends++ },
+                    )
+                }
+            }
+        }
+        val mic =
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.voice_record))
+        val send =
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.composer_send))
+        val bounds = mic.getUnclippedBoundsInRoot()
+        fun frame(node: SemanticsNodeInteraction) = node.captureToImage().asAndroidBitmap()
+        val original = frame(mic)
+        compose.mainClock.autoAdvance = false
+        fun switch(toMic: Boolean) {
+            compose.runOnIdle { empty = toMic }
+            compose.mainClock.advanceTimeByFrame()
+            (if (toMic) send else mic).assertDoesNotExist()
+            assertEquals(bounds, (if (toMic) mic else send).getUnclippedBoundsInRoot())
+        }
+        switch(false)
+        compose.mainClock.advanceTimeBy(80)
+        val midway = frame(send)
+        assertFalse(original.sameAs(midway))
+        send.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        switch(true)
+        assertFalse(original.sameAs(frame(mic)))
+        compose.mainClock.advanceTimeBy(250)
+        assertTrue(original.sameAs(frame(mic)))
+        mic.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        compose.runOnIdle {
+            assertEquals(1, sends)
+            assertEquals(listOf(false), requests)
+            scale.floatValue = 0f
+        }
+        switch(false)
+        val arrow = frame(send)
+        assertFalse(original.sameAs(arrow))
+        assertFalse(midway.sameAs(arrow))
+        switch(true)
+        assertTrue(original.sameAs(frame(mic)))
     }
 
     @Test

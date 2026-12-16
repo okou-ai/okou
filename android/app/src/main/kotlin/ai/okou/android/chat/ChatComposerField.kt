@@ -12,7 +12,6 @@ import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.ConnectorAccountTarget
-import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
@@ -52,16 +51,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -105,7 +100,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -332,7 +326,6 @@ internal fun ChatComposerField(
     val placeholder =
         if (inputLabel == R.string.composer_message) stringResource(R.string.composer_empty_prompt)
         else label
-    val sendLabel = stringResource(R.string.composer_send)
     val cameraUnavailable = stringResource(R.string.chat_attachment_camera_unavailable)
     val feedbackScope = rememberCoroutineScope()
     var inputFocused by remember { mutableStateOf(false) }
@@ -823,17 +816,25 @@ internal fun ChatComposerField(
     val chatComposer = target.fork == null && target.suggestionId == null
     val voice =
         if (chatComposer) {
-            rememberVoiceControls(controller, draftKey, voiceAvailable) { send(null) }
+            rememberVoiceControls(
+                controller,
+                draftKey,
+                voiceAvailable,
+                onHoldToText = { restoreKeyboard = true },
+                send = { send(null) },
+            )
         } else null
     val voiceBusy = voice?.input?.busy == true
+    val micEnabled = voiceAvailable && (!voiceBusy || voice?.input?.capture?.holding == true)
     val sendEnabled = sendAvailable && state.canSend && !voiceBusy
-    val showMic =
-        voice != null &&
+    val micRequest =
+        voice?.request?.takeIf {
             entry.pending == null &&
-            state.attachments.isEmpty() &&
-            mentions.isEmpty() &&
-            input.state.text.isEmpty() &&
-            !state.canSend
+                state.attachments.isEmpty() &&
+                mentions.isEmpty() &&
+                input.state.text.isEmpty() &&
+                !state.canSend
+        }
     fun dismissAttachmentConfirmation() {
         val request = attachmentConfirmation ?: return
         attachmentConfirmation = null
@@ -1327,51 +1328,23 @@ internal fun ChatComposerField(
                             LaunchedWhenInteractive(editorFocus) { editorFocus.requestFocus() }
                         }
                     }
-                    val action = Modifier.focusRequester(sendFocus).contentFade(showMic)
-                    if (voice != null) {
-                        VoiceMicButton(
-                            voice.input::capture,
-                            voice.request,
-                            enabled =
-                                voiceAvailable &&
-                                    (!voiceBusy || voice.input.capture?.holding == true),
-                            modifier = action,
-                            visible = showMic,
-                        )
-                    }
-                    if (!showMic)
-                        FilledIconButton(
-                            onClick = {
-                                controller.synchronize()
-                                val current = model.uiState.value
-                                if (canRequestSend(current)) {
-                                    val skip = current.attachmentSkip(target)
-                                    if (skip == null) send(null)
-                                    else
-                                        attachmentConfirmation =
-                                            AttachmentSendConfirmation(skip, imeVisible)
-                                }
-                            },
-                            modifier =
-                                action.semantics {
-                                    contentDescription = sendLabel
-                                },
-                            enabled = sendEnabled,
-                            shape = CircleShape,
-                            colors =
-                                IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = colors.primary,
-                                    contentColor = colors.onPrimary,
-                                    disabledContainerColor = colors.surfaceVariant,
-                                    disabledContentColor = colors.onSurfaceVariant,
-                                ),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_arrow_upward),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                    ComposerActionButton(
+                        capture = { voice?.input?.capture },
+                        request = micRequest,
+                        enabled = if (micRequest != null) micEnabled else sendEnabled,
+                        modifier = Modifier.focusRequester(sendFocus),
+                        onSend = {
+                            controller.synchronize()
+                            val current = model.uiState.value
+                            if (canRequestSend(current)) {
+                                val skip = current.attachmentSkip(target)
+                                if (skip == null) send(null)
+                                else
+                                    attachmentConfirmation =
+                                        AttachmentSendConfirmation(skip, imeVisible)
+                            }
+                        },
+                    )
                 }
                 if (workflowOpen) {
                     ComposerWorkflowPopup(
