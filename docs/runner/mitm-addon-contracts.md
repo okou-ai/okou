@@ -70,7 +70,7 @@ keep their existing execution and uncertain-delivery contracts.
 
 ## Cooperative response inspection
 
-Model HTTP JSON inspectors, SSE scanners and opted-in connector parsers use
+Model HTTP JSON inspectors, SSE scanners and all connector response parsers use
 bounded owner-loop work steps. A response callback processes at most eight steps
 in total across all its decoded feeds; remaining work resumes with an explicit
 event-loop yield before each quantum. SSE steps cover at most one blank-line
