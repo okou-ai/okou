@@ -201,6 +201,10 @@ public actor HostRuntime {
     return .object(fields)
   }
   private func body(refreshIrohProof: Bool = true) async -> JSONValue {
+    let irohTransport: JSONValue? =
+      refreshIrohProof
+      ? await executor.node.freshIrohTransport()
+      : await executor.node.irohTransport
     var capabilities = await executor.supportedCapabilities()
     if requestUpdate != nil { capabilities.append("node.update.v1") }
     // Pin the selected transport across child restarts until the next registration.
@@ -212,10 +216,6 @@ public actor HostRuntime {
       "supportedCapabilities": .strings(capabilities),
       "permissions": permissions,
     ]
-    let irohTransport: JSONValue? =
-      refreshIrohProof
-      ? await executor.node.freshIrohTransport()
-      : await executor.node.irohTransport
     if let irohTransport {
       fields["irohTransport"] = irohTransport
     }
