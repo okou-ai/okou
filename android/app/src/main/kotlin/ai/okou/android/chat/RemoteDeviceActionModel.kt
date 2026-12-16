@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -231,9 +232,11 @@ internal constructor(
                         remoteDevices.remoteDeviceDirectory()
                     }
                 } catch (failure: ApiFailure) {
+                    ensureActive()
                     reportSessionFailure(failure)
                     null
                 }
+            ensureActive()
             val readAgain = isActive && directoryReads.hasPending(Unit) && hasVisibleRequest()
             val now = clock.now()
             mutable.update { snapshot ->

@@ -17,6 +17,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -108,12 +109,14 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                     readWithBoundedRetry({ scope.isActive && cards.isVisible(id) }) {
                         load(entry)
                     }
+                ensureActive()
                 preReadPhase.remove(id)
                 val current = entries.value[id] ?: return@launchExclusive
                 if (current.phase == Phase.Reading && current.followup == FollowupState.Idle) {
                     if (!publishRecorded(id, loaded)) put(id, loaded)
                 }
             } catch (error: ApiFailure) {
+                ensureActive()
                 preReadPhase.remove(id)
                 val current = entries.value[id]
                 if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle) {

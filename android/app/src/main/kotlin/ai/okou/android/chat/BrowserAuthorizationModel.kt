@@ -6,6 +6,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConversationWorkspaceRequest.Browser as BrowserRequest
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -211,8 +212,10 @@ internal constructor(
                     readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
                         readBrowserEntry(request, previous)
                     }
+                ensureActive()
                 put(request, entry ?: Entry(ApprovalState.Unavailable))
             } catch (error: ApiFailure) {
+                ensureActive()
                 val fallback = if (preserveUsable) previous.approval else ApprovalState.ReadFailed
                 fail(request, previous ?: Entry(ApprovalState.Reading), error, fallback)
             }

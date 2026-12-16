@@ -26,6 +26,7 @@ import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -37,6 +38,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -689,6 +691,65 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             assertEquals(1, fixture.sends.size)
             assertEquals(Status.Allowed, fixture.status(request))
             assertEquals(FollowupState.Sent, fixture.followup(request))
+        }
+    }
+
+    @Test
+    fun cancelledDirectoryReadFailureDoesNotClobberReactivatedRefresh() = runTest {
+        withFixture { fixture ->
+            var calls = 0
+            val firstStarted = CompletableDeferred<Unit>()
+            val releaseFirst = CompletableDeferred<Unit>()
+            val secondStarted = CompletableDeferred<Unit>()
+            val releaseSecond = CompletableDeferred<Unit>()
+            fixture.readDirectory = {
+                when (++calls) {
+                    1 -> fixture.directory("Desktop", granted = false)
+                    2 -> {
+                        firstStarted.complete(Unit)
+                        withContext(NonCancellable) {
+                            releaseFirst.await()
+                            throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+                        }
+                    }
+                    else -> {
+                        secondStarted.complete(Unit)
+                        releaseSecond.await()
+                        fixture.directory("Desktop Fresh", granted = false)
+                    }
+                }
+            }
+            fixture.model.activate(request)
+            runCurrent()
+            assertEquals(DirectoryStatus.Ready, fixture.model.state.value.directoryStatus)
+
+            // Start refresh #2, then deactivate before it completes.
+            fixture.directoryChanges.emit(Unit)
+            runCurrent()
+            firstStarted.await()
+            assertEquals(DirectoryStatus.Loading, fixture.model.state.value.directoryStatus)
+
+            fixture.model.deactivate(request)
+            runCurrent()
+            assertEquals(DirectoryStatus.Initial, fixture.model.state.value.directoryStatus)
+
+            // Reactivate to start refresh #3, then let cancelled refresh #2 throw ApiFailure.
+            fixture.model.activate(request)
+            runCurrent()
+            secondStarted.await()
+            assertEquals(DirectoryStatus.Loading, fixture.model.state.value.directoryStatus)
+
+            releaseFirst.complete(Unit)
+            runCurrent()
+            assertEquals(DirectoryStatus.Loading, fixture.model.state.value.directoryStatus)
+
+            releaseSecond.complete(Unit)
+            runCurrent()
+            assertEquals(DirectoryStatus.Ready, fixture.model.state.value.directoryStatus)
+            assertEquals(
+                "Desktop Fresh",
+                fixture.model.currentState(request, fixture.clock.now()).deviceName,
+            )
         }
     }
 }

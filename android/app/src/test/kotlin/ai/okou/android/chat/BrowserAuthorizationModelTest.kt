@@ -13,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -510,6 +512,64 @@ internal class BrowserAuthorizationModelTest {
             advanceUntilIdle()
             assertEquals(
                 Entry(ApprovalState.Authorized, browserId, FollowupState.Idle, reading = false),
+                model.state.value[request],
+            )
+        }
+    }
+
+    @Test
+    fun cancelledReadFailureDoesNotClobberReactivatedRead() = runTest {
+        val request = ConversationWorkspaceRequest.Browser("cancel-race", thread, "Continue")
+        var calls = 0
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val releaseSecond = CompletableDeferred<Unit>()
+        val service =
+            fakeService(
+                read = {
+                    if (++calls == 1) {
+                        firstStarted.complete(Unit)
+                        withContext(NonCancellable) {
+                            releaseFirst.await()
+                            throw ApiFailure.Http(400, null, null, null)
+                        }
+                    } else {
+                        secondStarted.complete(Unit)
+                        releaseSecond.await()
+                        BrowserAuthorizationRequest(
+                            id = browserId,
+                            chatThreadId = thread,
+                            expiresAt = "2026-12-08T01:00:00Z",
+                            completedAt = null,
+                            cloudBrowserEnabled = false,
+                        )
+                    }
+                },
+            )
+        withModel(service = service) { model ->
+            model.activate(request)
+            runCurrent()
+            firstStarted.await()
+
+            model.deactivate(request)
+            runCurrent()
+            assertEquals(null, model.state.value[request])
+
+            model.activate(request)
+            runCurrent()
+            secondStarted.await()
+            assertEquals(Entry(ApprovalState.Reading, reading = true), model.state.value[request])
+
+            // Cancelled first read throws ApiFailure after second read starts; must be ignored.
+            releaseFirst.complete(Unit)
+            runCurrent()
+            assertEquals(Entry(ApprovalState.Reading, reading = true), model.state.value[request])
+
+            releaseSecond.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(
+                Entry(ApprovalState.Ready, browserId, reading = false),
                 model.state.value[request],
             )
         }

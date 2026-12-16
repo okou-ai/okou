@@ -10,6 +10,7 @@ import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConversationWorkspaceRequest.Reset as ResetRequest
 import ai.okou.android.settings.availableResetCredits
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -139,8 +140,10 @@ internal constructor(
                     readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
                         resetAccount(request)?.let { Entry(Phase.Ready, account = it) }
                     }
+                ensureActive()
                 put(request, entry ?: Entry(Phase.Unavailable))
             } catch (error: ApiFailure) {
+                ensureActive()
                 fail(request, previous ?: Entry(Phase.Reading), error, Phase.ReadFailed)
             }
         }
@@ -157,8 +160,10 @@ internal constructor(
                     readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
                         resetAccount(request)
                     }
+                ensureActive()
                 put(request, entry.copy(account = account))
             } catch (error: ApiFailure) {
+                ensureActive()
                 if (error.targetUnavailable()) put(request, entry.copy(account = null))
                 if (error.isWorkspaceSessionFailure()) onFailure(error)
             }
