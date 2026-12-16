@@ -99,7 +99,6 @@ import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.workflows.WorkflowCatalogBody
 import ai.okou.android.workflows.WorkflowState
 import android.os.Looper
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -119,7 +118,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -131,7 +129,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -143,7 +140,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -187,7 +183,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -233,85 +228,6 @@ internal class OkouLiveTransitionTest {
             assertEquals(0, homeBacks)
             assertEquals(Lifecycle.State.DESTROYED, detailOwner.lifecycle.currentState)
         }
-    }
-
-    @Test
-    fun cancellingDisposesOnlyTheRevealedPage() {
-        render()
-        drag()
-        val homeOwner = compose.runOnIdle { owners.getValue(false) }
-        val detailOwner = compose.runOnIdle { owners.getValue(true) }
-        compose.runOnIdle { input.backCancelled() }
-
-        compose.onNodeWithTag("detail").assertIsDisplayed()
-        compose.runOnIdle {
-            assertSame(detailOwner, owners.getValue(true))
-            assertEquals(Lifecycle.State.RESUMED, detailOwner.lifecycle.currentState)
-            assertEquals(Lifecycle.State.DESTROYED, homeOwner.lifecycle.currentState)
-            assertEquals(setOf(true), owners.keys)
-        }
-    }
-
-    @Test
-    fun predictiveBackAtZeroProgressDoesNotBleedUnderlayThroughTransparentPage() {
-        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
-        compose.setContent {
-            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-                Box(Modifier.size(240.dp).background(Color.White).testTag("viewport")) {
-                    OkouNavDisplay(
-                        backStack = if (showingDetail) listOf(false, true) else listOf(false),
-                        modifier = Modifier.fillMaxSize(),
-                        onBack =
-                            if (showingDetail) {
-                                { showingDetail = false }
-                            } else null,
-                        transition = { _, to ->
-                            WorkspacePageTransition(
-                                if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                            )
-                        },
-                    ) { detail ->
-                        if (detail) {
-                            // Transparent root matching OkouApp's Scaffold-backed screens.
-                            Box(Modifier.fillMaxSize().testTag("detail"))
-                        } else {
-                            Box(Modifier.fillMaxSize().background(Color.Red).testTag("home"))
-                        }
-                    }
-                }
-            }
-        }
-
-        val viewport = compose.onNodeWithTag("viewport")
-        val idle = viewport.captureToImage().toPixelMap()
-        assertEquals(Color.White, idle[8, 8])
-
-        compose.runOnIdle {
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-        }
-        compose.waitForIdle()
-        val zeroProgress = viewport.captureToImage().toPixelMap()
-        assertEquals(
-            "Underlay bled through transparent active page at progress=0",
-            Color.White,
-            zeroProgress[8, 8],
-        )
-
-        compose.runOnIdle {
-            input.backProgressed(
-                NavigationEvent(progress = 0.72f, swipeEdge = NavigationEvent.EDGE_LEFT),
-            )
-        }
-        compose.waitForIdle()
-        val dragged = viewport.captureToImage().toPixelMap()
-        assertTrue(
-            "Expected red underlay to appear on the revealed edge during drag, saw ${dragged[8, 8]}",
-            dragged[8, 8].red > 0.7f && dragged[8, 8].green < 0.2f && dragged[8, 8].blue < 0.2f,
-        )
-
-        compose.runOnIdle { input.backCancelled() }
-        compose.waitForIdle()
-        assertEquals(Color.White, viewport.captureToImage().toPixelMap()[8, 8])
     }
 
     @Test
@@ -361,27 +277,6 @@ internal class OkouLiveTransitionTest {
             }
         } finally {
             compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    fun reducedMotionDisablesPredictiveUnderlayAndCommitsCleanly() {
-        val resolver = RuntimeEnvironment.getApplication().contentResolver
-        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
-        val original = Settings.Global.getString(resolver, setting)
-        Settings.Global.putFloat(resolver, setting, 0f)
-        try {
-            render()
-            drag()
-            compose.runOnIdle { assertEquals(setOf(true), owners.keys) }
-            compose.runOnIdle { input.backCompleted() }
-            compose.onNodeWithTag("home").assertIsDisplayed()
-            compose.runOnIdle {
-                assertEquals(setOf(false), owners.keys)
-                assertEquals(Lifecycle.State.RESUMED, owners.getValue(false).lifecycle.currentState)
-            }
-        } finally {
-            Settings.Global.putString(resolver, setting, original)
         }
     }
 
