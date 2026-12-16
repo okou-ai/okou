@@ -13,6 +13,7 @@ import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   embeddedGuide$,
   guideFrameRef$,
+  guideTrophyRef$,
   guideOpen$,
   guideBadge$,
   setGuideOpen$,
@@ -25,6 +26,7 @@ export function EmbeddedGuide() {
   const open = useGet(guideOpen$);
   const badge = useGet(guideBadge$);
   const change = useSet(setGuideOpen$);
+  const trophyRef = useSet(guideTrophyRef$);
   const frameRef = useSet(guideFrameRef$);
 
   if (!guide || guide.key !== session) {
@@ -41,16 +43,20 @@ export function EmbeddedGuide() {
             variant="quiet"
             size="icon"
             highlightWhenOpen
-            className="relative size-11 shrink-0 flex-col gap-0.5 p-0"
+            className="relative h-14 w-11 shrink-0 flex-col items-center justify-center gap-0 self-center justify-self-center p-0"
           />
         }
       >
         <img
-          src={platformStaticAssetUrl(
-            "views/okou-page/assets/guide-trophy-b67fca711323.svg",
-          )}
+          ref={trophyRef}
+          src={
+            badge?.trophy ??
+            platformStaticAssetUrl(
+              "views/okou-page/assets/guide-trophy-b67fca711323.svg",
+            )
+          }
           alt=""
-          className="size-[30px] shrink-0"
+          className="h-9 w-11 shrink-0 object-contain"
         />
         {badge?.complete ? (
           <span className="absolute right-0 bottom-1 flex size-3.5 items-center justify-center rounded-full bg-primary text-primary-foreground [&_svg]:size-2.5">

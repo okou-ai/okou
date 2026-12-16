@@ -5,6 +5,11 @@ import {
   okouAppWorkerPreviewJobRef,
 } from "@okouai/core/platform-service-origin";
 import { authenticatedSessionKey$, clerk$, currentUserInfo$ } from "../auth.ts";
+import { localStorageSignals } from "../external/local-storage.ts";
+import { detachedNavigateTo$ } from "../route.ts";
+import { ROUTES } from "../route-paths.ts";
+import { navigateToNewChat$ } from "./nav.ts";
+import { collapseGuide } from "./guide-motion.ts";
 import { onRef } from "../utils.ts";
 
 const configuration = object({
@@ -15,15 +20,19 @@ const badgeSchema = object({
   text: string().max(6),
   complete: boolean(),
   label: string().max(120),
+  introduce: boolean().optional(),
+  trophy: string().max(512).optional(),
 });
 const internalBadge$ = state<{
   text: string;
   complete: boolean;
   label: string;
+  trophy: string | undefined;
 } | null>(null);
 const mountedFrame$ = state<{
   frame: HTMLIFrameElement;
   origin: string;
+  signal: AbortSignal;
 } | null>(null);
 const internalOpen$ = state(false);
 export const guideOpen$ = computed((get) => {
@@ -32,14 +41,72 @@ export const guideOpen$ = computed((get) => {
 export const guideBadge$ = computed((get) => {
   return get(internalBadge$);
 });
+const trophy$ = state<HTMLImageElement | null>(null);
+const motion$ = state<ReturnType<typeof collapseGuide>>(null);
+export const guideTrophyRef$ = onRef(
+  command(({ set }, image: HTMLImageElement, signal: AbortSignal) => {
+    set(trophy$, image);
+    signal.addEventListener("abort", () => {
+      set(trophy$, null);
+    });
+  }),
+);
+
+const dismissGuide$ = command(
+  ({ get, set }, action: "guide.close" | "guide.chat" | "guide.workflows") => {
+    const mounted = get(mountedFrame$);
+    if (!mounted || !get(internalOpen$) || get(motion$)) {
+      return;
+    }
+    const { frame, origin, signal } = mounted;
+    // Stop any recording immediately, even if the user is switching tabs.
+    frame.contentWindow?.postMessage("guide.dismissed", origin);
+    const finish = () => {
+      if (signal.aborted) {
+        return;
+      }
+      set(internalOpen$, false);
+      if (action === "guide.chat") {
+        set(navigateToNewChat$, signal);
+      } else if (action === "guide.workflows") {
+        set(detachedNavigateTo$, ROUTES.workflows);
+      }
+    };
+    const panel = frame.closest<HTMLElement>('[data-slot="dialog-content"]');
+    const trophy = get(trophy$);
+    const motion =
+      panel && trophy ? collapseGuide(panel, trophy, finish) : null;
+    if (motion) {
+      set(motion$, motion);
+    } else {
+      finish();
+    }
+  },
+);
+
 export const setGuideOpen$ = command(({ get, set }, open: boolean) => {
-  // A hidden guide keeps its draft, but must not keep recording the screen.
-  const mounted = get(mountedFrame$);
-  if (!open && mounted) {
-    mounted.frame.contentWindow?.postMessage("guide.dismissed", mounted.origin);
+  if (!open && get(mountedFrame$)) {
+    set(dismissGuide$, "guide.close");
+    return;
   }
+  get(motion$)?.cancel();
+  set(motion$, null);
   set(internalOpen$, open);
 });
+
+// The campaign owns the illustration. Only load the hashed SVG emitted by
+// its first-party asset build, never an arbitrary URL supplied by a frame.
+function trophyUrl(value: string | undefined, origin: string) {
+  if (
+    value?.startsWith(origin + "/assets/") &&
+    /^trophy-[a-zA-Z0-9_-]+\.svg$/u.test(
+      value.slice(origin.length + "/assets/".length),
+    )
+  ) {
+    return value;
+  }
+  return undefined;
+}
 
 export const embeddedGuide$ = computed(async (get) => {
   const key = get(authenticatedSessionKey$);
@@ -90,6 +157,7 @@ function sendTheme(
   frame.contentWindow?.postMessage(
     {
       type: "guide.theme",
+      canNavigate: true,
       userId,
       orgId,
       dark: root.classList.contains("dark"),
@@ -108,7 +176,11 @@ export const guideFrameRef$ = onRef(
         return;
       }
       const origin = new URL(guide.src).origin;
-      set(mountedFrame$, { frame, origin });
+      set(mountedFrame$, { frame, origin, signal });
+      const introduced = localStorageSignals(
+        `guide-introduced:${guide.userId}:${guide.label}`,
+      );
+      let receivedBadge = false;
       const refresh = () => {
         sendTheme(frame, origin, guide.userId, guide.orgId);
       };
@@ -129,13 +201,33 @@ export const guideFrameRef$ = onRef(
             refresh();
             return;
           }
-          if (event.data === "guide.close") {
-            set(setGuideOpen$, false);
+          if (
+            event.data === "guide.close" ||
+            event.data === "guide.chat" ||
+            event.data === "guide.workflows"
+          ) {
+            set(dismissGuide$, event.data);
             return;
           }
           const badge = badgeSchema.safeParse(event.data);
           if (badge.success) {
-            set(internalBadge$, badge.data);
+            set(internalBadge$, {
+              ...badge.data,
+              trophy: trophyUrl(badge.data.trophy, origin),
+            });
+            const first = !receivedBadge;
+            receivedBadge = true;
+            if (first && badge.data.introduce && !badge.data.complete) {
+              try {
+                if (set(introduced.readFresh$)) {
+                  return;
+                }
+                set(introduced.set$, "1");
+              } catch {
+                // With storage disabled, only introduce once per mounted guide.
+              }
+              set(setGuideOpen$, true);
+            }
           }
         },
         { signal },

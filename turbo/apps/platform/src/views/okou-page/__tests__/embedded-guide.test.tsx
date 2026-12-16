@@ -69,3 +69,55 @@ test("the guide accepts badge and close messages only from the mounted first par
   const reopened = await screen.findByRole("dialog", { name: label });
   expect(reopened.querySelector("iframe")).toBe(frame);
 });
+
+test("the first verified introduction opens once and reuses the campaign artwork", async () => {
+  await visit({ embeds: { guide: { icon: "trophy", label } } });
+  const button = await action(label);
+  const frame = screen.getAllByTitle(label).find((element) => {
+    return element instanceof HTMLIFrameElement;
+  });
+  if (!frame) {
+    throw new Error("The guide must load before its first click");
+  }
+  Object.defineProperty(frame, "contentWindow", {
+    configurable: true,
+    value: { postMessage: () => undefined },
+  });
+  const origin = "https://www.okou.ai";
+  const send = (data: unknown, source = frame.contentWindow) => {
+    fireEvent(window, new MessageEvent("message", { origin, source, data }));
+  };
+  const badge = {
+    type: "guide.badge",
+    label: "Start a challenge",
+    text: "0/3",
+    complete: false,
+    introduce: true,
+    trophy: origin + "/assets/trophy-Ab123.svg",
+  };
+  send(badge, window);
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  send(badge);
+  await screen.findByRole("dialog", { name: label });
+  expect(button.querySelector("img")).toHaveAttribute("src", badge.trophy);
+  send("guide.close");
+  await waitFor(() => {
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+  const foreign = "https://example.org/assets/trophy-bad.svg";
+  send({ ...badge, trophy: foreign });
+  await waitFor(() => {
+    expect(button.querySelector("img")).not.toHaveAttribute(
+      "src",
+      badge.trophy,
+    );
+  });
+  expect(button.querySelector("img")).not.toHaveAttribute("src", foreign);
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  click(button);
+  await screen.findByRole("dialog", { name: label });
+  send("guide.chat");
+  await waitFor(() => {
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+});
