@@ -835,6 +835,140 @@ internal class OkouNavDisplayTest {
         assertEquals(Lifecycle.State.RESUMED, lifecycles[0])
     }
 
+    @Test
+    fun cancelledRewindToReusedSceneKeyRespectsInstantAndPushTransitions() {
+        var stack by mutableStateOf(listOf("detail:c1", "hub:c1"))
+        val routeLifecycles = mutableMapOf<String, Lifecycle.State>()
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                Box(Modifier.size(300.dp, 240.dp).testTag("rewind-reused-container")) {
+                    OkouNavDisplay(
+                        backStack = stack,
+                        modifier = Modifier.fillMaxSize(),
+                        contentKey = { route ->
+                            if (route.startsWith("hub:") || route.startsWith("start:")) "list"
+                            else "detail"
+                        },
+                        onBack =
+                            if (stack.size > 1) {
+                                { stack = stack.dropLast(1) }
+                            } else {
+                                null
+                            },
+                        transition = { from, to ->
+                            when {
+                                from == "hub:c1" && to == "detail:c1" ->
+                                    WorkspacePageTransition(WorkspacePageDirection.Pop)
+                                from == "hub:c1" && to == "detail:c2" -> null
+                                from == "detail:c2" && to == "start:c2" ->
+                                    WorkspacePageTransition(WorkspacePageDirection.Pop)
+                                from == "detail:c2" && to == "hub:c2" ->
+                                    WorkspacePageTransition(WorkspacePageDirection.Push)
+                                from == "hub:c2" && to == "detail:c2" ->
+                                    WorkspacePageTransition(WorkspacePageDirection.Pop)
+                                else -> null
+                            }
+                        },
+                    ) { route ->
+                        val owner = LocalLifecycleOwner.current
+                        DisposableEffect(owner, route) {
+                            routeLifecycles[route] = owner.lifecycle.currentState
+                            val observer = LifecycleEventObserver { _, _ ->
+                                routeLifecycles[route] = owner.lifecycle.currentState
+                            }
+                            owner.lifecycle.addObserver(observer)
+                            onDispose { owner.lifecycle.removeObserver(observer) }
+                        }
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(
+                                    if (route.startsWith("hub:")) Color.Blue else Color.Red,
+                                )
+                                .testTag("reused-$route"),
+                        ) {
+                            Text(route)
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
+        compose.onNodeWithTag("reused-hub:c1").assertIsDisplayed()
+
+        // 1) Cancelled back drag on hub:c1 (seeking "detail" / detail:c1) followed mid-rewind by
+        // an instant (null) switch to detail:c2 (same "detail" scene key) must snap immediately
+        // instead of playing a predictive-pop exit of hub:c1 over detail:c2.
+        drag(progress = 0.6f)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backCancelled()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("reused-detail:c1", useUnmergedTree = true).assertExists()
+
+            compose.runOnIdle {
+                stack = listOf("start:c2", "detail:c2")
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("reused-detail:c2").assertIsDisplayed()
+            compose.onNodeWithTag("reused-hub:c1", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Lifecycle.State.RESUMED, routeLifecycles["detail:c2"])
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+
+        // 2) Cancelled back drag on detail:c2 (seeking "list" / start:c2) followed mid-rewind by a
+        // forward Push to hub:c2 (same "list" scene key) must reset the seeked rewind instead of
+        // playing a backwards predictive-pop exit of detail:c2 over hub:c2.
+        drag(progress = 0.6f)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backCancelled()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("reused-start:c2", useUnmergedTree = true).assertExists()
+
+            compose.runOnIdle {
+                stack = listOf("detail:c2", "hub:c2")
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("reused-hub:c2").assertIsDisplayed()
+            compose.onNodeWithTag("reused-detail:c2", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Lifecycle.State.RESUMED, routeLifecycles["hub:c2"])
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+
+        // 3) A genuine predictive-back commit on the reused scene keys still finishes its exit.
+        drag(progress = 0.6f)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("reused-detail:c2").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("reused-hub:c2", useUnmergedTree = true).assertExists()
+            assertEquals(listOf("detail:c2"), stack)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("reused-detail:c2").assertIsDisplayed()
+        compose.onNodeWithTag("reused-hub:c2", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(Lifecycle.State.RESUMED, routeLifecycles["detail:c2"])
+    }
+
     private fun pageBounds(tag: String) =
         compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 

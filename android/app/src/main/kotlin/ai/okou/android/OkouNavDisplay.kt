@@ -138,6 +138,7 @@ private class OkouNavLayerState<T : Any>(
     var dragSeekedSceneKey: OkouSceneKey? = null
     var lastSceneChangeWasPop: Boolean = false
     var hadDragProgress by mutableStateOf(false)
+    var dragCommitted: Boolean = false
     var dragOriginSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var dragTargetSceneKey: OkouSceneKey? = null
     var swipeEdge by mutableIntStateOf(NavigationEvent.EDGE_NONE)
@@ -149,6 +150,7 @@ private class OkouNavLayerState<T : Any>(
 
     fun clearDragState() {
         hadDragProgress = false
+        dragCommitted = false
         dragSeekedSceneKey = null
         dragReleaseProgress = 0f
         dragOriginSceneKey = null
@@ -513,6 +515,7 @@ internal fun <T : Any> OkouNavDisplay(
         NavigationBackHandler(
             state = rawNavigationEventState,
             isBackEnabled = backEnabled,
+            onBackCancelled = { layerState.dragCommitted = false },
             onBackCompleted = {
                 // NavigationEventHandler publishes Idle to Compose state before invoking us,
                 // while the dispatcher still holds the release event for gestures that started
@@ -533,6 +536,9 @@ internal fun <T : Any> OkouNavDisplay(
                     layerState.swipeEdge = releaseEvent.swipeEdge
                     layerState.dragReleaseProgress = releaseEvent.progress.coerceIn(0f, 1f)
                     layerState.hadDragProgress = true
+                }
+                if (layerState.allowPreviewDrag && layerState.hadDragProgress) {
+                    layerState.dragCommitted = true
                 }
                 latestOnBack?.invoke()
             },
@@ -556,17 +562,30 @@ internal fun <T : Any> OkouNavDisplay(
     }
     val isPredictiveCommit =
         sceneChanged &&
+            layerState.dragCommitted &&
             layerState.hadDragProgress &&
             layerState.dragOriginSceneKey == tracker.lastSceneKey &&
             layerState.dragTargetSceneKey == currentSceneKey
     val previousRoute = tracker.lastRoute
+    val plannedTransition =
+        if (sceneChanged && previousRoute != null && currentRoute != null) {
+            latestTransition(previousRoute, currentRoute)
+        } else {
+            null
+        }
     val instantSceneChange =
         sceneChanged &&
             (!animate ||
                 (!isPredictiveCommit &&
                     previousRoute != null &&
                     currentRoute != null &&
-                    latestTransition(previousRoute, currentRoute) == null))
+                    plannedTransition == null))
+    val nonPopToSeekedTarget =
+        sceneChanged &&
+            !isPredictiveCommit &&
+            layerState.dragSeekedSceneKey == currentSceneKey &&
+            layerState.dragOriginSceneKey == tracker.lastSceneKey &&
+            plannedTransition?.direction != WorkspacePageDirection.Pop
     val visitChangedDuringRewind =
         !sceneChanged &&
             tracker.lastBackVisitKey != backVisitKey &&
@@ -579,7 +598,10 @@ internal fun <T : Any> OkouNavDisplay(
             layerState.settledSceneKey != currentSceneKey &&
             layerState.dragOriginSceneKey != currentSceneKey
     val resetNavDisplay =
-        instantSceneChange || visitChangedDuringRewind || dragInterruptedTransition
+        instantSceneChange ||
+            nonPopToSeekedTarget ||
+            visitChangedDuringRewind ||
+            dragInterruptedTransition
     val displayEpoch = if (resetNavDisplay) tracker.displayEpoch + 1 else tracker.displayEpoch
     var primedDisplayEpoch by remember { mutableIntStateOf(0) }
     val navDisplayPrimed = primedDisplayEpoch == displayEpoch
@@ -594,6 +616,7 @@ internal fun <T : Any> OkouNavDisplay(
     layerState.dragging = backEvent != null
     layerState.dragProgress = backEvent?.progress?.coerceIn(0f, 1f) ?: 0f
     if (backEvent != null) {
+        layerState.dragCommitted = false
         layerState.dragOriginSceneKey = currentSceneKey
         layerState.dragTargetSceneKey = previousSceneKey
         layerState.swipeEdge = backEvent.swipeEdge
@@ -624,7 +647,8 @@ internal fun <T : Any> OkouNavDisplay(
                     null
                 }
             val commitFromDrag =
-                layerState.hadDragProgress &&
+                layerState.dragCommitted &&
+                    layerState.hadDragProgress &&
                     layerState.dragOriginSceneKey == initialState.rawSceneKey() &&
                     layerState.dragTargetSceneKey == targetState.rawSceneKey()
             val targetWasSeeked = layerState.dragSeekedSceneKey == targetState.rawSceneKey()
