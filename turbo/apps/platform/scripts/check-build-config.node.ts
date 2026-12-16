@@ -402,6 +402,13 @@ await test("workers, Pandoc, and locale bundles stay on the app origin", async (
   assert.deepEqual(renderBuiltUrl("assets/pandoc-AbCd1234.wasm", context), {
     runtime: 'location.origin + "/okou-app/assets/pandoc-AbCd1234.wasm"',
   });
+  assert.deepEqual(
+    renderBuiltUrl("assets/okou_tunnel_wasm_bg-AbCd1234.wasm.gz", context),
+    {
+      runtime:
+        'location.origin + "/okou-app/assets/okou_tunnel_wasm_bg-AbCd1234.wasm.gz"',
+    },
+  );
   for (const filename of [
     "assets/common-DOGDn_mI.json",
     "assets/zh-Hans-DV_y0A-g.json",

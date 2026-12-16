@@ -16,14 +16,19 @@ import {
   type IrohHostTransport,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import { literal, number, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
+import { computerUseRoutes } from "../computer-use";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -35,10 +40,15 @@ const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const app = setupApp({
   context,
-  routes: [...nodeTunnelRoutes, ...remoteDevicesRoutes],
+  routes: [
+    ...nodeTunnelRoutes,
+    ...remoteDevicesRoutes,
+    ...featureSwitchesRoutes,
+  ],
 });
 const nodeTunnelApi = app(nodeTunnelContract);
 const remoteDevicesApi = app(remoteDevicesContract);
+const featureSwitchesApi = app(featureSwitchesContract);
 
 function member(): ApiTestUser & { readonly orgId: string } {
   const userId = `user_${randomUUID()}`;
@@ -1044,6 +1054,39 @@ describe("node tunnel routes", () => {
     });
 
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+
+    // 2a. Capability switch defaults OFF: even a V3 host is hidden from
+    // `supportsTunnelV3` and refused by `connectV3` until opted in.
+    const defaultOffDir = await accept(
+      remoteDevicesApi.list({ headers }),
+      [200],
+    );
+    expect(
+      defaultOffDir.body.devices.find((d) => {
+        return d.id === v3Host.hostId;
+      })?.supportsTunnelV3,
+    ).toBeUndefined();
+    const defaultOffConnect = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: {
+          connectionId: v3Host.hostId,
+          services: ["svc:meta", "svc:fs"],
+        },
+      }),
+      [409],
+    );
+    expect(defaultOffConnect.body.error.code).toBe("HOST_UNSUPPORTED");
+
+    // 2b. Opt into Tunnel v3 via FeatureSwitchKey.NodeTunnelV3.
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+
     await accept(
       nodeTunnelApi.connectV3({
         headers,
@@ -1095,6 +1138,73 @@ describe("node tunnel routes", () => {
       return d.id === v3Host.hostId;
     });
     expect(dirV3?.supportsTunnelV3).toBeTruthy();
+  });
+
+  it("rejects untrusted, plaintext HTTP, and public n0 relay URLs on host registration", async () => {
+    const owner = member();
+    const computerUse = createComputerUseBddApi(context);
+    const installId = randomUUID();
+    const base = makeIrohTransport(installId, { withBridge: false });
+
+    // Default Okou allowlist rejects non-Okou HTTPS relays (403 INVALID_IROH_TRANSPORT)
+    // and primes the authenticated Clerk host session for the raw schema checks below.
+    const evilRelay = await computerUse.registerComputerUseHostRejected(owner, {
+      installationId: installId,
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...base.transport,
+        relayUrls: ["https://evil.example.com"],
+      },
+    });
+    expect(evilRelay.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+
+    // Explicit OKOU_IROH_RELAY_ALLOWLIST rejects unlisted Okou subdomains (403 INVALID_IROH_TRANSPORT).
+    mockOptionalEnv("OKOU_IROH_RELAY_ALLOWLIST", "https://relay.okou.ai");
+    const disallowedOkou = await computerUse.registerComputerUseHostRejected(
+      owner,
+      {
+        installationId: installId,
+        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        irohTransport: {
+          ...base.transport,
+          relayUrls: ["https://unlisted.okou.ai"],
+        },
+      },
+    );
+    expect(disallowedOkou.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+
+    // Contract schema rejects plaintext HTTP and public n0 relay domains (400).
+    const rawRegister = setupRawAppRequest({
+      context,
+      routes: computerUseRoutes,
+    });
+    for (const badRelay of [
+      "http://127.0.0.1:3340",
+      "https://use1-1.relay.n0.iroh-canary.iroh.link",
+      "https://relay.n0.computer",
+      "https://relay.n0.network",
+    ]) {
+      const rejected = await rawRegister("/api/computer-use/hosts/register", {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          installationId: installId,
+          hostName: "Bad Relay Host",
+          appVersion: "1.27.0",
+          osVersion: "macOS 15",
+          supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+          permissions: { accessibility: true, screenRecording: true },
+          irohTransport: {
+            ...base.transport,
+            relayUrls: [badRelay],
+          },
+        }),
+      });
+      expect(rejected.status).toBe(400);
+    }
   });
 
   it("rejects tampered endpointProof, tampered bridgeSig, and stale proofTimestamp on host registration", async () => {

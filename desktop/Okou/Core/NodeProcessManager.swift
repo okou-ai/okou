@@ -7,7 +7,8 @@ import Foundation
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
-    hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false)
+    hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false,
+    installationId: String? = nil)
   case rendezvous(JSONValue)
   case pipeWake(JSONValue)
   case rtcSignal(String, JSONValue)
@@ -19,8 +20,9 @@ public enum NodeControlMessage: Sendable, Equatable {
   public var line: Data {
     let value: JSONValue
     switch self {
-    case .configure(let hostId, let workspaces, let permissions, let nativeScreen):
-      value = .object([
+    case .configure(
+      let hostId, let workspaces, let permissions, let nativeScreen, let installationId):
+      var fields: [String: JSONValue] = [
         "type": .string("configure"),
         "hostId": hostId.map(JSONValue.string) ?? .null,
         "workspaces": .array(
@@ -32,7 +34,11 @@ public enum NodeControlMessage: Sendable, Equatable {
           "accessibility": .bool(permissions["accessibility"].bool ?? false),
           "screenRecording": .bool(permissions["screenRecording"].bool ?? false),
         ]),
-      ])
+      ]
+      if let installationId, !installationId.isEmpty {
+        fields["installationId"] = .string(installationId)
+      }
+      value = .object(fields)
     case .rtcSignal(let pipeId, let data):
       value = .object(["type": .string("rtcSignal"), "pipeId": .string(pipeId), "data": data])
     case .rendezvous(let credentials):
@@ -111,6 +117,7 @@ public typealias NodeLauncher =
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
   public static let nodeTunnelCapability = "node.tunnel.v2"
+  public static let nodeTunnelV3Capability = "node.tunnel.v3"
   private static let readyPollInterval: Duration = .milliseconds(100)
   private static let readyTimeout: Duration = .seconds(5)
   /// The node drains for about 3.5 s after stdin EOF so exec children can exit.
@@ -130,13 +137,23 @@ public actor NodeProcessManager {
   private var nodeEvents: AsyncStream<String>.Continuation?
   public private(set) var supportsRendezvous = false
   public private(set) var supportsTrickle = false
+  public private(set) var supportsTunnelV3 = false
+  public private(set) var irohTransport: JSONValue?
   private var hostId: String?
+  private var installationId: String?
   private var workspaces: [String: String] = [:]
   private var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
   private var offerRelease: (@Sendable (String) async -> Void)?
   private var readinessObserver: (@Sendable () async -> Void)?
+
+  private static func tunnelV3EnvEnabled() -> Bool {
+    guard let raw = ProcessInfo.processInfo.environment["OKOU_TUNNEL_V3"]?
+      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    else { return false }
+    return raw == "1" || raw == "true"
+  }
 
   public init(
     helpersDirectory: URL? = nil,
@@ -156,11 +173,15 @@ public actor NodeProcessManager {
       let executableURL = helpersDirectory.appendingPathComponent("okou-node")
       if FileManager.default.isExecutableFile(atPath: executableURL.path) {
         self.isAvailable = true
+        var arguments = [
+          "desktop", "--api-url", apiURL.absoluteString, "--app-version", appVersion,
+        ]
+        if Self.tunnelV3EnvEnabled() {
+          arguments.append("--enable-tunnel-v3")
+        }
         self.launcher = Self.makeProcessLauncher(
           executableURL: executableURL,
-          arguments: [
-            "desktop", "--api-url", apiURL.absoluteString, "--app-version", appVersion,
-          ],
+          arguments: arguments,
           helpersDirectory: helpersDirectory,
           home: home
         )
@@ -208,6 +229,8 @@ public actor NodeProcessManager {
     restartTask = nil
     isReady = false
     supportsRendezvous = false
+    supportsTunnelV3 = false
+    irohTransport = nil
     nodeEvents?.finish()
     nodeEvents = nil
     hostId = nil
@@ -242,6 +265,12 @@ public actor NodeProcessManager {
   public func setHostId(_ id: String?) {
     guard hostId != id else { return }
     hostId = id
+    sendConfiguration()
+  }
+
+  public func setInstallationId(_ id: String?) {
+    guard installationId != id else { return }
+    installationId = id
     sendConfiguration()
   }
 
@@ -322,6 +351,14 @@ public actor NodeProcessManager {
       Task { await offerRelease(channel) }
       return
     }
+    if value["type"].string == "irohTransport" {
+      let transport = value["irohTransport"]
+      if transport != .null {
+        irohTransport = transport
+        notifyReadinessObserver()
+      }
+      return
+    }
     if updateWaiter != nil, value["type"].string == "updateReady" {
       finishUpdateWait(ready: true)
       return
@@ -329,6 +366,7 @@ public actor NodeProcessManager {
     guard !isReady, NodeControlMessage.isReady(line) else { return }
     supportsRendezvous = value["rendezvous"].bool == true
     supportsTrickle = value["trickle"].bool == true
+    supportsTunnelV3 = value["tunnelV3"].bool == true
     isReady = true
     notifyReadinessObserver()
   }
@@ -342,6 +380,8 @@ public actor NodeProcessManager {
     let wasReady = isReady
     isReady = false
     supportsRendezvous = false
+    supportsTunnelV3 = false
+    irohTransport = nil
     if wasReady { notifyReadinessObserver() }
     if wanted { scheduleRestart() }
   }
@@ -369,7 +409,7 @@ public actor NodeProcessManager {
     _ = send(
       .configure(
         hostId: hostId, workspaces: workspaces, permissions: permissions,
-        nativeScreen: nativeScreenEnabled))
+        nativeScreen: nativeScreenEnabled, installationId: installationId))
   }
 
   private func send(_ message: NodeControlMessage) -> Bool {

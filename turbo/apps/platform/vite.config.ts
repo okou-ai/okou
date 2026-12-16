@@ -64,6 +64,7 @@ export default defineConfig(({ command }) => ({
         (MESSAGE_PDF_WORKER_FILE_PATTERN.test(filename) ||
           DESKTOP_WORKER_FILE_PATTERN.test(filename) ||
           /^assets\/pandoc-[^/]+\.wasm$/u.test(filename) ||
+          /^assets\/okou_tunnel_wasm_bg-[^/]+\.wasm\.gz$/u.test(filename) ||
           // These are fetched during bootstrap, so preview must use its app
           // origin rather than relying on the production CDN's CORS policy.
           /^assets\/(?:common|de-DE|es-ES|fr-FR|hi-IN|id-ID|it-IT|ja-JP|ko-KR|pt-BR|zh-Hans|zh-Hant)-[\w-]+\.json$/u.test(

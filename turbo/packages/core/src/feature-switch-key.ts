@@ -47,4 +47,5 @@ export enum FeatureSwitchKey {
   PiDelegation = "piDelegation",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
+  NodeTunnelV3 = "_nodeTunnelV3",
 }

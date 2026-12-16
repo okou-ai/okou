@@ -94,6 +94,13 @@
       ],
       "project": ["src/**/*.ts"]
     },
+    "packages/tunnel-wasm": {
+      "entry": [
+        "src/**/__tests__/**/*.{test,spec}.ts",
+        "src/**/*.{test,spec}.ts"
+      ],
+      "project": ["src/**/*.ts"]
+    },
     "packages/connectors": {
       "entry": [
         "src/**/__tests__/**/*.{test,spec}.ts",

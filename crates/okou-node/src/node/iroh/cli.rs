@@ -12,21 +12,28 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
+use super::TUNNEL_V3_ALPN;
 use super::client::IrohSession;
 use super::endpoint::{
-    IrohEndpointConfig, build_endpoint, build_endpoint_addr, endpoint_direct_addrs,
+    IrohEndpointConfig, build_endpoint, build_endpoint_addr, describe_connection_path,
+    endpoint_direct_addrs,
 };
 use super::identity::IrohIdentity;
+#[cfg(feature = "dev-relay")]
 use super::relay_server::LocalIrohRelay;
 use super::server::spawn_server;
+use super::stream::IrohBiStream;
 use crate::directories::DirectoryBrowser;
 use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
+use crate::node::session::MAX_STREAMS;
 use crate::node::ticket::TicketKeys;
 
 #[derive(Debug, Subcommand)]
 pub enum IrohCommand {
     /// Run a loopback-only standard `iroh-relay` server (optionally with a byte/marker tap).
+    /// Available only in `dev-relay` builds.
+    #[cfg(feature = "dev-relay")]
     Relay {
         /// Loopback listen address (default: 127.0.0.1:0).
         #[arg(long, default_value = "127.0.0.1:0")]
@@ -95,10 +102,27 @@ pub enum IrohCommand {
         #[arg(long)]
         read_file: Option<String>,
     },
+    /// Dial a target node over native `iroh` QUIC and expose each QUIC bidi stream on a private Unix socket.
+    #[cfg(unix)]
+    Mux {
+        /// Target 64-hex `EndpointId`.
+        #[arg(long)]
+        endpoint_id: String,
+        /// Direct UDP address hints (`IP:PORT`, repeatable).
+        #[arg(long = "direct-addr")]
+        direct_addrs: Vec<String>,
+        /// Self-hosted `iroh-relay` URLs (repeatable).
+        #[arg(long = "relay")]
+        relay_urls: Vec<String>,
+        /// Force relay-only mode by disabling direct IP/UDP transports.
+        #[arg(long)]
+        relay_only: bool,
+    },
 }
 
 pub async fn run(command: IrohCommand) -> Result<(), String> {
     match command {
+        #[cfg(feature = "dev-relay")]
         IrohCommand::Relay { listen, tap_marker } => run_relay(listen, tap_marker).await,
         IrohCommand::Serve {
             node_id,
@@ -148,9 +172,17 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             )
             .await
         }
+        #[cfg(unix)]
+        IrohCommand::Mux {
+            endpoint_id,
+            direct_addrs,
+            relay_urls,
+            relay_only,
+        } => run_mux(endpoint_id, direct_addrs, relay_urls, relay_only).await,
     }
 }
 
+#[cfg(feature = "dev-relay")]
 async fn run_relay(listen: SocketAddr, tap_marker: Option<String>) -> Result<(), String> {
     let relay = LocalIrohRelay::spawn(listen, tap_marker.map(String::into_bytes)).await?;
     let ready = json!({
@@ -396,6 +428,82 @@ async fn run_dial(
     println!("{output}");
 
     session.close();
+    let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn run_mux(
+    endpoint_id_hex: String,
+    direct_addrs: Vec<String>,
+    relay_urls: Vec<String>,
+    relay_only: bool,
+) -> Result<(), String> {
+    let target_id = EndpointId::from_str(&endpoint_id_hex)
+        .map_err(|err| format!("Invalid target endpoint ID '{endpoint_id_hex}': {err}"))?;
+    let identity = IrohIdentity::ephemeral();
+    let endpoint = build_endpoint(
+        &identity,
+        &IrohEndpointConfig {
+            relay_urls: relay_urls.clone(),
+            relay_only,
+            bind_addr: None,
+            accept_inbound: false,
+        },
+    )
+    .await?;
+
+    if !relay_urls.is_empty() {
+        let _ = tokio::time::timeout(Duration::from_secs(5), endpoint.online()).await;
+    }
+
+    let addr = build_endpoint_addr(target_id, &relay_urls, &direct_addrs)?;
+    let conn = tokio::time::timeout(
+        Duration::from_secs(15),
+        endpoint.connect(addr, TUNNEL_V3_ALPN),
+    )
+    .await
+    .map_err(|_| "Timed out connecting to iroh endpoint".to_string())?
+    .map_err(|err| format!("Failed connecting to iroh endpoint: {err}"))?;
+
+    let dir =
+        tempfile::tempdir().map_err(|err| format!("Cannot create stream directory: {err}"))?;
+    let sock_path = dir.path().join("streams.sock");
+    let listener = tokio::net::UnixListener::bind(&sock_path)
+        .map_err(|err| format!("Cannot bind stream socket: {err}"))?;
+
+    let path_info = describe_connection_path(&conn);
+    let ready = json!({
+        "type": "ready",
+        "path": sock_path,
+        "remoteEndpointId": conn.remote_id().to_string(),
+        "transportPath": path_info.transport_path,
+        "remoteAddr": path_info.remote_addr,
+        "rttMs": path_info.rtt_ms,
+    });
+    println!("{ready}");
+
+    let mut streams = tokio::task::JoinSet::new();
+    let stop = wait_signal_or_stdin_eof();
+    tokio::pin!(stop);
+    loop {
+        tokio::select! {
+            () = &mut stop => break,
+            _ = conn.closed() => break,
+            Some(_) = streams.join_next() => {},
+            accepted = listener.accept(), if streams.len() <= MAX_STREAMS => {
+                let Ok((mut local, _)) = accepted else { break; };
+                let Ok((send, recv)) = conn.open_bi().await else { break; };
+                let mut remote = IrohBiStream::new(send, recv);
+                streams.spawn(async move {
+                    let _ = tokio::io::copy_bidirectional(&mut local, &mut remote).await;
+                });
+            }
+        }
+    }
+
+    streams.shutdown().await;
+    conn.close(iroh::endpoint::VarInt::from_u32(0), b"mux_closed");
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     Ok(())
 }

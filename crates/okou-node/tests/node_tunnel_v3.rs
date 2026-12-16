@@ -14,7 +14,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
@@ -31,6 +31,7 @@ use okou_node::node::iroh::endpoint::{
 use okou_node::node::iroh::identity::{
     IrohIdentity, verify_bridge_descriptor, verify_ws_challenge,
 };
+#[cfg(feature = "dev-relay")]
 use okou_node::node::iroh::relay_server::LocalIrohRelay;
 use okou_node::node::iroh::server::spawn_server;
 use okou_node::node::session::PROTOCOL_VERSION;
@@ -320,6 +321,7 @@ async fn rejects_missing_or_mismatched_eid_and_wrong_endpoint_id() {
     server_ep.close().await;
 }
 
+#[cfg(feature = "dev-relay")]
 #[tokio::test]
 async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hits() {
     ensure_crypto_provider();
@@ -909,4 +911,246 @@ async fn websocket_local_bridge_ed25519_proof_9b_mux_and_security_negatives() {
     target_srv.shutdown().await;
     local_ep.close().await;
     target_ep.close().await;
+}
+
+#[tokio::test]
+async fn desktop_node_defaults_v3_off_and_emits_iroh_transport_when_enabled() {
+    ensure_crypto_provider();
+    let signer = TestSigner::new([66u8; 32], "k-desk");
+    let temp = tempfile::tempdir().unwrap();
+    let keys_path = temp.path().join("keys.json");
+    let pub_b64 = URL_SAFE_NO_PAD.encode(signer.pair.public_key().as_ref());
+    std::fs::write(
+        &keys_path,
+        json!({ "keys": [{ "kid": "k-desk", "publicKey": pub_b64 }] }).to_string(),
+    )
+    .unwrap();
+
+    // 1. Default `okou-node desktop` must NOT enable Tunnel v3.
+    let mut default_child = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args([
+            "desktop",
+            "--app-version",
+            "1.0.0-test",
+            "--dev-node-id",
+            "desktop-default-off",
+            "--dev-ticket-keys",
+            keys_path.to_str().unwrap(),
+        ])
+        .env("HOME", temp.path())
+        .env_remove("OKOU_TUNNEL_V3")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut default_lines = tokio::io::BufReader::new(default_child.stdout.take().unwrap()).lines();
+    let default_ready_line =
+        tokio::time::timeout(Duration::from_secs(5), default_lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+    let default_ready: Value = serde_json::from_str(&default_ready_line).unwrap();
+    assert_eq!(default_ready["type"], "ready");
+    assert!(
+        default_ready.get("tunnelV3").is_none(),
+        "default desktop node must not advertise tunnelV3: {default_ready}"
+    );
+    drop(default_child.stdin.take());
+    let _ = tokio::time::timeout(Duration::from_secs(5), default_child.wait()).await;
+
+    // 2. Opt-in `okou-node desktop --enable-tunnel-v3` binds iroh + LocalBridge and serves svc:meta.
+    let mut v3_child = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+        .args([
+            "desktop",
+            "--app-version",
+            "1.0.0-test",
+            "--enable-tunnel-v3",
+            "--dev-node-id",
+            "desktop-v3-on",
+            "--dev-ticket-keys",
+            keys_path.to_str().unwrap(),
+        ])
+        .env("HOME", temp.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut v3_stdin = v3_child.stdin.take().unwrap();
+    let mut v3_lines = tokio::io::BufReader::new(v3_child.stdout.take().unwrap()).lines();
+
+    let v3_ready_line = tokio::time::timeout(Duration::from_secs(10), v3_lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let v3_ready: Value = serde_json::from_str(&v3_ready_line).unwrap();
+    assert_eq!(v3_ready["type"], "ready");
+    assert_eq!(v3_ready["tunnelV3"], true);
+    let endpoint_id_hex = v3_ready["endpointId"].as_str().unwrap().to_string();
+
+    // Send Configure with installationId -> node emits signed irohTransport with localBridge.
+    let configure = json!({
+        "type": "configure",
+        "hostId": "desktop-v3-on",
+        "installationId": "install-desktop-v3",
+        "workspaces": [],
+        "nativeScreen": false,
+        "permissions": { "accessibility": false, "screenRecording": false }
+    });
+    v3_stdin
+        .write_all(format!("{configure}\n").as_bytes())
+        .await
+        .unwrap();
+    v3_stdin.flush().await.unwrap();
+
+    let transport_line = tokio::time::timeout(Duration::from_secs(5), v3_lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let transport_msg: Value = serde_json::from_str(&transport_line).unwrap();
+    assert_eq!(transport_msg["type"], "irohTransport");
+    let transport = &transport_msg["irohTransport"];
+    assert_eq!(transport["endpointId"], endpoint_id_hex);
+    assert!(transport["localBridge"]["wsPort"].as_u64().unwrap() > 0);
+    assert!(transport["localBridge"]["wtPort"].as_u64().unwrap() > 0);
+
+    // Dial the desktop embedded node directly over native iroh QUIC and fetch /v1/meta.
+    let direct_addrs: Vec<String> = transport["directAddrs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect();
+    let target_id: iroh::EndpointId = endpoint_id_hex.parse().unwrap();
+    let client_id = IrohIdentity::ephemeral();
+    let client_ep = build_endpoint(
+        &client_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![],
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    let addr = build_endpoint_addr(target_id, &[], &direct_addrs).unwrap();
+    let ticket = signer.sign_node_ticket("desktop-v3-on", Some(&endpoint_id_hex), &[SCOPE_META]);
+    let session = IrohSession::connect(&client_ep, addr, &ticket, "web")
+        .await
+        .unwrap();
+    let (status, body) = session
+        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .await
+        .unwrap();
+    assert_eq!(status, 200);
+    let meta: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(meta["kind"], "desktop");
+    assert_eq!(meta["nodeId"], "desktop-v3-on");
+
+    session.close();
+    client_ep.close().await;
+    drop(v3_stdin);
+    let _ = tokio::time::timeout(Duration::from_secs(5), v3_child.wait()).await;
+}
+
+#[tokio::test]
+async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
+    ensure_crypto_provider();
+    let signer = TestSigner::new([77u8; 32], "k-tcp");
+    let temp = tempfile::tempdir().unwrap();
+
+    // Start a local loopback TCP echo server.
+    let echo_listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let echo_port = echo_listener.local_addr().unwrap().port();
+    let echo_task = tokio::spawn(async move {
+        if let Ok((mut sock, _)) = echo_listener.accept().await {
+            let mut buf = [0u8; 64];
+            if let Ok(n) = sock.read(&mut buf).await {
+                let _ = sock.write_all(&buf[..n]).await;
+            }
+        }
+    });
+
+    let server_id = IrohIdentity::ephemeral();
+    let ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-tcp-v3".into()),
+    });
+    ctx.update_state(|s| s.endpoint_id = Some(server_id.endpoint_id_hex()));
+    let server_ep = build_endpoint(
+        &server_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![],
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: false,
+        },
+    )
+    .await;
+    drop(server_ep);
+    let server_ep = build_endpoint(
+        &server_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![],
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    let shutdown = CancellationToken::new();
+    let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
+
+    let client_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![],
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    let addr =
+        build_endpoint_addr(server_ep.id(), &[], &endpoint_direct_addrs(&server_ep)).unwrap();
+    let ticket =
+        signer.sign_node_ticket("node-tcp-v3", Some(&server_id.endpoint_id_hex()), &["tcp"]);
+    let session = IrohSession::connect(&client_ep, addr, &ticket, "cli")
+        .await
+        .unwrap();
+    let mut tcp_stream = session
+        .open_target(&OpenPayload {
+            target: format!("tcp://127.0.0.1:{echo_port}"),
+            pair_id: None,
+            operation: None,
+            address: None,
+            reason: None,
+            thread_id: None,
+            thread_title: None,
+        })
+        .await
+        .unwrap();
+    tcp_stream.write_all(b"ping-over-iroh-quic").await.unwrap();
+    let mut echoed = [0u8; 19];
+    tcp_stream.read_exact(&mut echoed).await.unwrap();
+    assert_eq!(&echoed, b"ping-over-iroh-quic");
+
+    session.close();
+    shutdown.cancel();
+    server.shutdown().await;
+    client_ep.close().await;
+    server_ep.close().await;
+    let _ = echo_task.await;
 }

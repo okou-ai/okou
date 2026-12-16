@@ -12,11 +12,17 @@ import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type {
   NodeTunnelPipeGrant,
   NodeTunnelTicket,
+  SandboxV3Connect,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
+import {
+  connectNodeTunnelV3,
+  type PureBrowserIrohDialer,
+} from "@okouai/core/node-tunnel/v3/client";
 import { command, computed, state, type Computed } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
+import { pureBrowserIrohDialer$ } from "./node-tunnel-transport.ts";
 import {
   createDeferredPromise,
   type DeferredPromise,
@@ -28,19 +34,41 @@ import {
 const MAX_FRAME_LENGTH = 128 * 1024;
 
 async function readContext(
-  issued: { authorization: NodeTunnelTicket; grant: NodeTunnelPipeGrant },
+  options: {
+    readonly issued: {
+      readonly authorization: NodeTunnelTicket;
+      readonly grant: NodeTunnelPipeGrant;
+      readonly v3?: SandboxV3Connect;
+    };
+    readonly pureBrowserDialer: PureBrowserIrohDialer;
+    readonly progress: boolean;
+    readonly activity: boolean;
+    readonly update: (snapshot: LiveRunDiagnostics) => void;
+  },
   signal: AbortSignal,
-  progress: boolean,
-  activity: boolean,
-  update: (snapshot: LiveRunDiagnostics) => void,
 ) {
-  const session = await openRelayTunnel({
-    grant: issued.grant,
-    ticket: issued.authorization.ticket,
-    expectedNodeId: issued.authorization.nodeId,
-    client: { kind: "web", version: __OKOU_APP_VERSION__ },
-    signal,
-  });
+  const { issued, pureBrowserDialer, progress, activity, update } = options;
+  const session = issued.v3
+    ? (
+        await connectNodeTunnelV3({
+          connect: {
+            ticket: issued.authorization.ticket,
+            ticketExp: issued.authorization.ticketExp,
+            target: issued.v3.target,
+            localBridges: issued.v3.localBridges,
+          },
+          client: { kind: "web", version: __OKOU_APP_VERSION__ },
+          signal,
+          pureBrowserDialer,
+        })
+      ).session
+    : await openRelayTunnel({
+        grant: issued.grant,
+        ticket: issued.authorization.ticket,
+        expectedNodeId: issued.authorization.nodeId,
+        client: { kind: "web", version: __OKOU_APP_VERSION__ },
+        signal,
+      });
   const close = () => {
     return session.close("Run diagnostics stopped");
   };
@@ -194,16 +222,19 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           const flags = await get(featureSwitches$);
           signal.throwIfAborted();
           await readContext(
-            response.body,
-            signal,
-            flags[FeatureSwitchKey.ChatRunActivity],
-            activity,
-            (value) => {
-              if (!signal.aborted && get(target$) === runId) {
-                misses = 0;
-                set(receiveFrame$, value, signal);
-              }
+            {
+              issued: response.body,
+              pureBrowserDialer: get(pureBrowserIrohDialer$),
+              progress: flags[FeatureSwitchKey.ChatRunActivity],
+              activity,
+              update: (value) => {
+                if (!signal.aborted && get(target$) === runId) {
+                  misses = 0;
+                  set(receiveFrame$, value, signal);
+                }
+              },
             },
+            signal,
           );
           return 200;
         };

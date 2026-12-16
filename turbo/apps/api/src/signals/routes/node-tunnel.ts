@@ -32,7 +32,11 @@ import {
   resolveGrantedNodeAccess$,
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
-import { resolveTargetRelayUrls } from "../services/iroh-transport";
+import {
+  isTunnelV3Enabled,
+  resolveTargetRelayUrls,
+} from "../services/iroh-transport";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 
 import {
   NODE_TICKET_TTL_SECONDS,
@@ -439,7 +443,18 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (service && !access.serviceSessions) {
     return hostUnsupported;
   }
-  if (!access.v3 || !access.irohTransport?.endpointId) {
+  const featureFlags = await set(
+    loadUserFeatureSwitchContext$,
+    auth.orgId,
+    auth.userId,
+    signal,
+  );
+  signal.throwIfAborted();
+  if (
+    !isTunnelV3Enabled(featureFlags) ||
+    !access.v3 ||
+    !access.irohTransport?.endpointId
+  ) {
     return {
       status: 409 as const,
       body: {
@@ -454,15 +469,25 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const targetEndpointId = access.irohTransport.endpointId;
   const relayUrls = resolveTargetRelayUrls(access.irohTransport.relayUrls);
   const directAddrs = [...access.irohTransport.directAddrs];
-  const port = managedPort(access);
+  const managed = access.managed === true;
+  const thread =
+    access.runId && !managed
+      ? await set(
+          resolveRunThreadContext$,
+          { orgId: auth.orgId, userId: auth.userId, runId: access.runId },
+          signal,
+        )
+      : null;
+  signal.throwIfAborted();
 
+  // Tunnel v3 binds tickets to the target iroh Ed25519 EndpointId (`eid`) rather
+  // than a legacy V2 relay port, so omit `managedPort` (`link: relay:...`).
   const { ticket, ticketExp } = signNodeTicket({
     nodeId: access.hostId,
     orgId: auth.orgId,
     userId: auth.userId,
     scope: body.data.services,
     service,
-    managedPort: port,
     ownerSession: access.ownerSession === true,
     maxTtlSeconds: access.maxTtlSeconds,
     accessDeadline: access.accessDeadline,
@@ -514,6 +539,9 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
         directAddrs,
       },
       localBridges,
+      ...(managed ? { managed: true as const } : {}),
+      ...(thread ? { threadId: thread.threadId } : {}),
+      ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),
     },
   };
 });

@@ -17,8 +17,15 @@ import {
   RelayWakeTimeoutError,
   openWokenRelayTunnel,
 } from "@okouai/core/node-tunnel/index";
-import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
-import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
+import {
+  connectNodeTunnelV3,
+  type PureBrowserIrohDialer,
+} from "@okouai/core/node-tunnel/v3/client";
+import {
+  NodeTunnelError,
+  type NodeTunnelSession,
+} from "@okouai/core/node-tunnel/session";
+import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
 import { command, computed, state } from "ccstate";
 import { captureNodeSession } from "../lib/posthog.ts";
 import { accept } from "../lib/accept.ts";
@@ -391,15 +398,48 @@ type ControlSessionEntry = {
   ticketExp: number;
 };
 
-async function tryAcquireControlV3(params: {
+const defaultPureBrowserIrohDialer = createIrohWasmDialer();
+const pureBrowserIrohDialerState$ = state<{
+  readonly dial: PureBrowserIrohDialer;
+}>({
+  dial: defaultPureBrowserIrohDialer,
+});
+export const pureBrowserIrohDialer$ = computed((get) => {
+  return get(pureBrowserIrohDialerState$).dial;
+});
+
+/** Replaces the Path 2 pure-browser `iroh-wasm` dialer (used by tests). */
+export const setPureBrowserIrohDialer$ = command(
+  ({ set }, dialer: PureBrowserIrohDialer = defaultPureBrowserIrohDialer) => {
+    set(pureBrowserIrohDialerState$, { dial: dialer });
+  },
+);
+
+/**
+ * Establishes or renews a Tunnel v3 Control session.
+ *
+ * Strictly fail-closed (Red Line 2): once a host advertises Tunnel v3, any
+ * connectV3 API error, unreachable local bridge, or pure-browser iroh-wasm
+ * failure throws rather than falling back to Tunnel v2.
+ */
+async function acquireControlV3(params: {
   readonly api: InitClientReturn<typeof nodeTunnelContract, InitClientArgs>;
   readonly connectionId: string;
   readonly started: number;
   readonly onStage: ((stage: TunnelStage) => void) | undefined;
   readonly owner: AbortSignal;
   readonly existing: ControlSessionEntry | undefined;
-}): Promise<ControlSessionEntry | undefined> {
-  const { api, connectionId, started, onStage, owner, existing } = params;
+  readonly pureBrowserDialer: PureBrowserIrohDialer;
+}): Promise<ControlSessionEntry> {
+  const {
+    api,
+    connectionId,
+    started,
+    onStage,
+    owner,
+    existing,
+    pureBrowserDialer,
+  } = params;
   const v3Response = await accept(
     api.connectV3({
       body: { connectionId, services: controlServices() },
@@ -412,7 +452,10 @@ async function tryAcquireControlV3(params: {
   );
   owner.throwIfAborted();
   if (v3Response.status !== 200) {
-    return undefined;
+    throw new NodeTunnelError(
+      errorCode(v3Response.body) ?? "connect_v3_failed",
+      `Tunnel v3 connect refused (${v3Response.status})`,
+    );
   }
   if (existing) {
     const { ticket, ticketExp, target } = v3Response.body;
@@ -425,14 +468,12 @@ async function tryAcquireControlV3(params: {
     await existing.session.reauth(ticket);
     return { ...existing, ticket, ticketExp };
   }
-  if (v3Response.body.localBridges.length === 0) {
-    return undefined;
-  }
   onStage?.("grant");
   const connected = await connectNodeTunnelV3({
     connect: v3Response.body,
     client: TUNNEL_CLIENT,
     signal: owner,
+    pureBrowserDialer,
   });
   if (
     connected.session.welcome.services.length !== 1 ||
@@ -467,7 +508,7 @@ export const acquireControl$ = command(
     signal.throwIfAborted();
     const targetDevice = devices.find((device) => {
       return (
-        device.serviceSessions &&
+        (device.serviceSessions || device.supportsTunnelV3) &&
         device.connections.some((connection) => {
           return connection.id === connectionId;
         })
@@ -479,23 +520,22 @@ export const acquireControl$ = command(
     const supportsTunnelV3 = targetDevice.supportsTunnelV3 === true;
     const services = controlServices();
     const api = get(apiClient$)(nodeTunnelContract);
+    const pureBrowserDialer = get(pureBrowserIrohDialer$);
 
     const lease = await get(controlPool$).acquire(
       connectionId,
       signal,
       async (owner, existing) => {
         if (supportsTunnelV3) {
-          const v3Entry = await tryAcquireControlV3({
+          return await acquireControlV3({
             api,
             connectionId,
             started,
             onStage,
             owner,
             existing,
+            pureBrowserDialer,
           });
-          if (v3Entry) {
-            return v3Entry;
-          }
         }
         const issued = await accept(
           api.createTicket({

@@ -43,6 +43,9 @@ public actor CommandExecutor {
     var capabilities = Self.capabilities
     if await node.nativeScreenEnabled { capabilities.append("node.screen.v2") }
     if await node.supportsTrickle { capabilities.append("node.webrtc.trickle.v1") }
+    if await node.supportsTunnelV3, await node.irohTransport != nil {
+      capabilities.append(NodeProcessManager.nodeTunnelV3Capability)
+    }
     return capabilities
   }
 

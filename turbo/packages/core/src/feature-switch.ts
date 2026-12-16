@@ -319,6 +319,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.NodeTunnelV3]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Enable Okou Tunnel v3 (native iroh QUIC, local 127.0.0.1 bridge, and pure-browser iroh-wasm) for hosts advertising node.tunnel.v3.",
+    enabled: false,
+  },
 };
 
 interface ResolvedHashes {

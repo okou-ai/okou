@@ -45,6 +45,7 @@ members = [
     "guest-control-proto",
     "guest-control-tests",
     "okou-node",
+    "okou-tunnel-wasm",
     "xtask",
 ]
 
@@ -120,6 +121,7 @@ hyper-util = { version = "0.1", default-features = false }
 idna = { version = "1", default-features = false }
 iroh = { version = "1.7", default-features = false }
 iroh-relay = { version = "1.7", default-features = false }
+js-sys = { version = "0.3", default-features = false }
 libc = { version = "0.2", default-features = false }
 log = { version = "0.4", default-features = false }
 nix = { version = "0.32", default-features = false }
@@ -162,6 +164,8 @@ ureq = { version = "3", default-features = false }
 url = { version = "2", default-features = false }
 uuid = { version = "1", default-features = false }
 vt100 = { version = "0.17", default-features = false, features = ["std"] }
+wasm-bindgen = { version = "0.2.130", default-features = false, features = ["std"] }
+wasm-bindgen-futures = { version = "0.4.80", default-features = false }
 webpki-roots = { version = "1", default-features = false }
 which = { version = "8", default-features = false }
 webrtc = { version = "0.17.3", default-features = false }

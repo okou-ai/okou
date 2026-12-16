@@ -358,6 +358,56 @@ final class NodeProcessManagerTests: XCTestCase {
     let raised = try XCTUnwrap(CommandExecutor.raiseOpenFileLimit())
     XCTAssertGreaterThanOrEqual(raised, 256)
   }
+
+  func testTunnelV3DefaultsOffAndAdvertisesOnlyAfterIrohTransportArrives() async throws {
+    let recorder = NodeLaunchRecorder(automaticallyReady: false)
+    let manager = makeManager(recorder)
+    let executor = CommandExecutor(node: manager)
+    let changes = LockedCounter()
+    await manager.setReadinessObserver { changes.increment() }
+
+    await manager.setInstallationId("11111111-1111-4111-8111-111111111111")
+    let starting = Task { await manager.start() }
+    await waitUntil { !recorder.processes.isEmpty }
+    let node = try XCTUnwrap(recorder.processes.first)
+
+    // Ready without tunnelV3 must not advertise node.tunnel.v3.
+    node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3":true,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
+    _ = await starting.value
+
+    // installationId is encoded in configure only when set.
+    let initialConfigure = try XCTUnwrap(node.messages.first)
+    XCTAssertEqual(initialConfigure["installationId"].string, "11111111-1111-4111-8111-111111111111")
+
+    // Before irohTransport descriptor arrives, node.tunnel.v3 is not advertised yet.
+    let beforeTransport = await executor.supportedCapabilities()
+    XCTAssertFalse(beforeTransport.contains(NodeProcessManager.nodeTunnelV3Capability))
+    let nilTransport = await manager.irohTransport
+    XCTAssertNil(nilTransport)
+
+    // Once irohTransport NDJSON arrives, both irohTransport and node.tunnel.v3 are exposed and observers fire.
+    let observerCountBefore = changes.value
+    node.output(
+      #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","proofTimestamp":1800000000,"relayUrls":["https://relay.okou.ai"],"directAddrs":["192.168.1.50:51820"],"localBridge":{"wtPort":44101,"wsPort":44102,"wtCertSha256":"ccccccccccccccccccccccccccccccccccccccccccc","wtCertExp":1800604800,"bridgeSig":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}}}"#
+    )
+    await waitUntil { await manager.irohTransport != nil }
+    let transport = try XCTUnwrap(await manager.irohTransport)
+    XCTAssertEqual(
+      transport["endpointId"].string,
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    XCTAssertEqual(transport["localBridge"]["wtPort"].int, 44101)
+    let afterTransport = await executor.supportedCapabilities()
+    XCTAssertTrue(afterTransport.contains(NodeProcessManager.nodeTunnelV3Capability))
+    await waitUntil { changes.value > observerCountBefore }
+    XCTAssertGreaterThan(changes.value, observerCountBefore)
+
+    // Stop clears tunnelV3 state cleanly.
+    await manager.stop()
+    let clearedV3 = await manager.supportsTunnelV3
+    let clearedTransport = await manager.irohTransport
+    XCTAssertFalse(clearedV3)
+    XCTAssertNil(clearedTransport)
+  }
 }
 
 private final class LockedLines: @unchecked Sendable {

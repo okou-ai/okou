@@ -95,6 +95,9 @@ enum Command {
         /// Override the displayed host name
         #[arg(long)]
         name: Option<String>,
+        /// Opt in to Okou Tunnel v3 (`iroh` QUIC + local `127.0.0.1` bridge; also `OKOU_TUNNEL_V3=1`)
+        #[arg(long)]
+        enable_tunnel_v3: bool,
         /// Self-hosted `iroh-relay` URLs for Tunnel v3 (repeatable)
         #[arg(long = "iroh-relay")]
         iroh_relays: Vec<String>,
@@ -108,7 +111,7 @@ enum Command {
         #[arg(long)]
         no_bridge: bool,
     },
-    /// Native `iroh` QUIC tunnel tools (`serve`, `dial`, `relay`)
+    /// Native `iroh` QUIC tunnel tools (`serve`, `dial`, `mux`)
     Iroh {
         #[command(subcommand)]
         command: IrohCommand,
@@ -121,6 +124,24 @@ enum Command {
         /// Okou Desktop version reported by `/v1/meta`
         #[arg(long)]
         app_version: String,
+        /// Optional Desktop installation ID for Tunnel v3 registration proofs
+        #[arg(long)]
+        installation_id: Option<String>,
+        /// Opt in to Okou Tunnel v3 (`iroh` QUIC + local `127.0.0.1` bridge; also `OKOU_TUNNEL_V3=1`)
+        #[arg(long)]
+        enable_tunnel_v3: bool,
+        /// Self-hosted `iroh-relay` URLs for Tunnel v3 (repeatable)
+        #[arg(long = "iroh-relay")]
+        iroh_relays: Vec<String>,
+        /// Force Tunnel v3 traffic over configured `iroh-relay` servers only
+        #[arg(long)]
+        iroh_relay_only: bool,
+        /// Additional allowed browser Origins for the local `127.0.0.1` bridge (repeatable)
+        #[arg(long = "bridge-origin")]
+        bridge_origins: Vec<String>,
+        /// Disable the local `127.0.0.1` WebTransport/WebSocket bridge
+        #[arg(long)]
+        no_bridge: bool,
         /// Development and interop tests only: fixed node ID
         #[arg(long, hide = true)]
         dev_node_id: Option<String>,
@@ -253,6 +274,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             name,
             no_shareable,
             activity_log,
+            enable_tunnel_v3,
             iroh_relays,
             iroh_relay_only,
             bridge_origins,
@@ -260,6 +282,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
         } => {
             okou_node::configure_activity_log(activity_log, !no_shareable);
             let iroh = NodeIrohOptions {
+                enabled: enable_tunnel_v3 || NodeIrohOptions::env_enabled(),
                 relay_urls: iroh_relays,
                 relay_only: iroh_relay_only,
                 bridge_origins,
@@ -271,6 +294,12 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
         Command::Desktop {
             api_url,
             app_version,
+            installation_id,
+            enable_tunnel_v3,
+            iroh_relays,
+            iroh_relay_only,
+            bridge_origins,
+            no_bridge,
             dev_node_id,
             dev_ticket_keys,
         } => {
@@ -279,6 +308,14 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                     api_url,
                     app_version,
                     home: home_dir().unwrap_or_else(|_| PathBuf::from("/")),
+                    installation_id,
+                    iroh: NodeIrohOptions {
+                        enabled: enable_tunnel_v3 || NodeIrohOptions::env_enabled(),
+                        relay_urls: iroh_relays,
+                        relay_only: iroh_relay_only,
+                        bridge_origins,
+                        enable_bridge: !no_bridge,
+                    },
                     dev_node_id,
                     dev_ticket_keys,
                 },

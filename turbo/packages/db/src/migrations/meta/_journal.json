@@ -4950,6 +4950,13 @@
       "when": 1797437386100,
       "tag": "1785_tricky_aaron_stack",
       "breakpoints": true
+    },
+    {
+      "idx": 1786,
+      "version": "7",
+      "when": 1797444879152,
+      "tag": "1786_far_chimera",
+      "breakpoints": true
     }
   ]
 }

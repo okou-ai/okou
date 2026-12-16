@@ -8,6 +8,7 @@ pub mod cli;
 pub mod client;
 pub mod endpoint;
 pub mod identity;
+#[cfg(feature = "dev-relay")]
 pub mod relay_server;
 pub mod server;
 pub mod stream;

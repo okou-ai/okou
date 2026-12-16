@@ -93,6 +93,9 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
             !claims.loopback_only
                 && claims.managed_link.is_none()
                 && claims.sub == publication.subject()
+                && publication
+                    .endpoint_id()
+                    .is_none_or(|eid| claims.endpoint_id.as_deref() == Some(eid))
                 && matches!(
                     claims.scope.as_slice(),
                     [target] if publication.allows_target(target)

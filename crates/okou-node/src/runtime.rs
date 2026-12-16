@@ -31,17 +31,30 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
 
 /// Runtime configuration for Okou Tunnel v3 (`iroh` QUIC + local `127.0.0.1` bridge).
+///
+/// Disabled by default (`enabled = false`); opt in via `--enable-tunnel-v3` or `OKOU_TUNNEL_V3=1`.
 #[derive(Debug, Clone)]
 pub struct NodeIrohOptions {
+    pub enabled: bool,
     pub relay_urls: Vec<String>,
     pub relay_only: bool,
     pub bridge_origins: Vec<String>,
     pub enable_bridge: bool,
 }
 
+impl NodeIrohOptions {
+    /// Returns whether `OKOU_TUNNEL_V3` opts this process into Tunnel v3.
+    pub fn env_enabled() -> bool {
+        std::env::var("OKOU_TUNNEL_V3")
+            .ok()
+            .is_some_and(|raw| matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true"))
+    }
+}
+
 impl Default for NodeIrohOptions {
     fn default() -> Self {
         Self {
+            enabled: false,
             relay_urls: Vec::new(),
             relay_only: false,
             bridge_origins: Vec::new(),
@@ -106,57 +119,98 @@ pub async fn run_node_service(
         node_id: None,
     });
 
-    let iroh_relay_urls = resolve_iroh_relay_urls(&options.iroh.relay_urls);
-    let iroh_identity_path = options
-        .config_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join("iroh-identity.key");
-    let iroh_identity = IrohIdentity::load_or_create(&iroh_identity_path)
-        .map_err(|err| format!("Failed to initialize iroh identity: {err}"))?;
-    node.update_state(|state| state.endpoint_id = Some(iroh_identity.endpoint_id_hex()));
+    struct ActiveIrohRuntime {
+        identity: IrohIdentity,
+        endpoint: iroh::Endpoint,
+        relay_urls: Vec<String>,
+        server: crate::node::iroh::server::IrohServerHandle,
+        bridge: Option<LocalBridge>,
+        shutdown: CancellationToken,
+    }
 
-    let iroh_endpoint = build_endpoint(
-        &iroh_identity,
-        &IrohEndpointConfig {
-            relay_urls: iroh_relay_urls.clone(),
-            relay_only: options.iroh.relay_only,
-            bind_addr: None,
-            accept_inbound: true,
-        },
-    )
-    .await
-    .map_err(|err| format!("Failed to start iroh endpoint: {err}"))?;
+    impl ActiveIrohRuntime {
+        async fn shutdown(self) {
+            self.shutdown.cancel();
+            if let Some(bridge) = self.bridge {
+                bridge.shutdown().await;
+            }
+            self.server.shutdown().await;
+            self.endpoint.close().await;
+        }
+    }
 
-    let iroh_shutdown = shutdown.child_token();
-    let iroh_server = spawn_server(iroh_endpoint.clone(), node.clone(), iroh_shutdown.clone());
+    let iroh_runtime = if options.iroh.enabled {
+        let iroh_relay_urls = resolve_iroh_relay_urls(&options.iroh.relay_urls);
+        let iroh_identity_path = options
+            .config_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("iroh-identity.key");
+        let iroh_identity = IrohIdentity::load_or_create(&iroh_identity_path)
+            .map_err(|err| format!("Failed to initialize iroh identity: {err}"))?;
+        node.update_state(|state| state.endpoint_id = Some(iroh_identity.endpoint_id_hex()));
 
-    let local_bridge = if options.iroh.enable_bridge {
-        let bridge_cfg = BridgeConfig {
-            extra_allowed_origins: options.iroh.bridge_origins.clone(),
-            ..Default::default()
-        };
-        match LocalBridge::start(
-            iroh_identity.clone(),
-            iroh_endpoint.clone(),
-            ticket_keys,
-            bridge_cfg,
-            iroh_shutdown.clone(),
+        let iroh_endpoint = build_endpoint(
+            &iroh_identity,
+            &IrohEndpointConfig {
+                relay_urls: iroh_relay_urls.clone(),
+                relay_only: options.iroh.relay_only,
+                bind_addr: None,
+                accept_inbound: true,
+            },
         )
         .await
-        {
-            Ok(bridge) => Some(bridge),
-            Err(err) => {
-                tracing::warn!(%err, "Local 127.0.0.1 bridge unavailable; continuing without local bridge");
-                None
+        .map_err(|err| format!("Failed to start iroh endpoint: {err}"))?;
+
+        let iroh_shutdown = shutdown.child_token();
+        let iroh_server = spawn_server(iroh_endpoint.clone(), node.clone(), iroh_shutdown.clone());
+
+        let local_bridge = if options.iroh.enable_bridge {
+            let bridge_cfg = BridgeConfig {
+                extra_allowed_origins: options.iroh.bridge_origins.clone(),
+                ..Default::default()
+            };
+            match LocalBridge::start(
+                iroh_identity.clone(),
+                iroh_endpoint.clone(),
+                ticket_keys,
+                bridge_cfg,
+                iroh_shutdown.clone(),
+            )
+            .await
+            {
+                Ok(bridge) => Some(bridge),
+                Err(err) => {
+                    // Fail closed: never silently degrade a V3 host without its local bridge.
+                    iroh_shutdown.cancel();
+                    iroh_server.shutdown().await;
+                    iroh_endpoint.close().await;
+                    node.shutdown();
+                    return Err(format!(
+                        "Failed to start local 127.0.0.1 Tunnel v3 bridge: {err}"
+                    ));
+                }
             }
-        }
+        } else {
+            None
+        };
+
+        Some(ActiveIrohRuntime {
+            identity: iroh_identity,
+            endpoint: iroh_endpoint,
+            relay_urls: iroh_relay_urls,
+            server: iroh_server,
+            bridge: local_bridge,
+            shutdown: iroh_shutdown,
+        })
     } else {
         None
     };
 
     let mut capabilities = supported_capabilities();
-    capabilities.push(NODE_TUNNEL_V3_CAPABILITY.to_string());
+    if iroh_runtime.is_some() {
+        capabilities.push(NODE_TUNNEL_V3_CAPABILITY.to_string());
+    }
     if let Some(exe) = &service
         && crate::update::supports_remote_update(&options.config_path, exe)
     {
@@ -194,7 +248,16 @@ pub async fn run_node_service(
         }
     };
 
-    let initial_bridge_desc = local_bridge.as_ref().map(LocalBridge::signed_descriptor);
+    let initial_iroh_transport = iroh_runtime.as_ref().map(|rt| {
+        let bridge_desc = rt.bridge.as_ref().map(LocalBridge::signed_descriptor);
+        build_iroh_registration(
+            &rt.identity,
+            &options.installation_id,
+            &rt.endpoint,
+            &rt.relay_urls,
+            bridge_desc,
+        )
+    });
     let register_body = HostRegisterBody {
         installation_id: options.installation_id.clone(),
         liveness_mode: "presence",
@@ -204,13 +267,7 @@ pub async fn run_node_service(
         os_version: os_version.clone(),
         supported_capabilities: capabilities.clone(),
         permissions: permissions.clone(),
-        iroh_transport: Some(build_iroh_registration(
-            &iroh_identity,
-            &options.installation_id,
-            &iroh_endpoint,
-            &iroh_relay_urls,
-            initial_bridge_desc,
-        )),
+        iroh_transport: initial_iroh_transport,
     };
 
     let registration =
@@ -218,23 +275,17 @@ pub async fn run_node_service(
     let registration = match registration {
         Ok(registration) => registration,
         Err(err) => {
-            iroh_shutdown.cancel();
-            if let Some(bridge) = local_bridge {
-                bridge.shutdown().await;
+            if let Some(rt) = iroh_runtime {
+                rt.shutdown().await;
             }
-            iroh_server.shutdown().await;
-            iroh_endpoint.close().await;
             node.shutdown();
             return Err(err);
         }
     };
     let Some(registration) = registration else {
-        iroh_shutdown.cancel();
-        if let Some(bridge) = local_bridge {
-            bridge.shutdown().await;
+        if let Some(rt) = iroh_runtime {
+            rt.shutdown().await;
         }
-        iroh_server.shutdown().await;
-        iroh_endpoint.close().await;
         node.shutdown();
         return Ok(());
     };
@@ -297,12 +348,9 @@ pub async fn run_node_service(
     };
 
     if shutdown.is_cancelled() {
-        iroh_shutdown.cancel();
-        if let Some(bridge) = local_bridge {
-            bridge.shutdown().await;
+        if let Some(rt) = iroh_runtime {
+            rt.shutdown().await;
         }
-        iroh_server.shutdown().await;
-        iroh_endpoint.close().await;
         node.shutdown();
         if let Some(sub) = ably_sub.take() {
             let _ = sub.close_and_wait().await;
@@ -331,7 +379,9 @@ pub async fn run_node_service(
     // Optional heartbeat fallback when server is not in presence mode, or when
     // Ably failed to connect initially, or to republish rotated local bridge certificates.
     let use_heartbeat = !registration.rendezvous && (!uses_presence || ably_sub.is_none());
-    let mut bridge_rx = local_bridge.as_ref().map(LocalBridge::subscribe_descriptor);
+    let mut bridge_rx = iroh_runtime
+        .as_ref()
+        .and_then(|rt| rt.bridge.as_ref().map(LocalBridge::subscribe_descriptor));
     let heartbeat_handle = if use_heartbeat || cfg!(target_os = "macos") || bridge_rx.is_some() {
         let api_hb = api.clone();
         let node_hb = node.clone();
@@ -343,9 +393,13 @@ pub async fn run_node_service(
         let perms_hb = permissions.clone();
         let cancel_hb = runtime_cancel.clone();
         let fatal_hb = fatal_tx.clone();
-        let iroh_id_hb = iroh_identity.clone();
-        let iroh_ep_hb = iroh_endpoint.clone();
-        let iroh_relays_hb = iroh_relay_urls.clone();
+        let iroh_hb = iroh_runtime.as_ref().map(|rt| {
+            (
+                rt.identity.clone(),
+                rt.endpoint.clone(),
+                rt.relay_urls.clone(),
+            )
+        });
         Some(tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
             #[cfg(target_os = "macos")]
@@ -379,6 +433,9 @@ pub async fn run_node_service(
                     continue;
                 }
                 let bridge_desc = bridge_rx.as_ref().map(|rx| rx.borrow().clone());
+                let iroh_transport = iroh_hb.as_ref().map(|(id, ep, relays)| {
+                    build_iroh_registration(id, &installation_id_hb, ep, relays, bridge_desc)
+                });
                 let runtime_body = HostRuntimeBody {
                     installation_id: installation_id_hb.clone(),
                     connection_generation: generation,
@@ -387,13 +444,7 @@ pub async fn run_node_service(
                     os_version: os_version_hb.clone(),
                     supported_capabilities: caps_hb.clone(),
                     permissions: perms_hb.clone(),
-                    iroh_transport: Some(build_iroh_registration(
-                        &iroh_id_hb,
-                        &installation_id_hb,
-                        &iroh_ep_hb,
-                        &iroh_relays_hb,
-                        bridge_desc,
-                    )),
+                    iroh_transport,
                 };
                 let result = if use_heartbeat {
                     api_hb.heartbeat_host(&host_id_hb, &runtime_body).await
@@ -536,12 +587,9 @@ pub async fn run_node_service(
         }
     }
     node.shutdown();
-    iroh_shutdown.cancel();
-    if let Some(bridge) = local_bridge {
-        bridge.shutdown().await;
+    if let Some(rt) = iroh_runtime {
+        rt.shutdown().await;
     }
-    iroh_server.shutdown().await;
-    iroh_endpoint.close().await;
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
     if let Some(handle) = heartbeat_handle {
         let _ = handle.await;
@@ -623,7 +671,7 @@ async fn register_with_retry(
     }
 }
 
-fn resolve_iroh_relay_urls(cli_urls: &[String]) -> Vec<String> {
+pub(crate) fn resolve_iroh_relay_urls(cli_urls: &[String]) -> Vec<String> {
     if !cli_urls.is_empty() {
         return cli_urls.to_vec();
     }
@@ -639,7 +687,7 @@ fn resolve_iroh_relay_urls(cli_urls: &[String]) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn build_iroh_registration(
+pub(crate) fn build_iroh_registration(
     identity: &IrohIdentity,
     installation_id: &str,
     endpoint: &iroh::Endpoint,

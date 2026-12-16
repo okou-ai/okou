@@ -3,11 +3,18 @@ import { createPublicKey, verify } from "node:crypto";
 import type {
   IrohHostTransport,
   IrohLocalBridge,
+  IrohSandboxTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
   ComputerUseIrohLocalBridge,
   ComputerUseIrohTransport,
 } from "@okouai/db/jsonb-contracts/computer-use-host";
+import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
 import { env } from "../../lib/env";
 import { safeSync } from "../utils";
 
@@ -15,6 +22,105 @@ const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const ENDPOINT_PROOF_DOMAIN = "okou-iroh-endpoint-proof-v3";
 const BRIDGE_DESCRIPTOR_DOMAIN = "okou-bridge-descriptor-v3";
 const MAX_PROOF_CLOCK_SKEW_SECONDS = 300;
+const BLOCKED_RELAY_SUFFIXES = [
+  "iroh.link",
+  "n0.computer",
+  "n0.network",
+] as const;
+const DEFAULT_ALLOWED_RELAY_SUFFIXES = [
+  "relay.okou.ai",
+  "relay.okou.site",
+] as const;
+
+function parseHttpsOrigin(raw: string): {
+  readonly origin: string;
+  readonly hostname: string;
+} | null {
+  const result = safeSync(() => {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:") {
+      return null;
+    }
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return null;
+    }
+    if (parsed.pathname !== "" && parsed.pathname !== "/") {
+      return null;
+    }
+    const hostname = parsed.hostname.toLowerCase().replace(/\.$/u, "");
+    if (!hostname) {
+      return null;
+    }
+    if (
+      BLOCKED_RELAY_SUFFIXES.some((suffix) => {
+        return hostname === suffix || hostname.endsWith(`.${suffix}`);
+      })
+    ) {
+      return null;
+    }
+    return { origin: parsed.origin, hostname };
+  });
+  return "ok" in result ? result.ok : null;
+}
+
+function extraAllowedRelayOrigins(): ReadonlySet<string> {
+  const origins = new Set<string>();
+  const primary = env("OKOU_IROH_RELAY_URL");
+  if (primary) {
+    const parsed = parseHttpsOrigin(primary);
+    if (parsed) {
+      origins.add(parsed.origin);
+    }
+  }
+  const allowlist = env("OKOU_IROH_RELAY_ALLOWLIST");
+  if (allowlist) {
+    for (const entry of allowlist.split(",")) {
+      const trimmed = entry.trim();
+      if (!trimmed) {
+        continue;
+      }
+      const parsed = parseHttpsOrigin(trimmed);
+      if (parsed) {
+        origins.add(parsed.origin);
+      }
+    }
+  }
+  return origins;
+}
+
+/**
+ * Validates and normalizes an Okou self-hosted `iroh-relay` HTTPS origin.
+ * Public n0 relays, plaintext HTTP, credentials, paths/queries, and untrusted
+ * third-party hosts are rejected.
+ */
+export function normalizeAllowedIrohRelayUrl(raw: string): string | null {
+  const parsed = parseHttpsOrigin(raw);
+  if (!parsed) {
+    return null;
+  }
+  const matchesDefaultDomain = DEFAULT_ALLOWED_RELAY_SUFFIXES.some((suffix) => {
+    return parsed.hostname === suffix || parsed.hostname.endsWith(`.${suffix}`);
+  });
+  if (matchesDefaultDomain || extraAllowedRelayOrigins().has(parsed.origin)) {
+    return parsed.origin;
+  }
+  return null;
+}
+
+/**
+ * Evaluates the explicit Tunnel v3 capability switch (default OFF).
+ * Enabled only when `OKOU_TUNNEL_V3_ENABLED=true` or the user/org has
+ * `FeatureSwitchKey.NodeTunnelV3` enabled.
+ */
+export function isTunnelV3Enabled(flags?: FeatureSwitchContext): boolean {
+  if (env("OKOU_TUNNEL_V3_ENABLED") === "true") {
+    return true;
+  }
+  return (
+    flags !== undefined &&
+    isFeatureEnabled(FeatureSwitchKey.NodeTunnelV3, flags)
+  );
+}
 
 function verifyEd25519Hex(
   endpointIdHex: string,
@@ -51,9 +157,21 @@ export function verifyIrohBridgeDescriptor(
   return verifyEd25519Hex(endpointId, message, bridge.bridgeSig);
 }
 
+function validateRelayList(relayUrls: readonly string[]): string[] | null {
+  const normalized: string[] = [];
+  for (const raw of relayUrls) {
+    const allowed = normalizeAllowedIrohRelayUrl(raw);
+    if (!allowed) {
+      return null;
+    }
+    normalized.push(allowed);
+  }
+  return [...new Set(normalized)];
+}
+
 /**
- * Verifies Ed25519 proof-of-possession and optional signed local bridge descriptor
- * reported by an `okou-node` host during register, heartbeat, or state publish.
+ * Verifies Ed25519 proof-of-possession, strict relay URL allowlist, and
+ * optional signed local bridge descriptor reported by an `okou-node` host.
  */
 export function verifyIrohTransportRegistration(
   transport: IrohHostTransport,
@@ -69,6 +187,10 @@ export function verifyIrohTransportRegistration(
   if (
     !verifyEd25519Hex(transport.endpointId, proofMsg, transport.endpointProof)
   ) {
+    return null;
+  }
+  const relayUrls = validateRelayList(transport.relayUrls);
+  if (!relayUrls) {
     return null;
   }
 
@@ -91,9 +213,40 @@ export function verifyIrohTransportRegistration(
 
   return {
     endpointId: transport.endpointId,
-    relayUrls: [...new Set(transport.relayUrls)],
+    relayUrls,
     directAddrs: [...new Set(transport.directAddrs)],
     localBridge,
+  };
+}
+
+/**
+ * Verifies Ed25519 proof-of-possession and strict relay URL allowlist for a
+ * Sandbox Guest ephemeral `iroh` endpoint (`sandbox:<runId>:<nodeId>`).
+ */
+export function verifySandboxIrohTransport(
+  transport: IrohSandboxTransport,
+  sandboxBinding: string,
+  nowSec: number,
+): SandboxIrohTransport | null {
+  if (
+    Math.abs(nowSec - transport.proofTimestamp) > MAX_PROOF_CLOCK_SKEW_SECONDS
+  ) {
+    return null;
+  }
+  const proofMsg = `${ENDPOINT_PROOF_DOMAIN}\n${sandboxBinding}\n${transport.endpointId}\n${transport.proofTimestamp}`;
+  if (
+    !verifyEd25519Hex(transport.endpointId, proofMsg, transport.endpointProof)
+  ) {
+    return null;
+  }
+  const relayUrls = validateRelayList(transport.relayUrls);
+  if (!relayUrls) {
+    return null;
+  }
+  return {
+    endpointId: transport.endpointId,
+    relayUrls,
+    directAddrs: [...new Set(transport.directAddrs)],
   };
 }
 
@@ -103,12 +256,24 @@ export function configuredIrohRelayUrls(): string[] {
   if (!configured) {
     return [];
   }
-  return [configured];
+  const allowed = normalizeAllowedIrohRelayUrl(configured);
+  return allowed ? [allowed] : [];
 }
 
-/** Merges host-advertised and API-configured relay URLs while preserving uniqueness. */
+/**
+ * Merges host-advertised and API-configured relay URLs, filtering every URL
+ * through the strict Okou HTTPS allowlist before minting `bridgeToken` or
+ * returning `target.relayUrls`.
+ */
 export function resolveTargetRelayUrls(
   hostRelayUrls: readonly string[],
 ): string[] {
-  return [...new Set([...hostRelayUrls, ...configuredIrohRelayUrls()])];
+  const allowed: string[] = [];
+  for (const raw of [...hostRelayUrls, ...configuredIrohRelayUrls()]) {
+    const normalized = normalizeAllowedIrohRelayUrl(raw);
+    if (normalized) {
+      allowed.push(normalized);
+    }
+  }
+  return [...new Set(allowed)];
 }

@@ -250,6 +250,33 @@ pub async fn run_iroh(conn: iroh::endpoint::Connection, ctx: Arc<NodeContext>) -
         endpoint_id,
         path: path_info.transport_path.to_string(),
     };
+    run_iroh_connection(conn, ctx, kind).await
+}
+
+/// Runs a Sandbox [`Publication`] session over a native `iroh` QUIC connection (Okou Tunnel v3).
+pub async fn run_iroh_sandbox(
+    conn: iroh::endpoint::Connection,
+    ctx: Arc<NodeContext>,
+    publication: Arc<super::sandbox::Publication>,
+) -> String {
+    let Some(endpoint_id) = ctx.endpoint_id() else {
+        conn.close(
+            iroh::endpoint::VarInt::from_u32(503),
+            b"endpoint_uninitialized",
+        );
+        return "endpoint_uninitialized".into();
+    };
+    let path_info = describe_connection_path(&conn);
+    let bound =
+        Arc::new(publication.with_iroh_binding(endpoint_id, path_info.transport_path.to_string()));
+    run_iroh_connection(conn, ctx, LinkKind::Sandbox(bound)).await
+}
+
+async fn run_iroh_connection(
+    conn: iroh::endpoint::Connection,
+    ctx: Arc<NodeContext>,
+    kind: LinkKind,
+) -> String {
     let (sender, incoming) = mpsc::channel(MAX_STREAMS);
     let session_token = ctx.session_token();
     let session = serve_session(incoming, ctx.clone(), kind);
@@ -345,6 +372,10 @@ async fn serve_session(
         LinkKind::Iroh {
             endpoint_id, path, ..
         } => (Some(endpoint_id.clone()), Some(path.clone())),
+        LinkKind::Sandbox(publication) => (
+            publication.endpoint_id().map(str::to_owned),
+            publication.transport_path().map(str::to_owned),
+        ),
         _ => (None, None),
     };
     let mut goaway = ctx.goaway_receiver();

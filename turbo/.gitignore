@@ -28,6 +28,8 @@ build
 dist
 !packages/mermaid-lite/dist/
 !packages/mermaid-lite/dist/**
+!packages/tunnel-wasm/dist/
+!packages/tunnel-wasm/dist/**
 *.tsbuildinfo
 /apps/api/.typecheck/
 

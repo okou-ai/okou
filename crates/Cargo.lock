@@ -4092,6 +4092,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "okou-tunnel-wasm"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "iroh",
+ "js-sys",
+ "url",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

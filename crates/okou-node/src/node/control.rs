@@ -11,12 +11,18 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio_util::sync::CancellationToken;
 
 use crate::directories::DirectoryBrowser;
+use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
+use crate::node::iroh::endpoint::{IrohEndpointConfig, build_endpoint};
+use crate::node::iroh::identity::IrohIdentity;
+use crate::node::iroh::server::{IrohServerHandle, spawn_server};
 use crate::node::session::PROTOCOL_VERSION;
 use crate::node::ticket::TicketKeys;
 use crate::node::wake::{self, WakeDispatcher};
+use crate::runtime::{NodeIrohOptions, build_iroh_registration, resolve_iroh_relay_urls};
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
@@ -25,6 +31,10 @@ pub struct NodeCommandOptions {
     pub api_url: Option<String>,
     pub app_version: String,
     pub home: PathBuf,
+    /// Optional Okou Desktop installation ID used to sign Tunnel v3 endpoint proofs.
+    pub installation_id: Option<String>,
+    /// Tunnel v3 (`iroh` QUIC + local `127.0.0.1` bridge) configuration; default OFF.
+    pub iroh: NodeIrohOptions,
     /// Development/interop only: fixed node ID instead of the Desktop-configured host ID.
     pub dev_node_id: Option<String>,
     /// Development/interop only: `{"keys":[...]}` file instead of fetching from the API.
@@ -37,6 +47,8 @@ enum ControlMessage {
     #[serde(rename_all = "camelCase")]
     Configure {
         host_id: Option<String>,
+        #[serde(default)]
+        installation_id: Option<String>,
         workspaces: Vec<Workspace>,
         permissions: Permissions,
         #[serde(default)]
@@ -70,26 +82,152 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Desktop,
         desktop_version: Some(options.app_version.clone()),
-        keys,
+        keys: keys.clone(),
         directories: Arc::new(DirectoryBrowser::new(options.home.clone())),
         node_id: options.dev_node_id.clone(),
     });
+
+    struct DesktopIrohRuntime {
+        identity: IrohIdentity,
+        endpoint: iroh::Endpoint,
+        relay_urls: Vec<String>,
+        server: IrohServerHandle,
+        bridge: Option<LocalBridge>,
+        shutdown: CancellationToken,
+    }
+
+    impl DesktopIrohRuntime {
+        async fn shutdown(self) {
+            self.shutdown.cancel();
+            if let Some(bridge) = self.bridge {
+                bridge.shutdown().await;
+            }
+            self.server.shutdown().await;
+            self.endpoint.close().await;
+        }
+    }
+
+    let iroh_runtime = if options.iroh.enabled {
+        let relay_urls = resolve_iroh_relay_urls(&options.iroh.relay_urls);
+        let identity_path = options.home.join(".okou").join("iroh-identity.key");
+        let identity = IrohIdentity::load_or_create(&identity_path)
+            .map_err(|err| format!("Failed to initialize desktop iroh identity: {err}"))?;
+        ctx.update_state(|state| state.endpoint_id = Some(identity.endpoint_id_hex()));
+
+        let endpoint = build_endpoint(
+            &identity,
+            &IrohEndpointConfig {
+                relay_urls: relay_urls.clone(),
+                relay_only: options.iroh.relay_only,
+                bind_addr: None,
+                accept_inbound: true,
+            },
+        )
+        .await
+        .map_err(|err| format!("Failed to start desktop iroh endpoint: {err}"))?;
+
+        let shutdown = CancellationToken::new();
+        let server = spawn_server(endpoint.clone(), ctx.clone(), shutdown.clone());
+        let bridge = if options.iroh.enable_bridge {
+            let bridge_cfg = BridgeConfig {
+                extra_allowed_origins: options.iroh.bridge_origins.clone(),
+                ..Default::default()
+            };
+            match LocalBridge::start(
+                identity.clone(),
+                endpoint.clone(),
+                keys,
+                bridge_cfg,
+                shutdown.clone(),
+            )
+            .await
+            {
+                Ok(bridge) => Some(bridge),
+                Err(err) => {
+                    shutdown.cancel();
+                    server.shutdown().await;
+                    endpoint.close().await;
+                    ctx.shutdown();
+                    return Err(format!(
+                        "Failed to start desktop local 127.0.0.1 Tunnel v3 bridge: {err}"
+                    ));
+                }
+            }
+        } else {
+            None
+        };
+
+        Some(DesktopIrohRuntime {
+            identity,
+            endpoint,
+            relay_urls,
+            server,
+            bridge,
+            shutdown,
+        })
+    } else {
+        None
+    };
+
     #[cfg(target_os = "macos")]
     let _doctor = crate::doctor::listen(&crate::doctor::embedded_path(&options.home), ctx.clone())
         .map(tokio_util::task::AbortOnDropHandle::new)
         .map_err(|err| tracing::warn!(%err,"Desktop diagnostics unavailable"));
-    let ready = serde_json::json!({
+
+    let mut ready = serde_json::json!({
         "type": "ready",
         "trickle": true,
-        "rendezvous":true,
+        "rendezvous": true,
         "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },
     });
+    if let Some(rt) = &iroh_runtime
+        && let Some(obj) = ready.as_object_mut()
+    {
+        obj.insert("tunnelV3".into(), serde_json::json!(true));
+        obj.insert(
+            "endpointId".into(),
+            serde_json::json!(rt.identity.endpoint_id_hex()),
+        );
+    }
     let mut stdout = tokio::io::stdout();
     stdout
         .write_all(format!("{ready}\n").as_bytes())
         .await
         .map_err(|err| format!("Could not report readiness: {err}"))?;
     stdout.flush().await.map_err(|err| err.to_string())?;
+
+    let mut installation_id = options.installation_id.clone();
+    let mut bridge_rx = iroh_runtime
+        .as_ref()
+        .and_then(|rt| rt.bridge.as_ref().map(LocalBridge::subscribe_descriptor));
+
+    let emit_iroh_transport = |rt: &DesktopIrohRuntime,
+                               install_id: &str,
+                               rx: Option<
+        &tokio::sync::watch::Receiver<crate::node::iroh::identity::SignedBridgeDescriptor>,
+    >| {
+        let bridge_desc = rx.map(|watch| watch.borrow().clone());
+        let reg = build_iroh_registration(
+            &rt.identity,
+            install_id,
+            &rt.endpoint,
+            &rt.relay_urls,
+            bridge_desc,
+        );
+        serde_json::json!({
+            "type": "irohTransport",
+            "irohTransport": reg,
+        })
+    };
+
+    if let (Some(rt), Some(install_id)) = (&iroh_runtime, installation_id.as_deref()) {
+        let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
+        stdout
+            .write_all(format!("{msg}\n").as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
+        stdout.flush().await.map_err(|e| e.to_string())?;
+    }
 
     let mut wakes = WakeDispatcher::new(ctx.clone(), false);
     let mut signals = HashMap::new();
@@ -101,6 +239,21 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut retry = tokio::time::interval(Duration::from_secs(1));
     loop {
         let line = tokio::select! {
+            rotated = async {
+                match &mut bridge_rx {
+                    Some(rx) => rx.changed().await.is_ok(),
+                    None => std::future::pending().await,
+                }
+            } => {
+                if rotated
+                    && let (Some(rt), Some(install_id)) = (&iroh_runtime, installation_id.as_deref())
+                {
+                    let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
+                    stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                    stdout.flush().await.map_err(|e| e.to_string())?;
+                }
+                continue;
+            }
             event = async {
                 match &mut socket {
                     Some(active) => active.next(&ctx, &mut wakes, !update_ready).await,
@@ -150,6 +303,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         match message {
             ControlMessage::Configure {
                 host_id,
+                installation_id: configured_install_id,
                 workspaces,
                 permissions,
                 native_screen,
@@ -168,6 +322,22 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     state.workspaces = workspaces;
                     state.permissions = Some(permissions);
                 });
+                if let Some(new_id) = configured_install_id
+                    && !new_id.is_empty()
+                    && installation_id.as_deref() != Some(new_id.as_str())
+                {
+                    installation_id = Some(new_id);
+                    if let (Some(rt), Some(install_id)) =
+                        (&iroh_runtime, installation_id.as_deref())
+                    {
+                        let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
+                        stdout
+                            .write_all(format!("{msg}\n").as_bytes())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        stdout.flush().await.map_err(|e| e.to_string())?;
+                    }
+                }
             }
             ControlMessage::Rendezvous { credentials } => {
                 if !update_ready && socket.is_none() {
@@ -206,6 +376,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     ctx.send_goaway("shutdown");
     tokio::time::sleep(SHUTDOWN_DRAIN).await;
     ctx.shutdown();
+    if let Some(rt) = iroh_runtime {
+        rt.shutdown().await;
+    }
     let grace_deadline = tokio::time::Instant::now() + EXEC_TERMINATION_GRACE;
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
     tokio::time::sleep_until(grace_deadline).await;

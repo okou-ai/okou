@@ -194,13 +194,16 @@ public actor HostRuntime {
     if requestUpdate != nil { capabilities.append("node.update.v1") }
     // Pin the selected transport across child restarts until the next registration.
     if connection?.rendezvous == true { capabilities.append("node.rendezvous.v1") }
-    let fields: [String: JSONValue] = [
+    var fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
       "osVersion": .string(ProcessInfo.processInfo.operatingSystemVersionString),
       "supportedCapabilities": .strings(capabilities),
       "permissions": permissions,
     ]
+    if let irohTransport = await executor.node.irohTransport {
+      fields["irohTransport"] = irohTransport
+    }
     return .object(fields)
   }
   private func parsedConnection(_ response: APIResponse) -> Connection? {
@@ -241,6 +244,7 @@ public actor HostRuntime {
     await executor.node.setOfferRelease { [notifications] name in
       await notifications.releaseOffer(name)
     }
+    await executor.node.setInstallationId(installationId)
     await executor.node.updatePermissions(permissions)
     await executor.node.start()
     await publish()

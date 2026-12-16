@@ -3,12 +3,21 @@
 use super::{
     context::{NodeContext, NodeContextOptions, NodeKind},
     frame::{Control, OpenPayload, read_json, write_json},
+    iroh::{
+        endpoint::{IrohEndpointConfig, build_endpoint, endpoint_direct_addrs},
+        identity::IrohIdentity,
+        server::spawn_server_sandbox,
+    },
     link_relay,
     policy::SessionPolicy,
     session::LinkKind,
     ticket::{PublicKeySet, TicketKeys, now_unix, parse_key_set},
 };
-use crate::{directories::DirectoryBrowser, pipe_host::parse_pipe_wake_payload};
+use crate::{
+    directories::DirectoryBrowser,
+    pipe_host::parse_pipe_wake_payload,
+    runtime::{NodeIrohOptions, resolve_iroh_relay_urls},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{io, sync::Arc, time::Duration};
@@ -22,12 +31,14 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Publication {
     subject: String,
     targets: Vec<String>,
     agent_port: Option<u16>,
     context: Option<(String, ContextKey)>,
+    endpoint_id: Option<String>,
+    transport_path: Option<String>,
 }
 // A local process can dial the same Unix socket. Bind Pi control to the
 // registration that actually owns the authorized relay, never to the Run ID alone.
@@ -93,6 +104,22 @@ impl Publication {
         self.targets.iter().any(|allowed| allowed == target)
     }
 
+    pub(crate) fn endpoint_id(&self) -> Option<&str> {
+        self.endpoint_id.as_deref()
+    }
+
+    pub(crate) fn transport_path(&self) -> Option<&str> {
+        self.transport_path.as_deref()
+    }
+
+    pub(crate) fn with_iroh_binding(&self, endpoint_id: String, transport_path: String) -> Self {
+        Self {
+            endpoint_id: Some(endpoint_id),
+            transport_path: Some(transport_path),
+            ..self.clone()
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn for_test(subject: impl Into<String>, targets: Vec<String>) -> Self {
         Self {
@@ -100,6 +127,8 @@ impl Publication {
             targets,
             agent_port: None,
             context: None,
+            endpoint_id: None,
+            transport_path: None,
         }
     }
 
@@ -202,7 +231,17 @@ struct Offer {
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Request {
-    Dial { relay: String },
+    #[serde(rename_all = "camelCase")]
+    DialV3 {
+        endpoint_id: String,
+        #[serde(default)]
+        relay_urls: Vec<String>,
+        #[serde(default)]
+        direct_addrs: Vec<String>,
+    },
+    Dial {
+        relay: String,
+    },
     Publish(Registration),
 }
 struct Node {
@@ -211,6 +250,8 @@ struct Node {
     base: String,
     token: String,
     run_id: Uuid,
+    tunnel_v3: bool,
+    iroh_relay_urls: Vec<String>,
 }
 impl Node {
     fn post(&self, endpoint: &str, body: &Value) -> reqwest::RequestBuilder {
@@ -229,6 +270,23 @@ impl Node {
             .map_err(|_| "Registration timed out")?
             .map_err(|_| "Invalid registration")?;
         let registration = match request {
+            Request::DialV3 {
+                endpoint_id,
+                relay_urls,
+                direct_addrs,
+            } => {
+                return tokio::select! {
+                    _ = self.shutdown.cancelled() => Ok(()),
+                    result = super::sandbox_client::dial_v3(
+                        control,
+                        super::sandbox_client::DialV3Target {
+                            endpoint_id,
+                            relay_urls,
+                            direct_addrs,
+                        },
+                    ) => result,
+                };
+            }
             Request::Dial { relay } => {
                 return tokio::select! {
                     _ = self.shutdown.cancelled() => Ok(()),
@@ -286,12 +344,47 @@ impl Node {
         let mut sessions = JoinSet::new();
         let mut lease = Instant::now() + Duration::from_secs(15);
         let mut previous: Option<String> = None;
+        let v3_identity = self.tunnel_v3.then(IrohIdentity::ephemeral);
+        let v3_endpoint = if let Some(identity) = &v3_identity {
+            let ep = build_endpoint(
+                identity,
+                &IrohEndpointConfig {
+                    relay_urls: self.iroh_relay_urls.clone(),
+                    relay_only: false,
+                    bind_addr: None,
+                    accept_inbound: true,
+                },
+            )
+            .await?;
+            if !self.iroh_relay_urls.is_empty() {
+                let _ = timeout(Duration::from_secs(5), ep.online()).await;
+            }
+            Some(ep)
+        } else {
+            None
+        };
+        let mut v3_server = Option::<super::iroh::server::IrohServerHandle>::None;
+        let v3_proof_binding = format!("sandbox:{}:{node_id}", self.run_id);
         loop {
             let mut body = json!({"nodeId":node_id,"targets":[target]});
             if let Some(pipe_id) = previous.as_ref() {
                 body.as_object_mut()
                     .ok_or("Invalid registration")?
                     .insert("previousPipeId".into(), json!(pipe_id));
+            }
+            if let (Some(identity), Some(endpoint)) = (&v3_identity, &v3_endpoint) {
+                let proof_ts = now_unix();
+                let proof = identity.sign_endpoint_proof(&v3_proof_binding, proof_ts);
+                body.as_object_mut().ok_or("Invalid registration")?.insert(
+                    "irohTransport".into(),
+                    json!({
+                        "endpointId": identity.endpoint_id_hex(),
+                        "endpointProof": proof,
+                        "proofTimestamp": proof_ts,
+                        "relayUrls": self.iroh_relay_urls,
+                        "directAddrs": endpoint_direct_addrs(endpoint),
+                    }),
+                );
             }
             let start = Instant::now();
             let offer: Offer = timeout_at(lease, async {
@@ -325,6 +418,9 @@ impl Node {
                 directories: Arc::new(DirectoryBrowser::new("/".into())),
                 node_id: Some(id),
             });
+            if let Some(identity) = &v3_identity {
+                ctx.update_state(|s| s.endpoint_id = Some(identity.endpoint_id_hex()));
+            }
             let publication = Publication {
                 subject: offer
                     .grant
@@ -340,10 +436,29 @@ impl Node {
                 context: context_key
                     .map(|key| (format!("/tmp/okou-context-{}.sock", self.run_id), key)),
                 agent_port: registration.agent_port,
+                endpoint_id: None,
+                transport_path: None,
             };
             let first = previous.is_none();
             previous = Some(wake.pipe_id);
             while sessions.try_join_next().is_some() {}
+            if let Some(endpoint) = &v3_endpoint {
+                if let Some(old_server) = v3_server.take() {
+                    old_server.shutdown().await;
+                }
+                v3_server = Some(spawn_server_sandbox(
+                    endpoint.clone(),
+                    ctx.clone(),
+                    Arc::new(publication),
+                    self.shutdown.child_token(),
+                ));
+                if first {
+                    registered.send(()).await.map_err(|_| "Publisher closed")?;
+                }
+                let refresh = start + Duration::from_secs(offer.lease_seconds * 2 / 3);
+                tokio::time::sleep_until(refresh).await;
+                continue;
+            }
             let (tx, rx) = oneshot::channel();
             let (ready, connected) = oneshot::channel();
             let waiting = sessions.spawn(async move {
@@ -400,6 +515,8 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         base,
         token,
         run_id,
+        tunnel_v3: NodeIrohOptions::env_enabled(),
+        iroh_relay_urls: resolve_iroh_relay_urls(&[]),
     };
     let path = format!("/tmp/okou-node-{run_id}.sock");
     let listener = UnixListener::bind(&path).map_err(|_| "Cannot bind Run socket")?;
@@ -550,6 +667,8 @@ mod tests {
             targets: vec!["svc:agent".into()],
             agent_port: None,
             context: Some((missing_sock, ContextKey(Uuid::new_v4()))),
+            endpoint_id: None,
+            transport_path: None,
         });
 
         let reply = run_open(
@@ -605,6 +724,8 @@ mod tests {
             targets: vec!["svc:agent".into()],
             agent_port: None,
             context: None,
+            endpoint_id: None,
+            transport_path: None,
         });
         let reply = run_open(
             pub_no_port,
@@ -690,6 +811,8 @@ mod tests {
             base: api.base_url(),
             token: "test".into(),
             run_id,
+            iroh_relay_urls: Vec::new(),
+            tunnel_v3: false,
         });
         let permits = Arc::new(tokio::sync::Semaphore::new(32));
         let publish = |body: Value| {
