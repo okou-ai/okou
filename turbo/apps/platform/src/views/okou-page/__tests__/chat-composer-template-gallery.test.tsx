@@ -608,7 +608,9 @@ test("an Ambient preview has one isolated player and accepts status only from th
   );
   expect(modal.querySelectorAll("iframe")).toHaveLength(1);
   expect(frame).toHaveAttribute("sandbox", "allow-same-origin allow-scripts");
-  expect(frame.src).toContain("/in-motion-v1/ambient-prism.html#preview");
+  expect(frame.src).toContain(
+    "/in-motion-v1/ambient-prism-preview.html#preview",
+  );
   // The page test environment disables remote iframe loading. Give the frame
   // a browsing context before simulating messages from the external deck.
   frame.srcdoc = "<!doctype html><title>In Motion</title>";
@@ -620,8 +622,8 @@ test("an Ambient preview has one isolated player and accepts status only from th
   const data = {
     type: "ambient-state",
     page: 0,
-    paused: true,
-    background: true,
+    paused: false,
+    background: false,
   };
   const player = {
     origin: "https://static.vm0.io",
@@ -633,6 +635,14 @@ test("an Ambient preview has one isolated player and accepts status only from th
   expect(getAction("button", "Background only", modal)).toBeDisabled();
   act(() => {
     context.mocks.browser.message(data, player);
+  });
+  await userEvent.click(getAction("button", "Background only", modal));
+  expect(delivery).toHaveBeenCalledWith(
+    { type: "ambient-control", action: "background" },
+    player.origin,
+  );
+  act(() => {
+    context.mocks.browser.message({ ...data, background: true }, player);
   });
   const content = await findAction("button", "Show content", modal);
   expect(content).toBeEnabled();
