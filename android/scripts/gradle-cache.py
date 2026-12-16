@@ -10,11 +10,11 @@ and the restore-time inputs fingerprint to GITHUB_OUTPUT for a missing,
 corrupt, incompatible or aging (>=7d) seed. Publish takes that GRADLE_INPUTS
 value on main shard 0 and signals published=true only after upload. Both
 commands log safe numeric phase timings without URLs, keys or credentials.
-Configuration errors fail the step. Cache misses and transport failures leave
-Gradle free to resolve dependencies online. Android validation restores a
-separate build-v1 snapshot per GITHUB_JOB. On main pushes, unsharded jobs
-and SHARD_INDEX=0 publish their own cold task stores with publish-build.
-The gate saves all four SHA-256 pointers only after validation succeeds.
+Configuration errors and task publication failures fail the step. Restore
+misses let Gradle resolve or build locally. Android validation restores a
+Debug build-v1 snapshot shared by all Debug jobs or a Release snapshot.
+Only the dedicated main warmers publish cold task stores with publish-build.
+The cache workflow saves both SHA-256 pointers after compilation and upload.
 """
 
 from contextlib import contextmanager
@@ -38,12 +38,13 @@ MODULES = Path("caches/modules-2")
 DISTS = Path("wrapper/dists")
 BUILD_CACHE = Path("caches/build-cache-1")
 BUILD_KEYS = HOME / "android-build"
-BUILD_JOBS = {
+BUILD_READERS = {
     "build": "debug",
-    "build-test": "unit-test",
-    "instrumentation": "android-test",
+    "build-test": "debug",
+    "instrumentation": "debug",
     "release-smoke": "release",
 }
+BUILD_WRITERS = {"warm-debug": "debug", "warm-release": "release"}
 BUILD_ENTRY = re.compile(r"[a-f0-9]{32}")
 MAX_BUILD_ARCHIVE = 256 * 1024**2
 MAX_ARCHIVE = 1024**3
@@ -235,14 +236,6 @@ def is_writer():
     return main_push() and os.getenv("GITHUB_JOB") == "instrumentation" and os.getenv("SHARD_INDEX") == "0"
 
 
-def build_writer():
-    job = os.getenv("GITHUB_JOB")
-    return main_push() and (
-        job in ("build", "release-smoke")
-        or (job in ("build-test", "instrumentation") and os.getenv("SHARD_INDEX") == "0")
-    )
-
-
 def download(archive, expected, metrics, variant=None):
     limit = MAX_BUILD_ARCHIVE if variant else MAX_ARCHIVE
     with timed(metrics, "transfer_ms"):
@@ -337,8 +330,7 @@ def publish(archive, inputs, metrics):
 
 def restore_build(archive, variant, metrics):
     pointer = BUILD_KEYS / f"{variant}.sha256"
-    # A producer never republishes a previous snapshot.
-    if build_writer() or not pointer.is_file():
+    if not pointer.is_file():
         return None
     expected = pointer.read_text(encoding="ascii").strip()
     validate_checksum(expected)
@@ -348,7 +340,7 @@ def restore_build(archive, variant, metrics):
 
 
 def publish_build(archive, variant, metrics):
-    if not build_writer() or not variant:
+    if not main_push() or not variant:
         raise ValueError("unauthorized publisher")
     entries = [BUILD_CACHE / p.name for p in (HOME / BUILD_CACHE).iterdir() if BUILD_ENTRY.fullmatch(p.name)]
     if not entries:
@@ -373,6 +365,9 @@ def run(operation, value):
         # AWS and archive errors can contain private request or entry data.
         summary = format_metrics(metrics, start, helper_ms)
         name = "dependency" if operation in (restore, publish) else "build"
+        if operation is publish_build:
+            # Fail the independent producer so retrying failed jobs repeats the upload.
+            sys.exit(f"Android build cache publication failed ({type(error).__name__}; {summary})")
         print(f"::warning::Android {name} cache {operation.__name__} skipped ({type(error).__name__}; {summary})")
 
 
@@ -385,11 +380,11 @@ if __name__ == "__main__":
         sys.exit("Android cache requires a valid R2 account")
     if not os.getenv("AWS_ACCESS_KEY_ID") or not os.getenv("AWS_SECRET_ACCESS_KEY"):
         sys.exit("Android cache requires repository R2 credentials")
-    variant = BUILD_JOBS.get(os.getenv("GITHUB_JOB")) if os.getenv("OKOU_ANDROID_CI_BUILD_CACHE") else None
+    job = os.getenv("GITHUB_JOB") if os.getenv("OKOU_ANDROID_CI_BUILD_CACHE") else None
     if sys.argv[1] == "publish-build":
-        run(publish_build, variant)
+        run(publish_build, BUILD_WRITERS.get(job))
     else:
         operation = {"restore": restore, "publish": publish}[sys.argv[1]]
         run(operation, os.getenv("GRADLE_INPUTS", ""))
-        if operation is restore and variant:
-            run(restore_build, variant)
+        if operation is restore and job in BUILD_READERS:
+            run(restore_build, BUILD_READERS[job])

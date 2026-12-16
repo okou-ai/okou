@@ -63,6 +63,8 @@ pub struct NodeContext {
     shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
     revoke: Mutex<CancellationToken>,
+    pub(super) control_revocations: watch::Sender<()>,
+    pub(super) network_revocations: watch::Sender<()>,
     pub(super) agent_revocations: watch::Sender<()>,
     pub(super) resources: Arc<super::resources::Resources>,
     goaway: watch::Sender<Option<String>>,
@@ -108,6 +110,8 @@ impl NodeContext {
                 node_id: options.node_id,
                 ..NodeState::default()
             }),
+            control_revocations: watch::channel(()).0,
+            network_revocations: watch::channel(()).0,
             agent_revocations: watch::channel(()).0,
             resources: caches.resources,
             revoke: Mutex::new(shutdown.child_token()),
@@ -216,8 +220,12 @@ impl NodeContext {
         self.goaway.send_replace(Some(reason.to_string()));
     }
 
+    pub fn active_sessions(&self) -> usize {
+        self.goaway.receiver_count()
+    }
+
     pub fn has_active_sessions(&self) -> bool {
-        self.goaway.receiver_count() > 0
+        self.active_sessions() > 0
     }
 
     pub fn shutdown(&self) {

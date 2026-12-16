@@ -63,6 +63,7 @@ class ChangeSelectionTest(unittest.TestCase):
             expect(current, "false")
             for path in ["android/core/database/src/main/kotlin/Db.kt",
                          "turbo/packages/api-contracts/src/contracts/user-preferences.ts",
+                         ".github/workflows/android-build-cache.yml",
                          ".github/workflows/android-release-apk.yml",
                          ".github/scripts/release/r2-cache-credentials.sh",
                          ".github/scripts/tests/release-r2-credential-mask-test.sh",

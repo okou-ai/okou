@@ -132,7 +132,7 @@ describe("remote resources", () => {
       "Check available memory",
     ]);
     expect(result.code).toBe(1);
-    expect(result.stderr).toContain("resources is unavailable or denied");
+    expect(result.stderr).toContain("control access is denied");
   });
 });
 describe("node tunnel forwarding", () => {

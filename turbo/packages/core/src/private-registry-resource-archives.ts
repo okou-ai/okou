@@ -247,6 +247,8 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "07231d8f7259db331a7b21eb190e7d887d9e26fb1b7dcacac46c3ca018ebd9d6",
   "template:html-ppt-business-data-runbook":
     "c8b571a0e2033a8167578685431daa54ebd4e37349771a972c059eb4b18c80d2",
+  "template:html-ppt-chalkboard-runbook":
+    "c129f44699b067a2dcc2a80ed0bb8909ee6030471e02207b4327daa39c9bc20e",
   "template:html-ppt-crayon-runbook":
     "10d96f99628483c0316558e0e953ada3752a1081e8efa5cf5de2d7c80a535062",
   "template:html-ppt-creative-agency-runbook":

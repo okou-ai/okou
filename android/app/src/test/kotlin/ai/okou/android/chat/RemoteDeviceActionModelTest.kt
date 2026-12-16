@@ -875,8 +875,16 @@ internal abstract class RemoteDeviceActionFixture {
             serviceGrants += Triple(deviceId, target, threadId)
             beforeServiceGrant(target)
             val expiresAt = (clock.now() + 1.hours).toString()
-            if (target == RemoteDeviceAccessTarget.MAC) {
+            if (
+                target == RemoteDeviceAccessTarget.MAC || target == RemoteDeviceAccessTarget.CONTROL
+            ) {
                 servicePolicies = servicePolicies?.map { policy ->
+                    if (
+                        target == RemoteDeviceAccessTarget.CONTROL &&
+                            policy.service ==
+                                RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD
+                    )
+                        return@map policy
                     policy.copy(
                         action = RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW,
                         expiresAt = expiresAt,
@@ -908,6 +916,7 @@ internal abstract class RemoteDeviceActionFixture {
                     RemoteDeviceAccessTarget.DESKTOP ->
                         RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP
                     RemoteDeviceAccessTarget.RESOURCES,
+                    RemoteDeviceAccessTarget.CONTROL,
                     RemoteDeviceAccessTarget.MAC -> error("Handled above")
                 }
             servicePolicies = servicePolicies?.map { policy ->

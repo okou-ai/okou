@@ -151,6 +151,7 @@
     <string name="conversation_action_unavailable_title">Action indisponible</string>
     <string name="conversation_action_unavailable_description">Cette action n’appartient pas à cette discussion ou n’est plus valide.</string>
     <string name="chat_remote_access">Accès à un appareil distant</string>
+    <string name="chat_remote_service_control">Contrôler cet ordinateur</string>
     <string name="chat_remote_service_exec">Exécuter des commandes</string>
     <string name="chat_remote_service_fs">Accéder aux fichiers</string>
     <string name="chat_remote_service_forward">Rediriger tout port TCP accessible</string>

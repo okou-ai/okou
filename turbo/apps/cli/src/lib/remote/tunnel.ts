@@ -69,16 +69,25 @@ export async function openSandboxTunnel(
 }
 
 export async function openCliTunnel(options: {
+  readonly service?: "control" | "network";
   readonly connectionId: string;
   readonly services: NodeTunnelService[];
   readonly log?: (message: string) => void;
   /** Window of each relay attempt; `RELAY_WINDOWS_MS` unless given. */
   readonly relayWindowsMs?: readonly number[];
 }): Promise<CliTunnel> {
-  const issued = await createNodeTunnelTicket({
-    connectionId: options.connectionId,
-    services: options.services,
-  });
+  async function authorize() {
+    const body = {
+      connectionId: options.connectionId,
+      services: options.services,
+    };
+    const issued = await createNodeTunnelTicket(body, options.service);
+    if (issued.service !== options.service)
+      throw new Error("Service session negotiation failed");
+    return issued;
+  }
+  const started = Date.now();
+  const issued = await authorize();
   const ticket = issued.ticket;
   const base = {
     expectedNodeId: issued.nodeId,
@@ -91,10 +100,15 @@ export async function openCliTunnel(options: {
     ticket,
     ...(runId ? { dial: dialGuestRelay(runId) } : {}),
     requestPipe: () => {
-      return createNodeTunnelPipe({
-        connectionId: options.connectionId,
-        ...(issued.managed ? { services: options.services } : {}),
-      });
+      return createNodeTunnelPipe(
+        {
+          connectionId: options.connectionId,
+          ...(issued.managed || options.service
+            ? { services: options.services }
+            : {}),
+        },
+        options.service,
+      );
     },
     windowsMs: options.relayWindowsMs ?? RELAY_WINDOWS_MS,
     // The CLI command owns no cancellation; its process exit ends the open.
@@ -106,20 +120,25 @@ export async function openCliTunnel(options: {
     },
   });
 
+  if (
+    options.service &&
+    (session.welcome.services.length !== 1 ||
+      session.welcome.services[0] !== "svc:" + options.service)
+  ) {
+    session.close("Service negotiation failed");
+    throw new Error("Unexpected tunnel service");
+  }
+  if (options.service)
+    options.log?.(
+      "service=" +
+        options.service +
+        " service_version=1 transport=relay reason=cli setup_ms=" +
+        (Date.now() - started),
+    );
   if (runId && session.welcome.kind !== "sandbox") {
     await recordComputer(runId, options.connectionId);
   }
-  return manageTunnel(
-    session,
-    issued,
-    () => {
-      return createNodeTunnelTicket({
-        connectionId: options.connectionId,
-        services: options.services,
-      });
-    },
-    options.log,
-  );
+  return manageTunnel(session, issued, authorize, options.log);
 }
 
 function manageTunnel(
