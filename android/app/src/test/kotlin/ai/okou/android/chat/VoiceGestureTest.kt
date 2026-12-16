@@ -30,6 +30,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -215,41 +216,49 @@ class VoiceGestureTest {
                 }
             }
         }
-        val mic =
-            compose.onNodeWithContentDescription(compose.activity.getString(R.string.voice_record))
-        val send =
-            compose.onNodeWithContentDescription(compose.activity.getString(R.string.composer_send))
+        val micLabel = compose.activity.getString(R.string.voice_record)
+        val sendLabel = compose.activity.getString(R.string.composer_send)
+        val mic = compose.onNodeWithContentDescription(micLabel)
+        val send = compose.onNodeWithContentDescription(sendLabel)
         val bounds = mic.getUnclippedBoundsInRoot()
         fun frame(node: SemanticsNodeInteraction) = node.captureToImage().asAndroidBitmap()
         val original = frame(mic)
         compose.mainClock.autoAdvance = false
         fun switch(toMic: Boolean) {
             compose.runOnIdle { empty = toMic }
-            compose.mainClock.advanceTimeByFrame()
+            // The state write can precede the composition frame. Sample from the label change.
+            val label = if (toMic) micLabel else sendLabel
+            compose.mainClock.advanceTimeUntil(96) {
+                compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty()
+            }
             (if (toMic) send else mic).assertDoesNotExist()
             assertEquals(bounds, (if (toMic) mic else send).getUnclippedBoundsInRoot())
         }
-        switch(false)
-        compose.mainClock.advanceTimeBy(80)
-        val midway = frame(send)
-        assertFalse(original.sameAs(midway))
-        send.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
-        switch(true)
-        assertFalse(original.sameAs(frame(mic)))
-        compose.mainClock.advanceTimeBy(250)
-        assertTrue(original.sameAs(frame(mic)))
-        mic.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
-        compose.runOnIdle {
-            assertEquals(1, sends)
-            assertEquals(listOf(false), requests)
-            scale.floatValue = 0f
+        try {
+            switch(false)
+            compose.mainClock.advanceTimeBy(80)
+            val midway = frame(send)
+            assertFalse(original.sameAs(midway))
+            send.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+            switch(true)
+            assertFalse(original.sameAs(frame(mic)))
+            compose.mainClock.advanceTimeBy(250)
+            assertTrue(original.sameAs(frame(mic)))
+            mic.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+            compose.runOnIdle {
+                assertEquals(1, sends)
+                assertEquals(listOf(false), requests)
+                scale.floatValue = 0f
+            }
+            switch(false)
+            val arrow = frame(send)
+            assertFalse(original.sameAs(arrow))
+            assertFalse(midway.sameAs(arrow))
+            switch(true)
+            assertTrue(original.sameAs(frame(mic)))
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
-        switch(false)
-        val arrow = frame(send)
-        assertFalse(original.sameAs(arrow))
-        assertFalse(midway.sameAs(arrow))
-        switch(true)
-        assertTrue(original.sameAs(frame(mic)))
     }
 
     @Test

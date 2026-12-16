@@ -99,8 +99,8 @@ Chat Options so the user can add to a draft without clearing it.
 
 Ask for microphone permission only after an explicit action. A tap starts
 inline recording without changing keyboard visibility. Stop keeps a draft
-and To text inserts an editable
-transcript. After granting permission for a hold, require a fresh press.
+and To text inserts an editable transcript. After granting permission
+for a hold, require a fresh press.
 Show a link to app settings after denial. Both modes use a foreground-only
 60-second limit on Android capture only. Show elapsed and maximum
 seconds together (08 / 60 s),
@@ -108,12 +108,13 @@ with the error color in the final ten seconds. Use tabular digits and reserve
 the localized timer width in both modes so the waveform and controls stay
 in place as seconds change. Use actual microphone levels.
 
-When a system long press starts recording, hide the keyboard and open a
-full-window recording surface. Keep the mic at its original screen position
-and hold both targets still as the keyboard retracts. Leave the keyboard
-closed on draft or direct send. Place two large circular targets within a thumb sweep,
-To text towards the centre and Send above. When a landscape keyboard leaves
-too little space above the mic, place both targets towards the centre.
+When a system long press starts recording, open the full-window recording
+surface. Hide the keyboard once the surface covers the composer. Keep the
+mic at its original screen position and both targets still while the
+keyboard retracts. Leave the keyboard closed on draft or direct send.
+Place two large circular targets within a thumb sweep, To text towards the
+centre and Send above. When a landscape keyboard leaves too little space
+above the mic, place both targets towards the centre.
 Keep the mic touch area neutral. Match hit testing to the actual on-screen
 circles even when system bars inset the overlay. Highlight and provide haptic
 feedback on crossing without moving either target. Show the current release

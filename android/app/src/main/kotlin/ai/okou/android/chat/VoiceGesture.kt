@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,13 +48,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -145,13 +151,6 @@ internal fun ComposerActionButton(
                 tween(OkouMotion.Short4, easing = OkouMotion.Standard),
                 label = "Composer microphone",
             )
-    fun Modifier.glyph(mic: Boolean) = graphicsLayer {
-        val fraction = progress?.value ?: target
-        alpha = if (mic) fraction else 1f - fraction
-        scaleX = .75f + .25f * alpha
-        scaleY = scaleX
-    }
-
     var anchor by remember { mutableStateOf(Offset.Unspecified) }
     VoiceOverlay(capture()?.takeIf { showMic && it.holding }, anchor)
     val label = stringResource(if (showMic) R.string.voice_record else R.string.composer_send)
@@ -174,13 +173,23 @@ internal fun ComposerActionButton(
                     disabledContentColor = colors.onSurfaceVariant,
                 ),
         ) {
-            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_mic), null, Modifier.size(24.dp).glyph(true))
-                Icon(
-                    painterResource(R.drawable.ic_arrow_upward),
-                    null,
-                    Modifier.size(20.dp).glyph(false),
-                )
+            // A graphics layer on each icon would expose child semantics and separate the
+            // Android accessibility label from the clickable button.
+            val mic = painterResource(R.drawable.ic_mic)
+            val send = painterResource(R.drawable.ic_arrow_upward)
+            val tint = ColorFilter.tint(LocalContentColor.current)
+            Canvas(Modifier.size(24.dp)) {
+                val fraction = progress?.value ?: target
+                fun glyph(painter: Painter, diameter: Float, alpha: Float) {
+                    if (alpha == 0f) return
+                    val side = diameter * (.75f + .25f * alpha)
+                    val inset = (size.width - side) / 2f
+                    translate(inset, inset) {
+                        with(painter) { draw(Size(side, side), alpha, tint) }
+                    }
+                }
+                glyph(mic, size.width, fraction)
+                glyph(send, 20.dp.toPx(), 1f - fraction)
             }
         }
     }
@@ -195,7 +204,6 @@ private fun Modifier.voiceGesture(
 ): Modifier {
     if (request == null) return this
     var corner by remember { mutableStateOf(Offset.Zero) }
-    val keyboard by rememberUpdatedState(LocalSoftwareKeyboardController.current)
     val haptic = LocalHapticFeedback.current
     val latestRequest by rememberUpdatedState(request)
     val currentCapture by rememberUpdatedState(capture)
@@ -214,7 +222,6 @@ private fun Modifier.voiceGesture(
                     // The IME moves this button. Freeze the visual anchor, but keep
                     // translating local pointer events with the live corner.
                     onHold(corner + Offset(size.width / 2f, size.height / 2f))
-                    keyboard?.hide()
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
                 try {
@@ -263,18 +270,7 @@ internal fun VoiceOverlay(held: VoiceCapture?, micOnScreen: Offset) {
     val opacity = remember { Animatable(0f) }
     val visible by remember { derivedStateOf { opacity.value > 0f } }
     if (held == null && (!visible || reduced)) return
-    LaunchedEffect(held, reduced) {
-        val target = if (held == null) 0f else 1f
-        if (reduced) opacity.snapTo(target)
-        else
-            opacity.animateTo(
-                target,
-                tween(
-                    OkouMotion.Short3,
-                    easing = if (held == null) OkouMotion.Exit else OkouMotion.Enter,
-                ),
-            )
-    }
+    val keyboard = LocalSoftwareKeyboardController.current
     // Keep input focus and the gesture stream on the original mic through the entire hold.
     Popup(
         popupPositionProvider = VoiceWindowPosition,
@@ -301,6 +297,25 @@ internal fun VoiceOverlay(held: VoiceCapture?, micOnScreen: Offset) {
                 },
         ) {
             if (!popup.isSpecified || !micOnScreen.isSpecified) return@BoxWithConstraints
+            LaunchedEffect(held, reduced) {
+                val target = if (held == null) 0f else 1f
+                try {
+                    if (reduced) opacity.snapTo(target)
+                    else
+                        opacity.animateTo(
+                            target,
+                            tween(
+                                OkouMotion.Short3,
+                                easing = if (held == null) OkouMotion.Exit else OkouMotion.Enter,
+                            ),
+                        )
+                    // Let the opaque popup cover the composer before the IME moves it.
+                    if (held != null) withFrameNanos {}
+                } finally {
+                    // A quick release can cancel the entrance before the last frame.
+                    if (held != null) keyboard?.hide()
+                }
+            }
             val origin = micOnScreen - popup
             val density = LocalDensity.current
             val size = IntSize(constraints.maxWidth, constraints.maxHeight)
