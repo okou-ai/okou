@@ -69,7 +69,7 @@ final class NotificationStateTests: XCTestCase {
     let cursors = NotificationBadgeCursorFixture()
     let fixture = ChatHTTPFixture.api { request in
       if matchesChatRequest(request, method: "POST", path: "/api/ios-push-registrations") {
-        return ChatHTTPResponse(body: "{}")
+        return ChatHTTPResponse(body: #"{"success":true}"#)
       }
       guard matchesChatRequest(request, method: "POST", path: "/api/ios-notifications/reconcile")
       else {
@@ -97,7 +97,7 @@ final class NotificationStateTests: XCTestCase {
     let restoredCursor = expectation(description: "Background launch reuses the badge cursor")
     let backgroundFixture = ChatHTTPFixture.api { request in
       if matchesChatRequest(request, method: "POST", path: "/api/ios-push-registrations") {
-        return ChatHTTPResponse(body: "{}")
+        return ChatHTTPResponse(body: #"{"success":true}"#)
       }
       guard matchesChatRequest(request, method: "POST", path: "/api/ios-notifications/reconcile")
       else {

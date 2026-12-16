@@ -25,7 +25,10 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
         return ChatHTTPResponse(status: 403, body: "{\"error\":{\"message\":\"Forbidden\"}}")
       }
       return ChatHTTPResponse(
-        body: "{\"url\":\"\(origin)/image\",\"downloadUrl\":\"\(origin)/download\"}")
+        body: """
+          {"url":"\(origin)/image","downloadUrl":"\(origin)/download",\
+          "expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}
+          """)
     }
     let viewer = makeViewer(fixture)
     defer { viewer.close() }

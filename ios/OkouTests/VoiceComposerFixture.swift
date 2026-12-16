@@ -93,7 +93,7 @@ final class VoiceComposerFixture: Sendable {
       case ("PATCH", "/api/chat-drafts/composer", nil):
         let remote = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
         state.value.withLock { $0.remote = remote }
-        return ChatHTTPResponse(body: "{}")
+        return ChatHTTPResponse(status: 204, body: "")
       case ("GET", "/api/chat-drafts/composer", nil):
         let data = try JSONEncoder().encode(state.value.withLock { $0.remote })
         return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
@@ -129,7 +129,10 @@ final class VoiceComposerFixture: Sendable {
         else { throw URLError(.unsupportedURL) }
         return try ChatHTTPResponse(
           didDeliver: delivered,
-          json: ["url": recording.absoluteString, "downloadUrl": recording.absoluteString])
+          json: [
+            "url": recording.absoluteString, "downloadUrl": recording.absoluteString,
+            "publicUrl": nil, "expiresAt": "2099-01-01T00:00:00Z"
+          ])
       case ("GET", "/api/voice-io/quota", nil):
         let quota = state.value.withLock { value in
           value.quotaApproved = false

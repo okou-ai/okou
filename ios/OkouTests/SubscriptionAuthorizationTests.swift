@@ -69,7 +69,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
         XCTAssertEqual(try authBody(request)["sessionToken"], "synthetic-session-token")
         XCTAssertNil(try authBody(request)["authorizationCode"])
         completed.fulfill()
-        return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
+        return completedAuthorization(codex: true)
       }
       return try ModelHTTPFixtures.response(request)
     }
@@ -99,7 +99,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
       }
       if request.httpMethod == "POST", request.url?.path == sessionsPath + "/complete" {
         submitted.withLock { $0 = (try? authBody(request)) ?? [:] }
-        return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
+        return completedAuthorization(codex: false)
       }
       return try ModelHTTPFixtures.response(request)
     }
@@ -198,7 +198,7 @@ final class SubscriptionAuthorizationTests: XCTestCase {
       if request.httpMethod == "POST", request.url?.path == sessionsPath + "/complete" {
         completing.fulfill()
         await completionGate.wait()
-        return ChatHTTPResponse(body: "{\"status\":\"complete\"}")
+        return completedAuthorization(codex: false)
       }
       if request.httpMethod == "POST", request.url?.path == sessionsPath + "/cancel" {
         cancelled.fulfill()
@@ -366,11 +366,29 @@ private final class SubscriptionAuthorizationClock: Sendable {
 private func authBody(_ request: URLRequest) throws -> [String: String] {
   try XCTUnwrap(JSONSerialization.jsonObject(with: chatRequestBody(request)) as? [String: String])
 }
+/// The completion response returns the connected personal provider row.
+private func completedAuthorization(codex: Bool) -> ChatHTTPResponse {
+  let (provider, framework) =
+    codex ? ("codex-oauth-token", "codex") : ("claude-code-oauth-token", "claude-code")
+  return ChatHTTPResponse(
+    body: """
+      {"status":"complete","created":false,"provider":{"id":"\(ModelHTTPFixtures.accountID)",\
+      "type":"\(provider)","framework":"\(framework)","isActive":true,\
+      "accountEmail":"sample@example.invalid","planType":"pro","needsReconnect":false,\
+      "lastRefreshErrorCode":null,"createdAt":"2030-10-01T00:00:00Z",\
+      "updatedAt":"2030-10-20T00:00:00Z"}}
+      """)
+}
+
+/// Codex sessions carry a verification code; Claude Code sessions ask for the browser code.
 private func authSession(
   code: Bool, expires: Int = 300, token: String = "synthetic-session-token"
 ) -> ChatHTTPResponse {
-  ChatHTTPResponse(
+  let type = code ? "codex" : "claude-code"
+  return ChatHTTPResponse(
     body:
-      "{\"sessionToken\":\"\(token)\",\"browserUrl\":\"https://auth.example.invalid/authorize\",\"expiresIn\":\(expires),\"interval\":1\(code ? ",\"verificationCode\":\"EXAMPLE-CODE\"" : "")}"
+      "{\"sessionToken\":\"\(token)\",\"type\":\"\(type)\",\"status\":\"pending\",\"scope\":\"personal\","
+      + "\"browserUrl\":\"https://auth.example.invalid/authorize\",\"expiresIn\":\(expires),\"interval\":1"
+      + "\(code ? ",\"verificationCode\":\"EXAMPLE-CODE\"" : "")}"
   )
 }
