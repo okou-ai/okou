@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.58.2](https://github.com/okou-ai/okou/compare/api-v3.58.1...api-v3.58.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **api:** scope inline html preview guidance to web and agent runs ([#56985](https://github.com/okou-ai/okou/issues/56985)) ([2bd8deb](https://github.com/okou-ai/okou/commit/2bd8deb491cb88531d195f8db68a50d3008c5ca1))
+
+
+### Refactoring
+
+* remove auditEvents feature switch ([#56987](https://github.com/okou-ai/okou/issues/56987)) ([d522ad0](https://github.com/okou-ai/okou/commit/d522ad0d9969084d99a23eddd1c66788b94cd789))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.54.0
+    * @okouai/core bumped to 8.979.0
+    * @okouai/db bumped to 3.26.3
+    * @okouai/pi-agent-runtime bumped to 1.57.10
+
 ## [3.58.1](https://github.com/okou-ai/okou/compare/api-v3.58.0...api-v3.58.1) (2026-12-16)
 
 

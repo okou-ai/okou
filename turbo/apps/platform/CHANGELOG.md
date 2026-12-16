@@ -14,6 +14,39 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1305.0](https://github.com/okou-ai/okou/compare/app-v0.1304.1...app-v0.1305.0) (2026-12-16)
+
+
+### Features
+
+* **app:** autoplay visible website template previews ([#56890](https://github.com/okou-ai/okou/issues/56890)) ([59ebc37](https://github.com/okou-ai/okou/commit/59ebc375b6391aefa7b2a708394b94326f5fdc8e))
+
+
+### Bug Fixes
+
+* **app:** show the access history skeleton when filters change ([#56986](https://github.com/okou-ai/okou/issues/56986)) ([9dfa317](https://github.com/okou-ai/okou/commit/9dfa317f271b5ca1200f9058ccda0e2adabe6448))
+* honor posthog choice shuffling per user in billing surveys ([#56981](https://github.com/okou-ai/okou/issues/56981)) ([70f3ea6](https://github.com/okou-ai/okou/commit/70f3ea663da34b8dd41d239b17a02dfcbdbeec72))
+
+
+### Refactoring
+
+* remove auditEvents feature switch ([#56987](https://github.com/okou-ai/okou/issues/56987)) ([d522ad0](https://github.com/okou-ai/okou/commit/d522ad0d9969084d99a23eddd1c66788b94cd789))
+
+
+### Performance Improvements
+
+* **app:** coalesce streaming chat presentation updates ([#56980](https://github.com/okou-ai/okou/issues/56980)) ([39a8b2d](https://github.com/okou-ai/okou/commit/39a8b2d42ddd4b2ae4bc80380914a26fd2f968b9))
+* **app:** defer syntax highlighting for open code fences in chat ([#56971](https://github.com/okou-ai/okou/issues/56971)) ([86ec59c](https://github.com/okou-ai/okou/commit/86ec59c8725be3d1040597912fb4f5457bf739a3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.54.0
+    * @okouai/core bumped to 8.979.0
+    * @okouai/ui bumped to 1.30.12
+
 ## [0.1304.1](https://github.com/okou-ai/okou/compare/app-v0.1304.0...app-v0.1304.1) (2026-12-16)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.153.2](https://github.com/okou-ai/okou/compare/android-v0.153.1...android-v0.153.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **android:** stabilize inline html cards on chat entry and fast scrolling ([#56924](https://github.com/okou-ai/okou/issues/56924)) ([8875b77](https://github.com/okou-ai/okou/commit/8875b77e7ba5dd097f836bfcb7c289ca0ad6ac25))
+
 ## [0.153.1](https://github.com/okou-ai/okou/compare/android-v0.153.0...android-v0.153.1) (2026-12-16)
 
 
