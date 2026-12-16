@@ -332,6 +332,17 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
   }
 }
 
+/// `GET /api/org/reverification` success body.
+public struct OrganizationReverification: Codable, Equatable, Sendable {
+  public let enabled: Bool
+  public let required: Bool
+
+  public init(enabled: Bool, required: Bool) {
+    self.enabled = enabled
+    self.required = required
+  }
+}
+
 /// `GET /api/feature-switches` success body.
 public struct FeatureSwitches: Codable, Equatable, Sendable {
   public let switches: [String: Bool]

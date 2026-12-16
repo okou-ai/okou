@@ -1,5 +1,5 @@
 {
-  "originHash" : "4fc206b9e521f09ec731ba42893a5f3931cd49c5016a8a443f668ffea3f104c7",
+  "originHash" : "77726129929be5e79d2c029b3418aef1efb4c11de002ef9ddce42b9ecbc41682",
   "pins" : [
     {
       "identity" : "ably-cocoa",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/clerk/clerk-ios.git",
       "state" : {
-        "revision" : "c82ae3a6dfb8130cdf753ce496aec83856a47b7d",
-        "version" : "1.7.2"
+        "revision" : "7be478562b3a43fc586a9d6ec5b00b1bffed1501",
+        "version" : "1.8.1"
       }
     },
     {

@@ -10,6 +10,7 @@ import {
   enabledFeatureSwitchesResponseSchema,
   featureSwitchesResponseSchema,
 } from "../contracts/feature-switches";
+import { orgContract } from "../contracts/org-routes";
 import { orgResponseSchema } from "../contracts/orgs";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 
@@ -69,6 +70,11 @@ export const swiftTypeBindings = [
     schema: orgResponseSchema,
     swiftTypeName: "CurrentOrganization",
     doc: ["`GET /api/org` success body."],
+  },
+  {
+    schema: orgContract.reverification.responses[200],
+    swiftTypeName: "OrganizationReverification",
+    doc: ["`GET /api/org/reverification` success body."],
   },
   {
     schema: featureSwitchesResponseSchema,
