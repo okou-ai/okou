@@ -66,6 +66,7 @@ function createComposerToolsSignals(
   }
   return {
     startDiscovery$: catalog.startDiscovery$,
+    imageGeneration: tools.imageGeneration,
     webSearch: withReceipt(tools.webSearch),
     dataFamilies$: computed(async (get) => {
       return (await get(tools.dataFamilies$)).map(withReceipt);

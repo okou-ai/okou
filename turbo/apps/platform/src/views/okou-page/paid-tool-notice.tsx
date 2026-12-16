@@ -15,9 +15,14 @@ export function useComposerPaidToolNotice(signals: ComposerSignals) {
   const openSettings = useSet(openSettingsDialogAt$);
   const signal = useGet(pageSignal$);
   const imageMode = useGet(signals.create.mode$) === "image";
+  const picker = useLoadable(signals.imageModelPicker.visible$);
   const clearTask = useSet(signals.taskChips.selectTask$);
   if (
     blocked.state === "loading" ||
+    (imageMode &&
+      blocked.state === "hasData" &&
+      (picker.state === "loading" ||
+        (picker.state === "hasData" && picker.data))) ||
     (blocked.state === "hasData" && blocked.data.length === 0)
   ) {
     return null;
