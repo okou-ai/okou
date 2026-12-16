@@ -61,7 +61,6 @@ function coreEnvSchema() {
     // Validated together at Google workload identity operation boundaries.
     GCP_LLM_PROJECT_ID: string().optional(),
     GCP_LLM_WORKLOAD_IDENTITY_PROVIDER: string().optional(),
-    GCP_LLM_SERVICE_ACCOUNT_EMAIL: string().optional(),
     GCP_FCM_SERVICE_ACCOUNT_EMAIL: string().optional(),
     GCP_MTLS_CERTIFICATE_CHAIN: string().optional(),
     OKOU_DATA_ROUTER_URL: url().optional(),

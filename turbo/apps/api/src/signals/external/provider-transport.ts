@@ -1,4 +1,4 @@
-export type GcpLlmTransportReason = "network" | "upstream_timeout";
+export type ProviderTransportReason = "network" | "upstream_timeout";
 
 function property(value: unknown, key: string): unknown {
   return typeof value === "object" && value !== null && key in value
@@ -7,9 +7,9 @@ function property(value: unknown, key: string): unknown {
 }
 
 /** Classify only errors caught at fetch/body I/O, never output interpretation. */
-export function gcpLlmTransportReason(
+export function providerTransportReason(
   error: unknown,
-): GcpLlmTransportReason | undefined {
+): ProviderTransportReason | undefined {
   if (error instanceof Error && error.name === "AbortError") {
     return undefined;
   }

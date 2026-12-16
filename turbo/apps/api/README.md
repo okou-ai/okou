@@ -39,7 +39,7 @@ Durable job leases and browser protocol deadlines belong to their own lifecycle.
 Use fetch's default redirect handling unless a protocol requires reading the
 redirect itself.
 
-## Google authentication on Workers
+## FCM authentication on Workers
 
 Vercel uses its request OIDC identity. Workers use a Cloudflare `GCP_MTLS`
 certificate binding to exchange an X.509 identity at Google STS, then impersonate
@@ -67,9 +67,8 @@ CI selects variables named `CF_API_GCP_MTLS_<field>_PREVIEW` for PRs,
 `CF_API_GCP_MTLS_<field>_STAGING` for staging, and
 `CF_API_GCP_MTLS_<field>_PRODUCTION` for production, where `<field>` is
 `CERTIFICATE_ID`, `CERTIFICATE_CHAIN`, or `WORKLOAD_IDENTITY_PROVIDER`. Selection
-has no fallback between targets. The existing `GCP_LLM_PROJECT_ID`,
-`GCP_LLM_SERVICE_ACCOUNT_EMAIL`, and optional `GCP_FCM_SERVICE_ACCOUNT_EMAIL`
-select the Google project and service accounts. Deployment replaces `GCP_LLM_WORKLOAD_IDENTITY_PROVIDER` only in the
+has no fallback between targets. The existing `GCP_LLM_PROJECT_ID` and
+`GCP_FCM_SERVICE_ACCOUNT_EMAIL` select the Google project and FCM service account. Deployment replaces `GCP_LLM_WORKLOAD_IDENTITY_PROVIDER` only in the
 Worker's packed runtime configuration and adds `GCP_MTLS_CERTIFICATE_CHAIN`; the
 shared Vercel environment retains its OIDC provider. Incomplete certificate
 configuration fails before a build or resource mutation.

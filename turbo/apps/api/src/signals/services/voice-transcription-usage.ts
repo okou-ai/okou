@@ -1,49 +1,36 @@
-import { array, number, object, string } from "zod";
+import { number, object } from "zod";
 
 const count = number().int().nonnegative();
 const usageSchema = object({
-  promptTokenCount: count,
-  candidatesTokenCount: count,
-  thoughtsTokenCount: count.default(0),
-  promptTokensDetails: array(object({ modality: string(), tokenCount: count })),
-  cachedContentTokenCount: count.default(0),
-  cacheTokensDetails: array(
-    object({ modality: string(), tokenCount: count }),
-  ).default([]),
+  prompt_tokens: count,
+  completion_tokens: count,
+  prompt_tokens_details: object({
+    audio_tokens: count.positive(),
+    cached_tokens: count.default(0),
+  }),
 });
 
 export function voiceTranscriptionUsage(value: unknown) {
   const usage = usageSchema.parse(value);
-  function inputs(details: typeof usage.promptTokensDetails, expected: number) {
-    let audio = 0,
-      text = 0;
-    for (const { modality, tokenCount } of details) {
-      if (modality === "AUDIO") {
-        audio += tokenCount;
-      } else if (modality === "TEXT") {
-        text += tokenCount;
-      } else {
-        throw new Error("Unexpected transcription input modality");
-      }
-    }
-    if (audio + text !== expected) {
-      throw new Error("Incomplete transcription input usage");
-    }
-    return { audio, text };
+  const { audio_tokens: audio, cached_tokens: cached } =
+    usage.prompt_tokens_details;
+  const text = usage.prompt_tokens - audio;
+  // OpenRouter reports one cache total. Never guess the split across tariffs.
+  if (
+    text < 0 ||
+    cached > usage.prompt_tokens ||
+    (cached > 0 && cached < usage.prompt_tokens && text > 0)
+  ) {
+    throw new Error("Incomplete transcription input usage");
   }
-  const all = inputs(usage.promptTokensDetails, usage.promptTokenCount);
-  const cached = inputs(
-    usage.cacheTokensDetails,
-    usage.cachedContentTokenCount,
-  );
-  if (cached.audio > all.audio || cached.text > all.text) {
-    throw new Error("Invalid cached transcription inputs");
-  }
+  const cachedTextTokens = cached === usage.prompt_tokens ? text : 0;
+  const cachedAudioTokens = cached - cachedTextTokens;
   return {
-    textTokens: all.text - cached.text,
-    audioTokens: all.audio - cached.audio,
-    cachedTextTokens: cached.text,
-    cachedAudioTokens: cached.audio,
-    outputTokens: usage.candidatesTokenCount + usage.thoughtsTokenCount,
+    textTokens: text - cachedTextTokens,
+    audioTokens: audio - cachedAudioTokens,
+    cachedTextTokens,
+    cachedAudioTokens,
+    // Reasoning is already included in completion_tokens.
+    outputTokens: usage.completion_tokens,
   };
 }

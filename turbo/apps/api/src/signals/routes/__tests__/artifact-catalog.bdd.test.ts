@@ -58,11 +58,7 @@ import { createHostBddApi } from "./helpers/api-bdd-host";
 import { hostedTextFile } from "./helpers/api-bdd-host-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextResponse,
-} from "./helpers/google-text";
+import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
 import { createRouteMocks } from "./helpers/route-test";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 
@@ -294,10 +290,9 @@ describe("GET /api/artifacts/catalog", () => {
   it("pf-383 filters artifact catalog and favorites by project before pagination and follows moved chats", async () => {
     const member = bdd.user();
     installSharedThreadStorage(context);
-    mockGoogleText();
     server.use(
-      http.post(VERTEX_TEXT_URL, () => {
-        return vertexTextResponse("Project artifact chat");
+      http.post(OPENROUTER_URL, () => {
+        return openRouterTextResponse("Project artifact chat");
       }),
     );
 
@@ -532,10 +527,9 @@ describe("shared thread routes", () => {
     await runs.configureRunnerGroup();
     await runs.grantProEntitlement(member);
     installSharedThreadStorage(context);
-    mockGoogleText();
     server.use(
-      http.post(VERTEX_TEXT_URL, () => {
-        return vertexTextResponse("Saved conversation");
+      http.post(OPENROUTER_URL, () => {
+        return openRouterTextResponse("Saved conversation");
       }),
     );
 
@@ -2400,12 +2394,11 @@ describe("artifact catalog with dispatched Runs", () => {
         installS3: false,
       });
       installSharedThreadStorage(context);
-      mockGoogleText();
       const titlePrompts: string[] = [];
       server.use(
-        http.post(VERTEX_TEXT_URL, async ({ request }) => {
+        http.post(OPENROUTER_URL, async ({ request }) => {
           titlePrompts.push(await request.text());
-          return vertexTextResponse("**Private launch plan**");
+          return openRouterTextResponse("**Private launch plan**");
         }),
       );
 
@@ -2654,10 +2647,9 @@ describe("artifact catalog with dispatched Runs", () => {
         installS3: false,
       });
       installSharedThreadStorage(context);
-      mockGoogleText();
       server.use(
-        http.post(VERTEX_TEXT_URL, () => {
-          return vertexTextResponse("**Private launch plan**");
+        http.post(OPENROUTER_URL, () => {
+          return openRouterTextResponse("**Private launch plan**");
         }),
       );
 

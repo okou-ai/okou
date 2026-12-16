@@ -45,11 +45,7 @@ import {
   okouTokenFromExecution,
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
-import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextResponse,
-} from "./helpers/google-text";
+import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createPublicTelegramActor } from "./helpers/public-telegram-actor";
 import { createRouteMocks } from "./helpers/route-test";
@@ -989,12 +985,11 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const inbox = await slackInbox();
-      mockGoogleText();
       const prompts: unknown[] = [];
       server.use(
-        http.post(VERTEX_TEXT_URL, async ({ request }) => {
+        http.post(OPENROUTER_URL, async ({ request }) => {
           prompts.push(await request.json());
-          return vertexTextResponse("Canonical Slack Title");
+          return openRouterTextResponse("Canonical Slack Title");
         }),
       );
       const execution = await inbox.receive(

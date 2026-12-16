@@ -1,6 +1,6 @@
 import { integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
-/** Claimed before contacting Vertex. A checkpoint can be settled again after disconnect. */
+/** Claimed before contacting the model. A checkpoint can be settled again after disconnect. */
 export const voiceTranscriptions = pgTable("voice_transcriptions", {
   id: uuid("id").primaryKey(),
   userId: text("user_id").notNull(),

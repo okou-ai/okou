@@ -35,11 +35,10 @@ import { createApnsFixture, registerIosPush } from "./helpers/ios-push";
 import { addPersonalSubscription } from "./helpers/personal-subscription";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/server";
 import {
@@ -837,7 +836,7 @@ async function completedThenRunning(owner: ChatOwner) {
   };
 }
 
-/** Vertex text boundary: record each generated feature's user content. */
+/** OpenRouter text boundary: record each generated feature's user content. */
 function captureGeneratedText(replies: {
   readonly title?: string;
   readonly followup?: Readonly<Record<string, string>>;
@@ -851,10 +850,9 @@ function captureGeneratedText(replies: {
     followups: [] as { readonly system: string; readonly user: string }[],
     other: [] as string[],
   };
-  mockGoogleText();
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
-      const parsed = vertexTextRequest(await request.json(), request.url);
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      const parsed = openRouterTextRequest(await request.json());
       const system = parsed.messages
         .filter((message) => {
           return message.role === "system";
@@ -873,7 +871,7 @@ function captureGeneratedText(replies: {
         .join("\n");
       const isTitle = system.includes("Generate a short, descriptive title");
       const isFollowup =
-        parsed.model === "gemini-3.8-flash" ||
+        parsed.model === "google/gemini-3.8-flash" ||
         system.includes("recommended follow-up message");
       if (isTitle) {
         recorded.title.push(user);
@@ -894,7 +892,7 @@ function captureGeneratedText(replies: {
           status: replies.failFollowups.status,
         });
       }
-      return vertexTextResponse(
+      return openRouterTextResponse(
         isTitle
           ? (replies.title ?? "Untitled")
           : isFollowup

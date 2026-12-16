@@ -14,27 +14,27 @@ import type { ApiTestUser } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 import { installArtifactReferenceStorage } from "./artifact-reference-storage";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./openrouter";
 import type { AgentEvent } from "../../../../lib/run-events";
 
 const CHAT_CALLBACK_URL = "http://localhost:3000/api/internal/callbacks/chat";
-type VertexCompletionBody = ReturnType<typeof vertexTextRequest>;
+type OpenRouterCompletionBody = ReturnType<typeof openRouterTextRequest>;
 
 /**
  * A completion the upstream cut short. Whether the partial text survives is a
  * per-caller decision: prose summaries keep it, while immutably persisted
  * titles and JSON output reject it. Tests use this to prove both halves.
  */
-interface TruncatedVertexCompletion {
+interface TruncatedOpenRouterCompletion {
   readonly content: string;
   readonly finishReason: "length";
 }
 
-type VertexCompletionResult = string | TruncatedVertexCompletion | Response;
+type OpenRouterCompletionResult =
+  string | TruncatedOpenRouterCompletion | Response;
 
 interface StoredS3Object {
   readonly bucket: string;
@@ -314,31 +314,29 @@ export function createChatCallbacksApi(context: TestContext) {
       mockOptionalEnv("VAPID_PRIVATE_KEY", undefined);
     },
 
-    /** Native Vertex completions serving title, follow-up and summary fixtures. */
-    mockVertexCompletions(
+    /** OpenRouter completions serving title, follow-up and summary fixtures. */
+    mockOpenRouterCompletions(
       handler: (
-        body: VertexCompletionBody,
-      ) => VertexCompletionResult | Promise<VertexCompletionResult>,
+        body: OpenRouterCompletionBody,
+      ) => OpenRouterCompletionResult | Promise<OpenRouterCompletionResult>,
     ): void {
-      mockGoogleText();
       server.use(
-        http.post(VERTEX_TEXT_URL, async ({ request }) => {
-          const body = vertexTextRequest(await request.json(), request.url);
+        http.post(OPENROUTER_URL, async ({ request }) => {
+          const body = openRouterTextRequest(await request.json());
           const result = await handler(body);
           if (result instanceof Response) {
             return result;
           }
           return typeof result === "string"
-            ? vertexTextResponse(result)
-            : vertexTextResponse(result.content, "MAX_TOKENS");
+            ? openRouterTextResponse(result)
+            : openRouterTextResponse(result.content, "length");
         }),
       );
     },
 
-    mockVertexFailure(): void {
-      mockGoogleText();
+    mockOpenRouterFailure(): void {
       server.use(
-        http.post(VERTEX_TEXT_URL, () => {
+        http.post(OPENROUTER_URL, () => {
           return new HttpResponse("Internal Server Error", { status: 500 });
         }),
       );

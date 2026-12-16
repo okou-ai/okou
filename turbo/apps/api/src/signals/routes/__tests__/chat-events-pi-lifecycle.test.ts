@@ -55,11 +55,10 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
@@ -2022,10 +2021,9 @@ describe("chat-events-pi-lifecycle", () => {
           readonly model: string;
           readonly kind: "title" | "followup" | "other";
         }[] = [];
-        mockGoogleText();
         server.use(
-          http.post(VERTEX_TEXT_URL, async ({ request }) => {
-            const parsed = vertexTextRequest(await request.json(), request.url);
+          http.post(OPENROUTER_URL, async ({ request }) => {
+            const parsed = openRouterTextRequest(await request.json());
             const systemText = parsed.messages
               .filter((message) => {
                 return message.role === "system";
@@ -2038,7 +2036,7 @@ describe("chat-events-pi-lifecycle", () => {
               "Generate a short, descriptive title",
             )
               ? "title"
-              : parsed.model === "gemini-3.8-flash" ||
+              : parsed.model === "google/gemini-3.8-flash" ||
                   systemText.includes("recommended follow-up message")
                 ? "followup"
                 : "other";
@@ -2048,14 +2046,14 @@ describe("chat-events-pi-lifecycle", () => {
               kind,
             });
             if (kind === "followup") {
-              return vertexTextResponse(
+              return openRouterTextResponse(
                 JSON.stringify({
                   prompt: "Review launch checklist",
                   kind: "talk",
                 }),
               );
             }
-            return vertexTextResponse("**Quarterly** `Release` Plan");
+            return openRouterTextResponse("**Quarterly** `Release` Plan");
           }),
         );
 
@@ -2072,8 +2070,8 @@ describe("chat-events-pi-lifecycle", () => {
         );
 
         expect(providerRequests).toContainEqual({
-          authorization: "Bearer synthetic-google-token",
-          model: "gemini-3.1-flash-lite",
+          authorization: "Bearer okou-fake-managed-model-key-sentinel-3f9c1e7a",
+          model: "google/gemini-3.1-flash-lite",
           kind: "title",
         });
         expect(
@@ -2131,8 +2129,9 @@ describe("chat-events-pi-lifecycle", () => {
           }),
         ).toStrictEqual([
           {
-            authorization: "Bearer synthetic-google-token",
-            model: "gemini-3.1-flash-lite",
+            authorization:
+              "Bearer okou-fake-managed-model-key-sentinel-3f9c1e7a",
+            model: "google/gemini-3.1-flash-lite",
             kind: "title",
           },
         ]);
@@ -2151,13 +2150,12 @@ describe("chat-events-pi-lifecycle", () => {
         })(chatThreadFollowupContract);
 
         let followupModelCalls = 0;
-        mockGoogleText();
         server.use(
-          http.post(VERTEX_TEXT_URL, async ({ request }) => {
-            const parsed = vertexTextRequest(await request.json(), request.url);
-            if (parsed.model === "gemini-3.8-flash") {
+          http.post(OPENROUTER_URL, async ({ request }) => {
+            const parsed = openRouterTextRequest(await request.json());
+            if (parsed.model === "google/gemini-3.8-flash") {
               followupModelCalls += 1;
-              return vertexTextResponse(
+              return openRouterTextResponse(
                 JSON.stringify({
                   prompt:
                     followupModelCalls === 1
@@ -2167,7 +2165,7 @@ describe("chat-events-pi-lifecycle", () => {
                 }),
               );
             }
-            return vertexTextResponse("Release Follow-ups");
+            return openRouterTextResponse("Release Follow-ups");
           }),
         );
 
