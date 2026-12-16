@@ -34,7 +34,7 @@ internal fun BankingAccessSheet(
     // A null draft shows the summary. Only Change may prefill a selection.
     var draft by
         remember(model, key, state.saveRevision) {
-            mutableStateOf<Set<BankingAccountChoice>?>(if (matches) null else emptySet())
+            mutableStateOf<Set<String>?>(if (matches) null else emptySet())
         }
     var duration by
         remember(model, key) { mutableStateOf(SaveBankingGrantRequestDuration.VALUE_7D) }
@@ -42,13 +42,16 @@ internal fun BankingAccessSheet(
     var confirmingRevoke by remember(model, key, activeGrant) { mutableStateOf(false) }
     val showEditor = draft != null || !matches
     val healthy = state.healthyAccounts
-    // Two actions can arrive before the next frame. Read the draft again on each action.
-    fun selectedAccounts() = draft.orEmpty().filterTo(linkedSetOf()) { state.choices[it.id] === it }
+    val healthyIds = state.healthyAccountIds
+    fun selectedAccounts() = draft.orEmpty().filterTo(linkedSetOf()) { it in healthyIds }
     val ids = selectedAccounts()
     val enabled = !state.busy && !state.disabled
-    val needsCheck = !showEditor && followup == FollowupState.Unconfirmed
-    LaunchedEffect(matches) {
-        if (!matches && draft == null) draft = emptySet()
+    LaunchedEffect(matches, healthyIds) {
+        draft =
+            when (val current = draft) {
+                null -> if (matches) null else emptySet()
+                else -> current.filterTo(linkedSetOf()) { it in healthyIds }
+            }
     }
     SettingsSheet(
         title = stringResource(R.string.banking_title),
@@ -72,32 +75,23 @@ internal fun BankingAccessSheet(
                             followup == FollowupState.Sending ->
                                 stringResource(R.string.composer_sending)
                             state.busy -> stringResource(R.string.settings_saving)
-                            needsCheck -> stringResource(R.string.conversation_action_check_status)
                             showEditor -> stringResource(R.string.banking_allow)
-                            followup.isSettled -> null
+                            followup.isReceipt -> null
                             else -> stringResource(R.string.conversation_action_continue)
                         },
                     cancel = dismiss,
                     confirm = {
-                        when {
-                            needsCheck -> model.refresh()
-                            showEditor -> model.saveGrant(request, selectedAccounts(), duration)
-                            else -> model.continueRequest(key, request)
-                        }
+                        if (showEditor) model.saveGrant(request, selectedAccounts(), duration)
+                        else model.continueRequest(key, request)
                     },
                     confirmEnabled =
-                        !state.busy &&
-                            !state.disabled &&
-                            (if (needsCheck) !state.reading
-                            else if (showEditor) ids.isNotEmpty()
-                            else state.matches(request) && !followup.isSettled),
+                        enabled && (if (showEditor) ids.isNotEmpty() else !followup.isReceipt),
                     cancelEnabled = !state.busy,
                     confirmLayoutLabels =
                         listOf(
                             stringResource(R.string.banking_allow),
                             stringResource(R.string.settings_saving),
                             stringResource(R.string.composer_sending),
-                            stringResource(R.string.conversation_action_check_status),
                             stringResource(R.string.conversation_action_continue),
                         ),
                     keepConfirmFocusWhilePending = state.busy,
@@ -140,7 +134,6 @@ internal fun BankingAccessSheet(
                 }
             }
             for (account in healthy) key(account.id) {
-                val choice = state.choices.getValue(account.id)
                 val details =
                     listOfNotNull(
                             account.institutionName?.takeIf { it.isNotBlank() },
@@ -157,12 +150,12 @@ internal fun BankingAccessSheet(
                         account.name?.takeIf { it.isNotBlank() }
                             ?: account.institutionName?.takeIf { it.isNotBlank() }
                             ?: stringResource(R.string.settings_account),
-                    checked = choice in ids,
+                    checked = account.id in ids,
                     enabled = enabled,
                     supportingText = details.takeIf { it.isNotEmpty() },
                 ) { next ->
                     val current = selectedAccounts()
-                    draft = if (next) current + choice else current - choice
+                    draft = if (next) current + account.id else current - account.id
                 }
             }
             ConnectorPolicyMenuRow(
@@ -190,10 +183,7 @@ internal fun BankingAccessSheet(
                     TextButton(
                         onClick = {
                             if (!model.recheckGrant(activeGrant)) return@TextButton
-                            draft =
-                                state.activeGrantAccountIds.mapTo(linkedSetOf()) {
-                                    state.choices.getValue(it)
-                                }
+                            draft = state.activeGrantAccountIds.toCollection(linkedSetOf())
                         },
                         enabled = enabled,
                     ) {
@@ -208,7 +198,7 @@ internal fun BankingAccessSheet(
             }
         }
     }
-    if (confirmingRevoke && activeGrant != null)
+    if (confirmingRevoke && activeGrant != null) {
         OkouConfirmationDialog(
             title = stringResource(R.string.banking_revoke_title),
             confirm = stringResource(R.string.banking_revoke),
@@ -222,11 +212,12 @@ internal fun BankingAccessSheet(
         ) {
             Text(stringResource(R.string.banking_revoke_body))
         }
+    }
 }
 
 private val bankingFormStatusLabels =
     listOf(
-        R.string.banking_followup_unconfirmed,
+        R.string.chat_connector_followup_failed,
         R.string.banking_write_failed,
         R.string.banking_read_failed,
         R.string.conversation_action_followup_sent,

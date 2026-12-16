@@ -34,41 +34,38 @@ internal fun BrowserAuthorizationCard(
         ConversationUnavailableActionCard(modifier)
         return
     }
-    val readyToAllow = entry.approval == ApprovalState.Ready
+    val readyToAllow =
+        entry.approval == ApprovalState.Ready || entry.approval == ApprovalState.ApplyFailed
     val readyToContinue =
-        entry.approval == ApprovalState.Authorized && entry.followup == FollowupState.Ready
+        entry.approval == ApprovalState.Authorized &&
+            request.prompt != null &&
+            entry.followup.canSend
     val status =
         when (entry.approval) {
             ApprovalState.Authorized ->
                 followupStatusCopy(
                     entry.followup,
                     sendingRes = R.string.conversation_action_access_sending_followup,
-                    unconfirmedRes = R.string.conversation_action_access_followup_unconfirmed,
-                )
-                    ?: when (entry.followup) {
-                        FollowupState.Idle,
-                        FollowupState.Ready ->
-                            ActionStatusNote(R.string.conversation_browser_allowed)
-                        else -> null
-                    }
+                    failedRes = R.string.conversation_action_access_followup_failed,
+                ) ?: ActionStatusNote(R.string.conversation_browser_allowed)
             ApprovalState.ReadFailed -> ActionStatusNote(R.string.conversation_browser_read_failed)
             ApprovalState.Applying -> ActionStatusNote(R.string.conversation_browser_approving)
-            ApprovalState.RetryApply ->
-                ActionStatusNote(R.string.conversation_browser_unconfirmed, error = true)
+            ApprovalState.ApplyFailed ->
+                ActionStatusNote(R.string.conversation_browser_allow_failed, error = true)
             ApprovalState.Canceled -> ActionStatusNote(R.string.conversation_action_cancelled)
             else -> null
         }
     ConversationActionCard(
         R.string.conversation_browser_title,
         modifier,
-        R.string.conversation_browser_description.takeIf { readyToAllow },
+        R.string.conversation_browser_description.takeIf { entry.approval == ApprovalState.Ready },
         testTag = "conversation_browser_authorization",
     ) {
         if (entry.approval == ApprovalState.Reading) {
             ConversationActionSkeleton(request, "conversation_browser_skeleton")
         }
         status?.let { ConversationActionNote(it) }
-        if (readyToAllow || readyToContinue || entry.approval == ApprovalState.RetryApply) {
+        if (readyToAllow || readyToContinue) {
             ConversationActionButtons {
                 Button(onClick = { model.allow(request) }) {
                     val label =

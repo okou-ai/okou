@@ -1,6 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.Authorization
 import ai.okou.android.chat.ConnectorConversationAction.Policy
@@ -8,13 +11,175 @@ import androidx.annotation.StringRes
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+internal enum class ConnectorCardPhase {
+    Initial,
+    Reading,
+    Ready,
+    Applying,
+    Applied,
+    ReadFailed,
+    ApplyFailed,
+    Unavailable,
+}
+
+internal interface ConnectorCardEntry {
+    val request: ConnectorConversationRequest
+    val phase: Phase
+    val followup: FollowupState
+}
+
+internal fun ApiFailure.isConnectorUnavailable(): Boolean =
+    this is ApiFailure.Http && status in setOf(403, 404)
+
+internal class ConnectorCardBook<E : ConnectorCardEntry>(
+    composer: ChatComposerService,
+    private val onAccepted: (String) -> Unit,
+    private val onSessionFailure: (ApiFailure) -> Unit,
+    private val scope: CoroutineScope,
+    private val history: StateFlow<ConversationUiState>?,
+    private val claims: ConnectorCardClaims,
+    private val withOutcome: (E, Phase, FollowupState) -> E,
+    private val onPrepare: (String, ConnectorConversationRequest) -> Unit,
+    private val onPrune: (String) -> Unit,
+    private val normalize: (E) -> E = { it },
+    private val canReconcile: (E) -> Boolean = {
+        it.request.prompt != null && it.phase != Phase.Unavailable
+    },
+) {
+    private val continuation = ChatActionContinuation(composer, history)
+    val cards = ConversationCardTracker<String>(scope)
+    private val mutable = MutableStateFlow<Map<String, E>>(emptyMap())
+    val entries = mutable.asStateFlow()
+
+    fun currentEntry(id: String): E? = entries.value[id]?.let { reconcile(id, it) }
+
+    fun observeEntry(id: String): Flow<E?> =
+        mutable.observeEntry(id, null, history) { entry, ui ->
+            entry?.let { reconcile(id, it, ui) }
+        }
+
+    fun reconcile(id: String, entry: E, ui: ConversationUiState? = history?.value): E {
+        val prepared = normalize(entry)
+        if (!canReconcile(prepared)) return prepared
+        val next =
+            prepared.followup.reconcile(continuation.recorded(prepared.request.threadId, id, ui))
+        return if (next == prepared.followup) prepared
+        else withOutcome(prepared, Phase.Applied, next)
+    }
+
+    fun put(id: String, entry: E): E {
+        val settled = reconcile(id, entry)
+        mutable.update { if (it[id] == settled) it else it + (id to settled) }
+        cards.markActive(id)
+        return settled
+    }
+
+    fun claim(id: String, request: ConnectorConversationRequest): Boolean =
+        claims.claim(id, request)
+
+    fun launchRead(id: String, entry: E, load: suspend (E) -> E) {
+        put(id, withOutcome(entry, Phase.Reading, entry.followup))
+        scope.launch {
+            try {
+                val loaded =
+                    readWithBoundedRetry({ scope.isActive }) {
+                        if (!cards.isVisible(id)) return@readWithBoundedRetry entry
+                        load(entry)
+                    }
+                val current = entries.value[id] ?: return@launch
+                if (current.phase == Phase.Reading && current.followup == FollowupState.Idle) {
+                    if (!publishRecorded(id, loaded)) put(id, loaded)
+                }
+            } catch (error: ApiFailure) {
+                val current = entries.value[id]
+                if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle) {
+                    return@launch
+                }
+                if (!publishRecorded(id, entry)) {
+                    val phase =
+                        if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ReadFailed
+                    put(id, withOutcome(entry, phase, entry.followup))
+                }
+                report(error)
+            } finally {
+                drainRefresh(id, entry.request)
+            }
+        }
+    }
+
+    fun drainRefresh(id: String, request: ConnectorConversationRequest) {
+        if (cards.takePending(id) && cards.isVisible(id)) onPrepare(id, request)
+        onPrune(id)
+    }
+
+    fun refreshVisible(matches: (String, E) -> Boolean) {
+        for (id in cards.visibleKeys) {
+            val entry = entries.value[id] ?: continue
+            if (matches(id, entry)) onPrepare(id, entry.request)
+        }
+    }
+
+    fun publishRecorded(id: String, entry: E): Boolean {
+        if (entry.request.prompt == null) return false
+        val recorded = continuation.recorded(entry.request.threadId, id) ?: return false
+        put(id, withOutcome(entry, Phase.Applied, entry.followup.reconcile(recorded)))
+        return true
+    }
+
+    suspend fun sendFollowup(id: String, entry: E, prompt: String) {
+        try {
+            val delivery = continuation.send(entry.request.threadId, id, prompt)
+            val published = put(id, withOutcome(entry, Phase.Applied, delivery.toFollowupState()))
+            if (published.followup == FollowupState.Sent) onAccepted(entry.request.threadId)
+        } catch (error: ApiFailure) {
+            put(id, withOutcome(entry, Phase.Applied, FollowupState.Failed))
+            report(error)
+        }
+    }
+
+    fun launchFollowup(id: String, entry: E, prompt: String) {
+        put(id, withOutcome(entry, Phase.Applied, FollowupState.Sending))
+        scope.launch {
+            try {
+                sendFollowup(id, entry, prompt)
+            } finally {
+                drainRefresh(id, entry.request)
+            }
+        }
+    }
+
+    fun isBusyOffscreen(id: String, entry: E): Boolean =
+        cards.isVisible(id) ||
+            entry.phase == Phase.Reading ||
+            cards.hasPending(id) ||
+            entry.followup == FollowupState.Sending
+
+    fun evict(id: String, retain: Boolean) {
+        val evicted = cards.keyToEvict(id, retain) ?: return
+        var removed: E? = null
+        mutable.update { current ->
+            removed = current[evicted]
+            current - evicted
+        }
+        removed?.let { claims.release(evicted, it.request) }
+    }
+
+    fun report(error: ApiFailure) {
+        if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+    }
+}
 
 @Composable
 internal fun ConnectorConversationCard(
@@ -46,20 +211,6 @@ internal fun ConnectorConversationCard(
 }
 
 @Composable
-internal fun rememberConnectorCardRegistration(
-    id: String,
-    request: ConnectorConversationRequest,
-    model: ConnectorCardStore<*>,
-): Boolean {
-    var accepted by remember(id, model, request) { mutableStateOf(true) }
-    LifecycleResumeEffect(id, model, request) {
-        accepted = model.activate(id, request)
-        onPauseOrDispose { model.deactivate(id) }
-    }
-    return accepted
-}
-
-@Composable
 internal fun ConnectorCardFooter(
     id: String,
     phase: Phase,
@@ -74,7 +225,7 @@ internal fun ConnectorCardFooter(
         followupStatusCopy(
             followup,
             sendingRes = R.string.chat_connector_sending,
-            unconfirmedRes = R.string.chat_connector_followup_failed,
+            failedRes = R.string.chat_connector_followup_failed,
         )
             ?: when (phase) {
                 Phase.Reading ->
@@ -84,7 +235,6 @@ internal fun ConnectorCardFooter(
                 Phase.ApplyFailed ->
                     ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
                 Phase.Applied -> ActionStatusNote(applied)
-                Phase.CheckingPolicy -> ActionStatusNote(R.string.conversation_action_checking)
                 Phase.Applying -> ActionStatusNote(R.string.chat_connector_saving)
                 else -> null
             }
@@ -96,16 +246,22 @@ internal fun ConnectorCardFooter(
         ConversationActionSkeleton(id, "connector-conversation-skeleton")
     }
 
-    if (
-        button != null &&
-            followup == FollowupState.Idle &&
-            (phase == Phase.Ready ||
-                phase == Phase.ApplyFailed ||
-                phase == Phase.Reading && hasDetails)
-    ) {
+    val retryFollowup = phase == Phase.Applied && followup == FollowupState.Failed
+    val actionLabel = if (retryFollowup) R.string.conversation_action_continue else button
+    val showButton =
+        actionLabel != null &&
+            (retryFollowup ||
+                followup == FollowupState.Idle &&
+                    (phase == Phase.Ready ||
+                        phase == Phase.ApplyFailed ||
+                        phase == Phase.Reading && hasDetails))
+    if (showButton) {
         ConversationActionButtons {
-            Button(onClick = onClick, enabled = phase != Phase.Reading && enabled) {
-                Text(stringResource(button))
+            Button(
+                onClick = onClick,
+                enabled = retryFollowup || phase != Phase.Reading && enabled,
+            ) {
+                Text(stringResource(actionLabel))
             }
         }
     }

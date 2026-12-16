@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -80,7 +81,7 @@ internal fun ConnectorPolicyApprovalCard(
                 entry?.member?.let { member ->
                     ConversationActionText(member.label)
                     member.identity?.let { ConversationActionText(it) }
-                    if (!member.enabled && !followup.isSettled) {
+                    if (!member.enabled && !followup.isReceipt) {
                         ConversationActionText(stringResource(R.string.chat_connector_member_scope))
                     }
                     if (member.reconnectRequired) {
@@ -139,10 +140,14 @@ internal fun ConnectorPolicyApprovalCard(
             applied = R.string.chat_connector_saved,
             button = button,
         ) {
-            when (action) {
-                is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
-                is Permissions ->
-                    cards.showOverlay(ConversationCardOverlay.Permissions(id, request))
+            if (phase == Phase.Applied && followup == FollowupState.Failed) {
+                model.retryFollowup(id)
+            } else {
+                when (action) {
+                    is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
+                    is Permissions ->
+                        cards.showOverlay(ConversationCardOverlay.Permissions(id, request))
+                }
             }
         }
     }
@@ -153,8 +158,9 @@ internal fun ConnectorPolicyApprovalStore.activeEntry(
     id: String,
     request: ConnectorConversationRequest,
 ): ConnectorPolicyApprovalStore.Entry? {
-    if (!rememberConnectorCardRegistration(id, request, this)) {
-        return ConnectorPolicyApprovalStore.Entry(request, Phase.Unavailable)
+    LifecycleResumeEffect(id, this, request) {
+        activate(id, request)
+        onPauseOrDispose { deactivate(id) }
     }
     val entry by
         remember(this, id) { observeEntry(id) }
@@ -171,7 +177,7 @@ internal fun PermissionReviewSheet(
 ) {
     var chosenDuration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
     val duration = entry.selectedDuration ?: chosenDuration
-    val busy = entry.phase == Phase.CheckingPolicy || entry.phase == Phase.Applying
+    val busy = entry.phase == Phase.Applying
     val reading = entry.phase == Phase.Reading
     val needed = entry.needsPolicyChange
     val canConfirm = needed || entry.request.prompt != null
@@ -261,8 +267,7 @@ internal fun PermissionReviewSheet(
             }
         }
         when (entry.phase) {
-            Phase.Reading,
-            Phase.CheckingPolicy ->
+            Phase.Reading ->
                 ConversationActionNote(
                     stringResource(R.string.conversation_action_checking),
                     announced = true,

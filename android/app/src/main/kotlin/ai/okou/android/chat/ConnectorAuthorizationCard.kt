@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -42,9 +43,9 @@ internal fun ConnectorAuthorizationCard(
         ConversationActionWithoutModel(modifier)
         return
     }
-    if (!rememberConnectorCardRegistration(id, request, model)) {
-        ConversationUnavailableActionCard(modifier)
-        return
+    LifecycleResumeEffect(id, model, request) {
+        model.activate(id, request)
+        onPauseOrDispose { model.deactivate(id) }
     }
     val card by
         remember(model, id) { model.observe(id) }
@@ -124,13 +125,6 @@ internal fun ConnectorAuthorizationCard(
         ) {
             ConversationActionText(stringResource(R.string.connector_connected))
         }
-        if (entry?.defaultAccountMismatch == true) {
-            ConversationActionNote(
-                stringResource(R.string.chat_connector_default_account_changed),
-                error = true,
-                announced = true,
-            )
-        }
         val button =
             if (reuseAccount)
                 R.string.conversation_action_continue.takeIf { request.prompt != null }
@@ -144,14 +138,18 @@ internal fun ConnectorAuthorizationCard(
             button = button,
             enabled = card.canOpenAuthorization,
         ) {
-            when (action) {
-                is Authorize -> model.openAuthorization(id, account)
-                is CustomAuthorization ->
-                    model.openCustomAuthorization(
-                        id,
-                        entry?.customConnector,
-                        entry?.customAccount,
-                    )
+            if (phase == Phase.Applied && followup == FollowupState.Failed) {
+                model.retryFollowup(id)
+            } else {
+                when (action) {
+                    is Authorize -> model.openAuthorization(id, account)
+                    is CustomAuthorization ->
+                        model.openCustomAuthorization(
+                            id,
+                            entry?.customConnector,
+                            entry?.customAccount,
+                        )
+                }
             }
         }
     }

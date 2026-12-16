@@ -16,7 +16,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -38,18 +37,13 @@ internal fun BankingActionCard(
     val card = model.activeCard(key, block.request)
     val state = card.workspace
     val followup = card.followup
-    val needsCheck = followup == FollowupState.Unconfirmed
     val matchesRequest = state.matches(block.request)
     val focus =
         rememberCardOverlayFocus(
             cards,
             key,
             busy = state.busy,
-            enabled =
-                !state.disabled &&
-                    state.status != null &&
-                    state.hasManageableAccounts &&
-                    (!needsCheck || matchesRequest),
+            enabled = !state.disabled && state.hasManageableAccounts,
         )
     val review = { focus.open(ConversationCardOverlay.Banking(key, block.request)) }
     if (state.disabled) {
@@ -59,25 +53,15 @@ internal fun BankingActionCard(
     ConversationActionCard(R.string.banking_title, modifier, testTag = "banking-action-card") {
         ConversationActionText(block.request.reason)
         ConversationActionText(stringResource(R.string.banking_scope))
-        if (state.status == null && state.reading)
+        if (state.status == null && state.reading) {
             ConversationActionSkeleton(key, "banking-skeleton")
-        else {
+        } else {
             BankingStatusNote(state, followup, block.request)
             val ready = !state.busy
-            val settled = followup.isSettled
-            val hasPrimary = needsCheck || state.status != null
-            val showManage = state.hasManageableAccounts && matchesRequest
-            if (hasPrimary || showManage) {
+            val settled = followup.isReceipt
+            if (state.status != null) {
                 ConversationActionButtons {
                     when {
-                        needsCheck ->
-                            Button(
-                                onClick = model::refresh,
-                                enabled = !state.reading && !state.busy,
-                            ) {
-                                Text(stringResource(R.string.conversation_action_check_status))
-                            }
-                        state.status == null -> Unit
                         matchesRequest && !settled ->
                             Button(
                                 onClick = { model.continueRequest(key, block.request) },
@@ -107,11 +91,11 @@ internal fun BankingActionCard(
                                 Text(stringResource(R.string.banking_review))
                             }
                     }
-                    if (showManage) {
+                    if (matchesRequest) {
                         OutlinedButton(
                             onClick = review,
                             modifier = Modifier.focusRequester(focus.requester),
-                            enabled = !state.busy,
+                            enabled = ready,
                         ) {
                             Text(stringResource(R.string.banking_manage))
                         }
@@ -130,13 +114,8 @@ internal fun BankingActionModel.activeCard(
     val card by
         remember(this, key, request) { observe(key, request) }
             .collectAsStateWithLifecycle(remember(this, key, request) { currentCard(key, request) })
-    // A paused split-screen window can still display the card and its sheet.
-    LifecycleStartEffect(this) {
-        startObservingExpiry()
-        onStopOrDispose { stopObservingExpiry() }
-    }
-    LifecycleResumeEffect(this, key, request) {
-        activate(key, request)
+    LifecycleResumeEffect(this, key) {
+        activate(key)
         onPauseOrDispose { deactivate(key) }
     }
     val launch = card.workspace.connectLaunch
@@ -161,12 +140,9 @@ internal fun BankingStatusNote(
 ) {
     val note =
         when {
-            followup == FollowupState.Unconfirmed ->
-                followupStatusCopy(
-                    followup,
-                    unconfirmedRes = R.string.banking_followup_unconfirmed,
-                )
             state.writeFailed -> ActionStatusNote(R.string.banking_write_failed, error = true)
+            followup == FollowupState.Failed && state.matches(request) ->
+                followupStatusCopy(followup, failedRes = R.string.chat_connector_followup_failed)
             else ->
                 followupStatusCopy(followup)
                     ?: when {

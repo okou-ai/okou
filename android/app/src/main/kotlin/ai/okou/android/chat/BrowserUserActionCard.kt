@@ -57,10 +57,11 @@ internal fun BrowserUserActionCard(
         } else {
             val loaded = checkNotNull(entry)
             BrowserActionStatus(loaded)
-            if (loaded.editor == null)
+            if (loaded.editor == null) {
                 BrowserActionButtons(loaded, model, focus.requester) {
                     focus.open(ConversationCardOverlay.Browser(request))
                 }
+            }
         }
     }
 }
@@ -89,10 +90,6 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
                 ActionStatusNote(R.string.browser_input_applying)
             entry.operation == BrowserActionOperation.Cancelling ->
                 ActionStatusNote(R.string.browser_input_cancelling)
-            entry.operation == BrowserActionOperation.FollowingUp &&
-                (entry.followup == FollowupState.Ready ||
-                    entry.followup == FollowupState.Unconfirmed) ->
-                ActionStatusNote(R.string.composer_sending)
             entry.problem == BrowserActionProblem.ReadFailed ->
                 ActionStatusNote(R.string.conversation_action_check_failed)
             entry.problem == BrowserActionProblem.WriteFailed ->
@@ -102,7 +99,8 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
             else ->
                 followupStatusCopy(
                     entry.followup,
-                    unconfirmedRes = R.string.browser_input_followup_unconfirmed,
+                    sendingRes = R.string.composer_sending,
+                    failedRes = R.string.chat_connector_followup_failed,
                 )
                     ?: when (entry.action?.state) {
                         ActionState.SUCCEEDED -> ActionStatusNote(R.string.browser_input_succeeded)

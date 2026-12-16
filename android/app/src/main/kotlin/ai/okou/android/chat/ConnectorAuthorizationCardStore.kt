@@ -18,8 +18,10 @@ import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorDefinition
 import java.util.Locale
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -27,16 +29,36 @@ import kotlinx.coroutines.launch
 
 internal class ConnectorAuthorizationCardStore(
     private val service: ConnectorService,
+    composer: ChatComposerService,
     private val overlayAuthorization: ConversationConnectorAuthorization,
-    session: ConnectorCardSession,
-    private val onCustomAuthorized: (String) -> Unit,
+    onAccepted: (String) -> Unit,
+    onSessionFailure: (ApiFailure) -> Unit,
+    private val scope: CoroutineScope,
+    private val onCustomAuthorized: (String) -> Unit = {},
+    history: StateFlow<ConversationUiState>? = null,
     monotonicClock: TimeSource = TimeSource.Monotonic,
-) : ConnectorCardStore<ConnectorAuthorizationCardStore.Entry>(session) {
+    claims: ConnectorCardClaims = ConnectorCardClaims(),
+) {
+    private val book =
+        ConnectorCardBook<Entry>(
+            composer = composer,
+            onAccepted = onAccepted,
+            onSessionFailure = onSessionFailure,
+            scope = scope,
+            history = history,
+            claims = claims,
+            withOutcome = { entry, phase, followup ->
+                entry.copy(phase = phase, followup = followup)
+            },
+            onPrepare = ::prepare,
+            onPrune = ::pruneInactive,
+        )
+
     internal val authorization: ConnectorModel
         get() = overlayAuthorization.connector
 
     internal val customAuthorization =
-        CustomConnectorAuthorization(service, scope, ::report, monotonicClock)
+        CustomConnectorAuthorization(service, scope, book::report, monotonicClock)
 
     sealed interface Review {
         data class Builtin(
@@ -61,8 +83,6 @@ internal class ConnectorAuthorizationCardStore(
         override val phase: Phase = Phase.Initial,
         override val followup: FollowupState = FollowupState.Idle,
         val review: Review? = null,
-        val connectedAccountId: String? = null,
-        val defaultAccountMismatch: Boolean = false,
     ) : ConnectorCardEntry {
         val action = request.action as Authorization
         val account
@@ -81,12 +101,6 @@ internal class ConnectorAuthorizationCardStore(
                     is CustomConnect -> (review as? Review.Custom)?.connected == true
                     is CustomReconnect -> false
                 }
-
-        override val retainWhenHidden
-            get() = defaultAccountMismatch
-
-        fun withAccount(account: ConnectorConnectionReview?) =
-            copy(review = (review as Review.Builtin).copy(account = account))
     }
 
     internal data class CardState(
@@ -106,16 +120,13 @@ internal class ConnectorAuthorizationCardStore(
         fun canReopen(id: String): Boolean = !presented && entryId == id
     }
 
+    val entries = book.entries
     private val panel = MutableStateFlow<AuthorizationPanel?>(null)
     val authorizing = panel.asStateFlow()
-    private var authorizationNavigationEpoch = 0
 
-    override fun initial(request: ConnectorConversationRequest) = Entry(request)
+    fun currentEntry(id: String): Entry? = book.currentEntry(id)
 
-    override fun Entry.withStatus(phase: Phase, followup: FollowupState) =
-        copy(phase = phase, followup = followup)
-
-    override fun hasOpenPanel(id: String) = panel.value?.entryId == id
+    fun observeEntry(id: String): Flow<Entry?> = book.observeEntry(id)
 
     fun currentCard(id: String) =
         projectCard(id, currentEntry(id), panel.value, overlayAuthorization.owner.value)
@@ -157,12 +168,7 @@ internal class ConnectorAuthorizationCardStore(
                         (panel.connectionId == null || connectionId == panel.connectionId)
                 ) {
                     clearAuthorizationPanel()
-                    val confirmed = entry.copy(connectedAccountId = connectionId)
-                    if (requested.connectionId == null && entry.request.prompt != null) {
-                        complete(id, confirmed, recheck = true)
-                    } else {
-                        complete(id, confirmed)
-                    }
+                    completeFollowup(id, entry)
                     pruneInactive(id)
                 } else if (!panel.presented) {
                     closeAuthorization()
@@ -186,12 +192,7 @@ internal class ConnectorAuthorizationCardStore(
                             connectionId.equals(panel.connectionId, ignoreCase = true))
                 ) {
                     clearAuthorizationPanel()
-                    val confirmed = entry.copy(connectedAccountId = connectionId)
-                    if (action is CustomConnect && entry.request.prompt != null) {
-                        complete(id, confirmed, recheck = true)
-                    } else {
-                        complete(id, confirmed)
-                    }
+                    completeFollowup(id, entry)
                     refreshSiblingCustomCards(
                         completedId = id,
                         connectorId =
@@ -207,10 +208,19 @@ internal class ConnectorAuthorizationCardStore(
         }
     }
 
+    internal fun activate(id: String, request: ConnectorConversationRequest) {
+        if (!book.cards.activate(id)) return
+        prepare(id, request)
+    }
+
+    fun deactivate(id: String) {
+        if (book.cards.deactivate(id)) pruneInactive(id)
+    }
+
     fun onChatChanges(changes: ChatChanges) {
         if (!changes.resync && !changes.connectorAccountAccess && changes.connectorSlugs.isEmpty())
             return
-        refreshVisible { _, entry ->
+        book.refreshVisible { _, entry ->
             changes.resync ||
                 when (val action = entry.action) {
                     is Authorize -> action.slug in changes.connectorSlugs
@@ -229,7 +239,28 @@ internal class ConnectorAuthorizationCardStore(
         }
     }
 
-    override suspend fun load(entry: Entry): Entry =
+    private fun prepare(id: String, request: ConnectorConversationRequest) {
+        val raw = entries.value[id]
+        if (raw != null && raw.request != request) return
+        if (!book.claim(id, request)) {
+            if (raw == null) book.put(id, Entry(request, phase = Phase.Unavailable))
+            return
+        }
+        if (raw?.phase == Phase.Reading || raw?.followup == FollowupState.Sending) {
+            book.cards.requestPending(id)
+            return
+        }
+        val entry = book.reconcile(id, raw ?: Entry(request))
+        if (entry.followup.isReceipt) {
+            if (entry != raw) book.put(id, entry)
+            return
+        }
+        if (entry.followup == FollowupState.Failed) return
+        if (entry.phase == Phase.Applied || entry.phase == Phase.Unavailable) return
+        book.launchRead(id, entry, ::load)
+    }
+
+    private suspend fun load(entry: Entry): Entry =
         when (val action = entry.action) {
             is Authorize -> {
                 val detail = service.detail(action.slug)
@@ -242,22 +273,12 @@ internal class ConnectorAuthorizationCardStore(
                 entry.copy(
                     phase = if (canContinue || canAuthorize) Phase.Ready else Phase.Unavailable,
                     review = Review.Builtin(detail.entry.name, detail.entry.icon, account),
-                    defaultAccountMismatch = entry.defaultAccountMismatch && account != null,
                 )
             }
             is CustomAuthorization -> {
                 val review = readCustom(action)
                 if (review == null) entry.copy(phase = Phase.Unavailable)
-                else
-                    entry.copy(
-                        phase = Phase.Ready,
-                        review = review,
-                        defaultAccountMismatch =
-                            action is CustomConnect &&
-                                entry.defaultAccountMismatch &&
-                                (if (review.connector.integrationManaged) review.connected
-                                else review.account != null),
-                    )
+                else entry.copy(phase = Phase.Ready, review = review)
             }
         }
 
@@ -279,7 +300,7 @@ internal class ConnectorAuthorizationCardStore(
     }
 
     internal fun openAuthorization(id: String, reviewedAccount: ConnectorConnectionReview?) {
-        val entry = entries.value[id] ?: return
+        val entry = currentEntry(id) ?: return
         val action = entry.action as? Authorize ?: return
         if (
             entry.phase != Phase.Ready ||
@@ -288,36 +309,25 @@ internal class ConnectorAuthorizationCardStore(
                 entry.reuseAccount && entry.request.prompt == null
         )
             return
-        preflight(id, entry) { input, navigationEpoch ->
-            val account = service.connection(action.slug, action.connectionId)
-            val updated = entry.withAccount(account).copy(defaultAccountMismatch = false)
-            if (publishReceipt(id, updated, input?.capture())) return@preflight
-            if (action.connectionId == null && reviewedAccount != account) {
-                put(id, updated)
-                return@preflight
-            }
-            if (action.connectionId == null && account?.connected == true) {
-                complete(id, updated.copy(connectedAccountId = account.id))
-                return@preflight
-            }
-            put(id, updated)
-            val latest = entries.value[id]
+        if (handleExistingPanel(id)) return
+        if (book.publishRecorded(id, entry)) return
+        if (entry.reuseAccount) {
             if (
-                latest?.phase != Phase.Ready ||
-                    latest.followup != FollowupState.Idle ||
-                    navigationEpoch != authorizationNavigationEpoch ||
-                    panel.value != null
-            )
-                return@preflight
-            if (
-                !overlayAuthorization.tryAcquire(
-                    ConversationAuthorizationOwner.ConnectorCard,
-                    action.slug,
-                )
-            )
-                return@preflight
-            panel.value = AuthorizationPanel(id, account?.id, builtinSlug = action.slug)
+                !overlayAuthorization.isAvailableFor(ConversationAuthorizationOwner.ConnectorCard)
+            ) {
+                return
+            }
+            completeFollowup(id, entry)
+            return
         }
+        if (
+            !overlayAuthorization.tryAcquire(
+                ConversationAuthorizationOwner.ConnectorCard,
+                action.slug,
+            )
+        )
+            return
+        panel.value = AuthorizationPanel(id, entry.account?.id, builtinSlug = action.slug)
     }
 
     internal fun openCustomAuthorization(
@@ -325,7 +335,7 @@ internal class ConnectorAuthorizationCardStore(
         reviewedConnector: CustomConnectorDefinition?,
         reviewedAccount: CustomConnectorAccountReview?,
     ) {
-        val entry = entries.value[id] ?: return
+        val entry = currentEntry(id) ?: return
         val action = entry.action
         if (action !is CustomAuthorization) return
         if (
@@ -337,95 +347,53 @@ internal class ConnectorAuthorizationCardStore(
             return
         }
         if (entry.reuseAccount && entry.request.prompt == null) return
-        preflight(id, entry) { input, navigationEpoch ->
-            val review = readCustom(action)
-            val updated = entry.copy(review = review, defaultAccountMismatch = false)
-            if (publishReceipt(id, updated, input?.capture())) return@preflight
-            if (review == null) {
-                put(id, entry.copy(phase = Phase.Unavailable))
-                return@preflight
-            }
-            val connector = review.connector
-            val account = review.account
-            val managedStatus = connector.managedStatus
-            if (action is CustomConnect) {
-                val statusChanged =
-                    if (connector.integrationManaged) {
-                        reviewedConnector?.integrationManaged != true ||
-                            reviewedConnector.managedStatus != managedStatus
-                    } else {
-                        reviewedConnector?.integrationManaged == true || reviewedAccount != account
-                    }
-                if (statusChanged) {
-                    put(id, updated)
-                    return@preflight
-                }
-                if (review.connected) {
-                    val confirmedId =
-                        if (connector.integrationManaged) managedStatus?.connectedAccountId
-                        else account?.id
-                    complete(id, updated.copy(connectedAccountId = confirmedId))
-                    return@preflight
-                }
-            }
-            put(id, updated)
-            val latest = entries.value[id]
+        if (handleExistingPanel(id)) return
+        if (book.publishRecorded(id, entry)) return
+        val connector = entry.customConnector ?: return
+        val account = entry.customAccount
+        if (entry.reuseAccount) {
             if (
-                latest?.phase != Phase.Ready ||
-                    latest.followup != FollowupState.Idle ||
-                    navigationEpoch != authorizationNavigationEpoch ||
-                    panel.value != null
+                !overlayAuthorization.isAvailableFor(ConversationAuthorizationOwner.ConnectorCard)
             ) {
-                return@preflight
+                return
             }
-            val targetConnectionId =
-                when (action) {
-                    is CustomReconnect -> action.connectionId
-                    is CustomConnect -> if (connector.integrationManaged) null else account?.id
-                }
-            if (
-                !overlayAuthorization.tryAcquireCustom(
-                    ConversationAuthorizationOwner.ConnectorCard,
-                    customAuthorization::canDismiss,
-                )
-            ) {
-                return@preflight
-            }
-            customAuthorization.open(connector, account, targetConnectionId)
-            panel.value = AuthorizationPanel(id, targetConnectionId)
+            completeFollowup(id, entry)
+            return
         }
+        val targetConnectionId =
+            when (action) {
+                is CustomReconnect -> action.connectionId
+                is CustomConnect -> if (connector.integrationManaged) null else account?.id
+            }
+        if (
+            !overlayAuthorization.tryAcquireCustom(
+                ConversationAuthorizationOwner.ConnectorCard,
+                customAuthorization::canDismiss,
+            )
+        ) {
+            return
+        }
+        customAuthorization.open(connector, account, targetConnectionId)
+        panel.value = AuthorizationPanel(id, targetConnectionId)
     }
 
-    private fun preflight(
-        id: String,
-        entry: Entry,
-        checkAccount: suspend (ChatActionContinuation.Input?, Int) -> Unit,
-    ) {
-        val current = panel.value
-        if (current != null) {
-            if (
-                current.canReopen(id) &&
-                    overlayAuthorization.overlays.show(ConversationAuthorizationOwner.ConnectorCard)
-            )
-                panel.value = current.copy(presented = true)
-            return
+    internal fun retryFollowup(id: String) {
+        val entry = currentEntry(id) ?: return
+        if (entry.phase != Phase.Applied || entry.followup != FollowupState.Failed) return
+        val prompt = entry.request.prompt ?: return
+        if (book.publishRecorded(id, entry)) return
+        book.launchFollowup(id, entry, prompt)
+    }
+
+    private fun handleExistingPanel(id: String): Boolean {
+        val current = panel.value ?: return false
+        if (
+            current.canReopen(id) &&
+                overlayAuthorization.overlays.show(ConversationAuthorizationOwner.ConnectorCard)
+        ) {
+            panel.value = current.copy(presented = true)
         }
-        if (!overlayAuthorization.isAvailableFor(ConversationAuthorizationOwner.ConnectorCard)) {
-            return
-        }
-        val navigationEpoch = authorizationNavigationEpoch
-        startRead(id, entry)
-        val actionId = id.takeIf { entry.request.prompt != null }
-        continuation.launchWithReceipt(scope, entry.request.threadId, actionId) { input ->
-            try {
-                if (publishReceipt(id, entry, input?.receipt())) return@launchWithReceipt
-                checkAccount(input, navigationEpoch)
-            } catch (error: ApiFailure) {
-                failAction(id, input, error)
-            } finally {
-                finishRead(id, entry.request)
-            }
-        }
+        return true
     }
 
     internal fun closeAuthorization() {
@@ -446,7 +414,6 @@ internal class ConnectorAuthorizationCardStore(
     }
 
     internal fun hideAuthorizationForNavigation() {
-        authorizationNavigationEpoch++
         val panel = panel.value ?: return
         if (
             overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard) &&
@@ -459,91 +426,14 @@ internal class ConnectorAuthorizationCardStore(
         }
     }
 
-    override suspend fun verifyFollowup(entry: Entry): Entry =
-        when (val action = entry.action) {
-            is CustomAuthorization -> verifyCustomFollowup(entry, action)
-            is Authorize -> {
-                val account = service.connection(action.slug, action.connectionId)
-                when {
-                    account?.connected == true && account.id == entry.connectedAccountId ->
-                        entry
-                            .withAccount(account)
-                            .copy(
-                                phase = Phase.Applied,
-                                followup = FollowupState.Sending,
-                            )
-                    action.connectionId == null || account?.connected == false ->
-                        entry
-                            .withAccount(account)
-                            .copy(
-                                phase = Phase.Ready,
-                                followup = FollowupState.Idle,
-                                connectedAccountId = null,
-                                defaultAccountMismatch =
-                                    action.connectionId == null &&
-                                        account != null &&
-                                        account.id != entry.connectedAccountId,
-                            )
-                    else -> entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
-                }
-            }
+    private fun completeFollowup(id: String, entry: Entry) {
+        val prompt = entry.request.prompt
+        if (prompt == null) {
+            book.put(id, entry.copy(phase = Phase.Applied))
+            return
         }
-
-    private suspend fun verifyCustomFollowup(entry: Entry, action: CustomAuthorization): Entry {
-        val review =
-            readCustom(action)
-                ?: return entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
-        val connector = review.connector
-        val account = review.account
-        if (connector.integrationManaged) {
-            val status = connector.requireManagedStatus()
-            val expected = entry.connectedAccountId
-            val matches =
-                status.connected &&
-                    (expected == null ||
-                        status.connectedAccountId == null ||
-                        status.connectedAccountId.equals(expected, ignoreCase = true))
-            return if (matches) {
-                entry.copy(
-                    phase = Phase.Applied,
-                    followup = FollowupState.Sending,
-                    review = review,
-                )
-            } else {
-                entry.copy(
-                    phase = Phase.Ready,
-                    followup = FollowupState.Idle,
-                    review = review,
-                    connectedAccountId = null,
-                    defaultAccountMismatch =
-                        status.connected &&
-                            expected != null &&
-                            status.connectedAccountId != null &&
-                            !status.connectedAccountId.equals(expected, ignoreCase = true),
-                )
-            }
-        }
-        return when {
-            account?.connected == true &&
-                account.id.equals(entry.connectedAccountId, ignoreCase = true) ->
-                entry.copy(
-                    phase = Phase.Applied,
-                    followup = FollowupState.Sending,
-                    review = review,
-                )
-            action is CustomConnect || account?.connected == false ->
-                entry.copy(
-                    phase = Phase.Ready,
-                    followup = FollowupState.Idle,
-                    review = review,
-                    connectedAccountId = null,
-                    defaultAccountMismatch =
-                        action is CustomConnect &&
-                            account != null &&
-                            !account.id.equals(entry.connectedAccountId, ignoreCase = true),
-                )
-            else -> entry.copy(phase = Phase.Unavailable, followup = FollowupState.Idle)
-        }
+        if (book.publishRecorded(id, entry)) return
+        book.launchFollowup(id, entry, prompt)
     }
 
     private fun refreshSiblingCustomCards(
@@ -551,22 +441,42 @@ internal class ConnectorAuthorizationCardStore(
         connectorId: String?,
         slug: String?,
     ) {
-        refreshVisible { otherId, other ->
+        book.refreshVisible { otherId, other ->
             otherId != completedId &&
                 when (val otherAction = other.action) {
                     is CustomConnect ->
                         (slug != null && otherAction.slug.equals(slug, ignoreCase = true)) ||
                             (connectorId != null &&
-                                other.customConnector?.id.equals(connectorId, ignoreCase = true))
+                                other.customConnector
+                                    ?.id
+                                    .equals(
+                                        connectorId,
+                                        ignoreCase = true,
+                                    ))
                     is CustomReconnect ->
                         (connectorId != null &&
-                            otherAction.customConnectorId.equals(connectorId, ignoreCase = true)) ||
+                            otherAction.customConnectorId.equals(
+                                connectorId,
+                                ignoreCase = true,
+                            )) ||
                             (slug != null &&
                                 other.customConnector?.slug.equals(slug, ignoreCase = true))
                     is Authorize -> false
                 }
         }
         connectorId?.let(onCustomAuthorized)
+    }
+
+    private fun pruneInactive(id: String) {
+        val raw = entries.value[id] ?: return
+        if (panel.value?.entryId == id || book.isBusyOffscreen(id, raw)) return
+        val entry = book.reconcile(id, raw)
+        val retain =
+            entry.followup.isReceipt ||
+                entry.followup == FollowupState.Failed ||
+                entry.phase == Phase.Applied ||
+                entry.phase == Phase.Unavailable
+        book.evict(id, retain)
     }
 }
 

@@ -36,7 +36,6 @@ internal constructor(
         Reading,
         Ready,
         ReadFailed,
-        CheckingReset,
         Applying,
         RetryApply,
         ResetDone,
@@ -82,12 +81,12 @@ internal constructor(
                 entry.account.label() != reviewed.label()
         )
             return
-        submitReset(request, entry, reviewed)
+        submitReset(request, entry)
     }
 
     internal fun retryReset(request: ResetRequest) {
         val entry = mutable.value[request] ?: return
-        if (entry.phase == Phase.RetryApply) submitReset(request, entry, reviewed = null)
+        if (entry.phase == Phase.RetryApply) submitReset(request, entry)
     }
 
     private fun refresh(request: ResetRequest) {
@@ -97,7 +96,6 @@ internal constructor(
         }
         when (mutable.value[request]?.phase) {
             Phase.Reading,
-            Phase.CheckingReset,
             Phase.Applying -> cards.requestPending(request)
             Phase.ResetDone -> refreshCompleted(request, mutable.value.getValue(request))
             else -> read(request)
@@ -140,29 +138,11 @@ internal constructor(
         }
     }
 
-    private fun submitReset(request: ResetRequest, entry: Entry, reviewed: SubscriptionItem?) {
-        val initial =
-            entry.copy(phase = if (reviewed == null) Phase.Applying else Phase.CheckingReset)
-        put(request, initial)
+    private fun submitReset(request: ResetRequest, entry: Entry) {
+        val submission = entry.copy(phase = Phase.Applying)
+        put(request, submission)
         scope.launch {
-            var submission = initial
             try {
-                if (reviewed != null) {
-                    val fresh =
-                        try {
-                            resetAccount(request)
-                        } catch (error: ApiFailure) {
-                            fail(request, entry, error, Phase.ReadFailed)
-                            return@launch
-                        }
-                    if (fresh?.canReset() != true || fresh.label() != reviewed.label()) {
-                        val phase = if (fresh == null) Phase.Unavailable else Phase.Ready
-                        put(request, Entry(phase, account = fresh))
-                        return@launch
-                    }
-                    submission = initial.copy(phase = Phase.Applying, account = fresh)
-                    put(request, submission)
-                }
                 val receipt = service.resetSubscription(request.accountId, request.idempotencyKey)
                 put(request, submission.copy(phase = Phase.ResetDone, outcome = receipt.outcome))
             } catch (error: ApiFailure) {

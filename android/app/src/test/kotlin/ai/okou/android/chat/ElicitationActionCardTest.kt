@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -273,7 +274,7 @@ class ElicitationActionCardTest {
     }
 
     @Test
-    fun unconfirmedSheetWriteUsesCheckStatusBeforeAllowingRetry() {
+    fun failedSheetWritePreservesDraftAndAllowsDirectRetry() {
         val form =
             elicitationFixtureRequest(
                 listOf(""""name":{"type":"string","title":"Display name"}""")
@@ -288,29 +289,29 @@ class ElicitationActionCardTest {
         compose.onNodeWithText("Note 6").performScrollTo()
         api.send = { throw ApiFailure.Network(IOException("Response lost")) }
         compose.onNodeWithText("Submit").performClick()
-        await("Check status")
+        await("Couldn’t submit your response. Try again.")
         val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
         compose
             .onNode(
-                hasText("Couldn’t confirm your response. Check status before trying again.") and
+                hasText("Couldn’t submit your response. Try again.") and
                     hasAnyAncestor(hasTestTag("elicitation-action-card")),
                 useUnmergedTree = true,
             )
-            .assertTextColor(colors.onSurfaceVariant)
+            .assertTextColor(colors.error)
         val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
         compose
-            .onNode(
-                hasText("Couldn’t confirm your response. Check status before trying again.") and
-                    inSheet,
-            )
+            .onNode(hasText("Couldn’t submit your response. Try again.") and inSheet)
             .assertIsDisplayed()
-        compose.onNode(hasText("Check status") and inSheet).performClick()
-        await("Submit")
+        compose.onNodeWithText("Check status").assertDoesNotExist()
         api.send = {}
-        compose.onNodeWithText("Submit").performClick()
+        compose.onNode(hasText("Submit") and inSheet).assertIsEnabled().performClick()
         await("Response submitted")
         compose.runOnIdle {
             assertEquals(2, api.writes.size)
+            assertEquals(
+                listOf(form.requestId, form.requestId),
+                api.writes.map { it.clientEventId },
+            )
             assertTrue(api.writes.last().prompt.orEmpty().contains(""""name":"Ada""""))
         }
     }
@@ -324,7 +325,41 @@ class ElicitationActionCardTest {
         compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
     }
 
-    private fun render(enabled: suspend () -> Boolean = { true }, content: @Composable () -> Unit) {
+    @Test
+    fun passiveReceiptClosingSheetUnblocksOpeningAnotherFormAfterChatSwitch() {
+        val formA =
+            elicitationFixtureRequest(
+                """"name":{"type":"string","title":"Display name"}""",
+                """"name"""",
+            )
+        val formB =
+            formA.copy(
+                requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                threadId = "11111111-1111-4111-8111-111111111111",
+            )
+        val history = MutableStateFlow(ConversationUiState())
+        val activeForm = mutableStateOf(formA)
+        render(history = history) { ElicitationActionCard(activeForm.value) }
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+
+        history.value = historyWithInput(formA.threadId, formA.requestId, FollowupDelivery.Sent)
+        await("Response submitted")
+        compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
+
+        history.value = ConversationUiState()
+        activeForm.value = formB
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+    }
+
+    private fun render(
+        enabled: suspend () -> Boolean = { true },
+        history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
+        content: @Composable () -> Unit,
+    ) {
         val switches =
             WorkspaceFeatureSwitches({
                 if (enabled()) setOf("mcpFormElicitation") else emptySet()
@@ -336,7 +371,7 @@ class ElicitationActionCardTest {
                     ElicitationActionModel(
                         api,
                         switches,
-                        MutableStateFlow(ConversationUiState()),
+                        history,
                         {},
                         { throw it },
                         scope,

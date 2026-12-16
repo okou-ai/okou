@@ -7,29 +7,20 @@ import org.junit.Test
 
 class ConversationActionCardComponentsTest {
     @Test
-    fun followupStatusCopyReturnsNullForPreSendStates() {
-        val preSend =
-            listOf(
+    fun followupStatusCopyReturnsNullForIdle() {
+        assertNull(
+            followupStatusCopy(
                 FollowupState.Idle,
-                FollowupState.Checking,
-                FollowupState.CheckFailed,
-                FollowupState.Ready,
-            )
-        for (state in preSend) {
-            assertNull(
-                followupStatusCopy(
-                    state,
-                    sendingRes = R.string.conversation_action_access_sending_followup,
-                    unconfirmedRes = R.string.conversation_action_access_followup_unconfirmed,
-                ),
-            )
-        }
+                sendingRes = R.string.conversation_action_access_sending_followup,
+                failedRes = R.string.conversation_action_access_followup_failed,
+            ),
+        )
     }
 
     @Test
-    fun followupStatusCopyUsesOptionalResourcesForSendingAndUnconfirmed() {
+    fun followupStatusCopyUsesOptionalResourcesForSendingAndFailed() {
         assertNull(followupStatusCopy(FollowupState.Sending))
-        assertNull(followupStatusCopy(FollowupState.Unconfirmed))
+        assertNull(followupStatusCopy(FollowupState.Failed))
         assertEquals(
             ActionStatusNote(R.string.conversation_action_access_sending_followup, error = false),
             followupStatusCopy(
@@ -38,10 +29,10 @@ class ConversationActionCardComponentsTest {
             ),
         )
         assertEquals(
-            ActionStatusNote(R.string.banking_followup_unconfirmed, error = false),
+            ActionStatusNote(R.string.chat_connector_followup_failed, error = true),
             followupStatusCopy(
-                FollowupState.Unconfirmed,
-                unconfirmedRes = R.string.banking_followup_unconfirmed,
+                FollowupState.Failed,
+                failedRes = R.string.chat_connector_followup_failed,
             ),
         )
     }
@@ -51,10 +42,6 @@ class ConversationActionCardComponentsTest {
         assertEquals(
             ActionStatusNote(R.string.conversation_action_followup_sent, error = false),
             followupStatusCopy(FollowupState.Sent),
-        )
-        assertEquals(
-            ActionStatusNote(R.string.chat_followup_rejected, error = true),
-            followupStatusCopy(FollowupState.Refused),
         )
         assertEquals(
             ActionStatusNote(R.string.chat_followup_rejected, error = true),

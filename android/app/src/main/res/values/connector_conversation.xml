@@ -21,7 +21,6 @@
     <string name="chat_connector_saved">Request saved</string>
     <string name="chat_connector_saving">Saving request…</string>
     <string name="chat_connector_sending">Sending follow-up…</string>
-    <string name="chat_connector_followup_failed">Couldn’t confirm the follow-up.</string>
-    <string name="chat_connector_default_account_changed">The authorized account isn’t the default. Review the current default account before continuing.</string>
+    <string name="chat_connector_followup_failed">Couldn’t send the follow-up.</string>
     <string name="chat_connector_access_duration">Access duration</string>
 </resources>

@@ -14,8 +14,10 @@ internal enum class ConversationAuthorizationOwner : ConversationCardOverlay {
  * Coordinates exclusive ownership of the single chat-overlay [ConnectorModel] shared by connector
  * conversation cards and mail draft reconnect sheets, leaving the Connectors tab isolated.
  */
-internal class ConversationConnectorAuthorization(internal val connector: ConnectorModel) {
-    val overlays = ConversationCardOverlaySlot()
+internal class ConversationConnectorAuthorization(
+    internal val connector: ConnectorModel,
+    internal val overlays: ConversationCardOverlaySlot,
+) {
     private val mutableOwner = MutableStateFlow<ConversationAuthorizationOwner?>(null)
     val owner: StateFlow<ConversationAuthorizationOwner?> = mutableOwner.asStateFlow()
     private var customCanDismiss: (() -> Boolean)? = null

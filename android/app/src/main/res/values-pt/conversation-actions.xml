@@ -5,7 +5,7 @@
     <string name="conversation_browser_allow">Permitir navegador na nuvem</string>
     <string name="conversation_browser_read_failed">Não foi possível verificar esta solicitação de acesso.</string>
     <string name="conversation_browser_approving">Verificando o acesso ao navegador na nuvem…</string>
-    <string name="conversation_browser_unconfirmed">O acesso ao navegador na nuvem ainda não foi confirmado.</string>
+    <string name="conversation_browser_allow_failed">Não foi possível permitir o acesso ao navegador na nuvem.</string>
     <string name="conversation_browser_allowed">Acesso ao navegador na nuvem permitido</string>
     <string name="conversation_reset_title">Redefinir o uso do Codex</string>
     <string name="conversation_reset_reconnect">Reconecte esta conta do Codex para redefinir o uso.</string>

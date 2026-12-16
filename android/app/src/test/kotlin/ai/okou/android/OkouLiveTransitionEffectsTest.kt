@@ -905,7 +905,7 @@ internal class OkouLiveTransitionEffectsTest {
                 BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
             var interactive by mutableStateOf(false)
             try {
-                compose.runOnUiThread { model.activate(cardKey, bankingRequest) }
+                compose.runOnUiThread { model.activate(cardKey) }
                 compose.waitUntil(5_000) {
                     shadowOf(Looper.getMainLooper()).idle()
                     model.state.value.status != null

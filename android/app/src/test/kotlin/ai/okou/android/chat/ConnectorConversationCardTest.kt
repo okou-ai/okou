@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
@@ -58,7 +57,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,40 +124,29 @@ class ConnectorConversationCardTest {
             compose.onNode(hasTestTag("connector-sheet")).assertDoesNotExist()
             assertEquals(threadId, sent.single().threadId)
             assertEquals(
-                List(2) { "/api/connector-accounts/connections" to CONNECTOR_CALENDAR },
+                listOf("/api/connector-accounts/connections" to CONNECTOR_CALENDAR),
                 fixture.chatConnectorReads.toList(),
             )
         }
     }
 
     @Test
-    fun builtinContinueAndAutomaticFollowupWaitForConfirmationWhenTheDefaultChanges() {
+    fun builtinContinueFailedFollowupRetriesSameId() {
         ConnectorApiFixture().use { fixture ->
-            fixture.connectCalendarSecondary()
-            val sent =
-                renderBuiltinConnect(fixture, CONNECTOR_CALENDAR) {
-                    fixture.selectDefaultAccount(CONNECTOR_CALENDAR_PRIMARY)
-                }
+            val sent = renderBuiltinConnect(fixture, CONNECTOR_CALENDAR, failFirstSend = true)
             val continueButton = hasText("Continue") and hasClickAction()
             compose.waitUntilAtLeastOneExists(continueButton, 10_000)
             compose.onNodeWithText("工作日历").assertIsDisplayed()
 
-            fixture.selectDefaultAccount(CONNECTOR_CALENDAR_SECONDARY)
             compose.onNode(continueButton).performClick()
-            compose.waitUntilAtLeastOneExists(hasText("协作日历"), 10_000)
-            assertEquals(0, sent.size)
-            compose.onNode(continueButton).performClick()
-            compose.waitUntilAtLeastOneExists(hasText("工作日历"), 10_000)
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t send the follow-up."), 10_000)
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             compose
-                .onNodeWithText(
-                    "The authorized account isn’t the default. Review the current default account before continuing.",
-                    useUnmergedTree = true,
-                )
+                .onNodeWithText("Couldn’t send the follow-up.", useUnmergedTree = true)
                 .assertIsDisplayed()
                 .assertTextColor(colors.error)
             assertEquals(1, sent.size)
-            compose.onNode(continueButton).performClick()
+            compose.onNode(continueButton).assertIsEnabled().performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
 
             assertEquals(2, sent.size)
@@ -340,7 +327,7 @@ class ConnectorConversationCardTest {
     private fun renderBuiltinConnect(
         fixture: ConnectorApiFixture,
         slug: String,
-        beforeFirstFailedSend: (() -> Unit)? = null,
+        failFirstSend: Boolean = false,
     ): List<SendRequestVariant1> {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
         val link =
@@ -349,8 +336,7 @@ class ConnectorConversationCardTest {
             fixture.service,
             send = { request ->
                 sent += request
-                if (beforeFirstFailedSend != null && sent.size == 1) {
-                    beforeFirstFailedSend()
+                if (failFirstSend && sent.size == 1) {
                     throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
                 }
                 AcceptedInput(checkNotNull(request.threadId))
@@ -369,19 +355,11 @@ class ConnectorConversationCardTest {
     }
 
     @Test
-    fun continuingAfterMemberAccessIsRevokedRequiresExplicitApproval() {
+    fun approvingMemberAccessSendsSwitchFollowup() {
         ConnectorApiFixture().use { fixture ->
             val sent = CopyOnWriteArrayList<SendRequestVariant1>()
             val requestId = "30000000-0000-4000-8000-000000000001"
             val account = CONNECTOR_CALENDAR_PRIMARY
-            val block = memberApprovalBlock(requestId)
-            renderActionCard(fixture.service, block) { request ->
-                sent += request
-                AcceptedInput(checkNotNull(request.threadId))
-            }
-            val continueButton = hasText("Continue") and hasClickAction()
-            val allow = hasText("Allow for 1 hour") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(continueButton, 10_000)
             runBlocking {
                 fixture.service.setAccountPolicy(
                     CONNECTOR_CALENDAR,
@@ -389,14 +367,13 @@ class ConnectorConversationCardTest {
                     ConnectorAccountPolicyRequestPolicy.DENY,
                 )
             }
-
-            compose.onNode(continueButton).performClick()
-            compose.waitUntil(10_000) {
-                fixture.memberApprovals.isNotEmpty() ||
-                    compose.onAllNodes(allow).fetchSemanticsNodes().isNotEmpty()
+            val block = memberApprovalBlock(requestId)
+            renderActionCard(fixture.service, block) { request ->
+                sent += request
+                AcceptedInput(checkNotNull(request.threadId))
             }
-            assertEquals(emptyList<String>(), fixture.memberApprovals.toList())
-            assertEquals(0, sent.size)
+            val allow = hasText("Allow for 1 hour") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(allow, 10_000)
             compose.onNode(allow).performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
 
@@ -525,54 +502,6 @@ class ConnectorConversationCardTest {
         }
     }
 
-    @Test
-    fun receiptArrivingDuringMemberConfirmationSettlesTheCard() {
-        ConnectorApiFixture().use { fixture ->
-            val account = CONNECTOR_CALENDAR_PRIMARY
-            val requestId = "30000000-0000-4000-8000-000000000002"
-            val block = memberApprovalBlock(requestId)
-            val chat = memberApprovalChat()
-            val history = MutableStateFlow(ConversationUiState(thread = chat))
-            val releaseConfirmation = CompletableDeferred<Unit>()
-            val observations = AtomicInteger()
-            renderConversation(
-                fixture.service,
-                send = { error("A recorded continuation must not be sent again") },
-                history = history,
-                observeInput = { thread, event ->
-                    if (observations.incrementAndGet() > 1) releaseConfirmation.await()
-                    InputObservation(thread, event, null)
-                },
-            ) {
-                ConnectorConversationCard(block, "assistant-message", Modifier)
-            }
-
-            val continueButton = hasText("Continue") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(continueButton, 5_000)
-            runBlocking {
-                fixture.service.setAccountPolicy(
-                    CONNECTOR_CALENDAR,
-                    account,
-                    ConnectorAccountPolicyRequestPolicy.DENY,
-                )
-            }
-            compose.onNode(continueButton).performClick()
-            compose.waitUntil(5_000) { observations.get() == 2 }
-            compose.runOnIdle {
-                history.value =
-                    ConversationUiState(
-                        thread = chat,
-                        transcript = memberApprovalTranscript(requestId),
-                    )
-            }
-            compose.runOnIdle { releaseConfirmation.complete(Unit) }
-
-            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
-            compose.onNode(hasText("Allow for 1 hour") and hasClickAction()).assertDoesNotExist()
-            assertEquals(emptyList<String>(), fixture.memberApprovals.toList())
-        }
-    }
-
     private fun memberApprovalTranscript(
         requestId: String,
         role: HistoryRole = HistoryRole.User,
@@ -629,7 +558,7 @@ class ConnectorConversationCardTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun continuingAfterAPermissionIsRevokedRequiresExplicitApprovalAndDuration() {
+    fun revokedPermissionUpdatesOpenReviewAndDurationMenuSupportsKeyboardNavigation() {
         val keyboard = InstrumentationRegistry.getInstrumentation()
         keyboard.setInTouchMode(false)
         try {
@@ -637,11 +566,18 @@ class ConnectorConversationCardTest {
             val apiFixture = PermissionApi()
             apiFixture.setGrant("github", "repo:read")
             apiFixture.setGrant("slack", "messages:read")
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val sent = CopyOnWriteArrayList<SendRequestVariant1>()
             withPermissions(apiFixture) { service ->
-                renderActionCard(service, batchRequest()) { request ->
-                    sent += request
-                    AcceptedInput(checkNotNull(request.threadId))
+                renderConversation(
+                    service,
+                    send = { request ->
+                        sent += request
+                        AcceptedInput(checkNotNull(request.threadId))
+                    },
+                    invalidations = changes,
+                ) {
+                    ConnectorConversationCard(batchRequest(), "assistant-message", Modifier)
                 }
                 compose.waitUntilAtLeastOneExists(hasText("Review"), 10_000)
                 compose.onNodeWithText("Review").performSemanticsAction(SemanticsActions.OnClick) {
@@ -649,17 +585,12 @@ class ConnectorConversationCardTest {
                 }
                 compose.onNodeWithText("Continue").assertIsDisplayed()
                 apiFixture.setGrant("github", null)
+                compose.runOnIdle {
+                    check(changes.tryEmit(ChatChanges(connectorPermissions = true)))
+                }
 
-                compose.onNodeWithText("Continue").performSemanticsAction(
-                    SemanticsActions.OnClick,
-                ) {
-                    assertTrue(it())
-                }
                 val allow = hasText("Allow") and hasClickAction()
-                compose.waitUntil(10_000) {
-                    apiFixture.writes.isNotEmpty() ||
-                        compose.onAllNodes(allow).fetchSemanticsNodes().isNotEmpty()
-                }
+                compose.waitUntilAtLeastOneExists(allow, 10_000)
                 assertEquals(emptyList<String>(), apiFixture.writes.toList())
                 assertEquals(0, sent.size)
                 val duration = compose.onNodeWithText("Access duration")
@@ -728,33 +659,7 @@ class ConnectorConversationCardTest {
     }
 
     @Test
-    fun batchApprovalRequiresConfirmationWhenAnotherPermissionBecomesMissing() {
-        val apiFixture = PermissionApi()
-        apiFixture.setGrant("slack", "messages:read")
-        withPermissions(apiFixture) { service ->
-            renderActionCard(service, batchRequest()) { AcceptedInput(checkNotNull(it.threadId)) }
-            compose.waitUntilAtLeastOneExists(hasText("Review"), 10_000)
-            compose.onNodeWithText("Review").performClick()
-            compose.onNodeWithText("Currently allowed").assertIsDisplayed()
-            apiFixture.setGrant("slack", null)
-
-            compose.onNodeWithText("Allow").performClick()
-            compose.waitUntil(10_000) {
-                apiFixture.writes.isNotEmpty() ||
-                    compose.onAllNodes(hasText("Currently allowed")).fetchSemanticsNodes().isEmpty()
-            }
-            assertEquals(emptyList<String>(), apiFixture.writes.toList())
-
-            compose.onNodeWithText("Access duration").assertTextContains("24 hours").performClick()
-            compose.onNodeWithText("7 days").performClick()
-            compose.onNodeWithText("Allow").performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
-            assertEquals(listOf("github:7d", "slack:7d"), apiFixture.writes.toList())
-        }
-    }
-
-    @Test
-    fun batchResubmissionKeepsPriorGrantsAndAutomaticFollowupOnlyResendsTheMessage() {
+    fun batchResubmissionKeepsPriorGrantsAndFailedFollowupOnlyResendsTheMessage() {
         val apiFixture = PermissionApi(failFirstSlackWrite = true)
         val sent = CopyOnWriteArrayList<String>()
         withPermissions(apiFixture) { service ->
@@ -777,6 +682,11 @@ class ConnectorConversationCardTest {
             duration.assertIsNotEnabled().assertTextContains("24 hours")
             assertEquals(listOf("github:24h", "slack:24h"), apiFixture.writes.toList())
             compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t send the follow-up."), 10_000)
+            compose
+                .onNode(hasText("Continue") and hasClickAction())
+                .assertIsEnabled()
+                .performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
             assertEquals(
                 listOf("github:24h", "slack:24h", "slack:24h"),
@@ -976,16 +886,10 @@ class ConnectorConversationCardTest {
         invalidations: Flow<ChatChanges> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
         lifecycleOwner: LifecycleOwner = compose.activity,
-        observeInput: suspend (String, String) -> InputObservation = { thread, event ->
-            InputObservation(thread, event, null)
-        },
         content: @Composable () -> Unit,
     ) {
         val composer =
             object : ChatComposerService by TestChatComposerService() {
-                override suspend fun observeInput(threadId: String, eventId: String) =
-                    observeInput.invoke(threadId, eventId)
-
                 override suspend fun sendInput(request: SendRequestVariant1) = send(request)
             }
         compose.setContent {
@@ -993,13 +897,15 @@ class ConnectorConversationCardTest {
                 ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
             }
             val cards = viewModel {
-                ConversationActionCards.forTesting(invalidations) { scope ->
+                val overlays = ConversationCardOverlaySlot()
+                val overlay = ConversationConnectorAuthorization(auth, overlays)
+                ConversationActionCards.forTesting(invalidations, overlays) { scope ->
                     ConversationActionCardStores(
                         connectors =
                             ConnectorCardStores(
                                 service,
                                 composer,
-                                ConversationConnectorAuthorization(auth),
+                                overlay,
                                 {},
                                 { throw it },
                                 scope,
