@@ -14,7 +14,6 @@ export enum FeatureSwitchKey {
   MailBounceStatus = "mailBounceStatus",
   PresentationDeliveryActions = "presentationDeliveryActions",
   NewTemplate = "newTemplate",
-  ChatResponseFeedback = "chatResponseFeedback",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",

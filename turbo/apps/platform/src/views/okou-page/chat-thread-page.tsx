@@ -7531,7 +7531,7 @@ function PagedGroupActions({
           ) : undefined
         }
         responseFeedback={
-          switches?.[FeatureSwitchKey.ChatResponseFeedback] && feedbackRunId ? (
+          feedbackRunId ? (
             <ChatResponseFeedbackActions
               key={feedbackRunId}
               signals={thread.responseFeedback}
