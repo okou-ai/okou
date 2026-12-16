@@ -4,7 +4,7 @@ import {
   randomBytes,
   randomUUID,
 } from "node:crypto";
-import { createStore } from "ccstate";
+import { setupMembershipStore } from "./helpers/membership-store";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
@@ -33,7 +33,7 @@ import { feishuOauthRoutes } from "../feishu-oauth";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const memberships = createStore();
+const memberships = setupMembershipStore();
 
 const feishuConnectClient = setupApp({
   context,
@@ -96,7 +96,7 @@ interface SentMessage {
 }
 
 async function signIn(actor: Actor) {
-  await memberships.set(seedOrgMembership$, actor, context.signal);
+  await memberships().set(seedOrgMembership$, actor, context.signal);
   createRouteMocks(context).clerk.session(actor.userId, actor.orgId);
   return { authorization: "Bearer clerk-session" } as const;
 }

@@ -1,6 +1,6 @@
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { createStore } from "ccstate";
+import { setupMembershipStore } from "./helpers/membership-store";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import {
   createCipheriv,
@@ -41,7 +41,7 @@ import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 
 const context = testContext();
-const memberships = createStore();
+const memberships = setupMembershipStore();
 
 const LARK_API = "https://open.larksuite.com";
 const OFFICIAL = {
@@ -57,7 +57,7 @@ interface Member {
 }
 
 async function signIn(member: Member): Promise<{ authorization: string }> {
-  await memberships.set(
+  await memberships().set(
     seedOrgMembership$,
     { ...member, role: "member" },
     context.signal,

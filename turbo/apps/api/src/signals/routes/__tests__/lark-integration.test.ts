@@ -5,7 +5,7 @@ import {
   randomUUID,
 } from "node:crypto";
 
-import { createStore } from "ccstate";
+import { setupMembershipStore } from "./helpers/membership-store";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import {
   feishuConnectContract,
@@ -30,7 +30,7 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const memberships = createStore();
+const memberships = setupMembershipStore();
 
 const API_ORIGINS = {
   feishu: "https://open.feishu.cn",
@@ -43,7 +43,7 @@ interface Admin {
 }
 
 async function signIn(admin: Admin): Promise<{ authorization: string }> {
-  await memberships.set(
+  await memberships().set(
     seedOrgMembership$,
     { ...admin, role: "admin" },
     context.signal,
