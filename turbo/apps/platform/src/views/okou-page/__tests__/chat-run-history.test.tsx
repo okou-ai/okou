@@ -9,6 +9,7 @@ import {
   defaultBillingStatus,
 } from "../../../mocks/handlers/api-billing.ts";
 import { chatThreadEstimatesContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
@@ -821,7 +822,7 @@ test("the original usage panel ignores subagents when disabled", async () => {
   expect(panel.queryByText("Subagents")).toBeNull();
 });
 
-test("wide chat follows the active plan and run files until the pane narrows or the run ends", async () => {
+test("wide chat shows the plan and files alongside independent thinking updates across resizes", async () => {
   const run = crypto.randomUUID();
   const width = vi
     .spyOn(HTMLElement.prototype, "clientWidth", "get")
@@ -875,6 +876,17 @@ test("wide chat follows the active plan and run files until the pane narrows or 
     ],
     activeRunIds: [run],
   });
+  let summary = "Checking launch dates";
+  context.mocks.api(
+    chatThreadActivitySummaryContract.summarize,
+    ({ body, respond }) => {
+      return respond(200, {
+        runId: body.runId,
+        status: "available",
+        messages: [{ id: summary, text: summary }],
+      });
+    },
+  );
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, {
       artifacts: [
@@ -905,6 +917,7 @@ test("wide chat follows the active plan and run files until the pane narrows or 
     await screen.findByRole("complementary", { name: "Run activity" }),
   );
   await rail.findByText("Collect launch data");
+  await screen.findByText("Checking launch dates...");
   const workbook = await rail.findByText("launch.xlsx");
   expect(workbook.closest("button")).toBeInTheDocument();
   const archive = await rail.findByText("H08-refs.zip");
@@ -950,9 +963,14 @@ test("wide chat follows the active plan and run files until the pane narrows or 
       screen.queryByRole("complementary", { name: "Run activity" }),
     ).toBeNull();
   });
+  expect(screen.getByText("Checking launch dates...")).toBeVisible();
   width.mockReturnValue(1800);
   window.dispatchEvent(new Event("resize"));
   await screen.findByRole("complementary", { name: "Run activity" });
+  summary = "Matching launch records";
+  await expect(
+    screen.findByText("Matching launch records..."),
+  ).resolves.toBeVisible();
   service.completeRun();
   await waitFor(() => {
     expect(
