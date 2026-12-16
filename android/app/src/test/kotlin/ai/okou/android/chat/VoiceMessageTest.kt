@@ -11,7 +11,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -99,11 +98,11 @@ class VoiceMessageTest {
         assertEquals(VoiceAction.Draft, targets.hit(targets.send + Offset(0f, targets.radius + 1)))
         assertEquals(
             VoiceAction.Send,
-            voiceActionAtStop(VoiceAction.Send, 59_999, VoiceMaxWavSize - 2),
+            voiceActionAtStop(VoiceAction.Send, 59_999, MaxVoiceCaptureBytes - 2),
         )
         for (action in VoiceAction.entries) {
             assertEquals(VoiceAction.Draft, voiceActionAtStop(action, 60_000, 8192))
-            assertEquals(VoiceAction.Draft, voiceActionAtStop(action, 59_999, VoiceMaxWavSize))
+            assertEquals(VoiceAction.Draft, voiceActionAtStop(action, 59_999, MaxVoiceCaptureBytes))
         }
     }
 
@@ -140,22 +139,17 @@ class VoiceMessageTest {
     }
 
     @Test
-    fun waveLimitsAndLittleEndianSegmentPreserveSelection() {
+    fun waveEncodingAndCaptureLimitsUseMonoPcm16() {
         val wave = encodeVoiceWav(shortArrayOf(0, -1234, 32767, 1), 3)
         val data = ByteBuffer.wrap(wave).order(ByteOrder.LITTLE_ENDIAN)
         assertEquals(50, wave.size)
         assertEquals(VoiceSampleRate, data.getInt(24))
         assertEquals(6, data.getInt(40))
         assertEquals(-1234, data.getShort(46).toInt())
-        val full = ShortArray(VoiceSampleRate * VoiceSeconds)
+        val full = ShortArray(VoiceSampleRate * VoiceCaptureSeconds)
         val maximum = encodeVoiceWav(full, full.size)
-        assertEquals(VoiceMaxWavSize, maximum.size)
+        assertEquals(MaxVoiceCaptureBytes, maximum.size)
         assertEquals(60.0, wavDurationSeconds(maximum), 0.0)
-        val segment = voiceSegment(wave, "abc", 1, 2)
-        assertEquals(3, segment.parts.size)
-        val sink = Buffer()
-        segment.parts.last().body.writeTo(sink)
-        assertEquals("""{"before":"a","selected":"b","after":"c"}""", sink.readUtf8())
         val clip = DraftChatAttachment("clip", "voice.wav", "audio/wav", 42, voice = true)
         assertTrue(List(31) { clip }.canAddVoice(maximum.size.toLong()))
         assertFalse(List(32) { clip }.canAddVoice(1))

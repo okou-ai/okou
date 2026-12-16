@@ -18,11 +18,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal const val VoiceSeconds = 60
+internal const val VoiceCaptureSeconds = 60
 internal const val VoiceSampleRate = 16_000
 internal const val VoiceHeaderBytes = 44
 internal const val VoiceBytesPerSecond = VoiceSampleRate * 2
-internal const val VoiceMaxWavSize = VoiceHeaderBytes + VoiceBytesPerSecond * VoiceSeconds
+internal const val MaxVoiceCaptureBytes =
+    VoiceHeaderBytes + VoiceBytesPerSecond * VoiceCaptureSeconds
 
 internal enum class VoiceAction {
     Draft,
@@ -31,16 +32,15 @@ internal enum class VoiceAction {
 }
 
 internal fun voiceActionAtStop(action: VoiceAction?, elapsedMillis: Long, bytes: Int): VoiceAction =
-    if (elapsedMillis >= VoiceSeconds * 1000L || bytes >= VoiceMaxWavSize) VoiceAction.Draft
+    if (elapsedMillis >= VoiceCaptureSeconds * 1000L || bytes >= MaxVoiceCaptureBytes)
+        VoiceAction.Draft
     else action ?: VoiceAction.Draft
 
 internal data class VoiceResult(val wav: ByteArray, val action: VoiceAction)
 
-internal fun encodeVoiceWav(samples: ShortArray, size: Int): ByteArray {
-    require(size in 1..minOf(samples.size, VoiceSampleRate * VoiceSeconds))
-    val dataSize = size * 2
-    val buffer = ByteBuffer.allocate(VoiceHeaderBytes + dataSize).order(ByteOrder.LITTLE_ENDIAN)
-    buffer
+internal fun voiceWavHeader(dataSize: Int): ByteArray =
+    ByteBuffer.allocate(VoiceHeaderBytes)
+        .order(ByteOrder.LITTLE_ENDIAN)
         .put("RIFF".toByteArray())
         .putInt(36 + dataSize)
         .put("WAVEfmt ".toByteArray())
@@ -53,6 +53,13 @@ internal fun encodeVoiceWav(samples: ShortArray, size: Int): ByteArray {
         .putShort(16)
         .put("data".toByteArray())
         .putInt(dataSize)
+        .array()
+
+internal fun encodeVoiceWav(samples: ShortArray, size: Int): ByteArray {
+    require(size in 1..samples.size)
+    val dataSize = size * 2
+    val buffer = ByteBuffer.allocate(VoiceHeaderBytes + dataSize).order(ByteOrder.LITTLE_ENDIAN)
+    buffer.put(voiceWavHeader(dataSize))
     buffer.asShortBuffer().put(samples, 0, size)
     return buffer.array()
 }
@@ -72,9 +79,8 @@ internal suspend fun voicePreview(file: File): List<Float> =
         try {
             RandomAccessFile(file, "r").use { audio ->
                 val frames = (audio.length() - VoiceHeaderBytes) / 2
-                if (frames !in 1L..(VoiceSeconds * VoiceSampleRate).toLong())
-                    return@withContext emptyList()
-                val window = ByteArray(minOf(320, frames.toInt()) * 2)
+                if (frames <= 0L) return@withContext emptyList()
+                val window = ByteArray(minOf(320L, frames).toInt() * 2)
                 val pcm = ByteBuffer.wrap(window).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                 List(48) { index ->
                     audio.seek(VoiceHeaderBytes + (frames - pcm.capacity()) * index / 47 * 2)
@@ -126,7 +132,7 @@ internal class VoiceRecorder {
                     .setBufferSizeInBytes(maxOf(minimum, VoiceBytesPerSecond / 5))
                     .build()
             try {
-                val samples = ShortArray(VoiceSampleRate * VoiceSeconds)
+                val samples = ShortArray(VoiceSampleRate * VoiceCaptureSeconds)
                 if (requestedAction != null) return@withContext null
                 audio.startRecording()
                 check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
@@ -137,7 +143,7 @@ internal class VoiceRecorder {
                 while (requestedAction == null && size < samples.size) {
                     ensureActive()
                     val now = SystemClock.elapsedRealtime()
-                    if (now - start >= VoiceSeconds * 1000L) break
+                    if (now - start >= VoiceCaptureSeconds * 1000L) break
                     val count =
                         audio.read(
                             samples,

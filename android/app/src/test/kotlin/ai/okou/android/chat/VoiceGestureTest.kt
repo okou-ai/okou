@@ -129,7 +129,8 @@ class VoiceGestureTest {
         }
         fun widths(seconds: Int): List<Int> {
             compose.runOnIdle { elapsed = seconds }
-            val label = compose.activity.getString(R.string.voice_time, seconds, VoiceSeconds)
+            val label =
+                compose.activity.getString(R.string.voice_time, seconds, VoiceCaptureSeconds)
             val timers = compose.onAllNodesWithText(label)
             return List(2) { index ->
                 val layouts = mutableListOf<TextLayoutResult>()

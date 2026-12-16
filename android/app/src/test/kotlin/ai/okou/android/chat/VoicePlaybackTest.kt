@@ -80,6 +80,7 @@ internal class VoicePlaybackTest {
 
     @Test
     fun immediateCompletionAdvancesOnceAndPauseRetainsTheSecondPosition() {
+        players.defaultDurationMs = 150_000L
         players.onPrepare = { player ->
             if (player.currentUriString?.endsWith("/$first") == true) player.emitEnded()
         }
@@ -88,7 +89,7 @@ internal class VoicePlaybackTest {
             awaitPlaying(second)
             assertEquals(listOf(first, second), resolved)
             compose.onNodeWithText("Clip 2 of 2").assertIsDisplayed()
-            compose.runOnIdle { checkNotNull(players.current).seekTo(3_500L) }
+            compose.runOnIdle { checkNotNull(players.current).seekTo(83_500L) }
             compose
                 .onNodeWithContentDescription(compose.activity.getString(R.string.voice_pause))
                 .performClick()
@@ -98,7 +99,7 @@ internal class VoicePlaybackTest {
             awaitPlaying(second)
             compose.runOnIdle {
                 val resumed = checkNotNull(players.current)
-                assertEquals(3_500L, resumed.currentPosition)
+                assertEquals(83_500L, resumed.currentPosition)
                 resumed.emitEnded()
             }
             compose.onNodeWithText("Clip 1 of 2").assertIsDisplayed()

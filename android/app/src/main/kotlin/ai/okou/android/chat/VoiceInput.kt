@@ -92,7 +92,7 @@ internal class VoiceInput(
         val input = snapshot()
         val current = model.uiState.value
         if (current.draftKey(target) != draftKey || current.entry(target).pending != null) return
-        if (!current.attachments(target).canAddVoice(VoiceMaxWavSize.toLong())) {
+        if (!current.attachments(target).canAddVoice(MaxVoiceCaptureBytes.toLong())) {
             error = R.string.voice_limit
             return
         }

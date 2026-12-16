@@ -127,6 +127,72 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun editingDuringConversionKeepsTheClipAndRetryPreservesFilesAndMentions() =
+        check { service, _, create ->
+            val remote = ServerDraftTarget(CHAT_PERSONAL)
+            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
+            val file =
+                ChatAttachmentReference(
+                    "22222222-2222-4222-8222-222222222222",
+                    "Notes.txt",
+                    "text/plain",
+                    4L,
+                    "/notes",
+                )
+            val mention =
+                ComposerInlineMention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat"))
+            val text = "Old @Chat"
+            service.drafts[remote] =
+                plainDraftDocument(text, listOf(file, clip), mentions = listOf(mention))
+            val model = create(false, identity)
+            model.open(existing)
+            advanceUntilIdle()
+            val original = model.uiState.value.attachments(existing)
+            val recording = original.single { it.voice }
+            val editor = JournalEditor(TextFieldState(text, TextRange(0, 3)))
+            val result = CompletableDeferred<String>()
+            val speech =
+                object : VoiceService by Speech(null) {
+                    override suspend fun readClip(file: File?, fileId: String?) = wave
+
+                    override suspend fun dictate(
+                        wav: ByteArray,
+                        text: String,
+                        start: Int,
+                        end: Int,
+                    ) = result.await()
+                }
+            val voice =
+                VoiceInput(
+                    ComposerTextController(editor, model, existing),
+                    existing.key,
+                    speech,
+                    null,
+                ) {
+                    error("Conversion must not send")
+                }
+            voice.convert(recording)
+            runCurrent()
+            assertTrue(voice.converting)
+            editor.replace("$text!", TextRange(0, 3))
+            model.edit(existing, editor.text, listOf(mention))
+            result.complete("Updated")
+            advanceUntilIdle()
+            assertEquals("$text!", editor.text)
+            assertEquals(original, model.uiState.value.attachments(existing))
+            voice.convert(recording)
+            advanceUntilIdle()
+            assertEquals("Updated @Chat!", editor.text)
+            assertEquals(TextRange(7), editor.selection)
+            assertEquals(listOf(mention.shiftedBy(4)), model.uiState.value.mentions(existing))
+            assertEquals(
+                listOf(file),
+                model.uiState.value.attachments(existing).map { it.reference },
+            )
+            assertTrue(service.requests.isEmpty())
+        }
+
+    @Test
     fun directSendWaitsForPrivateClipAndDispatchesOnce() = check { service, _, create ->
         service.enableAttachments()
         val model = create(false, identity)

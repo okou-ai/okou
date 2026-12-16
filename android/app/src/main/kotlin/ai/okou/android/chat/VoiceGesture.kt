@@ -405,7 +405,7 @@ internal fun VoiceTimer(seconds: Int, large: Boolean = false) {
         (if (large) typography.displaySmall else typography.titleMedium).copy(
             fontFeatureSettings = "tnum",
         )
-    val sample = stringResource(R.string.voice_time, 0, VoiceSeconds)
+    val sample = stringResource(R.string.voice_time, 0, VoiceCaptureSeconds)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val width =
@@ -413,9 +413,9 @@ internal fun VoiceTimer(seconds: Int, large: Boolean = false) {
             with(density) { measurer.measure(sample, style, softWrap = false).size.width.toDp() }
         }
     Text(
-        stringResource(R.string.voice_time, seconds, VoiceSeconds),
+        stringResource(R.string.voice_time, seconds, VoiceCaptureSeconds),
         modifier = Modifier.width(width),
-        color = if (seconds >= VoiceSeconds - 10) colors.error else colors.onSurface,
+        color = if (seconds >= VoiceCaptureSeconds - 10) colors.error else colors.onSurface,
         style = style,
         textAlign = TextAlign.Center,
         softWrap = false,

@@ -101,7 +101,8 @@ Ask for microphone permission only after an explicit action. A tap starts
 inline recording. Stop keeps a draft and To text inserts an editable
 transcript. After granting permission for a hold, require a fresh press.
 Show a link to app settings after denial. Both modes use a foreground-only
-60-second limit. Show elapsed and maximum seconds together (08 / 60 s),
+60-second limit on Android capture only. Show elapsed and maximum
+seconds together (08 / 60 s),
 with the error color in the final ten seconds. Use tabular digits and reserve
 the localized timer width in both modes so the waveform and controls stay
 in place as seconds change. Use actual microphone levels.
@@ -143,8 +144,11 @@ and To text, and hide retry. Uploaded recordings still use private playback
 and conversion when their local copy is gone.
 An upload failure ends a release-to-send gesture. Retrying the upload does
 not send the message. Never restore a pending gesture or automatically resume recording.
-Keep synced recordings playable on re-entry. Dictation accepts WAV segments
-and uses the existing quota, transcription and polish contracts.
+Read, preview, play and send synced recordings at their full length.
+For WAV recordings longer than the transcription service's 75-second
+segment limit, transcribe in order with two seconds of overlap. Polish
+the recognized segments together and insert the result in one edit.
+If any segment fails, keep the whole recording and the current text.
 
 ### Voice transitions
 
