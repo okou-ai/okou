@@ -10,6 +10,7 @@ import {
   getSecretKmsClient,
   setSecretKmsClientForTests,
 } from "../../../../lib/secret-kms-client";
+import { handlers as defaultHandlers } from "../../../../mocks/handlers/index";
 import { server } from "../../../../mocks/server";
 
 const KEY_ID =
@@ -56,13 +57,16 @@ function registerSecretKmsHttp(configSource: "process" | "application"): void {
   mockOptionalEnv("AWS_SESSION_TOKEN", undefined);
   const dataKeys = new Map<string, string>();
   onTestFinished(() => {
-    server.resetHandlers(...previousHandlers);
+    // The live snapshot also includes this case's Clerk handlers.
+    server.resetHandlers(...defaultHandlers);
     setSecretKmsClientForTests(previousClient);
     restoreEnvironment();
     dataKeys.clear();
   });
   setSecretKmsClientForTests(undefined);
-  server.use(
+  // afterEach drops runtime overrides before run owners cancel their runs.
+  // Keep this handler and its data keys in the reset list until they finish.
+  server.resetHandlers(
     http.post("https://kms.us-west-2.amazonaws.com/", async ({ request }) => {
       const authorization = request.headers.get("authorization") ?? "";
       if (
@@ -106,6 +110,7 @@ function registerSecretKmsHttp(configSource: "process" | "application"): void {
       }
       return kmsResponse({ __type: "UnknownOperationException" }, 400);
     }),
+    ...previousHandlers,
   );
 }
 
