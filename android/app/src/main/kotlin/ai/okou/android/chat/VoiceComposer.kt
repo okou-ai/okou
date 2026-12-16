@@ -2,9 +2,14 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LiveTransitionLayer
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouLinearProgressIndicator
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberReducedMotion
+import ai.okou.android.retainLivePageContent
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +17,13 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +36,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -40,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -111,11 +124,75 @@ internal fun rememberVoiceControls(
     }
 }
 
+// Changes to upload progress or playback must not replace a live player.
+private data class VoicePanel(
+    val recording: VoiceCapture?,
+    val failure: Int,
+    val converting: Boolean,
+    val clipKeys: List<String>,
+    val summary: Boolean,
+)
+
 @Composable
-internal fun VoiceComposerStatus(input: VoiceInput?) {
-    val active = input?.capture
-    val failure = input?.error ?: 0
-    if (active != null && !active.holding) {
+internal fun VoiceComposerPanel(
+    input: VoiceInput?,
+    model: ChatComposerModel,
+    clips: List<DraftChatAttachment>,
+    enabled: Boolean,
+    summary: List<DraftChatAttachment>?,
+    openSummary: () -> Unit,
+) {
+    val panel =
+        VoicePanel(
+            input?.capture?.takeUnless { it.holding },
+            input?.error ?: 0,
+            input?.converting == true,
+            clips.map { it.key },
+            summary != null,
+        )
+    @Composable
+    fun Content(state: VoicePanel) {
+        val active = state == panel
+        val rows = retainLivePageContent(active, clips)
+        val overview = retainLivePageContent(active, summary)
+        Column(Modifier.fillMaxWidth()) {
+            VoiceComposerStatus(input, state)
+            if (overview != null) ChatDraftAttachmentSummary(overview, rows.size, openSummary)
+            else VoiceDrafts(input, model, rows, enabled) {}
+        }
+    }
+    if (rememberReducedMotion()) {
+        Content(panel)
+        return
+    }
+    key(input, LocalWindowInfo.current.containerSize) {
+        AnimatedContent(
+            targetState = panel,
+            transitionSpec = {
+                val enter = fadeIn(tween(OkouMotion.Short3, easing = OkouMotion.Enter))
+                val exit = fadeOut(tween(OkouMotion.Short3, easing = OkouMotion.Exit))
+                (enter togetherWith exit).using(SizeTransform { _, _ -> OkouMotion.ContentSize })
+            },
+            contentAlignment = Alignment.BottomStart,
+            label = "Voice composer",
+        ) { displayed ->
+            val active = displayed == panel
+            LiveTransitionLayer(
+                active,
+                if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED,
+                Modifier,
+            ) {
+                Content(displayed)
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
+    val active = state.recording
+    val failure = state.failure
+    if (active != null) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -161,7 +238,7 @@ internal fun VoiceComposerStatus(input: VoiceInput?) {
             }
         }
     }
-    if (input?.converting == true) {
+    if (state.converting) {
         Text(
             stringResource(R.string.voice_converting),
             Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics {
@@ -169,7 +246,7 @@ internal fun VoiceComposerStatus(input: VoiceInput?) {
             },
             style = MaterialTheme.typography.labelMedium,
         )
-        LinearProgressIndicator(Modifier.fillMaxWidth())
+        OkouLinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
     }
 }
 
@@ -187,7 +264,7 @@ internal fun VoiceDrafts(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        for (clip in clips) {
+        for (clip in clips) key(clip.key) {
             Surface(
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -231,17 +308,30 @@ internal fun VoiceDrafts(
                             input?.error = 0
                         }
                     }
-                    if (clip.failure == null && clip.reference == null) {
-                        LinearProgressIndicator(
-                            Modifier.align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp)
-                                .height(2.dp),
-                        )
-                    }
+                    VoiceUploadProgress(
+                        clip.failure == null && clip.reference == null,
+                        Modifier.align(Alignment.BottomCenter),
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VoiceUploadProgress(uploading: Boolean, modifier: Modifier) {
+    val bounds = Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(2.dp)
+    if (rememberReducedMotion()) {
+        if (uploading) OkouLinearProgressIndicator(modifier.then(bounds), reducedMotion = true)
+        return
+    }
+    AnimatedVisibility(
+        visible = uploading,
+        modifier = modifier,
+        enter = fadeIn(tween(OkouMotion.Short3, easing = OkouMotion.Enter)),
+        exit = fadeOut(tween(OkouMotion.Short3, easing = OkouMotion.Exit)),
+    ) {
+        OkouLinearProgressIndicator(bounds, reducedMotion = false)
     }
 }
 

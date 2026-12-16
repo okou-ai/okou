@@ -140,6 +140,22 @@ not send the message. Never restore a pending gesture or automatically resume re
 Keep synced recordings playable on re-entry. Dictation accepts WAV segments
 and uses the existing quota, transcription and polish contracts.
 
+### Voice transitions
+
+Use [shared motion](../shared/components.md#motion) above the editor. At
+1×, fade between the recorder, transcription, error, voice drafts and
+their summary over 150ms. Resize this area from the bottom over 250ms
+with standard easing. When it closes, immediately retire its controls
+from input and accessibility. Preserve the live editor, caret and IME.
+Insert the complete transcript in one edit and fade the result in place.
+
+Fade the hold surface in and out over 150ms. Interpolate the target
+colors over 150ms without moving the circles. Change the release action
+and provide haptic feedback immediately on crossing. Fade the new hint,
+mic or Send action, playback icon and upload status in their existing
+bounds over 150ms. Keep elapsed seconds and microphone samples live.
+Use static progress and apply the final state immediately at zero scale.
+
 ## Draft persistence
 
 Existing chats keep individual drafts of text, inline mentions, and attachments.
@@ -887,6 +903,11 @@ position throughout.
 - Fail one of several uploads through retry exhaustion. Try original
   manual retry, reselect, only failures, returning from skip confirmation,
   and confirming an unchanged skip set. Inspect layout in both themes.
+- At normal and zero animation scale, record, stop, convert a recording,
+  retry an upload and remove the last clip. Check the intermediate and
+  final heights, editor focus, and that only current controls are available.
+  Reverse a slide across both targets and release during the color change.
+  Verify the action at the release point runs once.
 - Fail a voice upload alone and in a draft with text, files and other
   recordings. Verify stable controls, playback, conversion and retry in
   both the editor and the attachment sheet. Send stays disabled with only

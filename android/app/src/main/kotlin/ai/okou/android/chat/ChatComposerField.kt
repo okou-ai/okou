@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.ConnectorAccountTarget
+import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
@@ -1039,12 +1040,25 @@ internal fun ChatComposerField(
                         )
                     }
                 }
-                VoiceComposerStatus(voice?.input)
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
                 val attachmentsOpen =
                     if (state.attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
                 LaunchedEffect(dismissOverlaysToken) {
                     if (dismissOverlaysToken > 0) attachmentsOpen?.value = false
+                }
+                val sheetOpen = attachmentsOpen?.value == true
+                val inline = !sheetOpen && layout.display == AttachmentDisplay.Inline
+                val summary = !sheetOpen && layout.display == AttachmentDisplay.Summary
+                if (voice != null || clips.isNotEmpty()) {
+                    VoiceComposerPanel(
+                        voice?.input,
+                        model,
+                        if (inline || summary) clips else emptyList(),
+                        editingEnabled,
+                        state.attachments.takeIf { summary && clips.isNotEmpty() },
+                    ) {
+                        attachmentsOpen?.value = true
+                    }
                 }
                 if (attachmentsOpen?.value == true)
                     ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
@@ -1053,15 +1067,12 @@ internal fun ChatComposerField(
                         }
                         if (attachments.isNotEmpty()) attachmentContent(0.dp)
                     }
-                else if (layout.display == AttachmentDisplay.Summary && attachmentsOpen != null)
-                    ChatDraftAttachmentSummary(state.attachments, clips.size) {
+                else if (summary && clips.isEmpty() && attachmentsOpen != null)
+                    ChatDraftAttachmentSummary(state.attachments, 0) {
                         attachmentsOpen.value = true
                     }
-                else if (layout.display == AttachmentDisplay.Inline) {
-                    VoiceDrafts(voice?.input, model, clips, editingEnabled) {}
-                    if (attachments.isNotEmpty())
-                        Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent(8.dp) }
-                }
+                else if (inline && attachments.isNotEmpty())
+                    Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent(8.dp) }
                 Row(
                     Modifier.fillMaxWidth()
                         .padding(start = focusOutline, end = if (wide) 4.dp else 5.dp),
@@ -1158,6 +1169,10 @@ internal fun ChatComposerField(
                                     .heightIn(
                                         min = minimumTextHeight,
                                         max = availableTextHeight,
+                                    )
+                                    .contentFade(
+                                        voice?.input?.insertions ?: 0,
+                                        resetKey = voice?.input,
                                     )
                                     .focusRequester(editorFocus)
                                     .onFocusChanged {
@@ -1301,16 +1316,19 @@ internal fun ChatComposerField(
                             LaunchedWhenInteractive(editorFocus) { editorFocus.requestFocus() }
                         }
                     }
-                    if (showMic) {
+                    val action = Modifier.focusRequester(sendFocus).contentFade(showMic)
+                    if (voice != null) {
                         VoiceMicButton(
                             voice.input::capture,
                             voice.request,
                             enabled =
                                 voiceAvailable &&
                                     (!voiceBusy || voice.input.capture?.holding == true),
-                            modifier = Modifier.focusRequester(sendFocus),
+                            modifier = action,
+                            visible = showMic,
                         )
-                    } else
+                    }
+                    if (!showMic)
                         FilledIconButton(
                             onClick = {
                                 controller.synchronize()
@@ -1324,7 +1342,7 @@ internal fun ChatComposerField(
                                 }
                             },
                             modifier =
-                                Modifier.focusRequester(sendFocus).semantics {
+                                action.semantics {
                                     contentDescription = sendLabel
                                 },
                             enabled = sendEnabled,

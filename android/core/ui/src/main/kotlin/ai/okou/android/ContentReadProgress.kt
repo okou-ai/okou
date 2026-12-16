@@ -65,7 +65,15 @@ private fun ReadProgressIndicator(@StringRes label: Int, announce: Boolean, anim
         } else {
             bounds.clearAndSetSemantics { hideFromAccessibility() }
         }
-    if (animated) {
+    OkouLinearProgressIndicator(modifier, reducedMotion = !animated)
+}
+
+@Composable
+internal fun OkouLinearProgressIndicator(
+    modifier: Modifier,
+    reducedMotion: Boolean = rememberReducedMotion(),
+) {
+    if (!reducedMotion) {
         LinearProgressIndicator(
             modifier = modifier,
             strokeCap = StrokeCap.Round,

@@ -5,6 +5,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
+import ai.okou.android.contentFade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -165,6 +166,7 @@ internal fun VoicePlayer(
         Icon(
             painterResource(if (active) R.drawable.ic_pause else R.drawable.ic_play_arrow),
             stringResource(if (active) R.string.voice_pause else R.string.voice_play),
+            modifier = Modifier.contentFade(active),
         )
     }
     val label =
@@ -174,7 +176,7 @@ internal fun VoicePlayer(
             seconds?.let { stringResource(R.string.voice_seconds, it) }
                 ?: stringResource(R.string.voice_message)
     Row(
-        modifier,
+        modifier.contentFade(status != null || failed, resetKey = owner),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

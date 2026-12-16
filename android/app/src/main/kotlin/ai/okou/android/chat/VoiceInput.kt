@@ -55,6 +55,9 @@ internal class VoiceInput(
     var converting by mutableStateOf(false)
         private set
 
+    var insertions by mutableIntStateOf(0)
+        private set
+
     var sending by mutableStateOf(false)
         private set
 
@@ -221,6 +224,7 @@ internal class VoiceInput(
                     model.edit(target, text, mentions)
                     editor.recordProgrammaticEdit(text)
                     if (clip != null) model.removeAttachment(clip.key)
+                    insertions++
                     inserted = true
                 } catch (cancelled: CancellationException) {
                     throw cancelled

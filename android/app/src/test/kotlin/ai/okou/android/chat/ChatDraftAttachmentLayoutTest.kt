@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.state.JournalEditor
@@ -11,12 +12,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -60,7 +64,13 @@ import org.robolectric.annotation.GraphicsMode
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ChatDraftAttachmentLayoutTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val scale = mutableFloatStateOf(1f)
+    private val motion =
+        object : MotionDurationScale {
+            override val scaleFactor: Float
+                get() = scale.floatValue
+        }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
     @get:Rule val temporary = TemporaryFolder()
 
     private val restoration = StateRestorationTester(compose)
@@ -151,6 +161,63 @@ internal class ChatDraftAttachmentLayoutTest {
     }
 
     @Test
+    fun voicePanelResizesFromTheEditorAndRetiresRemovedActionsImmediately() {
+        val clip = voiceReference(java.util.UUID.randomUUID().toString()).restoredAttachment()
+        val clips = mutableStateOf(listOf(clip))
+        withDraft(EditableComposerDraft()) { model ->
+            restoration.setContent {
+                OkouTheme {
+                    CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                        Box(Modifier.height(320.dp), contentAlignment = Alignment.BottomStart) {
+                            Box(Modifier.testTag("clips")) {
+                                VoiceComposerPanel(null, model, clips.value, true, null) {}
+                            }
+                        }
+                    }
+                }
+            }
+            fun bounds() = compose.onNodeWithTag("clips").fetchSemanticsNode().boundsInRoot
+            val delete = compose.onNodeWithContentDescription("Delete voice draft")
+            val full = bounds()
+            delete.assertIsDisplayed()
+            compose.mainClock.autoAdvance = false
+            try {
+                fun show(visible: Boolean) {
+                    compose.runOnIdle { clips.value = if (visible) listOf(clip) else emptyList() }
+                    compose.mainClock.advanceTimeBy(64)
+                    compose.waitForIdle()
+                }
+
+                show(false)
+                delete.assertDoesNotExist()
+                val closing = bounds()
+                assertTrue(closing.height > 0f && closing.height < full.height)
+                assertEquals(full.bottom, closing.bottom, 0f)
+                compose.mainClock.advanceTimeBy(300)
+                assertEquals(0f, bounds().height, 0f)
+
+                show(true)
+                val opening = bounds()
+                assertTrue(opening.height > 0f && opening.height < full.height)
+                assertEquals(full.bottom, opening.bottom, 0f)
+                compose.mainClock.advanceTimeBy(300)
+                assertEquals(full, bounds())
+                delete.assertIsDisplayed()
+
+                scale.floatValue = 0f
+                show(false)
+                delete.assertDoesNotExist()
+                assertEquals(0f, bounds().height, 0f)
+                show(true)
+                assertEquals(full, bounds())
+                delete.assertIsDisplayed()
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        }
+    }
+
+    @Test
     fun voiceRetryReplacesTheWaveformWithoutMovingTheControls() {
         val clip =
             DraftChatAttachment(
@@ -187,7 +254,7 @@ internal class ChatDraftAttachmentLayoutTest {
                 ) {
                     OkouTheme {
                         Box(Modifier.width(if (narrow.value) 320.dp else 360.dp).testTag("clips")) {
-                            VoiceDrafts(input, model, listOf(current.value), true) {}
+                            VoiceComposerPanel(input, model, listOf(current.value), true, null) {}
                         }
                     }
                 }

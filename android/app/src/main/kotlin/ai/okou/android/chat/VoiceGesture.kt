@@ -1,6 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.contentFade
+import ai.okou.android.rememberReducedMotion
+import ai.okou.android.retainLivePageContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,7 +37,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +50,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,7 +62,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -117,10 +130,13 @@ internal fun VoiceMicButton(
     request: (Boolean) -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    visible: Boolean = true,
 ) {
-    val haptic = LocalHapticFeedback.current
     var corner by remember { mutableStateOf(Offset.Zero) }
     var center by remember { mutableStateOf(Offset.Zero) }
+    VoiceOverlay(capture()?.takeIf { visible && it.holding }, center)
+    if (!visible) return
+    val haptic = LocalHapticFeedback.current
     val latestRequest by rememberUpdatedState(request)
     val currentCapture by rememberUpdatedState(capture)
     val label = stringResource(R.string.voice_record)
@@ -186,7 +202,6 @@ internal fun VoiceMicButton(
             modifier = Modifier.size(24.dp),
         )
     }
-    capture()?.takeIf { it.holding }?.let { VoiceOverlay(it, center) }
 }
 
 private object VoiceWindowPosition : PopupPositionProvider {
@@ -199,7 +214,24 @@ private object VoiceWindowPosition : PopupPositionProvider {
 }
 
 @Composable
-internal fun VoiceOverlay(capture: VoiceCapture, micOnScreen: Offset) {
+internal fun VoiceOverlay(held: VoiceCapture?, micOnScreen: Offset) {
+    val capture = retainLivePageContent(held != null, held) ?: return
+    val reduced = rememberReducedMotion()
+    val opacity = remember { Animatable(0f) }
+    val visible by remember { derivedStateOf { opacity.value > 0f } }
+    if (held == null && (!visible || reduced)) return
+    LaunchedEffect(held, reduced) {
+        val target = if (held == null) 0f else 1f
+        if (reduced) opacity.snapTo(target)
+        else
+            opacity.animateTo(
+                target,
+                tween(
+                    OkouMotion.Short3,
+                    easing = if (held == null) OkouMotion.Exit else OkouMotion.Enter,
+                ),
+            )
+    }
     // Keep input focus and the gesture stream on the original mic through the entire hold.
     Popup(
         popupPositionProvider = VoiceWindowPosition,
@@ -213,10 +245,17 @@ internal fun VoiceOverlay(capture: VoiceCapture, micOnScreen: Offset) {
         val colors = MaterialTheme.colorScheme
         // The platform can inset the popup below system bars independently of the activity.
         var popup by remember { mutableStateOf(Offset.Unspecified) }
+        val surface =
+            if (held != null) Modifier
+            else Modifier.clearAndSetSemantics { hideFromAccessibility() }
         BoxWithConstraints(
-            Modifier.fillMaxSize().background(colors.surface).onGloballyPositioned {
-                popup = it.positionOnScreen()
-            },
+            surface
+                .fillMaxSize()
+                .graphicsLayer { alpha = if (reduced) 1f else opacity.value }
+                .background(colors.surface)
+                .onGloballyPositioned {
+                    popup = it.positionOnScreen()
+                },
         ) {
             if (!popup.isSpecified || !micOnScreen.isSpecified) return@BoxWithConstraints
             val origin = micOnScreen - popup
@@ -281,7 +320,8 @@ internal fun VoiceOverlay(capture: VoiceCapture, micOnScreen: Offset) {
                     color = colors.onSurface,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    modifier =
+                        Modifier.contentFade(hint).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
             VoiceBubble(
@@ -315,14 +355,24 @@ internal fun VoiceOverlay(capture: VoiceCapture, micOnScreen: Offset) {
 private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, selected: Boolean) {
     val colors = MaterialTheme.colorScheme
     val diameter = with(LocalDensity.current) { (radius * 2).toDp() }
-    val foreground = if (selected) colors.onPrimary else colors.onSecondaryContainer
+    val target = if (selected) 1f else 0f
+    val highlight =
+        if (rememberReducedMotion()) target
+        else
+            animateFloatAsState(
+                    target,
+                    tween(OkouMotion.Short3, easing = OkouMotion.Standard),
+                    label = "Voice target",
+                )
+                .value
+    val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, highlight)
     Column(
         Modifier.absoluteOffset { (center - Offset(radius, radius)).round() }
             .size(diameter)
-            .background(if (selected) colors.primary else colors.secondaryContainer, CircleShape)
+            .background(lerp(colors.secondaryContainer, colors.primary, highlight), CircleShape)
             .border(
-                if (selected) 2.dp else 1.dp,
-                if (selected) colors.onPrimary else colors.outlineVariant,
+                (1f + highlight).dp,
+                lerp(colors.outlineVariant, colors.onPrimary, highlight),
                 CircleShape,
             )
             .padding(6.dp),
