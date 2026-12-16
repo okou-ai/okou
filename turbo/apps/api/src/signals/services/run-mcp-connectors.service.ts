@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import type { McpConnector } from "@okouai/api-contracts/contracts/mcp-connectors";
 import {
@@ -234,6 +235,7 @@ export function runMcpConnectorList(
         orgCustomConnectors,
         and(
           eq(orgCustomConnectors.orgId, activeAgentRuns.orgId),
+          customConnectorVisibleTo(activeAgentRuns.userId),
           inArray(orgCustomConnectors.id, connectorIds),
         ),
       )

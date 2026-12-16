@@ -4859,6 +4859,13 @@
       "when": 1797382857165,
       "tag": "1772_computer_reverification_entitlements",
       "breakpoints": true
+    },
+    {
+      "idx": 1773,
+      "version": "7",
+      "when": 1797389520120,
+      "tag": "1773_custom_connector_access",
+      "breakpoints": true
     }
   ]
 }

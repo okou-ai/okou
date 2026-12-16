@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "../services/custom-connector-access";
 import { command, computed, type Computed } from "ccstate";
 import {
   connectedConnectorsContract,
@@ -134,6 +135,7 @@ function connectedConnectorBriefs(
       .where(
         and(
           eq(orgCustomConnectors.orgId, owner.orgId),
+          customConnectorVisibleTo(owner.userId),
           exists(
             db
               .select({ id: connectors.id })

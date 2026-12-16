@@ -241,7 +241,7 @@ Notes
     ${CALLBACK_PROMPT_GUIDANCE}
   - OAuth app client secrets are definition-time configuration, matching UI
     creation, and should be kept in a temporary file that is never committed.
-  - Requires an organization admin.
+  - Members can create private definitions when custom connector sharing is enabled. Otherwise an organization admin is required.
 `,
   )
   .action(

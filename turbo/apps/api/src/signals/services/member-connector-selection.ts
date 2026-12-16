@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectors } from "@okouai/db/runtime/connector";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
@@ -100,6 +101,7 @@ export function memberConnectorSelectionQueries(
     .where(
       and(
         eq(orgCustomConnectors.orgId, owner.orgId),
+        customConnectorVisibleTo(owner.userId),
         eq(orgCustomConnectors.enabled, true),
         exists(
           builder

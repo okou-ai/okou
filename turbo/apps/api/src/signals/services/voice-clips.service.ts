@@ -27,39 +27,17 @@ const audioTypes = zEnum([
   "audio/x-aac",
 ]);
 
-type PrivateMediaRequest = {
+type VoiceClipRequest = {
   readonly orgId: string;
   readonly userId: string;
   readonly fileIds: readonly string[];
 };
 
-interface PrivateMedia {
+interface ResolvedVoiceClip {
   readonly bucket: string;
   readonly key: string;
   readonly size: number;
   readonly mimeType: string;
-}
-
-function ownedMedia(
-  args: PrivateMediaRequest,
-  row: PrivateAttachmentRow | undefined,
-): PrivateMedia | null {
-  const record =
-    row?.userId === args.userId && row.orgId === args.orgId
-      ? privateArtifactFromRow(row)
-      : null;
-  const size = record?.sizeBytes;
-  if (
-    !record ||
-    !record.isReady ||
-    !size ||
-    size < 0 ||
-    !Number.isSafeInteger(size)
-  ) {
-    return null;
-  }
-  const mimeType = record.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
-  return { bucket: record.bucket, key: record.key, size, mimeType };
 }
 
 export function voiceClipRequestError(fileIds: readonly string[]) {
@@ -70,32 +48,48 @@ export function voiceClipRequestError(fileIds: readonly string[]) {
 }
 
 export function resolveVoiceClipRecords(
-  args: PrivateMediaRequest,
+  args: VoiceClipRequest,
   records: ReadonlyMap<string, PrivateAttachmentRow>,
 ) {
-  const clips: PrivateMedia[] = [];
+  const clips: ResolvedVoiceClip[] = [];
   let total = 0;
   for (const id of args.fileIds) {
     const row = records.get(id.toLowerCase());
-    const clip = ownedMedia(args, row);
-    if (!clip) {
+    const record =
+      row?.userId === args.userId && row.orgId === args.orgId
+        ? privateArtifactFromRow(row)
+        : null;
+    const size = record?.sizeBytes;
+    if (
+      !record ||
+      !record.isReady ||
+      !size ||
+      size < 0 ||
+      !Number.isSafeInteger(size)
+    ) {
       return notFound("Private audio clip not found or upload incomplete");
     }
-    if (!audioTypes.safeParse(clip.mimeType).success) {
+    const mimeType =
+      record.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (!audioTypes.safeParse(mimeType).success) {
       return badRequestMessage("Unsupported audio content type");
     }
-    total += clip.size;
+    total += size;
     if (total > MAX_TOTAL_AUDIO_BYTES) {
       return badRequestMessage("Voice clips exceed 25 MiB in total");
     }
-    clips.push(clip);
+    clips.push({ bucket: record.bucket, key: record.key, size, mimeType });
   }
   return { clips };
 }
 
-const readMediaRecords$ = command(
-  async ({ get }, args: PrivateMediaRequest, signal: AbortSignal) => {
+export const resolveVoiceClips$ = command(
+  async ({ get }, args: VoiceClipRequest, signal: AbortSignal) => {
     signal.throwIfAborted();
+    const error = voiceClipRequestError(args.fileIds);
+    if (error) {
+      return error;
+    }
     const ids = args.fileIds.map((id) => {
       return id.toLowerCase();
     });
@@ -109,29 +103,18 @@ const readMediaRecords$ = command(
       ),
     );
     signal.throwIfAborted();
-    return new Map(
+    const records = new Map(
       rows.map((row) => {
         return [row.id, row];
       }),
     );
-  },
-);
-
-export const resolveVoiceClips$ = command(
-  async ({ set }, args: PrivateMediaRequest, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const error = voiceClipRequestError(args.fileIds);
-    if (error) {
-      return error;
-    }
-    const records = await set(readMediaRecords$, args, signal);
     return resolveVoiceClipRecords(args, records);
   },
 );
 
-export const loadPrivateMedia$ = command(
-  async ({ set }, clips: readonly PrivateMedia[], signal: AbortSignal) => {
-    const media = [];
+export const loadVoiceClipAudio$ = command(
+  async ({ set }, clips: readonly ResolvedVoiceClip[], signal: AbortSignal) => {
+    const audio = [];
     for (const clip of clips) {
       const bytes = await set(
         downloadS3BufferWithMaxBytes$,
@@ -139,45 +122,11 @@ export const loadPrivateMedia$ = command(
         signal,
       );
       if (bytes.length !== clip.size) {
-        throw new Error("Private media size changed");
+        throw new Error("Private audio size changed");
       }
-      media.push({ data: bytes.toString("base64"), mimeType: clip.mimeType });
+      audio.push({ data: bytes.toString("base64"), mimeType: clip.mimeType });
     }
     signal.throwIfAborted();
-    return media;
-  },
-);
-
-const titleMediaTypes = zEnum([
-  ...audioTypes.options,
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/heic",
-  "image/heif",
-]);
-
-// Keep the same bounded inline payload as a voice message, including mixed uploads.
-export const loadTitleMedia$ = command(
-  async ({ set }, args: PrivateMediaRequest, signal: AbortSignal) => {
-    if (!args.fileIds.length) {
-      return [];
-    }
-    const records = await set(readMediaRecords$, args, signal);
-    const media: PrivateMedia[] = [];
-    let remaining = MAX_TOTAL_AUDIO_BYTES;
-    for (const id of args.fileIds) {
-      const item = ownedMedia(args, records.get(id.toLowerCase()));
-      if (
-        !item ||
-        item.size > remaining ||
-        !titleMediaTypes.safeParse(item.mimeType).success
-      ) {
-        continue;
-      }
-      remaining -= item.size;
-      media.push(item);
-    }
-    return set(loadPrivateMedia$, media, signal);
+    return audio;
   },
 );

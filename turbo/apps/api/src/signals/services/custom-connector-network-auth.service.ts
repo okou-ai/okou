@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
@@ -104,6 +105,7 @@ function networkAdmissionRunReadQuery(args: {
       and(
         eq(orgCustomConnectors.id, args.matched.customConnectorId),
         eq(orgCustomConnectors.orgId, activeAgentRuns.orgId),
+        customConnectorVisibleTo(activeAgentRuns.userId),
         eq(orgCustomConnectors.enabled, true),
       ),
     )

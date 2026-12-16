@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import type {
   ApplyConnectorPermissions,
   ConnectorPermissions,
@@ -131,6 +132,7 @@ export const applyConnectorPermissions$ = command(
             .where(
               and(
                 eq(orgCustomConnectors.orgId, owner.orgId),
+                customConnectorVisibleTo(owner.userId),
                 eq(orgCustomConnectors.id, owner.target.customConnectorId),
               ),
             )

@@ -1,3 +1,4 @@
+import type { UserMessageInputPart } from "@okouai/api-contracts/contracts/chat-threads";
 import { mcpSendChatMessageOutputSchema } from "@okouai/api-contracts/contracts/mcp-chat-tools";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { sanitizeArtifactFilename } from "../../../lib/file-url";
@@ -380,7 +381,7 @@ describe("auxiliary generation outcomes", () => {
   );
 
   it(
-    "auxiliary-generation-001 titles a Slack reply from only the current visible message",
+    "auxiliary-generation-001 titles a Slack reply from its visible text and screenshot only",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
@@ -421,8 +422,6 @@ describe("auxiliary generation outcomes", () => {
 
       const threadTs = "1710000100.000100";
       const mentionTs = "1710000100.000200";
-      const current = "Please fix duplicate payments in Atlas invoice exports";
-      const message = `<@U_OKOU_BOT> ${current}`;
       mockSlackIdentityLookup(context, {
         id: "U_OKOU_BOT",
         team_id: installed.slackWorkspaceId,
@@ -450,20 +449,23 @@ describe("auxiliary generation outcomes", () => {
           {
             ts: mentionTs,
             user: installed.slackUserId,
-            text: message,
+            text: "<@U_OKOU_BOT> Please fix this",
           },
         ],
       });
 
-      const titlePrompts: string[] = [];
-      fixture.chatCallbacks.mockVertexCompletions((body) => {
-        const prompt =
-          body.messages.find((message) => {
-            return message.role === "user";
-          })?.content ?? "";
-        titlePrompts.push(prompt);
-        return "Fix duplicate payments in Atlas invoice exports";
-      });
+      const screenshot = "atlas-invoice-screenshot";
+      const url = "https://files.slack.com/invoice.png";
+      const titleRequests = captureTitleRequests(
+        "Fix duplicate payments in Atlas invoice exports",
+      );
+      server.use(
+        http.get(url, () => {
+          return new HttpResponse(screenshot, {
+            headers: { "content-type": "image/png" },
+          });
+        }),
+      );
 
       await member.run(() => {
         return integrations.postSlackEvent(installed.slackWorkspaceId, {
@@ -473,7 +475,16 @@ describe("auxiliary generation outcomes", () => {
           channel_type: "channel",
           ts: mentionTs,
           thread_ts: threadTs,
-          text: message,
+          files: [
+            {
+              id: "F_ATLAS",
+              name: "invoice.png",
+              mimetype: "image/png",
+              size: screenshot.length,
+              url_private_download: url,
+            },
+          ],
+          text: "<@U_OKOU_BOT> Please fix this",
         });
       });
 
@@ -483,23 +494,49 @@ describe("auxiliary generation outcomes", () => {
       expect(renamedTitles(events)).toStrictEqual([
         "Fix duplicate payments in Atlas invoice exports",
       ]);
-      expect(titlePrompts).toStrictEqual([`@Okou ${current}`]);
+      expect(titleRequests).toStrictEqual([
+        [
+          { text: "[File: invoice.png]\n\n@Okou Please fix this" },
+          {
+            inlineData: {
+              mimeType: "image/png",
+              data: Buffer.from(screenshot).toString("base64"),
+            },
+          },
+        ],
+      ]);
     },
   );
 
-  async function mediaChat() {
-    const fixture = createChatEventsFixture(context);
-    const member = await createBuiltInChatMember(fixture);
+  function captureTitleRequests(title: string) {
+    const requests: ReturnType<
+      typeof parseTitleRequest
+    >["contents"][number]["parts"][] = [];
+    mockGoogleText();
+    server.use(
+      http.post(VERTEX_TEXT_URL, async ({ request }) => {
+        const body = parseTitleRequest(await request.json());
+        for (const content of body.contents) {
+          if (content.role === "user") {
+            requests.push(content.parts);
+          }
+        }
+        return vertexTextResponse(title);
+      }),
+    );
+    return requests;
+  }
+
+  function privateUploader(
+    fixture: ReturnType<typeof createChatEventsFixture>,
+    member: Awaited<ReturnType<typeof createBuiltInChatMember>>,
+  ) {
     const privateBucket = env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
     if (!privateBucket) {
       throw new Error("Expected R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
     }
 
-    const uploadPrivateFile = async (
-      filename: string,
-      contentType: string,
-      bytes: Buffer,
-    ) => {
+    return async (filename: string, contentType: string, bytes: Buffer) => {
       const prepared = await fixture.chat.prepareUpload(member.actor, {
         filename,
         contentType,
@@ -519,100 +556,112 @@ describe("auxiliary generation outcomes", () => {
         base64: bytes.toString("base64"),
       };
     };
-
-    return { fixture, member, uploadPrivateFile };
   }
 
-  it(
-    "auxiliary-generation-010 titles a long visible request with its screenshot and audio attachment",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { fixture, member, uploadPrivateFile } = await mediaChat();
-      const image = await uploadPrivateFile(
-        "page.png",
-        "image/png",
-        Buffer.from("screen pixels"),
+  async function requestAttachmentTitle(
+    prompt: string,
+    attachments: readonly (readonly [string, string, Buffer?])[],
+  ) {
+    const fixture = createChatEventsFixture(context);
+    const member = await createBuiltInChatMember(fixture);
+    const upload = privateUploader(fixture, member);
+    const uploads: Extract<UserMessageInputPart, { type: "file" }>[] = [];
+    for (const [filename, contentType, bytes] of attachments) {
+      const file = await upload(
+        filename,
+        contentType,
+        bytes ?? Buffer.from(filename),
       );
-      const audio = await uploadPrivateFile(
-        "note.wav",
-        "audio/wav",
-        Buffer.from("RIFF-voice-note"),
-      );
-      const text =
-        "Describe the design background and value of this page. ".repeat(4) +
-        "Focus on Computers.";
-      const requests: unknown[] = [];
-      mockGoogleText();
-      server.use(
-        http.post(VERTEX_TEXT_URL, async ({ request }) => {
-          requests.push(parseTitleRequest(await request.json()).contents);
-          return vertexTextResponse("Computers design");
-        }),
-      );
-      const sent = await member.run(() => {
-        return fixture.chat.requestSendEvent(
-          member.actor,
-          {
-            prompt: text,
-            model: null,
-            hasTextContent: true,
-            userMessage: {
-              version: 1,
-              parts: [
-                { type: "additional_info", text: "Unrelated music box task" },
-                { type: "text", text },
-                {
-                  type: "file",
-                  fileId: image.id,
-                  filenameSnapshot: "page.png",
-                  contentType: image.mimeType,
-                },
-                {
-                  type: "file",
-                  fileId: audio.id,
-                  filenameSnapshot: "note.wav",
-                  contentType: audio.mimeType,
-                },
-              ],
-            },
-          },
-          [201],
-        );
+      uploads.push({
+        type: "file",
+        fileId: file.id,
+        filenameSnapshot: filename,
+        contentType,
       });
-      if (sent.status !== 201) {
-        throw new Error("Expected mixed media chat send to be accepted");
-      }
-      await flushWaitUntilForTest();
-      expect(requests).toStrictEqual([
-        [
-          {
-            role: "user",
+    }
+    const requests = captureTitleRequests("Review release demo");
+    const sent = await member.run(() => {
+      return fixture.chat.requestSendEvent(
+        member.actor,
+        {
+          prompt,
+          model: null,
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
             parts: [
-              { text: `${text}\n\n[File: page.png]\n\n[File: note.wav]` },
-              { inlineData: { mimeType: image.mimeType, data: image.base64 } },
-              { inlineData: { mimeType: audio.mimeType, data: audio.base64 } },
+              { type: "additional_info", text: "Unrelated music box task" },
+              { type: "text", text: prompt },
+              ...uploads,
             ],
           },
-        ],
-      ]);
-      const events = await readThreadLifecycleEvents(
-        fixture,
-        member.actor,
-        sent.body.threadId,
+        },
+        [201],
       );
-      expect(renamedTitles(events)).toStrictEqual(["Computers design"]);
-    },
-  );
+    });
+    if (sent.status !== 201) {
+      throw new Error("Expected chat send to be accepted");
+    }
+    await flushWaitUntilForTest();
+    const events = await readThreadLifecycleEvents(
+      fixture,
+      member.actor,
+      sent.body.threadId,
+    );
+    expect(renamedTitles(events)).toStrictEqual(["Review release demo"]);
+    return requests;
+  }
+
+  it("auxiliary-generation-010 titles a mixed attachment request using the uploaded media beyond the text prefix", async () => {
+    const media = [
+      ["screen.png", "image/png"],
+      ["report.pdf", "application/pdf"],
+      ["note.wav", "audio/wav"],
+      ["demo.mp4", "video/mp4"],
+    ] as const;
+    const prompt =
+      "Review these attachments. ".repeat(8) + "Focus on release risks.";
+    const requests = await requestAttachmentTitle(prompt, [
+      ["data.csv", "text/csv"],
+      ...media,
+      ["extra.png", "image/png"],
+    ]);
+    expect(requests).toStrictEqual([
+      [
+        { text: expect.stringContaining(prompt) },
+        ...media.map(([filename, mimeType]) => {
+          return {
+            inlineData: {
+              mimeType,
+              data: Buffer.from(filename).toString("base64"),
+            },
+          };
+        }),
+      ],
+    ]);
+  });
+
+  it("auxiliary-generation-011 keeps the text request when the attachment exceeds the title budget", async () => {
+    const prompt = "Check the product demo";
+    const requests = await requestAttachmentTitle(prompt, [
+      ["recording.mp4", "video/mp4", Buffer.alloc(10 * 1024 * 1024 + 1)],
+    ]);
+    expect(requests).toStrictEqual([
+      [{ text: `${prompt}\n\n[File: recording.mp4]` }],
+    ]);
+  });
 
   async function readVoiceTitles(source: "web" | "mcp") {
-    const { fixture, member, uploadPrivateFile } = await mediaChat();
+    const fixture = createChatEventsFixture(context);
+    const member = await createBuiltInChatMember(fixture);
+    const uploadPrivateClip = privateUploader(fixture, member);
     const [uploadedFirst, uploadedSecond] = await Promise.all([
-      uploadPrivateFile(
+      uploadPrivateClip(
         "clip-one.wav",
         "audio/wav",
         Buffer.from("RIFF-first-voice-recording-payload"),
       ),
-      uploadPrivateFile(
+      uploadPrivateClip(
         "clip-two.webm",
         "audio/webm",
         Buffer.from("WEBM-second-voice-recording-payload"),

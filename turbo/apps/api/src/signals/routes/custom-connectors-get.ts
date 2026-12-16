@@ -32,6 +32,7 @@ const getPermissionsInner$ = computed(async (get) => {
   const params = get(pathParamsOf(customConnectorByIdContract.permissions));
   const permissions = await get(
     getCustomConnectorPermissionBundle({
+      userId: auth.userId,
       orgId: auth.orgId,
       connectorId: params.id,
     }),

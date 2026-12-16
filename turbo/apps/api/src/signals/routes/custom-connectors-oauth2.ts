@@ -567,6 +567,7 @@ const completeOAuth2Callback$ = command(
     }
     const connector = await get(
       getCustomConnectorById({
+        userId: claimed.state.userId,
         orgId: claimed.state.orgId,
         connectorId: context.connectorId,
       }),

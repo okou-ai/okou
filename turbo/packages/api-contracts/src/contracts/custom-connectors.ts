@@ -16,6 +16,7 @@ import {
 } from "zod";
 
 import {
+  customConnectorAccessModeSchema,
   customConnectorFieldKindSchema,
   customConnectorFieldSchema,
   customConnectorHeaderInjectionSchema,
@@ -410,7 +411,7 @@ export type SaveCustomConnectorProposalResponse = zInfer<
 /**
  * Custom connectors contract for /api/custom-connectors
  * GET: list all org custom connectors with per-user connection state
- * POST: create a new custom connector (admin only)
+ * POST: create a new custom connector
  */
 export const customConnectorsContract = c.router({
   list: {
@@ -443,10 +444,26 @@ export type CustomConnectorsContract = typeof customConnectorsContract;
 
 /**
  * Custom connector by id contract for /api/custom-connectors/[id]
- * DELETE: delete a custom connector (admin only — cascades secrets)
- * PUT: update a custom connector definition (admin only)
+ * DELETE: delete a custom connector (cascades secrets)
+ * PUT: update a custom connector definition
  */
 export const customConnectorByIdContract = c.router({
+  share: {
+    method: "PUT",
+    path: "/api/custom-connectors/:id/access",
+    headers: authHeadersSchema,
+    pathParams: object({ id: uuid() }),
+    body: object({ mode: customConnectorAccessModeSchema }).strict(),
+    responses: {
+      204: c.noBody(),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary: "Change custom connector access as its creator",
+  },
   get: {
     method: "GET",
     path: "/api/custom-connectors/:id",

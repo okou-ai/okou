@@ -1,3 +1,4 @@
+import { customConnectorSharing } from "../services/custom-connector-access";
 import { command } from "ccstate";
 import { customConnectorByIdContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
@@ -5,6 +6,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import {
+  shareCustomConnector$,
   getCustomConnectorResponse,
   updateCustomConnectorDefinition$,
 } from "../services/custom-connector.service";
@@ -23,7 +25,9 @@ const adminRequired = Object.freeze({
 
 const updateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
+  const sharing = await get(customConnectorSharing(auth));
+  signal.throwIfAborted();
+  if (!sharing && auth.orgRole !== "admin") {
     return adminRequired;
   }
 
@@ -40,6 +44,7 @@ const updateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     {
       orgId: auth.orgId,
       userId: auth.userId,
+      sharing,
       id: params.id,
       input: bodyResult.data,
     },
@@ -64,7 +69,41 @@ const updateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: connector };
 });
 
+const shareInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  if (!(await get(customConnectorSharing(auth)))) {
+    return notFound("Custom connector sharing is unavailable");
+  }
+  const params = get(pathParamsOf(customConnectorByIdContract.share));
+  const body = await get(bodyResultOf(customConnectorByIdContract.share));
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  return await set(
+    shareCustomConnector$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      id: params.id,
+      mode: body.data.mode,
+    },
+    signal,
+  );
+});
+
 export const customConnectorsUpdateRoutes: readonly RouteEntry[] = [
+  {
+    route: customConnectorByIdContract.share,
+    handler: authRoute(
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        requiredCapability: "connector:write",
+      },
+      shareInner$,
+    ),
+  },
   {
     route: customConnectorByIdContract.update,
     handler: authRoute(

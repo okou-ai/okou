@@ -402,3 +402,20 @@ export async function deleteCustomConnector(id: string): Promise<void> {
     handleManagementError(result, "Failed to delete custom connector");
   }
 }
+
+export async function shareCustomConnector(
+  id: string,
+  mode: NonNullable<CustomConnectorResponse["access"]>["mode"],
+): Promise<void> {
+  const client = initClient(
+    customConnectorByIdContract,
+    await getConnectorManagementConfig(),
+  );
+  const result = await client.share({
+    params: { id },
+    headers: {},
+    body: { mode },
+  });
+  if (result.status !== 204)
+    handleManagementError(result, "Failed to change custom connector access");
+}
