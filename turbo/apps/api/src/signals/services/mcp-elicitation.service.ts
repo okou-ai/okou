@@ -77,7 +77,6 @@ function ownedPendingElicitation(
 ) {
   return and(
     eq(mcpElicitations.id, requestId),
-    eq(mcpElicitations.isToolApproval, false),
     eq(mcpElicitations.orgId, owner.orgId),
     eq(mcpElicitations.userId, owner.userId),
     eq(mcpElicitations.chatThreadId, owner.chatThreadId),
@@ -110,9 +109,14 @@ export const consumeMcpElicitation$ = command(
       owner,
     );
     signal.throwIfAborted();
-    const invocation = mcpElicitationInvocationSchema.parse(
+    // Tool confirmations share this table but only their member flow may answer them.
+    const parsed = mcpElicitationInvocationSchema.safeParse(
       JSON.parse(plaintext),
     );
+    if (!parsed.success) {
+      return unavailable;
+    }
+    const invocation = parsed.data;
     if (
       invocation.endpoint !== binding.endpoint ||
       invocation.toolName !== binding.toolName ||

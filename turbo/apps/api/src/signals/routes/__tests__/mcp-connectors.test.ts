@@ -496,6 +496,14 @@ describe("MCP form continuations", () => {
           );
         }),
       );
+      // A direct MCP request never exposes a member approval token.
+      await accept(
+        mcpApi.toolForm({
+          headers: signInRunActor(actor),
+          query: { threadId: first.threadId, requestId },
+        }),
+        [404],
+      );
       const [other] = await Promise.all([
         envSetup.startRun(),
         envSetup.cancelAndAcknowledge(first),

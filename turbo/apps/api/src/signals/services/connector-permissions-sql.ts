@@ -62,7 +62,7 @@ type ToolWrite =
         connectionId: string;
         binding: string;
         answerable: ReturnType<typeof and>;
-        encryptedAnswer: string;
+        encryptedInvocation: string;
       };
     };
 
@@ -84,7 +84,7 @@ function permissionWriteGuard(owner: ConnectorAccessOwner, tools?: ToolWrite) {
   const { approval } = tools;
   // Only the first answer can grant access. Commit both changes in one statement
   // so a lost response or a later resume can never reapply a revoked permission.
-  return sql`UPDATE ${mcpElicitations} SET encrypted_answer=${approval.encryptedAnswer}
+  return sql`UPDATE ${mcpElicitations} SET encrypted_invocation=${approval.encryptedInvocation}
     WHERE ${approval.answerable} AND EXISTS (${active}
       AND ${connectors.id}=${approval.connectionId}
       AND NOT ${connectors.needsReconnect} AND ${memberConnectorAccountAllowedSql()}

@@ -1,11 +1,12 @@
 import { connectorCatalogReleaseSchema } from "@okouai/api-contracts/contracts/connector-catalog";
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import {
   discriminatedUnion,
   literal,
   object,
+  strictObject,
   string,
   uuid,
   json,
@@ -52,7 +53,6 @@ interface Owner {
   chatThreadId: string;
 }
 const formState = object({
-  token: uuid(),
   slug: string(),
   toolName: toolNameSchema,
   server: string(),
@@ -71,7 +71,23 @@ const formState = object({
     }),
   ]),
 });
-export type PendingToolCall = Omit<Infer<typeof formState>, "token">;
+export type PendingToolCall = Infer<typeof formState>;
+
+// Direct MCP forms keep their own invocation shape. A tool approval replaces
+// the one-time member token with the validated answer in encrypted_invocation.
+const toolFormSchema = discriminatedUnion("kind", [
+  strictObject({
+    kind: literal("tool-pending"),
+    state: formState,
+    token: uuid(),
+  }),
+  strictObject({
+    kind: literal("tool-answered"),
+    state: formState,
+    answer: mcpElicitationConsumedSchema.shape.answer,
+  }),
+]);
+type ToolForm = Infer<typeof toolFormSchema>;
 
 export function permissionPrompt(
   slug: string,
@@ -119,9 +135,11 @@ export const saveToolForm$ = command(
     signal: AbortSignal,
   ): Promise<ToolResult> => {
     const requestId = randomUUID();
-    const value = JSON.stringify(
-      formState.parse({ ...pending, token: randomUUID() }),
-    );
+    const value = JSON.stringify({
+      kind: "tool-pending",
+      state: formState.parse(pending),
+      token: randomUUID(),
+    } satisfies ToolForm);
     if (Buffer.byteLength(value) > MCP_ELICITATION_MAX_INVOCATION_BYTES) {
       throw new Error("MCP confirmation is too large");
     }
@@ -138,7 +156,6 @@ export const saveToolForm$ = command(
         orgId: owner.orgId,
         userId: owner.userId,
         chatThreadId: owner.chatThreadId,
-        isToolApproval: true,
         connectionId: pending.connectionId,
         encryptedInvocation,
         expiresAt: new Date(nowDate().getTime() + 3_600_000),
@@ -161,12 +178,11 @@ function formOwner(owner: Owner, requestId: string) {
     eq(forms.orgId, owner.orgId),
     eq(forms.userId, owner.userId),
     eq(forms.chatThreadId, owner.chatThreadId),
-    eq(forms.isToolApproval, true),
     gt(forms.expiresAt, nowDate()),
   );
 }
 
-const pendingForm$ = command(
+const loadToolForm$ = command(
   async ({ set }, owner: Owner, requestId: string, signal: AbortSignal) => {
     const [row] = await set(writeDb$)
       .select()
@@ -176,24 +192,18 @@ const pendingForm$ = command(
     if (!row) {
       return null;
     }
-    const state = formState.parse(
+    const form = toolFormSchema.safeParse(
       JSON.parse(
         await decryptPersistentSecretValue(row.encryptedInvocation, owner),
       ),
     );
     signal.throwIfAborted();
-    if (row.connectionId !== state.connectionId) {
+    if (!form.success || row.connectionId !== form.data.state.connectionId) {
       return null;
     }
-    return { row, state };
+    return { row, ...form.data };
   },
 );
-
-async function readAnswer(value: string, owner: Owner, signal: AbortSignal) {
-  const decoded = await decryptPersistentSecretValue(value, owner);
-  signal.throwIfAborted();
-  return mcpElicitationConsumedSchema.shape.answer.parse(JSON.parse(decoded));
-}
 
 // The answer and the Chat event are separate writes. Recover only the same
 // callback for the owner, never a new answer token or the provider response.
@@ -222,30 +232,25 @@ function toolCallback(
 const unavailable = notFound("Confirmation is no longer available");
 export const readToolForm$ = command(
   async ({ set }, owner: Owner, requestId: string, signal: AbortSignal) => {
-    const pending = await set(pendingForm$, owner, requestId, signal);
-    if (!pending) {
+    const form = await set(loadToolForm$, owner, requestId, signal);
+    if (!form) {
       return unavailable;
     }
-    if (pending.row.encryptedAnswer) {
-      const answer = await readAnswer(
-        pending.row.encryptedAnswer,
-        owner,
-        signal,
-      );
+    if (form.kind === "tool-answered") {
       return {
         status: 200 as const,
         body: {
-          payload: pending.state.prompt.payload,
-          callback: toolCallback(pending.state, requestId, answer),
+          payload: form.state.prompt.payload,
+          callback: toolCallback(form.state, requestId, form.answer),
         },
       };
     }
     return {
       status: 200 as const,
       body: {
-        source: pending.state.prompt.kind,
-        payload: pending.state.prompt.payload,
-        token: pending.state.token,
+        source: form.state.prompt.kind,
+        payload: form.state.prompt.payload,
+        token: form.token,
       },
     };
   },
@@ -255,12 +260,8 @@ export const readToolForm$ = command(
 // receive a reference, never a bearer capability or the provider requestState.
 export const answerToolForm$ = command(
   async ({ get, set }, owner: Owner, body: ToolAnswer, signal: AbortSignal) => {
-    const pending = await set(pendingForm$, owner, body.requestId, signal);
-    if (
-      !pending ||
-      pending.state.token !== body.token ||
-      pending.row.encryptedAnswer
-    ) {
+    const pending = await set(loadToolForm$, owner, body.requestId, signal);
+    if (pending?.kind !== "tool-pending" || pending.token !== body.token) {
       return unavailable;
     }
     const { state } = pending;
@@ -286,15 +287,19 @@ export const answerToolForm$ = command(
     } else {
       answer = body.answer;
     }
-    const encryptedAnswer = await encryptPersistentSecretValue(
-      JSON.stringify(answer),
+    const encryptedInvocation = await encryptPersistentSecretValue(
+      JSON.stringify({
+        kind: "tool-answered",
+        state,
+        answer,
+      } satisfies ToolForm),
       owner,
       signal,
     );
     signal.throwIfAborted();
+    // Only the first submission can replace the pending ciphertext we read.
     const answerable = and(
       formOwner(owner, body.requestId),
-      isNull(forms.encryptedAnswer),
       eq(forms.encryptedInvocation, pending.row.encryptedInvocation),
     );
     const db = set(writeDb$);
@@ -321,7 +326,7 @@ export const answerToolForm$ = command(
             connectionId: state.connectionId,
             binding: state.binding,
             answerable,
-            encryptedAnswer,
+            encryptedInvocation,
           },
         },
       );
@@ -340,7 +345,7 @@ export const answerToolForm$ = command(
     } else {
       const [saved] = await db
         .update(forms)
-        .set({ encryptedAnswer })
+        .set({ encryptedInvocation })
         .where(answerable)
         .returning({ id: forms.id });
       signal.throwIfAborted();
@@ -378,16 +383,15 @@ export const consumeToolForm$ = command(
     signal: AbortSignal,
   ) => {
     const { requestId } = request;
-    const pending = await set(pendingForm$, owner, requestId, signal);
+    const form = await set(loadToolForm$, owner, requestId, signal);
     if (
-      !pending?.row.encryptedAnswer ||
-      pending.state.connectionId !== request.connectionId ||
-      pending.state.slug !== request.slug ||
-      pending.state.toolName !== request.toolName
+      form?.kind !== "tool-answered" ||
+      form.state.connectionId !== request.connectionId ||
+      form.state.slug !== request.slug ||
+      form.state.toolName !== request.toolName
     ) {
       return null;
     }
-    const answer = await readAnswer(pending.row.encryptedAnswer, owner, signal);
     // Keep the saved answer recoverable until a matching Run resumes it.
     // Only the winner of this delete may contact the provider.
     const [consumed] = await set(writeDb$)
@@ -395,12 +399,11 @@ export const consumeToolForm$ = command(
       .where(
         and(
           formOwner(owner, requestId),
-          eq(forms.encryptedInvocation, pending.row.encryptedInvocation),
-          eq(forms.encryptedAnswer, pending.row.encryptedAnswer),
+          eq(forms.encryptedInvocation, form.row.encryptedInvocation),
         ),
       )
       .returning({ id: forms.id });
     signal.throwIfAborted();
-    return consumed ? { state: pending.state, answer } : null;
+    return consumed ? { state: form.state, answer: form.answer } : null;
   },
 );

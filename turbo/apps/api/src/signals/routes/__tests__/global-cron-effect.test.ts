@@ -49,7 +49,6 @@ import {
   AUTO_RUN_PROVIDER,
   PROACTIVE_USAGE_PRICING_PROVIDER,
 } from "@okouai/core/auto-run-model";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
 import { DomUtils, parseDocument } from "htmlparser2";
@@ -140,7 +139,6 @@ import { createCatalogPublicationFixture } from "./helpers/catalog-publication-f
 import { createChatEventSnapshotFixture } from "./helpers/chat-event-snapshot-fixture";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createImageResponseFixture } from "./helpers/image-response-fixture";
 import {
@@ -1640,6 +1638,24 @@ describe("Connector tool catalog promotion", () => {
 
     const query = { threadId, requestId: local.body.requestId };
     await accept(api.toolForm({ headers: agent, query }), [403]);
+    // The Run cannot answer a member confirmation via direct MCP continuation.
+    await accept(
+      api.consumeElicitation({
+        headers: agent,
+        body: {
+          requestId: query.requestId,
+          binding: {
+            connectionId: invoke.connectionId,
+            connectorTarget: target,
+            endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+            toolName: invoke.toolName,
+            protocolEra: "modern",
+          },
+          answer: { action: "accept", content: { duration: "always" } },
+        },
+      }),
+      [404],
+    );
     await accept(
       api.toolForm({ headers, query: { ...query, threadId: randomUUID() } }),
       [404],
@@ -2044,6 +2060,20 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected an unanswered tool request");
     }
     expect(form.body.source).toBe("okou");
+    const body = { ...query, token: form.body.token };
+    const approval = {
+      ...body,
+      answer: { action: "accept" as const, content: { duration: "always" } },
+    };
+    // Both the member session and the matching one-time token are required.
+    await accept(api.answerToolForm({ headers: agent, body: approval }), [403]);
+    await accept(
+      api.answerToolForm({
+        headers,
+        body: { ...approval, token: randomUUID() },
+      }),
+      [404],
+    );
     const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
     createRouteMocks(context).clerk.session(
       actor.userId,
@@ -2054,15 +2084,8 @@ describe("Connector tool catalog promotion", () => {
       org.setReverification({ headers, body: { enabled: true } }),
       [200],
     );
-    const body = { ...query, token: form.body.token };
     const blocked = await accept(
-      api.answerToolForm({
-        headers,
-        body: {
-          ...body,
-          answer: { action: "accept", content: { duration: "always" } },
-        },
-      }),
+      api.answerToolForm({ headers, body: approval }),
       [403],
     );
     expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
@@ -2228,9 +2251,6 @@ describe("Connector tool catalog promotion", () => {
       email: "other@example.test",
     });
     await workflows.connectConnector(second, "gmail");
-    await updateFeatureSwitchesForUser(context, second, {
-      [FeatureSwitchKey.McpFormElicitation]: true,
-    });
     const sessions = createRouteMocks(context).clerk;
     sessions.session(second.userId, second.orgId, second.orgRole);
     const other = await detail();

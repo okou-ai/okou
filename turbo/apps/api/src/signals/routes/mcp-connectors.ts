@@ -281,10 +281,6 @@ const toolAction$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (scope.builtinConnectorSourceIds?.[slug] !== connectionId) {
     return notFound("Account is unavailable");
   }
-  const enabled = isFeatureEnabled(
-    FeatureSwitchKey.McpFormElicitation,
-    await get(mcpElicitationFeatureContext$),
-  );
   return set(
     runConnectorTool$,
     {
@@ -296,7 +292,6 @@ const toolAction$ = command(async ({ get, set }, signal: AbortSignal) => {
       liveSelection: auth.capabilities.includes("connector-account:switch"),
     },
     body.data,
-    enabled,
     signal,
   );
 });
@@ -309,17 +304,8 @@ const formOwner$ = computed((get) => {
   const { orgId, userId } = get(organizationAuthContext$);
   return { orgId, userId };
 });
-const memberFeatures$ = createUserFeatureSwitchContext(formOwner$);
-const readConfirmation$ = command(async ({ get, set }, signal: AbortSignal) => {
+const readConfirmation$ = command(({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
-  if (
-    !isFeatureEnabled(
-      FeatureSwitchKey.McpFormElicitation,
-      await get(memberFeatures$),
-    )
-  ) {
-    return resourceUnavailable("MCP forms are disabled");
-  }
   const { threadId, requestId } = get(queryOf(mcpConnectorsContract.toolForm));
   return set(
     readToolForm$,
@@ -331,14 +317,6 @@ const readConfirmation$ = command(async ({ get, set }, signal: AbortSignal) => {
 const answerConfirmation$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "no-store");
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.McpFormElicitation,
-        await get(memberFeatures$),
-      )
-    ) {
-      return resourceUnavailable("MCP forms are disabled");
-    }
     const body = await get(bodyResultOf(mcpConnectorsContract.answerToolForm));
     signal.throwIfAborted();
     if (!body.ok) {

@@ -297,7 +297,6 @@ export const runConnectorTool$ = command(
     { set },
     owner: ToolRun,
     request: ToolRequest,
-    formsEnabled: boolean,
     signal: AbortSignal,
   ) => {
     const { orgId, userId, slug } = owner;
@@ -308,10 +307,9 @@ export const runConnectorTool$ = command(
     if (!run || view.kind !== "tools") {
       return unavailable;
     }
-    const chat =
-      formsEnabled && run.chatThreadId
-        ? { orgId, userId, chatThreadId: run.chatThreadId }
-        : null;
+    const chat = run.chatThreadId
+      ? { orgId, userId, chatThreadId: run.chatThreadId }
+      : null;
     const previous =
       request.action === "resume" && chat
         ? await set(consumeToolForm$, chat, request, signal)

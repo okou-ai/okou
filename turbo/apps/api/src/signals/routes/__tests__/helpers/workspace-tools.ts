@@ -1,7 +1,6 @@
 import { isJSONRPCRequest } from "@modelcontextprotocol/client";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
@@ -24,7 +23,6 @@ import {
   executionEnvironment,
   okouTokenFromExecution,
 } from "./chat-events-fixture";
-import { updateFeatureSwitchesForUser } from "./feature-switches";
 import { publicRunOwner } from "./public-run-owner";
 import { purchaseUsagePacks } from "./public-usage-pack-checkout";
 import { workspaceCatalog } from "./workspace-catalog";
@@ -203,9 +201,6 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     ]);
     mockGmailConnectorOAuth();
     await createWorkflowsBddApi(context).connectConnector(actor, "gmail");
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.McpFormElicitation]: true,
-    });
     const setup = workspaceCatalog(context);
     expect((await setup.sync()).body.outcome).toBe("accepted");
     if (legacyGrant) {

@@ -1,11 +1,4 @@
-import {
-  boolean,
-  index,
-  pgTable,
-  text,
-  timestamp,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { chatThreads } from "./chat-thread";
 
 export const mcpElicitations = pgTable(
@@ -23,8 +16,6 @@ export const mcpElicitations = pgTable(
         { onDelete: "cascade" },
       ),
     connectionId: uuid("connection_id").notNull(),
-    isToolApproval: boolean("is_tool_approval").notNull().default(false),
-    encryptedAnswer: text("encrypted_answer"),
     encryptedInvocation: text("encrypted_invocation").notNull(),
     expiresAt: timestamp("expires_at").notNull(),
   },
