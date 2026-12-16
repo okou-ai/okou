@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.12.97](https://github.com/okou-ai/okou/compare/runner-host-v0.12.96...runner-host-v0.12.97) (2026-12-16)
+
 ## [0.12.96](https://github.com/okou-ai/okou/compare/runner-host-v0.12.95...runner-host-v0.12.96) (2026-12-16)
 
 

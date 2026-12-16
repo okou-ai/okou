@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.30](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.29...runner-lifecycle-v0.20.30) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
 ## [0.20.29](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.28...runner-lifecycle-v0.20.29) (2026-12-16)
 
 ## [0.20.28](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.27...runner-lifecycle-v0.20.28) (2026-12-16)

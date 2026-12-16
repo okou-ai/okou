@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.22](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.21...runner-provider-v0.28.22) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
 ## [0.28.21](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.20...runner-provider-v0.28.21) (2026-12-16)
 
 ## [0.28.20](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.19...runner-provider-v0.28.20) (2026-12-16)

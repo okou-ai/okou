@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.157.1](https://github.com/okou-ai/okou/compare/android-v0.157.0...android-v0.157.1) (2026-12-16)
+
+
+### Refactoring
+
+* **android:** expand :core:ui with shared shell chrome and multi-module saved-state boundary ([#57116](https://github.com/okou-ai/okou/issues/57116)) ([7cbc758](https://github.com/okou-ai/okou/commit/7cbc758f4906d5abe41a58041d4eaae36df1e487))
+* **android:** restore 30dp shared-axis transitions and edge-only drag ([#57110](https://github.com/okou-ai/okou/issues/57110)) ([705788f](https://github.com/okou-ai/okou/commit/705788fab94d18226c97104c8cb885a6d6ec49ad))
+
+
+### Performance Improvements
+
+* **android:** load inline html cards during sustained chat scrolling ([#57141](https://github.com/okou-ai/okou/issues/57141)) ([fd5990e](https://github.com/okou-ai/okou/commit/fd5990ea4d071fb985d3393a7b25e5bdfb22df01))
+
 ## [0.157.0](https://github.com/okou-ai/okou/compare/android-v0.156.1...android-v0.157.0) (2026-12-16)
 
 
