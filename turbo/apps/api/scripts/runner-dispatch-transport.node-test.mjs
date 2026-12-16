@@ -15,10 +15,7 @@ import {
   setDefaultCACertificates,
 } from "node:tls";
 import "../src/__tests__/global-setup-env.ts";
-import {
-  runnerDispatchHeaderTimings,
-  runnerDispatchWarmSocketOutcomes,
-} from "../src/signals/external/runner-dispatch-transport.ts";
+import { runnerDispatchHeaderTimings } from "../src/signals/external/runner-dispatch-transport.ts";
 import {
   gzipRunnerDispatchBody,
   runnerDispatchEncoding,
@@ -204,23 +201,6 @@ async function waitForClientDrain(dispatcher, origin, signal) {
     }
   }
   throw new Error("Expected native fetch to connect to the HTTPS peer");
-}
-
-function observeSendHeaders(t) {
-  const sent = [];
-  const onSendHeaders = ({ socket, request }) => {
-    sent.push({
-      socket,
-      origin: request?.origin,
-      path: request?.path,
-      warmOutcome: runnerDispatchWarmSocketOutcomes.peek()?.get(socket),
-    });
-  };
-  channel("undici:client:sendHeaders").subscribe(onSendHeaders);
-  t.after(() => {
-    channel("undici:client:sendHeaders").unsubscribe(onSendHeaders);
-  });
-  return sent;
 }
 
 async function send(
@@ -440,63 +420,49 @@ test(
   },
 );
 
-async function warmUntilReady(t, peer, warmLifetimeMs) {
-  const warmReady = Promise.withResolvers();
-  const originalTimeout = globalThis.AbortSignal.timeout;
-  const timeoutObserver = t.mock.method(
-    globalThis.AbortSignal,
-    "timeout",
-    (milliseconds) => {
-      const signal = originalTimeout.call(globalThis.AbortSignal, milliseconds);
-      if (milliseconds === warmLifetimeMs) {
-        warmReady.resolve();
-      }
-      return signal;
-    },
-  );
-  try {
-    const candidate = peer.transport.warmOrigin(peer.origin);
-    await peer.firstHandshake;
-    peer.releaseHandshake();
-    await Promise.all([peer.firstSecureConnection, warmReady.promise]);
-    return candidate;
-  } finally {
-    timeoutObserver.mock.restore();
-  }
+// A redundant dial can still be resolving localhost when a reused POST finishes.
+function observeClientSockets(t) {
+  const sockets = [];
+  const secure = Promise.withResolvers();
+  const clientSocket = channel("net.client.socket");
+  const onSocket = ({ socket }) => {
+    sockets.push(socket);
+    if (sockets.length === 1) {
+      socket.once("secureConnect", secure.resolve);
+    }
+  };
+  clientSocket.subscribe(onSocket);
+  t.after(() => {
+    clientSocket.unsubscribe(onSocket);
+  });
+  return { sockets, firstSecureConnection: secure.promise };
+}
+
+async function warmPeer(t, peer) {
+  const client = observeClientSockets(t);
+  peer.transport.warmOrigin(peer.origin);
+  await peer.firstHandshake;
+  peer.releaseHandshake();
+  // With TLS 1.2 the server can finish before the client's secureConnect.
+  await Promise.all([peer.firstSecureConnection, client.firstSecureConnection]);
+  assert.equal(client.sockets.length, 1);
+  assert.equal(client.sockets[0].bytesWritten, 0);
+  assert.deepEqual(peer.ports, [client.sockets[0].localPort]);
+  assert.deepEqual(peer.requestPaths, []);
+  return client;
 }
 
 test(
   "pre-warms TLS with zero HTTP bytes, adopts it on POST, and reuses the keep-alive socket",
   { timeout: 5000 },
   async (t) => {
-    const sent = observeSendHeaders(t);
-    const warmLifetimeMs = 4321;
-    const pool = createRunnerDispatchPool({
-      warmSocketLifetimeMs: warmLifetimeMs,
-    });
+    const pool = createRunnerDispatchPool();
     try {
       await withPeer(
         t.signal,
         async (peer) => {
           const { transport, origin } = peer;
-          const { hostname, port } = new globalThis.URL(origin);
-          const onConnected = ({ connectParams, socket }) => {
-            if (
-              connectParams.hostname === hostname &&
-              String(connectParams.port) === port
-            ) {
-              assert.equal(socket.bytesWritten, 0);
-            }
-          };
-          channel("undici:client:connected").subscribe(onConnected);
-          t.after(() => {
-            channel("undici:client:connected").unsubscribe(onConnected);
-          });
-
-          const candidate = await warmUntilReady(t, peer, warmLifetimeMs);
-          assert.equal(candidate?.state, "ready");
-          assert.deepEqual(peer.requestPaths, []);
-          assert.equal(peer.ports.length, 1);
+          const client = await warmPeer(t, peer);
 
           // Capture the Agent dispatcher so we can wait for keep-alive drain.
           const dispatchObserver = t.mock.method(Agent.prototype, "dispatch");
@@ -512,20 +478,17 @@ test(
           assert.ok(dispatcher, "Expected Fetch to use the Runner Agent");
           const reusable = waitForClientDrain(dispatcher, origin, t.signal);
           await Promise.all([firstPost, reusable]);
-          assert.equal(candidate?.state, "claimed");
-          assert.equal(sent[0]?.warmOutcome, "ready_hit");
           assert.equal(peer.ports.length, 1);
           assert.deepEqual(peer.bodyPorts, [peer.ports[0]]);
 
           // Calling warmOrigin while a free keep-alive socket exists is a no-op.
-          assert.equal(transport.poolStats(origin).free, 1);
-          const skipped = transport.warmOrigin(origin);
-          assert.equal(skipped?.state, "skipped_free");
+          transport.warmOrigin(origin);
           await send(transport, `${origin}/second`);
-          assert.equal(sent[1]?.socket, sent[0]?.socket);
+          assert.equal(client.sockets.length, 1);
           assert.equal(peer.ports.length, 1);
           assert.deepEqual(peer.bodyPorts, [peer.ports[0], peer.ports[0]]);
           assert.deepEqual(peer.requestPaths, ["/first", "/second"]);
+          assert.deepEqual(peer.bodies, [dispatchBody, dispatchBody]);
         },
         pool,
       );
@@ -539,27 +502,26 @@ test(
   "adopts an in-flight warmOrigin TLS handshake without opening a second connection",
   { timeout: 5000 },
   async (t) => {
-    const sent = observeSendHeaders(t);
     const pool = createRunnerDispatchPool();
     try {
       await withPeer(
         t.signal,
         async (peer) => {
           const { transport, origin } = peer;
-          const candidate = transport.warmOrigin(origin);
+          const client = observeClientSockets(t);
+          transport.warmOrigin(origin);
           await peer.firstHandshake;
-          assert.equal(candidate?.state, "connecting");
           // Duplicate warmOrigin for the same origin while connecting is a no-op.
-          assert.equal(transport.warmOrigin(origin), candidate);
+          transport.warmOrigin(origin);
 
           const post = send(transport, `${origin}/in-flight`);
           peer.releaseHandshake();
           await post;
 
-          assert.equal(candidate?.state, "claimed");
-          assert.equal(sent[0]?.warmOutcome, "connecting_hit");
+          assert.equal(client.sockets.length, 1);
           assert.equal(peer.ports.length, 1);
           assert.deepEqual(peer.bodyPorts, [peer.ports[0]]);
+          assert.deepEqual(peer.requestPaths, ["/in-flight"]);
           assert.deepEqual(peer.bodies, [dispatchBody]);
         },
         pool,
@@ -574,23 +536,17 @@ test(
   "expires unused warm sockets and recovers when a peer closes a ready warm socket",
   { timeout: 5000 },
   async (t) => {
-    const sent = observeSendHeaders(t);
     const expiringPool = createRunnerDispatchPool({ warmSocketLifetimeMs: 40 });
     try {
       await withPeer(
         t.signal,
         async (peer) => {
           const { transport, origin } = peer;
-          const candidate = transport.warmOrigin(origin);
-          await peer.firstHandshake;
-          peer.releaseHandshake();
-          await peer.firstSecureConnection;
+          await warmPeer(t, peer);
           await peer.firstClosed;
-          assert.equal(candidate?.state, "expired");
           assert.deepEqual(peer.requestPaths, []);
 
           await send(transport, `${origin}/after-expiry`);
-          assert.equal(sent[0]?.warmOutcome, "miss_no_entry");
           assert.equal(peer.ports.length, 2);
           assert.deepEqual(peer.bodyPorts, [peer.ports[1]]);
           assert.deepEqual(peer.requestPaths, ["/after-expiry"]);
@@ -601,22 +557,18 @@ test(
       await expiringPool.destroy();
     }
 
-    const peerCloseLifetimeMs = 4323;
-    const peerClosePool = createRunnerDispatchPool({
-      warmSocketLifetimeMs: peerCloseLifetimeMs,
-    });
+    const peerClosePool = createRunnerDispatchPool();
     try {
       await withPeer(
         t.signal,
         async (peer) => {
           const { transport, origin } = peer;
-          const candidate = await warmUntilReady(t, peer, peerCloseLifetimeMs);
+          await warmPeer(t, peer);
 
           peer.closeFirstSocket();
           await peer.firstClosed;
-          assert.equal(candidate?.state, "peer_closed");
+          assert.deepEqual(peer.requestPaths, []);
           await send(transport, `${origin}/after-peer-close`);
-          assert.equal(sent[1]?.warmOutcome, "miss_no_entry");
           assert.equal(peer.ports.length, 2);
           assert.deepEqual(peer.bodyPorts, [peer.ports[1]]);
           assert.deepEqual(peer.requestPaths, ["/after-peer-close"]);
@@ -633,32 +585,28 @@ test(
   "leaves a warmed origin untouched when dispatch posts to a different origin",
   { timeout: 5000 },
   async (t) => {
-    const sent = observeSendHeaders(t);
-    const warmSocketLifetimeMs = 4325;
-    const pool = createRunnerDispatchPool({ warmSocketLifetimeMs });
+    const pool = createRunnerDispatchPool();
     try {
       await withPeer(
         t.signal,
         async (ranked) => {
-          const candidate = await warmUntilReady(
-            t,
-            ranked,
-            warmSocketLifetimeMs,
-          );
+          await warmPeer(t, ranked);
           await withPeer(
             t.signal,
             async (target) => {
               target.releaseHandshake();
               await send(target.transport, `${target.origin}/different-origin`);
-              assert.equal(sent[0]?.warmOutcome, "miss_no_entry");
-              assert.equal(candidate?.origin, ranked.origin);
-              assert.notEqual(candidate?.origin, target.origin);
-              assert.equal(candidate?.state, "ready");
+              assert.deepEqual(target.requestPaths, ["/different-origin"]);
               assert.deepEqual(target.bodies, [dispatchBody]);
               assert.deepEqual(ranked.requestPaths, []);
             },
             pool,
           );
+          await send(ranked.transport, `${ranked.origin}/original-origin`);
+          assert.equal(ranked.ports.length, 1);
+          assert.deepEqual(ranked.bodyPorts, [ranked.ports[0]]);
+          assert.deepEqual(ranked.requestPaths, ["/original-origin"]);
+          assert.deepEqual(ranked.bodies, [dispatchBody]);
         },
         pool,
       );
@@ -755,10 +703,7 @@ test(
   "warms and adopts bracketed IPv6 HTTPS origins",
   { timeout: 5000 },
   async (t) => {
-    const ipv6LifetimeMs = 4324;
-    const ipv6Pool = createRunnerDispatchPool({
-      warmSocketLifetimeMs: ipv6LifetimeMs,
-    });
+    const ipv6Pool = createRunnerDispatchPool();
     const ipv6Ports = [];
     const ipv6BodyPorts = [];
     const ipv6Sockets = new Set();
@@ -784,28 +729,9 @@ test(
       const address = ipv6Server.address();
       assert.ok(address && typeof address !== "string");
       const ipv6Origin = `https://[::1]:${address.port}`;
-      const ipv6WarmReady = Promise.withResolvers();
-      const originalTimeout = globalThis.AbortSignal.timeout;
-      const timeoutObserver = t.mock.method(
-        globalThis.AbortSignal,
-        "timeout",
-        (milliseconds) => {
-          const signal = originalTimeout.call(
-            globalThis.AbortSignal,
-            milliseconds,
-          );
-          if (milliseconds === ipv6LifetimeMs) {
-            ipv6WarmReady.resolve();
-          }
-          return signal;
-        },
-      );
-      try {
-        ipv6Pool.warmOrigin(ipv6Origin);
-        await Promise.all([ipv6Secure.promise, ipv6WarmReady.promise]);
-      } finally {
-        timeoutObserver.mock.restore();
-      }
+      const client = observeClientSockets(t);
+      ipv6Pool.warmOrigin(ipv6Origin);
+      await Promise.all([ipv6Secure.promise, client.firstSecureConnection]);
       await send(ipv6Pool, `${ipv6Origin}/ipv6`);
       assert.equal(ipv6Ports.length, 1);
       assert.deepEqual(ipv6BodyPorts, [ipv6Ports[0]]);
