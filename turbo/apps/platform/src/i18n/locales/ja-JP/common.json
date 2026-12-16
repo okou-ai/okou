@@ -2580,6 +2580,7 @@
     "templates": {
       "categories": {
         "illustration": "イラストレーション",
+        "poster": "ポスター",
         "presentation": "プレゼンテーション",
         "video": "ビデオ",
         "website": "ウェブサイト",

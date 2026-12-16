@@ -2580,6 +2580,7 @@
     "templates": {
       "categories": {
         "illustration": "Ilustrasi",
+        "poster": "Poster",
         "presentation": "Presentasi",
         "video": "Video",
         "website": "Situs web",

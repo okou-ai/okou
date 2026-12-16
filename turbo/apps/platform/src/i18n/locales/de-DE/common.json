@@ -2603,6 +2603,7 @@
     "templates": {
       "categories": {
         "illustration": "Illustration",
+        "poster": "Plakat",
         "presentation": "Präsentation",
         "video": "Video",
         "website": "Webseite",

@@ -131,6 +131,19 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "f23a7edd4705fcf7b8086da55553a601194bcd857be15de7072128ff916a03ad",
   "color-system:warm-sand":
     "e9ea329a25491e347cb3c1156735201a4ff7f8a299dd8990b024d31854b49050",
+  // Poster packages from okou-ai/okou-skills@4a61797.
+  "image-style:swiss-modernism-poster":
+    "1d95325cd76f8a76dcc6be742eb2fa1484e26e32db35be02e390daadc1960bcd",
+  "image-style:bauhaus-poster":
+    "db3687e145a8b957aaa36f3c6565a0d4105369c08c482c448e4cdaa4a38668cb",
+  "image-style:brutalist-design-poster":
+    "0f16263cb0bfde58cc718ad85da368fcea3ddaa0fe4059650d434bf255984423",
+  "image-style:risograph-poster":
+    "776664f20c206e69101141ae82d7d94958f49ccdb188aeba797ec104bcfdd2f9",
+  "image-style:art-deco-poster":
+    "9f8713a73ba92421ad0a43312d0313864e2dabbe8308c23df2bba57d7c9ad003",
+  "image-style:mid-century-modern-poster":
+    "66833860c364a6e3b399a7dd08344b7b7dcf5cfcc69f472630fdcb2d1d1294bd",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",

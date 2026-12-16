@@ -93,6 +93,18 @@ function privateR2ArchiveSource(
 // Pinned archive digests for image style packages. Keep these aligned with
 // the private R2 version ids served by the API download route.
 const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
+  "swiss-modernism-poster":
+    "ca6e4eaaa4962652bedf7b6ae74f1df146161055e958796b3c0222f4815ec7f0",
+  "bauhaus-poster":
+    "814cc457b957d732b9eb9d3be8b5e804c674566394bb6da780a51662d6108db7",
+  "brutalist-design-poster":
+    "09af86d9d3239fd13741d6c966e2172922bc9b2eec740dae301f325ec524d11f",
+  "risograph-poster":
+    "b4b240c238db4eabbeeb228992c9ed85af4f1536154be6a6637b7962a478b673",
+  "art-deco-poster":
+    "89dbe78d904242948d07a142144e3ce6384e0c6999ceb359cc6b6ca43f85954d",
+  "mid-century-modern-poster":
+    "7cdea6a05568daf0f64e98a7eb170074d44cd5239abf1efd2a796f632c2165f1",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3002,6 +3014,54 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
       "Single-color hand-drawn ink fineliner illustration of a small storefront on warm cream paper — hand-lettered shop sign, foliage, and street props.",
     desc: 'Boutique-poster illustration style — a single-color hand-drawn ink line drawing of a small storefront (café, boulangerie, florist, bookshop, ramen, wine bar, barber, record store, etc.) seen from street level on warm cream paper #f4ecd8. Locked frame: portrait 1024x1536, monochromatic ink with occasional double-stroke shadow under awnings and signs, a hand-lettered shop sign baked into the building, foliage and at least one small street prop (bike, A-frame chalkboard, planters, lanterns, café tables, dog/cat at the door), and a faint horizontal sidewalk line across the bottom. No solid color fills, no shading, no gradients. Seven dials per brief — ink color, shop name + subtitle, archetype, perspective (flat facade vs 3/4 corner), foreground props, foliage density, and complexity (L1 single facade / L2 small scene / L3 full vignette). Trigger when user says /ink-storefront, asks for a "shopfront illustration", "storefront poster", "boutique fineliner illustration", "café line drawing", or briefs with a shop name + ink color + archetype in this house style.',
     source: imageStyleSource("ink-storefront"),
+  },
+  {
+    id: "image-style:swiss-modernism-poster",
+    kind: "image-style",
+    name: "Swiss Modernism",
+    description:
+      "Asymmetric Swiss posters with a sharp photographic cutout, a vermilion grid and precise sans-serif type.",
+    source: imageStyleSource("swiss-modernism-poster"),
+  },
+  {
+    id: "image-style:bauhaus-poster",
+    kind: "image-style",
+    name: "Bauhaus",
+    description:
+      "Geometric posters built from interlocking primary shapes, an off-center axis and a compact sans-serif title.",
+    source: imageStyleSource("bauhaus-poster"),
+  },
+  {
+    id: "image-style:brutalist-design-poster",
+    kind: "image-style",
+    name: "Brutalism",
+    description:
+      "High-contrast posters with oversized condensed type, rough textures and cropped action photography.",
+    source: imageStyleSource("brutalist-design-poster"),
+  },
+  {
+    id: "image-style:risograph-poster",
+    kind: "image-style",
+    name: "Risograph",
+    description:
+      "Layered spot inks, visible halftones and imperfect registration give these posters a tactile print texture.",
+    source: imageStyleSource("risograph-poster"),
+  },
+  {
+    id: "image-style:art-deco-poster",
+    kind: "image-style",
+    name: "Art Deco",
+    description:
+      "Symmetrical posters with stepped silhouettes, radiating lines and elegant display lettering.",
+    source: imageStyleSource("art-deco-poster"),
+  },
+  {
+    id: "image-style:mid-century-modern-poster",
+    kind: "image-style",
+    name: "Mid-Century Modern",
+    description:
+      "Playful mid-century posters with organic shapes, warm colors and simplified subjects.",
+    source: imageStyleSource("mid-century-modern-poster"),
   },
 ];
 

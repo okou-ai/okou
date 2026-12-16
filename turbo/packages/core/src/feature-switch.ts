@@ -63,6 +63,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show type tabs when opening Create or Workflow as a whole and group document templates by category.",
     enabled: true,
   },
+  [FeatureSwitchKey.ComposerImageCategories]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Browse posters, illustrations and custom image templates by category in the composer. Requires composerTrayCategories.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
