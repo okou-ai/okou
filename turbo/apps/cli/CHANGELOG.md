@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.34.0](https://github.com/okou-ai/okou/compare/cli-v11.33.1...cli-v11.34.0) (2026-12-16)
+
+
+### Features
+
+* **app:** add five styles to the 3d & technical image category ([#57087](https://github.com/okou-ai/okou/issues/57087)) ([60c9d1c](https://github.com/okou-ai/okou/commit/60c9d1ca830647cec017a1d520b5134608e8a072))
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.59.0
+    * @okouai/core bumped to 8.984.0
+    * @okouai/pi-agent-runtime bumped to 1.57.15
+
 ## [11.33.1](https://github.com/okou-ai/okou/compare/cli-v11.33.0...cli-v11.33.1) (2026-12-16)
 
 

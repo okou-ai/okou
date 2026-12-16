@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.30.0](https://github.com/okou-ai/okou/compare/desktop-v1.29.0...desktop-v1.30.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.29.0](https://github.com/okou-ai/okou/compare/desktop-v1.28.0...desktop-v1.29.0) (2026-12-16)
 
 
