@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getRunnerModelProviderFirewalls } from "../../../lib/model-provider-firewalls";
+import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "@okouai/api-contracts/contracts/model-provider-env-placeholders";
 import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@okouai/connectors/connector-catalog/artifacts/mcp-auth";
 import { connectorCredentialPlaceholder } from "@okouai/connectors/firewall-metadata/credential-placeholder";
@@ -141,56 +142,6 @@ describe("Runner execution and builtin firewalls", () => {
   }
 
   describe("Runner builtin firewall catalog", () => {
-    it("runners-builtin-firewalls-003 publishes connector and model-provider builtin firewalls", async () => {
-      const headers = officialRunnerAuthHeaders();
-      const expectedCatalog = expectedRunnerFirewallCatalog();
-
-      const resolved = await accept(
-        builtinFirewallsApi.get({ headers }),
-        [200],
-      );
-
-      expect(resolved.body.catalogDigest).toBe(expectedCatalog.catalogDigest);
-      expect(resolved.body.catalogVersion).toBe(expectedCatalog.catalogVersion);
-      expect(Object.keys(resolved.body.firewalls)).toStrictEqual(
-        expect.arrayContaining([
-          "github",
-          "model-provider:claude-code-oauth-token",
-          "model-provider:claude-code-oauth-usage",
-        ]),
-      );
-      expect(resolved.body.firewalls.github?.name).toBe("github");
-      expect(
-        resolved.body.firewalls["model-provider:claude-code-oauth-token"]
-          ?.apis[0],
-      ).toStrictEqual({
-        base: "https://api.anthropic.com/v1/messages",
-        auth: {
-          headers: {
-            Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
-          },
-        },
-        permissions: [],
-      });
-      expect(
-        resolved.body.firewalls["model-provider:claude-code-oauth-usage"]
-          ?.apis[0],
-      ).toStrictEqual({
-        base: "https://api.anthropic.com/api/oauth/usage",
-        auth: {
-          headers: {
-            Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
-          },
-        },
-        permissions: [
-          {
-            name: "claude-code:oauth-usage",
-            rules: ["GET /"],
-          },
-        ],
-      });
-    });
-
     it("runners-builtin-firewalls-004 publishes the Codex OAuth backend API firewall to Runner", async () => {
       const resolved = await accept(
         builtinFirewallsApi.get({
@@ -254,16 +205,43 @@ describe("Runner execution and builtin firewalls", () => {
         expectedCatalog.names,
       );
       expect(parsed.firewalls.github?.name).toBe("github");
-      expect(
-        parsed.firewalls["model-provider:claude-code-oauth-token"]?.apis[0],
-      ).toStrictEqual({
-        base: "https://api.anthropic.com/v1/messages",
-        auth: {
-          headers: {
-            Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
-          },
+
+      const auth = {
+        headers: {
+          Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
         },
-        permissions: [],
+      };
+      const placeholders = {
+        CLAUDE_CODE_OAUTH_TOKEN:
+          MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
+      };
+      expect(
+        parsed.firewalls["model-provider:claude-code-oauth-token"],
+      ).toStrictEqual({
+        name: "model-provider:claude-code-oauth-token",
+        apis: [
+          {
+            base: "https://api.anthropic.com/v1/messages",
+            auth,
+            permissions: [],
+          },
+        ],
+        placeholders,
+      });
+      expect(
+        parsed.firewalls["model-provider:claude-code-oauth-usage"],
+      ).toStrictEqual({
+        name: "model-provider:claude-code-oauth-usage",
+        apis: [
+          {
+            base: "https://api.anthropic.com/api/oauth/usage",
+            auth,
+            permissions: [
+              { name: "claude-code:oauth-usage", rules: ["GET /"] },
+            ],
+          },
+        ],
+        placeholders,
       });
 
       const etag = resolved.headers.get("etag");

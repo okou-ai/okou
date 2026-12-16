@@ -6,11 +6,16 @@ import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
+import {
+  runnersBuiltinFirewallCatalogContract,
+  type ExecutionContext,
+} from "@okouai/api-contracts/contracts/runners";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import {
   webhookSubscriptionUsageContract,
   type WebhookSubscriptionUsageRequest,
 } from "@okouai/api-contracts/contracts/webhooks";
+import { matchFirewallRequestDecision } from "@okouai/connectors/firewall-rule-matcher";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
@@ -38,6 +43,7 @@ import {
   meThirdPartySubscriptionsListRoutes,
 } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
+import { runnersRoutes } from "../runners";
 import { webhooksSubscriptionUsageRoutes } from "../webhooks-subscription-usage";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -76,6 +82,9 @@ const ANTIGRAVITY_QUOTA_SUMMARY_URL =
 const CLAUDE_TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
 const CLAUDE_PROFILE_URL = "https://api.anthropic.com/api/oauth/profile";
 const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+const CLAUDE_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
+const CLAUDE_INFERENCE_FIREWALL = "model-provider:claude-code-oauth-token";
+const CLAUDE_USAGE_FIREWALL = "model-provider:claude-code-oauth-usage";
 
 const routes = Object.freeze([
   ...antigravityDeviceAuthRoutes,
@@ -1871,6 +1880,33 @@ async function launchClaudeRun(
   return { runId: launched.runId, execution };
 }
 
+async function claudeRequestMatcher() {
+  const catalog = await accept(
+    setupApp({ context, routes: runnersRoutes })(
+      runnersBuiltinFirewallCatalogContract,
+    ).get({
+      headers: {
+        authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
+      },
+    }),
+    [200],
+  );
+
+  return (execution: ExecutionContext, method: string, url: string) => {
+    const firewalls = execution.firewalls?.map((entry) => {
+      return entry.kind === "builtin"
+        ? catalog.body.firewalls[entry.name]
+        : entry.firewall;
+    });
+    return matchFirewallRequestDecision(
+      firewalls,
+      method,
+      url,
+      execution.networkPolicies,
+    );
+  };
+}
+
 describe("Claude Code running-sandbox subscription usage webhooks", () => {
   afterEach(() => {
     clearMockNow();
@@ -1925,14 +1961,17 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
       ephemeralCalls = 0;
       directUsageCalls = 0;
 
-      // Empty cache -> due-only admission attaches separate model-provider:claude-code-oauth-usage
-      // firewall while keeping model-provider:claude-code-oauth-token untouched.
+      const matchRequest = await claudeRequestMatcher();
       const run1 = await launchClaudeRun(actor, tokens, "Claude usage run 1");
       expect(run1.execution.cliAgentType).toBe("claude-code");
+      expect(run1.execution.firewalls).toStrictEqual(
+        expect.arrayContaining([
+          { kind: "builtin", name: CLAUDE_INFERENCE_FIREWALL },
+          { kind: "builtin", name: CLAUDE_USAGE_FIREWALL },
+        ]),
+      );
       expect(
-        run1.execution.networkPolicies?.[
-          "model-provider:claude-code-oauth-usage"
-        ],
+        run1.execution.networkPolicies?.[CLAUDE_USAGE_FIREWALL],
       ).toStrictEqual({
         allow: ["claude-code:oauth-usage"],
         ask: [],
@@ -1940,19 +1979,45 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
         unknownPolicy: "deny",
       });
       expect(
-        run1.execution.networkPolicies?.[
-          "model-provider:claude-code-oauth-token"
-        ],
+        run1.execution.networkPolicies?.[CLAUDE_INFERENCE_FIREWALL],
       ).toMatchObject({
         unknownPolicy: "allow",
+        allow: [],
       });
-      expect(
-        run1.execution.networkPolicies?.[
-          "model-provider:claude-code-oauth-token"
-        ]?.allow,
-      ).not.toContain("claude-code:oauth-usage");
       expect(run1.execution.featureFlags).toStrictEqual({
         [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+      });
+      expect(
+        matchRequest(run1.execution, "GET", CLAUDE_USAGE_URL),
+      ).toMatchObject({
+        kind: "allow",
+        firewallName: CLAUDE_USAGE_FIREWALL,
+        permission: "claude-code:oauth-usage",
+      });
+      for (const [method, url] of [
+        ["POST", CLAUDE_USAGE_URL],
+        ["DELETE", CLAUDE_USAGE_URL],
+        ["GET", `${CLAUDE_USAGE_URL}/extra`],
+      ] as const) {
+        expect(
+          matchRequest(run1.execution, method, url),
+          `${method} ${url}`,
+        ).toMatchObject({
+          kind: "block",
+          firewallName: CLAUDE_USAGE_FIREWALL,
+          reason: "unknown_endpoint",
+        });
+      }
+      expect(
+        matchRequest(run1.execution, "GET", CLAUDE_PROFILE_URL),
+      ).toStrictEqual({
+        kind: "no_match",
+      });
+      expect(
+        matchRequest(run1.execution, "POST", CLAUDE_MESSAGES_URL),
+      ).toMatchObject({
+        kind: "allow",
+        firewallName: CLAUDE_INFERENCE_FIREWALL,
       });
 
       // Publish structured 200 -> updates quota and preserves verified planType/email/workspace.
@@ -2004,14 +2069,31 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
         subscriptionUsageCachedAt: new Date(t).toISOString(),
       });
 
-      // Fresh cache -> next run omits model-provider:claude-code-oauth-usage and _sandboxSubscriptionUsage.
+      function expectInferenceOnly(execution: ExecutionContext) {
+        expect(execution.firewalls).toContainEqual({
+          kind: "builtin",
+          name: CLAUDE_INFERENCE_FIREWALL,
+        });
+        expect(execution.firewalls).not.toContainEqual(
+          expect.objectContaining({ name: CLAUDE_USAGE_FIREWALL }),
+        );
+        expect(
+          execution.networkPolicies?.[CLAUDE_USAGE_FIREWALL],
+        ).toBeUndefined();
+        expect(execution.featureFlags).toBeUndefined();
+        expect(
+          matchRequest(execution, "POST", CLAUDE_MESSAGES_URL),
+        ).toMatchObject({
+          kind: "allow",
+          firewallName: CLAUDE_INFERENCE_FIREWALL,
+        });
+        expect(matchRequest(execution, "GET", CLAUDE_USAGE_URL)).toStrictEqual({
+          kind: "no_match",
+        });
+      }
+
       const run2 = await launchClaudeRun(actor, tokens, "Claude usage run 2");
-      expect(
-        run2.execution.networkPolicies?.[
-          "model-provider:claude-code-oauth-usage"
-        ],
-      ).toBeUndefined();
-      expect(run2.execution.featureFlags).toBeUndefined();
+      expectInferenceOnly(run2.execution);
 
       // Stale delivery older than published observedAtMs is ignored via CAS.
       await expect(
@@ -2095,12 +2177,7 @@ describe("Claude Code running-sandbox subscription usage webhooks", () => {
         tokens,
         "Claude cooldown run",
       );
-      expect(
-        runCooldown.execution.networkPolicies?.[
-          "model-provider:claude-code-oauth-usage"
-        ],
-      ).toBeUndefined();
-      expect(runCooldown.execution.featureFlags).toBeUndefined();
+      expectInferenceOnly(runCooldown.execution);
 
       const staleDuringCooldown = await listSubscription(actor, accountId);
       expect(ephemeralCalls).toBe(0);
