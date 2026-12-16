@@ -396,6 +396,19 @@ private class OkouDecoratedScene<T : Any>(
             } else {
                 null
             }
+        // Keep an eager Medium1 animation registered during composition so SeekableTransitionState
+        // sees the full 250ms duration before DeferredAnimation layout runs mid-interruption.
+        val standardSlideAnchor: State<Float>? =
+            if (standardSlideTop || standardSlideUnderlay) {
+                navTransition.animateFloat(
+                    transitionSpec = { tween(OkouMotion.Medium1, easing = OkouMotion.Standard) },
+                    label = "standardSlideOverDuration",
+                ) { state ->
+                    if (state == EnterExitState.Visible) 0f else 1f
+                }
+            } else {
+                null
+            }
 
         val live = layerState.liveDelegate(sceneKey)
         val renderedDelegate = retainLivePageContent(live != null, live ?: delegate)
@@ -470,7 +483,7 @@ private class OkouDecoratedScene<T : Any>(
                             }
                         }
                     }
-                standardSlideTop || standardSlideUnderlay ->
+                standardSlideAnchor != null ->
                     StandardSlideOverlayElement(
                         layerState = layerState,
                         top = standardSlideTop,
