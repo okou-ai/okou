@@ -6,7 +6,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -213,20 +212,6 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
         compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
         awaitText("Peer transcript")
         val conversation = compose.onNodeWithTag("conversation")
-        val list = compose.onNodeWithTag("chat_list")
-        val source =
-            compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
-        fun reportDestination(stage: String) {
-            fun bounds(tag: String) =
-                compose.onAllNodesWithTag(tag).fetchSemanticsNodes().map { it.boundsInRoot }
-            val missing = compose.onNodeWithText(app.getString(R.string.history_missing))
-            println(
-                "Revoked source $stage phase=${ready.chats.uiState.value.listPhase} " +
-                    "conversation=${bounds("conversation")} displayed=${conversation.isDisplayed()} " +
-                    "missing=${missing.isDisplayed()} " +
-                    "list=${bounds("chat_list")} displayed=${list.isDisplayed()}",
-            )
-        }
         try {
             compose.runOnIdle {
                 assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
@@ -235,21 +220,24 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
             waitUntilMainIdle("Delete readback started", 10_000) { readbackStarted.count == 0L }
 
             val bounds = conversation.assertIsDisplayed().getUnclippedBoundsInRoot()
+            val source =
+                compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
             val back = PredictiveBackGesture(compose)
             back.start()
             assertEquals(bounds, conversation.getUnclippedBoundsInRoot())
             source.assertDoesNotExist()
             back.commit()
             source.assertDoesNotExist()
-            reportDestination("after Back")
         } finally {
             releaseReadback.countDown()
         }
+
+        // The missing-source fallback can return to the list once the readback completes.
+        val list = compose.onNodeWithTag("chat_list")
         waitUntilMainIdle("Chat list displayed after Back", 10_000) { list.isDisplayed() }
         list.assertIsDisplayed()
         conversation.assertDoesNotExist()
-        source.assertDoesNotExist()
-        reportDestination("after readback")
+        compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertDoesNotExist()
     }
 
     @Test
