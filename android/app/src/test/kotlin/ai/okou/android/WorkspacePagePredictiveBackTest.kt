@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -309,13 +310,19 @@ internal class WorkspacePagePredictiveBackTest {
             // predictivePopTransitionSpec before real drag progress arrives.
             compose.runOnIdle {
                 back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE))
+                Snapshot.sendApplyNotifications()
             }
-            compose.mainClock.advanceTimeBy(64)
-            compose.waitForIdle()
+            repeat(3) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
             compose.onNodeWithTag("page-0", useUnmergedTree = true).assertDoesNotExist()
             assertEquals(Color.Blue, pixel(0.02f))
 
-            compose.runOnIdle { back.backCompleted() }
+            compose.runOnIdle {
+                back.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
             awaitLivePage(0)
             compose.mainClock.advanceTimeBy(32)
             val zeroProgressEdge = pixel(0.02f)
@@ -337,6 +344,7 @@ internal class WorkspacePagePredictiveBackTest {
                     NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE, progress = 0.05f),
                 )
                 back.backCompleted()
+                Snapshot.sendApplyNotifications()
             }
             awaitLivePage(0)
             compose.mainClock.advanceTimeBy(32)
@@ -361,12 +369,18 @@ internal class WorkspacePagePredictiveBackTest {
         try {
             compose.runOnIdle {
                 back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                Snapshot.sendApplyNotifications()
             }
-            compose.mainClock.advanceTimeBy(64)
-            compose.waitForIdle()
+            repeat(3) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
             compose.onNodeWithTag("page-0", useUnmergedTree = true).assertExists()
 
-            compose.runOnIdle { back.backCompleted() }
+            compose.runOnIdle {
+                back.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
             var sawBlend = false
             repeat(25) {
                 compose.mainClock.advanceTimeByFrame()
