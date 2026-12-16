@@ -49,6 +49,7 @@ import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.chat.AblyRealtimeConnection
 import ai.okou.android.chat.AssistantRecoveryService
+import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
@@ -75,6 +76,7 @@ import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.chat.VoiceService
 import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.asConfirmedProject
@@ -284,6 +286,7 @@ class CanonicalWorkspaceSession(
     ) = api.approveRemoteDeviceService(deviceId, target, threadId)
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
+    override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)
     override val browserUserActions =
         ai.okou.android.chat.BrowserUserActionService(
             api,
@@ -450,7 +453,8 @@ class CanonicalWorkspaceSession(
                 attachment.filename,
                 attachment.contentType,
                 checkNotNull(attachment.size),
-                progress,
+                requirePrivateArtifact = attachment.voice,
+                progress = progress,
             )
         artifacts.cacheUploadedVisual(uploaded, file)
         return uploaded

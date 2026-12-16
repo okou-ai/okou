@@ -9,9 +9,7 @@ use sandbox::SandboxId;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::firewall_hostname_policy::{
-    DNS_LABEL_MAX_LENGTH, raw_host_from_authority, raw_url_authority,
-};
+use crate::firewall_hostname_policy::{raw_host_from_authority, raw_url_authority};
 use crate::ids::RunId;
 use crate::percent_decode::{
     decode_bytes as percent_decode_segment_bytes, decode_utf8 as percent_decode_segment,
@@ -417,6 +415,7 @@ struct FirewallRuleSegmentParam<'a> {
     suffix: &'a str,
 }
 
+const DNS_LABEL_MAX_LENGTH: usize = 63;
 const IPV4_MAX_HOST_SEGMENTS: usize = 4;
 
 fn validate_firewall_permission_rule(rule: &str, allow_aws_predicates: bool) -> Result<(), String> {
@@ -1429,39 +1428,6 @@ fn validate_dynamic_auth_base_suffix_for_cache(suffix: &str) -> Result<(), Strin
 
 fn path_has_unsafe_segments_for_cache(path: &str) -> bool {
     path.contains('\\') || path.split('/').any(segment_has_unsafe_path_for_cache)
-}
-
-/// Whether a literal ephemeral proxy prefix preserves HTTP path boundaries.
-/// The addon repeats the policy at the credential injection boundary.
-pub fn valid_ephemeral_egress_path(path: &str) -> bool {
-    const SEPARATORS: &[char] = &['/', ':', ';', '?', '#', '\\'];
-    if path.len() > 1024
-        || !path.starts_with('/')
-        || path.contains("//")
-        || !path
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"/._~!$&'()*+,=:@%-".contains(&byte))
-        || path_has_unsafe_segments_for_cache(path)
-    {
-        return false;
-    }
-    let mut current = path.to_owned();
-    while current.contains('%') {
-        let Some(decoded) = percent_decode_segment(&current) else {
-            return false;
-        };
-        let normalized: String = decoded.nfkc().collect();
-        if SEPARATORS.iter().any(|separator| {
-            normalized.matches(*separator).count() != path.matches(*separator).count()
-        }) {
-            return false;
-        }
-        if decoded == current {
-            break;
-        }
-        current = decoded;
-    }
-    true
 }
 
 fn segment_has_unsafe_path_for_cache(raw_segment: &str) -> bool {

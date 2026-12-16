@@ -42,7 +42,7 @@ const ANTIGRAVITY_USER_AGENT =
 const FORBIDDEN_BODY_MAX_BYTES = 16 * 1024;
 const FORBIDDEN_BODY_TIMEOUT_MS = 250;
 
-export type CloudCodeMethod = "loadCodeAssist" | "retrieveUserQuotaSummary";
+type CloudCodeMethod = "loadCodeAssist" | "retrieveUserQuotaSummary";
 
 // Upstream messages, metadata, and unknown reason values can contain account
 // data. Only allowlisted reason codes may reach the warning.
@@ -69,13 +69,7 @@ const cloudCodeErrorInfoSchema = object({
 });
 const cloudCodeLegacyErrorSchema = object({ reason: cloudCodeReasonSchema });
 
-export type CloudCodeReason = zInfer<typeof cloudCodeReasonSchema>;
-
-export function createAntigravityUsageStatusError(
-  status: number,
-): HttpStatusError {
-  return new HttpStatusError(new Response(null, { status }));
-}
+type CloudCodeReason = zInfer<typeof cloudCodeReasonSchema>;
 
 export function parseAntigravityCloudCodeForbiddenReason(
   rawBody: string | undefined,
@@ -196,7 +190,7 @@ interface CandidateBucket {
   readonly resetAt: Date | null;
 }
 
-export interface AntigravitySubscriptionMetadata {
+interface AntigravitySubscriptionMetadata {
   readonly planType?: string | null;
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date | null;
@@ -448,24 +442,6 @@ export function parseAntigravityQuotaSummaryJson(
   };
 }
 
-export function combineAntigravitySubscriptionMetadata(args: {
-  readonly planType: string | null;
-  readonly subscriptionUsage: SubscriptionUsageMetadata | null;
-}): AntigravitySubscriptionMetadata | undefined {
-  const { planType, subscriptionUsage } = args;
-  if (!planType && !subscriptionUsage) {
-    return undefined;
-  }
-  return {
-    ...(planType ? { planType } : {}),
-    ...fixedWindowReset(
-      subscriptionUsage?.fiveHour?.resetAt,
-      subscriptionUsage?.weekly?.resetAt,
-    ),
-    ...(subscriptionUsage ? { subscriptionUsage } : {}),
-  };
-}
-
 /**
  * Read the member's Google AI plan and Gemini 5-hour/weekly quota windows.
  * The quota summary request needs the Cloud Code project returned by
@@ -507,8 +483,17 @@ export async function fetchAntigravitySubscriptionMetadata(
       "Google AI retrieveUserQuotaSummary response shape unrecognized",
     );
   }
-  return combineAntigravitySubscriptionMetadata({
-    planType: planTypeFromTiers(loaded.data),
-    subscriptionUsage: usageFromQuotaSummary(summary.data, now()),
-  });
+  const planType = planTypeFromTiers(loaded.data);
+  const subscriptionUsage = usageFromQuotaSummary(summary.data, now());
+  if (!planType && !subscriptionUsage) {
+    return undefined;
+  }
+  return {
+    ...(planType ? { planType } : {}),
+    ...fixedWindowReset(
+      subscriptionUsage?.fiveHour?.resetAt,
+      subscriptionUsage?.weekly?.resetAt,
+    ),
+    ...(subscriptionUsage ? { subscriptionUsage } : {}),
+  };
 }

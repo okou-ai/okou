@@ -27,7 +27,6 @@ import {
   webhookStoragesPrepareContract,
 } from "../contracts/webhooks";
 import { browserTypeBindings } from "./browser-types";
-import { ephemeralTaskTypeBindings } from "./ephemeral-task-types";
 
 export interface RustTypeBinding {
   readonly schema: ZodType;
@@ -70,10 +69,6 @@ export const rustTypeModuleDocs = [
   {
     rustModulePath: ["runners", "browser"],
     rustDoc: ["Private official Runner Browser authority DTOs."],
-  },
-  {
-    rustModulePath: ["runners", "ephemeral_tasks"],
-    rustDoc: ["Private control DTOs for disposable Runner tasks."],
   },
   {
     rustModulePath: ["runners"],
@@ -238,7 +233,6 @@ export const rustTypeBindings = [
     ],
   },
   ...browserTypeBindings,
-  ...ephemeralTaskTypeBindings,
   {
     schema: modelProviderCodexRuntimeConfigSchema,
     rustModulePath: ["runners", "runs"],

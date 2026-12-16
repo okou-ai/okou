@@ -33,6 +33,7 @@ suspend fun uploadChatAttachment(
     name: String,
     contentType: String,
     size: Long,
+    requirePrivateArtifact: Boolean = false,
     progress: (Long) -> Unit,
 ): ChatAttachmentReference {
     require(size in 0..MaxChatAttachmentBytes)
@@ -41,6 +42,7 @@ suspend fun uploadChatAttachment(
             filename = name,
             contentType = contentType,
             size = size,
+            requirePrivateArtifact = true.takeIf { requirePrivateArtifact },
             multipart = CanonicalTrue.takeIf { size >= MultipartThresholdBytes },
         )
     return when (val prepared = api.write { prepareChatUpload(it, request) }) {

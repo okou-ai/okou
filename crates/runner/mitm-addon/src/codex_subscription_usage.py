@@ -1,10 +1,10 @@
 """Bounded MITM JSON passthrough for running-sandbox subscription-usage reads.
 
 Observes exact provider quota/plan endpoints authorized by
-``model-provider:codex-oauth-token``, ``model-provider:antigravity``, or
-``model-provider:claude-code-oauth-usage`` with unambiguous account-bound
-credentials injected by this proxy, and posts a bounded best-effort webhook to
-``POST /api/webhooks/subscription-usage`` using the host-only ``firewallToken``.
+``model-provider:codex-oauth-token`` or ``model-provider:antigravity`` with
+unambiguous account-bound credentials injected by this proxy, and posts a
+bounded best-effort webhook to ``POST /api/webhooks/subscription-usage`` using
+the host-only ``firewallToken``.
 
 MITM performs no provider-specific schema parsing: it decodes up to
 ``MAX_DECODED_BYTES``, validates a UTF-8 JSON object compacting to at most
@@ -105,21 +105,6 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             body_statuses=frozenset({_HTTP_STATUS_OK, _HTTP_STATUS_FORBIDDEN}),
             optional_body_statuses=frozenset({_HTTP_STATUS_FORBIDDEN}),
             status_only_statuses=frozenset(),
-        ),
-    ),
-    "model-provider:claude-code-oauth-usage": (
-        _TargetSpec(
-            firewall_name="model-provider:claude-code-oauth-usage",
-            provider_type="claude-code-oauth-token",
-            required_secrets=frozenset({"CLAUDE_CODE_OAUTH_TOKEN"}),
-            require_metadata_map_entries=True,
-            method="GET",
-            host="api.anthropic.com",
-            path="/api/oauth/usage",
-            endpoint="claude_code_usage",
-            body_statuses=frozenset({_HTTP_STATUS_OK}),
-            optional_body_statuses=frozenset(),
-            status_only_statuses=frozenset({_HTTP_STATUS_UNAUTHORIZED, _HTTP_STATUS_FORBIDDEN}),
         ),
     ),
 }
@@ -405,7 +390,7 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         status_code = flow.response.status_code
         response_body: str | None = None
         if status_code in state.target.body_statuses:
-            decoded_bytes = state.capture.finish_bytes(flow.response, completed=True)
+            decoded_bytes = state.capture.finish_bytes(flow.response)
             if decoded_bytes is not None:
                 response_body = _compact_json_object(decoded_bytes)
             if response_body is None and status_code not in state.target.optional_body_statuses:

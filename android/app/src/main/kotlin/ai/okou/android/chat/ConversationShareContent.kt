@@ -209,6 +209,7 @@ internal fun ConversationShareMessage(
                             block.title ?: stringResource(R.string.history_reference),
                             color = mutedForeground,
                         )
+                    HistoryBlockKind.Voice,
                     HistoryBlockKind.Error,
                     HistoryBlockKind.Unsupported -> Unit
                 }

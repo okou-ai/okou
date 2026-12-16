@@ -140,7 +140,7 @@ class StructuredUserMessageLayoutTest {
             .assertHasNoClickAction()
         compose
             .onNodeWithText(
-                compose.activity.getString(R.string.history_unsupported),
+                compose.activity.getString(R.string.voice_message),
                 useUnmergedTree = true,
             )
             .assertIsDisplayed()

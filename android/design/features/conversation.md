@@ -175,8 +175,9 @@ title. Title matches full-screen entry titles: `headlineMedium` (28/36sp,
 weight 600) in regular height, with `bodyMedium` (14/20sp) supporting text
 12dp below. In compact height use start-aligned `titleLarge` (22/28sp,
 weight 600) welcome title without an avatar, 4dp to the body, and 12dp top
-and bottom spacing. Show [input](composer.md#input-layout) independently of
-the transcript's read state.
+and bottom spacing. Hide the greeting as a unit when the composer and
+keyboard leave too little room to display it in full. Show
+[input](composer.md#input-layout) independently of the transcript's read state.
 
 ### Trigger sources
 
@@ -283,8 +284,18 @@ while editing to mark the token's boundaries. Display titles that
 look like URLs or Markdown literally. Keep inline references non-clickable with
 no navigation target, and keep reference-only messages visible. Retain
 `bodySmall` (12/16sp) `OnSurfaceVariant` supporting text for fallback
-placeholders (unknown top-level parts such as `voice`, malformed parts, or
-degraded incomplete-file/legacy references).
+placeholders (unknown top-level parts, malformed parts, or degraded
+incomplete-file/legacy references).
+
+Render a valid `voice` part as an inline Material 3 play/pause control with
+a 48dp target. Resolve private access only on play. Play clips in document
+order, advancing once per completed clip, then reset to the first clip.
+Starting a recording stops playback and disables voice playback across
+the conversation until capture ends. Resume only on an explicit tap.
+Stop the previous player when switching clips. Pause on backgrounding
+or leaving the destination. Preserve the surrounding
+text and ordinary attachments. Never display clip IDs or signed URLs.
+Conversation share previews use a static voice label without fetching audio.
 
 For workspace files and directories, show `@` followed by the full path.
 For skills, show `/` followed by the name trimmed as in the public snapshot.

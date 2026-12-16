@@ -77,8 +77,12 @@ test("built-in template shelves load on demand with two-row skeletons and stay r
   const loadedPresentationShelf = await screen.findByRole("group", {
     name: "Presentation templates",
   });
+  const visiblePresentation = payload.presentations.find((item) => {
+    return Object.keys(item.cardPreviewImagesByTheme).length > 0;
+  });
+  expect(visiblePresentation).toBeDefined();
   await expect(
-    findAction("button", payload.presentations[0]!.title),
+    findAction("button", visiblePresentation!.title),
   ).resolves.toBeInTheDocument();
   expect(loadedPresentationShelf).not.toHaveAttribute("aria-busy");
   expect(countSkeletons(loadedPresentationShelf)).toBe(0);

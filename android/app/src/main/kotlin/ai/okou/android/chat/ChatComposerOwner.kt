@@ -547,18 +547,20 @@ internal class ChatComposerOwner(
                     !localOwnsDraft ||
                         local.structuredParts == null && remote.structuredParts != null
                 val existingFiles =
-                    if (keepRemote)
-                        remote.attachments.map { reference ->
-                            local.attachments.firstOrNull { it.reference?.id == reference.id }
-                                ?: reference.restoredAttachment()
-                        }
-                    else emptyList()
+                    if (keepRemote) remote.restoreAttachments(local.attachments) else emptyList()
                 val retainedFiles = if (localOwnsDraft) local.attachments else emptyList()
+                val suggestedFiles = preset.attachments.map { it.restoredAttachment() }
                 val files =
-                    (retainedFiles +
-                            existingFiles +
-                            preset.attachments.map { it.restoredAttachment() })
+                    (retainedFiles + existingFiles + suggestedFiles)
+                        .filterNot { it.voice }
                         .distinctBy { it.reference?.id ?: it.key }
+                // A remote row can also be in the retained local draft. Only collapse that row,
+                // never distinct occurrences of the same recording or an ordinary file.
+                val clips =
+                    (suggestedFiles + existingFiles + retainedFiles)
+                        .filter { it.voice }
+                        .distinctBy { it.key }
+                if (clips.size > MaxVoiceClips) throw ApiFailure.IncompatibleResponse()
                 val references = files.mapNotNull { it.reference }
                 val existingParts = buildList {
                     if (keepRemote) addAll(checkNotNull(original.messageParts()))
@@ -591,6 +593,7 @@ internal class ChatComposerOwner(
                         add(textDraftPart("\n\n"))
                     addAll(existingParts)
                 }
+                    .filterNot { it.stringField("type") == "voice" }
                     .withDraftFiles(references)
                 val content =
                     handoffDraftContent(parts, references)
@@ -601,7 +604,7 @@ internal class ChatComposerOwner(
                         dirty = true,
                         revision = local.revision + 1,
                         source = key,
-                        attachments = files,
+                        attachments = files + clips,
                         structuredParts = content.structuredParts,
                         mentions = content.mentions,
                     )
@@ -1057,6 +1060,29 @@ internal class ChatComposerOwner(
         if (preparingLocal && !work.isCompleted) retainLocalWork(work)
     }
 
+    fun addVoice(
+        connection: Connection,
+        draftKey: String,
+        source: String,
+        wav: ByteArray,
+    ): String? {
+        if (!connection.current()) return null
+        val journal = mutable.value.journal ?: return null
+        val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
+        if (!draft.attachments.canAddVoice(wav.size.toLong())) return null
+        val clip =
+            DraftChatAttachment(
+                key = UUID.randomUUID().toString(),
+                filename = "voice.wav",
+                contentType = "audio/wav",
+                size = wav.size.toLong(),
+                voice = true,
+            )
+        putAttachments(connection, draftKey, draft.copy(source = source), draft.attachments + clip)
+        attachmentUploads.stageVoice(clip, wav)
+        return clip.key
+    }
+
     fun addCapturedPhoto(
         connection: Connection,
         draftKey: String,
@@ -1215,6 +1241,29 @@ internal class ChatComposerOwner(
         val attachment =
             attachmentDraft(key)?.value?.attachments?.firstOrNull { it.key == key } ?: return
         attachmentUploads.retry(connection, attachment)
+    }
+
+    // The journal survives cache eviction. Only retire sources that still match the failed rows
+    // we checked, since a retry or replacement can finish while the file check is running.
+    suspend fun checkFailedUploads(
+        connection: Connection,
+        draftKey: String,
+        failed: List<DraftChatAttachment>,
+    ) {
+        val missing =
+            withContext(store.dispatcher) {
+                failed.filterNot { attachmentFile(it.key).isFile }.toSet()
+            }
+        if (missing.isEmpty() || !connection.current()) return
+        val draft = mutable.value.journal?.drafts?.get(draftKey) ?: return
+        val attachments =
+            draft.attachments.map {
+                if (it in missing)
+                    it.copy(staged = false, failure = AttachmentFailure.SourceUnavailable)
+                else it
+            }
+        if (attachments != draft.attachments)
+            putAttachments(connection, draftKey, draft, attachments)
     }
 
     private fun attachmentDraft(key: String): Map.Entry<String, EditableComposerDraft>? =
@@ -1523,12 +1572,14 @@ internal class ChatComposerOwner(
         val draftKey = mutable.value.draftKey(target)
         val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
         val uploaded = draft.attachments.filter { it.reference != null }
-        val attachments = uploaded.map { checkNotNull(it.reference) }
+        val hasVoice = uploaded.any { it.voice }
+        val attachments = uploaded.filterNot { it.voice }.map { checkNotNull(it.reference) }
         val hasPlainText = !entry.text.isBlankWebDraft()
-        val hasText = hasPlainText || draft.mentions.isNotEmpty() || draft.hasStructuredContent
+        val hasText =
+            hasPlainText || hasVoice || draft.mentions.isNotEmpty() || draft.hasStructuredContent
         val structuredMessage =
-            if (draft.structuredParts != null || draft.mentions.isNotEmpty())
-                wireMessage(draft.messageParts(attachments))
+            if (hasVoice || draft.structuredParts != null || draft.mentions.isNotEmpty())
+                wireMessage(draft.messageParts())
             else null
         val threadId = target.threadId ?: newProjectOperationId(store.wallMillis())
         val eventId = UUID.randomUUID().toString()
@@ -1541,7 +1592,7 @@ internal class ChatComposerOwner(
                     SendRequestVariant1(
                         prompt =
                             if (hasPlainText) composerPromptText(entry.text, draft.mentions)
-                            else AttachmentOnlyPrompt,
+                            else if (hasVoice) store.voicePrompt else AttachmentOnlyPrompt,
                         threadId = threadId,
                         clientEventId = eventId,
                         chatThreadSortEventId = UUID.randomUUID().toString(),

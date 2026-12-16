@@ -9,7 +9,6 @@ import {
 } from "zod";
 
 import { now } from "../../lib/time";
-import { safeJsonParse } from "../utils";
 import type {
   SubscriptionModelUsageWindowMetadata,
   SubscriptionUsageMetadata,
@@ -106,7 +105,7 @@ type UsageResponse = zInfer<typeof usageResponseSchema>;
 type UsageWindow = zInfer<typeof usageWindowSchema>;
 type UsageLimitEntry = zInfer<typeof usageLimitEntrySchema>;
 
-export interface ClaudeCodeSubscriptionMetadata {
+interface ClaudeCodeSubscriptionMetadata {
   readonly externalAccountId?: string | null;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
@@ -115,39 +114,6 @@ export interface ClaudeCodeSubscriptionMetadata {
   readonly subscriptionNextResetAt?: Date | null;
   readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
   readonly usageResolved?: boolean;
-}
-
-export interface ParsedClaudeCodeUsageResponse {
-  readonly subscriptionResetPeriod: string | null;
-  readonly subscriptionNextResetAt: Date | null;
-  readonly subscriptionUsage: SubscriptionUsageMetadata;
-}
-
-/**
- * Typed error thrown when Anthropic's `/api/oauth/usage` answers with a
- * non-2xx status. Carries the HTTP status so callers can arm auth backoff on
- * 401/403 without matching unrelated errors or parsing error messages.
- * Not exported — callers narrow via `isClaudeCodeUsageRequestError`.
- */
-interface ClaudeCodeUsageRequestError extends Error {
-  readonly name: "ClaudeCodeUsageRequestError";
-  readonly status: number;
-}
-
-export function createClaudeCodeUsageRequestError(
-  status: number,
-): ClaudeCodeUsageRequestError {
-  const err = new Error(
-    `Claude Code usage request failed with status ${status}`,
-  );
-  err.name = "ClaudeCodeUsageRequestError";
-  return Object.assign(err, { status }) as ClaudeCodeUsageRequestError;
-}
-
-export function isClaudeCodeUsageRequestError(
-  value: unknown,
-): value is ClaudeCodeUsageRequestError {
-  return value instanceof Error && value.name === "ClaudeCodeUsageRequestError";
 }
 
 function nonEmptyString(value: string | null | undefined): string | null {
@@ -445,33 +411,6 @@ function subscriptionUsageFromClaudeUsage(
     fiveHour,
     weekly,
     ...(modelWindows.length > 0 ? { modelWindows } : {}),
-  };
-}
-
-export function parseClaudeCodeUsageResponseJson(
-  rawJson: string,
-  nowMs: number,
-): ParsedClaudeCodeUsageResponse | null {
-  const raw = safeJsonParse(rawJson);
-  const parsed = usageResponseSchema.safeParse(raw);
-  if (!parsed.success) {
-    return null;
-  }
-  const subscriptionUsage = subscriptionUsageFromClaudeUsage(
-    parsed.data,
-    nowMs,
-  );
-  if (!subscriptionUsage) {
-    return null;
-  }
-  const reset = fixedWindowReset(
-    subscriptionUsage.fiveHour?.resetAt,
-    subscriptionUsage.weekly?.resetAt,
-  );
-  return {
-    subscriptionResetPeriod: reset?.subscriptionResetPeriod ?? null,
-    subscriptionNextResetAt: reset?.subscriptionNextResetAt ?? null,
-    subscriptionUsage,
   };
 }
 

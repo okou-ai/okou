@@ -1,0 +1,486 @@
+package ai.okou.android.chat
+
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.state.JournalEditor
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.text.TextRange
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import okhttp3.HttpUrl
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class VoiceInputTest : ChatComposerModelTestFixture() {
+    private val wave = encodeVoiceWav(ShortArray(3200), 3200)
+
+    private class Speech(private val transcript: String?) : VoiceService {
+        override suspend fun resolve(fileId: String): HttpUrl = error("Unexpected playback")
+
+        override suspend fun readClip(file: File?, fileId: String?): ByteArray =
+            error("Unexpected download")
+
+        override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int) =
+            transcript
+    }
+
+    @Test
+    fun webVoiceDraftWithFilesBeforeTheBodySurvivesEditingAndFirstSend() =
+        check { service, _, create ->
+            val target = ComposerTarget()
+            val remote = ServerDraftTarget()
+            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
+            val file =
+                ChatAttachmentReference(
+                    "22222222-2222-4222-8222-222222222222",
+                    "Notes.txt",
+                    "text/plain",
+                    4L,
+                    "/notes",
+                )
+            service.drafts[remote] =
+                Json.parseToJsonElement(
+                        """
+                        {
+                          "draftUserMessage":{"version":1,"parts":[
+                            {"type":"voice","clips":[{"fileId":"${clip.id}"}]},
+                            {"type":"file","fileId":"${file.id}","filenameSnapshot":"Notes.txt","contentType":"text/plain"},
+                            {"type":"text","text":"See "},
+                            {"type":"chat_thread","threadId":"$CHAT_PERSONAL","titleSnapshot":"Chat"}
+                          ]},
+                          "draftAttachments":[
+                            {"id":"${file.id}","filename":"Notes.txt","contentType":"text/plain","size":4,"url":"/notes"}
+                          ]
+                        }
+                        """,
+                    )
+                    .jsonObject
+            val model = create(false, identity)
+            model.open(target)
+            advanceUntilIdle()
+            val mentions =
+                listOf(
+                    ComposerInlineMention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat")),
+                )
+            val attachments = listOf(file, clip)
+            val state = model.uiState.value
+            assertEquals("See @Chat", state.entry(target).text)
+            assertEquals(mentions, state.mentions(target))
+            assertEquals(attachments, state.attachments(target).map { it.reference })
+
+            model.edit(target, "See @Chat!", mentions)
+            advanceUntilIdle()
+            val saved = service.drafts.getValue(remote)
+            assertEquals(plainDraftDocument("See @Chat!", attachments, mentions = mentions), saved)
+            model.send(target)
+            advanceUntilIdle()
+            assertEquals(
+                wireMessage(checkNotNull(saved.messageParts())),
+                service.firstInputs.single().userMessage,
+            )
+        }
+
+    @Test
+    fun suggestionPreservesRepeatedClipsAndAnOrdinaryFileWithTheSameId() =
+        check { service, _, create ->
+            val remote = ServerDraftTarget(CHAT_PERSONAL)
+            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
+            val intro = voiceReference("22222222-2222-4222-8222-222222222222")
+            val file = ChatAttachmentReference(clip.id, "audio.wav", "audio/wav", 512, "/audio")
+            service.drafts[remote] = plainDraftDocument("Old", listOf(file, clip, clip))
+            val model = create(false, identity)
+            model.open(existing)
+            advanceUntilIdle()
+            val before = model.uiState.value.attachments(existing).filter { it.voice }
+            val suggestion = plainDraftDocument("New", listOf(intro))
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion, syncDraft = true)
+            advanceUntilIdle()
+
+            val rows = model.uiState.value.attachments(existing)
+            val clips = rows.filter { it.voice }
+            assertEquals(listOf(intro, clip, clip), clips.map { it.reference })
+            assertEquals(before, clips.drop(1))
+            assertEquals(4, rows.map { it.key }.toSet().size)
+            assertEquals(
+                plainDraftDocument("New\n\nOld", listOf(file, intro, clip, clip)),
+                service.drafts[remote],
+            )
+
+            model.removeAttachment(clips[1].key)
+            advanceUntilIdle()
+            assertEquals(
+                plainDraftDocument("New\n\nOld", listOf(file, intro, clip)),
+                service.drafts[remote],
+            )
+            model.send(existing)
+            advanceUntilIdle()
+            assertEquals(
+                wireMessage(
+                    composerMessageParts("New\n\nOld", emptyList(), listOf(file, intro, clip)),
+                ),
+                service.requests.single().userMessage,
+            )
+        }
+
+    @Test
+    fun suggestionExceedingClipLimitLeavesTheEntireDraftUntouched() = check { service, _, create ->
+        val remote = ServerDraftTarget(CHAT_PERSONAL)
+        val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
+        val original = plainDraftDocument("Old", List(MaxVoiceClips) { clip })
+        service.drafts[remote] = original
+        val model = create(false, identity)
+        model.open(existing)
+        advanceUntilIdle()
+        val suggestion = plainDraftDocument("New", listOf(clip))
+        val error = runCatching {
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion, syncDraft = true)
+        }
+        advanceUntilIdle()
+        assertTrue(error.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        assertEquals(original, service.drafts[remote])
+        assertEquals("Old", model.uiState.value.entry(existing).text)
+        assertEquals(MaxVoiceClips, model.uiState.value.attachments(existing).size)
+    }
+
+    @Test
+    fun dictationReplacesOnlyTheSelectionAndNeverUploadsOrSends() = check { service, _, create ->
+        val model = create(false, identity)
+        model.open(existing)
+        runCurrent()
+        val text = "before old after"
+        model.edit(existing, text)
+        val editor = JournalEditor(TextFieldState(text, TextRange(7, 10)))
+        val voice =
+            VoiceInput(
+                ComposerTextController(editor, model, existing),
+                existing.key,
+                Speech("new"),
+                null,
+                record = { VoiceResult(wave, VoiceAction.Text) },
+            ) {
+                error("Transcript must not send")
+            }
+        voice.start(false)
+        advanceUntilIdle()
+        assertEquals("before new after", editor.text)
+        assertEquals(TextRange(10), editor.selection)
+        assertEquals(editor.text, model.uiState.value.entry(existing).text)
+        assertTrue(model.uiState.value.attachments(existing).isEmpty())
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
+    fun editingDuringConversionKeepsTheClipAndRetryPreservesFilesAndMentions() =
+        check { service, _, create ->
+            val remote = ServerDraftTarget(CHAT_PERSONAL)
+            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
+            val file =
+                ChatAttachmentReference(
+                    "22222222-2222-4222-8222-222222222222",
+                    "Notes.txt",
+                    "text/plain",
+                    4L,
+                    "/notes",
+                )
+            val mention =
+                ComposerInlineMention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat"))
+            val text = "Old @Chat"
+            service.drafts[remote] =
+                plainDraftDocument(text, listOf(file, clip), mentions = listOf(mention))
+            val model = create(false, identity)
+            model.open(existing)
+            advanceUntilIdle()
+            val original = model.uiState.value.attachments(existing)
+            val recording = original.single { it.voice }
+            val editor = JournalEditor(TextFieldState(text, TextRange(0, 3)))
+            val result = CompletableDeferred<String>()
+            val speech =
+                object : VoiceService by Speech(null) {
+                    override suspend fun readClip(file: File?, fileId: String?) = wave
+
+                    override suspend fun dictate(
+                        wav: ByteArray,
+                        text: String,
+                        start: Int,
+                        end: Int,
+                    ) = result.await()
+                }
+            val voice =
+                VoiceInput(
+                    ComposerTextController(editor, model, existing),
+                    existing.key,
+                    speech,
+                    null,
+                ) {
+                    error("Conversion must not send")
+                }
+            voice.convert(recording)
+            runCurrent()
+            assertTrue(voice.converting)
+            editor.replace("$text!", TextRange(0, 3))
+            model.edit(existing, editor.text, listOf(mention))
+            result.complete("Updated")
+            advanceUntilIdle()
+            assertEquals("$text!", editor.text)
+            assertEquals(original, model.uiState.value.attachments(existing))
+            voice.convert(recording)
+            advanceUntilIdle()
+            assertEquals("Updated @Chat!", editor.text)
+            assertEquals(TextRange(7), editor.selection)
+            assertEquals(listOf(mention.shiftedBy(4)), model.uiState.value.mentions(existing))
+            assertEquals(
+                listOf(file),
+                model.uiState.value.attachments(existing).map { it.reference },
+            )
+            assertTrue(service.requests.isEmpty())
+        }
+
+    @Test
+    fun directSendWaitsForPrivateClipAndDispatchesOnce() = check { service, _, create ->
+        service.enableAttachments()
+        val model = create(false, identity)
+        model.open(existing)
+        runCurrent()
+        val sent = CompletableDeferred<Unit>()
+        val voice =
+            VoiceInput(
+                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                existing.key,
+                Speech(null),
+                null,
+                record = { VoiceResult(wave, VoiceAction.Send) },
+            ) {
+                model.send(existing)
+                sent.complete(Unit)
+            }
+        voice.start(true)
+        voice.start(true)
+        sent.await()
+        advanceUntilIdle()
+        val request = service.requests.single()
+        assertEquals(true, request.hasTextContent)
+        val blocks =
+            projectUserMessageBlocks(
+                Json.encodeToJsonElement(
+                    ai.okou.android.api.generated.SendRequestVariant1UserMessage.serializer(),
+                    request.userMessage,
+                ),
+            )
+        assertEquals(HistoryBlockKind.Voice, blocks.single().kind)
+        assertTrue(isStrictUuid(blocks.single().voiceClipIds.single()))
+    }
+
+    @Test
+    fun retryingAFailedReleaseUploadsWithoutSending() = check { service, _, create ->
+        var reject = true
+        service.enableAttachments { check(!reject) }
+        val model = create(false, identity)
+        model.open(existing)
+        runCurrent()
+        val voice =
+            VoiceInput(
+                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                existing.key,
+                Speech(null),
+                null,
+                record = { VoiceResult(wave, VoiceAction.Send) },
+            ) {
+                error("A failed release must not dispatch")
+            }
+        voice.start(true)
+        val failed =
+            model.uiState.first { it.attachments(existing).singleOrNull()?.failure != null }
+        val clip = failed.attachments(existing).single()
+        assertFalse(failed.canSend(existing))
+        assertTrue(model.attachmentFile(clip.key).readBytes().contentEquals(wave))
+        model.edit(existing, "Notes")
+        val mixed = model.uiState.value
+        assertTrue(mixed.canSend(existing))
+        val skip = checkNotNull(mixed.attachmentSkip(existing))
+        reject = false
+        model.retryAttachment(clip.key)
+        assertFalse(model.uiState.value.canSend(existing))
+        val ready =
+            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
+        assertTrue(ready.canSend(existing))
+        assertEquals(clip.key, ready.attachments(existing).single().key)
+        model.send(existing, null, skip)
+        advanceUntilIdle()
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
+    fun confirmedSkipKeepsOnlySuccessfulClipsInOrderWithOtherContent() =
+        check { service, _, create ->
+            var reject = false
+            service.enableAttachments { check(!reject) }
+            val file =
+                ChatAttachmentReference(
+                    "12345678-1234-4234-8234-123456789abc",
+                    "notes.txt",
+                    "text/plain",
+                    4,
+                    "/notes.txt",
+                )
+            service.drafts[ServerDraftTarget(existing.threadId)] =
+                plainDraftDocument("Notes", listOf(file))
+            val model = create(false, identity)
+            model.open(existing)
+            runCurrent()
+            suspend fun addClip(fail: Boolean): String {
+                reject = fail
+                val key = checkNotNull(model.addVoice(existing.key, existing.key, wave))
+                model.uiState.first { state ->
+                    state.attachments(existing).any {
+                        it.key == key && (it.reference != null || it.failure != null)
+                    }
+                }
+                return key
+            }
+            val first = addClip(false)
+            val failed = addClip(true)
+            val last = addClip(false)
+            val state = model.uiState.value
+            assertTrue(state.canSend(existing))
+            val skip = checkNotNull(state.attachmentSkip(existing))
+            assertEquals(listOf(failed), skip.attachments.map { it.key })
+            model.send(existing)
+            runCurrent()
+            assertTrue(service.requests.isEmpty())
+            assertEquals(state.attachments(existing), model.uiState.value.attachments(existing))
+            model.send(existing, null, skip)
+            advanceUntilIdle()
+            val message = service.requests.single().userMessage
+            val clips = listOf(voiceReference(first), voiceReference(last))
+            assertEquals(
+                wireMessage(listOf(voicePart(clips), textDraftPart("Notes"), file.draftPart())),
+                message,
+            )
+            assertTrue(model.uiState.value.attachments(existing).isEmpty())
+        }
+
+    @Test
+    fun changingTheDestinationWhileRecordingDisarmsTheRelease() = check { service, _, create ->
+        service.enableAttachments()
+        val model = create(false, identity)
+        val target = ComposerTarget()
+        model.open(target)
+        runCurrent()
+        val recording = CompletableDeferred<VoiceResult>()
+        val voice =
+            VoiceInput(
+                ComposerTextController(JournalEditor(TextFieldState()), model, target),
+                model.uiState.value.draftKey(target),
+                Speech(null),
+                null,
+                record = { recording.await() },
+            ) {
+                error("A changed destination requires a fresh send")
+            }
+        voice.start(true)
+        runCurrent()
+        val destination = DraftSendDestination(projectName = "New project")
+        model.selectDestination(target, destination)
+        recording.complete(VoiceResult(wave, VoiceAction.Send))
+        val ready = model.uiState.first { it.attachments(target).singleOrNull()?.reference != null }
+        advanceUntilIdle()
+        assertEquals(destination, ready.entry(target).sendDestination)
+        assertTrue(ready.canSend(target))
+        assertFalse(voice.busy)
+        assertTrue(service.firstInputs.isEmpty())
+    }
+
+    @Test
+    fun silenceKeepsOriginalAudioAndTextWithoutDispatch() = check { service, _, create ->
+        service.enableAttachments()
+        val model = create(false, identity)
+        model.open(existing)
+        runCurrent()
+        model.edit(existing, "Keep")
+        val editor = JournalEditor(TextFieldState("Keep", TextRange(0, 4)))
+        val voice =
+            VoiceInput(
+                ComposerTextController(editor, model, existing),
+                existing.key,
+                Speech(null),
+                null,
+                record = { VoiceResult(wave, VoiceAction.Text) },
+            ) {
+                error("Nothing should be sent")
+            }
+        voice.start(false)
+        val ready =
+            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
+        val clip = ready.attachments(existing).single()
+        assertEquals("Keep", editor.text)
+        assertEquals(TextRange(0, 4), editor.selection)
+        assertTrue(clip.voice)
+        val file = model.attachmentFile(clip.key)
+        assertTrue(file.readBytes().contentEquals(wave))
+        assertEquals(List(48) { 0f }, voicePreview(file))
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
+    fun interruptionDisarmsSendAndDraftCanBeRestoredAndRemoved() = check { service, _, create ->
+        service.enableAttachments()
+        val model = create(false, identity)
+        model.open(existing)
+        runCurrent()
+        val pending = CompletableDeferred<VoiceResult>()
+        val playback = VoicePlayback(Speech(null), model.workspaceStorageKey)
+        val voice =
+            VoiceInput(
+                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                existing.key,
+                playback.service,
+                playback,
+                record = { pending.await() },
+            ) {
+                error("Interrupted recording must not send")
+            }
+        voice.start(true)
+        runCurrent()
+        assertTrue(playback.recording)
+        voice.interrupt()
+        pending.complete(VoiceResult(wave, VoiceAction.Send))
+        val state =
+            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
+        assertTrue(state.canSend(existing))
+        assertFalse(playback.recording)
+        advanceUntilIdle()
+        val remote = service.drafts.getValue(ServerDraftTarget(existing.threadId))
+        val clip = checkNotNull(remote.editableContent()).attachments.single()
+        assertTrue(clip.voice)
+        assertTrue(service.requests.isEmpty())
+        val restored = create(true, identity)
+        restored.open(existing)
+        advanceUntilIdle()
+        val saved = restored.uiState.value.attachments(existing).single()
+        assertEquals(clip, saved.reference)
+        restored.removeAttachment(saved.key)
+        advanceUntilIdle()
+        assertFalse(restored.uiState.value.canSend(existing))
+        assertFalse(
+            checkNotNull(
+                    service.drafts.getValue(ServerDraftTarget(existing.threadId)).editableContent(),
+                )
+                .hasContent,
+        )
+    }
+}

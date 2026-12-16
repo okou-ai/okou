@@ -487,35 +487,6 @@ function ComposerDocumentTemplateRail({
   );
 }
 
-function ComposerDocumentRecommendations({
-  signals,
-}: {
-  readonly signals: ComposerSignals;
-}) {
-  const { t } = useTranslation();
-  const custom = useCustomTemplateRecommendations(signals, "document");
-  const { catalog: builtinCatalog, isLoading: builtinLoading } =
-    useBuiltinTemplateCatalog();
-  const label = t(($) => {
-    return $.chat.taskChips.shelf.document;
-  });
-  return (
-    <div
-      className="flex min-w-0 flex-col gap-3"
-      role="group"
-      aria-label={label}
-      aria-busy={builtinLoading || undefined}
-    >
-      <ComposerDocumentTemplateRail
-        signals={signals}
-        templates={custom}
-        items={builtinCatalog?.documents ?? []}
-        isLoading={builtinLoading}
-      />
-    </div>
-  );
-}
-
 /**
  * Document's covers sorted into the catalog's categories, with Custom for the
  * member's own uploads when there are any. The categories narrow the covers
@@ -608,11 +579,11 @@ export function ComposerTaskTemplates({
   selected,
 }: {
   readonly signals: ComposerSignals;
-  readonly selected: Exclude<ComposerTask, "workflow" | "presentation">;
+  readonly selected: Exclude<
+    ComposerTask,
+    "workflow" | "presentation" | "document"
+  >;
 }) {
-  if (selected === "document") {
-    return <ComposerDocumentRecommendations signals={signals} />;
-  }
   if (selected === "visualization") {
     return <ComposerVisualizationOptions signals={signals} />;
   }
