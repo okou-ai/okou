@@ -131,7 +131,7 @@ export function createInvoiceGrantFixture(context: TestContext) {
   const bdd = createBddApi(context);
   const runs = createRunsApi(context);
 
-  async function workspace() {
+  async function workspace(options: { readonly provisionOnly?: boolean } = {}) {
     mockNow(Date.parse("2026-06-01T12:00:00.000Z"));
     await useStripeHttp(context.signal);
     mockEnv("OKOU_PRICE_PRO", "price_bdd_pro");
@@ -145,7 +145,11 @@ export function createInvoiceGrantFixture(context: TestContext) {
     const admin = bdd.user({ orgId });
     const customer = apiTestStripeCustomerId(orgId);
     const cancellations = serveStripeWorkspace(customer, orgId);
-    await bdd.bootstrapLimitedFreeOnboarding(admin);
+    if (options.provisionOnly) {
+      await bdd.provisionWorkspace(admin);
+    } else {
+      await bdd.bootstrapLimitedFreeOnboarding(admin);
+    }
     return {
       admin,
       cancellations,
