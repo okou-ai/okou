@@ -18,7 +18,8 @@ import {
 import { larkOfficialReadContract } from "@okouai/api-contracts/contracts/lark-official-read";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { useClerkMembershipHttp } from "./helpers/clerk-http";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
@@ -42,6 +43,8 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 
 const context = testContext();
 const memberships = setupMembershipStore();
+
+beforeEach(useClerkMembershipHttp);
 
 const LARK_API = "https://open.larksuite.com";
 const OFFICIAL = {
@@ -493,6 +496,7 @@ describe("Okou Official Lark bot", () => {
       const { tenantKey } = await connectedMember();
       const orgId = `org_official_external_${randomUUID()}`;
       const actor = { ...createBddApi(context).user({ orgId }), orgId };
+      await signIn(actor);
       const executing = await publicChatActor(context, { actor });
       executing.ownsFeatureSwitches();
       await updateFeatureSwitchesForUser(context, actor, {
