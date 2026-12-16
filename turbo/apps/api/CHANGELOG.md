@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.62.1](https://github.com/okou-ai/okou/compare/api-v3.62.0...api-v3.62.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **api:** keep admins onboarded with unlimited computer access ([#57130](https://github.com/okou-ai/okou/issues/57130)) ([463c461](https://github.com/okou-ai/okou/commit/463c4612b924796f052a6f903d94ef5d67756e2d))
+
 ## [3.62.0](https://github.com/okou-ai/okou/compare/api-v3.61.0...api-v3.62.0) (2026-12-16)
 
 
