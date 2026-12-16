@@ -1,9 +1,12 @@
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { server } from "../../../mocks/server";
 import { http, HttpResponse } from "msw";
-import { createPublicKey, randomUUID, verify } from "node:crypto";
+import {
+  createDecipheriv,
+  createPublicKey,
+  randomUUID,
+  verify,
+} from "node:crypto";
 import {
   nodeTunnelContract,
   type NodeTunnelService,
@@ -11,7 +14,7 @@ import {
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { describe, expect, it } from "vitest";
-import { number, object, string } from "zod";
+import { literal, number, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -250,6 +253,67 @@ describe("node tunnel routes", () => {
       [404],
     );
   });
+  it("authenticates a generation, checks socket presence and encrypts its private wake", async () => {
+    const owner = member();
+    const hosts = createComputerUseBddApi(context);
+    const { connection, rendezvous } = await hosts.startComputerUseHost(owner, {
+      rendezvous: true,
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.resources.v1",
+        "node.webrtc.v1",
+        "node.webrtc.trickle.v1",
+      ],
+    });
+    expect(rendezvous).toBeTruthy();
+    const { body: credentials } = await hosts.rendezvous(connection);
+    const prefix = `/v1/nodes/${connection.hostId}/${connection.connectionGeneration}/`;
+    expect(new URL(credentials.url).pathname).toBe(prefix + "host");
+    let acceptWake = true;
+    let online = true;
+    server.use(
+      http.get("*" + prefix + "presence", () => {
+        return new HttpResponse(null, { status: online ? 204 : 409 });
+      }),
+      http.post("*" + prefix + "event", async ({ request }) => {
+        const bytes = Buffer.from(await request.text(), "base64url");
+        const decrypt = createDecipheriv(
+          "aes-256-gcm",
+          Buffer.from(credentials.key, "base64url"),
+          bytes.subarray(0, 12),
+          { authTagLength: 16 },
+        );
+        decrypt.setAuthTag(bytes.subarray(-16));
+        const clear = Buffer.concat([
+          decrypt.update(bytes.subarray(12, -16)),
+          decrypt.final(),
+        ]);
+        const wake = object({
+          name: literal("pipeWake"),
+          data: object({ direct: literal(true), pipeId: string().length(43) }),
+        }).safeParse(JSON.parse(clear.toString()));
+        const received = wake.success && acceptWake;
+        return new HttpResponse(null, { status: received ? 204 : 409 });
+      }),
+    );
+    const open = () => {
+      return nodeTunnelApi.createTicket({
+        headers,
+        query: { wake: "resources", rtcSocket: "1" },
+        body: { connectionId: connection.hostId, services: ["svc:resources"] },
+      });
+    };
+    const {
+      body: { grant },
+    } = await accept(open(), [200]);
+    expect(new URL(string().parse(grant?.rtcSocket)).pathname).toBe(
+      prefix + grant?.pipeId,
+    );
+    acceptWake = false;
+    await accept(open(), [503]);
+    online = false;
+    await accept(open(), [409]);
+  });
   it("limits trickle publication to the opposite peer of this resource wake", async () => {
     const owner = member();
     const { hostId: connectionId } = await createComputerUseBddApi(
@@ -263,26 +327,16 @@ describe("node tunnel routes", () => {
       ],
     });
     const rtcSession = randomUUID();
-    const open = () => {
-      return accept(
-        nodeTunnelApi.createTicket({
-          headers,
-          query: { wake: "resources", rtcSession },
-          body: { connectionId, services: ["svc:resources"] },
-        }),
-        [200],
-      );
-    };
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeTrickleIce]: false,
-    });
-    expect((await open()).body.grant?.rtcChannels).toBeUndefined();
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.NodeTrickleIce]: true,
-    });
     const {
       body: { grant },
-    } = await open();
+    } = await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        query: { wake: "resources", rtcSession },
+        body: { connectionId, services: ["svc:resources"] },
+      }),
+      [200],
+    );
     const wake = object({
       rtcChannels: object({ offer: string(), answer: string() }),
       webRtcToken: string(),

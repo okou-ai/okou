@@ -3,8 +3,6 @@ import type {
   ClipboardAction,
   ClipboardControls,
 } from "../lib/desktop/clipboard.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import { reverify$ } from "./reverification.ts";
 import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
@@ -54,7 +52,11 @@ const requestDesktopPairing$ = command(
   ) => {
     return accept(
       get(apiClient$)(nodeTunnelContract).openDesktop({
-        query: { screen: "native", rtcSession },
+        query: {
+          rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+          screen: "native",
+          rtcSession,
+        },
         body: { connectionId },
         fetchOptions: { signal },
       }),
@@ -110,9 +112,8 @@ function desktopMount(
         if (!connectionId) {
           return;
         }
-        const [verification, switches] = await Promise.allSettled([
+        const [verification] = await Promise.allSettled([
           set(reverify$, signal),
-          get(featureSwitches$),
         ]);
         signal.throwIfAborted();
         if (verification.status === "rejected") {
@@ -145,9 +146,6 @@ function desktopMount(
         await runDesktopClient(
           {
             ...issued.body,
-            clipboardEnabled:
-              switches.status === "fulfilled" &&
-              switches.value[FeatureSwitchKey.DesktopClipboard],
             rtc,
             watching:
               preference?.connectionId === connectionId && preference.watching,

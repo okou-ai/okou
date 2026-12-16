@@ -149,6 +149,8 @@ pub struct HostEnrollResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterResponse {
+    #[serde(default)]
+    pub rendezvous: bool,
     pub host_id: String,
     pub connection_generation: i64,
     pub command_notifications: CommandNotificationsInfo,
@@ -434,8 +436,23 @@ impl ApiClient {
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
         let url = format!("{}/api/computer-use/hosts/register", self.base_url);
-        self.authed_post_json(&url, body, Duration::from_secs(10))
-            .await
+        // Older APIs discard this request field but persist the capabilities
+        // array verbatim. Advertise the active transport only after acceptance.
+        #[derive(Serialize)]
+        struct Registration<'a> {
+            #[serde(flatten)]
+            host: &'a HostRegisterBody,
+            rendezvous: bool,
+        }
+        self.authed_post_json(
+            &url,
+            &Registration {
+                host: body,
+                rendezvous: true,
+            },
+            Duration::from_secs(10),
+        )
+        .await
     }
 
     pub(crate) async fn publish_state(
@@ -461,6 +478,19 @@ impl ApiClient {
             .await
     }
 
+    pub(crate) async fn rendezvous(
+        &self,
+        id: &str,
+        generation: i64,
+    ) -> Result<crate::node::rendezvous::Credentials, ApiError> {
+        let url = format!("{}/api/computer-use/hosts/{id}/rendezvous", self.base_url);
+        self.authed_post_json(
+            &url,
+            &serde_json::json!({"connectionGeneration":generation}),
+            Duration::from_secs(10),
+        )
+        .await
+    }
     pub async fn fetch_realtime_token(
         &self,
         host_id: &str,

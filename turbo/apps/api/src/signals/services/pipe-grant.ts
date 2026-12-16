@@ -1,4 +1,4 @@
-import { createHmac, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
 
 import { env, envSingleton } from "../../lib/env";
 import { now } from "../../lib/time";
@@ -114,4 +114,85 @@ export function pipeRevocation(pipeId: string) {
     .update(`v5:revoke:${pipeId}:${exp}`)
     .digest("base64url");
   return { url, signature };
+}
+
+interface NodeTarget {
+  hostId: string;
+  connectionGeneration: number;
+}
+function nodeUrl(
+  target: NodeTarget,
+  action: string,
+  body = "",
+  deadline = Infinity,
+) {
+  const url = new URL(
+    `/v1/nodes/${target.hostId}/${target.connectionGeneration}/${action}`,
+    pipeRelayUrl(),
+  );
+  const exp = Math.min(Math.floor(now() / 1000) + 30, deadline);
+  const sig = createHmac("sha256", getPipeSigningKey())
+    .update(`node-v1:${url.pathname}:${exp}:${body}`)
+    .digest("base64url");
+  url.search = new URLSearchParams({ exp: String(exp), sig }).toString();
+  return url;
+}
+
+// Independent from the relay's MAC key. A relay may deliver a wake but
+// cannot read pairing keys or mint a wake for a different host/generation.
+function eventKey(target: NodeTarget) {
+  return Buffer.from(
+    hkdfSync(
+      "sha256",
+      Buffer.from(env("SECRETS_ENCRYPTION_KEY"), "hex"),
+      "",
+      `okou-node-event-v1:${target.hostId}:${target.connectionGeneration}`,
+      32,
+    ),
+  );
+}
+export function nodeCredentials(target: NodeTarget) {
+  return {
+    url: nodeUrl(target, "host").href,
+    key: eventKey(target).toString("base64url"),
+  };
+}
+export function nodeSignalUrl(target: NodeTarget, pipeId: string, exp: number) {
+  return nodeUrl(target, pipeId, "", exp).href;
+}
+export async function nodeRequest(
+  target: NodeTarget,
+  signal?: AbortSignal,
+  event?: { name: string; data: unknown },
+) {
+  let body: string | undefined;
+  if (event) {
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", eventKey(target), nonce);
+    body = Buffer.concat([
+      nonce,
+      cipher.update(
+        JSON.stringify({ ...event, until: Math.floor(now() / 1000) + 30 }),
+      ),
+      cipher.final(),
+      cipher.getAuthTag(),
+    ]).toString("base64url");
+  }
+  const url = nodeUrl(target, event ? "event" : "presence", body);
+  url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+  const timeout = AbortSignal.timeout(3000);
+  const response = await fetch(url, {
+    method: event ? "POST" : "GET",
+    body,
+    cache: "no-store",
+    redirect: "error",
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  if (response.status === 409) {
+    return false;
+  }
+  if (response.status !== 204) {
+    throw new Error("Node rendezvous unavailable");
+  }
+  return true;
 }

@@ -2,21 +2,18 @@ import type {
   RemoteDeviceConnection,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { useLastResolved } from "ccstate-react";
 import { Monitor, SquareTerminal, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { deviceAccessAllowed } from "../../signals/remote-devices.ts";
-import { terminalEnabled$ } from "../../signals/remote-terminal.ts";
 
-export function useNodeCapabilities(
+export function getNodeCapabilities(
   device: RemoteDeviceDirectoryItem | undefined,
   connection: RemoteDeviceConnection | undefined,
   time: number,
 ) {
-  const enabled = useLastResolved(terminalEnabled$);
   return {
-    terminal: enabled && connection?.supportsTerminal,
+    terminal: connection?.supportsTerminal,
     desktop:
       connection?.supportsRemoteDesktop &&
       device &&
@@ -40,7 +37,7 @@ export function NodeActions({
   ) => ReactNode;
 }) {
   const { t } = useTranslation();
-  const { terminal, desktop } = useNodeCapabilities(device, connection, time);
+  const { terminal, desktop } = getNodeCapabilities(device, connection, time);
   return (
     <>
       {terminal &&

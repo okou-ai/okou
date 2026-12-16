@@ -781,9 +781,6 @@ describe("Native Computer Use session authentication", () => {
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: "node" }],
     });
-    await updateFeatureSwitchesForUser(context, owner, {
-      [FeatureSwitchKey.WebTerminal]: true,
-    });
     signInDesktop(owner);
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
@@ -1446,11 +1443,6 @@ describe("Native Computer Use session authentication", () => {
       items: [{ clientId: "node" }],
     });
     const params = { deviceId: connectionId };
-    for (const actor of [owner, recipient]) {
-      await updateFeatureSwitchesForUser(context, actor, {
-        [FeatureSwitchKey.WebTerminal]: true,
-      });
-    }
     const list = async () => {
       return (await accept(devices.list({ headers }), [200])).body.devices.find(
         (device) => {
@@ -1534,7 +1526,6 @@ describe("Native Computer Use session authentication", () => {
       [404],
     );
     await updateFeatureSwitchesForUser(context, recipient, {
-      [FeatureSwitchKey.WebTerminal]: true,
       [FeatureSwitchKey.AuditEvents]: true,
     });
     const view = (await accept(terminal(), [200])).body;

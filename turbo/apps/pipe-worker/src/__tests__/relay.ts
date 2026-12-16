@@ -106,7 +106,7 @@ function workerSource(advanceTo?: number) {
         path: join(dist, "clock.mjs"),
         contents: `
           import { PipeRendezvous as Relay } from "./index.js";
-          export { default } from "./index.js";
+          export { default, NodeRendezvous } from "./index.js";
           const realNow = Date.now.bind(Date);
           export class PipeRendezvous extends Relay {
             constructor(state, env) {
@@ -165,6 +165,7 @@ export function useRelay(
         bindings:
           workerSecret === null ? {} : { PIPE_SIGNING_SECRET: workerSecret },
         durableObjects: {
+          NODE_RENDEZVOUS: { className: "NodeRendezvous", useSQLite: true },
           PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
         },
         handleStructuredLogs(log) {
@@ -292,7 +293,15 @@ export function useRelay(
       }
       return response.headers;
     }
-    return { ticket, request, connect, pair, revoke, upgradeHeaders };
+    return {
+      ticket,
+      request,
+      connect,
+      pair,
+      revoke,
+      upgradeHeaders,
+      runtime: activeRuntime,
+    };
   }
 
   return { grant: relayGrant, session };

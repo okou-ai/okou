@@ -31,7 +31,7 @@ pub struct NodeCommandOptions {
     pub dev_ticket_keys: Option<PathBuf>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum ControlMessage {
     #[serde(rename_all = "camelCase")]
@@ -49,6 +49,9 @@ enum ControlMessage {
     RtcSignal {
         pipe_id: String,
         data: serde_json::Value,
+    },
+    Rendezvous {
+        credentials: super::rendezvous::Credentials,
     },
     PrepareUpdate,
     AccessRevoked,
@@ -78,6 +81,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let ready = serde_json::json!({
         "type": "ready",
         "trickle": true,
+        "rendezvous":true,
         "protocol": { "min": PROTOCOL_VERSION, "max": PROTOCOL_VERSION },
     });
     let mut stdout = tokio::io::stdout();
@@ -91,11 +95,26 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut signals = HashMap::new();
     let mut completed = FuturesUnordered::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    let mut socket = None::<super::rendezvous::Connection>;
     let mut preparing = false;
     let mut update_ready = false;
     let mut retry = tokio::time::interval(Duration::from_secs(1));
     loop {
         let line = tokio::select! {
+            event = async {
+                match &mut socket {
+                    Some(active) => active.next(&ctx, &mut wakes, !update_ready).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if event == "disconnected" {
+                    socket = None;
+                }
+                let message = serde_json::json!({"type":"rendezvous","event":event});
+                stdout.write_all(format!("{message}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                stdout.flush().await.map_err(|e| e.to_string())?;
+                continue;
+            }
             result = lines.next_line() => match result {
                 Ok(Some(line)) => line,
                 _ => break,
@@ -149,6 +168,11 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     state.workspaces = workspaces;
                     state.permissions = Some(permissions);
                 });
+            }
+            ControlMessage::Rendezvous { credentials } => {
+                if !update_ready && socket.is_none() {
+                    socket = Some(super::rendezvous::Connection::start(credentials));
+                }
             }
             ControlMessage::PrepareUpdate => preparing = !update_ready,
             ControlMessage::PipeWake { payload } => {

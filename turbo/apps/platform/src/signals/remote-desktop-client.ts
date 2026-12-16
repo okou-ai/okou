@@ -215,7 +215,6 @@ interface DesktopOptions {
   readonly pairingKey: string;
   readonly resolution: CaptureHeight;
   readonly watching: boolean;
-  readonly clipboardEnabled: boolean;
 }
 
 export async function runDesktopClient(
@@ -280,9 +279,6 @@ export async function runDesktopClient(
     const client: DesktopClient = {
       resolution,
       clipboard(owner, events) {
-        if (!options.clipboardEnabled) {
-          return;
-        }
         startClipboard(
           {
             session,

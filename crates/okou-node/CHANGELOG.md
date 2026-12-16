@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.0](https://github.com/okou-ai/okou/compare/okou-node-v1.23.1...okou-node-v1.24.0) (2026-12-16)
+
+
+### Features
+
+* move node presence, wakes and signaling to pipe durable objects ([#56820](https://github.com/okou-ai/okou/issues/56820)) ([ad4793b](https://github.com/okou-ai/okou/commit/ad4793b06a1b48fc3092b90fd1b74d81337d6bf7))
+
 ## [1.23.1](https://github.com/okou-ai/okou/compare/okou-node-v1.23.0...okou-node-v1.23.1) (2026-12-16)
 
 

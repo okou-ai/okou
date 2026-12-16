@@ -95,11 +95,13 @@ public actor HostRuntime {
   private struct Connection: Sendable {
     let hostId: String
     let generation: Int
+    let rendezvous: Bool
     let usesPresence: Bool
     let channelName: String
     init?(registration: ComputerUseHostRegistration) {
       guard UUID(uuidString: registration.hostId) != nil, registration.connectionGeneration > 0
       else { return nil }
+      rendezvous = registration.rendezvous == true
       hostId = registration.hostId
       generation = registration.connectionGeneration
       // New Desktop -> old API compatibility (#45809). Remove this negotiation
@@ -185,11 +187,14 @@ public actor HostRuntime {
     }
   }
   private func body() async -> JSONValue {
+    var capabilities = await executor.supportedCapabilities()
+    // Pin the selected transport across child restarts until the next registration.
+    if connection?.rendezvous == true { capabilities.append("node.rendezvous.v1") }
     let fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
       "osVersion": .string(ProcessInfo.processInfo.operatingSystemVersionString),
-      "supportedCapabilities": .strings(await executor.supportedCapabilities()),
+      "supportedCapabilities": .strings(capabilities),
       "permissions": permissions,
     ]
     return .object(fields)
@@ -260,6 +265,11 @@ public actor HostRuntime {
     var registrationBody = advertised
     registrationBody["livenessMode"] = .string("presence")
     registrationBody["presenceOnly"] = .bool(true)
+    // Old APIs drop the opt-in field. Retire the Ably branch when older
+    // Desktop builds and helper versions are excluded and API rollback closes.
+    if await executor.node.supportsRendezvous {
+      registrationBody["rendezvous"] = .bool(true)
+    }
     let response = try await api.authenticatedRequest(
       ApiRoutes.computerUseHostRegister, body: registrationBody, timeout: 10,
       tokenProvider: tokenProvider)
@@ -334,6 +344,10 @@ public actor HostRuntime {
       channelName: notifications.channelName, eventName: notifications.eventName,
       presenceEnabled: connection.usesPresence)
     notificationTask = Task {
+      if connection.rendezvous {
+        await self.nodeLoop(generation: current, connection: connection)
+        return
+      }
       await self.notificationLoop(
         subscription: subscription, generation: current, connection: connection)
     }
@@ -578,6 +592,8 @@ public actor HostRuntime {
     let task = notificationTask
     notificationTask = nil
     notificationReady = false
+    // The Rust child owns the control socket and can admit wakes independently.
+    if connection?.rendezvous == true { await executor.node.stop() }
     await notifications.stop()
     await task?.value
     let reports = Array(notificationReports.values)
@@ -585,6 +601,50 @@ public actor HostRuntime {
     for report in reports { report.cancel() }
     for report in reports { await report.value }
   }
+  private func nodeLoop(generation current: Int, connection: Connection) async {
+    var attempt = 0
+    while running, acceptingCommands, generation == current, !Task.isCancelled {
+      do {
+        let response = try await request(
+          ApiRoutes.computerUseHostRendezvous(hostId: connection.hostId), connection: connection,
+          body: .object([:]), timeout: 10, generation: current)
+        try checkGeneration(current)
+        guard acceptingCommands, !Task.isCancelled else { return }
+        guard response.status == 200, let events = await executor.node.rendezvous(response.body) else {
+          throw DesktopFailure("network_error", "Node rendezvous unavailable")
+        }
+        for await event in events {
+          guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
+          switch event {
+          case "ready":
+            attempt = 0
+            notificationReady = true
+            clearRecovery(.notifications)
+            requestStateRefresh(generation: current, connection: connection)
+            requestWorkspaceSync(generation: current, connection: connection)
+            requestAccessSync(generation: current, connection: connection)
+            await publish()
+          case "accessChanged":
+            requestAccessSync(generation: current, connection: connection)
+          case "workspacesChanged":
+            requestWorkspaceSync(generation: current, connection: connection)
+          default: break
+          }
+        }
+      } catch is CancellationError { return }
+      catch {
+        guard running, acceptingCommands, generation == current else { return }
+        requestStateRefresh(generation: current, connection: connection)
+      }
+      guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
+      notificationReady = false
+      attempt += 1
+      await recover(DesktopFailure("network_error", "Node rendezvous disconnected"),
+        attempt: attempt, source: .notifications)
+      do { try await Task.sleep(for: .seconds(delay(attempt))) } catch { return }
+    }
+  }
+
   private func notificationLoop(
     subscription: CommandNotificationSubscription, generation current: Int, connection: Connection
   ) async {

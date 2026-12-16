@@ -36,6 +36,13 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/state")
   }
 
+  /// Authorize a Node rendezvous socket for this host generation
+  public static func computerUseHostRendezvous(hostId: String) -> ApiRoute {
+    ApiRoute(
+      method: "POST",
+      path: "/api/computer-use/hosts/\(pathSegment(hostId))/rendezvous")
+  }
+
   /// Issue realtime credentials for this authorized host generation
   public static func computerUseHostRealtimeToken(hostId: String) -> ApiRoute {
     ApiRoute(

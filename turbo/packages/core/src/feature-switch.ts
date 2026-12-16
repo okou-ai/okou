@@ -44,12 +44,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.OrgReverification]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show the option to enable sensitive action verification for Team workspaces.",
-    enabled: true,
-  },
   [FeatureSwitchKey.AuditEvents]: {
     maintainer: "yuma@okou.ai",
     description:
@@ -75,30 +69,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Manage personal and shared computers, view active Okou Computers, open connections in the chat sidebar, and choose projects above the composer.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.SandboxPeerPipes]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Connect to published TCP ports and agent services between your active Sandbox Runs.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.NodeTrickleIce]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Use realtime signaling and Trickle ICE for browser connections to compatible computers.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.DesktopClipboard]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Share clipboard text, images and individual files while controlling a compatible remote desktop.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.WebTerminal]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Open persistent local shells on computers you own or that are shared with you.",
-    enabled: true,
   },
   [FeatureSwitchKey.PiDelegation]: {
     maintainer: "ethan@okou.ai",

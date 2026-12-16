@@ -173,6 +173,28 @@ impl WakeDispatcher {
         });
     }
 
+    pub(crate) fn rendezvous(
+        &mut self,
+        payload: &serde_json::Value,
+        signals: Option<mpsc::Receiver<super::link_webrtc::prepared::Signal>>,
+    ) {
+        let _ = self.dispatch_with(payload, |request, ctx, cancel| async move {
+            if let Some(inbox) = signals
+                && !request.delegated
+            {
+                let direct = super::link_webrtc::prepared::serve(
+                    request.clone(),
+                    ctx.clone(),
+                    cancel.clone(),
+                    inbox,
+                );
+                let relay = link_relay::run_woken_tunnel(request, ctx, cancel, None);
+                tokio::join!(relay, direct).0
+            } else {
+                link_relay::run_woken_tunnel(request, ctx, cancel, None).await
+            }
+        });
+    }
     fn dispatch_with<F, Fut>(&mut self, payload: &serde_json::Value, runner: F) -> WakeOutcome
     where
         F: FnOnce(PipeWakeRequest, Arc<NodeContext>, CancellationToken) -> Fut,

@@ -4,11 +4,13 @@ import { sharedConnection } from "./remote-audience";
 import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
 
 import { remotePipes, remoteShares } from "@okouai/db/schema/remote-sharing";
+import { nodeRequest } from "./pipe-grant";
 import { revokeRemotePipes$ } from "./remote-pipes";
 import {
   NODE_DELEGATE_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_WEBRTC_CAPABILITY,
+  NODE_RENDEZVOUS_CAPABILITY,
   NODE_TRICKLE_CAPABILITY,
   NODE_MANAGED_RTC_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
@@ -213,6 +215,7 @@ function computerUseHostIsOnline(
 }
 
 export const hostAvailabilityFields = Object.freeze({
+  supportedCapabilities: computerUseHosts.supportedCapabilities,
   id: computerUseHosts.id,
   orgId: computerUseHosts.orgId,
   userId: computerUseHosts.userId,
@@ -291,6 +294,9 @@ export const computerUseHostAvailability$ = command(
     }
     if (!authorization.value) {
       return { online: false };
+    }
+    if (host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+      return { online: await nodeRequest(authority, signal) };
     }
     const span = trace
       .getTracer("computer-use")
@@ -891,6 +897,7 @@ export const revokeNodeComputerUseHost$ = command(
         id: computerUseHosts.id,
         userId: computerUseHosts.userId,
         orgId: computerUseHosts.orgId,
+        supportedCapabilities: computerUseHosts.supportedCapabilities,
         connectionGeneration: computerUseHosts.connectionGeneration,
       });
     signal.throwIfAborted();
@@ -907,6 +914,7 @@ export const revokeNodeComputerUseHost$ = command(
       userId: revoked.userId,
       orgId: revoked.orgId,
       hostId: revoked.id,
+      supportedCapabilities: revoked.supportedCapabilities,
       connectionGeneration: Math.max(0, revoked.connectionGeneration - 1),
     });
     await publishComputerUseHostsChanged(revoked.userId);
@@ -924,6 +932,7 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
   return {
     ownerId: host.userId,
     managed,
+    rendezvous: host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY),
     trickle: host.supportedCapabilities.includes(NODE_TRICKLE_CAPABILITY),
     webRtc:
       (!managed ||
@@ -1062,6 +1071,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly ownerId: string;
         readonly managed: boolean;
         readonly webRtc: boolean;
+        readonly rendezvous: boolean;
         readonly trickle: boolean;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -1128,6 +1138,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly managed: boolean;
         readonly ownerSession: boolean;
         readonly webRtc: boolean;
+        readonly rendezvous: boolean;
         readonly trickle: boolean;
       }
     | { readonly status: "not_found" }

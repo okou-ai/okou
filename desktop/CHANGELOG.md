@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.26.0](https://github.com/okou-ai/okou/compare/desktop-v1.25.1...desktop-v1.26.0) (2026-12-16)
+
+
+### Features
+
+* move node presence, wakes and signaling to pipe durable objects ([#56820](https://github.com/okou-ai/okou/issues/56820)) ([ad4793b](https://github.com/okou-ai/okou/commit/ad4793b06a1b48fc3092b90fd1b74d81337d6bf7))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.25.1](https://github.com/okou-ai/okou/compare/desktop-v1.25.0...desktop-v1.25.1) (2026-12-16)
 
 

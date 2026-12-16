@@ -13,10 +13,7 @@ import {
   closeRemotePanel$,
   standaloneDesktopId$,
 } from "../../signals/remote-desktop.ts";
-import {
-  terminalConnection$,
-  terminalEnabled$,
-} from "../../signals/remote-terminal.ts";
+import { terminalConnection$ } from "../../signals/remote-terminal.ts";
 import { StandaloneTerminal } from "./remote-terminal.tsx";
 import { StandaloneDesktop } from "./remote-desktop.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -981,7 +978,6 @@ export function ConnectorsPage() {
 function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const desktopId = useGet(standaloneDesktopId$);
   const terminalId = useGet(terminalConnection$);
-  const terminalEnabled = useLastResolved(terminalEnabled$);
   const sidebar = useGet(remoteSidebar$);
   const enabled = useLastResolved(computersEnabled$);
   const dashboard = useGet(dashboardConnection$);
@@ -996,9 +992,12 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
     isRemoteAccessScope(scope) &&
     (sidebar || (!desktopId && !terminalId))
   ) {
-    const terminal = terminalEnabled ? terminalId : undefined;
-    const id = terminal ?? desktopId ?? dashboard;
-    const initial = terminal ? "terminal" : desktopId ? "desktop" : "dashboard";
+    const id = terminalId ?? desktopId ?? dashboard;
+    const initial = terminalId
+      ? "terminal"
+      : desktopId
+        ? "desktop"
+        : "dashboard";
     return (
       <>
         <SplitPane
@@ -1025,20 +1024,19 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
       </>
     );
   }
-  const panel =
-    terminalEnabled && terminalId ? (
-      <StandaloneTerminal
-        key={terminalId}
-        connectionId={terminalId}
-        popout={sidebar}
-      />
-    ) : desktopId ? (
-      <StandaloneDesktop
-        key={desktopId}
-        connectionId={desktopId}
-        popout={sidebar}
-      />
-    ) : null;
+  const panel = terminalId ? (
+    <StandaloneTerminal
+      key={terminalId}
+      connectionId={terminalId}
+      popout={sidebar}
+    />
+  ) : desktopId ? (
+    <StandaloneDesktop
+      key={desktopId}
+      connectionId={desktopId}
+      popout={sidebar}
+    />
+  ) : null;
   if (panel) {
     if (!sidebar) {
       return panel;

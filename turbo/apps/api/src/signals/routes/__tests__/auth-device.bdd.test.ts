@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 
 import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
@@ -195,11 +193,6 @@ describe("AUTH-02: platform realtime token", () => {
     const issuedAtSec = 1_800_000_000;
     mockNow(issuedAtSec * 1000 + 450);
     const orgUser = { ...newUser(), orgId: `org_${randomUUID()}` };
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: orgUser.userId, orgId: orgUser.orgId },
-      { [FeatureSwitchKey.NodeTrickleIce]: true },
-    );
     const [expectedKeyName, expectedSecret] = env("ABLY_API_KEY").split(":");
     const secretBytes = new TextEncoder().encode(expectedSecret);
 
