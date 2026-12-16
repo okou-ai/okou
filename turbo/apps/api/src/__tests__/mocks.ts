@@ -1674,7 +1674,7 @@ type AxiomSdkTelemetryFailure =
 export function mockAxiomSdkTelemetryFailure(
   failure: AxiomSdkTelemetryFailure,
 ): void {
-  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("sdk-stub");
+  useAxiomTelemetrySdkStub();
   if (failure.mode === "flush") {
     apiTestMocks.axiom.flush.mockRejectedValue(
       new Error("Axiom SDK flush failed"),
@@ -1709,6 +1709,10 @@ export function mockAxiomSdkTelemetryFailure(
       return undefined;
     },
   );
+}
+
+export function useAxiomTelemetrySdkStub(): void {
+  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("sdk-stub");
 }
 
 export function useAxiomTelemetryHttp(): void {
