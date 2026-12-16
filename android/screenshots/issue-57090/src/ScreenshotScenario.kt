@@ -26,9 +26,13 @@ class ScreenshotScenario {
         val nav = ScreenshotNavigation(instrumentation)
         val prefs = app.snapshotApiPreferences()
         val cache = ChatCacheSnapshot(app.noBackupFilesDir.resolve("chat-list"), app.chatCache)
-        val directory = checkNotNull(app.externalCacheDir)
-        fun files() = directory.listFiles()?.filter { it.name.startsWith("okou-") }?.toSet()
+        fun files() = app.cacheDir.listFiles()?.filter { it.name.startsWith("okou-") }?.toSet()
+        fun recordings() =
+            device.executeShellCommand("ls /data/local/tmp").lines().filter {
+                it.startsWith("okou-")
+            }
         val previous = files()
+        val oldRecordings = recordings()
         try {
             app.restoreApiPreferences(emptyMap())
             ActivityScenario.launch(MainActivity::class.java).use {
@@ -40,9 +44,14 @@ class ScreenshotScenario {
                     ScreenshotCapture.capture("settings.png")
                 }
                 check(files() == previous)
+                check(recordings() == oldRecordings)
                 val intentional = AssertionError("end of test action")
                 val actual = runCatching {
-                    ScreenshotCapture.record("back.mp4") {
+                    ScreenshotCapture.record(
+                        "back.mp4",
+                        bitRate = 4_000_000,
+                        timeLimitSeconds = 30,
+                    ) {
                         check(device.pressBack())
                         device.awaitChatList(app)
                         throw intentional
@@ -53,6 +62,7 @@ class ScreenshotScenario {
                     throw checkNotNull(actual)
                 }
                 check(files() == previous)
+                check(recordings() == oldRecordings)
                 check(device.executeShellCommand("pidof screenrecord").isBlank())
             }
         } finally {

@@ -34,45 +34,61 @@ object ScreenshotCapture {
     }
 
     /** Record a single interaction on the managed phone, including its final UI assertion. */
-    fun record(name: String, actions: () -> Unit) {
+    fun record(
+        name: String,
+        bitRate: Int = 6_000_000,
+        timeLimitSeconds: Int = 180,
+        actions: () -> Unit,
+    ) {
         require(Regex("[A-Za-z0-9][A-Za-z0-9._-]*\\.mp4").matches(name))
+        require(bitRate in 100_000..200_000_000)
+        require(timeLimitSeconds in 1..180)
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-        val metadata = deviceMetadata()
+        val metadata =
+            deviceMetadata().put("bitRate", bitRate).put("timeLimitSeconds", timeLimitSeconds)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val directory = checkNotNull(instrumentation.targetContext.externalCacheDir)
-        val video = File.createTempFile("okou-", ".mp4", directory)
+        val video = File.createTempFile("okou-", ".mp4", instrumentation.targetContext.cacheDir)
+        // screenrecord replaces the destination with a shell-owned file. Transfer the finalized
+        // bytes through stdout instead of asking the app to open that file.
+        val remote = "/data/local/tmp/${video.name}"
         try {
             val (out, input) = instrumentation.uiAutomation.executeShellCommandRw("sh")
-            ParcelFileDescriptor.AutoCloseInputStream(out).bufferedReader().use { status ->
+            ParcelFileDescriptor.AutoCloseInputStream(out).use { recording ->
                 val control = ParcelFileDescriptor.AutoCloseOutputStream(input)
                 val started = SystemClock.elapsedRealtime()
                 // Closing stdin exits this shell. Its trap stops only its own child and waits
                 // for the MP4 muxer before the file is opened, even when an assertion fails.
-                Closeable {
+                val recorder = Closeable {
+                    val elapsed = SystemClock.elapsedRealtime() - started
                     control.close()
-                    val result = status.readText().trim()
-                    check(result == "saved") { "screenrecord failed for $name: $result" }
-                    check(SystemClock.elapsedRealtime() - started < 180_000) {
-                        "Recording exceeded the screenrecord limit: $name"
+                    val bytes = video.outputStream().use { recording.copyTo(it) }
+                    check(elapsed < timeLimitSeconds * 1000L) {
+                        "Recording exceeded the ${timeLimitSeconds}s limit: $name"
                     }
+                    check(bytes > 0) { "screenrecord failed for $name" }
                     saveVideo(name, video, metadata)
                 }
-                    .use {
-                        control.write(
-                            ("screenrecord --bit-rate 6000000 '${video.path}' 2>&1 &\n" +
-                                    "trap 'kill -INT $! && wait $! && echo saved' EXIT\n")
-                                .toByteArray(),
-                        )
-                        // screenrecord creates an empty file before starting the encoder.
-                        val ready =
-                            object : Condition<UiDevice, Boolean> {
-                                override fun apply(device: UiDevice) = video.length() > 0
-                            }
-                        check(UiDevice.getInstance(instrumentation).wait(ready, 10_000) == true) {
-                            "screenrecord did not start for $name"
+                recorder.use {
+                    val command = "screenrecord --bit-rate $bitRate --time-limit $timeLimitSeconds"
+                    control.write(
+                        ("$command $remote >&2 &\n" +
+                                "trap 'kill -INT $! && wait $! && cat $remote; rm -f $remote' EXIT\n")
+                            .toByteArray(),
+                    )
+                    // screenrecord creates an empty file before starting the encoder.
+                    val ready =
+                        object : Condition<UiDevice, Boolean> {
+                            override fun apply(device: UiDevice) =
+                                (device
+                                    .executeShellCommand("stat -c %s $remote")
+                                    .trim()
+                                    .toLongOrNull() ?: 0) > 0
                         }
-                        actions()
+                    check(UiDevice.getInstance(instrumentation).wait(ready, 10_000) == true) {
+                        "screenrecord did not start for $name"
                     }
+                    actions()
+                }
             }
         } finally {
             video.delete()

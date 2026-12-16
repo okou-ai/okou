@@ -304,7 +304,12 @@ build revision and relevant display conditions with the images. Evidence from
 fixtures covers the exercised UI, while backend integration and release
 acceptance have their own checks.
 
-Use the [managed screenshot workflow](../../android/screenshots/README.md)
+Use the [managed screenshot and recording workflow](../../android/screenshots/README.md)
 when local access, a suitable configuration or a trustworthy build is
 unavailable, or when the review requires reproducible CI evidence. Required
 Android tests and CI gates still apply to either capture path.
+
+When motion matters, record the interaction from a verified starting state
+through the visible outcome. Use controlled data for the whole clip. Recipes
+that declare a video keep animations enabled, so check the settled UI before
+taking any accompanying screenshots.

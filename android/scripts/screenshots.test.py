@@ -31,6 +31,11 @@ def pixel_png():
             + chunk(b"IEND", b""))
 
 
+def video_metadata(payload):
+    return {"width": 320, "height": 180, "frames": 30, "durationMs": 3000,
+            "sha256": hashlib.sha256(payload).hexdigest()}
+
+
 class ScreenshotCommandTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -73,21 +78,20 @@ p.with_name(p.name+'.json').write_text(json.dumps({{'runId':{run_expression},'ap
 PY
 """
 
-    def capture_recipe(self, payload=None, run_expression="os.environ['OKOU_SCREENSHOT_RUN']"):
+    def capture_recipe(self, payload=None, run_expression="os.environ['OKOU_SCREENSHOT_RUN']",
+                       required="shot.png"):
         image = self.device_output("shot.png", payload if payload is not None else pixel_png(),
                                    {"width": 1, "height": 1}, run_expression)
-        return image + "python3 android/scripts/screenshots.py collect shot.png\n"
+        return image + f"python3 android/scripts/screenshots.py collect {required}\n"
 
     def test_video_only_and_mixed_bundles_publish_the_device_clip_and_player(self):
         video = VIDEO.read_bytes()
-        metadata = {"width": 320, "height": 180, "frames": 30, "durationMs": 3000,
-                    "sha256": hashlib.sha256(video).hexdigest()}
+        metadata = video_metadata(video)
         for mixed in (False, True):
             recipe = self.device_output("flow.mp4", video, metadata)
-            if mixed:
-                recipe += self.device_output("shot.png", pixel_png(), {"width": 1, "height": 1})
-            names = "flow.mp4 shot.png" if mixed else "flow.mp4"
-            result = self.invoke(self.commit(recipe + f"python3 android/scripts/screenshots.py collect {names}\n"))
+            recipe += (self.capture_recipe(required="flow.mp4 shot.png") if mixed
+                       else "python3 android/scripts/screenshots.py collect flow.mp4\n")
+            result = self.invoke(self.commit(recipe))
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             output = self.root / "android/build/screenshots"
             bundle = json.loads((output / "screenshots.json").read_text())
@@ -97,21 +101,24 @@ PY
             self.assertEqual(video, (output / clip["file"]).read_bytes())
             self.assertEqual(metadata["sha256"], clip["sha256"])
             self.assertEqual(3000, clip["device"]["durationMs"])
-            self.assertIn('<video controls', (output / "index.html").read_text())
-            self.assertIn('src="videos/flow.mp4"', (output / "index.html").read_text())
+            index = (output / "index.html").read_text()
+            self.assertIn('<video controls', index)
+            self.assertIn('src="videos/flow.mp4"', index)
+            if mixed:
+                self.assertLess(index.index("videos/flow.mp4"), index.index("images/shot.png"))
 
     def test_rejects_stale_incomplete_and_modified_recordings(self):
         video = VIDEO.read_bytes()
-        metadata = {"width": 320, "height": 180, "frames": 30, "durationMs": 3000,
-                    "sha256": hashlib.sha256(video).hexdigest()}
+        metadata = video_metadata(video)
         collect = "python3 android/scripts/screenshots.py collect flow.mp4\n"
         for recipe, message in (
             (self.device_output("flow.mp4", video, metadata, "'old'") + collect, "current capture"),
             (self.device_output("flow.mp4", video[:-8], metadata) + collect, "device output"),
+            (self.device_output("flow.mp4", b"bad", video_metadata(b"bad")) + collect, "Invalid MP4"),
             (self.device_output("flow.mp4", video, {**metadata, "frames": 0}) + collect, "frames"),
             (self.device_output("flow.mp4", video, metadata) + collect +
              "echo changed >> android/build/screenshots/videos/flow.mp4\n", "device output"),
-            (self.capture_recipe().replace("collect shot.png", "collect shot.png missing.mp4"), "missing.mp4"),
+            (self.capture_recipe(required="shot.png missing.mp4"), "missing.mp4"),
         ):
             with self.subTest(message=message):
                 result = self.invoke(self.commit(recipe))

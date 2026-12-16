@@ -10,7 +10,7 @@ on:
         type: string
         required: true
       script_path:
-        description: Repository-relative .sh path under android/screenshots/
+        description: Repository-relative .sh path under android/screenshots/ for PNGs, MP4s or both
         type: string
         required: true
   workflow_call:
@@ -149,7 +149,7 @@ jobs:
           GRADLE_OPTS: >-
             -Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'
         run: python3 android/scripts/screenshots.py run --commit "$TARGET_SHA" --driver "$DRIVER_SHA" --script "$SCREENSHOT_SCRIPT"
-      - name: Retain screenshots and diagnostics
+      - name: Retain screenshots, recordings and diagnostics
         id: artifact
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -167,5 +167,5 @@ jobs:
         env:
           ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
         run: |
-          printf '### Android screenshots\n\nTarget: %s\n\nRecipe: %s\n\n[Artifact](%s)\n' \
+          printf '### Android screenshots and recordings\n\nTarget: %s\n\nRecipe: %s\n\n[Artifact](%s)\n' \
             "$TARGET_SHA" "$SCREENSHOT_SCRIPT" "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
