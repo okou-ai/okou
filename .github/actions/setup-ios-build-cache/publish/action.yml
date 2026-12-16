@@ -27,10 +27,18 @@ runs:
       with:
         path: ${{ runner.temp }}/ios-r2-${{ inputs.name }}.json
         key: ios-r2-v1-${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
-    - name: Confirm the receipt was saved
+    - name: Look up the saved receipt
+      id: receipt
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ios-r2-${{ inputs.name }}.json
         key: ios-r2-v1-${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
         lookup-only: true
         fail-on-cache-miss: true
+    # With no cache service, restore exits successfully with cache-hit=false
+    # before it evaluates fail-on-cache-miss.
+    - name: Require an exact receipt match
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.receipt.outputs.cache-hit }}
+      run: test "$CACHE_HIT" = true

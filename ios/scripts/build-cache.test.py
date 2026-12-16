@@ -641,6 +641,23 @@ esac
                     )
                 )
 
+    def test_publication_requires_an_exact_receipt_even_if_the_lookup_exits_zero(self):
+        action = yaml(ROOT / ".github/actions/setup-ios-build-cache/publish/action.yml")
+        lookup, confirm = action["runs"]["steps"][-2:]
+        self.assertTrue(lookup["with"]["lookup-only"])
+        self.assertEqual(
+            confirm["env"]["CACHE_HIT"],
+            "${{ steps." + lookup["id"] + ".outputs.cache-hit }}",
+        )
+        for hit in ("true", "false", ""):
+            with self.subTest(hit=hit):
+                result = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", confirm["run"]],
+                    env=self.env | {"CACHE_HIT": hit},
+                    check=False,
+                )
+                self.assertEqual(result.returncode == 0, hit == "true")
+
     def test_completion_dispatches_only_main_and_preserves_api_failure(self):
         workflow = yaml(ROOT / ".github/workflows/ios-build-cache.yml")
         dispatch = workflow["jobs"]["dispatch"]
