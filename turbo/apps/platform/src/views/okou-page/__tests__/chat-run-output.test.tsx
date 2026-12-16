@@ -147,6 +147,43 @@ test("chat-session-output-stream-011 completing the run ends its live subscripti
   expect(screen.getByText("The complete report")).toBeVisible();
 });
 
+test("Streaming code stays copyable and gains syntax highlighting on closure or persistence", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const wire = await conversation();
+  const first = "```ts\nconst amount = 42;";
+  const keyword = { selector: "pre code span" };
+  wire.chunk(first);
+  await waitFor(() => {
+    expect(document.querySelector("pre code")).toHaveTextContent(
+      "const amount = 42;",
+    );
+  });
+  expect(screen.queryByText("const", keyword)).not.toBeInTheDocument();
+  click(screen.getByLabelText("Copy to clipboard"));
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual(["const amount = 42;\n"]);
+  });
+
+  const next = "\n```\n\n~~~ts\nlet total = amount;";
+  wire.chunk(next);
+  await screen.findByText("let total = amount;");
+  expect(screen.getByText("const", keyword)).toBeInTheDocument();
+  expect(screen.queryByText("let", keyword)).not.toBeInTheDocument();
+
+  wire.persist(first + next);
+  await screen.findByText("let", keyword);
+  expect(screen.getByText("const", keyword)).toBeInTheDocument();
+});
+
+test("Plain streamed text becomes a mail link when the address arrives", async () => {
+  const wire = await conversation();
+  wire.chunk("Contact ops");
+  await screen.findByText("Contact ops");
+  wire.chunk("+team@example.org");
+  const link = await findFastControl("link", "ops+team@example.org");
+  expect(link).toHaveAttribute("href", "mailto:ops+team@example.org");
+});
+
 test("A completed reply replaces an abandoned live preview in the main response", async () => {
   const api = await conversation();
   api.nextBlock("I will check the");

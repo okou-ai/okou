@@ -67,6 +67,8 @@ declare module "hast" {
 type MarkdownCard = NonNullable<Data["card"]>;
 
 interface MarkdownParseOptions {
+  /** Defer syntax highlighting while a code fence can still grow. */
+  readonly streaming?: boolean;
   readonly workflowRecap?: "chat" | "shared" | "mermaid";
   /** Recognize only explicit Agent-message math delimiters. */
   readonly math?: boolean;
@@ -151,26 +153,18 @@ function isMermaidCodeToken(token: Token): token is Tokens.Code {
 }
 
 function isClosedFence(raw: string): boolean {
-  const lines = raw.trimEnd().split("\n");
-  const firstLine = lines.shift();
-  if (firstLine === undefined) {
-    throw new Error("Marked Mermaid token is missing its opening fence");
-  }
-  const opening = FENCE_OPENING.exec(firstLine)?.[1];
+  const opening = FENCE_OPENING.exec(raw)?.[1];
   if (opening === undefined) {
-    throw new Error("Marked Mermaid token is missing its opening fence");
+    throw new Error("Marked code token is missing its opening fence");
   }
-  const closing = lines.at(-1);
-  if (closing === undefined) {
+  // Only the last line can close the fence. Avoid splitting the whole block on each delta.
+  const source = raw.trimEnd();
+  const newline = source.lastIndexOf("\n");
+  if (newline === -1) {
     return false;
   }
-  const trimmed = closing.replace(/^ {0,3}/u, "");
-  return (
-    trimmed.length >= opening.length &&
-    [...trimmed].every((character) => {
-      return character === opening[0];
-    })
-  );
+  const closing = /^ {0,3}(`+|~+)$/u.exec(source.slice(newline + 1))?.[1];
+  return closing?.startsWith(opening) ?? false;
 }
 
 function createMarkedRenderer(
@@ -193,8 +187,18 @@ function createMarkedRenderer(
         return `<div data-okou-html-preview="${slot}"></div>`;
       }
     }
+    const mermaid = options.mermaid && isMermaidCodeToken(token);
+    if (
+      options.streaming &&
+      !mermaid &&
+      token.lang &&
+      !isClosedFence(token.raw)
+    ) {
+      // Keep the block and copy control without running a Prism grammar on each delta.
+      return renderCode({ ...token, lang: "" });
+    }
     const html = renderCode(token);
-    if (!options.mermaid || !isMermaidCodeToken(token)) {
+    if (!mermaid) {
       return html;
     }
     if (!html.startsWith("<pre>")) {
@@ -740,7 +744,7 @@ export function parseMarkdownTree(
   const html = parser.parse(source, {
     async: false,
     renderer:
-      options.mermaid || options.htmlPreview
+      options.mermaid || options.htmlPreview || options.streaming
         ? createMarkedRenderer(options, htmlBlocks)
         : null,
   });

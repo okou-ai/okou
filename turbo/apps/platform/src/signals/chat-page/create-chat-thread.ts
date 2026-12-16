@@ -972,8 +972,8 @@ function createCardRefRegistrar(
 interface EventBodyIdentity {
   readonly content: string;
   readonly workflowRecap?: "chat" | "mermaid";
-  /** The same text and ID can switch from a streaming URL tail to final. */
-  readonly requireUrlTerminator: boolean;
+  /** Finalizing the same text can complete a URL or enable code highlighting. */
+  readonly streaming: boolean;
   readonly mailDraftBatchEnabled: boolean;
   readonly footnotesEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
@@ -998,7 +998,7 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
   return (
     entry?.content === body.content &&
     entry.workflowRecap === body.workflowRecap &&
-    entry.requireUrlTerminator === body.requireUrlTerminator &&
+    entry.streaming === body.streaming &&
     entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
     entry.footnotesEnabled === body.footnotesEnabled &&
     entry.htmlPreview === body.htmlPreview
@@ -1029,6 +1029,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         );
       }
       const tree = parseMarkdownTree(plan.treeSource, {
+        streaming: plan.body.streaming,
         workflowRecap: plan.body.workflowRecap,
         math: true,
         mermaid: true,
@@ -1072,7 +1073,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         sourceLinks: plan.body.mailDraftBatchEnabled
           ? markdownMailDraftBatchLinks(
               plan.treeSource,
-              plan.body.requireUrlTerminator && !/\s$/u.test(plan.body.content),
+              plan.body.streaming && !/\s$/u.test(plan.body.content),
             )
           : [],
       });
@@ -1141,7 +1142,7 @@ function planEventTreeUpdates(
         event.eventType === "output.message" && startsWithWorkflowRecap(content)
           ? recapView
           : undefined,
-      requireUrlTerminator: streaming,
+      streaming,
       mailDraftBatchEnabled:
         features?.[FeatureSwitchKey.MailBatchSend] === true &&
         content.includes("/mail/drafts/batch"),
