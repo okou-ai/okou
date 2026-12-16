@@ -203,6 +203,9 @@ class ChatComposerModel(
 
     internal fun retryAttachment(key: String) = owner.retryAttachment(connection, key)
 
+    internal suspend fun checkFailedUploads(draftKey: String, failed: List<DraftChatAttachment>) =
+        owner.checkFailedUploads(connection, draftKey, failed)
+
     internal fun attachmentFile(key: String) = owner.attachmentFile(key)
 
     fun send(target: ComposerTarget) = owner.send(connection, target)

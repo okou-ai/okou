@@ -1243,6 +1243,29 @@ internal class ChatComposerOwner(
         attachmentUploads.retry(connection, attachment)
     }
 
+    // The journal survives cache eviction. Only retire sources that still match the failed rows
+    // we checked, since a retry or replacement can finish while the file check is running.
+    suspend fun checkFailedUploads(
+        connection: Connection,
+        draftKey: String,
+        failed: List<DraftChatAttachment>,
+    ) {
+        val missing =
+            withContext(store.dispatcher) {
+                failed.filterNot { attachmentFile(it.key).isFile }.toSet()
+            }
+        if (missing.isEmpty() || !connection.current()) return
+        val draft = mutable.value.journal?.drafts?.get(draftKey) ?: return
+        val attachments =
+            draft.attachments.map {
+                if (it in missing)
+                    it.copy(staged = false, failure = AttachmentFailure.SourceUnavailable)
+                else it
+            }
+        if (attachments != draft.attachments)
+            putAttachments(connection, draftKey, draft, attachments)
+    }
+
     private fun attachmentDraft(key: String): Map.Entry<String, EditableComposerDraft>? =
         mutable.value.journal?.drafts?.entries?.firstOrNull { (_, draft) ->
             draft.attachments.any { it.key == key }

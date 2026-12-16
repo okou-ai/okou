@@ -136,8 +136,11 @@ and skip rules](#attachments) to recordings too. Show the inline retry action
 in the waveform area, keeping the play, To text and delete buttons in place.
 Keep the row height stable through upload, failure and retry. In a narrow
 space keep the retry action readable and announce the full status. Keep
-the duration visible when it fits next to the action. If the local recording
-is unavailable, do not offer a retry with missing audio.
+the duration visible when it fits next to the action. When reopening a draft
+or returning to the app, check the local sources of failed uploads. If
+Android cleared a failed recording, keep its row removable, disable playback
+and To text, and hide retry. Uploaded recordings still use private playback
+and conversion when their local copy is gone.
 An upload failure ends a release-to-send gesture. Retrying the upload does
 not send the message. Never restore a pending gesture or automatically resume recording.
 Keep synced recordings playable on re-entry. Dictation accepts WAV segments

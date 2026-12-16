@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
@@ -298,6 +299,15 @@ internal fun ChatComposerField(
     val attachments = state.attachments.filterNot { it.voice }
     val clips = state.attachments.filter { it.voice }
     val draftKey = state.draftKey
+    val stagedFailures =
+        remember(state.attachments) {
+            state.attachments.filter { it.staged && it.failure != null }
+        }
+    if (stagedFailures.isNotEmpty()) {
+        LaunchedWhileInteractive(model, draftKey, stagedFailures) {
+            model.checkFailedUploads(draftKey, stagedFailures)
+        }
+    }
     val input =
         rememberJournalEditor(
             state.openingText,

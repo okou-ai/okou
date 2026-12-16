@@ -20,12 +20,16 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -382,6 +386,82 @@ internal class ChatDraftAttachmentLayoutTest {
             current.value = clip.copy(failure = AttachmentFailure.UploadFailed)
             compose.onNodeWithText("Try again").assertIsDisplayed().assertHasClickAction()
             assertEquals(ready, bounds())
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun returningToFailedUploadsRetiresOnlyEvictedSources() {
+        val wave = encodeVoiceWav(ShortArray(3200), 3200)
+        val failed =
+            DraftChatAttachment(
+                key = java.util.UUID.randomUUID().toString(),
+                filename = "voice.wav",
+                contentType = "audio/wav",
+                size = wave.size.toLong(),
+                staged = true,
+                failure = AttachmentFailure.UploadFailed,
+                voice = true,
+            )
+        val document =
+            failed.copy(
+                key = java.util.UUID.randomUUID().toString(),
+                filename = "notes.txt",
+                contentType = "text/plain",
+                voice = false,
+            )
+        val uploaded =
+            voiceReference(java.util.UUID.randomUUID().toString())
+                .restoredAttachment()
+                .copy(staged = true)
+        val draft =
+            EditableComposerDraft(dirty = true, attachments = listOf(failed, uploaded, document))
+        withDraft(draft) { model ->
+            val local = model.attachmentFile(failed.key)
+            local.parentFile!!.mkdirs()
+            local.writeBytes(wave)
+            try {
+                val target = ComposerTarget()
+                val playback =
+                    VoicePlayback(checkNotNull(model.voiceService), model.workspaceStorageKey)
+                compose.runOnUiThread { model.open(target) }
+                restoration.setContent {
+                    CompositionLocalProvider(
+                        LocalVoicePlayback provides playback,
+                        LocalDestinationInteractive provides interactive.value,
+                    ) {
+                        OkouTheme { ChatComposerField(model, target) }
+                    }
+                }
+                compose.waitUntilExactlyOneExists(
+                    hasContentDescription(document.filename) and
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.StateDescription,
+                            "Choose file again",
+                        ),
+                    5_000,
+                )
+                compose.onNodeWithText("Upload failed · Try again").assertHasClickAction()
+                val play = compose.onAllNodesWithContentDescription("Play voice message")
+                val convert = compose.onAllNodesWithContentDescription("To text")
+                play[0].assertIsEnabled()
+                convert[0].assertIsEnabled()
+
+                compose.runOnIdle { interactive.value = false }
+                compose.waitForIdle()
+                assertTrue(local.delete())
+                compose.runOnIdle { interactive.value = true }
+                compose.waitUntilExactlyOneExists(hasText("Upload failed"), 5_000)
+                compose.onNodeWithText("Upload failed").assertHasNoClickAction()
+                play[0].assertIsNotEnabled()
+                convert[0].assertIsNotEnabled()
+                play[1].assertIsEnabled()
+                convert[1].assertIsEnabled()
+                compose.onAllNodesWithContentDescription("Delete voice draft")[0].assertIsEnabled()
+                compose.onNodeWithContentDescription("Send").assertIsEnabled()
+            } finally {
+                local.delete()
+            }
         }
     }
 
