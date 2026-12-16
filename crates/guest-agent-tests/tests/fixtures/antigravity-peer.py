@@ -86,6 +86,9 @@ def expect_resume(session_id, append):
         actual = req["params"]["_meta"]["antigravity"]["systemPrompt"]["append"]
         if mode in ("memory", "resume-memory"):
             (directory / "startup-append").write_text(actual)
+        elif mode in ("recovery", "resume-missing"):
+            assert actual.startswith(append + "\n\n")
+            assert actual.count("okou chat messages --output-dir /tmp/okou-chat-history") == 1
         else:
             assert actual == append
     else:

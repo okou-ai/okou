@@ -3,7 +3,10 @@
 //! This module owns argv shape and mock binary selection. Runtime process
 //! spawning stays in the shared CLI execution path.
 
+use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
 use guest_telemetry::log_info;
+use serde_json::json;
+use shell_quote::quote_shell_arg;
 
 #[cfg(test)]
 use crate::env;
@@ -23,12 +26,29 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
             disallowed_tools: runtime.disallowed_tools.as_ref(),
         },
     );
-    command.push("--settings".into());
     let memory = std::path::Path::new(runtime.home_dir.as_ref()).join(".agents/memory");
-    command.push(serde_json::json!({"autoMemoryDirectory": memory}).to_string());
+    let mut settings = json!({"autoMemoryDirectory": memory});
     if runtime.continue_session {
         command.push("--continue".into());
+        // Claude reports startup when --continue finds no session, and resume on a hit.
+        let output = json!({
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": NATIVE_CONTEXT_RECOVERY_PROMPT,
+            },
+        });
+        settings["hooks"] = json!({
+            "SessionStart": [{
+                "matcher": "startup",
+                "hooks": [{
+                    "type": "command",
+                    "command": format!("printf '%s\\n' {}", quote_shell_arg(&output.to_string())),
+                }],
+            }],
+        });
     }
+    command.push("--settings".into());
+    command.push(settings.to_string());
     command
 }
 
