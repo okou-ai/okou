@@ -1,7 +1,7 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { RailViewport } from "@okouai/ui";
 import { useLastResolved, useSet } from "ccstate-react";
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentPropsWithoutRef, RefCallback } from "react";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   bindWebsitePreviews$,
@@ -38,9 +38,11 @@ export function TemplatePreviewGroup({
 export function TemplateCoverImage({
   coverUrl,
   previewVideoUrl,
+  videoRef,
 }: {
   readonly coverUrl: string;
-  readonly previewVideoUrl?: string;
+  readonly previewVideoUrl?: string | undefined;
+  readonly videoRef?: RefCallback<HTMLVideoElement>;
 }) {
   return (
     <>
@@ -53,6 +55,7 @@ export function TemplateCoverImage({
       {previewVideoUrl && (
         <video
           key={previewVideoUrl}
+          ref={videoRef}
           data-preview-url={previewVideoUrl}
           muted
           playsInline

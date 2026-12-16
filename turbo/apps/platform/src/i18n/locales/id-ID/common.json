@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Latar saja",
       "fullPreview": "pratinjau penuh website {{title}}",
       "htmlPreview": "pratinjau HTML {{title}}",
       "importDeck": "Impor dek Anda sendiri",
@@ -505,12 +506,16 @@
       "importImageHint": "Simpan sebagai gaya",
       "multiAccent": "Multi-aksen",
       "nextSlide": "Pratinjau slide berikutnya",
+      "pauseBackground": "Jeda latar",
+      "playBackground": "Putar latar",
       "previewSlide": "Pratinjau slide {{slideNumber}}",
       "previousSlide": "Pratinjau slide sebelumnya",
       "selectStyle": "Pilih gaya {{style}}",
       "selectTemplate": "Pilih template {{title}}",
+      "showContent": "Tampilkan konten",
       "singleAccent": "Satu aksen",
       "slideCounter": "{{current}} / {{total}}",
+      "slideGesture": "Gulir atau usap untuk berganti slide",
       "slidePreview": "pratinjau slide {{title}}",
       "slideThumbnail": "pratinjau slide {{title}} {{slideNumber}}",
       "template": "Template",
@@ -2383,6 +2388,9 @@
       "unsupported": "Reset manual tidak didukung; penggunaan akan pulih secara otomatis."
     },
     "taskChips": {
+      "colorPlay": "Permainan Warna",
+      "inMotion": "Dalam Gerak",
+      "motionBadge": "Animasi",
       "presentationTemplates": "Template presentasi",
       "removeTask": "Hapus {{task}}",
       "shelf": {
@@ -2392,6 +2400,7 @@
         "previousPage": "Halaman sebelumnya",
         "website": "Templat situs web"
       },
+      "signatureStyles": "Gaya Pilihan",
       "tasks": {
         "document": "Dokumen",
         "image": "Gambar",

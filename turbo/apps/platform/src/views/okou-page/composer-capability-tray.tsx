@@ -52,6 +52,7 @@ import {
   ComposerDocumentTemplateCategories,
   ComposerTaskTemplates,
 } from "./composer-task-chips.tsx";
+import { ComposerPresentationRecommendations } from "./chat-composer.tsx";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
@@ -608,6 +609,11 @@ function CapabilityChoices({
   readonly selected: Exclude<HomeTask, HomeExploreKind>;
   readonly under?: "edge" | "title";
 }) {
+  if (selected === "presentation") {
+    return (
+      <ComposerPresentationRecommendations signals={signals} under={under} />
+    );
+  }
   return (
     <CapabilityTrayBody key={selected} under={under}>
       {selected === "workflow" ? (

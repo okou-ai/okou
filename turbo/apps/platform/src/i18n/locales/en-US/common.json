@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Background only",
       "fullPreview": "{{title}} website full preview",
       "htmlPreview": "{{title}} HTML preview",
       "importDeck": "Import your own deck",
@@ -506,12 +507,16 @@
       "importImageHint": "Save as a style",
       "multiAccent": "Multi-accent",
       "nextSlide": "Preview next slide",
+      "pauseBackground": "Pause background",
+      "playBackground": "Play background",
       "previewSlide": "Preview slide {{slideNumber}}",
       "previousSlide": "Preview previous slide",
       "selectStyle": "Select style {{style}}",
       "selectTemplate": "Select template {{title}}",
+      "showContent": "Show content",
       "singleAccent": "Single-accent",
       "slideCounter": "{{current}} / {{total}}",
+      "slideGesture": "Scroll or swipe to change slides",
       "slidePreview": "{{title}} slide preview",
       "slideThumbnail": "{{title}} slide {{slideNumber}} preview",
       "template": "Template",
@@ -2406,6 +2411,9 @@
       "unsupported": "Manual reset is not supported; usage recovers naturally."
     },
     "taskChips": {
+      "colorPlay": "Color Play",
+      "inMotion": "In Motion",
+      "motionBadge": "Motion",
       "presentationTemplates": "Presentation templates",
       "removeTask": "Remove {{task}}",
       "shelf": {
@@ -2415,6 +2423,7 @@
         "previousPage": "Previous page",
         "website": "Website templates"
       },
+      "signatureStyles": "Signature Styles",
       "tasks": {
         "document": "Document",
         "image": "Image",

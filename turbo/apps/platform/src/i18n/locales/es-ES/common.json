@@ -497,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Solo fondo",
       "fullPreview": "Vista previa completa del sitio web {{title}}",
       "htmlPreview": "Vista previa HTML de {{title}}",
       "importDeck": "Importa tu propia presentación",
@@ -510,12 +511,16 @@
       "importImageHint": "Guardar como estilo",
       "multiAccent": "Multiacentos",
       "nextSlide": "Vista previa de la diapositiva siguiente",
+      "pauseBackground": "Pausar fondo",
+      "playBackground": "Reproducir fondo",
       "previewSlide": "Vista previa de la diapositiva {{slideNumber}}",
       "previousSlide": "Vista previa de la diapositiva anterior",
       "selectStyle": "Selecciona el estilo {{style}}",
       "selectTemplate": "Seleccionar plantilla {{title}}",
+      "showContent": "Mostrar contenido",
       "singleAccent": "Acento único",
       "slideCounter": "{{current}} / {{total}}",
+      "slideGesture": "Desplázate o desliza para cambiar de diapositiva",
       "slidePreview": "Vista previa de las diapositivas de {{title}}",
       "slideThumbnail": "Vista previa de la diapositiva {{slideNumber}} de {{title}}",
       "template": "Plantilla",
@@ -2450,6 +2455,9 @@
       "unsupported": "No se admite el restablecimiento manual; el uso se recupera automáticamente."
     },
     "taskChips": {
+      "colorPlay": "Juego de colores",
+      "inMotion": "En movimiento",
+      "motionBadge": "En movimiento",
       "presentationTemplates": "Plantillas de presentación",
       "removeTask": "Quitar {{task}}",
       "shelf": {
@@ -2459,6 +2467,7 @@
         "previousPage": "Página anterior",
         "website": "Plantillas de sitio web"
       },
+      "signatureStyles": "Estilos de autor",
       "tasks": {
         "document": "Documento",
         "image": "Imagen",

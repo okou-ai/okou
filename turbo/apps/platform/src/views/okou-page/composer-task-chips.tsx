@@ -17,10 +17,7 @@ import type {
 } from "../../signals/okou-page/composer-task-chips.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import {
-  ComposerPresentationRecommendations,
-  TemplateImportCard,
-} from "./chat-composer.tsx";
+import { TemplateImportCard } from "./chat-composer.tsx";
 import { ComposerRail } from "./composer-rail.tsx";
 import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
 import { DocumentTemplateCover } from "./document-template-cover.tsx";
@@ -474,11 +471,8 @@ export function ComposerTaskTemplates({
   selected,
 }: {
   readonly signals: ComposerSignals;
-  readonly selected: Exclude<ComposerTask, "workflow">;
+  readonly selected: Exclude<ComposerTask, "workflow" | "presentation">;
 }) {
-  if (selected === "presentation") {
-    return <ComposerPresentationRecommendations signals={signals} />;
-  }
   if (selected === "document") {
     return <ComposerDocumentRecommendations signals={signals} />;
   }

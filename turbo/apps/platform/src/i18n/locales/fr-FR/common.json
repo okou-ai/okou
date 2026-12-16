@@ -497,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Fond seul",
       "fullPreview": "Aperçu complet du site {{title}}",
       "htmlPreview": "Aperçu HTML de {{title}}",
       "importDeck": "Importer votre propre présentation",
@@ -510,12 +511,16 @@
       "importImageHint": "Enregistrer comme style",
       "multiAccent": "Multi-accents",
       "nextSlide": "Aperçu de la diapositive suivante",
+      "pauseBackground": "Mettre le fond en pause",
+      "playBackground": "Animer le fond",
       "previewSlide": "Aperçu de la diapositive {{slideNumber}}",
       "previousSlide": "Aperçu de la diapositive précédente",
       "selectStyle": "Sélectionner le style {{style}}",
       "selectTemplate": "Sélectionner le modèle {{title}}",
+      "showContent": "Afficher le contenu",
       "singleAccent": "Accent unique",
       "slideCounter": "{{current}} / {{total}}",
+      "slideGesture": "Faites défiler ou balayez pour changer de diapositive",
       "slidePreview": "Aperçu de la diapositive {{title}}",
       "slideThumbnail": "Aperçu de la diapositive {{slideNumber}} de {{title}}",
       "template": "Modèle",
@@ -2450,6 +2455,9 @@
       "unsupported": "La réinitialisation manuelle n’est pas prise en charge ; l’utilisation se rétablit naturellement."
     },
     "taskChips": {
+      "colorPlay": "Jeux de couleurs",
+      "inMotion": "En mouvement",
+      "motionBadge": "Animé",
       "presentationTemplates": "Modèles de présentation",
       "removeTask": "Retirer {{task}}",
       "shelf": {
@@ -2459,6 +2467,7 @@
         "previousPage": "Page précédente",
         "website": "Modèles de site web"
       },
+      "signatureStyles": "Styles signature",
       "tasks": {
         "document": "Document",
         "image": "Image",

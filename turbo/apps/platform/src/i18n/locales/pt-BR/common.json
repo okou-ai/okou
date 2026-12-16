@@ -497,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Só fundo",
       "fullPreview": "Visualização completa do site {{title}}",
       "htmlPreview": "Visualização HTML de {{title}}",
       "importDeck": "Importe sua própria apresentação",
@@ -510,12 +511,16 @@
       "importImageHint": "Salvar como estilo",
       "multiAccent": "Várias cores de destaque",
       "nextSlide": "Visualizar próximo slide",
+      "pauseBackground": "Pausar fundo",
+      "playBackground": "Reproduzir fundo",
       "previewSlide": "Visualizar slide {{slideNumber}}",
       "previousSlide": "Visualizar slide anterior",
       "selectStyle": "Selecionar estilo {{style}}",
       "selectTemplate": "Selecionar modelo {{title}}",
+      "showContent": "Mostrar conteúdo",
       "singleAccent": "Uma cor de destaque",
       "slideCounter": "{{current}} / {{total}}",
+      "slideGesture": "Role ou deslize para mudar de slide",
       "slidePreview": "Visualização dos slides de {{title}}",
       "slideThumbnail": "Visualização do slide {{slideNumber}} de {{title}}",
       "template": "Modelo",
@@ -2450,6 +2455,9 @@
       "unsupported": "A redefinição manual não é compatível; o uso se recupera automaticamente."
     },
     "taskChips": {
+      "colorPlay": "Jogo de cores",
+      "inMotion": "Em movimento",
+      "motionBadge": "Animado",
       "presentationTemplates": "Modelos de apresentação",
       "removeTask": "Remover {{task}}",
       "shelf": {
@@ -2459,6 +2467,7 @@
         "previousPage": "Página anterior",
         "website": "Modelos de site"
       },
+      "signatureStyles": "Estilos autorais",
       "tasks": {
         "document": "Documento",
         "image": "Imagem",

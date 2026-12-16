@@ -1,6 +1,6 @@
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { test, expect } from "vitest";
 import {
   findAction,
@@ -545,7 +545,107 @@ test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when 
   await findAction("button", deck.title);
   expect(queryAction("button", "Mediterranean")).toBeNull();
   expect(queryAction("button", "Ambient Tide")).toBeNull();
+  expect(screen.queryByText("In Motion")).toBeNull();
   expect(queryAction("button", "Bold Signal")).toBeNull();
+});
+
+test("presentation tabs filter the available designs and keep import in All", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.NewTemplate]: true,
+      [FeatureSwitchKey.ComposerTrayCategories]: true,
+    },
+  });
+  click(await findAction("button", "Presentation"));
+  await findAction("button", "Ambient Tide");
+  const tray = await screen.findByRole("group", {
+    name: "Presentation templates",
+  });
+  expect(getAction("tab", "All35", tray)).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(within(tray).getByText("Import your own deck")).toBeVisible();
+  const cover = getAction("button", "Ambient Tide", tray);
+  expect(cover).toHaveTextContent("Motion");
+  expect(cover.querySelector("video")).not.toHaveAttribute("src");
+  click(getAction("tab", "In Motion8", tray));
+  await within(tray).findByText("The Internet Beneath the Sea");
+  expect(within(tray).queryByText("Import your own deck")).toBeNull();
+  expect(queryAction("button", deck.title, tray)).toBeNull();
+  click(getAction("tab", "Color Play23", tray));
+  await findAction("button", deck.title, tray);
+  expect(queryAction("button", "Ambient Tide", tray)).toBeNull();
+  expect(queryAction("button", "Mediterranean", tray)).toBeNull();
+  click(getAction("tab", "Signature Styles4", tray));
+  await findAction("button", "Mediterranean", tray);
+  expect(getAction("button", "Bold Signal", tray)).toBeVisible();
+  expect(queryAction("button", deck.title, tray)).toBeNull();
+  click(getAction("tab", "All35", tray));
+  await within(tray).findByText("Import your own deck");
+});
+
+test("an Ambient preview has one isolated player and accepts status only from that player", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.NewTemplate]: true,
+      [FeatureSwitchKey.ComposerTrayCategories]: false,
+    },
+  });
+  click(await findAction("button", "Presentation"));
+  let fetches = 0;
+  context.mocks.http.get(
+    "https://static.vm0.io/vm0/artifact-templates/presentation/in-motion-v1/ambient-prism.html",
+    () => {
+      fetches++;
+      return HttpResponse.html("<section class='slide'>Prism</section>");
+    },
+  );
+  click(await findAction("button", "Preview template Ambient Prism"));
+  const modal = await screen.findByRole("dialog");
+  const frame = await within(modal).findByTitle<HTMLIFrameElement>(
+    "Why Neon Won’t Print",
+  );
+  expect(modal.querySelectorAll("iframe")).toHaveLength(1);
+  expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  expect(frame.src).toContain("/in-motion-v1/ambient-prism.html#preview");
+  // The page test environment disables remote iframe loading. Give the frame
+  // a browsing context before simulating messages from the external deck.
+  frame.srcdoc = "<!doctype html><title>In Motion</title>";
+  const data = {
+    type: "ambient-state",
+    page: 0,
+    paused: true,
+    background: true,
+  };
+  fireEvent(
+    window,
+    new MessageEvent("message", { origin: "null", source: window, data }),
+  );
+  expect(getAction("button", "Background only", modal)).toBeDisabled();
+  fireEvent(
+    window,
+    new MessageEvent("message", {
+      origin: "null",
+      source: frame.contentWindow,
+      data,
+    }),
+  );
+  await expect(
+    findAction("button", "Show content", modal),
+  ).resolves.toBeEnabled();
+  expect(getAction("button", "Play background", modal)).toBeEnabled();
+  expect(fetches).toBe(0);
+  click(getAction("button", "Use this template", modal));
+  await waitFor(() => {
+    expect(screen.getByLabelText("Message")).toHaveTextContent("Ambient Prism");
+  });
 });
 
 test("the selected Ambient scene reaches the request as its own template", async () => {

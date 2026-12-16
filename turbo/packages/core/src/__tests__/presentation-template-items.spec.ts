@@ -271,7 +271,7 @@ describe("presentation template items", () => {
     ]);
     for (const item of PRESENTATION_TEMPLATE_PICKER_ITEMS) {
       const count = item.slug.startsWith("ambient-")
-        ? 6
+        ? 8
         : (counts.get(item.slug) ?? 15);
       expect(item.slideCount, item.slug).toBe(count);
     }

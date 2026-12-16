@@ -10,16 +10,14 @@ export const PRESENTATION_TEMPLATE_EMBED_PATHS = {
   "bold-signal": "20060873-61ca-47f0-9758-c282c6f56d2c/bold-signal.html",
   "editorial-luxury":
     "092790d3-0d22-47c3-b2c2-667f4a9cfd8d/editorial-luxury.html",
-  "ambient-tide": "d50ccbf7-4245-5213-81a2-9bdd708ba85d/ambient-tide.html",
-  "ambient-soundings":
-    "5986215d-62cb-5c7e-8acf-86514a7aec8c/ambient-soundings.html",
-  "ambient-air": "42e8277a-fcf0-580a-9d67-50f29177c0ac/ambient-air.html",
-  "ambient-voile": "00f03506-0e34-5279-8108-4b5018357645/ambient-voile.html",
-  "ambient-canopy": "e65c2451-4f68-5442-9aad-ec95c69105c3/ambient-canopy.html",
-  "ambient-borealis":
-    "1ea1969a-c1a8-58ef-b5de-9456c7ce393e/ambient-borealis.html",
-  "ambient-prism": "9ab692ed-7a1b-5dd0-abf6-da80dc4a784a/ambient-prism.html",
-  "ambient-groove": "3e6fb899-2763-54be-bb52-07b41a541fe5/ambient-groove.html",
+  "ambient-tide": "in-motion-v1/ambient-tide.html",
+  "ambient-soundings": "in-motion-v1/ambient-soundings.html",
+  "ambient-air": "in-motion-v1/ambient-air.html",
+  "ambient-voile": "in-motion-v1/ambient-voile.html",
+  "ambient-canopy": "in-motion-v1/ambient-canopy.html",
+  "ambient-borealis": "in-motion-v1/ambient-borealis.html",
+  "ambient-prism": "in-motion-v1/ambient-prism.html",
+  "ambient-groove": "in-motion-v1/ambient-groove.html",
   "data-report-presentation":
     "920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
   mediterranean: "e2742073-5dc9-42b4-b8d9-7f740f6bbc22/mediterranean.html",
@@ -69,12 +67,50 @@ export function presentationTemplateEmbedUrl(
   return `${PRESENTATION_EMBED_ASSET_BASE}/${PRESENTATION_TEMPLATE_EMBED_PATHS[slug]}`;
 }
 
+// Chats sent before the In Motion refresh still carry these exact URLs.
+export const historicalPresentationCovers: ReadonlyMap<string, string> =
+  new Map([
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/d50ccbf7-4245-5213-81a2-9bdd708ba85d/ambient-tide.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/cd3eacb0-807b-5d98-a1b4-2f249117cd4f/ambient-tide.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/5986215d-62cb-5c7e-8acf-86514a7aec8c/ambient-soundings.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/ba4bea15-4817-5be0-9317-4dd054e0c503/ambient-soundings.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/42e8277a-fcf0-580a-9d67-50f29177c0ac/ambient-air.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/18e069a8-3d02-56fd-a164-4f279cd2e33e/ambient-air.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/00f03506-0e34-5279-8108-4b5018357645/ambient-voile.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/abc68136-b767-5aaa-8a21-e77fc19ee222/ambient-voile.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/e65c2451-4f68-5442-9aad-ec95c69105c3/ambient-canopy.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/89d70d20-52c4-539f-9548-348d21d07416/ambient-canopy.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/1ea1969a-c1a8-58ef-b5de-9456c7ce393e/ambient-borealis.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/0e1aa2c0-b64f-59c7-bdc6-c1e6fbcd1559/ambient-borealis.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/9ab692ed-7a1b-5dd0-abf6-da80dc4a784a/ambient-prism.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/a933926a-d205-5047-9096-82d7077864a7/ambient-prism.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/3e6fb899-2763-54be-bb52-07b41a541fe5/ambient-groove.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/1cf257fe-43a0-5daa-9c63-6f61f64b50d8/ambient-groove.png`,
+    ],
+  ]);
+
 export const PRESENTATION_TEMPLATE_EMBED_URLS: readonly string[] =
-  Object.freeze(
-    Object.values(PRESENTATION_TEMPLATE_EMBED_PATHS).map((path) => {
+  Object.freeze([
+    ...Object.values(PRESENTATION_TEMPLATE_EMBED_PATHS).map((path) => {
       return `${PRESENTATION_EMBED_ASSET_BASE}/${path}`;
     }),
-  );
+    ...historicalPresentationCovers.keys(),
+  ]);
 
 export const ILLUSTRATION_ASSET_BASE =
   "https://static.vm0.io/vm0/artifact-templates/illustration/assets";
