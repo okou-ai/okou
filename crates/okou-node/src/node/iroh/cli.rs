@@ -15,8 +15,8 @@ use tokio_util::sync::CancellationToken;
 use super::TUNNEL_V3_ALPN;
 use super::client::IrohSession;
 use super::endpoint::{
-    IrohEndpointConfig, build_endpoint, build_endpoint_addr_with_allowlist,
-    build_endpoint_with_allowlist, describe_connection_path, endpoint_direct_addrs,
+    IrohEndpointConfig, build_endpoint, build_endpoint_addr, describe_connection_path,
+    endpoint_direct_addrs,
 };
 use super::identity::IrohIdentity;
 #[cfg(feature = "dev-relay")]
@@ -86,9 +86,6 @@ pub enum IrohCommand {
         /// Self-hosted `iroh-relay` URLs (repeatable).
         #[arg(long = "relay")]
         relay_urls: Vec<String>,
-        /// Deployment-authorized enterprise HTTPS relay origins (repeatable).
-        #[arg(long = "allowed-relay-origin")]
-        allowed_relay_origins: Vec<String>,
         /// Force relay-only mode by disabling direct IP/UDP transports.
         #[arg(long)]
         relay_only: bool,
@@ -117,9 +114,6 @@ pub enum IrohCommand {
         /// Self-hosted `iroh-relay` URLs (repeatable).
         #[arg(long = "relay")]
         relay_urls: Vec<String>,
-        /// Deployment-authorized enterprise HTTPS relay origins (repeatable).
-        #[arg(long = "allowed-relay-origin")]
-        allowed_relay_origins: Vec<String>,
         /// Force relay-only mode by disabling direct IP/UDP transports.
         #[arg(long)]
         relay_only: bool,
@@ -159,7 +153,6 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             ticket,
             direct_addrs,
             relay_urls,
-            allowed_relay_origins,
             relay_only,
             wait_direct_ms,
             meta,
@@ -171,7 +164,6 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
                 ticket,
                 direct_addrs,
                 relay_urls,
-                allowed_relay_origins,
                 relay_only,
                 wait_direct_ms,
                 meta,
@@ -185,18 +177,8 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             endpoint_id,
             direct_addrs,
             relay_urls,
-            allowed_relay_origins,
             relay_only,
-        } => {
-            run_mux(
-                endpoint_id,
-                direct_addrs,
-                relay_urls,
-                allowed_relay_origins,
-                relay_only,
-            )
-            .await
-        }
+        } => run_mux(endpoint_id, direct_addrs, relay_urls, relay_only).await,
     }
 }
 
@@ -321,7 +303,6 @@ async fn run_dial(
     ticket: String,
     direct_addrs: Vec<String>,
     relay_urls: Vec<String>,
-    allowed_relay_origins: Vec<String>,
     relay_only: bool,
     wait_direct_ms: u64,
     do_meta: bool,
@@ -331,7 +312,7 @@ async fn run_dial(
     let target_id = EndpointId::from_str(&endpoint_id_hex)
         .map_err(|err| format!("Invalid target endpoint ID '{endpoint_id_hex}': {err}"))?;
     let identity = IrohIdentity::ephemeral();
-    let endpoint = build_endpoint_with_allowlist(
+    let endpoint = build_endpoint(
         &identity,
         &IrohEndpointConfig {
             relay_urls: relay_urls.clone(),
@@ -339,7 +320,6 @@ async fn run_dial(
             bind_addr: None,
             accept_inbound: false,
         },
-        &allowed_relay_origins,
     )
     .await?;
 
@@ -347,12 +327,7 @@ async fn run_dial(
         let _ = tokio::time::timeout(Duration::from_secs(5), endpoint.online()).await;
     }
 
-    let addr = build_endpoint_addr_with_allowlist(
-        target_id,
-        &relay_urls,
-        &direct_addrs,
-        &allowed_relay_origins,
-    )?;
+    let addr = build_endpoint_addr(target_id, &relay_urls, &direct_addrs)?;
     let session = IrohSession::connect(&endpoint, addr, &ticket, "cli").await?;
     let path = if wait_direct_ms > 0 {
         session
@@ -462,13 +437,12 @@ async fn run_mux(
     endpoint_id_hex: String,
     direct_addrs: Vec<String>,
     relay_urls: Vec<String>,
-    allowed_relay_origins: Vec<String>,
     relay_only: bool,
 ) -> Result<(), String> {
     let target_id = EndpointId::from_str(&endpoint_id_hex)
         .map_err(|err| format!("Invalid target endpoint ID '{endpoint_id_hex}': {err}"))?;
     let identity = IrohIdentity::ephemeral();
-    let endpoint = build_endpoint_with_allowlist(
+    let endpoint = build_endpoint(
         &identity,
         &IrohEndpointConfig {
             relay_urls: relay_urls.clone(),
@@ -476,7 +450,6 @@ async fn run_mux(
             bind_addr: None,
             accept_inbound: false,
         },
-        &allowed_relay_origins,
     )
     .await?;
 
@@ -484,12 +457,7 @@ async fn run_mux(
         let _ = tokio::time::timeout(Duration::from_secs(5), endpoint.online()).await;
     }
 
-    let addr = build_endpoint_addr_with_allowlist(
-        target_id,
-        &relay_urls,
-        &direct_addrs,
-        &allowed_relay_origins,
-    )?;
+    let addr = build_endpoint_addr(target_id, &relay_urls, &direct_addrs)?;
     let conn = tokio::time::timeout(
         Duration::from_secs(15),
         endpoint.connect(addr, TUNNEL_V3_ALPN),

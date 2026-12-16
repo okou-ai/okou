@@ -321,13 +321,7 @@ pub async fn run_node_service(
     if let Some(rt) = iroh_runtime.as_mut()
         && !registration.iroh_relays.is_empty()
     {
-        match apply_relay_urls(
-            &rt.endpoint,
-            &registration.iroh_relays,
-            &registration.iroh_relays,
-        )
-        .await
-        {
+        match apply_relay_urls(&rt.endpoint, &registration.iroh_relays).await {
             Ok(applied) => {
                 let mut changed = false;
                 for relay in applied {

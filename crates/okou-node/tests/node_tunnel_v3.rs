@@ -1151,13 +1151,9 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
     )
     .await
     .unwrap();
-    let applied = apply_relay_urls(
-        &server_ep,
-        &[relay.url().to_string()],
-        &[relay.url().to_string()],
-    )
-    .await
-    .unwrap();
+    let applied = apply_relay_urls(&server_ep, &[relay.url().to_string()])
+        .await
+        .unwrap();
     assert_eq!(applied, vec![relay.url().to_string()]);
     tokio::time::timeout(Duration::from_secs(5), server_ep.online())
         .await

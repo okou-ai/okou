@@ -1172,14 +1172,13 @@ describe("node tunnel routes", () => {
     );
     expect(disallowedOkou.body.error.code).toBe("INVALID_IROH_TRANSPORT");
 
-    // Public n0 relays are still rejected at schema & allowlist layers even if
-    // listed in OKOU_IROH_RELAY_ALLOWLIST (400 at schema layer).
+    // Public n0 relays, plaintext HTTP, and userinfo URLs are rejected by the
+    // single API allowlist in iroh-transport.ts even if listed in OKOU_IROH_RELAY_ALLOWLIST.
     mockEnv(
       "OKOU_IROH_RELAY_ALLOWLIST",
       "https://relay.n0.computer,https://relay.enterprise.example",
     );
 
-    // Contract schema rejects plaintext HTTP and public n0 relay domains (400).
     const rawRegister = setupRawAppRequest({
       context,
       routes: computerUseRoutes,
@@ -1187,8 +1186,10 @@ describe("node tunnel routes", () => {
     for (const badRelay of [
       "http://127.0.0.1:3340",
       "https://use1-1.relay.n0.iroh-canary.iroh.link",
+      "https://relay.iroh.network",
       "https://relay.n0.computer",
       "https://relay.n0.network",
+      "https://user:pass@relay.okou.ai",
     ]) {
       const rejected = await rawRegister("/api/computer-use/hosts/register", {
         method: "POST",
@@ -1209,7 +1210,11 @@ describe("node tunnel routes", () => {
           },
         }),
       });
-      expect(rejected.status).toBe(400);
+      expect(rejected.status).toBe(403);
+      const payload = rejected.body as {
+        readonly error?: { readonly code?: string };
+      } | null;
+      expect(payload?.error?.code).toBe("INVALID_IROH_TRANSPORT");
     }
   });
 
@@ -1304,7 +1309,7 @@ describe("node tunnel routes", () => {
     expect(unavailable.body.error.code).toBe("IROH_TRANSPORT_UNAVAILABLE");
 
     // 2. Healthy V3 host using enterprise self-hosted relay succeeds and
-    // receives API-configured irohRelays + allowedRelayOrigins on /v3/connect.
+    // receives API-configured irohRelays on register and /v3/connect.
     const installId = randomUUID();
     const enterpriseIdentity = makeIrohTransport(installId, {
       withBridge: false,
@@ -1368,9 +1373,6 @@ describe("node tunnel routes", () => {
       expect(connected.body.target.relayUrls).toStrictEqual([
         "https://relay.enterprise.example",
         "https://relay.okou.ai",
-      ]);
-      expect(connected.body.allowedRelayOrigins).toStrictEqual([
-        "https://relay.enterprise.example",
       ]);
     });
   });

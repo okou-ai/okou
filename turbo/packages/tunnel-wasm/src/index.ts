@@ -17,12 +17,9 @@ import initWasm, {
 } from "../dist/okou_tunnel_wasm.js";
 
 const DEFAULT_READ_CHUNK_BYTES = 64 * 1024;
-const DEFAULT_ALLOWED_RELAY_DOMAINS = [
-  "relay.okou.ai",
-  "relay.okou.site",
-] as const;
 const BLOCKED_RELAY_SUFFIXES = [
   "iroh.link",
+  "iroh.network",
   "n0.computer",
   "n0.network",
 ] as const;
@@ -42,31 +39,7 @@ export interface WasmConnectionLike {
   close(reason: string): Promise<void>;
 }
 
-export interface ValidateBrowserIrohRelayOptions {
-  /**
-   * Extra enterprise self-hosted HTTPS relay origins permitted in addition to
-   * default Okou domains (`relay.okou.ai`, `relay.okou.site`). Public n0
-   * domains and plaintext HTTP entries are unconditionally ignored/rejected.
-   */
-  readonly allowedRelayOrigins?: readonly string[];
-  /**
-   * Permits `http://127.0.0.1:<port>` or `http://[::1]:<port>` loopback relays
-   * strictly for local E2E testing. Always `false` in production browsers.
-   */
-  readonly allowLoopbackHttp?: boolean;
-}
-
 export interface CreateIrohWasmDialerOptions {
-  /**
-   * Extra enterprise self-hosted HTTPS relay origins permitted in addition to
-   * default Okou domains (`relay.okou.ai`, `relay.okou.site`).
-   */
-  readonly allowedRelayOrigins?: readonly string[];
-  /**
-   * Permits `http://127.0.0.1:<port>` or `http://[::1]:<port>` loopback relays
-   * strictly for local E2E testing. Always `false` in production browsers.
-   */
-  readonly allowLoopbackHttp?: boolean;
   /** Override compressed WASM asset URL (defaults to bundled `.wasm.gz`). */
   readonly wasmUrl?: string | URL;
   /** Injectable initializer for tests. */
@@ -75,8 +48,6 @@ export interface CreateIrohWasmDialerOptions {
   readonly connectFn?: (
     endpointIdHex: string,
     relayUrls: string[],
-    allowedRelayOrigins: string[],
-    allowLoopbackHttp: boolean,
   ) => Promise<WasmConnectionLike>;
 }
 
@@ -91,55 +62,15 @@ function isBlockedRelayHost(host: string): boolean {
   });
 }
 
-function isDefaultAllowedRelayHost(host: string): boolean {
-  const lower = host.toLowerCase().replace(/\.$/u, "");
-  return DEFAULT_ALLOWED_RELAY_DOMAINS.some((domain) => {
-    return hostMatchesDomain(lower, domain);
-  });
-}
-
-function isLoopbackHost(host: string): boolean {
-  const lower = host.toLowerCase();
-  return lower === "127.0.0.1" || lower === "::1" || lower === "[::1]";
-}
-
-function normalizeExtraAllowedRelayOrigins(
-  origins: readonly string[] | undefined,
-): string[] {
-  if (!origins || origins.length === 0) {
-    return [];
-  }
-  const normalized: string[] = [];
-  for (const raw of origins) {
-    let parsed: URL;
-    try {
-      parsed = new URL(raw.trim());
-    } catch {
-      continue;
-    }
-    if (
-      parsed.protocol !== "https:" ||
-      parsed.username ||
-      parsed.password ||
-      parsed.search ||
-      parsed.hash ||
-      (parsed.pathname !== "" && parsed.pathname !== "/")
-    ) {
-      continue;
-    }
-    const host = parsed.hostname.toLowerCase().replace(/\.$/u, "");
-    if (!host || isBlockedRelayHost(host)) {
-      continue;
-    }
-    normalized.push(parsed.origin);
-  }
-  return [...new Set(normalized)];
-}
-
-function parseRelayOriginUrl(raw: string): {
-  readonly parsed: URL;
-  readonly host: string;
-} {
+/**
+ * Validates and normalizes an API-delivered `iroh-relay` URL against the
+ * browser client invariants before passing it to the WASM module:
+ * - Strictly requires `https://` (no plaintext HTTP in browser builds).
+ * - Unconditionally rejects public n0/iroh relay domains.
+ * - Rejects embedded credentials (userinfo), non-root paths, queries, and fragments.
+ * - Domain allowlisting is owned exclusively by the authenticated Okou API.
+ */
+export function validateBrowserIrohRelayUrl(raw: string): string {
   let parsed: URL;
   try {
     parsed = new URL(raw.trim());
@@ -180,56 +111,13 @@ function parseRelayOriginUrl(raw: string): {
       `Public n0 relay host is forbidden: ${parsed.hostname}`,
     );
   }
-  return { parsed, host };
-}
-
-/**
- * Validates and normalizes a self-hosted Okou `iroh-relay` URL using the
- * unified Okou relay allowlist policy before passing it to the WASM module:
- * - Unconditionally rejects public n0 relays, credentials, non-root paths,
- *   queries, and fragments.
- * - Requires `https://` matching default Okou relay domains (`relay.okou.ai`,
- *   `relay.okou.site`) or an explicitly allowlisted enterprise HTTPS origin.
- * - Permits loopback `http://127.0.0.1:<port>` / `http://[::1]:<port>` ONLY
- *   when `allowLoopbackHttp` is explicitly enabled for local E2E testing.
- */
-export function validateBrowserIrohRelayUrl(
-  raw: string,
-  options: ValidateBrowserIrohRelayOptions | boolean = {},
-): string {
-  const allowLoopbackHttp =
-    typeof options === "boolean"
-      ? options
-      : (options.allowLoopbackHttp ?? false);
-  const allowedOrigins =
-    typeof options === "boolean"
-      ? []
-      : normalizeExtraAllowedRelayOrigins(options.allowedRelayOrigins);
-  const { parsed, host } = parseRelayOriginUrl(raw);
-  if (
-    allowLoopbackHttp &&
-    parsed.protocol === "http:" &&
-    isLoopbackHost(parsed.hostname) &&
-    parsed.port !== ""
-  ) {
-    return parsed.origin;
-  }
   if (parsed.protocol !== "https:") {
     throw new NodeTunnelError(
       "invalid_relay_url",
       `Unsupported iroh relay scheme: ${parsed.protocol}`,
     );
   }
-  if (
-    isDefaultAllowedRelayHost(host) ||
-    allowedOrigins.includes(parsed.origin)
-  ) {
-    return parsed.origin;
-  }
-  throw new NodeTunnelError(
-    "invalid_relay_url",
-    `Relay URL '${raw}' is not in the Okou relay allowlist`,
-  );
+  return parsed.origin;
 }
 
 async function decodeWasmPayload(raw: Uint8Array): Promise<Uint8Array> {
@@ -475,10 +363,6 @@ function wrapConnection(
 export function createIrohWasmDialer(
   options: CreateIrohWasmDialerOptions = {},
 ): PureBrowserIrohDialer {
-  const allowLoopbackHttp = options.allowLoopbackHttp ?? false;
-  const staticAllowedOrigins = normalizeExtraAllowedRelayOrigins(
-    options.allowedRelayOrigins,
-  );
   const load =
     options.loadWasm ??
     (() => {
@@ -489,30 +373,16 @@ export function createIrohWasmDialer(
     ((
       endpointIdHex: string,
       relayUrls: string[],
-      allowedRelayOrigins: string[],
-      allowLoopback: boolean,
     ): Promise<WasmIrohConnection> => {
-      return connectIrohTunnel(
-        endpointIdHex,
-        relayUrls,
-        allowedRelayOrigins,
-        allowLoopback,
-      );
+      return connectIrohTunnel(endpointIdHex, relayUrls);
     });
 
   return async (params: PureBrowserIrohDialParams) => {
     params.signal.throwIfAborted();
-    const allowedRelayOrigins = normalizeExtraAllowedRelayOrigins([
-      ...staticAllowedOrigins,
-      ...(params.allowedRelayOrigins ?? []),
-    ]);
     const relayUrls = [
       ...new Set(
         params.target.relayUrls.map((url) => {
-          return validateBrowserIrohRelayUrl(url, {
-            allowedRelayOrigins,
-            allowLoopbackHttp,
-          });
+          return validateBrowserIrohRelayUrl(url);
         }),
       ),
     ];
@@ -527,12 +397,7 @@ export function createIrohWasmDialer(
     params.signal.throwIfAborted();
 
     const conn = await raceWithAbort(
-      dial(
-        params.target.endpointId,
-        relayUrls,
-        allowedRelayOrigins,
-        allowLoopbackHttp,
-      ),
+      dial(params.target.endpointId, relayUrls),
       params.signal,
     );
     if (params.signal.aborted) {

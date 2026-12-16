@@ -42,7 +42,6 @@ import {
 } from "../services/node-ticket";
 import { listLocalBridgeHosts$ } from "../services/computer-use.service";
 import {
-  configuredExtraRelayOrigins,
   configuredIrohRelayUrls,
   isTunnelV3Enabled,
   resolveTargetRelayUrls,
@@ -148,7 +147,6 @@ const buildSandboxV3Connect$ = command(
       return undefined;
     }
     const relayUrls = resolveTargetRelayUrls(transport.relayUrls);
-    const allowedRelayOrigins = configuredExtraRelayOrigins();
     const directAddrs = [...transport.directAddrs];
     const bridgeHosts =
       includeLocalBridges && auth.tokenType === "session"
@@ -188,7 +186,6 @@ const buildSandboxV3Connect$ = command(
         directAddrs,
       },
       localBridges,
-      ...(allowedRelayOrigins.length > 0 ? { allowedRelayOrigins } : {}),
     };
   },
 );

@@ -54,7 +54,7 @@ function frameJson(value: unknown): Uint8Array {
 }
 
 describe("validateBrowserIrohRelayUrl", () => {
-  it("accepts Okou and explicitly allowed enterprise HTTPS relay origins and rejects n0 / unlisted / plaintext URLs", () => {
+  it("accepts HTTPS relay origins and rejects n0, plaintext HTTP, and userinfo URLs", () => {
     expect(validateBrowserIrohRelayUrl("https://relay.okou.ai/")).toBe(
       "https://relay.okou.ai",
     );
@@ -64,58 +64,28 @@ describe("validateBrowserIrohRelayUrl", () => {
     expect(validateBrowserIrohRelayUrl("https://relay.okou.site/")).toBe(
       "https://relay.okou.site",
     );
-    // Unlisted third-party origin is rejected by default, accepted when explicitly allowlisted.
-    expect(() => {
-      validateBrowserIrohRelayUrl("https://relay.enterprise.example");
-    }).toThrow(NodeTunnelError);
     expect(
-      validateBrowserIrohRelayUrl("https://relay.enterprise.example/", {
-        allowedRelayOrigins: ["https://relay.enterprise.example"],
-      }),
+      validateBrowserIrohRelayUrl("https://relay.enterprise.example/"),
     ).toBe("https://relay.enterprise.example");
-    // Public n0 relays are rejected unconditionally, even if listed in allowedRelayOrigins.
-    expect(() => {
-      validateBrowserIrohRelayUrl(
-        "https://use1-1.relay.n0.iroh-canary.iroh.link",
-        {
-          allowedRelayOrigins: [
-            "https://use1-1.relay.n0.iroh-canary.iroh.link",
-          ],
-        },
-      );
-    }).toThrow(NodeTunnelError);
-    expect(() => {
-      validateBrowserIrohRelayUrl("https://relay.n0.computer", {
-        allowedRelayOrigins: ["https://relay.n0.computer"],
-      });
-    }).toThrow(NodeTunnelError);
-    expect(() => {
-      validateBrowserIrohRelayUrl("https://relay.n0.network", {
-        allowedRelayOrigins: ["https://relay.n0.network"],
-      });
-    }).toThrow(NodeTunnelError);
-    expect(() => {
-      validateBrowserIrohRelayUrl("http://127.0.0.1:3340");
-    }).toThrow(NodeTunnelError);
-    expect(
-      validateBrowserIrohRelayUrl("http://127.0.0.1:3340/", {
-        allowLoopbackHttp: true,
-      }),
-    ).toBe("http://127.0.0.1:3340");
-    expect(() => {
-      validateBrowserIrohRelayUrl("http://192.168.1.10:3340", {
-        allowLoopbackHttp: true,
-      });
-    }).toThrow(NodeTunnelError);
-    expect(() => {
-      validateBrowserIrohRelayUrl("https://user:pass@relay.okou.ai");
-    }).toThrow(NodeTunnelError);
-    expect(() => {
-      validateBrowserIrohRelayUrl("https://relay.okou.ai/custom-path");
-    }).toThrow(NodeTunnelError);
-    expect(() => {
-      validateBrowserIrohRelayUrl("https://relay.okou.ai/?a=1");
-    }).toThrow(NodeTunnelError);
+
+    for (const bad of [
+      "https://use1-1.relay.n0.iroh-canary.iroh.link",
+      "https://relay.iroh.link",
+      "https://relay.iroh.network",
+      "https://relay.n0.computer",
+      "https://relay.n0.network",
+      "http://relay.okou.ai",
+      "http://127.0.0.1:3340",
+      "http://[::1]:3340",
+      "https://user:pass@relay.okou.ai",
+      "https://user@relay.okou.ai",
+      "https://relay.okou.ai/custom-path",
+      "https://relay.okou.ai/?a=1",
+    ]) {
+      expect(() => {
+        validateBrowserIrohRelayUrl(bad);
+      }).toThrow(NodeTunnelError);
+    }
   });
 });
 
@@ -194,12 +164,9 @@ describe("createIrohWasmDialer", () => {
       signal: new AbortController().signal,
     });
 
-    expect(connectFn).toHaveBeenCalledWith(
-      ENDPOINT_ID,
-      ["https://relay.okou.ai"],
-      [],
-      false,
-    );
+    expect(connectFn).toHaveBeenCalledWith(ENDPOINT_ID, [
+      "https://relay.okou.ai",
+    ]);
 
     const channel = await result.link.open();
     expect(result.link.streamCount).toBe(1);
@@ -267,7 +234,7 @@ describe("createIrohWasmDialer", () => {
     expect(closeConn).toHaveBeenCalledWith("endpoint_mismatch");
   });
 
-  it("forwards API-issued enterprise allowedRelayOrigins into WASM validation and dial", async () => {
+  it("dials API-delivered enterprise HTTPS relay URLs without a duplicate client allowlist", async () => {
     const closeConn = vi.fn(() => {
       return Promise.resolve();
     });
@@ -300,18 +267,14 @@ describe("createIrohWasmDialer", () => {
         relayUrls: ["https://relay.enterprise.example/"],
         directAddrs: [],
       },
-      allowedRelayOrigins: ["https://relay.enterprise.example"],
       ticket: "ticket-1",
       client: CLIENT,
       signal: new AbortController().signal,
     });
 
-    expect(connectFn).toHaveBeenCalledWith(
-      ENDPOINT_ID,
-      ["https://relay.enterprise.example"],
-      ["https://relay.enterprise.example"],
-      false,
-    );
+    expect(connectFn).toHaveBeenCalledWith(ENDPOINT_ID, [
+      "https://relay.enterprise.example",
+    ]);
     result.link.close("done");
   });
 });

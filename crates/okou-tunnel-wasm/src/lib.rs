@@ -5,17 +5,15 @@
 //! - Uses upstream `iroh` (`presets::Minimal`) with `clear_address_lookup()`.
 //! - Zero n0 public relays, zero PKARR, zero DHT, zero mDNS.
 //! - Dedicated ALPN `okou/tunnel/3`.
-//! - Strict HTTPS-only Okou relay URL allowlist (loopback `http://127.0.0.1` / `http://[::1]`
-//!   permitted ONLY when caller explicitly enables local dev/E2E loopback mode).
+//! - Strict HTTPS-only relay URL invariant (zero n0/public relays, zero userinfo;
+//!   loopback `http://127.0.0.1` / `http://[::1]` permitted ONLY under `--features dev-relay`).
 
 /// Dedicated ALPN for Okou Tunnel v3 over native `iroh` QUIC.
 pub const TUNNEL_V3_ALPN: &[u8] = b"okou/tunnel/3";
 
-/// Default Okou-managed relay domain suffixes (strictly HTTPS-only).
-const ALLOWED_RELAY_DOMAINS: &[&str] = &["relay.okou.ai", "relay.okou.site"];
-
-/// Third-party public n0 relay domains that are unconditionally forbidden.
-const FORBIDDEN_RELAY_DOMAINS: &[&str] = &["iroh.link", "n0.computer", "n0.network"];
+/// Third-party public n0/iroh relay domains that are unconditionally forbidden.
+const FORBIDDEN_RELAY_DOMAINS: &[&str] =
+    &["iroh.link", "iroh.network", "n0.computer", "n0.network"];
 
 fn host_matches_domain(host: &str, domain: &str) -> bool {
     host == domain
@@ -24,59 +22,20 @@ fn host_matches_domain(host: &str, domain: &str) -> bool {
             .is_some_and(|prefix| prefix.ends_with('.'))
 }
 
-fn normalized_origin(url: &url::Url) -> Option<String> {
-    let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
-    match url.port() {
-        Some(port) => Some(format!("{}://{host}:{port}", url.scheme())),
-        None => Some(format!("{}://{host}", url.scheme())),
-    }
-}
-
 fn is_forbidden_relay_host(host: &str) -> bool {
     FORBIDDEN_RELAY_DOMAINS
         .iter()
         .any(|domain| host_matches_domain(host, domain))
 }
 
-fn normalize_extra_allowed_origins(entries: &[String]) -> Vec<String> {
-    entries
-        .iter()
-        .filter_map(|entry| {
-            let parsed = url::Url::parse(entry.trim()).ok()?;
-            if parsed.scheme() != "https"
-                || !parsed.username().is_empty()
-                || parsed.password().is_some()
-                || parsed.query().is_some()
-                || parsed.fragment().is_some()
-                || (!parsed.path().is_empty() && parsed.path() != "/")
-            {
-                return None;
-            }
-            let host = parsed
-                .host_str()?
-                .trim_end_matches('.')
-                .to_ascii_lowercase();
-            if host.is_empty() || is_forbidden_relay_host(&host) {
-                return None;
-            }
-            normalized_origin(&parsed)
-        })
-        .collect()
-}
-
 /// Validates a single `iroh-relay` URL for the pure-browser WASM client against
-/// the unified Okou relay allowlist policy:
-/// - Unconditionally rejects public n0 domains, credentials, non-root paths,
-///   queries, and fragments.
-/// - Requires `https://` matching default Okou relay domains (`relay.okou.ai`,
-///   `relay.okou.site`) or an explicit `https://` origin in `extra_allowed_origins`.
-/// - Permits loopback `http://127.0.0.1:<port>` / `http://[::1]:<port>` ONLY
-///   when `allow_loopback_http` is `true` for local E2E testing.
-pub fn validate_relay_url(
-    raw: &str,
-    extra_allowed_origins: &[String],
-    allow_loopback_http: bool,
-) -> Result<url::Url, String> {
+/// the client-side transport invariants:
+/// - Unconditionally rejects embedded credentials (userinfo), non-root paths,
+///   queries, fragments, and public n0/iroh relay domains.
+/// - Requires `https://` in production builds; loopback `http://127.0.0.1:<port>`
+///   and `http://[::1]:<port>` are permitted ONLY when compiled with `--features dev-relay`.
+/// - Domain allowlisting is owned exclusively by the authenticated Okou API.
+pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
     let url = url::Url::parse(raw.trim())
         .map_err(|err| format!("Invalid iroh relay URL '{raw}': {err}"))?;
     if !url.username().is_empty() || url.password().is_some() {
@@ -105,7 +64,8 @@ pub fn validate_relay_url(
         ));
     }
 
-    if allow_loopback_http && url.scheme() == "http" {
+    #[cfg(feature = "dev-relay")]
+    if url.scheme() == "http" {
         let is_loopback_ip = matches!(
             url.host(),
             Some(url::Host::Ipv4(v4)) if v4.is_loopback()
@@ -117,7 +77,7 @@ pub fn validate_relay_url(
             return Ok(url);
         }
         return Err(format!(
-            "Plaintext http:// relay URL '{raw}' is only allowed for loopback 127.0.0.1/[::1] with an explicit port"
+            "Plaintext http:// relay URL '{raw}' is only allowed for loopback 127.0.0.1/[::1] in dev-relay builds"
         ));
     }
 
@@ -128,25 +88,7 @@ pub fn validate_relay_url(
         ));
     }
 
-    if ALLOWED_RELAY_DOMAINS
-        .iter()
-        .any(|domain| host_matches_domain(&host, domain))
-    {
-        return Ok(url);
-    }
-
-    let origin = normalized_origin(&url)
-        .ok_or_else(|| format!("Invalid iroh relay URL '{raw}': missing origin"))?;
-    if normalize_extra_allowed_origins(extra_allowed_origins)
-        .iter()
-        .any(|allowed| allowed == &origin)
-    {
-        return Ok(url);
-    }
-
-    Err(format!(
-        "Relay URL '{raw}' is not in the Okou relay allowlist"
-    ))
+    Ok(url)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -298,8 +240,6 @@ mod wasm_client {
     pub async fn connect_iroh_tunnel(
         endpoint_id_hex: String,
         relay_urls: Vec<String>,
-        allowed_relay_origins: Vec<String>,
-        allow_loopback_http: bool,
     ) -> Result<WasmIrohConnection, JsValue> {
         let target_id = EndpointId::from_str(&endpoint_id_hex).map_err(|err| {
             js_err(format!(
@@ -314,8 +254,7 @@ mod wasm_client {
 
         let mut parsed_relays = Vec::with_capacity(relay_urls.len());
         for raw in &relay_urls {
-            let url = validate_relay_url(raw, &allowed_relay_origins, allow_loopback_http)
-                .map_err(js_err)?;
+            let url = validate_relay_url(raw).map_err(js_err)?;
             parsed_relays.push(RelayUrl::from(url));
         }
         let relay_map = RelayMap::from_iter(parsed_relays.iter().cloned());
@@ -350,51 +289,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn validates_okou_https_relays_and_blocks_n0_and_plaintext() {
-        assert!(validate_relay_url("https://relay.okou.ai", &[], false).is_ok());
-        assert!(validate_relay_url("https://us-west.relay.okou.ai", &[], false).is_ok());
-        assert!(validate_relay_url("https://relay.okou.site", &[], false).is_ok());
+    fn validates_https_relays_and_blocks_n0_plaintext_and_userinfo() {
+        assert!(validate_relay_url("https://relay.okou.ai").is_ok());
+        assert!(validate_relay_url("https://us-west.relay.okou.ai").is_ok());
+        assert!(validate_relay_url("https://relay.okou.site").is_ok());
+        assert!(validate_relay_url("https://relay.acme-corp.internal:8443/").is_ok());
 
         for bad in [
             "https://use1-1.relay.n0.iroh-canary.iroh.link",
             "https://relay.iroh.link",
+            "https://relay.iroh.network",
             "https://relay.n0.computer",
             "https://relay.n0.network",
-            "https://evil.example.com",
             "http://relay.okou.ai",
-            "http://127.0.0.1:3340",
+            "http://evil.example.com:3340",
             "https://user:pass@relay.okou.ai",
+            "https://user@relay.okou.ai",
             "https://relay.okou.ai/?x=1",
+            "https://relay.okou.ai/#frag",
             "https://relay.okou.ai/custom-path",
+            "wss://relay.okou.ai",
         ] {
             assert!(
-                validate_relay_url(bad, &[], false).is_err(),
+                validate_relay_url(bad).is_err(),
                 "expected rejection for {bad}"
             );
         }
 
-        // Enterprise self-hosted HTTPS relay origin allowed when explicitly allowlisted.
-        let enterprise = vec![
-            "https://relay.acme-corp.internal:8443".to_string(),
-            "https://relay.iroh.link".to_string(),
-            "http://plaintext.acme-corp.internal".to_string(),
-        ];
-        assert!(
-            validate_relay_url("https://relay.acme-corp.internal:8443/", &enterprise, false)
-                .is_ok()
-        );
-        // Unlisted hosts, plaintext, and public n0 remain rejected even when present in allowlist.
-        assert!(
-            validate_relay_url("https://other.acme-corp.internal", &enterprise, false).is_err()
-        );
-        assert!(validate_relay_url("https://relay.iroh.link", &enterprise, false).is_err());
-        assert!(
-            validate_relay_url("http://plaintext.acme-corp.internal", &enterprise, false).is_err()
-        );
-
-        assert!(validate_relay_url("http://127.0.0.1:3340", &[], true).is_ok());
-        assert!(validate_relay_url("http://[::1]:3340", &[], true).is_ok());
-        assert!(validate_relay_url("http://relay.okou.ai:3340", &[], true).is_err());
-        assert!(validate_relay_url("https://relay.iroh.link", &[], true).is_err());
+        #[cfg(not(feature = "dev-relay"))]
+        {
+            assert!(validate_relay_url("http://127.0.0.1:3340").is_err());
+            assert!(validate_relay_url("http://[::1]:3340").is_err());
+        }
+        #[cfg(feature = "dev-relay")]
+        {
+            assert!(validate_relay_url("http://127.0.0.1:3340").is_ok());
+            assert!(validate_relay_url("http://[::1]:3340").is_ok());
+            assert!(validate_relay_url("http://127.0.0.1").is_err());
+            assert!(validate_relay_url("http://relay.okou.ai:3340").is_err());
+        }
     }
 }

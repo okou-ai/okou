@@ -24,6 +24,7 @@ const BRIDGE_DESCRIPTOR_DOMAIN = "okou-bridge-descriptor-v3";
 const MAX_PROOF_CLOCK_SKEW_SECONDS = 300;
 const BLOCKED_RELAY_SUFFIXES = [
   "iroh.link",
+  "iroh.network",
   "n0.computer",
   "n0.network",
 ] as const;
@@ -100,33 +101,8 @@ function extraAllowedRelayOrigins(): ReadonlySet<string> {
 }
 
 /**
- * Returns deployment-configured extra self-hosted HTTPS relay origins
- * (beyond default `relay.okou.ai` / `relay.okou.site` domains) so browsers
- * using `iroh-wasm` enforce the exact same enterprise allowlist as the API.
- */
-export function configuredExtraRelayOrigins(): string[] {
-  const extra: string[] = [];
-  for (const origin of extraAllowedRelayOrigins()) {
-    const parsed = parseHttpsOrigin(origin);
-    if (!parsed) {
-      continue;
-    }
-    const matchesDefaultDomain = DEFAULT_ALLOWED_RELAY_SUFFIXES.some(
-      (suffix) => {
-        return (
-          parsed.hostname === suffix || parsed.hostname.endsWith(`.${suffix}`)
-        );
-      },
-    );
-    if (!matchesDefaultDomain) {
-      extra.push(parsed.origin);
-    }
-  }
-  return extra;
-}
-
-/**
  * Validates and normalizes an Okou self-hosted `iroh-relay` HTTPS origin.
+ * This module is the single source of truth for relay domain allowlisting.
  * Public n0 relays, plaintext HTTP, credentials, paths/queries, and untrusted
  * third-party hosts are rejected.
  */

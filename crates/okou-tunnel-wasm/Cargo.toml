@@ -6,6 +6,11 @@ edition.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = []
+# Local E2E / development loopback http://127.0.0.1 relay support (never enabled in production builds).
+dev-relay = []
+
 [dependencies]
 url = { workspace = true, features = ["std"] }
 

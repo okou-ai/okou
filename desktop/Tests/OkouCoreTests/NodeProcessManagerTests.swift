@@ -12,13 +12,16 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
   private var terminated = false
   private let onOutputLine: @Sendable (Data) -> Void
   private let onExit: @Sendable () -> Void
+  private var onWrite: (@Sendable (JSONValue, FakeNodeProcess) -> Void)?
 
   init(
     onOutputLine: @escaping @Sendable (Data) -> Void,
-    onExit: @escaping @Sendable () -> Void
+    onExit: @escaping @Sendable () -> Void,
+    onWrite: (@Sendable (JSONValue, FakeNodeProcess) -> Void)? = nil
   ) {
     self.onOutputLine = onOutputLine
     self.onExit = onExit
+    self.onWrite = onWrite
   }
 
   func rejectUpdateRequest() {
@@ -30,7 +33,11 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     if value["type"].string == "prepareUpdate", lock.withLock({ rejectPrepare }) {
       throw CocoaError(.fileWriteUnknown)
     }
-    lock.withLock { lines.append(value) }
+    let writeHandler = lock.withLock {
+      lines.append(value)
+      return onWrite
+    }
+    writeHandler?(value, self)
   }
 
   func closeInput() {
@@ -43,7 +50,14 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     onExit()
   }
 
-  func ready(trickle: Bool = false) {
+  func ready(trickle: Bool = false, tunnelV3: Bool = false) {
+    if tunnelV3 {
+      onOutputLine(
+        Data(
+          #"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3":true,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#
+            .utf8))
+      return
+    }
     if trickle {
       onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2},"trickle":true}"#.utf8))
       return
@@ -72,18 +86,27 @@ final class NodeLaunchRecorder: @unchecked Sendable {
   private let lock = NSLock()
   private var launched: [FakeNodeProcess] = []
   private let automaticallyReady: Bool
+  private let tunnelV3Ready: Bool
+  private let onWrite: (@Sendable (JSONValue, FakeNodeProcess) -> Void)?
 
-  init(automaticallyReady: Bool = true) {
+  init(
+    automaticallyReady: Bool = true,
+    tunnelV3Ready: Bool = false,
+    onWrite: (@Sendable (JSONValue, FakeNodeProcess) -> Void)? = nil
+  ) {
     self.automaticallyReady = automaticallyReady
+    self.tunnelV3Ready = tunnelV3Ready
+    self.onWrite = onWrite
   }
 
   func launch(
     onOutputLine: @escaping @Sendable (Data) -> Void,
     onExit: @escaping @Sendable () -> Void
   ) -> FakeNodeProcess {
-    let process = FakeNodeProcess(onOutputLine: onOutputLine, onExit: onExit)
+    let process = FakeNodeProcess(
+      onOutputLine: onOutputLine, onExit: onExit, onWrite: onWrite)
     lock.withLock { launched.append(process) }
-    if automaticallyReady { process.ready() }
+    if automaticallyReady { process.ready(tunnelV3: tunnelV3Ready) }
     return process
   }
 
@@ -443,29 +466,27 @@ final class NodeProcessManagerTests: XCTestCase {
     try? await Task.sleep(for: .milliseconds(50))
     XCTAssertEqual(changes.value, afterInitial)
 
-    // Fresh proof returns immediately without sending refreshIrohTransport.
-    let immediate = await manager.freshIrohTransport(maxAgeSeconds: 120, timeout: .seconds(1))
-    XCTAssertEqual(immediate?["endpointProof"].string, "proof-2")
-    XCTAssertFalse(node.messageTypes.contains("refreshIrohTransport"))
-
-    // Stale proof (> 300 s old, e.g. after sleep/wake) triggers refreshIrohTransport on stdin.
-    let staleSec = nowSec - 600
-    node.output(
-      #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"stale-proof","proofTimestamp":\#(staleSec),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
-    )
-    await waitUntil { await manager.irohTransport?["endpointProof"].string == "stale-proof" }
-
-    let refreshTask = Task {
-      await manager.freshIrohTransport(maxAgeSeconds: 120, timeout: .seconds(2))
+    // Always requests a freshly signed proof even when cached proof is < 1 s old
+    // (never reuses cached proof across registration/heartbeat calls).
+    let freshTask = Task {
+      await manager.freshIrohTransport(timeout: .seconds(2))
     }
-    await waitUntil { node.messageTypes.contains("refreshIrohTransport") }
+    await waitUntil {
+      node.messageTypes.filter { $0 == "refreshIrohTransport" }.count == 1
+    }
     let renewedSec = Int(Date().timeIntervalSince1970)
     node.output(
-      #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"fresh-after-wake","proofTimestamp":\#(renewedSec),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
+      #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"fresh-proof-3","proofTimestamp":\#(renewedSec),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
     )
-    let refreshed = await refreshTask.value
-    XCTAssertEqual(refreshed?["endpointProof"].string, "fresh-after-wake")
+    let refreshed = await freshTask.value
+    XCTAssertEqual(refreshed?["endpointProof"].string, "fresh-proof-3")
     XCTAssertEqual(refreshed?["proofTimestamp"].number, Double(renewedSec))
+
+    // If the child does not answer within timeout, returns nil instead of falling back
+    // to any cached proof (no 240 s cache window).
+    let timedOut = await manager.freshIrohTransport(timeout: .milliseconds(80))
+    XCTAssertNil(timedOut)
+    XCTAssertEqual(node.messageTypes.filter { $0 == "refreshIrohTransport" }.count, 2)
 
     // API-delivered irohRelays are encoded in configure and omitted when empty.
     await manager.setIrohRelays(["https://relay.okou.ai"])

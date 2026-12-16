@@ -98,7 +98,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
             relayUrls: ["https://relay.okou.ai"],
             directAddrs: ["192.168.1.50:51820"],
           },
-          allowedRelayOrigins: ["https://relay.enterprise.example"],
           localBridges: [],
         });
       }),
@@ -134,7 +133,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
           relayUrls: ["https://relay.okou.ai"],
           directAddrs: ["192.168.1.50:51820"],
         },
-        allowedRelayOrigins: ["https://relay.enterprise.example"],
       }),
     );
     expect(tunnel.ticket()).toBe("v3-eid-bound-ticket");
@@ -250,7 +248,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
               relayUrls: ["https://relay.okou.ai"],
               directAddrs: ["127.0.0.1:41234"],
             },
-            allowedRelayOrigins: ["https://relay.enterprise.example"],
             localBridges: [],
           },
         });
@@ -265,7 +262,12 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
     expect(dialV3).toHaveBeenCalledTimes(1);
     expect(dialV3).toHaveBeenCalledWith(
       expect.objectContaining({
-        allowedRelayOrigins: ["https://relay.enterprise.example"],
+        target: {
+          nodeId: NODE_ID,
+          endpointId: ENDPOINT_ID,
+          relayUrls: ["https://relay.okou.ai"],
+          directAddrs: ["127.0.0.1:41234"],
+        },
       }),
     );
     expect(tunnel.ticket()).toBe("sandbox-v3-ticket");

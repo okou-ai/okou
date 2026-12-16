@@ -36,28 +36,7 @@ export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 /** Capability a Desktop/Node host advertises when it runs Okou Tunnel v3 (native iroh + QUIC). */
 export const NODE_TUNNEL_V3_CAPABILITY = "node.tunnel.v3";
 
-const BLOCKED_IROH_RELAY_SUFFIXES = [
-  "iroh.link",
-  "n0.computer",
-  "n0.network",
-] as const;
-
-export const irohRelayUrlSchema = url().refine((value) => {
-  const parsed = new URL(value);
-  if (parsed.protocol !== "https:") {
-    return false;
-  }
-  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
-    return false;
-  }
-  if (parsed.pathname !== "" && parsed.pathname !== "/") {
-    return false;
-  }
-  const host = parsed.hostname.toLowerCase().replace(/\.$/u, "");
-  return !BLOCKED_IROH_RELAY_SUFFIXES.some((suffix) => {
-    return host === suffix || host.endsWith(`.${suffix}`);
-  });
-}, "Expected an HTTPS self-hosted Okou iroh-relay origin without credentials, path, query, or public n0 relay domains");
+export const irohRelayUrlSchema = url();
 
 export const irohEndpointIdSchema = string().regex(/^[0-9a-f]{64}$/);
 
@@ -108,8 +87,6 @@ export const nodeTunnelV3TargetSchema = object({
 export const sandboxV3ConnectSchema = object({
   target: nodeTunnelV3TargetSchema,
   localBridges: array(nodeTunnelV3LocalBridgeCandidateSchema),
-  /** Enterprise self-hosted HTTPS relay origins authorized by this API deployment. */
-  allowedRelayOrigins: array(irohRelayUrlSchema).optional(),
 });
 
 export const nodeTunnelV3ConnectResponseSchema = object({
@@ -118,8 +95,6 @@ export const nodeTunnelV3ConnectResponseSchema = object({
   ticketExp: number().int().positive(),
   target: nodeTunnelV3TargetSchema,
   localBridges: array(nodeTunnelV3LocalBridgeCandidateSchema),
-  /** Enterprise self-hosted HTTPS relay origins authorized by this API deployment. */
-  allowedRelayOrigins: array(irohRelayUrlSchema).optional(),
   managed: literal(true).optional(),
   /** Chat thread of the calling run; the CLI labels activity log records with it. */
   threadId: string().optional(),

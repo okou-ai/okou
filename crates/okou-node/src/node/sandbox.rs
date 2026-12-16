@@ -240,8 +240,6 @@ enum Request {
         relay_urls: Vec<String>,
         #[serde(default)]
         direct_addrs: Vec<String>,
-        #[serde(default)]
-        allowed_relay_origins: Vec<String>,
     },
     Dial {
         relay: String,
@@ -278,7 +276,6 @@ impl Node {
                 endpoint_id,
                 relay_urls,
                 direct_addrs,
-                allowed_relay_origins,
             } => {
                 return tokio::select! {
                     _ = self.shutdown.cancelled() => Ok(()),
@@ -288,7 +285,6 @@ impl Node {
                             endpoint_id,
                             relay_urls,
                             direct_addrs,
-                            allowed_relay_origins,
                         },
                     ) => result,
                 };
@@ -451,8 +447,7 @@ impl Node {
             while sessions.try_join_next().is_some() {}
             if let Some(endpoint) = &v3_endpoint {
                 if !offer.iroh_relays.is_empty()
-                    && let Ok(applied) =
-                        apply_relay_urls(endpoint, &offer.iroh_relays, &offer.iroh_relays).await
+                    && let Ok(applied) = apply_relay_urls(endpoint, &offer.iroh_relays).await
                 {
                     let mut relays_changed = false;
                     for relay in applied {

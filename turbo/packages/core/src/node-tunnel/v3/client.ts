@@ -29,8 +29,6 @@ export type TunnelV3TransportKind =
 
 export interface PureBrowserIrohDialParams {
   readonly target: NodeTunnelV3ConnectResponse["target"];
-  /** Extra enterprise self-hosted HTTPS relay origins authorized by Okou API. */
-  readonly allowedRelayOrigins?: readonly string[];
   readonly ticket: string;
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
@@ -299,7 +297,6 @@ export async function connectNodeTunnelV3(
   if (options.pureBrowserDialer) {
     const dialed = await options.pureBrowserDialer({
       target: connect.target,
-      allowedRelayOrigins: connect.allowedRelayOrigins,
       ticket: connect.ticket,
       client,
       signal,

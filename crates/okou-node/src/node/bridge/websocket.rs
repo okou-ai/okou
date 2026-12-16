@@ -38,7 +38,7 @@ use super::auth::BridgeAuth;
 use super::dial_iroh_target;
 use super::mux::{INITIAL_STREAM_WINDOW, MAX_MUX_PAYLOAD, MuxFrame};
 use crate::node::iroh::endpoint::{
-    apply_relay_urls, build_endpoint_addr_with_allowlist, describe_connection_path,
+    apply_relay_urls, build_endpoint_addr, describe_connection_path,
 };
 use crate::node::iroh::identity::IrohIdentity;
 
@@ -288,12 +288,8 @@ async fn handle_connection(
         }
     };
 
-    let target_addr = match build_endpoint_addr_with_allowlist(
-        target_id,
-        &claims.relay_urls,
-        &claims.direct_addrs,
-        &claims.relay_urls,
-    ) {
+    let target_addr = match build_endpoint_addr(target_id, &claims.relay_urls, &claims.direct_addrs)
+    {
         Ok(addr) => addr,
         Err(err) => {
             let _ = send_handshake(
@@ -309,7 +305,7 @@ async fn handle_connection(
         }
     };
     if !claims.relay_urls.is_empty() {
-        let _ = apply_relay_urls(&iroh_endpoint, &claims.relay_urls, &claims.relay_urls).await;
+        let _ = apply_relay_urls(&iroh_endpoint, &claims.relay_urls).await;
     }
 
     let (iroh_conn, loopback_ep) = match timeout(

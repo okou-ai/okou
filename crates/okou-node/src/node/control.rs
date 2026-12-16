@@ -352,7 +352,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 if !iroh_relays.is_empty()
                     && let Some(rt) = iroh_runtime.as_mut()
                 {
-                    match apply_relay_urls(&rt.endpoint, &iroh_relays, &iroh_relays).await {
+                    match apply_relay_urls(&rt.endpoint, &iroh_relays).await {
                         Ok(applied) => {
                             let mut relays_changed = false;
                             for relay in applied {

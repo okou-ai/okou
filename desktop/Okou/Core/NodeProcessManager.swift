@@ -129,7 +129,6 @@ public actor NodeProcessManager {
   private static let readyTimeout: Duration = .seconds(5)
   /// The node drains for about 3.5 s after stdin EOF so exec children can exit.
   private static let stopTimeout: Duration = .seconds(5)
-  private static let irohProofHardLimitSeconds: Double = 240
 
   public let isAvailable: Bool
   private let launcher: NodeLauncher?
@@ -240,13 +239,6 @@ public actor NodeProcessManager {
     return .object(fields)
   }
 
-  private static func isProofFresh(
-    _ transport: JSONValue, maxAgeSeconds: Double, now: TimeInterval
-  ) -> Bool {
-    guard let ts = transport["proofTimestamp"].number else { return false }
-    return abs(now - ts) <= maxAgeSeconds
-  }
-
   private func resumeIrohRefreshWaiters(_ value: JSONValue?) {
     guard !irohRefreshWaiters.isEmpty else { return }
     let waiters = irohRefreshWaiters.values
@@ -261,22 +253,14 @@ public actor NodeProcessManager {
     waiter.resume(returning: nil)
   }
 
-  /// Returns an `irohTransport` descriptor whose `proofTimestamp` is fresh enough for
-  /// the API's 300 s clock-skew window. If the cached proof is stale (e.g. after macOS
-  /// sleep/wake), sends `refreshIrohTransport` on stdin and awaits a newly signed proof.
-  /// Never returns an expired proof (> 240 s old) that would trigger HTTP 403 shutdown.
+  /// Requests a freshly signed `irohTransport` descriptor from `okou-node` for
+  /// every registration, state sync, and heartbeat. Never reuses a cached proof
+  /// so cache age plus Mac/server clock skew cannot exceed the API's 300 s window.
   public func freshIrohTransport(
-    maxAgeSeconds: Double = 120,
     timeout: Duration = .seconds(2)
   ) async -> JSONValue? {
-    guard let cached = irohTransport else { return nil }
-    let now = Date().timeIntervalSince1970
-    if Self.isProofFresh(cached, maxAgeSeconds: maxAgeSeconds, now: now) {
-      return cached
-    }
-    guard wanted, isReady, send(.refreshIrohTransport) else {
-      return Self.isProofFresh(cached, maxAgeSeconds: Self.irohProofHardLimitSeconds, now: now)
-        ? cached : nil
+    guard supportsTunnelV3, wanted, isReady, send(.refreshIrohTransport) else {
+      return nil
     }
     let id = UUID()
     let timeoutTask = Task { [weak self] in
@@ -288,18 +272,7 @@ public actor NodeProcessManager {
       irohRefreshWaiters[id] = continuation
     }
     timeoutTask.cancel()
-    let postNow = Date().timeIntervalSince1970
-    if let refreshed,
-      Self.isProofFresh(refreshed, maxAgeSeconds: Self.irohProofHardLimitSeconds, now: postNow)
-    {
-      return refreshed
-    }
-    if let latest = irohTransport,
-      Self.isProofFresh(latest, maxAgeSeconds: Self.irohProofHardLimitSeconds, now: postNow)
-    {
-      return latest
-    }
-    return nil
+    return refreshed
   }
 
   /// Sends GOAWAY, closes stdin, and waits for the node to drain and exit.

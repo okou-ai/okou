@@ -200,7 +200,6 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
           relayUrls: ["https://relay.okou.ai"],
           directAddrs: [],
         },
-        allowedRelayOrigins: ["https://relay.enterprise.example"],
         localBridges: [],
       });
     });
@@ -254,7 +253,10 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     expect(dialer).toHaveBeenCalledTimes(1);
     expect(dialer).toHaveBeenCalledWith(
       expect.objectContaining({
-        allowedRelayOrigins: ["https://relay.enterprise.example"],
+        target: expect.objectContaining({
+          endpointId: ENDPOINT_ID,
+          relayUrls: ["https://relay.okou.ai"],
+        }),
       }),
     );
     expect(openedStreams).toContainEqual(
@@ -298,7 +300,6 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
           relayUrls: ["https://relay.okou.ai"],
           directAddrs: [],
         },
-        allowedRelayOrigins: ["https://relay.enterprise.example"],
         localBridges: [],
       });
     });
