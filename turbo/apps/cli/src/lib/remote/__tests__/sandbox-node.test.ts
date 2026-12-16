@@ -631,7 +631,12 @@ it(
       connectors: [],
       connections: [],
     };
-    const current = { revision: "a", sequence: 1, index: 0, panel };
+    const current = {
+      revision: "a",
+      nativePlan: false,
+      applied: { sequence: 1, index: 0 },
+      panel,
+    };
     fixture.use(
       http.post(
         "https://api.okou.ai/api/node-tunnel/sandbox/activity",

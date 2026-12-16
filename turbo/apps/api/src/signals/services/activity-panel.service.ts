@@ -149,9 +149,9 @@ const tasks$ = command(
     const boundary =
       entries.findIndex((e) => {
         return (
-          !!previous?.revision &&
-          e.sequence === previous.sequence &&
-          e.index === previous.index
+          previous?.applied &&
+          e.sequence === previous.applied.sequence &&
+          e.index === previous.applied.index
         );
       }) + 1;
     const start = Math.max(0, boundary - 8);
@@ -226,7 +226,7 @@ export const readSandboxActivity$ = command(
     }
     if (
       previous?.revision === snapshot.revision &&
-      (nativePlan || previous.panel.tasks.length)
+      previous.nativePlan === nativePlan
     ) {
       return null;
     }
@@ -243,28 +243,27 @@ export const readSandboxActivity$ = command(
           previous,
           signal,
         );
-    return nextCursor(
-      snapshot.revision,
-      snapshot.entries,
-      last,
-      previous,
-      tasks,
-    );
+    return nextCursor(snapshot, nativePlan, last, previous, tasks);
   },
 );
 
 function nextCursor(
-  revision: string,
-  entries: RunActivityEntries,
+  { revision, entries }: { revision: string; entries: RunActivityEntries },
+  nativePlan: boolean,
   last: RunActivityEntries[number],
   previous: ActivityCursor | undefined,
   tasks: ActivityCursor["panel"]["tasks"] | null,
 ): ActivityCursor {
-  // Keep resources live on model failure without advancing the event cursor.
+  // Never resubmit an unchanged snapshot after a failed inference. Keep
+  // unapplied evidence for the next change. Native plans need no inference.
   return {
-    revision: tasks ? revision : (previous?.revision ?? ""),
-    sequence: tasks ? last.sequence : (previous?.sequence ?? 0),
-    index: tasks ? last.index : (previous?.index ?? 0),
+    revision,
+    nativePlan,
+    applied: nativePlan
+      ? null
+      : tasks
+        ? { sequence: last.sequence, index: last.index }
+        : (previous?.applied ?? null),
     panel: {
       tasks: tasks ?? previous?.panel.tasks ?? [],
       ...resources(entries, previous?.panel.connectors ?? []),

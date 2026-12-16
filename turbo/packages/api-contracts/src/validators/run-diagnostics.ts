@@ -99,9 +99,9 @@ export const activityPanelSchema = object({
 
 // The cursor stays with the publisher. Only the panel is sent to viewers.
 export const activityCursorSchema = object({
-  revision: string().max(128),
-  sequence: count,
-  index: count,
+  revision: string().min(1).max(128),
+  nativePlan: boolean(),
+  applied: object({ sequence: count, index: count }).strict().nullable(),
   panel: activityPanelSchema,
 }).strict();
 export type ActivityCursor = Infer<typeof activityCursorSchema>;

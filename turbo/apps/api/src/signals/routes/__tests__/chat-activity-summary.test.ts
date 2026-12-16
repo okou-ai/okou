@@ -281,6 +281,91 @@ describe("thread activity summary", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("spends one inference per revision after a native plan clears and respects disabling the Beta", async () => {
+    const run = await startTrackedRun();
+    const actor = { userId: run.actor.userId, orgId: run.actor.orgId! };
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.ChatRunActivity]: true,
+    });
+    const headers = {
+      authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
+    };
+    let revision = 1;
+    let attempts = 0;
+    const tasks = [
+      { id: "verify", label: "Verify the release", status: "inProgress" },
+    ];
+    server.use(
+      http.get(
+        `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+        () => {
+          return HttpResponse.json({
+            revision: String(revision),
+            entries: [
+              {
+                sequence: revision,
+                index: 0,
+                kind: "message",
+                name: "",
+                callId: "",
+                excerpt:
+                  revision === 1
+                    ? "Inspecting the release"
+                    : "Checking release notes",
+              },
+            ],
+          });
+        },
+      ),
+      http.post("https://openrouter.ai/api/v1/chat/completions", () => {
+        attempts++;
+        return HttpResponse.json({
+          choices: [
+            {
+              message: {
+                content: attempts === 1 ? "invalid" : JSON.stringify({ tasks }),
+              },
+            },
+          ],
+        });
+      }),
+    );
+    const plan = await accept(
+      sandbox.sandboxActivity({ headers, body: { nativePlan: true } }),
+      [200],
+    );
+    expect(plan.body.current?.panel.tasks).toStrictEqual([]);
+    const failed = await accept(
+      sandbox.sandboxActivity({
+        headers,
+        body: { nativePlan: false, previous: plan.body.current ?? undefined },
+      }),
+      [200],
+    );
+    expect(failed.body.current?.panel.tasks).toStrictEqual([]);
+    const body = {
+      nativePlan: false,
+      previous: failed.body.current ?? undefined,
+    };
+    const unchanged = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    expect(unchanged.body.current).toBeNull();
+    expect(attempts).toBe(1);
+    revision++;
+    const updated = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    expect(updated.body.current?.panel.tasks).toStrictEqual(tasks);
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.ChatRunActivity]: false,
+    });
+    await accept(sandbox.sandboxActivity({ headers, body }), [404]);
+    expect(attempts).toBe(2);
+  });
+
   it(
     "chat-activity-summary-004 rejects a superseded run identity before cached or model output",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

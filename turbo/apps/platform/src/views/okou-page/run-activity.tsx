@@ -12,7 +12,7 @@ import {
   Files,
   ListChecks,
 } from "lucide-react";
-import { cn } from "@okouai/ui";
+import { Badge, Button, cn } from "@okouai/ui";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
@@ -66,7 +66,7 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
       aria-label={t(($) => {
         return $.agentContext.activity.title;
       })}
-      className="pointer-events-auto absolute top-4 right-4 max-h-[calc(100%-2rem)] w-80 overflow-y-auto rounded-2xl border border-divider bg-background/90 px-4 text-sm shadow-sm backdrop-blur-sm"
+      className="pointer-events-auto absolute top-4 right-4 max-h-[calc(100%-2rem)] w-80 overflow-y-auto rounded-2xl border border-surface-border bg-background/90 px-4 text-sm shadow-sm backdrop-blur-sm"
     >
       <div className="divide-y divide-divider [&>section]:py-4">
         {tasks.length > 0 && (
@@ -84,12 +84,9 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
             <ul className="flex flex-wrap gap-1.5">
               {connectors.map((name) => {
                 return (
-                  <li
-                    key={name}
-                    className="rounded-md border border-divider px-2 py-1 text-xs"
-                  >
+                  <Badge render={<li />} key={name} className="text-xs">
                     {name}
-                  </li>
+                  </Badge>
                 );
               })}
             </ul>
@@ -122,16 +119,18 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
             </h3>
             {files.map(({ id, title }) => {
               return (
-                <button
+                <Button
                   type="button"
+                  variant="link"
+                  size="sm"
                   key={id}
-                  className="block w-full truncate py-1 text-left hover:underline"
+                  className="w-full justify-start px-0 text-left"
                   onClick={() => {
                     detach(open(thread, id, signal), Reason.DomCallback);
                   }}
                 >
-                  {title}
-                </button>
+                  <span className="truncate">{title}</span>
+                </Button>
               );
             })}
           </section>
