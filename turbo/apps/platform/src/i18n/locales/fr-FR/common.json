@@ -497,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Fond seul",
       "fullPreview": "Aperçu complet du site {{title}}",
       "htmlPreview": "Aperçu HTML de {{title}}",
       "importDeck": "Importer votre propre présentation",
@@ -514,6 +515,7 @@
       "previousSlide": "Aperçu de la diapositive précédente",
       "selectStyle": "Sélectionner le style {{style}}",
       "selectTemplate": "Sélectionner le modèle {{title}}",
+      "showContent": "Afficher le contenu",
       "singleAccent": "Accent unique",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "Aperçu de la diapositive {{title}}",
@@ -594,7 +596,8 @@
       "permissionChanged": "Autorisation mise à jour",
       "requestCompleted": "Requête de connecteur terminée",
       "sessionEnded": "Session distante terminée",
-      "sessionStarted": "Session distante démarrée"
+      "sessionStarted": "Session distante démarrée",
+      "verificationChecked": "Vérification d’identité"
     },
     "actors": {
       "system": "Système",
@@ -611,7 +614,7 @@
       "yesterday": "Hier, {{date}}"
     },
     "deletedMarker": "Supprimé",
-    "description": "Autorisations de connecteurs, comptes et appareils auxquels vous avez donné accès. Seule votre activité dans cet espace de travail est affichée.",
+    "description": "Vos vérifications d’identité, autorisations de connecteurs, comptes et accès aux appareils dans cet espace de travail.",
     "detail": {
       "access": "Accès",
       "accessAllowed": "Autorisé",
@@ -656,7 +659,9 @@
       "permissionGranted": "Autorisation accordée",
       "permissionsGranted": "{{total}} autorisations accordées",
       "requestBlocked": "Requête de connecteur bloquée",
-      "requestFailed": "Échec de la requête de connecteur"
+      "requestFailed": "Échec de la requête de connecteur",
+      "verificationRequired": "Vérification requise",
+      "verified": "Identité vérifiée"
     },
     "fallbacks": {
       "connector": "Connecteur",
@@ -708,12 +713,27 @@
       "last30Days": "30 derniers jours",
       "last7Days": "7 derniers jours"
     },
-    "title": "Historique des accès",
+    "title": "Journaux d’audit",
     "upgrade": {
       "action": "Passer à Team",
       "description": "Votre forfait affiche uniquement les 3 derniers événements.",
       "memberHint": "Demandez à un administrateur de l’espace de travail de passer à Team.",
-      "title": "Voir l’historique des accès complet"
+      "title": "Voir tous les journaux d’audit"
+    },
+    "verification": {
+      "accountAccess": "Accès au compte",
+      "bankingGrant": "Autorisation bancaire",
+      "cliApproval": "Approbation d’appareil CLI",
+      "connectionApproval": "Approbation de connexion",
+      "connectorAuthorization": "Autorisation du connecteur",
+      "connectorPermissions": "Permissions du connecteur",
+      "deviceAccess": "Accès à l’appareil",
+      "deviceSharing": "Partage d’appareil",
+      "disableVerification": "Désactiver la vérification d’identité",
+      "oauthConsent": "Page de consentement OAuth",
+      "remoteDesktop": "Bureau à distance",
+      "serviceAccess": "Accès aux services de l’appareil",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -2451,6 +2471,9 @@
       "unsupported": "La réinitialisation manuelle n’est pas prise en charge ; l’utilisation se rétablit naturellement."
     },
     "taskChips": {
+      "colorPlay": "Jeux de couleurs",
+      "inMotion": "En mouvement",
+      "motionBadge": "Animé",
       "presentationTemplates": "Modèles de présentation",
       "removeTask": "Retirer {{task}}",
       "shelf": {
@@ -2460,6 +2483,7 @@
         "previousPage": "Page précédente",
         "website": "Modèles de site web"
       },
+      "signatureStyles": "Styles signature",
       "tasks": {
         "document": "Document",
         "image": "Image",
@@ -5203,6 +5227,8 @@
     "allowOneHour": "Autoriser pendant 1 heure",
     "alwaysAllowed": "Toujours autorisé",
     "approval": "Accès à un appareil distant",
+    "approvalReason": "Motif de la demande",
+    "approvalReasonFull": "Texte intégral",
     "approvalTitle": "Autoriser l’accès à {{device}} ?",
     "approved": "Accès à l’appareil accordé",
     "ask": "Toujours demander",

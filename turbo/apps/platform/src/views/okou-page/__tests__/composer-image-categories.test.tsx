@@ -56,7 +56,7 @@ test.each([
   },
 );
 
-test("Image filters the six posters and sends the selected style with the original brief", async () => {
+test("Image filters the posters and sends the selected style with the original brief", async () => {
   const chat = await setupImagePage();
   const editor = await findComposerEditor();
   await fill(editor, "Announce the summer regatta.");
@@ -101,6 +101,9 @@ test("Image filters the six posters and sends the selected style with the origin
     "Risograph",
     "Art Deco",
     "Mid-Century Modern",
+    "Punk Collage",
+    "Pop Art",
+    "Japanese Minimalism",
   ]);
   const bauhaus = posters.getByLabelText("Use template Bauhaus");
   expect(bauhaus.querySelector("img")?.src).toContain(

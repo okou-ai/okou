@@ -21,8 +21,8 @@ export const chatThreads = pgTable(
   "chat_threads",
   {
     ...chatThreadColumns(),
-    // #56988 retired session binding in the application. Older builds still
-    // need these physical columns during rollout and rollback.
+    // Retain physical columns through the #57040 drain and rollback window.
+    // Runtime queries use chatThreadColumns() without these fields.
     framework: varchar("framework", { length: 64 }),
     frameworkSessionId: varchar("framework_session_id", { length: 255 }),
     frameworkSessionRunId: uuid("framework_session_run_id"),

@@ -14,6 +14,7 @@ import {
   Monitor,
   Plug,
   Settings2,
+  ShieldCheck,
   Smartphone,
   Terminal,
   UserRound,
@@ -29,6 +30,7 @@ import {
   auditActorText,
   auditConnectionKindText,
   auditOutcomeText,
+  verificationLabel,
 } from "./audit-labels.ts";
 
 async function awaitVoid(promise: Promise<unknown>): Promise<void> {
@@ -46,6 +48,10 @@ export function useAuditResourceLine(event: AuditEvent): {
 } {
   const { t } = useTranslation();
   const connector = useAuditConnector(event);
+  if (event.type === "security") {
+    const primary = verificationLabel(event.details.operation);
+    return { primary, line: primary, deleted: false };
+  }
   const fromRecord = resolveEventPrimaryResource(
     event,
     t(($) => {
@@ -104,11 +110,13 @@ export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
   const connector = useAuditConnector(event);
   const resource = useAuditResourceLine(event);
   const Icon =
-    event.type === "connector"
-      ? Plug
-      : event.connectionKind
-        ? AUDIT_CONNECTION_ICONS[event.connectionKind]
-        : Laptop;
+    event.type === "security"
+      ? ShieldCheck
+      : event.type === "connector"
+        ? Plug
+        : event.connectionKind
+          ? AUDIT_CONNECTION_ICONS[event.connectionKind]
+          : Laptop;
 
   return (
     <span

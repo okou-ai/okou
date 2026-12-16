@@ -1,4 +1,3 @@
-import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { resolveApiBase } from "../../../signals/api-base.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -117,7 +116,7 @@ test.each([
   },
 );
 
-test("Copying a private ZIP from chat resources keeps its canonical artifact link", async () => {
+test("Copying a private ZIP from chat resources uses its stable download address", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
   const artifact = artifactSummary(
     RESOURCE_ARTIFACT_ID,
@@ -126,38 +125,17 @@ test("Copying a private ZIP from chat resources keeps its canonical artifact lin
   );
   const reference = "/artifacts/abcdef1234.zip#bundle";
   mockArtifactConversation(context, {
-    catalog: [artifact],
-    details: new Map([
-      [
-        artifact.id,
-        fileArtifactDetail(artifact, {
-          fileId: videoId,
-          filename: artifact.title,
-          contentType: "application/zip",
-          url: reference,
-        }),
-      ],
-    ]),
+    catalog: [{ ...artifact, sourceUrl: reference }],
   });
-  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
-    return respond(200, {
-      url: "https://files.example.test/private-preview?signature=temporary",
-      downloadUrl:
-        "https://files.example.test/private-download?signature=temporary",
-      expiresAt: "2099-01-01T00:00:00.000Z",
-      filename: artifact.title,
-      contentType: "application/zip",
-      target: { kind: "file", id: videoId },
-    });
-  });
-  await setupPage({ context, path: "/chats/" + thread });
+  await setupPage({ context, path: "/chats/" + thread, host: "app.okou.ai" });
   const panel = await openResources();
-  await within(panel).findByText(artifact.title);
+  const title = await within(panel).findByText(artifact.title);
+  const download =
+    "https://api.okou.ai/api/artifact-references/abcdef1234.zip/attachment";
+  expect(title.closest("a")).toHaveAttribute("href", download);
   click(await findFastControl("button", "Copy link", panel));
   await expect(screen.findByText("Link copied")).resolves.toBeInTheDocument();
-  expect(clipboard.writes).toStrictEqual([
-    new URL(reference, window.location.origin).href,
-  ]);
+  expect(clipboard.writes).toStrictEqual([download]);
   expect(panel).toBeInTheDocument();
 });
 

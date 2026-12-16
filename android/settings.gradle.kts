@@ -29,3 +29,5 @@ include(":core:database")
 include(":core:api")
 
 include(":core:auth")
+
+include(":core:ui")

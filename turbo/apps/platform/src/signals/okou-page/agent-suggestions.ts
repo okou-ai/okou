@@ -517,7 +517,7 @@ export const startAgentSuggestion$ = command(
       await sending;
       return;
     }
-    set(entry.hidden$, true);
+    set(entry.hide$);
     // The loaded card owns this visit's choice and draft. Recording the choice
     // cannot replace it with a later server version or hold the card in place.
     await Promise.all([

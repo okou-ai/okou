@@ -68,7 +68,7 @@ new RuleTester({ languageOptions: { parser: transactionSqlParser } }).run(
       { filename: canonical, code: routine },
       {
         filename:
-          "packages/db/src/migrations/1776_strict_thread_deletion_event.sql",
+          "packages/db/src/migrations/1777_strict_thread_deletion_event.sql",
         code: routine,
       },
       {

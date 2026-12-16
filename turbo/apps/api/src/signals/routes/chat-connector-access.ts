@@ -1,4 +1,4 @@
-import { reverificationDenied$ } from "../auth/reverification";
+import { checkReverification$ } from "../auth/reverification";
 import { command, computed } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 
@@ -80,7 +80,7 @@ const updatePolicyHandler$ = command(
       return body.response;
     }
     if (body.data.policy !== "deny") {
-      const denied = await get(reverificationDenied$);
+      const denied = await set(checkReverification$, "accountAccess");
       signal.throwIfAborted();
       if (denied) {
         return denied;
@@ -160,7 +160,7 @@ export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
   {
     route: chatConnectorAccessContract.approveAccount,
     handler: authRoute(
-      { ...ownerAuth, reverify: true },
+      { ...ownerAuth, reverify: "accountAccess" },
       approveAccountHandler$,
     ),
   },

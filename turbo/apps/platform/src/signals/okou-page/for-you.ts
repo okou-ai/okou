@@ -1,88 +1,176 @@
 import { command, computed, state, type Computed } from "ccstate";
 import { searchParams$ } from "../route.ts";
 import { onRef } from "../utils.ts";
+import { getSuggestionExpiresAt } from "@okouai/api-contracts/validators/suggestions";
 import {
-  agentSuggestionListItems$,
-  forYouVisitSnapshot$,
-  settledFeedOrder$,
-  suggestionDirectionItemId$,
+  forYouSummary$,
+  forYouFeedVersion$,
+  forYouPageSummary$,
+} from "./for-you-sources.ts";
+import { now } from "../../lib/time.ts";
+import {
+  suggestionSession$,
+  type ForYouEntry,
 } from "./agent-suggestion-session.ts";
 
-/**
- * One card is in hand at a time; the next follows only once it is handled. A
- * link to a card starts the deck there.
- */
-export const forYouDeck$ = computed((get) => {
-  const snapshot = get(forYouVisitSnapshot$);
-  const entries = snapshot?.entries ?? [];
-  const suggestions = get(agentSuggestionListItems$);
-  const events = entries.filter((entry) => {
-    return "dismissed$" in entry;
-  });
-  const items = [
-    ...events.map((entry) => {
-      return {
-        kind: "event" as const,
-        entry,
-        outcome: get(entry.dismissed$) ? { type: "dismissed" as const } : null,
-      };
-    }),
-    ...suggestions.map((item) => {
-      return { ...item, kind: "suggestion" as const };
-    }),
-  ];
-  const selectedId =
-    get(searchParams$).get("suggestion") ?? get(suggestionDirectionItemId$);
-  const start = Math.max(
-    0,
-    entries.findIndex((entry) => {
-      return entry.item.id === selectedId;
-    }),
-  );
-  const waiting = new Map(
-    items
-      .filter(({ outcome }) => {
-        return outcome === null;
-      })
-      .map((item) => {
-        return [item.entry, item];
+function createDeck(entries: readonly ForYouEntry[], complete: boolean) {
+  return computed((get) => {
+    const session = get(suggestionSession$);
+    const editing = get(session.direction$)?.entry;
+    const processed = get(session.processedItemIds$);
+    const settled = get(session.settled$).filter(({ entry }) => {
+      return !get(entry.unavailable$);
+    });
+    const byId = new Map<string, ForYouEntry>();
+    for (const entry of entries) {
+      byId.set(entry.item.id, entry);
+    }
+    for (const entry of get(session.restored$)) {
+      byId.set(entry.item.id, entry);
+    }
+    if (editing) {
+      byId.set(editing.item.id, editing);
+    }
+    const sorted = [...byId.values()].sort((left, right) => {
+      return (
+        right.item.priority - left.item.priority ||
+        left.item.createdAt.localeCompare(right.item.createdAt) ||
+        left.item.id.localeCompare(right.item.id)
+      );
+    });
+    const selectedId = get(searchParams$).get("suggestion") ?? editing?.item.id;
+    const start = Math.max(
+      0,
+      sorted.findIndex((entry) => {
+        return entry.item.id === selectedId;
       }),
-  );
-  const cardFor = (entry: (typeof entries)[number]) => {
-    const item = waiting.get(entry);
-    return item ? [item] : [];
-  };
-  const cards = [...entries.slice(start), ...entries.slice(0, start)].flatMap(
-    cardFor,
-  );
-  const settledOrder = get(settledFeedOrder$);
-  return {
-    cards,
-    remainingIds:
-      snapshot?.source === "list"
-        ? entries
-            .filter((entry) => {
-              return waiting.has(entry);
-            })
-            .map((entry) => {
-              return entry.item.id;
-            })
-        : undefined,
-    settled: items
-      .filter(({ outcome }) => {
-        return outcome !== null;
-      })
-      .sort((left, right) => {
+    );
+    const ordered = [...sorted.slice(start), ...sorted.slice(0, start)];
+    const suggestions = new Map(
+      settled.map(({ entry }) => {
+        return [entry.item.id, entry] as const;
+      }),
+    );
+    for (const entry of sorted) {
+      if ("unavailable$" in entry && !suggestions.has(entry.item.id)) {
+        suggestions.set(entry.item.id, entry);
+      }
+    }
+    const cards = ordered
+      .filter((entry) => {
+        if (processed.includes(entry.item.id)) {
+          return false;
+        }
         return (
-          settledOrder.indexOf(left.entry.item.id) -
-          settledOrder.indexOf(right.entry.item.id)
+          "dismissed$" in entry ||
+          (!get(entry.unavailable$) &&
+            getSuggestionExpiresAt(entry.item) > now())
         );
+      })
+      .map((entry) => {
+        return "dismissed$" in entry
+          ? { kind: "event" as const, entry, outcome: null }
+          : { kind: "suggestion" as const, entry, outcome: null };
+      });
+    const events = sorted.filter((entry) => {
+      return "dismissed$" in entry;
+    });
+    const handled = [
+      ...events
+        .filter((entry) => {
+          return get(entry.dismissed$);
+        })
+        .map((entry) => {
+          return {
+            kind: "event" as const,
+            entry,
+            outcome: { type: "dismissed" as const },
+          };
+        }),
+      ...settled.map((item) => {
+        return { ...item, kind: "suggestion" as const };
       }),
+    ].sort((left, right) => {
+      return (
+        processed.indexOf(left.entry.item.id) -
+        processed.indexOf(right.entry.item.id)
+      );
+    });
+    return {
+      cards,
+      remainingIds: complete
+        ? cards.map((card) => {
+            return card.entry.item.id;
+          })
+        : undefined,
+      settled: handled,
+      suggestions: [...suggestions.values()],
+    };
+  });
+}
+
+function previewDeck(entry: ForYouEntry | null | undefined) {
+  return createDeck(entry ? [entry] : [], entry === null);
+}
+
+// useLastResolved first subscribes after mount. Use the sidebar's resolved
+// summary for that first render without blocking navigation on a network read.
+export const snapshotForYouSummary$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const session = get(suggestionSession$);
+    const page = get(session.page$);
+    const summary = get(forYouSummary$);
+    const snapshot$ = get(forYouPageSummary$);
+    set(snapshot$, summary);
+    const [cached] = await Promise.allSettled([
+      Promise.race([summary, undefined]),
+    ]);
+    signal.throwIfAborted();
+    if (
+      cached.status === "fulfilled" &&
+      cached.value &&
+      get(snapshot$) === summary
+    ) {
+      const target = get(searchParams$).get("suggestion");
+      set(
+        session.initialPreview$,
+        session.previewFor(cached.value.firstItem, target),
+      );
+      return;
+    }
+    // A delivery can interrupt navigation. Do not queue a direct list read
+    // behind an in-flight refresh or a failed summary.
+    if (get(forYouFeedVersion$) > 0 || cached.status === "rejected") {
+      set(page.readImmediately$, true);
+    }
+  },
+);
+
+export const initialForYouDeck$ = computed((get) => {
+  return previewDeck(get(get(suggestionSession$).initialPreview$));
+});
+
+export const forYouPreview$ = computed(async (get) => {
+  const session = get(suggestionSession$);
+  const target = get(searchParams$).get("suggestion");
+  const summary = await get(get(forYouPageSummary$));
+  return {
+    session,
+    deck$: previewDeck(session.previewFor(summary?.firstItem, target)),
   };
+});
+export const forYouList$ = computed(async (get) => {
+  const session = get(suggestionSession$);
+  const page = get(session.page$);
+  // Retain a successful retry just like the first list when a new delivery
+  // replaces this page and its request state.
+  const entries = get(page.refreshed$) ?? (await get(page.list$));
+  return { session, deck$: entries && createDeck(entries, true) };
 });
 
 export type ForYouDeck =
-  typeof forYouDeck$ extends Computed<infer Value> ? Value : never;
+  ReturnType<typeof createDeck> extends Computed<infer Value> ? Value : never;
+
 interface CardClick {
   readonly id: string;
   readonly x: number;
@@ -94,17 +182,13 @@ const lastCardClick$ = state<CardClick | null>(null);
 /** Only a repeated pointer click at the departed card's action is unsafe. */
 const guardForYouCardClicks$ = command(
   ({ get, set }, card: HTMLElement, signal: AbortSignal) => {
-    const { cards, settled } = get(forYouDeck$);
-    const id = cards[0]?.entry.item.id;
+    const processed = get(get(suggestionSession$).processedItemIds$);
+    const id = card.dataset.itemId;
     if (!id) {
       return;
     }
     const last = get(lastCardClick$);
-    let previous = settled.some(({ entry }) => {
-      return entry.item.id === last?.id;
-    })
-      ? last
-      : null;
+    let previous = last && processed.includes(last.id) ? last : null;
     // Start at the reveal. Acknowledgement can take a network round trip.
     const appearedAt = performance.now();
     card.addEventListener(
