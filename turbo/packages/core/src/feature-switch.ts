@@ -56,6 +56,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show type tabs when opening Create or Workflow as a whole and group document templates by category.",
     enabled: true,
   },
+  [FeatureSwitchKey.WebsiteMotionPreviews]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Play muted previews of visible website templates in the composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
