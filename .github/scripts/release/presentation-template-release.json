@@ -44,6 +44,14 @@
       "storageId": "ed178a00-ce55-4ed2-a0fc-1cfc023b4360"
     },
     {
+      "slug": "chalkboard",
+      "resourceId": "template:html-ppt-chalkboard-runbook",
+      "defaultColorSystem": "chalkboard",
+      "storageId": "683ce919-d397-5d4e-a08d-a7f28413a58b",
+      "sourcePath": "../Template-Presentation-Lite/chalkboard/html",
+      "packageKind": "presentation-lite"
+    },
+    {
       "slug": "crayon",
       "resourceId": "template:html-ppt-crayon-runbook",
       "defaultColorSystem": "prism",

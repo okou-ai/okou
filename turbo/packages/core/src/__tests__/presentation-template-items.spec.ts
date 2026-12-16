@@ -264,6 +264,7 @@ describe("presentation template items", () => {
 
   it("defines slide counts for picker presentation scrub previews", () => {
     const counts = new Map([
+      ["chalkboard", 8],
       ["mediterranean", 10],
       ["bold-signal", 8],
       ["precision-minimal", 8],
@@ -410,6 +411,30 @@ describe("presentation template items", () => {
         item.templateId,
       ).toBeDefined();
     }
+  });
+
+  it("places chalkboard first as a fixed-theme picker item aligned with static assets", () => {
+    const item = PRESENTATION_TEMPLATE_PICKER_ITEMS[0];
+
+    expect(item).toBeDefined();
+    if (!item) {
+      throw new Error("missing chalkboard picker item");
+    }
+    expect(item.slug).toBe("chalkboard");
+    expect(item.title).toBe("Chalkboard");
+    expect(item.templateId).toBe("template:html-ppt-chalkboard");
+    expect(item.colorSystemId).toBe("color-system:chalkboard");
+    expect(item.cardPreviewImagesByTheme).toEqual({});
+    expect(item.slideCount).toBe(8);
+    expect(item.previewImages.length).toBe(1);
+    expect(item.previewImage).toBe(item.previewImages[0]);
+    expect(item.embedUrl).toMatch(
+      /^https:\/\/static\.vm0\.io\/vm0\/artifact-templates\/presentation\/.+\/chalkboard\.html$/,
+    );
+    expectStaticPreviewImages(item);
+    const pkg = findPresentationRunbookPackage(item.templateId);
+    expect(pkg?.fixedColorSystem).toBe(true);
+    expect(pkg?.supportedFormats).toEqual(["html"]);
   });
 
   it("keeps the mediterranean fixed-theme picker item aligned with static assets", () => {

@@ -138,16 +138,26 @@ const run = (args, env = baseEnv) => {
 };
 
 async function build(label, outputFormat = "html") {
-  const source = path.join(root, `source-${label}`);
+  const source = path.join(root, `repo-${label}`, "source");
   const output = path.join(root, `output-${label}`);
   for (const release of configs.get(outputFormat).templates) {
-    const dir = path.join(source, release.slug);
+    const dir = release.sourcePath
+      ? path.resolve(source, release.sourcePath)
+      : path.join(source, release.slug);
     await mkdir(dir, { recursive: true });
     await writeFile(
       path.join(dir, "SKILL.md"),
       `# ${label}\n${"Presentation guidance.\n".repeat(100)}`,
     );
-    if (outputFormat === "website") {
+    if (release.packageKind === "presentation-lite") {
+      await writeFile(
+        path.join(dir, "template.html"),
+        "<!doctype html><html><body></body></html>\n",
+      );
+      await writeFile(path.join(dir, "build.py"), "# build\n");
+      await writeFile(path.join(dir, "chalk.py"), "# chalk\n");
+      await writeFile(path.join(dir, "qa.mjs"), "// qa\n");
+    } else if (outputFormat === "website") {
       await writeFile(
         path.join(dir, "template.json"),
         JSON.stringify({ slug: release.slug, label }),

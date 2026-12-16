@@ -1,4 +1,9 @@
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { test, expect, vi } from "vitest";
@@ -543,6 +548,7 @@ test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when 
   });
   click(await findAction("button", "Presentation"));
   await findAction("button", deck.title);
+  expect(queryAction("button", "Chalkboard")).toBeNull();
   expect(queryAction("button", "Mediterranean")).toBeNull();
   expect(queryAction("button", "Tide")).toBeNull();
   expect(screen.queryByText("In Motion")).toBeNull();
@@ -569,6 +575,14 @@ test("presentation tabs filter the available designs and keep import in All", as
     "true",
   );
   expect(within(tray).getByText("Import your own deck")).toBeVisible();
+  const allPreviewButtons = queryAllByRoleFast("button", tray).filter(
+    (button) => {
+      return button.getAttribute("aria-label")?.startsWith("Preview template ");
+    },
+  );
+  expect(allPreviewButtons[0]).toHaveAccessibleName(
+    "Preview template Chalkboard",
+  );
   const cover = getAction("button", "Tide", tray);
   expect(cover).toHaveTextContent("Motion");
   const clip = cover.querySelector("video");
@@ -606,9 +620,19 @@ test("presentation tabs filter the available designs and keep import in All", as
   click(getAction("tab", "Color Play", tray));
   await findAction("button", deck.title, tray);
   expect(queryAction("button", "Tide", tray)).toBeNull();
+  expect(queryAction("button", "Chalkboard", tray)).toBeNull();
   expect(queryAction("button", "Mediterranean", tray)).toBeNull();
   click(getAction("tab", "Signature Styles", tray));
-  await findAction("button", "Mediterranean", tray);
+  await findAction("button", "Chalkboard", tray);
+  const signaturePreviewButtons = queryAllByRoleFast("button", tray).filter(
+    (button) => {
+      return button.getAttribute("aria-label")?.startsWith("Preview template ");
+    },
+  );
+  expect(signaturePreviewButtons[0]).toHaveAccessibleName(
+    "Preview template Chalkboard",
+  );
+  expect(getAction("button", "Mediterranean", tray)).toBeVisible();
   expect(getAction("button", "Bold Signal", tray)).toBeVisible();
   expect(queryAction("button", deck.title, tray)).toBeNull();
   click(getAction("tab", "All", tray));
@@ -729,6 +753,36 @@ test("the selected Ambient scene reaches the request as its own template", async
       },
     }),
   );
+});
+
+test("selecting Chalkboard submits its fixed-theme HTML template without a colorSystemId", async () => {
+  const sent = captureTemplateSubmission(context);
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.NewTemplate]: true },
+  });
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "Explain gravitational time dilation.");
+  click(await findAction("button", "Presentation"));
+  click(await findAction("button", "Chalkboard"));
+  await waitFor(() => {
+    return expect(editor).toHaveTextContent("Chalkboard");
+  });
+  click(await findAction("button", "Send"));
+  const parts = (await sent.promise).userMessage?.parts;
+  expect(parts).toContainEqual({
+    type: "template",
+    titleSnapshot: "Chalkboard",
+    template: {
+      type: "presentation",
+      selection: {
+        templateId: "template:html-ppt-chalkboard",
+        previewUrl: expect.stringContaining("/chalkboard.html"),
+      },
+    },
+  });
 });
 
 test("chat-composer-presentation-gallery-mediterranean fixed-theme template preserves root theme attributes and inline raster images without a theme picker", async () => {

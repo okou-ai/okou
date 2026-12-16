@@ -33,7 +33,26 @@ function digest(value) {
 }
 
 async function createTemplateFixture(sourceDir, release, outputFormat) {
-  const templateDir = path.join(sourceDir, release.slug);
+  const templateDir = release.sourcePath
+    ? path.resolve(sourceDir, release.sourcePath)
+    : path.join(sourceDir, release.slug);
+  if (release.packageKind === "presentation-lite") {
+    await mkdir(templateDir, { recursive: true });
+    await Promise.all([
+      writeFile(
+        path.join(templateDir, "SKILL.md"),
+        `# ${release.slug}\n${"Use this presentation-lite guidance.\n".repeat(64)}`,
+      ),
+      writeFile(
+        path.join(templateDir, "template.html"),
+        "<!doctype html><html><body></body></html>\n",
+      ),
+      writeFile(path.join(templateDir, "build.py"), "# build\n"),
+      writeFile(path.join(templateDir, "chalk.py"), "# chalk\n"),
+      writeFile(path.join(templateDir, "qa.mjs"), "// qa\n"),
+    ]);
+    return;
+  }
   if (outputFormat === "website") {
     await mkdir(templateDir, { recursive: true });
     await Promise.all([
@@ -158,7 +177,7 @@ for (const outputFormat of ["html", "pptx", "website"]) {
       const root = await mkdtemp(
         path.join(tmpdir(), "presentation-release-test-"),
       );
-      const sourceDir = path.join(root, "source");
+      const sourceDir = path.join(root, "repo", "source");
       const outputDir = path.join(root, "output");
       const formatArgs =
         outputFormat === "html" ? [] : ["--format", outputFormat];
@@ -202,8 +221,16 @@ for (const outputFormat of ["html", "pptx", "website"]) {
           publication.packages.map((pkg) => pkg.slug),
           config.templates.map((release) => release.slug),
         );
+        const releasesBySlug = new Map(
+          config.templates.map((release) => [release.slug, release]),
+        );
         for (const pkg of publication.packages) {
-          assert.equal(pkg.fileCount, FILE_COUNTS[outputFormat]);
+          const release = releasesBySlug.get(pkg.slug);
+          const expectedFiles =
+            release?.packageKind === "presentation-lite"
+              ? 5
+              : FILE_COUNTS[outputFormat];
+          assert.equal(pkg.fileCount, expectedFiles);
           assert.ok(
             (await stat(path.join(outputDir, pkg.archive.path))).size > 0,
           );
