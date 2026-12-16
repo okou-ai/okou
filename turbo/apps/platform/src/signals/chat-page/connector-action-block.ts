@@ -1,19 +1,10 @@
 import { cardCallbackIds } from "./card-callback-ids.ts";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import { uuid } from "zod";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { isConnectorChangedPayloadFor } from "../connector-change.ts";
-import { setAblyPayloadLoop$ } from "../realtime.ts";
 import {
   connectorSlugSchema,
   type ConnectorSlug,
@@ -67,6 +58,10 @@ import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
+import {
+  createSharedBuiltinConnectorReaders,
+  type SharedBuiltinConnectorReaders,
+} from "./shared-builtin-connector-readers.ts";
 
 interface ConnectorActionDescriptorBase extends ChatActionCallback {
   readonly originalUrl: string;
@@ -578,13 +573,6 @@ function createCatalogConnectorActivation(
   });
 }
 
-interface SharedBuiltinConnectorReaders {
-  readonly slugRevision: (slug: ConnectorSlug) => State<number>;
-  readonly catalogItem: (
-    slug: ConnectorSlug,
-  ) => Computed<Promise<PlatformConnectorCatalogStatusItem | null>>;
-}
-
 function createCatalogConnectorSignals(
   descriptor: CatalogConnectorActionDescriptor,
   shared: SharedBuiltinConnectorReaders,
@@ -646,24 +634,19 @@ function createExactReconnectConnectorSignals(
   shared: SharedBuiltinConnectorReaders,
 ): ExactReconnectConnectorSignals {
   const catalogItem$ = connectorCatalogItemBySlug(descriptor.connectorSlug);
-  const revision$ = shared.slugRevision(descriptor.connectorSlug);
+  const connection$ = shared.connection(
+    descriptor.connectorSlug,
+    descriptor.connectionId,
+  );
   const status$ = computed(async (get) => {
-    get(revision$);
     const catalogItem = await get(catalogItem$);
     if (!catalogItem) {
       return { kind: "unavailable" as const };
     }
-    const result = await accept(
-      get(apiClient$)(connectorAccountsContract).connection({
-        params: { connectionId: descriptor.connectionId },
-        query: { kind: "builtin", connectorSlug: descriptor.connectorSlug },
-      }),
-      [200, 404],
-    );
-    if (result.status === 404) {
+    const account = await get(connection$);
+    if (!account) {
       return { kind: "unavailable" as const };
     }
-    const account = result.body;
     if (
       account.id.toLowerCase() !== descriptor.connectionId.toLowerCase() ||
       account.target.kind !== "builtin" ||
@@ -684,9 +667,11 @@ function createExactReconnectConnectorSignals(
   });
 
   const activate$ = command(async ({ get, set }, signal: AbortSignal) => {
-    set(revision$, (revision) => {
-      return revision + 1;
-    });
+    set(
+      shared.bumpConnection$,
+      descriptor.connectorSlug,
+      descriptor.connectionId,
+    );
     const status = await get(status$);
     signal.throwIfAborted();
     if (status.kind !== "ready") {
@@ -963,90 +948,38 @@ function createConnectorSignals(
 
 export function createConnectorCardSignalsRegistry(
   receipts$: CardInputReceipts,
+  shared = createSharedBuiltinConnectorReaders(),
 ): ConnectorCardSignalsRegistry {
-  const revisionsBySlug = new Map<ConnectorSlug, State<number>>();
-  const catalogItemsBySlug = new Map<
-    ConnectorSlug,
-    Computed<Promise<PlatformConnectorCatalogStatusItem | null>>
-  >();
-  const shared: SharedBuiltinConnectorReaders = {
-    slugRevision(slug) {
-      let revision$ = revisionsBySlug.get(slug);
-      if (!revision$) {
-        revision$ = state(0);
-        revisionsBySlug.set(slug, revision$);
-      }
-      return revision$;
-    },
-    catalogItem(slug) {
-      let catalogItem$ = catalogItemsBySlug.get(slug);
-      if (!catalogItem$) {
-        const definition$ = connectorCatalogItemBySlug(slug);
-        const revision$ = shared.slugRevision(slug);
-        catalogItem$ = computed(async (get) => {
-          get(revision$);
-          const definition = await get(definition$);
-          if (!definition) {
-            return null;
-          }
-          const result = await accept(
-            get(apiClient$)(connectorAccountsContract).connections({
-              query: {
-                kind: "builtin",
-                connectorSlug: slug,
-                limit: 1,
-                includeScopeMismatch: "true",
-              },
-            }),
-            [200],
-          );
-          return withMemberAccount(definition, result.body.defaultConnection);
-        });
-        catalogItemsBySlug.set(slug, catalogItem$);
-      }
-      return catalogItem$;
-    },
+  const descriptorKey = (descriptor: ConnectorActionDescriptor) => {
+    return descriptor.callbackIds?.clientEventId ?? descriptor.originalUrl;
   };
-  const receive$ = command(({ set }, payload: unknown): boolean => {
-    for (const [slug, revision$] of revisionsBySlug) {
-      if (isConnectorChangedPayloadFor(payload, slug)) {
-        set(revision$, (revision) => {
-          return revision + 1;
-        });
-      }
-    }
-    return false;
+  const registry = createCardSignalsRegistry(descriptorKey, (descriptor) => {
+    return createConnectorSignals(
+      withCardReceipt(descriptor, receipts$),
+      shared,
+    );
   });
-  const subscribed$ = state(false);
-  const registry = createCardSignalsRegistry(
-    (descriptor: ConnectorActionDescriptor) => {
-      return descriptor.callbackIds?.clientEventId ?? descriptor.originalUrl;
-    },
-    (descriptor) => {
-      return createConnectorSignals(
-        withCardReceipt(descriptor, receipts$),
-        shared,
-      );
+  const seenKeys = new Set<string>();
+  const register$ = command(
+    ({ set }, descriptor: ConnectorActionDescriptor) => {
+      const key = descriptorKey(descriptor);
+      const isNew = !seenKeys.has(key);
+      const hadConnection =
+        descriptor.kind === "catalog-reconnect" &&
+        shared.hasConnection(descriptor.connectorSlug, descriptor.connectionId);
+      const signals = set(registry.register$, descriptor);
+      if (isNew) {
+        seenKeys.add(key);
+        if (hadConnection) {
+          set(
+            shared.bumpConnection$,
+            descriptor.connectorSlug,
+            descriptor.connectionId,
+          );
+        }
+      }
+      return signals;
     },
   );
-  const subscribe$ = command(({ get, set }, signal: AbortSignal): void => {
-    signal.throwIfAborted();
-    if (revisionsBySlug.size === 0 || get(subscribed$)) {
-      return;
-    }
-    set(subscribed$, true);
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(subscribed$, false);
-      },
-      { once: true },
-    );
-    set(
-      setAblyPayloadLoop$,
-      { topic: "connector:changed", loopCommand$: receive$ },
-      signal,
-    );
-  });
-  return { ...registry, subscribe$ };
+  return { ...registry, register$, subscribe$: shared.subscribe$ };
 }
