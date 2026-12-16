@@ -28,6 +28,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "app-bootstrap",
+    contracts: ["appBootstrapContract"],
+    bindings: [],
+  },
+  {
     module: "artifact-access",
     contracts: ["artifactAccessContract"],
     bindings: [

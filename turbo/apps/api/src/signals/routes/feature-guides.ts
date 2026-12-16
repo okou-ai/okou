@@ -51,17 +51,16 @@ const receipt$ = featureGuideReceipt(
     return edition ? { userId, editionId: edition.id } : null;
   }),
 );
+export const currentFeatureGuideResponse$ = computed(async (get) => {
+  const edition = await get(deliverableEdition$);
+  const receipt = edition ? await get(receipt$) : null;
+  return { edition: receipt ? null : edition };
+});
 const current$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
+  const body = await get(currentFeatureGuideResponse$);
   signal.throwIfAborted();
-  const edition = await get(deliverableEdition$);
-  signal.throwIfAborted();
-  if (!edition) {
-    return { status: 200 as const, body: { edition: null } };
-  }
-  const receipt = await get(receipt$);
-  signal.throwIfAborted();
-  return { status: 200 as const, body: { edition: receipt ? null : edition } };
+  return { status: 200 as const, body };
 });
 const seenBody$ = bodyResultOf(featureGuidesContract.seen);
 const seenParams$ = pathParamsOf(featureGuidesContract.seen);

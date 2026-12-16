@@ -90,3 +90,31 @@ test("A failed preference read stops the member’s first visit to Workflows", a
     setupPage({ context, path: "/workflows", host: "app.okou.ai" }),
   ).rejects.toThrow("Workspace preferences are unavailable");
 });
+
+test("A prefetched preferences conflict initializes the workspace without another preferences GET", async () => {
+  const saved = preferences(null);
+  const script = document.createElement("script");
+  script.type = "application/json";
+  script.dataset.okouApiBootstrap = "";
+  script.dataset.method = "GET";
+  script.dataset.path = encodeURIComponent(userPreferencesContract.get.path);
+  script.dataset.contentType = "application/json";
+  script.dataset.status = "409";
+  script.textContent = JSON.stringify({
+    error: {
+      code: "USER_PREFERENCES_UNINITIALIZED",
+      message: "Initialize preferences",
+    },
+  });
+  document.body.append(script);
+  try {
+    await setupPage({ context, path: "/workflows" });
+    await expect(
+      screen.findByRole("heading", { name: "Workflows" }),
+    ).resolves.toBeVisible();
+    expect(saved.calls).toStrictEqual(["initialize"]);
+    expect(saved.current.timezone).toBe("Asia/Shanghai");
+  } finally {
+    script.remove();
+  }
+});

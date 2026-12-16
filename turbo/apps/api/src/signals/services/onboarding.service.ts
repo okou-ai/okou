@@ -196,6 +196,7 @@ export function needsOnboarding(
 
 export function memberOnboardingStatus(
   auth: AuthContext,
+  organizationComplete$?: Computed<Promise<boolean>>,
 ): Computed<Promise<OnboardingStatusResponse>> {
   return computed(async (get): Promise<OnboardingStatusResponse> => {
     if (!auth.orgId) {
@@ -210,7 +211,9 @@ export function memberOnboardingStatus(
     }
 
     const isAdmin = "orgRole" in auth && auth.orgRole === "admin";
-    const complete = await get(onboardingComplete(auth.orgId));
+    const complete = await get(
+      organizationComplete$ ?? onboardingComplete(auth.orgId),
+    );
     // `onboardingComplete` stays the organization's answer for everyone; only
     // `needsOnboarding` is personal for a member.
     const needsOnboarding = isAdmin

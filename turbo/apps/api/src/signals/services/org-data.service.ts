@@ -18,7 +18,7 @@ import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
 import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation";
 import { usagePackAllocations } from "@okouai/db/schema/usage-pack-subscription";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { object, string } from "zod";
 import { badRequestMessage, notFound } from "../../lib/error";
@@ -175,6 +175,59 @@ export const createdOrganizationsCount$ = command(
   },
 );
 
+function orgResponse(
+  id: string,
+  identity: OrgIdentity,
+  role: OrgRole,
+  meta:
+    | {
+        readonly tier: string | null;
+        readonly requireReverification: boolean | null;
+      }
+    | undefined,
+): OrgResponse {
+  return {
+    id,
+    name: identity.name,
+    tier: meta?.tier ?? "limited-free-1",
+    ...(meta?.tier === "team"
+      ? { requireReverification: meta.requireReverification ?? false }
+      : {}),
+    role,
+    createdBy: identity.createdBy ?? undefined,
+  };
+}
+
+// A cache miss leaves the standalone org read responsible for Clerk and cache fill.
+// Keep onboarding available even when the workspace name has not been cached.
+export function bootstrapOrganization(args: OrgDetailArgs) {
+  return computed(async (get) => {
+    const [row] = await get(db$)
+      .select({
+        name: orgCache.name,
+        createdBy: orgCache.createdBy,
+        tier: orgMetadata.tier,
+        requireReverification: orgMetadata.requireReverification,
+        onboardingComplete: orgMetadata.onboardingComplete,
+      })
+      .from(sql`(select 1) as s`)
+      .leftJoin(orgMetadata, eq(orgMetadata.orgId, args.orgId))
+      .leftJoin(orgCache, eq(orgCache.orgId, args.orgId));
+    return {
+      org:
+        row?.name && args.orgRole
+          ? orgResponse(
+              args.orgId,
+              { name: row.name, createdBy: row.createdBy },
+              args.orgRole,
+              row,
+            )
+          : null,
+      onboardingComplete: row?.onboardingComplete ?? false,
+    };
+  });
+}
+
 export const orgDetail$ = command(
   async (
     { get, set },
@@ -278,16 +331,7 @@ export const orgDetail$ = command(
       );
     }
 
-    return {
-      id: args.orgId,
-      name: identity.name,
-      tier: meta[0]?.tier ?? "limited-free-1",
-      ...(meta[0]?.tier === "team"
-        ? { requireReverification: meta[0].requireReverification }
-        : {}),
-      role,
-      createdBy: identity.createdBy ?? undefined,
-    };
+    return orgResponse(args.orgId, identity, role, meta[0]);
   },
 );
 
