@@ -1113,6 +1113,11 @@ internal fun ConversationRoute(
                     if (animateCurrentTurn && !reducedMotion) rememberReplyAvatarPlayback()
                     else null
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
+                LaunchedEffect(position) {
+                    snapshotFlow { position.isScrollInProgress }.collect {
+                        android.util.Log.i("HtmlTiming", "scroll $it")
+                    }
+                }
                 val htmlViewport =
                     if (htmlPreviewEnabled) {
                         val context = LocalContext.current
