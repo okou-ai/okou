@@ -1,6 +1,6 @@
 package ai.okou.android.push
 
-import ai.okou.android.OkouApplication
+import ai.okou.android.auth.Authentication
 import android.content.Intent
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -9,6 +9,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+
+interface PushMessagingHost {
+    val authentication: Authentication
+    val pushRegistrar: AndroidPushRegistrar
+    val pushDiagnostics: PushDiagnostics
+    val notificationTray: AndroidNotificationTray
+    val pushForeground: PushForegroundTracker
+}
 
 class OkouFirebaseMessagingService : FirebaseMessagingService() {
     // FCM 26.0.2 has one worker per service but shares an unsynchronized message ID queue.
@@ -34,7 +42,7 @@ class OkouFirebaseMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         releaseDispatchLock()
         if (token.isBlank()) return
-        val app = application as? OkouApplication ?: return
+        val app = application as? PushMessagingHost ?: return
         runBlocking(Dispatchers.IO) {
             withTimeoutOrNull(NEW_TOKEN_TIMEOUT_MS) { app.pushRegistrar.onNewToken(token) }
         }
@@ -45,7 +53,7 @@ class OkouFirebaseMessagingService : FirebaseMessagingService() {
         val payload =
             AndroidPushPayloadParser.parse(message.data[AndroidPushPayloadParser.DATA_KEY])
                 ?: return
-        val app = application as? OkouApplication ?: return
+        val app = application as? PushMessagingHost ?: return
         runBlocking(Dispatchers.IO) {
             handleRunNotification(app, payload)
         }
@@ -59,7 +67,7 @@ class OkouFirebaseMessagingService : FirebaseMessagingService() {
         const val PREFETCH_TIMEOUT_MS = 3_000L
 
         internal suspend fun handleRunNotification(
-            app: OkouApplication,
+            app: PushMessagingHost,
             payload: AndroidPushPayload,
             authReadyTimeoutMillis: Long = AUTH_READY_TIMEOUT_MS,
             prefetchTimeoutMillis: Long = PREFETCH_TIMEOUT_MS,

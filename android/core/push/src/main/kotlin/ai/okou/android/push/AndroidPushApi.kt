@@ -1,6 +1,5 @@
 package ai.okou.android.push
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.WorkspaceTokenProvider
@@ -41,11 +40,12 @@ private class PushTargetSession(val userId: String, val sessionId: String) :
  * Session-scoped canonical transport for Android push registration routes. Survives workspace
  * switches and remains usable on entry screens and background token rotations.
  */
-internal class CanonicalAndroidPushService(
+class CanonicalAndroidPushService(
     private val apiOrigin: String,
     private val authentication: Authentication,
     appVersion: String,
     private val onUpdateRequired: (RequiredUpdate) -> Unit = {},
+    private val allowLoopbackCleartext: Boolean = false,
 ) : AndroidPushService {
     private val clientLazy = lazy {
         ApiClient(
@@ -68,7 +68,7 @@ internal class CanonicalAndroidPushService(
                 },
             version = appVersion,
             onUpdateRequired = onUpdateRequired,
-            allowLoopbackCleartext = BuildConfig.DEBUG,
+            allowLoopbackCleartext = allowLoopbackCleartext,
         )
     }
 

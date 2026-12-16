@@ -1,6 +1,5 @@
 package ai.okou.android.push
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import android.content.Context
 import com.google.android.gms.common.ConnectionResult
@@ -15,7 +14,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal data class FirebasePushConfig(
+data class FirebasePushConfig(
     val applicationId: String,
     val apiApplicationId: RegisterAndroidPushRequestApplicationId,
     val firebaseAppId: String,
@@ -25,7 +24,7 @@ internal data class FirebasePushConfig(
     val storageBucket: String,
 )
 
-internal object FirebasePushConfigs {
+object FirebasePushConfigs {
     private const val PROJECT_ID = "vm0-ai-488909"
     private const val GCM_SENDER_ID = "662642595011"
     private const val STORAGE_BUCKET = "vm0-ai-488909.firebasestorage.app"
@@ -74,9 +73,9 @@ fun interface PushTokenProvider {
     suspend fun isAvailable(): Boolean = true
 }
 
-internal class FirebasePushTokenProvider(
+class FirebasePushTokenProvider(
     private val context: Context,
-    private val applicationId: String = BuildConfig.APPLICATION_ID,
+    private val applicationId: String,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val timeoutMillis: Long = 10_000L,
 ) : PushTokenProvider {
@@ -148,7 +147,7 @@ internal class FirebasePushTokenProvider(
     }
 }
 
-internal fun isPlayServicesAvailable(context: Context): Boolean =
+fun isPlayServicesAvailable(context: Context): Boolean =
     try {
         GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) ==
             ConnectionResult.SUCCESS

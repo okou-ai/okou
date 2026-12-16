@@ -20,6 +20,7 @@ python3 scripts/check-compose-effects.py
 python3 scripts/check-module-layers.py
 python3 ../.github/scripts/checks/android_launcher.py ..
 bash scripts/gradle.sh spotlessCheck :checks:test :core:api:test :core:auth:testDebugUnitTest \
-  :core:markdown:testDebugUnitTest :core:ui:testDebugUnitTest :app:testDebugUnitTest \
-  :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:ui:lintDebug \
-  :app:lintDebug :app:assembleDebug "$@"
+  :core:markdown:testDebugUnitTest :core:push:testDebugUnitTest :core:ui:testDebugUnitTest \
+  :app:testDebugUnitTest :core:auth:lintDebug :core:database:lintDebug \
+  :core:markdown:lintDebug :core:push:lintDebug :core:ui:lintDebug :app:lintDebug \
+  :app:assembleDebug "$@"

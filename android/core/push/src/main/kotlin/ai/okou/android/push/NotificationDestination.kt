@@ -63,7 +63,7 @@ class NotificationTapInbox {
 }
 
 /** Gives the workspace controls for the one destination that was presented to them. */
-internal class WorkspaceNotificationTap(
+class WorkspaceNotificationTap(
     val destination: NotificationDestination,
     private val inbox: NotificationTapInbox,
 ) {
@@ -72,7 +72,7 @@ internal class WorkspaceNotificationTap(
     fun consume() = inbox.consume(destination.id)
 }
 
-internal fun extractNotificationDestination(intent: Intent?): NotificationDestination? {
+fun extractNotificationDestination(intent: Intent?): NotificationDestination? {
     if (intent == null) return null
     if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
     val userId = safeStringExtra(intent, PushNotificationRenderer.EXTRA_USER_ID) ?: return null
@@ -99,7 +99,7 @@ internal fun extractNotificationDestination(intent: Intent?): NotificationDestin
     )
 }
 
-internal fun clearNotificationDestinationExtras(intent: Intent?) {
+fun clearNotificationDestinationExtras(intent: Intent?) {
     if (intent == null) return
     try {
         intent.removeExtra(PushNotificationRenderer.EXTRA_USER_ID)

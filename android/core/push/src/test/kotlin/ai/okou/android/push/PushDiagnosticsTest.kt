@@ -1,7 +1,5 @@
 package ai.okou.android.push
 
-import ai.okou.android.TestAuthentication
-import ai.okou.android.testAuthenticationState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -11,7 +9,7 @@ import org.junit.Test
 class PushDiagnosticsTest {
     @Test
     fun exposesCurrentSessionAndIgnoresResultsFromThePreviousSession() = runTest {
-        val auth = TestAuthentication()
+        val auth = FakePushAuthentication()
         val diagnostics = PushDiagnostics(auth, backgroundScope) { 100L }
         val previous = checkNotNull(auth.state.value.session)
         diagnostics.recordRegistration(
@@ -24,7 +22,7 @@ class PushDiagnosticsTest {
         assertEquals(PushRegistrationOutcome.Registered, first.registration?.outcome)
         assertEquals(PushDiagnosticEvent(100L, NotificationPostResult.Posted), first.receipt)
 
-        auth.state.value = testAuthenticationState(session = "replacement")
+        auth.state.value = testPushAuthState(session = "replacement")
         val current = checkNotNull(auth.state.value.session)
         lateReceipt(previous, NotificationPostResult.Blocked)
         assertEquals(PushDiagnosticSnapshot(), diagnostics.snapshots.first())
@@ -38,7 +36,7 @@ class PushDiagnosticsTest {
 
     @Test
     fun wallClockRollbackAndLateCompletionKeepTheMostRecentlyReceivedPush() = runTest {
-        val auth = TestAuthentication()
+        val auth = FakePushAuthentication()
         var now = 200L
         val diagnostics = PushDiagnostics(auth, backgroundScope) { now }
         val session = checkNotNull(auth.state.value.session)

@@ -21,8 +21,7 @@ import kotlinx.coroutines.sync.withLock
  * server's read cursors and clears prior-account tray notifications locally on sign-out or account
  * switch.
  */
-class AndroidNotificationReconciler
-internal constructor(
+class AndroidNotificationReconciler(
     private val authentication: Authentication,
     private val service: AndroidPushService,
     private val tray: AndroidNotificationTray,
@@ -67,7 +66,7 @@ internal constructor(
         previous?.cancel()
     }
 
-    internal suspend fun clearSession(session: NativeSession) = tray.clearSession(session)
+    suspend fun clearSession(session: NativeSession) = tray.clearSession(session)
 
     fun requestReconcile(debounceMillis: Long = 0L, cancelInFlight: Boolean = false): Job {
         val delayMs = debounceMillis.coerceAtLeast(0L)
@@ -191,7 +190,7 @@ internal constructor(
         }
     }
 
-    internal companion object {
+    companion object {
         const val MAX_RECONCILE_BATCH_SIZE = 500
         const val ABLY_RECONCILE_DEBOUNCE_MILLIS = 350L
     }

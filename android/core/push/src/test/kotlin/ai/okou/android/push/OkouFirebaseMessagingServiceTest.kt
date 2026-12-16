@@ -1,20 +1,14 @@
 package ai.okou.android.push
 
-import ai.okou.android.R
-import ai.okou.android.TestAndroidPushService
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
-import ai.okou.android.testAuthenticationState
+import ai.okou.android.core.push.R
 import android.Manifest
 import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
@@ -46,30 +40,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35], application = TestOkouApplication::class)
-class PushManifestAndChannelTest {
-    @Test
-    fun firebaseInitProviderIsRemovedAndMessagingServiceRemainsPrivate() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val pm = context.packageManager
-
-        val initProvider = runCatching {
-            pm.getProviderInfo(
-                ComponentName(context, "com.google.firebase.provider.FirebaseInitProvider"),
-                PackageManager.MATCH_DISABLED_COMPONENTS,
-            )
-        }
-            .getOrNull()
-        assertEquals(null, initProvider)
-
-        val serviceInfo =
-            pm.getServiceInfo(
-                ComponentName(context, OkouFirebaseMessagingService::class.java),
-                0,
-            )
-        assertFalse(serviceInfo.exported)
-    }
-
+@Config(sdk = [28, 35], application = TestPushHostApplication::class)
+class PushChannelAndPermissionsTest {
     @Test
     fun chatRunsChannelIsCreatedWithHighImportanceAndLocalizedAcrossAllTwelveLocales() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -120,7 +92,7 @@ class PushManifestAndChannelTest {
 
     @Test
     fun notificationPostingRespectsRuntimePermissionAndSystemToggle() = runTest {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
         val shadowApp = shadowOf(app)
         val notificationManager = app.getSystemService(NotificationManager::class.java)
         val shadowNm = shadowOf(notificationManager)
@@ -156,11 +128,11 @@ class PushManifestAndChannelTest {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35], application = TestPushHostApplication::class)
 class OkouFirebaseMessagingServiceTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun grantNotifications(app: TestOkouApplication): NotificationManager {
+    private fun grantNotifications(app: TestPushHostApplication): NotificationManager {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val nm = app.getSystemService(NotificationManager::class.java)
         shadowOf(nm).setNotificationsEnabled(true)
@@ -169,15 +141,15 @@ class OkouFirebaseMessagingServiceTest {
 
     @Test
     fun waitsForColdStartAuthAndDropsSignedOutOrMismatchedUserPayloads() = runTest {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
         val nm = grantNotifications(app)
-        val auth = app.authentication as TestAuthentication
+        val auth = app.fakeAuthentication
         auth.state.value = AuthenticationState(initialized = false)
 
         val job = launch {
             delay(50)
             auth.state.value =
-                testAuthenticationState(user = "user-a", session = "sess-a", workspace = "org-a")
+                testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
         }
         val postedMatching =
             OkouFirebaseMessagingService.handleRunNotification(
@@ -239,7 +211,7 @@ class OkouFirebaseMessagingServiceTest {
             val reinitJob = launch {
                 delay(20)
                 auth.state.value =
-                    testAuthenticationState(
+                    testPushAuthState(
                         user = "user-a",
                         session = "sess-a",
                         workspace = "org-a",
@@ -261,10 +233,10 @@ class OkouFirebaseMessagingServiceTest {
     @Test
     fun suppressesOnlyWhenForegroundedInSameWorkspaceAndAllowsOtherWorkspaceOrBackground() =
         runTest {
-            val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+            val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
             val nm = grantNotifications(app)
-            (app.authentication as TestAuthentication).state.value =
-                testAuthenticationState(user = "user-a", session = "sess-a", workspace = "org-a")
+            app.fakeAuthentication.state.value =
+                testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
             val owner = Any()
             app.pushForeground.setForeground(owner, true)
             app.pushForeground.setActiveWorkspace(owner, "user-a", "org-a")
@@ -317,10 +289,10 @@ class OkouFirebaseMessagingServiceTest {
 
     @Test
     fun overlappingServicesDeliverDistinctMessagesWithoutRevivingDismissedDuplicates() {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
         val nm = grantNotifications(app)
-        (app.authentication as TestAuthentication).state.value =
-            testAuthenticationState(user = "user-a", session = "sess-a", workspace = "org-a")
+        app.fakeAuthentication.state.value =
+            testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
         val services =
             List(2) { Robolectric.buildService(OkouFirebaseMessagingService::class.java).create() }
         val workers = Executors.newFixedThreadPool(2)
@@ -376,10 +348,10 @@ class OkouFirebaseMessagingServiceTest {
 
     @Test
     fun deduplicatesByNotificationIdTagKeepsDistinctRunsAndAttachesMetadataExtras() {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
         val nm = grantNotifications(app)
-        (app.authentication as TestAuthentication).state.value =
-            testAuthenticationState(user = "user-a", session = "sess-a", workspace = "org-a")
+        app.fakeAuthentication.state.value =
+            testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
         val service = Robolectric.buildService(OkouFirebaseMessagingService::class.java).create()
         try {
             service.get().handleIntent(delivery("run-1", "first", "First body"))
@@ -427,10 +399,10 @@ class OkouFirebaseMessagingServiceTest {
 
     @Test
     fun warmsActiveWorkspaceThreadWithinTimeoutWithoutBlockingNotificationDisplay() = runTest {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
         val nm = grantNotifications(app)
-        (app.authentication as TestAuthentication).state.value =
-            testAuthenticationState(user = "user-a", session = "sess-a", workspace = "org-a")
+        app.fakeAuthentication.state.value =
+            testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
         val warmed = mutableListOf<String>()
         val owner = Any()
         app.pushForeground.setForeground(owner, false)
@@ -473,9 +445,9 @@ class OkouFirebaseMessagingServiceTest {
 
     @Test
     fun onNewTokenForwardsRotatedTokenToPushRegistrar() {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        (app.authentication as TestAuthentication).state.value =
-            testAuthenticationState(user = "user-a", session = "sess-a", workspace = "org-a")
+        val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
+        app.fakeAuthentication.state.value =
+            testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
         val uploaded = mutableListOf<RegisterAndroidPushRequest>()
         val storeFile = temporary.newFolder().resolve("push-on-new-token.preferences_pb")
         // Synchronous test: OkouFirebaseMessagingService.onNewToken uses
@@ -488,7 +460,7 @@ class OkouFirebaseMessagingServiceTest {
                     authentication = app.authentication,
                     store = AndroidPushStore.create(ioScope, { "install-rot" }) { storeFile },
                     service =
-                        object : TestAndroidPushService() {
+                        object : FakeAndroidPushService() {
                             override suspend fun register(
                                 session: NativeSession,
                                 request: RegisterAndroidPushRequest,

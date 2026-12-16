@@ -599,6 +599,7 @@ assert core_count_step['run'] == (
     'android/core/api/build/test-results/test '
     'android/core/auth/build/test-results/testDebugUnitTest '
     'android/core/markdown/build/test-results/testDebugUnitTest '
+    'android/core/push/build/test-results/testDebugUnitTest '
     'android/core/ui/build/test-results/testDebugUnitTest'
 )
 assert build_steps.index(build_step) < build_steps.index(core_count_step)
@@ -755,9 +756,10 @@ fi
         'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
-        ':core:markdown:testDebugUnitTest', ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:markdown:testDebugUnitTest', ':core:push:testDebugUnitTest',
+        ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:ui:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+        ':core:push:lintDebug', ':core:ui:lintDebug', ':app:lintDebug', ':app:assembleDebug',
         '--no-daemon',
         '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
     ], result.stdout
@@ -772,9 +774,10 @@ fi
     }, local
     assert local[3:] == [
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
-        ':core:markdown:testDebugUnitTest', ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:markdown:testDebugUnitTest', ':core:push:testDebugUnitTest',
+        ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:ui:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+        ':core:push:lintDebug', ':core:ui:lintDebug', ':app:lintDebug', ':app:assembleDebug',
     ], local
     assert '--no-daemon' not in local, local
 

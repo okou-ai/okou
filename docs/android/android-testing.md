@@ -139,7 +139,7 @@ and report clearly which checks ran locally and which were deferred to CI.
 When a local Android SDK is installed in a memory-constrained sandbox
 (~4 GiB RAM, no swap), scope iterative verification to the affected surface:
 formatting (`spotlessCheck` / `spotlessApply`), relevant script or policy
-tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
+tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
 `:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
 daemon heap adapts to available host/cgroup memory and warm runs reuse the local
 Gradle daemon instead of paying a cold JVM/classpath startup on every command.
@@ -147,8 +147,8 @@ Gradle daemon instead of paying a cold JVM/classpath startup on every command.
 A `--tests` filter runs only after Gradle compiles the targeted module's
 complete main and unit-test source sets (`:core:api` for `:core:api:test`,
 `:core:auth` for `:core:auth:testDebugUnitTest`, `:core:markdown` for
-`:core:markdown:testDebugUnitTest`, `:core:ui` for
-`:core:ui:testDebugUnitTest`, or `:app`'s Debug main and unit-test source sets
+`:core:markdown:testDebugUnitTest`, `:core:push` for `:core:push:testDebugUnitTest`, `:core:ui`
+for `:core:ui:testDebugUnitTest`, or `:app`'s Debug main and unit-test source sets
 for `:app:testDebugUnitTest`). It
 shortens test execution, not Kotlin compilation memory or cold build time within
 that module. Stop the idle Gradle daemon
@@ -183,10 +183,11 @@ Keep diagnostics to sizes and approved structural metadata, never saved content.
 ## Multi-Module Localized Resources
 
 Keep each translatable string present across all 12 supported `values*` locale directories in
-its owning module (`:core:ui` for shared UI chrome, `:app` or the owning `:feature:*` module
-for feature copy) with zero duplicate keys across modules. Run `:core:ui:lintDebug` /
-`:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s `LocalizedResourcesTest` to verify
-merged 12-locale resolution.
+its owning module (`:core:ui` for shared UI chrome, `:core:push` for push notification copy,
+`:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
+modules. Run `:core:ui:lintDebug` / `:core:push:lintDebug` / `:app:lintDebug`
+(`warningsAsErrors = true`) and `:app`'s `LocalizedResourcesTest` to verify merged 12-locale
+resolution.
 
 ## First Display With Pending API Requests
 
