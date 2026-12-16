@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.34.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.34.6...runner-supervisor-v0.34.7) (2026-12-16)
+
+## [0.34.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.34.5...runner-supervisor-v0.34.6) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.34.5](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.34.4...runner-supervisor-v0.34.5) (2026-12-16)
 
 ## [0.34.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.34.3...runner-supervisor-v0.34.4) (2026-12-16)

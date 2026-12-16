@@ -86,8 +86,8 @@ fn pipeline_three_batches_streamed_overlap_and_immediate_handoff() {
     let expected_1 = dir.path().join("batch1.expected");
     let expected_2 = dir.path().join("batch2.expected");
 
-    let input_1 = storage_input(6); // >= 1 MiB -> streamed into sealed memfd on Linux
-    let input_2 = storage_input(5); // >= 1 MiB -> streamed into sealed memfd on Linux
+    let input_1 = storage_input(6); // >= 256 KiB -> streamed into sealed memfd on Linux
+    let input_2 = storage_input(5); // >= 256 KiB -> streamed into sealed memfd on Linux
     fs::write(&expected_1, &input_1).unwrap();
     fs::write(&expected_2, &input_2).unwrap();
 
@@ -136,7 +136,7 @@ esac
     send_request(&mut host, 501, 5_000, "batch-0", "/run", b"{}");
     wait_for_file(&b0_started, "batch 0 started");
 
-    // Stream >= 1 MiB 0x2A batch 1 while batch 0 is still active, then use a
+    // Stream >= 256 KiB 0x2A batch 1 while batch 0 is still active, then use a
     // FIFO MSG_PING/MSG_PONG round-trip to causally guarantee batch 1 is
     // streamed into its sealed memfd and queued before checking/releasing b0.
     send_next_request(&mut host, 502, 501, 5_000, "batch-1", "/run", &input_1);
@@ -569,7 +569,7 @@ fn concurrent_0x2b_overlaps_disjoint_batches_and_handles_both_completion_orders(
     let mount_a_str = mount_a.to_str().unwrap();
     let mount_b_str = mount_b.to_str().unwrap();
 
-    // Order A: follow-up (0x2B, >= 1 MiB sealed-memfd) finishes while primary (0x18) is held.
+    // Order A: follow-up (0x2B, >= 256 KiB sealed-memfd) finishes while primary (0x18) is held.
     // Order B: primary (0x18) finishes while follow-up (0x2B) is held.
     let a0_started = dir.path().join("a0.started");
     let a0_release = dir.path().join("a0.release");
@@ -580,7 +580,9 @@ fn concurrent_0x2b_overlaps_disjoint_batches_and_handles_both_completion_orders(
     let expected_a1 = dir.path().join("a1.expected");
 
     let primary_manifest = manifest_json_for_mounts(&[mount_a_str], &[]);
-    let streamed_followup = decoded_storage_input_for_mount(mount_b_str, 5); // >= 1 MiB sealed memfd
+    // Exercise the 256 KiB..1 MiB sealed-memfd streaming band on a concurrent 0x2B follow-up.
+    let streamed_followup = decoded_storage_input_for_mount(mount_b_str, 2);
+    assert!((256 * 1024..1024 * 1024).contains(&streamed_followup.len()));
     let small_followup = decoded_storage_input_for_mount(mount_b_str, 0);
     fs::write(&expected_a1, &streamed_followup).unwrap();
 
@@ -594,6 +596,8 @@ case "$OKOU_RUN_ID" in
     ;;
   conc-a1)
     [ "$1" = '{sealed_arg}' ]
+    [ -f /proc/self/fd/0 ]
+    [ "$(stat -Lc %s /proc/self/fd/0)" -gt '{expected_a1_len}' ]
     cmp - '{expected_a1}'
     touch '{a1_started}'
     ;;
@@ -617,6 +621,7 @@ printf '%s' "$OKOU_RUN_ID"
         b1_started = b1_started.display(),
         b1_release = b1_release.display(),
         expected_a1 = expected_a1.display(),
+        expected_a1_len = streamed_followup.len(),
         sealed_arg = storage_files::SEALED_STDIN_ARGUMENT,
     ));
     let (handle, mut host) = start_guest_connection_with_storage_manifest_program(program);

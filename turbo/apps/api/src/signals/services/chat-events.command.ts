@@ -1,3 +1,7 @@
+import {
+  chatThreadMutation,
+  type ThreadListEvent,
+} from "@okouai/db/operations/chat-thread-mutation";
 import { sandboxNodeSources } from "./run-execution-defaults";
 import {
   workflowTaskQueuedEventInsert,
@@ -22,7 +26,7 @@ import { isCanonicalRunnerHostname } from "@okouai/api-contracts/contracts/runne
 import { withPgPoolAcquisitionCapture } from "../../lib/db-instrumentation";
 import { cancelRun$ } from "./agent-run-cancellation.service";
 import { notifyBrowserUserActionCallback$ } from "./browser-user-action-callback.service";
-import { touchSentChatThreadSort$ } from "./chat-event-shared.service";
+import { touchChatThreadLastMessageAtIndependently$ } from "./chat-event-shared.service";
 import {
   notifyRunningChatRunOfPendingInput$,
   pickEnqueuedChatThread$,
@@ -94,7 +98,6 @@ import {
 import { literal, object, uuid, type infer as zInfer } from "zod";
 import { PgDialect } from "drizzle-orm/pg-core";
 import {
-  normalChatInputConditionalValues,
   normalChatInputUpdateSet,
   normalChatInputConflictSql,
   normalChatInputInsertSql,
@@ -171,16 +174,12 @@ import {
 } from "./chat-input-model.service";
 import { resolveChatReasoningEffort } from "./chat-reasoning-effort.service";
 import { prepareChatThreadInsert } from "./chat-thread-create.service";
-import {
-  chatThreadEventInsertSql,
-  chatThreadEventInsertPlan,
-  chatThreadServiceTierFromCodex,
-} from "./chat-thread-event.service";
+
 import {
   PLATFORM_TASK_THREAD_READ_ONLY_MESSAGE,
   isPlatformTaskThread$,
 } from "./platform-task-thread.service";
-import { isForeignKeyViolation } from "../../lib/pg-errors";
+import { isForeignKeyViolation, isUniqueViolation } from "../../lib/pg-errors";
 import { chatThreadOrganizationCondition } from "./chat-thread-organization.service";
 import type { ExistingSendThreadRow } from "./execution-org-member-context.signals";
 import {
@@ -1131,7 +1130,7 @@ interface ExistingSendThread {
   readonly threadId: string;
   readonly runSettings: ThreadRunSettings;
   readonly current: ThreadRunSettings &
-    Pick<ExistingSendThreadRow, "frameworkSessionRunId" | "warmRunnerHostname">;
+    Pick<ExistingSendThreadRow, "warmRunnerHostname">;
   /** The replaced model the input's captured successor rewrites. */
   readonly replacedModel?: string;
 }
@@ -1321,27 +1320,16 @@ function existingSendThreadUpdatePlan(
     return null;
   }
   const updatedAt = nowDate();
-  const event = {
-    userId: args.userId,
-    orgId: args.orgId,
-    chatThreadId: thread.threadId,
-    createdAt: updatedAt,
-  };
-  const modelEvents: Parameters<typeof chatThreadEventInsertSql>[0][] = [];
+  const modelEvents: ThreadListEvent[] = [];
   if (modelChanged) {
     modelEvents.push({
-      ...event,
       kind: "model_selection_updated",
-      selectedModel,
       modelSettingsPatch: runSettings.modelSettingsPatch,
+      createdAt: updatedAt,
     });
   }
   if (tierChanged) {
-    modelEvents.push({
-      ...event,
-      kind: "service_tier_updated",
-      serviceTier: chatThreadServiceTierFromCodex(codexServiceTier),
-    });
+    modelEvents.push({ kind: "service_tier_updated", createdAt: updatedAt });
   }
   const modelValues = {
     ...(modelChanged ? { selectedModel } : {}),
@@ -1360,19 +1348,8 @@ function existingSendThreadUpdatePlan(
   };
   const replacedModel =
     args.body.model === undefined ? thread.replacedModel : undefined;
-  if (replacedModel !== undefined) {
-    return {
-      replacement: {
-        replacedModel,
-        values: { ...modelValues, updatedAt },
-        events: modelEvents,
-      },
-      values: null,
-      events: [],
-    };
-  }
   return {
-    replacement: null,
+    replacedModel,
     values: {
       ...modelValues,
       updatedAt,
@@ -1568,6 +1545,7 @@ function normalSendInputPlan(args: NormalSendArgs, input: NormalSendInput) {
   const threadCondition = and(
     eq(chatThreads.id, thread.threadId),
     eq(chatThreads.userId, args.userId),
+    eq(chatThreads.orgId, args.orgId),
   );
   return {
     thread,
@@ -1577,14 +1555,12 @@ function normalSendInputPlan(args: NormalSendArgs, input: NormalSendInput) {
     queueInput: { chatThreadId: thread.threadId, orgId: args.orgId },
     existingPlan: existing && {
       ...existing,
-      where: threadCondition,
-      replacement: existing.replacement && {
-        ...existing.replacement,
-        where: and(
-          threadCondition,
-          eq(chatThreads.selectedModel, existing.replacement.replacedModel),
-        ),
-      },
+      where: and(
+        threadCondition,
+        existing.replacedModel === undefined
+          ? undefined
+          : eq(chatThreads.selectedModel, existing.replacedModel),
+      ),
     },
     attachments: input.attachFileMetadata,
   };
@@ -1646,80 +1622,21 @@ function normalSendThreadPublication(
   if (!existing) {
     return null;
   }
-  const { replacement } = existing;
-  const lockCondition = existing.values ? existing.where : replacement?.where;
+  const lockCondition = existing.where;
   if (!lockCondition) {
     throw new Error("Normal chat input has no thread update predicate");
   }
-  const dialect = new PgDialect();
-  const ordinary = existing.values ?? {};
-  const conditional = replacement
-    ? normalChatInputConditionalValues(
-        chatThreads,
-        replacement.values,
-        sql`(SELECT can_replace FROM normal_send_thread_lock)`,
-      )
-    : {};
-  const values = { ...conditional, ...ordinary };
-  const lock = sql`SELECT ${chatThreads.id} AS id,
-    ${replacement ? replacement.where : sql`false`} AS can_replace
+  const lock = sql`SELECT ${chatThreads.id} AS id
     FROM ${chatThreads} WHERE ${lockCondition} AND ${normalChatInputWritten} FOR UPDATE`;
-  const set = normalChatInputUpdateSet(chatThreads, values);
-  const write = dialect.buildUpdateQuery({
-    table: chatThreads,
-    set,
-    joins: [],
+  const write = chatThreadMutation({
+    kind: "update",
+    name: "normal_send_thread_write",
+    eventName: "normal_send_list_events",
+    set: existing.values,
     where: sql`${chatThreads.id} IN (SELECT id FROM normal_send_thread_lock)`,
-    returning: [{ path: ["id"], field: chatThreads.id }],
+    events: existing.events,
   });
-  return {
-    lock,
-    write,
-    listEvents: [
-      ...(replacement?.events ?? []).map((event) => {
-        return {
-          insertion: chatThreadEventInsertPlan(event).insertion,
-          gate: sql`${normalChatInputWriteGate("normal_send_thread_write")} AND EXISTS (SELECT 1 FROM normal_send_thread_lock WHERE can_replace)`,
-        };
-      }),
-      ...existing.events.map((event) => {
-        return {
-          insertion: chatThreadEventInsertPlan(event).insertion,
-          gate: normalChatInputWriteGate("normal_send_thread_write"),
-        };
-      }),
-    ],
-  };
-}
-
-function normalSendCreatedListEvent(
-  args: NormalSendArgs,
-  input: ReturnType<typeof normalSendInputPlan>,
-) {
-  const thread = input.thread;
-  if (thread.kind !== "new") {
-    return null;
-  }
-  const plan = newSendThreadInsertPlan(args, thread);
-  const values = plan.values;
-  if (values.modelSettings instanceof SQL) {
-    throw new Error(
-      "Normal chat input requires explicit prepared thread settings",
-    );
-  }
-  return chatThreadEventInsertPlan({
-    kind: "created",
-    userId: args.userId,
-    orgId: args.orgId,
-    chatThreadId: thread.threadId,
-    eventId: args.body.chatThreadEventId,
-    projectId: args.projectId,
-    title: null,
-    hidden: values.hidden,
-    selectedModel: values.selectedModel,
-    modelSettings: modelSettingsSchema.parse(values.modelSettings),
-    serviceTier: chatThreadServiceTierFromCodex(values.codexServiceTier),
-  });
+  return { lock, write: write.sql };
 }
 
 function normalSendPublicAssetWrite(
@@ -1798,28 +1715,13 @@ function normalSendBasePublication(
   const threadPublication = normalSendThreadPublication(input);
   const createdPlan =
     thread.kind === "new" ? newSendThreadInsertPlan(args, thread) : null;
-  const createdList = normalSendCreatedListEvent(args, input);
-  const listEvents = createdList
-    ? [
-        {
-          insertion: createdList.insertion,
-          gate: sql`EXISTS (SELECT 1 FROM normal_send_thread)`,
-        },
-      ]
-    : (threadPublication?.listEvents ?? []);
-  let after: string | undefined;
-  if (threadPublication) {
-    after = listEvents.length
-      ? "normal_send_list_event_" + (listEvents.length - 1)
-      : "normal_send_thread_write";
-  }
+  const after = threadPublication ? "normal_send_list_events" : undefined;
   return {
     prepared,
     guards,
     failures,
     threadPublication,
     createdPlan,
-    listEvents,
     after,
   };
 }
@@ -1980,6 +1882,7 @@ function normalSendPreparedPublication(
       : null;
   return {
     createdPlan: base.createdPlan,
+    createdEventId: args.body.chatThreadEventId,
     enqueuedPreparation,
     failures: [...base.failures, ...assets.failures],
     plan: {
@@ -1989,7 +1892,6 @@ function normalSendPreparedPublication(
       relation,
       threadLock: base.threadPublication?.lock,
       threadWrite: base.threadPublication?.write,
-      listEvents: base.listEvents,
       writes: [
         ...capture.writes,
         ...assets.writes,
@@ -2037,12 +1939,21 @@ function normalSendPublicationQuery(
           }
         : undefined,
       newThread: created
-        ? normalChatInputInsertSql(
-            chatThreads,
-            created.values,
-            project?.gate ?? sql`true`,
-            sql`DO NOTHING`,
-          )
+        ? chatThreadMutation({
+            kind: "insert",
+            name: "normal_send_thread",
+            values: created.values,
+            source: sql`WHERE ${project?.gate ?? sql`true`}`,
+            ignoreExisting: true,
+            eventName: "normal_send_list_events",
+            events: [
+              {
+                kind: "created",
+                hidden: created.values.hidden,
+                eventId: prepared.createdEventId,
+              },
+            ],
+          }).sql
         : undefined,
     }),
   };
@@ -2297,11 +2208,11 @@ const normalSendThreadTouch$ = command(
     const startedAt = performance.now();
     const result = await settleIncludingAbort(
       set(
-        touchSentChatThreadSort$,
+        touchChatThreadLastMessageAtIndependently$,
+        thread.threadId,
         {
           userId: args.userId,
           orgId: args.orgId,
-          threadId: thread.threadId,
           touchedAt,
           eventId: args.body.chatThreadSortEventId,
         },
@@ -3107,6 +3018,13 @@ const resolveFailedNormalSend$ = command(
   ) => {
     if (error instanceof ProjectFirstInputPublicationError) {
       return error.response;
+    }
+    if (
+      thread.kind === "new" &&
+      args.body.chatThreadEventId &&
+      isUniqueViolation(error, "chat_thread_events_pkey")
+    ) {
+      return conflict("chatThreadEventId is already in use");
     }
     if (thread.kind === "new" && error instanceof NewThreadSendCollision) {
       if (args.firstInputDestination) {

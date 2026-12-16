@@ -173,6 +173,9 @@ pub mod runners {
     /// HTTP header identifying the target Runner heartbeat generation.
     pub const HEARTBEAT_GENERATION_HEADER: &str = "x-okou-runner-heartbeat-generation";
 
+    /// Instructions for a follow-up that starts without native conversation history.
+    pub const NATIVE_CONTEXT_RECOVERY_PROMPT: &str = "This Run did not resume the earlier native conversation context. Before processing the current request, you must run `okou chat messages --output-dir /tmp/okou-chat-history`, read and understand this Thread's earlier messages, and then continue the current request using that context. Chat history files are temporary caches. Store them under `/tmp`, outside personal memory. If removed, synchronize again.";
+
     /// Official token kind; the API still authenticates the secret and winning claim.
     pub const OFFICIAL_RUNNER_TOKEN_PREFIX: &str = "vm0_official_";
 
@@ -269,11 +272,17 @@ pub mod runners {
         /// Rust and TypeScript components use this shared contract value when building runner commands and paths.
         pub const CANONICAL_WORKING_DIR: &str = "/home/user/workspace";
 
+        /// Canonical member Memory mount for this Guest framework.
+        pub const MEMBER_MEMORY_DIR: &str = "/home/user/.agents/memory";
+
         /// Canonical Pi agent directory containing instructions, skills and native state.
         pub const PI_AGENT_DIR: &str = "/home/user/.pi/agent";
 
         /// Canonical directory for Okou-managed Pi Skills inside runner guests.
         pub const PI_SKILLS_ROOT: &str = "/home/user/.pi/agent/skills";
+
+        /// Canonical member Memory mount for this Guest framework.
+        pub const USER_PROFILE_PATH: &str = "notes/user-profile.md";
     }
 }
 

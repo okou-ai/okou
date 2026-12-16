@@ -33,7 +33,7 @@ function isGrant(event: AuditEvent) {
 }
 
 // Catalog descriptions are written as sentences; a row title is a name.
-function permissionName(description: string | undefined) {
+export function permissionName(description: string | undefined) {
   const trimmed = description
     ?.trim()
     .replace(/^Cloudflare API token group: /u, "")
@@ -73,7 +73,12 @@ function useAuditEventPresentation(event: AuditEvent) {
   const snapshot = event.details.displayName?.trim() || null;
   if (event.type === "remote_device") {
     return {
-      title: deviceLabel(event, snapshot || resource.primary),
+      title:
+        event.action === "device.access_limit_changed"
+          ? t(($) => {
+              return $.settings.workspace.security.computerLimit;
+            })
+          : deviceLabel(event, snapshot || resource.primary),
       heading,
       resource,
       context: null,

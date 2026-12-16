@@ -709,6 +709,13 @@ sends no messages, tool payloads or session files. It stops with the turn.
   activity category and elapsed seconds. The relay can see names, task labels
   and plan text. The progress feed excludes prompts, raw tool payloads and plan
   explanations. Completion diagnostics exclude both fields.
+- Sending `0x54` requests the progress feed and independent `panel` frames.
+  Each panel replaces the previous panel for this Run. It carries tasks and
+  cumulative lists of up to 32 connector targets and 16 computer connection
+  IDs. These IDs are visible to the relay. Guest records a computer after the
+  device tunnel handshake and keeps its ID after disconnect. The browser
+  resolves device names through the viewer's directory. Panel data never
+  grants access to a device or connector.
 - Codex reports last input tokens and model window from the thread rollout.
   Replacement history resets the text counts after compaction. Subagent names
   are Codex nicknames. The optional `plan` follows the active main turn.

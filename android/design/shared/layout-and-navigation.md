@@ -30,7 +30,8 @@ increasing to 344dp at 1100dp. Separate panes with a 1dp divider.
 Use the small Material 3 `TopAppBar` with a 64dp baseline height, excluding
 system insets. Use 12dp standard horizontal page padding. The home toolbar uses
 8dp below 360dp in a phone window, 10dp in the 320dp list pane, and 16dp in a
-wider single pane. Use the default `TopAppBar` `titleLarge` (22/28sp, weight 400) for Settings, For You, tool, preview, and full-code titles; conversation
+wider single pane. Use the default `TopAppBar` `titleLarge` (22/28sp, weight 400) for Settings, For You, tool, and full-code titles; preview
+toolbars center their browsing scope using `labelLarge` (14/20sp, weight 500) in [artifacts and sharing](../features/artifacts-and-sharing.md#continuous-browsing); conversation
 titles use the documented compact 18/24sp (`Medium`, weight 500, `0sp`
 tracking) exception in [conversation](../features/conversation.md#transcript-and-app-bar). A
 standalone `IconButton` has a 48 × 48dp minimum target with a

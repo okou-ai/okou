@@ -114,11 +114,11 @@ container. The local stack runs App and API without a Marketing checkout.
 Recreating the container replaces its local PostgreSQL data. Use `dcz vm0`
 to enter an existing container.
 
-Set both Clerk publishable keys in the Platform environment file. In the API
-environment file, set `OKOU_BROWSER_USE_EXTENSION_ID` to the published extension
-UUID as described in the [extension guide](turbo/apps/browser-extension/README.md).
-This setting identifies the managed browser provider. After the database setup
-above, start the App and API without a public tunnel or webhook listeners:
+Set both Clerk publishable keys in the Platform environment file.
+`scripts/sync-env.sh` resolves the latest uploaded Okou Browser extension.
+For manual setup, set `OKOU_BROWSER_USE_EXTENSION_ID` as described in the
+[extension guide](turbo/apps/browser-extension/README.md). After database
+setup, start the App and API without a public tunnel or webhook listeners:
 
 ```bash
 cd /workspaces/vm0/turbo
@@ -129,6 +129,22 @@ Open https://app.vm7.ai:8443 in the host browser. Use `pnpm dev:status` to
 check the routes. Stop the stack with Ctrl+C. If another workspace owns 8443,
 set `OKOU_DEV_PORT` to a free port when creating a secondary container.
 Use `dcpf <workspace>` once 8443 is free to forward the canonical port.
+
+### Personal development settings
+
+`scripts/sync-env.sh` regenerates `.env.local` files. It also injects
+`turbo/apps/api/.env.dev.local` if present. This ignored file accepts the
+following settings as local values or 1Password references. Replace the example
+item names and omit any unused lines. Use a credential scoped to the
+`user-artifact-private-dev` bucket and provide both R2 fields together.
+
+```dotenv
+CLERK_WEBHOOK_SIGNING_SECRET=op://Development/my-clerk-endpoint/signing-secret
+R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID=op://Development/private-dev-r2/access-key-id
+R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY=op://Development/private-dev-r2/secret-access-key
+```
+
+To pin a specific extension, add `OKOU_BROWSER_USE_EXTENSION_ID` to the same file.
 
 ### End-to-end chat with a development Runner
 
@@ -143,13 +159,19 @@ settings in [the scripts template](scripts/.env.local.tpl).
 
 1. Stop any existing local stack. From `turbo/`, run `pnpm dev:local --full`.
    This exposes the development API through a named Cloudflare tunnel to
-   Caddy on loopback port 3043. The API dev script starts the Clerk and Stripe
-   listeners when their CLIs are installed. Check the startup logs for both.
-2. Before signing up, register the URL from `turbo/.dev-clerk-webhook-url`
-   in the Clerk development instance for `organization.created`. If you change
-   `CLERK_WEBHOOK_SIGNING_SECRET`, restart the stack. Check that
-   `curl -fsS "$(cat .dev-tunnel-url)/health"` returns `{"status":"ok"}` from
-   `turbo/`.
+   Caddy on loopback port 3043. Startup requires the Stripe CLI with a
+   sandbox key, the workspace Clerk CLI and the local Pipe Worker. The API
+   uses the Stripe listener's signing secret for this session.
+2. Once per checkout, register the URL from `turbo/.dev-clerk-webhook-url`
+   in the shared Clerk development instance. Keep the generated relay token
+   private. Every endpoint should receive the same events, including
+   `organization.created`, `organization.updated`, `organization.deleted`,
+   `organizationInvitation.accepted`, `organizationMembership.created`,
+   `organizationMembership.deleted`, `user.deleted` and `user.banned`.
+   Save this endpoint's signing secret in the personal settings above, run
+   `scripts/sync-env.sh` from the repository root and restart the stack.
+   From `turbo/`, check that `curl -fsS "$(cat .dev-tunnel-url)/health"`
+   returns `{"status":"ok"}`.
 3. In a second terminal in `turbo/`, run `pnpm runner`. It builds the CLI and
    Runner, deploys to `RUNNER_LOCAL_HOST`, and checks service health. Allow
    space for the image build plus at least 74 GiB and 8 KiB free afterwards
@@ -159,6 +181,18 @@ settings in [the scripts template](scripts/.env.local.tpl).
    send `hi`. Verify that a reply appears and the Run completes. If the workspace
    has no credits, check Clerk event delivery. For test top-ups, verify the
    Stripe sandbox webhook reached `/api/webhooks/stripe` and the balance changed.
+
+Run `pnpm dev:status` in `turbo/` to check listener readiness and the last
+delivery's HTTP status. A listening relay alone does not confirm delivery.
+For a Clerk 401, check the endpoint's signing secret. Shared organizations
+can receive member limit updates from multiple checkouts with different plans.
+
+The tunnel routes `/v1/nodes/*` and `/v1/pipes/*` to the local Pipe Worker
+on loopback port 8788. Restart the stack to rebuild the Worker. fal callbacks
+use this tunnel while browser OAuth keeps its local origin. The public tunnel
+blocks `/api/cron/*`. Only usage processing, chat search projection and image
+reconciliation run locally on their `apps/api/vercel.json` schedules.
+Stopping the stack stops these jobs and the listeners.
 
 ## Verification and Pull Requests
 

@@ -1,4 +1,3 @@
-import { chatThreadEventSequences } from "@okouai/db/schema/chat-thread-event";
 import {
   count,
   getTableColumns,
@@ -107,26 +106,6 @@ export function normalChatInputUpdateSet<T extends PgTable>(
   );
 }
 
-/** Keep the current column values when the conditional update does not apply. */
-export function normalChatInputConditionalValues<T extends PgTable>(
-  table: T,
-  values: NormalInputWriteValues<T>,
-  condition: SQL,
-): Readonly<Record<string, SQL>> {
-  return Object.fromEntries(
-    insertFields(table, values).map(({ key, column, value }) => {
-      return [
-        key,
-        sql`CASE WHEN ${condition} THEN ${value} ELSE ${column} END`,
-      ];
-    }),
-  );
-}
-
-export interface NormalChatInputListEvent {
-  readonly insertion: SQL;
-  readonly gate: SQL;
-}
 export interface NormalChatInputWrite {
   readonly name: string;
   readonly statement: SQL;
@@ -153,39 +132,9 @@ export interface NormalChatInputPublication {
     readonly preparation: SQL;
     readonly environment?: SQL;
   };
-  readonly listEvents: readonly NormalChatInputListEvent[];
+
   readonly writes: readonly NormalChatInputWrite[];
   readonly guards: readonly NormalChatInputGuard[];
-}
-
-function listEventCtes(plan: NormalChatInputPublication): SQL[] {
-  if (plan.listEvents.length === 0) {
-    return [];
-  }
-  const counts = plan.listEvents.map(({ gate }) => {
-    return sql`CASE WHEN ${gate} THEN 1 ELSE 0 END`;
-  });
-  const total = sql.join(counts, sql` + `);
-  const reservation = sql`normal_send_list_sequence AS (
-    INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
-    SELECT ${plan.userId}, ${plan.orgId}, ${total} WHERE (${total}) > 0
-    ON CONFLICT (user_id, org_id) DO UPDATE
-      SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + EXCLUDED.last_seq_id
-    RETURNING last_seq_id
-  )`;
-  return [
-    reservation,
-    ...plan.listEvents.map((event, index) => {
-      const following = counts.slice(index + 1);
-      const offset = following.length ? sql.join(following, sql` + `) : sql`0`;
-      // The nested WITH is read-only; the one outer reservation owns every event.
-      return sql`${sql.identifier("normal_send_list_event_" + index)} AS (
-      WITH reserved AS (
-        SELECT last_seq_id - (${offset}) AS last_seq_id FROM normal_send_list_sequence WHERE ${event.gate}
-      ) ${event.insertion}
-    )`;
-    }),
-  ];
 }
 
 /** The normal send's existing counters, input and dependent writes commit once. */
@@ -193,7 +142,7 @@ export function normalChatInputPublicationSql(
   plan: NormalChatInputPublication,
 ): SQL {
   const ctes: SQL[] = [];
-  const list = listEventCtes(plan);
+
   if (plan.newProject) {
     // Project mutations acquire the Project sequence before the chat list sequence.
     ctes.push(
@@ -203,14 +152,10 @@ export function normalChatInputPublicationSql(
     );
   }
   if (plan.newThread) {
-    ctes.push(sql`normal_send_thread AS (${plan.newThread})`, ...list);
+    ctes.push(plan.newThread);
   }
-  const listCreation =
-    plan.newThread && list.length
-      ? sql`AND (SELECT ${count()} FROM normal_send_list_event_0) >= 0`
-      : sql.empty();
   const eligible = plan.newThread
-    ? sql`EXISTS (SELECT 1 FROM normal_send_thread) ${listCreation}`
+    ? sql`EXISTS(SELECT 1 FROM normal_send_list_events)`
     : undefined;
   ctes.push(
     canonicalChatEventAppendCtes(
@@ -226,10 +171,7 @@ export function normalChatInputPublicationSql(
     ctes.push(sql`normal_send_thread_lock AS (${plan.threadLock})`);
   }
   if (plan.threadWrite) {
-    ctes.push(sql`normal_send_thread_write AS (${plan.threadWrite})`);
-  }
-  if (!plan.newThread) {
-    ctes.push(...list);
+    ctes.push(plan.threadWrite);
   }
   ctes.push(
     ...plan.writes.map(({ name, statement }) => {

@@ -4,7 +4,6 @@ import {
   type ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -13,20 +12,13 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { mockOptionalEnv } from "../../../lib/env";
 import { chatResponseFeedbackRoutes } from "../chat-response-feedback";
 import { sharedThreadRoutes } from "../shared-threads";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import {
-  deleteFeatureSwitchesForUser,
-  updateFeatureSwitchesForUser,
-} from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
@@ -53,23 +45,10 @@ function authenticate(actor: ApiTestUser) {
   return { authorization: "Bearer clerk-session" };
 }
 
-async function enableFeedback(actor: ApiTestUser, enabled = true) {
-  if (!actor.orgId) {
-    throw new Error("Expected a feedback workspace");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { ...actor, orgId: actor.orgId },
-    {
-      [FeatureSwitchKey.ChatResponseFeedback]: enabled,
-    },
-  );
-}
-
 async function expectDenied(
   headers: { readonly authorization?: string },
   params: { readonly threadId: string; readonly runId: string },
-  status: 401 | 403 | 404,
+  status: 401 | 404,
   feedback: ChatResponseFeedbackRequest = positive,
 ) {
   const api = client();
@@ -77,8 +56,7 @@ async function expectDenied(
     status,
   ]);
   await accept(api.upsert({ headers, params, body: feedback }), [status]);
-  const removed = await accept(api.remove({ headers, params }), [status]);
-  return removed.body;
+  await accept(api.remove({ headers, params }), [status]);
 }
 
 async function completeResponseRun(
@@ -173,14 +151,11 @@ async function completedResponse(
       model: "claude-fable-5-1",
     });
   });
-  const response = await completeResponseRun(owned, run);
-  owned.ownsFeatureSwitches();
-  await enableFeedback(owned.actor);
-  return response;
+  return completeResponseRun(owned, run);
 }
 
 describe("chat response feedback", () => {
-  it("pf-329 requires the signed-in workspace, defaults external off and staff on, and honors personal overrides", async () => {
+  it("pf-329 requires a signed-in workspace and lets an external member read their thread feedback", async () => {
     const params = { threadId: randomUUID(), runId: randomUUID() };
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
       isAuthenticated: false,
@@ -193,13 +168,6 @@ describe("chat response feedback", () => {
     const external = bdd.user({ orgId: `org_${randomUUID()}` });
     const externalThread = await chat.createThread(external, {});
     const externalOwned = { threadId: externalThread.id, runId: params.runId };
-    const externalDenied = await expectDenied(
-      authenticate(external),
-      externalOwned,
-      403,
-    );
-    expect(externalDenied).toMatchObject({ error: { code: "FORBIDDEN" } });
-    await enableFeedback(external);
     const externalListed = await accept(
       client().list({
         headers: authenticate(external),
@@ -219,48 +187,6 @@ describe("chat response feedback", () => {
       }),
       [404],
     );
-
-    const staffOrgId = createUniqueStaffOrgIdFixture();
-    const staff = bdd.user({ orgId: staffOrgId });
-    const staffThread = await chat.createThread(staff, {});
-    const staffOwned = { threadId: staffThread.id, runId: params.runId };
-    const staffListed = await accept(
-      client().list({
-        headers: authenticate(staff),
-        params: { threadId: staffThread.id },
-      }),
-      [200],
-    );
-    expect(staffListed.body).toStrictEqual({ feedback: [] });
-    expect(staffListed.headers.get("cache-control")).toBe("private, no-store");
-    await accept(
-      client().upsert({
-        headers: authenticate(staff),
-        params: staffOwned,
-        body: positive,
-      }),
-      [404],
-    );
-
-    await enableFeedback(staff, false);
-    const staffOptedOut = await expectDenied(
-      authenticate(staff),
-      staffOwned,
-      403,
-    );
-    expect(staffOptedOut).toMatchObject({ error: { code: "FORBIDDEN" } });
-    await deleteFeatureSwitchesForUser(context, {
-      ...staff,
-      orgId: staffOrgId,
-    });
-    const staffRestored = await accept(
-      client().list({
-        headers: authenticate(staff),
-        params: { threadId: staffThread.id },
-      }),
-      [200],
-    );
-    expect(staffRestored.body).toStrictEqual({ feedback: [] });
   });
 
   it(
@@ -354,15 +280,6 @@ describe("chat response feedback", () => {
         expect(updated.body).toStrictEqual({
           feedback: [{ runId: fixture.runId, ...positive }],
         });
-
-        await enableFeedback(actor, false);
-        await expectDenied(authenticate(actor), params, 403, negative);
-        await enableFeedback(actor);
-        const reenabled = await accept(
-          client().list({ headers: authenticate(actor), params }),
-          [200],
-        );
-        expect(reenabled.body).toStrictEqual(updated.body);
 
         const removed = await accept(
           client().remove({ headers: authenticate(actor), params }),
@@ -643,22 +560,11 @@ describe("chat response feedback", () => {
           [200],
         );
         for (const viewer of viewers) {
-          const { orgId } = viewer;
-          if (!orgId) {
-            throw new Error("Expected a workspace for the separate viewer");
-          }
-          await enableFeedback(viewer);
-          const denied = await settleIncludingAbort(() => {
-            return expectDenied(authenticate(viewer), params, 404, {
-              rating: "down",
-              reasons: ["other"],
-              comment: "This unrelated feedback must not replace the rating.",
-            });
+          await expectDenied(authenticate(viewer), params, 404, {
+            rating: "down",
+            reasons: ["other"],
+            comment: "This unrelated feedback must not replace the rating.",
           });
-          await deleteFeatureSwitchesForUser(context, { ...viewer, orgId });
-          if (!denied.ok) {
-            throw denied.error;
-          }
         }
         const result = await accept(
           client().list({ headers: authenticate(actor), params: { threadId } }),
@@ -691,7 +597,6 @@ describe("chat response feedback", () => {
           [200],
         );
         installSharedThreadStorage(context);
-        mockOptionalEnv("GCP_LLM_PROJECT_ID", undefined);
         const shares = setupApp({ context, routes: sharedThreadRoutes })(
           sharedThreadsContract,
         );
@@ -729,7 +634,6 @@ describe("chat response feedback", () => {
           401,
         );
         const viewer = bdd.user({ orgId: actor.orgId });
-        await enableFeedback(viewer);
         await accept(shares.get({ params: { id: shared.body.id } }), [200]);
         await expectDenied(
           authenticate(viewer),

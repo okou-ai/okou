@@ -1,3 +1,5 @@
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { randomUUID } from "node:crypto";
 import { http } from "msw";
@@ -181,6 +183,7 @@ async function reconnectOnlyExactAccount(registration: Registration) {
   });
   const outsider = bdd.user();
   const connector = await createAutomaticConnector(admin, provider.endpoint);
+  await connectors.shareCustomConnector(admin, connector.id);
   const otherDefinition = await createAutomaticConnector(
     admin,
     provider.endpoint,
@@ -224,6 +227,14 @@ async function reconnectOnlyExactAccount(registration: Registration) {
     registration,
   );
   expect(reconnectedId).toBe(accountId);
+  await flushWaitUntilForTest();
+  const notice = {
+    channel: `user:${admin.userId}`,
+    payload: { customConnectorId: connector.id },
+  };
+  expect(
+    publishedChannelMessages(context.mocks, "connector:changed"),
+  ).toStrictEqual([notice, notice]);
   await expect(
     connectors.listCustomConnectorAccounts(admin, connector.id),
   ).resolves.toMatchObject([{ id: accountId, connectionStatus: "connected" }]);

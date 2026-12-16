@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -e
+set -eo pipefail
+umask 077
 
 # Sync all environment variables from .env.local.tpl files using 1Password CLI
 #
@@ -100,4 +101,11 @@ fi
 sync_with_1password
 sed -i -f - "$API_ENV_LOCAL" "$SCRIPTS_ENV_LOCAL" <<<"s/^OFFICIAL_RUNNER_SECRET=.*/OFFICIAL_RUNNER_SECRET=$runner_secret/"
 configure_runner_group
+# Personal endpoints and scoped credentials survive regenerated .env.local files.
+api_overrides="$PROJECT_ROOT/turbo/apps/api/.env.dev.local"
+if [[ -f "$api_overrides" ]]; then
+  op inject -i "$api_overrides" | node "$SCRIPT_DIR/sync-api-env.mjs"
+else
+  node "$SCRIPT_DIR/sync-api-env.mjs" </dev/null
+fi
 provision_ssh_key

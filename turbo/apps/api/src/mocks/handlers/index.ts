@@ -1,6 +1,9 @@
 import { HttpResponse, http, type HttpHandler } from "msw";
 
 export const handlers: readonly HttpHandler[] = [
+  http.post("https://openrouter.ai/api/v1/chat/completions", () => {
+    return new HttpResponse(null, { status: 503 });
+  }),
   http.post(
     "https://api.axiom.co/v1/datasets/:dataset/ingest",
     async ({ request }) => {

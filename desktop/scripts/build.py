@@ -2,6 +2,7 @@
 """Build the native app; release promotion signs the identical CI artifact."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 from debug_symbols import verify_symbols
@@ -291,13 +293,39 @@ def build(version, development, output):
     return app
 
 
+def embed_passkey_profile(app, encoded):
+    profile = app / "Contents/embedded.provisionprofile"
+    with profile.open("xb") as file:
+        file.write(base64.b64decode("".join(encoded.split()), validate=True))
+    data = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", profile]))
+    allowed = data["Entitlements"]
+    team = "C5UWSXYB67"
+    identifier = f"{team}.ai.okou.desktop"
+    domain = "webcredentials:clerk.okou.ai"
+    domains = allowed.get("com.apple.developer.associated-domains", [])
+    if isinstance(domains, str):
+        domains = [domains]
+    if (
+        not data.get("ProvisionsAllDevices")
+        or data["ExpirationDate"].replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc)
+        or allowed.get("com.apple.application-identifier") != identifier
+        or allowed.get("com.apple.developer.team-identifier") != team
+        or not ("*" in domains or domain in domains)
+    ):
+        raise ValueError("Expected a valid Okou Desktop Developer ID profile with Associated Domains")
+    return {
+        "com.apple.application-identifier": identifier,
+        "com.apple.developer.team-identifier": team,
+        "com.apple.developer.associated-domains": [domain],
+    }
+
+
 def sign(app, identity):
     production = identity != "-"
     plist = app / "Contents/Info.plist"
     info = plistlib.loads(plist.read_bytes())
-    info["OkouUpdatesEnabled"] = (
-        production and info["CFBundleIdentifier"] == "ai.okou.desktop"
-    )
+    signed_desktop = production and info["CFBundleIdentifier"] == "ai.okou.desktop"
+    info["OkouUpdatesEnabled"] = signed_desktop
     if os.environ.get("SENTRY_DSN_DESKTOP"):
         info["OkouSentryDSN"] = os.environ["SENTRY_DSN_DESKTOP"]
     plist.write_bytes(plistlib.dumps(info))
@@ -329,7 +357,17 @@ def sign(app, identity):
     ]
     for path in sorted(bundles, key=lambda p: len(p.parts), reverse=True):
         run(*common, path)
-    run(*common, "--entitlements", ROOT / "Resources/Entitlements.plist", app)
+    entitlements = ROOT / "Resources/Entitlements.plist"
+    profile = os.environ.get("MACOS_PROVISIONING_PROFILE_BASE64")
+    if profile and signed_desktop:
+        grants = plistlib.loads(entitlements.read_bytes())
+        grants.update(embed_passkey_profile(app, profile))
+        with tempfile.NamedTemporaryFile() as signed_entitlements:
+            plistlib.dump(grants, signed_entitlements)
+            signed_entitlements.flush()
+            run(*common, "--entitlements", signed_entitlements.name, app)
+    else:
+        run(*common, "--entitlements", entitlements, app)
     run("codesign", "--verify", "--deep", "--strict", app)
 
 
@@ -347,6 +385,7 @@ def verify(app, version, development):
     assert info["CFBundleVersion"] == version
     assert not (app / "Contents/Frameworks/Electron Framework.framework").exists()
     assert (app / "Contents/Resources/Clerk_ClerkKit.bundle").is_dir()
+    assert (app / "Contents/Resources/Clerk_ClerkKitUI.bundle").is_dir()
     config = json.loads(
         (app / "Contents/Resources/desktop-runtime-config.json").read_text()
     )

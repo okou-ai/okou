@@ -50,6 +50,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Turn image generation on or off from the composer image model picker.",
     enabled: true,
   },
+  [FeatureSwitchKey.ComposerImageCategories]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Browse posters, illustrations and custom image templates by category in the composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.WebsiteMotionPreviews]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -62,6 +69,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Browse website examples by purpose and search them in the composer tray.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.Computers]: {
     maintainer: "ethan@okou.ai",
@@ -119,23 +127,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.PresentationDeliveryActions]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Show follow-up actions on delivered PowerPoint presentations.",
-    enabled: true,
-  },
   [FeatureSwitchKey.NewTemplate]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Show new presentation templates in the composer template shelf.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChatResponseFeedback]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Rate assistant responses and save optional feedback in your chats.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -186,6 +181,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
   },
+  [FeatureSwitchKey.AuditPermissions]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Show current connector and device permissions in Settings under Access history.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ToolsSettingsCards]: {
     maintainer: "ming@okou.ai",
     description:
@@ -205,10 +206,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Test-only feature switch for flag system validation",
     enabled: true,
   },
-  [FeatureSwitchKey.CustomConnectorSharing]: {
-    maintainer: "yuma@okou.ai",
+  [FeatureSwitchKey.ComputerAccessLimit]: {
+    maintainer: "ethan@okou.ai",
     description:
-      "Let workspace members create custom connectors and share view or edit access.",
+      "Let Team admins limit how long members can grant computer access.",
     enabled: false,
   },
   [FeatureSwitchKey.DocuSignConnector]: {

@@ -17,7 +17,7 @@ import { apiErrorSchema } from "./errors";
 
 import { computerUseHostStatusSchema } from "../validators/computer-use";
 import { remoteServiceSchema } from "../validators/remote-device-approval";
-import { userPermissionGrantExpiresInSchema } from "../validators/user-permission-grants";
+import { computerAccessDurationSchema } from "../validators/computer-access";
 
 const servicePolicy = object({
   service: remoteServiceSchema,
@@ -29,7 +29,7 @@ const serviceChange = discriminatedUnion("action", [
   object({
     service: accessTarget,
     action: literal("allow"),
-    expiresIn: userPermissionGrantExpiresInSchema.or(literal("2h")),
+    expiresIn: computerAccessDurationSchema.or(literal("2h")),
   }).strict(),
   object({ service: accessTarget, action: literal("deny") }).strict(),
   object({ service: accessTarget, action: literal("ask") }).strict(),
@@ -83,6 +83,7 @@ export type RemoteAudience = Infer<typeof remoteAudience>;
 export const REMOTE_UPDATE_CAPABILITY = "node.update.v1";
 const directoryDevice = device.extend({
   connections: array(connection),
+  accessDurations: array(string()).optional(),
   sharing: remoteAudience.optional(),
   sharedWithMe: boolean().optional(),
   managed: literal(true).optional(),

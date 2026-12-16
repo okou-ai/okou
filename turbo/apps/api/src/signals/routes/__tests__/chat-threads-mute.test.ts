@@ -118,6 +118,26 @@ test("chat-threads-mute-001 keeps the title and archive state through idempotent
   ]);
 });
 
+test("an event ID belongs to its original member, organization, thread and mute value", async () => {
+  const owner = newMember();
+  const id = await createTitledThread(owner, "Owner");
+  const eventId = randomUUID();
+  await accept(mute(owner, id, eventId), [204]);
+  await accept(unmute(owner, id, eventId), [400]);
+  await expect(metadata(owner, id)).resolves.toMatchObject({ muted: true });
+  for (const member of [
+    owner,
+    newMember(owner.orgId),
+    { ...owner, orgId: `org_${randomUUID()}` },
+  ]) {
+    const other = await createTitledThread(member, "Another thread");
+    await accept(mute(member, other, eventId), [400]);
+    await expect(metadata(member, other)).resolves.toMatchObject({
+      muted: false,
+    });
+  }
+});
+
 test("chat-threads-mute-003 hides the mute endpoints from other users and workspaces", async () => {
   const owner = newMember();
   const threadId = await createTitledThread(owner, "Owner thread");

@@ -339,7 +339,13 @@ internal fun rememberDocumentActions(
             return
         }
         val entry = ArtifactItem(destination, item.defaultTitle, item.kind, null).previewEntry()
-        val visit = ArtifactPreviewVisit(null, listOf(entry), 0)
+        val visit =
+            ArtifactPreviewVisit(
+                null,
+                listOf(entry),
+                0,
+                scopeTitleRes = R.string.artifact_title,
+            )
         val opened =
             if (onReplaceDocumentVisit != null) {
                 onReplaceDocumentVisit(visit, latestExpanded)

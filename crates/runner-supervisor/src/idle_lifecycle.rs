@@ -468,15 +468,15 @@ pub async fn reserve_exact_idle_for_spawn(
     reuse_key: &str,
     profile_name: &str,
     device_rate_limits: &Option<DeviceRateLimits>,
-    native_generation_run_id: RunId,
+    source_run_id: RunId,
 ) -> Result<ReservedIdleActivation, ExactIdleReservationMiss> {
     let (reservation, snapshot) = {
         let mut pool = idle_pool.lock().await;
-        let reservation = pool.reserve_reusable_native_source(
+        let reservation = pool.reserve_reusable_source(
             reuse_key,
             profile_name,
             device_rate_limits,
-            native_generation_run_id,
+            source_run_id,
         )?;
         let snapshot = pool.status_snapshot();
         (reservation, snapshot)

@@ -86,6 +86,7 @@
     <string name="chat_rename_save_failed">Speichern fehlgeschlagen. Deine Änderungen sind noch da.</string>
     <string name="chat_rename_required">Gib einen Namen ein.</string>
     <string name="inline_image_loading">Bild wird geladen…</string>
+    <string name="inline_image_loading_short">Wird geladen</string>
     <string name="inline_image_no_thumbnail">Miniaturansicht nicht verfügbar</string>
     <string name="inline_image_unavailable">Bild nicht verfügbar</string>
     <string name="inline_video_loading">Video wird geladen…</string>

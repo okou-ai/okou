@@ -1,3 +1,8 @@
+import { useAttachmentLink } from "../okou-page/attachment-link.ts";
+import {
+  isArtifactPreviewSupported,
+  type ArtifactDescriptor,
+} from "../../signals/chat-page/artifact-card-signals.ts";
 import { WorkflowRecapView } from "./workflow-recap-card.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { Element, Root } from "hast";
@@ -38,7 +43,6 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
-import type { ArtifactDescriptor } from "../../signals/chat-page/artifact-card-signals.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import type { HostedSiteCard } from "../../signals/hosted-site-card.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
@@ -316,14 +320,47 @@ function MailDraftBatchLink({
 
 type MediaLinkProps = MarkdownAnchorProps & { readonly hoverCard?: boolean };
 
+function ArtifactTextLink({
+  card,
+  href,
+  children,
+  ...rest
+}: MarkdownAnchorProps & {
+  card: Extract<MarkdownCardRef, { kind: "artifact" }>;
+}) {
+  const pageSignal = useGet(pageSignal$);
+  const openArtifact = useSet(openMarkdownArtifact$);
+  const display = useLastResolved(card.signals.descriptor$) ?? card.signals;
+  const download = useAttachmentLink(
+    isArtifactPreviewSupported(display) ? null : display,
+  );
+  return (
+    <PlainLink
+      {...rest}
+      href={download?.href ?? href}
+      icon={<ArtifactLinkIcon artifact={display} />}
+      onClick={(event) => {
+        if (download) {
+          download.onClick(event);
+          return;
+        }
+        if (!shouldUseNativeAnchorNavigation(event)) {
+          event.preventDefault();
+          detach(openArtifact(card, pageSignal), Reason.DomCallback);
+        }
+      }}
+    >
+      {children}
+    </PlainLink>
+  );
+}
+
 function MediaLink({
   href,
   children,
   hoverCard = false,
   ...rest
 }: MediaLinkProps) {
-  const pageSignal = useGet(pageSignal$);
-  const openArtifact = useSet(openMarkdownArtifact$);
   const openMailDraft = useSet(openThreadMailDraft$);
   const card = rest.node?.data?.card;
   if (card?.kind === "mail-draft-batch") {
@@ -333,32 +370,31 @@ function MediaLink({
       </MailDraftBatchLink>
     );
   }
+  if (card?.kind !== "artifact") {
+    return (
+      <PlainLink
+        href={href}
+        {...rest}
+        onClick={(event) => {
+          if (
+            card?.kind === "mail-draft" &&
+            !shouldUseNativeAnchorNavigation(event)
+          ) {
+            event.preventDefault();
+            openMailDraft(card.signals);
+          }
+        }}
+      >
+        {children}
+      </PlainLink>
+    );
+  }
   const link = (
-    <PlainLink
-      href={href}
-      {...rest}
-      icon={
-        card?.kind === "artifact" && (
-          <ArtifactLinkIcon artifact={card.signals} />
-        )
-      }
-      onClick={(event) => {
-        if (shouldUseNativeAnchorNavigation(event)) {
-          return;
-        }
-        if (card?.kind === "mail-draft") {
-          event.preventDefault();
-          openMailDraft(card.signals);
-        } else if (card?.kind === "artifact") {
-          event.preventDefault();
-          detach(openArtifact(card, pageSignal), Reason.DomCallback);
-        }
-      }}
-    >
+    <ArtifactTextLink card={card} href={href} {...rest}>
       {children}
-    </PlainLink>
+    </ArtifactTextLink>
   );
-  if (hoverCard && card?.kind === "artifact") {
+  if (hoverCard) {
     const offset = rest.node?.position?.start?.offset;
     const hoverCardKey = `${card.threadId}:${card.eventId}:${card.signals.url}:${String(offset ?? "")}`;
     const label = rest.node ? markdownNodeText(rest.node).trim() : "";

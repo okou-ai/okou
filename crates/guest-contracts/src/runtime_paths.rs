@@ -174,21 +174,11 @@ fn telemetry_file(run_dir: impl AsRef<Path>, name: &str) -> PathBuf {
     run_dir.as_ref().join("telemetry").join(name)
 }
 
-/// Return the run-root `session-id` file.
-pub fn session_id_file(run_dir: impl AsRef<Path>) -> PathBuf {
-    file(run_dir, "session-id")
-}
-
 /// Return the run-root Guest error file.
 ///
 /// Runner and Guest share this private path within their coupled artifact.
 pub fn finalization_error_file(run_dir: impl AsRef<Path>) -> PathBuf {
     file(run_dir, "finalization-error")
-}
-
-/// Return the run-root `final-session-history-identity.json` file.
-pub fn final_session_history_identity_file(run_dir: impl AsRef<Path>) -> PathBuf {
-    file(run_dir, "final-session-history-identity.json")
 }
 
 /// Return the run-root `failure-diagnostic.json` file.

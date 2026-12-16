@@ -36,11 +36,10 @@ import { publicChatActor } from "./helpers/public-chat-actor";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 
 describe("thread activity summary", () => {
   const context = testContext();
@@ -64,20 +63,19 @@ describe("thread activity summary", () => {
 
   function mockSummaryModel(
     handler: (
-      request: ReturnType<typeof vertexTextRequest>,
+      request: ReturnType<typeof openRouterTextRequest>,
     ) => Response | Promise<Response>,
   ) {
-    mockGoogleText();
-    const requests: ReturnType<typeof vertexTextRequest>[] = [];
+    const requests: ReturnType<typeof openRouterTextRequest>[] = [];
     server.use(
-      http.post(VERTEX_TEXT_URL, async ({ request }) => {
-        const parsed = vertexTextRequest(await request.json(), request.url);
+      http.post(OPENROUTER_URL, async ({ request }) => {
+        const parsed = openRouterTextRequest(await request.json());
         const userText =
           parsed.messages.find((entry) => {
             return entry.role === "user";
           })?.content ?? "";
         if (!userText.trimStart().startsWith("{")) {
-          return vertexTextResponse("Launch checklist");
+          return openRouterTextResponse("Launch checklist");
         }
         requests.push(parsed);
         return await handler(parsed);
@@ -253,8 +251,8 @@ describe("thread activity summary", () => {
     const current = response.body.current;
     expect(current?.panel).toStrictEqual({
       tasks,
-      connectors: ["Slack", "GitHub"],
-      connections: [connectionId],
+      connectors: [],
+      connections: [],
     });
     expect(requests[0]).toContain("deepseek/deepseek-v4.1-flash-1214");
     expect(requests[0]).not.toContain("private-pattern");
@@ -371,7 +369,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Preparing the launch checklist");
+        return openRouterTextResponse("Preparing the launch checklist");
       });
       const first = await startTrackedRun("Start launch checklist");
 
@@ -444,7 +442,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Preparing the launch checklist");
+        return openRouterTextResponse("Preparing the launch checklist");
       });
       const run = await startTrackedRun();
       const teammate = fixture.bdd.user({
@@ -492,7 +490,7 @@ describe("thread activity summary", () => {
         "Checking the remaining tasks",
       ];
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse(lines.join("\n"));
+        return openRouterTextResponse(lines.join("\n"));
       });
       const run = await startTrackedRun();
 
@@ -531,7 +529,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Preparing the launch checklist");
+        return openRouterTextResponse("Preparing the launch checklist");
       });
       const run = await startTrackedRun();
       returnRunnerActivity(run.runId, {
@@ -595,7 +593,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Preparing the launch checklist");
+        return openRouterTextResponse("Preparing the launch checklist");
       });
       const run = await startTrackedRun();
       returnRunnerActivity(run.runId, {
@@ -700,7 +698,7 @@ describe("thread activity summary", () => {
       const requests = mockSummaryModel(async () => {
         modelEntered.resolve();
         await releaseModel.promise;
-        return vertexTextResponse("Preparing the requested checklist");
+        return openRouterTextResponse("Preparing the requested checklist");
       });
       const run = await startTrackedRun();
 
@@ -776,7 +774,7 @@ describe("thread activity summary", () => {
       const requests = mockSummaryModel(async () => {
         modelEntered.resolve();
         await releaseModel.promise;
-        return vertexTextResponse("This phrase must not revive the run");
+        return openRouterTextResponse("This phrase must not revive the run");
       });
       const run = await startTrackedRun();
 
@@ -833,7 +831,7 @@ describe("thread activity summary", () => {
       const requests = mockSummaryModel(async () => {
         modelEntered.resolve();
         await releaseModel.promise;
-        return vertexTextResponse("This phrase must not revive the run");
+        return openRouterTextResponse("This phrase must not revive the run");
       });
       const run = await startTrackedRun();
 
@@ -890,7 +888,7 @@ describe("thread activity summary", () => {
       const requests = mockSummaryModel(async () => {
         modelEntered.resolve();
         await releaseModel.promise;
-        return vertexTextResponse("This phrase must not revive the run");
+        return openRouterTextResponse("This phrase must not revive the run");
       });
       const run = await startTrackedRun();
 
@@ -927,7 +925,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("one\ntwo\nthree\nfour\nfive");
+        return openRouterTextResponse("one\ntwo\nthree\nfour\nfive");
       });
       const run = await startTrackedRun();
 
@@ -963,7 +961,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Should not run");
+        return openRouterTextResponse("Should not run");
       });
       await requestSummary(null, randomUUID(), randomUUID(), [401]);
 
@@ -996,7 +994,7 @@ describe("thread activity summary", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const modelInputs = mockSummaryModel(() => {
-        return vertexTextResponse("Unexpected summary text");
+        return openRouterTextResponse("Unexpected summary text");
       });
       const run = await startTrackedRun("Review the deployment checklist");
       server.use(
@@ -1058,7 +1056,7 @@ describe("thread activity summary", () => {
     async () => {
       const family = "👨‍👩‍👧‍👦";
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse(family.repeat(80));
+        return openRouterTextResponse(family.repeat(80));
       });
       const owner = await publicChatActor(context);
       const { actor } = owner;
@@ -1218,7 +1216,7 @@ describe("thread activity summary", () => {
       const longPrompt = "P".repeat(800);
       const run = await startTrackedRun(longPrompt);
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Reviewing recent tool output");
+        return openRouterTextResponse("Reviewing recent tool output");
       });
 
       const entries = Array.from({ length: 16 }, (_, offset) => {
@@ -1294,7 +1292,7 @@ describe("thread activity summary", () => {
       // The Runner prompt leads with context the member did not type.
       expect(run.execution.prompt).toMatch(/^# Referenced conversations/);
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Comparing launch numbers");
+        return openRouterTextResponse("Comparing launch numbers");
       });
       returnRunnerActivity(run.runId, {
         name: "search",
@@ -1322,7 +1320,7 @@ describe("thread activity summary", () => {
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
       const requests = mockSummaryModel(() => {
-        return vertexTextResponse("Should not be called");
+        return openRouterTextResponse("Should not be called");
       });
 
       const makeEntry = (sequence: number, excerpt: string) => {
@@ -1406,11 +1404,10 @@ describe("thread activity summary", () => {
 
   it("pf-350 hides another member's, another workspace's, or a missing thread's follow-up before asking the model", async () => {
     const modelCalls: string[] = [];
-    mockGoogleText();
     server.use(
-      http.post(VERTEX_TEXT_URL, ({ request }) => {
+      http.post(OPENROUTER_URL, ({ request }) => {
         modelCalls.push(request.url);
-        return vertexTextResponse(
+        return openRouterTextResponse(
           JSON.stringify({ prompt: "Should never be requested", kind: "talk" }),
         );
       }),

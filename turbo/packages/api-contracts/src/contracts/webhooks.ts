@@ -335,7 +335,11 @@ const webhookCompleteBodySchema = object({
   // because a run that fails before sandbox creation has no sandbox. The API
   // accepts it for runner compatibility and does not store it.
   sandboxId: string().max(255).optional(),
-  completion: runCompletionMetadataSchema.optional(),
+  // Keep the full identity variant until older Guests and their callbacks drain.
+  completion: union([
+    runCompletionMetadataSchema,
+    runCompletionMetadataSchema.pick({ storageOutputs: true }),
+  ]).optional(),
 });
 
 /**

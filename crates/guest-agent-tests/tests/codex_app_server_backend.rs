@@ -149,8 +149,6 @@ async fn codex_app_server_backend_runs_initial_turn_and_synthesizes_thread_start
             "timing telemetry must not contain {excluded:?}: {serialized_timings}"
         );
     }
-    let stored_id = std::fs::read_to_string(runtime.paths.session_id_file())?;
-    assert_eq!(stored_id, thread_id);
 
     let session_events = read_codex_session_history_events(&runtime, thread_id)?;
     let input_event = session_events

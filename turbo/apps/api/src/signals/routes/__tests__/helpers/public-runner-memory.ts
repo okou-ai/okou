@@ -7,6 +7,7 @@ import { server } from "../../../../mocks/server";
 import { mockOptionalEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { createBddApi, type ApiTestUserOptions } from "./api-bdd";
+import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
 import { createFirewallApi } from "./api-bdd-firewall";
@@ -37,7 +38,7 @@ export function memoryFilesArchive(
   return gzipSync(Buffer.concat(blocks));
 }
 
-/** Ordinary storage owners originate in paid onboarding and dispatched Runs. */
+/** Storage owners come from workspace onboarding and dispatched Runs. */
 export function createPublicRunnerMemory(
   context: TestContext,
   options: ApiTestUserOptions = {},
@@ -45,6 +46,7 @@ export function createPublicRunnerMemory(
   const fixture = createPublicFirewallFixture(context, options);
   const api = createRunsApi(context);
   const bdd = createBddApi(context);
+  const chat = createChatFilesBddApi(context);
   const webhooks = createWebhookCallbackApi(context);
   const objects = new Map<string, Buffer>();
   function installObjects() {
@@ -104,11 +106,9 @@ export function createPublicRunnerMemory(
         : fixture.actor;
     const [group] = await Promise.all([
       api.configureRunnerGroup(),
-      fixture.fund(admin),
+      bdd.bootstrapLimitedFreeOnboarding(admin),
     ]);
-    await api.ensurePersonalSubscriptionModel(fixture.actor, {
-      model: "claude-fable-5-1",
-    });
+    await api.connectClaudeSubscription(fixture.actor);
     createFirewallApi(context).seedClerkDirectory(fixture.actor);
     if (admin.userId !== fixture.actor.userId) {
       await bdd.completeOnboarding(fixture.actor);
@@ -116,7 +116,7 @@ export function createPublicRunnerMemory(
     return group;
   }
   async function enqueue(prompt: string, model = "claude-fable-5-1") {
-    const run = await api.createThreadRun(fixture.actor, {
+    const run = await chat.sendAndLaunch(fixture.actor, {
       prompt,
       // The Memory owner selects their own connected subscription;
       // the organization admin's personal credentials are never borrowed.

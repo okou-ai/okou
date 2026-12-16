@@ -8,6 +8,7 @@ from functools import cached_property
 from pathlib import Path
 
 import addon_process_logging
+import connector_runtime_metadata
 import matching
 import registry_firewalls
 import registry_observation
@@ -30,6 +31,21 @@ MAX_REGISTRY_BYTES = 16 * 1024 * 1024
 
 class RegistrySandboxInfo(dict):
     """Published sandbox mapping with private process-local ownership state."""
+
+    @cached_property
+    def connector_ids(self) -> dict[str, str]:
+        """Use only registered connector owners, never account IDs or model firewalls."""
+        ids = {}
+        for firewall in self.get("firewalls") or ():
+            kind = connector_runtime_metadata.connector_runtime_kind(firewall)
+            name = firewall.get("name")
+            if not isinstance(name, str) or not name:
+                continue
+            if kind == "builtin":
+                ids[name] = name
+            elif kind == "custom":
+                ids[name] = f"custom:{firewall['customConnectorId']}"
+        return ids
 
     @cached_property
     def active_firewall_names(self) -> frozenset[str]:

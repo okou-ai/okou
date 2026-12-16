@@ -86,6 +86,7 @@
     <string name="chat_rename_save_failed">Tidak dapat menyimpan. Perubahan Anda masih tersimpan di formulir.</string>
     <string name="chat_rename_required">Masukkan nama.</string>
     <string name="inline_image_loading">Memuat gambar…</string>
+    <string name="inline_image_loading_short">Memuat</string>
     <string name="inline_image_no_thumbnail">Thumbnail tidak tersedia</string>
     <string name="inline_image_unavailable">Gambar tidak tersedia</string>
     <string name="inline_video_loading">Memuat video…</string>

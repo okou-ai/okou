@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import type { ActivityCursor } from "@okouai/api-contracts/validators/run-diagnostics";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -6,97 +7,17 @@ import { resolveRunnerControlTarget } from "../external/runner-control";
 import { fetchRunnerActivitySnapshot } from "./chat-activity-summary.service";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 import { projectUserMessage } from "./chat-user-message.service";
-import { AUTO_RUN_KEY_VENDOR } from "@okouai/core/auto-run-model";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
-import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
-import { object, string, uuid } from "zod";
+import { object, string } from "zod";
 import { generateActivityTasks } from "../external/activity-tasks";
 import { db$ } from "../external/db";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
 
 const toolInput = object({
-  command: string().optional(),
-  cmd: string().optional(),
   description: string().optional(),
 });
-const names = Object.freeze([
-  ["slack", "Slack"],
-  ["github", "GitHub"],
-  ["discord", "Discord"],
-  ["telegram", "Telegram"],
-  ["feishu", "Feishu"],
-  ["lark", "Lark"],
-  ["teams", "Microsoft Teams"],
-  ["imessage", "iMessage"],
-  ["whatsapp", "WhatsApp"],
-  ["wechat", "WeChat"],
-] as const);
-
-function invocation(name: string, excerpt: string) {
-  if (!/^(?:bash|exec_command|run_command|shell|command)$/iu.test(name)) {
-    return;
-  }
-  const parsed = toolInput.safeParse(safeJsonParse(excerpt)).data;
-  const line = (parsed?.command ?? parsed?.cmd ?? excerpt).trim();
-  if (/[;&|`$\n]/u.test(line) || /(?:^|\s)--help\b/u.test(line)) {
-    return;
-  }
-  // Codex command_execution stores the shell invocation as plain text.
-  return /^(?:\/bin\/)?(?:ba|z)?sh -lc (["'])(.+)\1$/u.exec(line)?.[2] ?? line;
-}
-
-function resources(entries: RunActivityEntries, previous: readonly string[]) {
-  const connectors = new Set(previous);
-  const connections = new Set<string>();
-  const results = new Set(
-    entries
-      .filter((e) => {
-        return e.kind === "result";
-      })
-      .map((e) => {
-        return e.callId;
-      }),
-  );
-  for (const e of entries) {
-    if (e.kind !== "tool") {
-      continue;
-    }
-    const line = invocation(e.name, e.excerpt);
-    if (!line) {
-      continue;
-    }
-    const action = /^okou\s+([a-z]+)\s+[a-z]/u.exec(line)?.[1];
-    const name = action
-      ? names.find(([slug]) => {
-          return slug === action;
-        })?.[1]
-      : undefined;
-    if (/^gh\s+(?:api|pr|issue|repo|run|release|workflow)\s/u.test(line)) {
-      connectors.add("GitHub");
-    }
-    if (name) {
-      connectors.add(name);
-    }
-    if (
-      // command_execution has the same shape on start and completion.
-      e.name === "command" ||
-      !e.callId ||
-      results.has(e.callId) ||
-      !/^okou\s+remote\s+(?:exec|upload|download|pipe|screenshot)\s/u.test(line)
-    ) {
-      continue;
-    }
-    const id = uuid().safeParse(
-      /\s--connection-id[=\s]+([\da-f-]+)(?:\s|$)/iu.exec(line)?.[1],
-    );
-    if (id.success) {
-      connections.add(id.data);
-    }
-  }
-  return { connectors: [...connectors], connections: [...connections] };
-}
 
 // Do not forward command lines, raw results or account identifiers to the model.
 function evidence(entries: RunActivityEntries) {
@@ -137,13 +58,9 @@ const tasks$ = command(
     previous: ActivityCursor | undefined,
     signal: AbortSignal,
   ) => {
-    const [key] = await get(db$)
-      .select({ key: builtInModelKeys.apiKey })
-      .from(builtInModelKeys)
-      .where(eq(builtInModelKeys.vendor, AUTO_RUN_KEY_VENDOR))
-      .limit(1);
+    const key = await get(openRouterKey$);
     signal.throwIfAborted();
-    if (!key?.key) {
+    if (!key) {
       return null;
     }
     const boundary =
@@ -158,7 +75,7 @@ const tasks$ = command(
     const events = evidence(entries.slice(start));
     const result = await settleIncludingAbort(
       generateActivityTasks(
-        key.key,
+        key,
         {
           goal,
           previous: previous?.panel.tasks,
@@ -248,7 +165,7 @@ export const readSandboxActivity$ = command(
 );
 
 function nextCursor(
-  { revision, entries }: { revision: string; entries: RunActivityEntries },
+  { revision }: { revision: string },
   nativePlan: boolean,
   last: RunActivityEntries[number],
   previous: ActivityCursor | undefined,
@@ -266,7 +183,10 @@ function nextCursor(
         : (previous?.applied ?? null),
     panel: {
       tasks: tasks ?? previous?.panel.tasks ?? [],
-      ...resources(entries, previous?.panel.connectors ?? []),
+      // Preserve the cursor shape for deployed publishers. Live resources
+      // belong to the Guest and never enter task inference.
+      connectors: [],
+      connections: [],
     },
   };
 }

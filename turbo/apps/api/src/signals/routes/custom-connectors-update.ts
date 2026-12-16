@@ -1,4 +1,3 @@
-import { customConnectorSharing } from "../services/custom-connector-access";
 import { command } from "ccstate";
 import { customConnectorByIdContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
@@ -13,23 +12,8 @@ import {
 import { notFound } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
-const adminRequired = Object.freeze({
-  status: 403 as const,
-  body: Object.freeze({
-    error: Object.freeze({
-      message: "Only org admins can update custom connectors",
-      code: "FORBIDDEN",
-    }),
-  }),
-});
-
 const updateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const sharing = await get(customConnectorSharing(auth));
-  signal.throwIfAborted();
-  if (!sharing && auth.orgRole !== "admin") {
-    return adminRequired;
-  }
 
   const params = get(pathParamsOf(customConnectorByIdContract.update));
   const bodyResult = await get(
@@ -44,7 +28,6 @@ const updateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     {
       orgId: auth.orgId,
       userId: auth.userId,
-      sharing,
       id: params.id,
       input: bodyResult.data,
     },
@@ -71,9 +54,6 @@ const updateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
 const shareInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (!(await get(customConnectorSharing(auth)))) {
-    return notFound("Custom connector sharing is unavailable");
-  }
   const params = get(pathParamsOf(customConnectorByIdContract.share));
   const body = await get(bodyResultOf(customConnectorByIdContract.share));
   signal.throwIfAborted();

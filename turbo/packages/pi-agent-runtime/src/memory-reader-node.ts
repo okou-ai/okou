@@ -11,7 +11,6 @@ import { Type } from "typebox";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { USER_PROFILE_PATH } from "@okouai/api-contracts/contracts/memory-reader";
 
-const PI_MEMORY_ROOT = "/home/user/.pi/agent/memory";
 const PI_MEMORY_SUMMARY_FILE = "memory_summary.md";
 const PI_MEMORY_INDEX_FILE = "MEMORY.md";
 const PI_MEMORY_SUMMARY_SOURCE_BYTES = 64 * 1024;
@@ -462,7 +461,7 @@ export async function createPiMemoryReader(root: string) {
           "## Personal Memory recall",
           CONTEXT,
           `Read the user profile directly with memories_read on ${USER_PROFILE_PATH}. For other prior context, use memories_search, then memories_read on ${PI_MEMORY_INDEX_FILE} and only the referenced details you need. Skip these other lookups for self-contained requests. Absence from the summary does not establish that a fact is absent; search before claiming it is unavailable. Verify facts likely to have changed and disclose reliance on unverified Memory.`,
-          `All tool paths are relative to this Run's mounted Memory root (${PI_MEMORY_ROOT}). memories_list takes a directory; memories_search accepts a file or directory; memories_read takes a file. References resolve within the same selected version. Do not scan or inject the whole registry automatically.`,
+          `All tool paths are relative to this Run's mounted Memory root (${root}). memories_list takes a directory; memories_search accepts a file or directory; memories_read takes a file. References resolve within the same selected version. Do not scan or inject the whole registry automatically.`,
           excerpt
             ? `The following bounded excerpt of ${PI_MEMORY_SUMMARY_FILE} is recalled data:\n<personal_memory_summary>\n${excerpt}\n</personal_memory_summary>`
             : `No usable summary was loaded. ${PI_MEMORY_INDEX_FILE} and detail files may still be available through the read-only tools.`,

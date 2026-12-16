@@ -41,8 +41,10 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ComposerDocumentTemplateCategories,
+  ComposerImageTemplateCategories,
   ComposerTaskTemplates,
 } from "./composer-task-chips.tsx";
+import { ComposerPresentationRecommendations } from "./chat-composer.tsx";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
@@ -170,7 +172,8 @@ interface CapabilityTrayProps {
  * panel's top edge or from the foot of that line, never from a strip of empty
  * tint below it (see `CapabilityTrayBody`). The panel clips to its own
  * corners, so a cover scrolled into a rounded corner follows the curve.
- * Document and, when enabled, Website have their own category filters.
+ * Document always has categories. Presentation, Image and Website each use
+ * their own switch.
  */
 export function CapabilityTray({
   signals,
@@ -181,9 +184,16 @@ export function CapabilityTray({
   const switches = useLastLoadable(featureSwitches$);
   const offered = useGet(signals.taskChips.home.kindTabs$);
   const kinds = useTrayKinds(signals, selected);
-  if (selected === "website" && switches.state === "loading") {
+  // Wait only for panels whose initial layout depends on a rollout switch.
+  if (
+    switches.state === "loading" &&
+    ["image", "website", "presentation"].includes(selected)
+  ) {
     return null;
   }
+  const imageCategories =
+    switches.state === "hasData" &&
+    switches.data[FeatureSwitchKey.ComposerImageCategories];
   const websiteCategories =
     switches.state === "hasData" &&
     switches.data[FeatureSwitchKey.ComposerWebsiteCategories];
@@ -204,6 +214,8 @@ export function CapabilityTray({
       <HomeExploreSuggestions signals={signals} kind={selected} />
     ) : selected === "document" ? (
       <ComposerDocumentTemplateCategories signals={signals} />
+    ) : selected === "image" && imageCategories ? (
+      <ComposerImageTemplateCategories signals={signals} />
     ) : selected === "website" && websiteCategories ? (
       <ComposerWebsiteExamples signals={signals} />
     ) : (
@@ -224,6 +236,7 @@ export function CapabilityTray({
             // window, starts 4px under its line: the line is taller than the
             // name, so that is 14px under the name itself.
             "gap-1 overflow-hidden pt-2",
+            selected === "presentation" && "ring-1 ring-inset ring-border",
           )}
         >
           {/* The name starts on the covers' left edge; the close control ends
@@ -380,6 +393,11 @@ function CapabilityChoices({
   readonly selected: Exclude<HomeTask, HomeExploreKind | "document">;
   readonly under: "edge" | "title";
 }) {
+  if (selected === "presentation") {
+    return (
+      <ComposerPresentationRecommendations signals={signals} under={under} />
+    );
+  }
   return (
     <CapabilityTrayBody key={selected} under={under}>
       {selected === "workflow" ? (

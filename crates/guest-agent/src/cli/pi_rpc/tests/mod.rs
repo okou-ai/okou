@@ -936,7 +936,7 @@ fn failed_tools_and_independent_quota_failure_reach_a_terminal_error() {
 }
 
 #[test]
-fn projection_validates_get_state_session_identity() {
+fn projection_keeps_legacy_correlation_independent_of_sdk_session() {
     let (responses, mut rx) = response_channel();
     let mut projection = PiRpcProjection::new("run", "session");
     let event = projection
@@ -947,7 +947,7 @@ fn projection_validates_get_state_session_identity() {
                     "command": "get_state",
                     "success": true,
                     "data": {
-                        "sessionId": "session",
+                        "sessionId": "sdk-created" ,
                         "sessionFile": "/home/user/.pi/agent/sessions/--home-user-workspace--/session.jsonl",
                     },
                 }),

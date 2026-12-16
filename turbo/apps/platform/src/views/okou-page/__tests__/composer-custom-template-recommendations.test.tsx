@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import userEvent from "@testing-library/user-event";
@@ -47,6 +48,31 @@ function catalog() {
   });
   return entries;
 }
+
+test("Image keeps shared templates in All and limits Custom to the member's own styles", async () => {
+  catalog();
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerImageCategories]: true,
+    },
+  });
+  click(await findAction("button", "Image"));
+  const shelf = await screen.findByRole("group", { name: "Image styles" });
+  await findAction("button", "Team illustration", shelf);
+  click(await findAction("tab", "Custom", shelf));
+  const custom = await within(shelf).findByRole("tabpanel", { name: "Custom" });
+  expect(queryAction("button", "Team illustration", custom)).toBeNull();
+  expect(within(custom).queryByLabelText("Import your own")).toBeNull();
+  click(await findAction("button", "My illustration", custom));
+  await waitFor(() => {
+    expect(screen.getByLabelText("Message")).toHaveTextContent(
+      "My illustration",
+    );
+  });
+});
+
 const choices = [
   [
     "Presentation",

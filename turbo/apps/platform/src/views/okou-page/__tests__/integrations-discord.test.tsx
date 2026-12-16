@@ -573,7 +573,8 @@ test("integrations-discord-039 the Works root becomes interactive only after Dis
   });
   const page = await startPage({ context, path: "/works", auth: harbor.auth });
   await screen.findByText(/Okou HQ/u);
-  expect(within(card()).getByText(description)).toBeInTheDocument();
+  expect(card().querySelector('[aria-busy="true"]')).toBeInTheDocument();
+  expect(within(card()).queryByText(description)).not.toBeInTheDocument();
   expect(bootstrapSkeleton()).not.toHaveAttribute("aria-hidden", "true");
   expect(document.getElementById("root")).toHaveAttribute("inert");
   expect(card().querySelector("button")).toBeNull();

@@ -1,3 +1,4 @@
+import { createAmbientPreview } from "./ambient-preview.ts";
 import type {
   BuiltinDocumentTemplateItem,
   BuiltinWebsiteTemplateItem,
@@ -136,6 +137,7 @@ function createTemplatePreviewSignals(
     }),
   );
   return {
+    ambient: createAmbientPreview(closeTemplatePreview$),
     templatePreviewKind$,
     templatePreviewMounted$,
     templatePreviewOpen$,

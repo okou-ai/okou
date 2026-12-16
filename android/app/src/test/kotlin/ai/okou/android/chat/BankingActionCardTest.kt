@@ -355,7 +355,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 api.connectUrl = "https://credential@connect.finicity.com/fixture"
                 compose.onNodeWithText("Connect bank").performClick()
                 compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t update access. Your selection is kept."),
+                    hasText("Couldn’t start bank connection. Try again."),
                     5_000,
                 )
                 assertEquals(1, unavailable.get())
@@ -758,7 +758,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.onNodeWithText("Revoke").performClick()
                 compose.onAllNodesWithText("Revoke").onLast().performClick()
                 compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t update access. Your selection is kept."),
+                    hasText("Couldn’t revoke banking access. Try again."),
                     5_000,
                 )
                 compose.waitUntil(5_000) {
@@ -811,7 +811,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.onAllNodesWithText("Revoke").onLast().performClick()
                 compose.waitUntil(5_000) {
                     compose
-                        .onAllNodesWithText("Couldn’t update access. Your selection is kept.")
+                        .onAllNodesWithText("Couldn’t revoke banking access. Try again.")
                         .fetchSemanticsNodes()
                         .size == 2
                 }
@@ -1128,7 +1128,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.onNodeWithTag("banking-action-card").assertDoesNotExist()
                 compose.onNodeWithText("Repair").performClick()
                 compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t update access. Your selection is kept."),
+                    hasText("Couldn’t start bank connection. Try again."),
                     5_000,
                 )
                 compose.waitUntil(5_000) { reported == listOf(bankingRequest.threadId) }

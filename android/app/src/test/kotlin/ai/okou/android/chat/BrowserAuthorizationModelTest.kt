@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.TestChatComposerService
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.BrowserAuthorizationRequest
@@ -14,6 +13,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,8 +28,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -39,26 +38,31 @@ internal class BrowserAuthorizationModelTest {
     private val browserId = "11111111-1111-4111-8111-111111111111"
 
     @Test
-    fun prunesAnOffscreenReadWhenItSettlesAndRetriesApplySafelyAfterFailure() = runTest {
+    fun cancelsAnOffscreenReadImmediatelyAndRetriesApplySafelyAfterFailure() = runTest {
         val loading = ConversationWorkspaceRequest.Browser("visible-request", thread, null)
-        MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(400))
-            val api =
-                ApiClient(
-                    server.url("/"),
-                    { "fixture-token" },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
-                )
-            api.use {
-                withModel(service = WorkspaceConversationActionService(api)) { model ->
-                    model.activate(loading)
-                    model.deactivate(loading)
-                    assertEquals(ApprovalState.Reading, model.state.value[loading]?.approval)
-                    model.state.first { loading !in it }
-                    assertEquals(1, server.requestCount)
-                }
-            }
+        val readStarted = CompletableDeferred<Unit>()
+        val holdRead = CompletableDeferred<BrowserAuthorizationRequest>()
+        var cancelled = false
+        val blockingService =
+            fakeService(
+                read = {
+                    readStarted.complete(Unit)
+                    try {
+                        holdRead.await()
+                    } finally {
+                        cancelled = true
+                    }
+                },
+            )
+        withModel(service = blockingService) { model ->
+            model.activate(loading)
+            runCurrent()
+            readStarted.await()
+            assertEquals(ApprovalState.Reading, model.state.value[loading]?.approval)
+            model.deactivate(loading)
+            runCurrent()
+            assertEquals(true, cancelled)
+            assertEquals(null, model.state.value[loading])
         }
 
         val uncertain = ConversationWorkspaceRequest.Browser("uncertain", thread, "Continue")
@@ -114,8 +118,8 @@ internal class BrowserAuthorizationModelTest {
             assertEquals(FollowupState.Sent, model.state.value[uncertain]?.followup)
             assertEquals(listOf(browserId), sent)
 
-            // Failed resync read transitions ApplyFailed to ReadFailed; successful resync
-            // confirming completion offers Continue without auto-sending.
+            // Failed resync read preserves ApplyFailed; successful resync confirming
+            // completion offers Continue without auto-sending.
             failAllow = true
             model.activate(resynced)
             runCurrent()
@@ -126,7 +130,8 @@ internal class BrowserAuthorizationModelTest {
             failRead = true
             check(invalidations.tryEmit(ChatChanges(resync = true)))
             advanceUntilIdle()
-            assertEquals(ApprovalState.ReadFailed, model.state.value[resynced]?.approval)
+            assertEquals(ApprovalState.ApplyFailed, model.state.value[resynced]?.approval)
+            assertEquals(false, model.state.value[resynced]?.reading)
 
             failRead = false
             authorized += resynced.token
@@ -433,6 +438,140 @@ internal class BrowserAuthorizationModelTest {
                 model.state.value[request],
             )
             assertEquals(FollowupState.Revoked, model.observe(request).first().followup)
+        }
+    }
+
+    @Test
+    fun refreshFailurePreservesUsableStateWhileInitialReadFailureShowsReadFailed() = runTest {
+        val request = ConversationWorkspaceRequest.Browser("refresh-token", thread, "Continue")
+        val invalidations = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        var failRead = true
+        var authorized = false
+        var holdRead: CompletableDeferred<Unit>? = null
+        val service =
+            fakeService(
+                read = {
+                    holdRead?.await()
+                    if (failRead) throw ApiFailure.Http(400, null, null, null)
+                    BrowserAuthorizationRequest(
+                        id = browserId,
+                        chatThreadId = thread,
+                        expiresAt = "2026-12-08T01:00:00Z",
+                        completedAt = if (authorized) "2026-12-08T00:00:00Z" else null,
+                        cloudBrowserEnabled = authorized,
+                    )
+                },
+            )
+        withModel(service = service, invalidations = invalidations) { model ->
+            model.activate(request)
+            advanceUntilIdle()
+            assertEquals(
+                Entry(ApprovalState.ReadFailed, browserId = null, reading = false),
+                model.state.value[request],
+            )
+
+            failRead = false
+            check(invalidations.tryEmit(ChatChanges(resync = true)))
+            advanceUntilIdle()
+            assertEquals(
+                Entry(ApprovalState.Ready, browserId, reading = false),
+                model.state.value[request],
+            )
+
+            // Refresh in-flight keeps Ready visible with reading = true; refresh failure preserves
+            // Ready.
+            val refreshGate = CompletableDeferred<Unit>()
+            holdRead = refreshGate
+            failRead = true
+            check(invalidations.tryEmit(ChatChanges(resync = true)))
+            runCurrent()
+            assertEquals(
+                Entry(ApprovalState.Ready, browserId, reading = true),
+                model.state.value[request],
+            )
+            refreshGate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(
+                Entry(ApprovalState.Ready, browserId, reading = false),
+                model.state.value[request],
+            )
+
+            // Refresh failure on Authorized (pending Continue) also preserves Authorized.
+            holdRead = null
+            failRead = false
+            authorized = true
+            check(invalidations.tryEmit(ChatChanges(resync = true)))
+            advanceUntilIdle()
+            assertEquals(
+                Entry(ApprovalState.Authorized, browserId, FollowupState.Idle, reading = false),
+                model.state.value[request],
+            )
+
+            failRead = true
+            check(invalidations.tryEmit(ChatChanges(resync = true)))
+            advanceUntilIdle()
+            assertEquals(
+                Entry(ApprovalState.Authorized, browserId, FollowupState.Idle, reading = false),
+                model.state.value[request],
+            )
+        }
+    }
+
+    @Test
+    fun cancelledReadFailureDoesNotClobberReactivatedRead() = runTest {
+        val request = ConversationWorkspaceRequest.Browser("cancel-race", thread, "Continue")
+        var calls = 0
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val releaseSecond = CompletableDeferred<Unit>()
+        val service =
+            fakeService(
+                read = {
+                    if (++calls == 1) {
+                        firstStarted.complete(Unit)
+                        withContext(NonCancellable) {
+                            releaseFirst.await()
+                            throw ApiFailure.Http(400, null, null, null)
+                        }
+                    } else {
+                        secondStarted.complete(Unit)
+                        releaseSecond.await()
+                        BrowserAuthorizationRequest(
+                            id = browserId,
+                            chatThreadId = thread,
+                            expiresAt = "2026-12-08T01:00:00Z",
+                            completedAt = null,
+                            cloudBrowserEnabled = false,
+                        )
+                    }
+                },
+            )
+        withModel(service = service) { model ->
+            model.activate(request)
+            runCurrent()
+            firstStarted.await()
+
+            model.deactivate(request)
+            runCurrent()
+            assertEquals(null, model.state.value[request])
+
+            model.activate(request)
+            runCurrent()
+            secondStarted.await()
+            assertEquals(Entry(ApprovalState.Reading, reading = true), model.state.value[request])
+
+            // Cancelled first read throws ApiFailure after second read starts; must be ignored.
+            releaseFirst.complete(Unit)
+            runCurrent()
+            assertEquals(Entry(ApprovalState.Reading, reading = true), model.state.value[request])
+
+            releaseSecond.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(
+                Entry(ApprovalState.Ready, browserId, reading = false),
+                model.state.value[request],
+            )
         }
     }
 

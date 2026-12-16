@@ -1,10 +1,11 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { RETIRED_WORKFLOW_RUN_MESSAGE } from "./official-workflow-constants";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import {
   workflowUserAutomationThreads,
   workflows,
 } from "@okouai/db/schema/workflow";
-import { and, eq, getTableColumns, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 
@@ -12,15 +13,12 @@ import {
   modelSettingsSchema,
   type ModelSettings,
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
+
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
 import { randomUUID } from "node:crypto";
 import { db$, writeDb$ } from "../external/db";
-import {
-  chatThreadEventInsertSql,
-  chatThreadServiceTierFromCodex,
-} from "./chat-thread-event.service";
+
 import {
   resolveDefaultModelFirstPin$,
   type DefaultModelFirstPin,
@@ -152,34 +150,6 @@ export function preparedWorkflowThreadValues(
   };
 }
 
-/** Preserve column encoders and omitted defaults in the gated INSERT SELECT. */
-export function workflowThreadInsertFromBindingSql(
-  thread: ReturnType<typeof preparedWorkflowThreadValues>,
-  onlyThreadId?: string,
-) {
-  const columns = getTableColumns(chatThreads);
-  const entries = (Object.keys(thread) as (keyof typeof thread)[]).map(
-    (key) => {
-      return { key, column: columns[key], value: thread[key] };
-    },
-  );
-  const names = entries.map(({ column }) => {
-    return sql.identifier(column.name);
-  });
-  const values = entries.map(({ key, column, value }) => {
-    return key === "id"
-      ? sql`accepted_binding.chat_thread_id`
-      : sql.param(value, column);
-  });
-  const gate =
-    onlyThreadId === undefined
-      ? sql.empty()
-      : sql`WHERE accepted_binding.chat_thread_id = ${sql.param(onlyThreadId, chatThreads.id)}`;
-  return sql`INSERT INTO ${chatThreads} (${sql.join(names, sql`, `)})
-    SELECT ${sql.join(values, sql`, `)} FROM accepted_binding ${gate}
-    RETURNING id`;
-}
-
 const createdWorkflowThreadRowSchema = object({ id: uuid() });
 
 /** Lazy trigger repair owns its complete binding, thread and event publication. */
@@ -222,26 +192,14 @@ export const ensureWorkflowUserAutomationThread$ = command(
       .returning({ chatThreadId: workflowUserAutomationThreads.chatThreadId });
     // One binding mutation owns the publication. Its forward thread FK is
     // satisfied at statement end; RETURNING gates every dependent write.
-    const publication = chatThreadEventInsertSql(
-      {
-        kind: "created",
-        hidden: preparation.hidden,
-        orgId: args.orgId,
-        userId: args.userId,
-        chatThreadId: values.id,
-        title: values.title,
-        selectedModel: values.selectedModel,
-        modelSettings: values.modelSettings,
-        serviceTier: chatThreadServiceTierFromCodex(values.codexServiceTier),
-        createdAt: values.createdAt,
-      },
-      {
-        cte: sql`accepted_binding AS (${binding.getSQL()}),
-            inserted_thread AS (${workflowThreadInsertFromBindingSql(values)})`,
-        gate: sql`EXISTS (SELECT 1 FROM inserted_thread)`,
-        result: sql`SELECT id FROM inserted_thread`,
-      },
-    );
+    const mutation = chatThreadMutation({
+      kind: "insert",
+      name: "inserted_thread",
+      values: { ...values, id: sql`accepted_binding.chat_thread_id` },
+      source: sql`FROM accepted_binding`,
+      events: [{ kind: "created", hidden: values.hidden }],
+    });
+    const publication = sql`WITH accepted_binding AS (${binding.getSQL()}), ${mutation.sql} SELECT id FROM inserted_thread`;
     signal.throwIfAborted();
     const rows = parseRawRows(
       createdWorkflowThreadRowSchema,

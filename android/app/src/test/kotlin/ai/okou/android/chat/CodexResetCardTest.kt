@@ -318,6 +318,65 @@ class CodexResetCardTest {
         }
     }
 
+    @Test
+    fun refreshPreservesWarningNoticesAndApplyingKeepsDisabledButton() {
+        ChatListApiFixture().use { fixture ->
+            val credits = AtomicInteger(0)
+            val reads = AtomicInteger()
+            val refreshEntered = CountDownLatch(1)
+            val releaseRefresh = CountDownLatch(1)
+            val applyEntered = CountDownLatch(1)
+            val releaseApply = CountDownLatch(1)
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            fixture.commandResponse = { request ->
+                when (request.path) {
+                    "/api/me/subscriptions/$accountId" -> {
+                        val count = reads.incrementAndGet()
+                        if (count == 2) {
+                            refreshEntered.countDown()
+                            check(releaseRefresh.await(5, TimeUnit.SECONDS))
+                        }
+                        subscriptionResponse(credits.get())
+                    }
+                    "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
+                        applyEntered.countDown()
+                        check(releaseApply.await(5, TimeUnit.SECONDS))
+                        credits.set(0)
+                        jsonResponse("""{"outcome":"reset"}""")
+                    }
+                    else -> null
+                }
+            }
+            try {
+                render(fixture, "[Reset usage]($resetLink)", invalidations = changes)
+                val noCredits = "There are no reset credits available."
+                waitFor(noCredits)
+                val resetButton =
+                    hasText("Reset usage") and hasClickAction() and !hasAnyAncestor(isDialog())
+                compose.onNode(resetButton).assertDoesNotExist()
+
+                credits.set(1)
+                compose.runOnIdle { check(changes.tryEmit(Unit)) }
+                assertTrue(refreshEntered.await(5, TimeUnit.SECONDS))
+                compose.waitForIdle()
+                compose.onNodeWithText(noCredits).assertIsDisplayed()
+
+                releaseRefresh.countDown()
+                compose.waitUntilAtLeastOneExists(resetButton and isEnabled(), 10_000)
+
+                tap("Reset usage")
+                tap("Reset usage", fromDialog = true)
+                assertTrue(applyEntered.await(5, TimeUnit.SECONDS))
+                waitFor("Checking the original request…")
+                compose.onNode(resetButton).assertIsDisplayed().assertIsNotEnabled()
+            } finally {
+                releaseRefresh.countDown()
+                releaseApply.countDown()
+            }
+            waitFor("Codex usage reset")
+        }
+    }
+
     private fun assertStatusColor(text: String, expected: Color) {
         compose.onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
     }

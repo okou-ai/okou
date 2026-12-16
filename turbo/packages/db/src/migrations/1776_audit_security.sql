@@ -1,0 +1,2 @@
+ALTER TABLE "audit_events" DROP CONSTRAINT "chk_audit_events_type";--> statement-breakpoint
+ALTER TABLE "audit_events" ADD CONSTRAINT "chk_audit_events_type" CHECK ("audit_events"."type" IN ('connector', 'remote_device', 'security'));

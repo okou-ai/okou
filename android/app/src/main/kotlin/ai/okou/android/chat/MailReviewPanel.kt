@@ -59,7 +59,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -92,17 +91,6 @@ import kotlinx.coroutines.launch
 private val MailPanelRowShape = RoundedCornerShape(12.dp)
 private const val MailBatchPageSize = 20
 private const val MailBatchConfirmPreviewLimit = 3
-
-private enum class MailBatchFilter {
-    All,
-    Drafts,
-    Sent,
-}
-
-private data class MailBatchConfirmation(
-    val action: MailDraftModel.Write,
-    val drafts: List<Pair<String, MailDraft>>,
-)
 
 private data class MailReviewPage(val draftId: String?)
 
@@ -433,27 +421,36 @@ internal fun MailReviewPanel(
     val batchLink = review as? MailReviewLink.Batch
     val batchEntry = batchLink?.let { observeMailBatch(model, it.id, reviewing = true) }
     val batch = batchEntry?.batch
-    if (activated && batchLink != null) {
-        DisposableEffect(model, batchLink.id) {
-            onDispose { model.clearBatchActionResult(batchLink.id) }
+    val allBatchReviews = model.batchReviews.collectAsStateWithLifecycle()
+    val batchReview by
+        remember(allBatchReviews, batchLink?.id) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                batchLink?.let { allBatchReviews.value[it.id] } ?: MailDraftModel.BatchReviewState()
+            }
         }
+    val closePanel = {
+        batchLink?.let { model.closeBatchReview(it.id) }
+        dismiss()
     }
-    var openedBatch by remember(review) { mutableStateOf(batch != null) }
-    LaunchedEffect(review, batch != null) {
-        if (batch != null) openedBatch = true
+    val handleUnavailable = {
+        batchLink?.let { model.closeBatchReview(it.id) }
+        (onUnavailable ?: dismiss)()
     }
-    LaunchedWhenInteractive(review, batch != null, batchEntry?.unavailable) {
-        if (batch == null && batchEntry?.unavailable == true && !openedBatch)
-            (onUnavailable ?: dismiss)()
+    val openedBatch = batchReview.openedBatch || batch != null
+    LaunchedWhenInteractive(review, batch != null, batchEntry?.unavailable, openedBatch) {
+        if (batch == null && batchEntry?.unavailable == true && !openedBatch) handleUnavailable()
+    }
+    LaunchedWhenInteractive(review, batchReview.dismissBatchSendDisabled) {
+        if (batchReview.dismissBatchSendDisabled) closePanel()
     }
     val backFocus = remember { FocusRequester() }
-    var selected by remember(review) { mutableStateOf((review as? MailReviewLink.Single)?.id) }
-    var filter by remember(review) { mutableStateOf(MailBatchFilter.All) }
-    var requestedPage by remember(review) { mutableStateOf(0) }
-    var selectedIds by remember(review) { mutableStateOf<Set<String>>(emptySet()) }
-    var batchConfirmation by remember(review) { mutableStateOf<MailBatchConfirmation?>(null) }
-    var checkingBatchSwitch by remember(review) { mutableStateOf(false) }
-    var switchCheckFailed by remember(review) { mutableStateOf(false) }
+    val selected = (review as? MailReviewLink.Single)?.id ?: batchReview.selectedDraftId
+    val filter = batchReview.filter
+    val requestedPage = batchReview.requestedPage
+    val selectedIds = batchReview.selectedIds
+    val batchConfirmation = batchReview.confirmation
+    val checkingBatchSwitch = batchReview.checkingBatchSwitch
+    val switchCheckFailed = batchReview.switchCheckFailed
     val members = batch?.drafts.orEmpty()
     val memberById = remember(members) { members.associateBy { it.mailDraftId } }
     val allState = model.state.collectAsStateWithLifecycle()
@@ -485,7 +482,6 @@ internal fun MailReviewPanel(
             (pageStart + MailBatchPageSize).coerceAtMost(filteredMembers.size),
         )
     val batchScroll = key(review, filter, page) { rememberScrollState() }
-    val currentReview by rememberUpdatedState(review)
     var returnRow by remember(review) { mutableStateOf<String?>(null) }
     var focusedBatchOpen by remember(review) { mutableStateOf(false) }
     val id = selected
@@ -496,11 +492,11 @@ internal fun MailReviewPanel(
             else
                 buildList {
                     for (row in pageMembers) {
-                        if (row.available) add(row.mailDraftId)
+                        if (row.isAvailable) add(row.mailDraftId)
                     }
-                    if (member != null && member.available) add(member.mailDraftId)
+                    if (member != null && member.isAvailable) add(member.mailDraftId)
                     for (selectedId in selectedIds) {
-                        if (memberById[selectedId]?.available == true) add(selectedId)
+                        if (memberById[selectedId]?.isAvailable == true) add(selectedId)
                     }
                 }
                     .distinct()
@@ -515,7 +511,7 @@ internal fun MailReviewPanel(
             members
                 .filter { row ->
                     val item = memberEntries[row.mailDraftId]
-                    row.available &&
+                    row.isAvailable &&
                         item != null &&
                         item.canSend &&
                         row.effectiveStatus(item.draft) == MailDraftStatus.DRAFT
@@ -528,34 +524,6 @@ internal fun MailReviewPanel(
                 row.mailDraftId.takeIf { it in selectedIds && it in readyIds }
             }
         }
-    LaunchedEffect(bulkResult?.id) {
-        val cleared = bulkResult?.clearedIds
-        if (!cleared.isNullOrEmpty()) {
-            selectedIds = selectedIds - cleared
-        }
-    }
-    LaunchedEffect(memberById, memberEntries, selectedIds) {
-        if (selectedIds.isEmpty()) return@LaunchedEffect
-        val pruned =
-            selectedIds.filterTo(linkedSetOf()) { mailId ->
-                val row = memberById[mailId] ?: return@filterTo false
-                if (!row.available) return@filterTo false
-                val item = memberEntries[mailId]
-                if (item?.unavailable == true) return@filterTo false
-                if (
-                    item?.error == Error.SendUnconfirmed || item?.error == Error.DeleteUnconfirmed
-                ) {
-                    return@filterTo false
-                }
-                if (row.effectiveStatus(item?.draft) != MailDraftStatus.DRAFT) {
-                    return@filterTo false
-                }
-                val loaded = item?.draft
-                loaded == null ||
-                    (loaded.detailAvailable && !loaded.needsReconnect && loaded.hasRecipients())
-            }
-        if (pruned != selectedIds) selectedIds = pruned
-    }
     val entry = id?.let { if (it in ids) entries[it] else Entry(unavailable = true) }
     val draft = entry?.draft
     if (batchLink != null || !draft?.bounces.isNullOrEmpty()) {
@@ -607,7 +575,7 @@ internal fun MailReviewPanel(
             {
                 if (model.closeReconnect(id)) {
                     returnRow = id
-                    selected = null
+                    model.selectBatchDraft(batchLink.id, null)
                 }
             }
         } else null
@@ -679,18 +647,14 @@ internal fun MailReviewPanel(
                             ) {
                                 TextButton(
                                     onClick = {
-                                        switchCheckFailed = false
-                                        model.clearBatchActionResult(batchLink.id)
                                         val snapshot = effectiveSelectedIds.mapNotNull { mailId ->
                                             memberEntries[mailId]?.draft?.let { mailId to it }
                                         }
-                                        if (snapshot.isNotEmpty()) {
-                                            batchConfirmation =
-                                                MailBatchConfirmation(
-                                                    MailDraftModel.Write.Delete,
-                                                    snapshot,
-                                                )
-                                        }
+                                        model.openBatchConfirmation(
+                                            batchLink.id,
+                                            MailDraftModel.Write.Delete,
+                                            snapshot,
+                                        )
                                     },
                                     enabled = canAct,
                                     colors =
@@ -702,18 +666,14 @@ internal fun MailReviewPanel(
                                 }
                                 Button(
                                     onClick = {
-                                        switchCheckFailed = false
-                                        model.clearBatchActionResult(batchLink.id)
                                         val snapshot = effectiveSelectedIds.mapNotNull { mailId ->
                                             memberEntries[mailId]?.draft?.let { mailId to it }
                                         }
-                                        if (snapshot.isNotEmpty()) {
-                                            batchConfirmation =
-                                                MailBatchConfirmation(
-                                                    MailDraftModel.Write.Send,
-                                                    snapshot,
-                                                )
-                                        }
+                                        model.openBatchConfirmation(
+                                            batchLink.id,
+                                            MailDraftModel.Write.Send,
+                                            snapshot,
+                                        )
                                     },
                                     enabled = canAct,
                                 ) {
@@ -741,7 +701,7 @@ internal fun MailReviewPanel(
         pageKey = { it.draftId ?: review },
         pageDepth = { if (batchLink == null) null else if (it.draftId == null) 0 else 1 },
         title = title,
-        onDismiss = { if (id == null || model.closeReconnect(id)) dismiss() },
+        onDismiss = { if (id == null || model.closeReconnect(id)) closePanel() },
         modifier = Modifier.testTag("mail-review-panel"),
         actions = writeActions,
         pinActions = true,
@@ -825,13 +785,7 @@ internal fun MailReviewPanel(
                         ) {
                             FilterChip(
                                 selected = isSelected,
-                                onClick = {
-                                    if (filter != option) {
-                                        filter = option
-                                        requestedPage = 0
-                                        switchCheckFailed = false
-                                    }
-                                },
+                                onClick = { model.setBatchFilter(batchLink.id, option) },
                                 label = {
                                     Text(
                                         stringResource(
@@ -875,14 +829,11 @@ internal fun MailReviewPanel(
                                 enabled = selectAllEnabled,
                                 role = Role.Checkbox,
                                 onClick = {
-                                    switchCheckFailed = false
-                                    model.clearBatchActionResult(batchLink.id)
-                                    selectedIds =
-                                        if (selectAllState == ToggleableState.On) {
-                                            selectedIds - filterReadyIds.toSet()
-                                        } else {
-                                            selectedIds + filterReadyIds
-                                        }
+                                    model.toggleBatchSelectAll(
+                                        batchLink.id,
+                                        filterReadyIds,
+                                        selectAll = selectAllState != ToggleableState.On,
+                                    )
                                 },
                             )
                             .heightIn(min = 48.dp)
@@ -924,11 +875,14 @@ internal fun MailReviewPanel(
                 }
                 if (pageCount > 1) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { requestedPage = page - 1 }, enabled = page > 0) {
+                        TextButton(
+                            onClick = { model.setBatchPage(batchLink.id, page - 1) },
+                            enabled = page > 0,
+                        ) {
                             Text(stringResource(R.string.mail_review_previous_page))
                         }
                         TextButton(
-                            onClick = { requestedPage = page + 1 },
+                            onClick = { model.setBatchPage(batchLink.id, page + 1) },
                             enabled = page + 1 < pageCount,
                         ) {
                             Text(stringResource(R.string.mail_review_next_page))
@@ -958,7 +912,7 @@ internal fun MailReviewPanel(
                     val mailId = rowMember.mailDraftId
                     key(mailId) {
                         val item = entries[mailId]
-                        val available = rowMember.available && item?.unavailable != true
+                        val available = rowMember.isAvailable && item?.unavailable != true
                         val rowEffectiveStatus = rowMember.effectiveStatus(item?.draft)
                         val showCheckbox =
                             available &&
@@ -991,11 +945,11 @@ internal fun MailReviewPanel(
                                     Checkbox(
                                         checked = checked,
                                         onCheckedChange = { isChecked ->
-                                            switchCheckFailed = false
-                                            model.clearBatchActionResult(batchLink.id)
-                                            selectedIds =
-                                                if (isChecked) selectedIds + mailId
-                                                else selectedIds - mailId
+                                            model.toggleBatchSelection(
+                                                batchLink.id,
+                                                mailId,
+                                                isChecked,
+                                            )
                                         },
                                         enabled = ready && !bulkBusy,
                                         modifier =
@@ -1031,7 +985,7 @@ internal fun MailReviewPanel(
                                     if (available) {
                                         {
                                             model.refreshOnReviewEntry(mailId)
-                                            selected = mailId
+                                            model.selectBatchDraft(batchLink.id, mailId)
                                         }
                                     } else null,
                             )
@@ -1090,39 +1044,8 @@ internal fun MailReviewPanel(
                     confirmPending = checkingBatchSwitch,
                     confirmEnabled = confirmValid,
                     dismissEnabled = !checkingBatchSwitch,
-                    onDismiss = { if (!checkingBatchSwitch) batchConfirmation = null },
-                    onConfirm = {
-                        if (checkingBatchSwitch) return@OkouConfirmationDialog
-                        val confirmationIds = confirmation.drafts.map { it.first }
-                        val reviewedSnapshot = confirmation.drafts.toMap()
-                        checkingBatchSwitch = true
-                        scope.launch {
-                            try {
-                                val switchCheck = model.confirmBatchSendEnabled()
-                                if (currentReview != review) return@launch
-                                when (switchCheck) {
-                                    MailDraftModel.BatchSendSwitchCheck.Enabled -> {
-                                        batchConfirmation = null
-                                        model.sendBatch(
-                                            batchLink.id,
-                                            confirmationIds,
-                                            reviewedSnapshot,
-                                        )
-                                    }
-                                    MailDraftModel.BatchSendSwitchCheck.Disabled -> {
-                                        batchConfirmation = null
-                                        dismiss()
-                                    }
-                                    MailDraftModel.BatchSendSwitchCheck.Failed -> {
-                                        batchConfirmation = null
-                                        switchCheckFailed = true
-                                    }
-                                }
-                            } finally {
-                                checkingBatchSwitch = false
-                            }
-                        }
-                    },
+                    onDismiss = { model.dismissBatchConfirmation(batchLink.id) },
+                    onConfirm = { model.confirmAndSendBatch(batchLink.id) },
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (count == 1) {
@@ -1178,13 +1101,8 @@ internal fun MailReviewPanel(
                     confirm = stringResource(R.string.mail_review_discard),
                     destructive = true,
                     confirmEnabled = confirmValid,
-                    onDismiss = { batchConfirmation = null },
-                    onConfirm = {
-                        val confirmationIds = confirmation.drafts.map { it.first }
-                        val reviewedSnapshot = confirmation.drafts.toMap()
-                        batchConfirmation = null
-                        model.discardBatch(batchLink.id, confirmationIds, reviewedSnapshot)
-                    },
+                    onDismiss = { model.dismissBatchConfirmation(batchLink.id) },
+                    onConfirm = { model.confirmAndDiscardBatch(batchLink.id) },
                 ) {
                     Text(stringResource(R.string.mail_review_batch_discard_description))
                 }
@@ -1343,12 +1261,6 @@ private fun openMailDialer(context: Context, url: String): Boolean =
         false
     }
 
-private val MailDraftBatchDraftsItem.available: Boolean
-    get() = provider != null && status != null
-
-private fun MailDraft.hasRecipients(): Boolean =
-    to.isNotEmpty() || cc.isNotEmpty() || bcc.isNotEmpty()
-
 private fun MailDraftBatchDraftsItem.matchesFilter(
     filter: MailBatchFilter,
     entry: Entry?,
@@ -1357,9 +1269,9 @@ private fun MailDraftBatchDraftsItem.matchesFilter(
     return when (filter) {
         MailBatchFilter.All -> true
         MailBatchFilter.Drafts ->
-            available && entry?.unavailable != true && effective == MailDraftStatus.DRAFT
+            isAvailable && entry?.unavailable != true && effective == MailDraftStatus.DRAFT
         MailBatchFilter.Sent ->
-            available && entry?.unavailable != true && effective == MailDraftStatus.SENT
+            isAvailable && entry?.unavailable != true && effective == MailDraftStatus.SENT
     }
 }
 
@@ -1372,7 +1284,7 @@ private fun mailBatchRowStatusLabel(
     val draft = entry?.draft
     val status = member.effectiveStatus(draft)
     return when {
-        entry?.unavailable == true || !member.available -> R.string.mail_review_unavailable
+        entry?.unavailable == true || !member.isAvailable -> R.string.mail_review_unavailable
         entry?.writing == MailDraftModel.Write.Send -> R.string.mail_review_sending
         entry?.writing == MailDraftModel.Write.Delete -> R.string.mail_review_deleting
         status == null ->
@@ -1498,7 +1410,8 @@ private fun mailDraftStatusLabel(
     val draft = entry?.draft
     val status = member.effectiveStatus(draft)
     return when {
-        entry?.unavailable == true || member?.available == false -> R.string.mail_review_unavailable
+        entry?.unavailable == true || member?.isAvailable == false ->
+            R.string.mail_review_unavailable
         entry?.writing == MailDraftModel.Write.Send -> R.string.mail_review_sending
         entry?.writing == MailDraftModel.Write.Delete -> R.string.mail_review_deleting
         status == null ->

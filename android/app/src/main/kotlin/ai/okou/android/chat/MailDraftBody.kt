@@ -1,11 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberPreparationSkeleton
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.style.BulletSpan
@@ -17,8 +19,16 @@ import android.text.style.StyleSpan
 import android.text.style.URLSpan
 import android.text.style.UnderlineSpan
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,13 +40,20 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -44,6 +61,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -393,7 +411,7 @@ private fun MailInlineImage(
                 contentScale = ContentScale.Inside,
             )
         } else {
-            Text(stringResource(R.string.inline_image_loading))
+            Spacer(Modifier.fillMaxWidth().height(MailInlineImagePlaceholderHeight))
         }
         return
     }
@@ -423,9 +441,58 @@ private fun MailInlineImage(
         label,
         Modifier.heightIn(max = 280.dp),
         contentScale = ContentScale.Inside,
-        loading = { Text(stringResource(R.string.inline_image_loading)) },
-        error = { Text(stringResource(R.string.inline_image_unavailable)) },
+        loading = { MailInlineImageLoading(cacheKey) },
+        error = { MailInlineImageUnavailable() },
     )
+}
+
+private val MailInlineImagePlaceholderHeight = 160.dp
+
+@Composable
+private fun MailInlineImageLoading(cacheKey: String) {
+    val visible = rememberPreparationSkeleton(preparing = true, preparationScope = cacheKey)
+    val interactive = LocalDestinationInteractive.current
+    if (!visible) {
+        Spacer(Modifier.fillMaxWidth().height(MailInlineImagePlaceholderHeight))
+        return
+    }
+    val loadingLabel = stringResource(R.string.inline_image_loading)
+    ChatSkeletonBlock(
+        Modifier.fillMaxWidth()
+            .height(MailInlineImagePlaceholderHeight)
+            .semantics {
+                contentDescription = loadingLabel
+                if (interactive) liveRegion = LiveRegionMode.Polite
+            }
+            .testTag("mail_inline_image_loading"),
+    )
+}
+
+@Composable
+private fun MailInlineImageUnavailable() {
+    val interactive = LocalDestinationInteractive.current
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier.fillMaxWidth()
+            .heightIn(min = MailInlineImagePlaceholderHeight)
+            .testTag("mail_inline_image_unavailable")
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            stringResource(R.string.inline_image_unavailable),
+            modifier =
+                if (interactive) {
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                } else Modifier,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 internal fun MailDraftAttachment.resolvedContentType(): String =

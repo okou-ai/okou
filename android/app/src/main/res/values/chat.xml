@@ -87,6 +87,7 @@
     <string name="chat_rename_save_failed">Couldn’t save. Your changes are kept.</string>
     <string name="chat_rename_required">Enter a name.</string>
     <string name="inline_image_loading">Loading image…</string>
+    <string name="inline_image_loading_short">Loading</string>
     <string name="inline_image_no_thumbnail">No thumbnail</string>
     <string name="inline_image_unavailable">Image unavailable</string>
     <string name="inline_image_view_original">View original</string>

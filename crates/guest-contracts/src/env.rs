@@ -374,9 +374,9 @@ pub struct RunPayload {
     /// Optional extra system prompt text.
     #[serde(default)]
     pub append_system_prompt: String,
-    /// Serialized native continuation intent; empty for captured legacy work.
+    /// Use the newest native session in this working directory, if any.
     #[serde(default)]
-    pub native_continuation: String,
+    pub continue_session: bool,
     /// Comma-separated Claude Code tool names that should be disallowed.
     #[serde(default)]
     pub disallowed_tools: String,
@@ -411,12 +411,12 @@ pub struct RunPayloadField<'a> {
 
 impl RunPayload {
     /// Return all logical string fields carried by this run payload.
-    pub fn fields(&self) -> [RunPayloadField<'_>; 10] {
+    pub fn fields(&self) -> [RunPayloadField<'_>; 9] {
         let Self {
             voice: _,
             prompt,
             append_system_prompt,
-            native_continuation,
+            continue_session: _,
             disallowed_tools,
             artifacts,
             feature_flags,
@@ -427,10 +427,6 @@ impl RunPayload {
         } = self;
 
         [
-            RunPayloadField {
-                name: "nativeContinuation",
-                value: native_continuation,
-            },
             RunPayloadField {
                 name: PROMPT_RUN_PAYLOAD_FIELD,
                 value: prompt,

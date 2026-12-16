@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import type { IntegrationHeartbeatConfig } from "@okouai/api-contracts/contracts/runners";
 import {
   publishChatThreadMessageCreated$,
@@ -169,17 +170,11 @@ interface TerminalChatEventBaseArgs {
   readonly threadId: string;
   readonly userId: string;
   readonly orgId: string;
-  readonly threadArchived: boolean;
+
   readonly threadProjectId: string | null;
   readonly threadMuted: boolean;
   readonly threadHidden: boolean;
   readonly inputContextType: TerminalChatRunInputContextType;
-}
-
-interface AssistantErrorEventArgs extends TerminalChatEventBaseArgs {
-  readonly lifecycleEvent: "failed" | "cancelled";
-  readonly failureReason: RunFailureReasonToken | null;
-  readonly displayErrorMessage: string;
 }
 
 interface DuplicateTerminalCallback {
@@ -219,12 +214,7 @@ const finalizeTerminalChatEvent$ = command(
         orgId: args.orgId,
         unarchive: args.activateThreadState && !externalChannel,
         markRead: args.activateThreadState && externalChannel,
-        threadSnapshot: {
-          id: args.threadId,
-          userId: args.userId,
-          archived: args.threadArchived,
-          hidden: args.threadHidden,
-        },
+        userId: args.userId,
       },
       signal,
     );
@@ -249,93 +239,12 @@ const finalizeTerminalChatEvent$ = command(
       orgId: args.orgId,
     });
     signal.throwIfAborted();
-    // The Run's terminal status committed before its callback wrote this marker.
+    // Both the Run's status and its terminal marker have committed.
     await publishChatIndicatorsChangedSafely({
       userId: args.userId,
       orgId: args.orgId,
     });
     signal.throwIfAborted();
-  },
-);
-
-function resolvedErrorFailureReason(
-  lifecycleEvent: "failed" | "cancelled",
-  inputFailureReason: RunFailureReasonToken | null,
-): RunFailureReasonToken | null {
-  if (lifecycleEvent === "cancelled") {
-    return null;
-  }
-  return normalizeRunFailureReason(inputFailureReason);
-}
-
-const insertAssistantErrorEvent$ = command(
-  async (
-    { set },
-    input: AssistantErrorEventArgs,
-    signal: AbortSignal,
-  ): Promise<
-    | DuplicateTerminalCallback
-    | {
-        readonly outcome: "written";
-        readonly displayErrorMessage: string;
-        readonly failureReason: RunFailureReasonToken | null;
-        readonly deliveryEventId: string;
-      }
-  > => {
-    const database = set(writeDb$);
-    const { displayErrorMessage } = input;
-    signal.throwIfAborted();
-    const insertedEvent =
-      parseRawRows(
-        chatEventCommandResultSchema,
-        await database.execute(
-          chatEventInsertSql(
-            {
-              chatThreadId: input.threadId,
-              eventType:
-                input.lifecycleEvent === "failed"
-                  ? "run.failed"
-                  : "run.cancelled",
-              content: displayErrorMessage,
-              runId: input.runId,
-              ...(input.lifecycleEvent === "failed"
-                ? {
-                    failureReason: normalizeRunFailureReason(
-                      input.failureReason,
-                    ),
-                  }
-                : {}),
-            },
-            "run-lifecycle",
-          ),
-        ),
-      )[0] ?? null;
-    signal.throwIfAborted();
-    if (!insertedEvent) {
-      return { outcome: "duplicate" };
-    }
-    const failureReason = resolvedErrorFailureReason(
-      input.lifecycleEvent,
-      input.failureReason,
-    );
-
-    await set(
-      finalizeTerminalChatEvent$,
-      {
-        ...input,
-        touchedAt: insertedEvent.createdAt,
-        recallAt: insertedEvent.createdAt,
-        syncThroughSeqId: insertedEvent.seqId,
-        activateThreadState: input.lifecycleEvent === "failed",
-      },
-      signal,
-    );
-    return {
-      outcome: "written",
-      displayErrorMessage,
-      failureReason,
-      deliveryEventId: insertedEvent.id,
-    };
   },
 );
 
@@ -468,7 +377,7 @@ function completedChatCallbackFailure(error: unknown) {
 
 const runTerminalChatCallbackSideEffects$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly runId: string;
       readonly chatThread: ChatThreadForRunRow;
@@ -499,6 +408,7 @@ const runTerminalChatCallbackSideEffects$ = command(
           const summaryStarted = performance.now();
           const summary = deferredSideEffects.lastResultText
             ? await generateChatNotificationSummary(
+                await get(openRouterKey$),
                 {
                   prompt: deferredSideEffects.run.prompt,
                   resultText: deferredSideEffects.lastResultText,
@@ -817,7 +727,7 @@ function terminalThreadEventScope(args: TerminalChatCallbackPreparationArgs) {
     threadId: args.chatThread.chatThreadId,
     userId: args.chatThread.userId,
     orgId: args.chatThread.orgId,
-    threadArchived: args.chatThread.archived,
+
     threadProjectId: args.chatThread.projectId,
     threadMuted: args.chatThread.muted,
     threadHidden: args.chatThread.hidden,
@@ -938,31 +848,57 @@ const prepareFailedTerminalChatCallbackWork$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const failed = await set(
-      insertAssistantErrorEvent$,
+    const failureReason =
+      runStatus === "cancelled"
+        ? null
+        : normalizeRunFailureReason(publicChatFailureReason(args.run));
+    // The cancellation statement already appended its event. Only its
+    // winning callback has the receipt needed to publish it.
+    const event =
+      failureReason === null
+        ? args.run.cancellationEvent
+        : parseRawRows(
+            chatEventCommandResultSchema,
+            await set(writeDb$).execute(
+              chatEventInsertSql(
+                {
+                  chatThreadId: args.chatThread.chatThreadId,
+                  eventType: "run.failed",
+                  content: displayErrorMessage,
+                  runId: args.runId,
+                  failureReason,
+                },
+                "run-lifecycle",
+              ),
+            ),
+          )[0];
+    signal.throwIfAborted();
+    if (!event) {
+      return { outcome: "duplicate" };
+    }
+    await set(
+      finalizeTerminalChatEvent$,
       {
         ...terminalThreadEventScope(args),
-        lifecycleEvent: runStatus,
-        failureReason: publicChatFailureReason(args.run),
-        displayErrorMessage,
+        touchedAt: event.createdAt,
+        recallAt: event.createdAt,
+        syncThroughSeqId: event.seqId,
+        activateThreadState: runStatus === "failed",
       },
       signal,
     );
     signal.throwIfAborted();
-    if (failed.outcome === "duplicate") {
-      return failed;
-    }
     return buildTerminalChatCallbackWork(args, {
-      deliveryEventId: failed.deliveryEventId,
+      deliveryEventId: event.id,
       runStatus,
-      failureReason: runStatus === "failed" ? failed.failureReason : null,
+      failureReason,
       // Failed runs surface their error separately; patterns only ever
       // match assistant output, so terminal errors carry no matchable text.
       lastResultText: null,
       deferredSideEffects: {
         status: "failed",
         run: args.run,
-        displayErrorMessage: failed.displayErrorMessage,
+        displayErrorMessage,
       },
     });
   },

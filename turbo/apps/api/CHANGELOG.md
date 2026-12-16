@@ -11,6 +11,81 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.60.0](https://github.com/okou-ai/okou/compare/api-v3.59.1...api-v3.60.0) (2026-12-16)
+
+
+### Features
+
+* roll out custom connector sharing to all workspaces ([#57069](https://github.com/okou-ai/okou/issues/57069)) ([45fcecb](https://github.com/okou-ai/okou/commit/45fcecb05c1c8885ac43d91bced600a01a290f4b))
+
+
+### Bug Fixes
+
+* **api:** commit cancelled chat history before releasing queued work ([#57046](https://github.com/okou-ai/okou/issues/57046)) ([2fc81c9](https://github.com/okou-ai/okou/commit/2fc81c973a228ce59b57423f5ae4fe7e9d79351b))
+
+
+### Performance Improvements
+
+* **api:** index invitation observer lookups by claim and invitation ([#57012](https://github.com/okou-ai/okou/issues/57012)) ([0f994d1](https://github.com/okou-ai/okou/commit/0f994d1783d2c950ad7931565aeab650cfaf8ef7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.57.0
+    * @okouai/core bumped to 8.982.0
+    * @okouai/db bumped to 3.27.2
+    * @okouai/pi-agent-runtime bumped to 1.57.13
+
+## [3.59.1](https://github.com/okou-ai/okou/compare/api-v3.59.0...api-v3.59.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* share connector account signals per thread and refresh cards from ably ([#57002](https://github.com/okou-ai/okou/issues/57002)) ([e42e180](https://github.com/okou-ai/okou/commit/e42e180879aa772252009d48ecaa603a823d8190))
+
+
+### Refactoring
+
+* remove chat response feedback feature switch ([#57028](https://github.com/okou-ai/okou/issues/57028)) ([7619b7b](https://github.com/okou-ai/okou/commit/7619b7b7e5e3b318cd1f36c6c57642c84f82a775))
+* remove presentationDeliveryActions feature switch ([#57027](https://github.com/okou-ai/okou/issues/57027)) ([92b5b91](https://github.com/okou-ai/okou/commit/92b5b91bf055d1c6044ec39d68134bb1aa92a1e3))
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.56.0
+    * @okouai/core bumped to 8.981.0
+    * @okouai/db bumped to 3.27.1
+    * @okouai/pi-agent-runtime bumped to 1.57.12
+
+## [3.59.0](https://github.com/okou-ai/okou/compare/api-v3.58.2...api-v3.59.0) (2026-12-16)
+
+
+### Features
+
+* add a themed sidebar guide and an owner-only workflow picker api ([#56989](https://github.com/okou-ai/okou/issues/56989)) ([7fd9f3d](https://github.com/okou-ai/okou/commit/7fd9f3d2806fadf0b7591dac42a11644f943d9a5))
+* **api:** prune retired connector catalog versions within a day ([#57005](https://github.com/okou-ai/okou/issues/57005)) ([4eac36e](https://github.com/okou-ai/okou/commit/4eac36e7bc2267cb8ef4f932d66be9a7684fc104))
+* show computer versions and let owners update desktop and node remotely ([#56966](https://github.com/okou-ai/okou/issues/56966)) ([b47d563](https://github.com/okou-ai/okou/commit/b47d56344deaba10c628d6d98b5587774a315afa))
+
+
+### Bug Fixes
+
+* **api:** batch artifact access and preview queries by request ([#56976](https://github.com/okou-ai/okou/issues/56976)) ([32b6774](https://github.com/okou-ai/okou/commit/32b6774e356ccb26edc83f834e06a0f9b29c3c8d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.55.0
+    * @okouai/core bumped to 8.980.0
+    * @okouai/db bumped to 3.27.0
+    * @okouai/pi-agent-runtime bumped to 1.57.11
+
 ## [3.58.2](https://github.com/okou-ai/okou/compare/api-v3.58.1...api-v3.58.2) (2026-12-16)
 
 

@@ -27,6 +27,8 @@ const entryPointSchema = enum_([
   "member_packages",
   "billing_credits",
   "chat_credits",
+  "sidebar_credits",
+  "pwa_me_credits",
   "billing_concurrency",
   "queue_concurrency",
   "billing_deep_link",

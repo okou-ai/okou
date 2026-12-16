@@ -261,7 +261,7 @@ struct DesktopView: View {
   private func accessMenu(_ target: ServicePolicy.Service, title: String, label: String) -> some View {
     Menu {
       if target == .mac { Text("Includes network access on this older Mac") }
-      ForEach(ServiceAccessOption.allCases, id: \.self) { option in
+      ForEach(model.accessState?.serviceOptions ?? [], id: \.self) { option in
         Button(option.title(currentlyOpen: model.accessPhase.isOpen)) { model.setAccess(.service(target, option)) }
       }
     } label: {

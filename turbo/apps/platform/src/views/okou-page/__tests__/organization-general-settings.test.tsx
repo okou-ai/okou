@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { orgLogoContract } from "@okouai/api-contracts/contracts/org-logo";
 import { cleanup, screen, within, waitFor } from "@testing-library/react";
@@ -28,9 +29,10 @@ function general() {
   context.mocks.data.org(workspace);
   return visitGeneral(context);
 }
-async function visitGeneral(runtime: typeof context) {
+async function visitGeneral(runtime: typeof context, enableLimit = false) {
   await setupPage({
     context: runtime,
+    featureSwitches: { [FeatureSwitchKey.ComputerAccessLimit]: enableLimit },
     path: "/?settings=general",
     auth: {
       user: { id: "manager", fullName: "Marin" },
@@ -335,6 +337,36 @@ test("an entitled admin can enable verification independently of the tier label"
   click(await screen.findByRole("switch", { name }));
   await waitFor(() => {
     expect(screen.getByRole("switch", { name })).toBeChecked();
+  });
+});
+
+test("a Team admin can limit computer access from workspace security", async () => {
+  context.mocks.data.org({
+    ...workspace,
+    tier: "team",
+    computerAccessLimit: "always",
+  });
+  await visitGeneral(context, true);
+  const name = "Maximum computer access duration";
+  const control = await findFastControl("button", name);
+  expect(control).toHaveTextContent("No limit");
+  click(control);
+  const menu = await screen.findByRole("menu");
+  expect(
+    queryAllByRoleFast("menuitemradio", menu).map((item) => {
+      return item.textContent;
+    }),
+  ).toStrictEqual([
+    "No limit",
+    "30 days",
+    "14 days",
+    "7 days",
+    "24 hours",
+    "1 hour",
+  ]);
+  click(within(menu).getByText("14 days"));
+  await waitFor(() => {
+    expect(screen.getByLabelText(name)).toHaveTextContent("14 days");
   });
 });
 

@@ -5,6 +5,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
 use guest_contracts::diagnostics::{CliObservedExitDiagnostic, FailureDetailSource};
 use guest_telemetry::{log_info, log_warn};
 use serde_json::{Map, Value, json};
@@ -953,15 +954,64 @@ fn prepend_tool_shim_to_path(values: &mut [(String, String)]) -> Result<(), Agen
     Ok(())
 }
 
+// agy returns sessions across directories and does not promise newest first.
+async fn latest_session(
+    client: &mut AntigravityAcpClient,
+) -> Result<Option<String>, AntigravityAcpError> {
+    let mut params = json!({"cwd": paths::CANONICAL_WORKING_DIR});
+    let mut latest = None;
+    loop {
+        let page = client.request_value("session/list", params.clone()).await?;
+        let sessions = page
+            .get("sessions")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| AntigravityAcpError::Protocol("session/list omitted sessions".into()))?;
+        for session in sessions {
+            if session.get("cwd").and_then(|v| v.as_str()) != Some(paths::CANONICAL_WORKING_DIR) {
+                continue;
+            }
+            let Some(updated) = session
+                .get("updatedAt")
+                .and_then(|v| v.as_str())
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            else {
+                continue;
+            };
+            if latest.as_ref().is_none_or(|(at, _)| updated > *at) {
+                latest = Some((updated, session_id_from_response(session, None)?));
+            }
+        }
+        let Some(cursor) = page
+            .get("nextCursor")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        else {
+            break;
+        };
+        if params.get("cursor").and_then(|v| v.as_str()) == Some(cursor) {
+            return Err(AntigravityAcpError::Protocol(
+                "session/list repeated cursor".into(),
+            ));
+        }
+        params = json!({"cwd": paths::CANONICAL_WORKING_DIR, "cursor": cursor});
+    }
+    Ok(latest.map(|(_, id)| id))
+}
+
 async fn start_or_resume_session(
     client: &mut AntigravityAcpClient,
     runtime: &CliRuntimeConfig<'_>,
 ) -> Result<(String, bool), AntigravityAcpError> {
-    let resume_session_id = runtime.resume_session_id.as_ref();
+    let latest = if runtime.continue_session {
+        latest_session(client).await?
+    } else {
+        None
+    };
+    let resume_session_id = latest
+        .as_deref()
+        .unwrap_or(runtime.resume_session_id.as_ref());
     if resume_session_id.is_empty() {
-        return new_session(client, &runtime.append_system_prompt)
-            .await
-            .map(|id| (id, false));
+        return new_session(client, runtime).await.map(|id| (id, false));
     }
     // agy can restart an old executor with its previous Run's append. Attach it
     // before closing it; closing an unattached ID leaves that executor running.
@@ -973,18 +1023,9 @@ async fn start_or_resume_session(
                 .map(|id| (id, true))
         }
         Err(AntigravityAcpError::Rpc { error, .. })
-            if has_non_empty_recovery_prompt(runtime.native_continuation)
-                && is_missing_or_unreadable_session_error(&error) =>
+            if runtime.continue_session && is_missing_or_unreadable_session_error(&error) =>
         {
-            log_warn!(
-                LOG_TAG,
-                "Antigravity ACP session/resume could not read retained session; starting fresh session with recovery context"
-            );
-            let mut fresh = runtime.clone();
-            fresh.enable_native_recovery();
-            new_session(client, &fresh.append_system_prompt)
-                .await
-                .map(|id| (id, false))
+            new_session(client, runtime).await.map(|id| (id, false))
         }
         Err(error) => Err(error),
     }
@@ -992,7 +1033,7 @@ async fn start_or_resume_session(
 
 async fn new_session(
     client: &mut AntigravityAcpClient,
-    append_system_prompt: &str,
+    runtime: &CliRuntimeConfig<'_>,
 ) -> Result<String, AntigravityAcpError> {
     // agy persists an append supplied at creation. Resume the new ID to apply
     // the Run's prompt in memory before the first turn.
@@ -1000,10 +1041,17 @@ async fn new_session(
         .request_value("session/new", session_params().into())
         .await?;
     let id = session_id_from_response(&response, None)?;
-    if append_system_prompt.is_empty() {
+    let mut append = runtime.append_system_prompt.clone();
+    if runtime.continue_session {
+        if !append.is_empty() {
+            append.to_mut().push_str("\n\n");
+        }
+        append.to_mut().push_str(NATIVE_CONTEXT_RECOVERY_PROMPT);
+    }
+    if append.is_empty() {
         return Ok(id);
     }
-    resume_session(client, &id, append_system_prompt).await
+    resume_session(client, &id, &append).await
 }
 
 async fn resume_session(
@@ -1050,14 +1098,6 @@ pub(super) fn session_id_from_response(
         ));
     }
     Ok(raw_id.to_owned())
-}
-
-pub(super) fn has_non_empty_recovery_prompt(
-    native_continuation: Option<&guest_contracts::env::NativeContinuation>,
-) -> bool {
-    native_continuation
-        .and_then(|native| native.recovery_prompt.as_deref())
-        .is_some_and(|prompt| !prompt.trim().is_empty())
 }
 
 fn is_missing_or_unreadable_session_error(error: &JsonRpcError) -> bool {

@@ -6,6 +6,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -285,6 +286,41 @@ internal fun ConversationLinkText(
                 }
             }
         ConversationFormattedText(text, style, key, actions, alignment = alignment, math = inline)
+    }
+}
+
+@Composable
+internal fun QuotedMathText(text: String, style: TextStyle) {
+    val parts = remember(text) { splitQuotedMath(text) }
+    Column {
+        var index = 0
+        while (index < parts.size) {
+            val start = index
+            val display = parts[start] as? QuotedMathPart.Formula
+            if (display?.displayMode == true) {
+                ConversationDisplayMath(display.formula, style)
+                index++
+                continue
+            }
+            while (
+                index < parts.size && (parts[index] as? QuotedMathPart.Formula)?.displayMode != true
+            ) {
+                index++
+            }
+            val end = index
+            val prose =
+                remember(parts, start, end) {
+                    buildAnnotatedString {
+                        for (part in parts.subList(start, end)) {
+                            when (part) {
+                                is QuotedMathPart.Text -> append(part.value)
+                                is QuotedMathPart.Formula -> appendMath(part.formula)
+                            }
+                        }
+                    }
+                }
+            ConversationLinkText(prose, style, "quote/$start", actions = null)
+        }
     }
 }
 

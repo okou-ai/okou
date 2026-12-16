@@ -183,6 +183,8 @@
     <string name="banking_review">खाते चुनें</string>
     <string name="banking_manage">प्रबंधित करें</string>
     <string name="banking_write_failed">ऐक्सेस अपडेट नहीं हुआ। आपका चयन सुरक्षित है।</string>
+    <string name="banking_connect_start_failed">बैंक कनेक्शन शुरू नहीं हो सका। फिर से कोशिश करें।</string>
+    <string name="banking_revoke_failed">बैंकिंग ऐक्सेस रद्द नहीं हो सका। फिर से कोशिश करें।</string>
     <string name="banking_read_failed">बैंकिंग ऐक्सेस लोड नहीं हुआ।</string>
     <string name="banking_pending">बैंक कनेक्शन की प्रतीक्षा है…</string>
     <string name="banking_connect_failed">बैंक कनेक्शन विफल रहा। फिर कनेक्ट करें।</string>

@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import { object, string } from "zod";
 import { createHash } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
@@ -15,14 +16,13 @@ import {
 import { nowDate } from "../../lib/time";
 import { settle } from "../utils";
 import { waitUntil } from "../context/wait-until";
-import { VoiceProviderUnavailableError } from "../external/voice-provider-request";
 import type { VoiceContentPart } from "../external/voice-completion-types";
 import { writeDb$ } from "../external/db";
 import {
-  generateVertexVoice,
-  VERTEX_VOICE_MAX_OUTPUT_TOKENS,
-} from "../external/vertex-voice";
-import { gcpLlmConfiguration } from "../external/gcp-llm-auth";
+  generateOpenRouterVoice,
+  OpenRouterVoiceError,
+  OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
+} from "../external/openrouter-voice";
 import { voiceTranscriptionUsage } from "./voice-transcription-usage";
 import { loadVoiceClipAudio$, resolveVoiceClips$ } from "./voice-clips.service";
 import { checkBillableOperationCredits$ } from "./billable-operation-admission.service";
@@ -97,6 +97,7 @@ const deliverTranscript$ = command(
 const completeVoiceTranscription$ = command(
   async (
     { set },
+    key: string,
     claim: Pick<
       typeof voiceTranscriptions.$inferInsert,
       "id" | "userId" | "orgId" | "runId" | "requestHash"
@@ -116,7 +117,8 @@ const completeVoiceTranscription$ = command(
       );
     }
     const generated = await settle(
-      generateVertexVoice(
+      generateOpenRouterVoice(
+        key,
         {
           model: VOICE_TRANSCRIPTION_MODEL,
           content,
@@ -127,8 +129,7 @@ const completeVoiceTranscription$ = command(
             properties: { transcript: {} },
             required: ["transcript"],
           },
-          maxOutputTokens: VERTEX_VOICE_MAX_OUTPUT_TOKENS,
-          singleAttempt: true,
+          maxOutputTokens: OPENROUTER_VOICE_MAX_OUTPUT_TOKENS,
         },
         (text, usage) => {
           return {
@@ -142,16 +143,17 @@ const completeVoiceTranscription$ = command(
     );
     if (!generated.ok) {
       if (
-        generated.error instanceof VoiceProviderUnavailableError &&
+        generated.error instanceof OpenRouterVoiceError &&
+        generated.error.reason === "http" &&
         generated.error.status === 429
       ) {
-        // Vertex rejected this attempt before generation. A retry can claim it.
+        // OpenRouter rejected this attempt before generation. A retry can claim it.
         await db
           .delete(voiceTranscriptions)
           .where(eq(voiceTranscriptions.id, claim.id));
         signal.throwIfAborted();
         return providerUnavailable(
-          "Vertex rate limited transcription. Retry the same operation.",
+          "OpenRouter rate limited transcription. Retry the same operation.",
         );
       }
       return providerUnavailable(
@@ -159,9 +161,6 @@ const completeVoiceTranscription$ = command(
       );
     }
     const result = generated.value;
-    if (!result) {
-      return notConfigured("Voice transcription is unavailable");
-    }
     const [receipt] = await db
       .update(voiceTranscriptions)
       .set(result)
@@ -177,7 +176,7 @@ const completeVoiceTranscription$ = command(
 
 export const transcribeClips$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       userId: string;
       orgId: string;
@@ -226,7 +225,9 @@ export const transcribeClips$ = command(
     if (!credit) {
       return insufficientCredits();
     }
-    if (!gcpLlmConfiguration()) {
+    const key = await get(openRouterKey$);
+    signal.throwIfAborted();
+    if (!key) {
       return notConfigured("Voice transcription is not configured");
     }
     const prices = await db
@@ -257,6 +258,7 @@ export const transcribeClips$ = command(
     // The claim owns the paid request and its checkpoint across client disconnects.
     const completion = set(
       completeVoiceTranscription$,
+      key,
       {
         id,
         orgId: args.orgId,

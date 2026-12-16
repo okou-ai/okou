@@ -52,6 +52,12 @@ function conflictClause(conflict: ChatEventAppendConflict): SQL {
   return sql.empty();
 }
 
+/** A single event whose destination is selected by the owning statement. */
+interface SelectedThreadEvent {
+  readonly event: Omit<PreparedChatEventRow, "chatThreadId">;
+  readonly thread: SQL;
+}
+
 /**
  * One SQL statement owns allocation and insertion, including cross-thread batches.
  * Sorted reservations establish a common lock order. Intentional conflicts consume
@@ -59,11 +65,12 @@ function conflictClause(conflict: ChatEventAppendConflict): SQL {
  * An optional input predicate runs before counts or reservations are produced.
  */
 export function canonicalChatEventInputQueries(
-  values: readonly PreparedChatEventRow[],
+  values: readonly PreparedChatEventRow[] | SelectedThreadEvent,
   inputEligibility?: SQL,
 ) {
-  const input = JSON.stringify(
-    values.map((value, ordinal) => {
+  const rows = "event" in values ? [values.event] : values;
+  const serialized = JSON.stringify(
+    rows.map((value, ordinal) => {
       return {
         ...value,
         ordinal,
@@ -71,6 +78,13 @@ export function canonicalChatEventInputQueries(
       };
     }),
   );
+  // Resolve the single event's destination before reserving a sequence.
+  // An empty thread selection produces no input.
+  const input =
+    "event" in values
+      ? sql`(SELECT jsonb_set(${serialized}::jsonb, '{0,chatThreadId}', to_jsonb(thread.id))
+        FROM (${values.thread}) AS thread(id))`
+      : serialized;
   return {
     input: sql`SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
         id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer, "sourceNodeAccess" boolean,

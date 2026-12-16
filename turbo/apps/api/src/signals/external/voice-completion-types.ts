@@ -6,7 +6,7 @@ export interface VoiceAudio {
 export type VoiceContentPart =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "audio"; readonly audio: VoiceAudio };
-/** String fields requested from Vertex; local Zod schemas own strict validation. */
+/** String fields requested from OpenRouter; local Zod schemas own strict validation. */
 export interface VoiceJsonSchema {
   readonly name: string;
   readonly properties: Readonly<

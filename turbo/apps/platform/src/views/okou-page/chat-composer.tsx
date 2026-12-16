@@ -1,3 +1,4 @@
+import { AmbientPreview } from "./ambient-preview.tsx";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
@@ -54,6 +55,7 @@ import type { UserTemplateKind } from "@okouai/api-contracts/contracts/user-temp
 import type { BuiltinPresentationTemplateItem as PresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import {
+  TabsContent,
   ElapsedTime,
   getShortcutLabel,
   ScrollArea,
@@ -183,6 +185,13 @@ import type { ConnectorConnectHandlers } from "./components/settings/launch-conn
 
 import type { ComposerPasteEvent } from "./composer-input-types.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
+import { CapabilityTrayBody } from "./capability-tray-body.tsx";
+import {
+  CATEGORY_FILTER_BODY,
+  TemplateCategoryFilter,
+} from "./template-category-filter.tsx";
+import { TemplateCoverImage } from "./website-motion-preview.tsx";
+import { bindAmbientClip$ } from "../../signals/okou-page/website-motion-preview.ts";
 import { ComposerRail } from "./composer-rail.tsx";
 import {
   TEMPLATE_CARD,
@@ -191,8 +200,10 @@ import {
   templateCardSkeletons,
 } from "./template-card.tsx";
 import {
+  ambientShowcase,
   defaultPresentationTemplateThemeId,
   hasPresentationTemplateThemes,
+  lightPresentationCovers,
   presentationTemplateColorSystemId,
   toDocumentGenerationTemplate,
   toPresentationGenerationTemplate,
@@ -1711,18 +1722,29 @@ export function TemplateImportCard({
 
 function ComposerPresentationSuggestion({
   title,
+  previewTone,
   children,
   onSelect,
   onPreview,
 }: {
+  readonly previewTone?: "light" | "dark";
   readonly title: string;
   readonly children: ReactNode;
   readonly onSelect: () => void;
   readonly onPreview: () => void;
 }) {
   return (
-    <ComposerTemplateSuggestion title={title} onPreview={onPreview}>
-      <TemplateCard title={title} ratio="aspect-video" onSelect={onSelect}>
+    <ComposerTemplateSuggestion
+      title={title}
+      onPreview={onPreview}
+      previewTone={previewTone}
+    >
+      <TemplateCard
+        title={title}
+        label={title}
+        ratio="aspect-video"
+        onSelect={onSelect}
+      >
         {children}
       </TemplateCard>
     </ComposerTemplateSuggestion>
@@ -1731,120 +1753,253 @@ function ComposerPresentationSuggestion({
 
 export function ComposerPresentationRecommendations({
   signals,
+  under,
 }: {
   readonly signals: ComposerSignals;
+  readonly under?: "edge" | "title" | undefined;
 }) {
   const { t } = useTranslation();
-  const selection = useComposerTemplateSelection(signals);
   const custom = useCustomTemplateRecommendations(signals, "presentation");
-  const { catalog: builtinCatalog, isLoading: builtinLoading } =
-    useBuiltinTemplateCatalog();
+  const { catalog, isLoading } = useBuiltinTemplateCatalog();
   const switches = useLastResolved(featureSwitches$);
-  const showNewTemplates = switches?.[FeatureSwitchKey.NewTemplate] ?? false;
-  const builtIn = (builtinCatalog?.presentations ?? []).filter((item) => {
-    const isNew =
-      item.slug === "mediterranean" ||
-      item.slug.startsWith("ambient-") ||
-      item.slug === "precision-minimal" ||
-      item.slug === "bold-signal" ||
-      item.slug === "editorial-luxury";
-    return showNewTemplates || !isNew;
-  });
-  const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const presentationSelection =
-    usePresentationTemplatePreviewSelection(signals);
-  const setMode = useSet(signals.create.setMode$);
+  const categorized = switches?.[FeatureSwitchKey.NewTemplate] ?? false;
+  const items = catalog?.presentations ?? [];
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
-  // The import tile leads the rail so members can start with their own deck.
+  if (!categorized) {
+    const visible = items.filter((item) => {
+      return (
+        !item.slug.startsWith("ambient-") &&
+        ![
+          "mediterranean",
+          "precision-minimal",
+          "bold-signal",
+          "editorial-luxury",
+        ].includes(item.slug)
+      );
+    });
+    return (
+      <CapabilityTrayBody under={under}>
+        <div
+          className="flex min-w-0 flex-col gap-3"
+          role="group"
+          aria-label={label}
+          aria-busy={isLoading || undefined}
+        >
+          <PresentationRail
+            signals={signals}
+            items={visible}
+            custom={custom}
+            all
+            isLoading={isLoading}
+          />
+        </div>
+      </CapabilityTrayBody>
+    );
+  }
+  const panels = [
+    {
+      value: "all",
+      label: t(($) => {
+        return $.documentTemplates.categories.all;
+      }),
+      items,
+    },
+    {
+      value: "motion",
+      label: t(($) => {
+        return $.chat.taskChips.inMotion;
+      }),
+      items: items.filter((item) => {
+        return item.slug.startsWith("ambient-");
+      }),
+    },
+    {
+      value: "colors",
+      label: t(($) => {
+        return $.chat.taskChips.colorPlay;
+      }),
+      items: items.filter(hasPresentationTemplateThemes),
+    },
+    {
+      value: "signature",
+      label: t(($) => {
+        return $.chat.taskChips.signatureStyles;
+      }),
+      items: items.filter((item) => {
+        return (
+          !item.slug.startsWith("ambient-") &&
+          !hasPresentationTemplateThemes(item)
+        );
+      }),
+    },
+  ].filter((panel) => {
+    return panel.value === "all" || panel.items.length > 0;
+  });
   return (
     <div
-      className="flex min-w-0 flex-col gap-3"
+      className="flex min-w-0 flex-col"
       role="group"
       aria-label={label}
-      aria-busy={builtinLoading || undefined}
+      aria-busy={isLoading || undefined}
     >
-      <ComposerRail
-        rail="templates:presentation"
-        itemWidth={200}
-        items={[
-          <TemplateImportCard
-            key="import"
-            signals={signals}
-            onImported={() => {
-              setMode(null);
-            }}
-          />,
-          ...custom.map((template) => {
-            return (
-              <ComposerPresentationSuggestion
-                key={template.id}
-                title={template.title}
-                onPreview={() => {
-                  previewRecommendation({
-                    type: "custom",
-                    templateId: template.id,
-                    kind: "presentation",
-                  });
-                }}
-                onSelect={() => {
-                  selection.onChange({
-                    type: "custom",
-                    selection: { userTemplateId: template.id },
-                  });
-                }}
-              >
-                {template.coverUrl ? (
-                  <img
-                    src={template.coverUrl}
-                    alt=""
-                    loading="lazy"
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                ) : (
-                  <span className="absolute inset-0 flex items-center justify-center">
-                    <ImageIcon size={24} aria-hidden />
-                  </span>
-                )}
-              </ComposerPresentationSuggestion>
-            );
-          }),
-          ...(builtinLoading
-            ? templateCardSkeletons({
-                columns: 4,
-                leadingCount: 1 + custom.length,
-                ratio: "aspect-video",
-              })
-            : builtIn.map((item) => {
-                return (
-                  <ComposerPresentationSuggestion
-                    key={item.slug}
-                    title={item.title}
-                    onPreview={() => {
-                      previewRecommendation({
-                        type: "presentation",
-                        selection: presentationSelection(item),
-                      });
-                    }}
-                    onSelect={() => {
-                      selection.onChange(
-                        toPresentationGenerationTemplate(item),
-                      );
-                    }}
-                  >
-                    <img
-                      src={presentationTemplateCoverImage(item)}
-                      alt=""
-                      loading="lazy"
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                  </ComposerPresentationSuggestion>
-                );
-              })),
-        ]}
-      />
+      <TemplateCategoryFilter
+        label={t(($) => {
+          return $.ideation.categoryFilter;
+        })}
+        defaultValue="all"
+        categories={panels.map((panel) => {
+          return {
+            value: panel.value,
+            label: panel.label,
+            count:
+              panel.items.length + (panel.value === "all" ? custom.length : 0),
+          };
+        })}
+      >
+        {panels.map((panel) => {
+          const all = panel.value === "all";
+          return (
+            <TabsContent
+              key={panel.value}
+              value={panel.value}
+              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+            >
+              <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
+                <PresentationRail
+                  signals={signals}
+                  items={panel.items}
+                  custom={custom}
+                  all={all}
+                  categorized
+                  isLoading={isLoading}
+                />
+              </CapabilityTrayBody>
+            </TabsContent>
+          );
+        })}
+      </TemplateCategoryFilter>
     </div>
+  );
+}
+
+function PresentationRail({
+  signals,
+  items,
+  custom,
+  all,
+  categorized = false,
+  isLoading,
+}: {
+  readonly signals: ComposerSignals;
+  readonly items: readonly PresentationTemplateItem[];
+  readonly custom: ReturnType<typeof useCustomTemplateRecommendations>;
+  readonly all: boolean;
+  readonly categorized?: boolean;
+  readonly isLoading: boolean;
+}) {
+  const { t } = useTranslation();
+  const selection = useComposerTemplateSelection(signals);
+  const previewRecommendation = useSet(signals.template.previewRecommendation$);
+  const previewOpen = useGet(signals.template.templatePreviewOpen$);
+  const presentationSelection =
+    usePresentationTemplatePreviewSelection(signals);
+  const setMode = useSet(signals.create.setMode$);
+  const bindClip = useSet(bindAmbientClip$);
+  const leading = all
+    ? [
+        <TemplateImportCard
+          key="import"
+          signals={signals}
+          onImported={() => {
+            setMode(null);
+          }}
+        />,
+        ...custom.map((template) => {
+          return (
+            <ComposerPresentationSuggestion
+              key={template.id}
+              title={template.title}
+              onPreview={() => {
+                previewRecommendation({
+                  type: "custom",
+                  templateId: template.id,
+                  kind: "presentation",
+                });
+              }}
+              onSelect={() => {
+                selection.onChange({
+                  type: "custom",
+                  selection: { userTemplateId: template.id },
+                });
+              }}
+            >
+              {template.coverUrl ? (
+                <img
+                  src={template.coverUrl}
+                  alt=""
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              ) : (
+                <span className="absolute inset-0 flex items-center justify-center">
+                  <ImageIcon size={24} aria-hidden />
+                </span>
+              )}
+            </ComposerPresentationSuggestion>
+          );
+        }),
+      ]
+    : [];
+  return (
+    <ComposerRail
+      rail="templates:presentation"
+      itemWidth={200}
+      items={[
+        ...leading,
+        ...(isLoading
+          ? templateCardSkeletons({
+              columns: 4,
+              leadingCount: leading.length,
+              ratio: "aspect-video",
+            })
+          : items.map((item) => {
+              const showcase = categorized ? ambientShowcase(item) : undefined;
+              return (
+                <ComposerPresentationSuggestion
+                  key={item.slug}
+                  title={item.title}
+                  previewTone={
+                    lightPresentationCovers.has(item.slug) ? "light" : "dark"
+                  }
+                  onPreview={() => {
+                    previewRecommendation({
+                      type: "presentation",
+                      selection: presentationSelection(item),
+                    });
+                  }}
+                  onSelect={() => {
+                    selection.onChange(toPresentationGenerationTemplate(item));
+                  }}
+                >
+                  <TemplateCoverImage
+                    coverUrl={presentationTemplateCoverImage(item)}
+                    previewVideoUrl={previewOpen ? undefined : showcase?.clip}
+                    hoverVideoRef={bindClip}
+                  />
+                  {showcase && all && (
+                    <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[rgb(0_0_0/0.55)] px-1.5 py-0.5 text-xs text-[#ffffff]">
+                      {t(($) => {
+                        return $.chat.taskChips.motionBadge;
+                      })}
+                    </span>
+                  )}
+                </ComposerPresentationSuggestion>
+              );
+            })),
+      ]}
+    />
   );
 }
 
@@ -1862,6 +2017,14 @@ function BuiltInTemplatePreviewDialog({
   const finalFocus = useSet(signals.template.templatePreviewFinalFocus$);
   const previewItem = useGet(signals.template.openedTemplateItem$);
   const documentPreview = useGet(signals.template.documentPreview$);
+  const switches = useLastLoadable(featureSwitches$);
+  const showcase = previewItem && ambientShowcase(previewItem);
+  // Do not start the per-slide loader while the player's switch resolves.
+  if (showcase && switches.state === "loading") {
+    return null;
+  }
+  const live =
+    switches.state === "hasData" && switches.data[FeatureSwitchKey.NewTemplate];
   return (
     <Dialog
       open={open}
@@ -1882,7 +2045,7 @@ function BuiltInTemplatePreviewDialog({
           return $.artifacts.actions.close;
         })}
         maxWidth="6xl"
-        height={760}
+        height={showcase && live ? "content" : 760}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
         aria-describedby={undefined}
       >
@@ -1893,6 +2056,16 @@ function BuiltInTemplatePreviewDialog({
             onBack={close}
             onSelect={(item) => {
               onChange(toDocumentGenerationTemplate(item));
+            }}
+          />
+        ) : previewItem && showcase && live ? (
+          <AmbientPreview
+            key={previewItem.slug}
+            item={previewItem}
+            signals={signals}
+            showcase={showcase}
+            onSelect={() => {
+              onChange(toPresentationGenerationTemplate(previewItem));
             }}
           />
         ) : previewItem ? (

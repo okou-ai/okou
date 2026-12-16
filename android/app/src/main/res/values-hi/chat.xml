@@ -86,6 +86,7 @@
     <string name="chat_rename_save_failed">सेव नहीं हो सका। आपके बदलाव सुरक्षित हैं।</string>
     <string name="chat_rename_required">कोई नाम दर्ज करें।</string>
     <string name="inline_image_loading">इमेज लोड हो रही है…</string>
+    <string name="inline_image_loading_short">लोड हो रहा है</string>
     <string name="inline_image_no_thumbnail">थंबनेल उपलब्ध नहीं है</string>
     <string name="inline_image_unavailable">इमेज उपलब्ध नहीं है</string>
     <string name="inline_video_loading">वीडियो लोड हो रहा है…</string>

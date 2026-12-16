@@ -100,6 +100,12 @@ function permissionBatch(db: ReadonlyDb) {
 function memberHistoryFilter() {
   return or(
     and(
+      eq(auditEvents.type, "security"),
+      eq(auditEvents.action, "verification.checked"),
+      eq(auditEvents.actorType, "user"),
+      isNull(auditEvents.runId),
+    ),
+    and(
       eq(auditEvents.type, "remote_device"),
       eq(auditEvents.action, "connection.accessed"),
       eq(auditEvents.actorType, "user"),
@@ -129,6 +135,7 @@ function successfulChanges() {
         "account.disconnected",
         "account.default_changed",
         ...NODE_AUDIT_ACTIONS,
+        "device.access_limit_changed",
       ]),
       and(
         eq(auditEvents.actorType, "user"),

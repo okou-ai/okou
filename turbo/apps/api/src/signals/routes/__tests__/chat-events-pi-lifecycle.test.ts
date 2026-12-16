@@ -55,11 +55,10 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { setPaidToolDisabled } from "./helpers/paid-tools";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
@@ -266,7 +265,7 @@ async function readPiExecutionMemoryInProcess(
 
   const outcome = await settleIncludingAbort(async () => {
     const agentDir = join(root, ".pi/agent");
-    const memoryDir = join(agentDir, "memory");
+    const memoryDir = join(root, ".agents", "memory");
     await mkdir(memoryDir, { recursive: true });
     if (!mount.empty) {
       if (!mount.archiveUrl) {
@@ -1095,10 +1094,8 @@ describe("chat-events-pi-lifecycle", () => {
           generationRunId: null,
           recoveryPrompt: null,
         });
-        expect(result.exec2.nativeContinuation.sessionId).toBe(result.threadId);
-        expect(result.exec2.nativeContinuation.generationRunId).toBe(
-          result.run1.runId,
-        );
+        expect(result.exec2.continueSession).toBeTruthy();
+
         expect(result.exec2.nativeContinuation.recoveryPrompt).toContain(
           CHAT_RECOVERY_COMMAND_SNIPPET,
         );
@@ -1155,10 +1152,8 @@ describe("chat-events-pi-lifecycle", () => {
           generationRunId: null,
           recoveryPrompt: null,
         });
-        expect(result.exec2.nativeContinuation.sessionId).toBe(result.threadId);
-        expect(result.exec2.nativeContinuation.generationRunId).toBe(
-          result.run1.runId,
-        );
+        expect(result.exec2.continueSession).toBeTruthy();
+
         expect(result.exec2.nativeContinuation.recoveryPrompt).toContain(
           CHAT_RECOVERY_COMMAND_SNIPPET,
         );
@@ -1632,12 +1627,8 @@ describe("chat-events-pi-lifecycle", () => {
         const exec3 = await chatActor.runExecution(run3.runId);
         expect(exec3.execution.cliAgentType).toBe("pi");
         expect(exec3.execution.piSessionId).toBe(run1.threadId);
-        expect(exec3.execution.nativeContinuation.sessionId).toBe(
-          run1.threadId,
-        );
-        expect(exec3.execution.nativeContinuation.generationRunId).toBe(
-          run2.runId,
-        );
+        expect(exec3.execution.continueSession).toBeTruthy();
+
         expect(exec3.execution.nativeContinuation.recoveryPrompt).toContain(
           CHAT_RECOVERY_COMMAND_SNIPPET,
         );
@@ -1993,8 +1984,8 @@ describe("chat-events-pi-lifecycle", () => {
         expect(retryRunPrompt).toContain("...[truncated]");
         expect(retryRunPrompt).not.toContain(longTailMarker);
 
-        expect(exec4.execution.nativeContinuation.sessionId).toBeNull();
-        expect(exec4.execution.nativeContinuation.generationRunId).toBeNull();
+        expect(exec4.execution.continueSession).toBeTruthy();
+
         expect(exec4.execution.nativeContinuation.recoveryPrompt).toContain(
           CHAT_RECOVERY_COMMAND_SNIPPET,
         );
@@ -2030,10 +2021,9 @@ describe("chat-events-pi-lifecycle", () => {
           readonly model: string;
           readonly kind: "title" | "followup" | "other";
         }[] = [];
-        mockGoogleText();
         server.use(
-          http.post(VERTEX_TEXT_URL, async ({ request }) => {
-            const parsed = vertexTextRequest(await request.json(), request.url);
+          http.post(OPENROUTER_URL, async ({ request }) => {
+            const parsed = openRouterTextRequest(await request.json());
             const systemText = parsed.messages
               .filter((message) => {
                 return message.role === "system";
@@ -2046,7 +2036,7 @@ describe("chat-events-pi-lifecycle", () => {
               "Generate a short, descriptive title",
             )
               ? "title"
-              : parsed.model === "gemini-3.8-flash" ||
+              : parsed.model === "google/gemini-3.8-flash" ||
                   systemText.includes("recommended follow-up message")
                 ? "followup"
                 : "other";
@@ -2056,14 +2046,14 @@ describe("chat-events-pi-lifecycle", () => {
               kind,
             });
             if (kind === "followup") {
-              return vertexTextResponse(
+              return openRouterTextResponse(
                 JSON.stringify({
                   prompt: "Review launch checklist",
                   kind: "talk",
                 }),
               );
             }
-            return vertexTextResponse("**Quarterly** `Release` Plan");
+            return openRouterTextResponse("**Quarterly** `Release` Plan");
           }),
         );
 
@@ -2080,8 +2070,8 @@ describe("chat-events-pi-lifecycle", () => {
         );
 
         expect(providerRequests).toContainEqual({
-          authorization: "Bearer synthetic-google-token",
-          model: "gemini-3.1-flash-lite",
+          authorization: "Bearer okou-fake-managed-model-key-sentinel-3f9c1e7a",
+          model: "google/gemini-3.1-flash-lite",
           kind: "title",
         });
         expect(
@@ -2139,8 +2129,9 @@ describe("chat-events-pi-lifecycle", () => {
           }),
         ).toStrictEqual([
           {
-            authorization: "Bearer synthetic-google-token",
-            model: "gemini-3.1-flash-lite",
+            authorization:
+              "Bearer okou-fake-managed-model-key-sentinel-3f9c1e7a",
+            model: "google/gemini-3.1-flash-lite",
             kind: "title",
           },
         ]);
@@ -2159,13 +2150,12 @@ describe("chat-events-pi-lifecycle", () => {
         })(chatThreadFollowupContract);
 
         let followupModelCalls = 0;
-        mockGoogleText();
         server.use(
-          http.post(VERTEX_TEXT_URL, async ({ request }) => {
-            const parsed = vertexTextRequest(await request.json(), request.url);
-            if (parsed.model === "gemini-3.8-flash") {
+          http.post(OPENROUTER_URL, async ({ request }) => {
+            const parsed = openRouterTextRequest(await request.json());
+            if (parsed.model === "google/gemini-3.8-flash") {
               followupModelCalls += 1;
-              return vertexTextResponse(
+              return openRouterTextResponse(
                 JSON.stringify({
                   prompt:
                     followupModelCalls === 1
@@ -2175,7 +2165,7 @@ describe("chat-events-pi-lifecycle", () => {
                 }),
               );
             }
-            return vertexTextResponse("Release Follow-ups");
+            return openRouterTextResponse("Release Follow-ups");
           }),
         );
 
@@ -2377,10 +2367,7 @@ describe("chat-events-pi-lifecycle", () => {
         expect(exec2.execution.prompt).toBe(secondPrompt);
         expect(exec2.execution.cliAgentType).toBe("pi");
         expect(exec2.execution.piSessionId).toBe(run1.threadId);
-        expect(exec2.execution.nativeContinuation).toMatchObject({
-          sessionId: run1.threadId,
-          generationRunId: run1.runId,
-        });
+        expect(exec2.execution.continueSession).toBeTruthy();
         expect(exec2.execution.appendSystemPrompt ?? "").not.toContain(
           firstAnswer,
         );

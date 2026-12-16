@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { workflowTaskRunEventInsert } from "./workflow-task-events";
 import {
   proactiveInputSql,
@@ -140,11 +141,7 @@ import {
   type QueuedUserMessage,
   type QueuedUserMessageContextType,
 } from "./chat-queued-event.service";
-import { randomUUID } from "node:crypto";
-import {
-  chatThreadEventSequences,
-  chatThreadEvents,
-} from "@okouai/db/schema/chat-thread-event";
+
 import {
   type QueuedChatPromptData,
   type QueuedLaunchMaterial,
@@ -158,10 +155,7 @@ import {
   pendingLaunchEmptyQueueDeleteSql,
   pendingLaunchMorningBriefBindingSql,
 } from "./pending-launch-claim-plan";
-import {
-  pendingLaunchInsertSql,
-  pendingLaunchUpdateSql,
-} from "./pending-launch-sql";
+import { pendingLaunchInsertSql } from "./pending-launch-sql";
 
 import { agentphoneDeliveryFromContext } from "./agentphone-queued-launch-context.service";
 
@@ -185,6 +179,7 @@ import type {
   ChatQueueHeadContext,
   ChatQueueHeadRejection,
 } from "./chat-queue-run-assembly";
+import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "@okouai/api-contracts/contracts/native-context-recovery";
 import type { ChatThreadContinuation } from "./chat-session-continuity.service";
 
 import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-context.service";
@@ -305,25 +300,6 @@ function queueRejectionLeaseCte(lease: ThreadClaim | undefined): SQL {
   )`;
 }
 
-function queueRejectionSortCtes(eventId: string): SQL {
-  return sql`thread_reserved AS (
-    INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
-    SELECT touched.user_id, touched.org_id, 1
-    FROM touched
-    ON CONFLICT (user_id, org_id) DO UPDATE
-      SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + 1
-    RETURNING user_id, org_id, last_seq_id
-  ), sort_inserted AS (
-    INSERT INTO ${chatThreadEvents}
-      (id, user_id, org_id, seq_id, chat_thread_id, kind, created_at)
-    SELECT ${eventId}::uuid, thread_reserved.user_id, thread_reserved.org_id,
-      thread_reserved.last_seq_id, touched.id, 'sort_touched',
-      date_trunc('milliseconds', touched.last_message_at)
-    FROM touched CROSS JOIN thread_reserved
-    ON CONFLICT (id) DO NOTHING RETURNING id
-  )`;
-}
-
 function queueHeadRejectionSql(args: {
   readonly events: readonly [PreparedChatEventRow, PreparedChatEventRow];
   readonly threadId: string;
@@ -345,18 +321,25 @@ function queueHeadRejectionSql(args: {
     ),
     sequenceOffset: sql`input.ordinal + 1`,
   });
+  const mutation = chatThreadMutation({
+    kind: "update",
+    name: "touched",
+    from: sql`assistant`,
+    set: {
+      lastMessageAt: sql`GREATEST(${chatThreads.lastMessageAt},assistant.created_at)`,
+    },
+    where: eq(chatThreads.id, args.threadId),
+    events: [
+      {
+        kind: "sort_touched",
+        createdAt: sql`date_trunc('milliseconds',t.last_message_at)`,
+      },
+    ],
+  });
   return sql`WITH ${canonicalChatEventInputCtes(args.events)},
     ${queueRejectionLeaseCte(args.lease)},
     rejected AS (${rejection}), assistant AS (${assistant}),
-    touched AS (
-      UPDATE ${chatThreads}
-      SET last_message_at = GREATEST(${chatThreads.lastMessageAt}, assistant.created_at)
-      FROM assistant
-      WHERE ${eq(chatThreads.id, args.threadId)}
-      RETURNING ${chatThreads.id} AS id, ${chatThreads.hidden} AS hidden, ${chatThreads.userId} AS user_id,
-        ${chatThreads.orgId} AS org_id,
-        ${chatThreads.lastMessageAt} AS last_message_at
-    ), ${queueRejectionSortCtes(randomUUID())}
+    ${mutation.sql}
     SELECT ${exists(sql`(SELECT 1 FROM rejected)`)} AS rejected,
       (SELECT id FROM assistant) AS "assistantEventId", (SELECT hidden FROM touched) AS "threadHidden"`;
 }
@@ -1750,8 +1733,7 @@ export function createThreadClaimRunObjects(
           modelProvider,
         },
         runner: {
-          nativeContinuation:
-            args.threadContinuation.executionSnapshot.nativeContinuation,
+          continueSession: args.threadContinuation.continueSession,
           realAgentInPreview: args.realAgentInPreview,
           profile: launchSnapshot.runnerProfile,
           featureSwitchContext,
@@ -1969,7 +1951,7 @@ export function createThreadClaimRunObjects(
     ]);
     return ready && validSource;
   });
-  // The pick captured Memory alongside the predecessor session binding.
+  // The pick captured Memory alongside the predecessor placement.
   const memoryHead$ = computed(async (get) => {
     return decodeMemberMemoryHead((await get(preparation$)).memoryHead);
   });
@@ -2335,7 +2317,7 @@ export function createThreadClaimRunObjects(
       signal.throwIfAborted();
       const optimisticIsFirstRun =
         pickedEvent !== null &&
-        pickedEvent.thread.frameworkSessionRunId === null &&
+        pickedEvent.thread.predecessorRunId === null &&
         pickedEvent.preparation.promptHistory === "no_run_events";
       await timing.run.measure(
         "api_dispatch_prepare_launch_queue_observation",
@@ -2744,7 +2726,7 @@ export function createThreadClaimRunObjects(
       }
       return warmCapturedDirectRunCandidates(
         runnerCandidates,
-        pickedEvent.thread.frameworkSessionRunId,
+        pickedEvent.thread.predecessorRunId,
       );
     })();
     const context = (async () => {
@@ -2919,10 +2901,7 @@ const queueFirstAdmissionOutcome = Object.freeze({
   "org-full": "org_full",
 } as const);
 
-type PendingThreadContinuation = Pick<
-  ChatThreadContinuation,
-  "expected" | "admission"
->;
+type PendingThreadContinuation = Pick<ChatThreadContinuation, "admission">;
 /** Explicit facts the atomic launch persists; owners assemble them privately. */
 interface ThreadRunPersistenceArgs {
   readonly userId: string;
@@ -3102,18 +3081,6 @@ function returnedCteId(cte: ReturnedIdCte): SQL {
   return sql`(SELECT ${returnedCteColumn(cte, "id")} FROM ${cte})`;
 }
 
-function launchThreadContinuationCondition(
-  threadContinuation: ThreadRunPersistenceArgs["threadContinuation"],
-) {
-  const { expected, admission } = threadContinuation;
-  return and(
-    sql`${chatThreads.framework} IS NOT DISTINCT FROM ${expected.framework}::text`,
-    sql`${chatThreads.frameworkSessionId} IS NOT DISTINCT FROM ${expected.frameworkSessionId}::text`,
-    sql`${chatThreads.frameworkSessionRunId} IS NOT DISTINCT FROM ${expected.frameworkSessionRunId}::uuid`,
-    sql`${chatThreads.frameworkSessionRunId} IS NOT DISTINCT FROM ${admission.finalizingSourceRunId}::uuid`,
-  );
-}
-
 function launchThreadBindingCte({
   createArgs,
   identity,
@@ -3131,7 +3098,6 @@ function launchThreadBindingCte({
           eq(chatThreads.id, createArgs.chatThreadId),
           eq(chatThreads.userId, createArgs.userId),
           chatThreadOrganizationCondition(createArgs.orgId),
-          launchThreadContinuationCondition(createArgs.threadContinuation),
         ),
       ),
   );
@@ -3261,7 +3227,7 @@ interface ThreadRunnerFacts {
     | "userTimezone"
     | "runContext"
   >;
-  readonly nativeContinuation: ChatThreadContinuation["executionSnapshot"]["nativeContinuation"];
+  readonly continueSession: boolean;
   readonly realAgentInPreview?: boolean;
   readonly profile: string;
   readonly apiStartTime: number | undefined;
@@ -3284,7 +3250,7 @@ function prepareRunnerLaunch(input: {
       FeatureSwitchKey.OkouDebug,
       args.featureSwitchContext,
     ),
-    nativeContinuation: args.nativeContinuation,
+    continueSession: args.continueSession,
     nodeAccess: input.nodeAccess,
     piDelegation: isFeatureEnabled(
       FeatureSwitchKey.PiDelegation,
@@ -3404,7 +3370,9 @@ function buildThreadRunArgs(
     orgId: command.owner.orgId,
     userId: command.owner.userId,
     codexServiceTier: command.codexServiceTier,
-    prompt: prompt.userPrompt,
+    prompt: args.threadContinuation.recoverHistory
+      ? `${NATIVE_CONTEXT_RECOVERY_PROMPT}\n\n${prompt.userPrompt}`
+      : prompt.userPrompt,
     realAgentInPreview: command.realAgentInPreview,
     captureNetworkBodies: command.captureNetworkBodies,
     triggerSource: command.triggerSource,
@@ -3568,7 +3536,7 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
     profile: args.launch.profile,
     reuseKey: args.launch.reuseKey,
     predecessorRunId:
-      args.input.args.threadContinuation.expected.frameworkSessionRunId,
+      args.input.args.threadContinuation.admission.finalizingSourceRunId,
   };
 }
 
@@ -3641,33 +3609,6 @@ function pendingAtomicLaunchPlan(
     context,
     pendingLaunchBarrier(names),
   );
-  // Active owner -> Thread preserves the existing terminal lock order.
-  const startedThreadCte =
-    args.commit.initialOwner !== null
-      ? sql`, launch_started_thread AS (${pendingLaunchUpdateSql(
-          chatThreads,
-          {
-            framework: null,
-            frameworkSessionId: null,
-            frameworkSessionRunId: context.rowsArgs.identity.runId,
-          },
-          and(
-            eq(chatThreads.id, sql`(SELECT chat_thread_id FROM launch_active)`),
-            eq(chatThreads.userId, args.commit.createArgs.userId),
-            chatThreadOrganizationCondition(args.commit.createArgs.orgId),
-            launchThreadContinuationCondition(
-              args.commit.createArgs.threadContinuation,
-            ),
-          ),
-          ["id"],
-        )})`
-      : sql.empty();
-  const startedThreadGuard =
-    args.commit.initialOwner !== null
-      ? sql` AND (CASE WHEN EXISTS (SELECT 1 FROM launch_active)
-          AND NOT EXISTS (SELECT 1 FROM launch_started_thread)
-          THEN '__TX0263_THREAD__' ELSE '0' END)::integer = 0`
-      : sql.empty();
   const earlierRunEvents = new QueryBuilder()
     .select({ id: chatEvents.id })
     .from(chatEvents)
@@ -3681,7 +3622,7 @@ function pendingAtomicLaunchPlan(
   const eligibility = launchQueueEligibility(args);
   return sql`WITH ${eligibility.capacityCte}${pendingLaunchPublicationCtes(args, eligibility.input)},
     ${sql.join(planned, sql`, `)},
-    launch_active AS (${active})${startedThreadCte}
+    launch_active AS (${active})
     SELECT CASE
       WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN 'pending'
       ${eligibility.capacityOutcome}
@@ -3692,7 +3633,7 @@ function pendingAtomicLaunchPlan(
         ${notExists(earlierRunEvents)}
       END AS "isFirstRun",
       (SELECT ${returnedCteColumn(context.updatedThread, "hidden")} FROM ${context.updatedThread}) AS "threadHidden"
-    WHERE (SELECT ${count()} FROM launch_active) >= 0${startedThreadGuard}`;
+    WHERE (SELECT ${count()} FROM launch_active) >= 0`;
 }
 
 function returnedCteColumn(cte: WithSubquery, name: string): SQL {

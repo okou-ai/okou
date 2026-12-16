@@ -267,31 +267,6 @@ abstract class GenerateBuildCommitSha : DefaultTask() {
 }
 
 @CacheableTask
-abstract class PrepareBrandFonts : DefaultTask() {
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract val sourceFiles: ConfigurableFileCollection
-
-    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
-    @get:Inject abstract val fileSystem: FileSystemOperations
-
-    @TaskAction
-    fun prepare() {
-        fileSystem.sync {
-            from(sourceFiles)
-            into(outputDirectory.dir("font"))
-            rename { if (it == "Geist.ttf") "geist.ttf" else it }
-        }
-    }
-}
-
-val generateBrandFonts =
-    tasks.register<PrepareBrandFonts>("generateBrandFonts") {
-        sourceFiles.from("../../ios/Okou/Resources/Fonts/Geist.ttf")
-        outputDirectory.set(layout.buildDirectory.dir("generated/brand/res"))
-    }
-
-@CacheableTask
 abstract class GenerateOpenSourceLicenses : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
@@ -523,7 +498,6 @@ androidComponents.onVariants { variant ->
     checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(generateBuildCommitSha) {
         it.outputDirectory
     }
-    variant.sources.res?.addGeneratedSourceDirectory(generateBrandFonts) { it.outputDirectory }
     val runtime = variant.runtimeConfiguration.incoming
     val licenseArtifacts =
         runtime.artifactView { componentFilter { it !is ProjectComponentIdentifier } }.artifacts
@@ -580,7 +554,6 @@ dependencies {
     implementation(libs.sentry.android.core)
     implementation(libs.appcompat)
     implementation(libs.browser)
-    implementation(libs.webkit)
     implementation(libs.clerk.ui)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
@@ -611,14 +584,7 @@ dependencies {
     implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
-    implementation(libs.commonmark)
-    implementation(libs.commonmarkTables)
-    implementation(libs.commonmarkStrikethrough)
-    implementation(libs.commonmarkTaskListItems)
     implementation(libs.jsoup)
-    implementation(libs.mermaid.compose)
-    implementation(libs.mermaid.layout)
-    implementation(libs.ratex.android)
     implementation(libs.ably.device) {
         // Ably owns foreground realtime only; FCM is declared directly by this app.
         exclude(group = "com.google.firebase", module = "firebase-messaging")
@@ -626,6 +592,8 @@ dependencies {
     implementation(project(":core:api"))
     implementation(project(":core:auth"))
     implementation(project(":core:database"))
+    implementation(project(":core:markdown"))
+    implementation(project(":core:ui"))
     implementation(libs.datastore.preferences.core)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
