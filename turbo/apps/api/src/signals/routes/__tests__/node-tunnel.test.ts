@@ -1346,7 +1346,7 @@ describe("node tunnel routes", () => {
           supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
         },
       );
-      expect(hb.ok).toBe(true);
+      expect(hb.ok).toBeTruthy();
 
       createRouteMocks(context).clerk.session(
         healthyOwner.userId,

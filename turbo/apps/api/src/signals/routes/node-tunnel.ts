@@ -413,6 +413,66 @@ const createPipeBody$ = bodyResultOf(nodeTunnelContract.createPipe);
 
 const connectV3Body$ = bodyResultOf(nodeTunnelContract.connectV3);
 
+function v3HostUnsupported() {
+  return {
+    status: 409 as const,
+    body: {
+      error: {
+        code: "HOST_UNSUPPORTED",
+        message: `This computer does not advertise ${NODE_TUNNEL_V3_CAPABILITY}.`,
+      },
+    },
+  };
+}
+
+function v3IrohTransportUnavailable() {
+  return {
+    status: 503 as const,
+    body: {
+      error: {
+        code: "IROH_TRANSPORT_UNAVAILABLE",
+        message: `This computer advertises ${NODE_TUNNEL_V3_CAPABILITY}, but its verified iroh transport registration is unavailable.`,
+      },
+    },
+  };
+}
+
+function signLocalBridges(params: {
+  bridgeHosts: readonly {
+    hostId: string;
+    hostName: string;
+    endpointId: string;
+    localBridge: NonNullable<ComputerUseIrohTransport["localBridge"]>;
+  }[];
+  targetEndpointId: string;
+  orgId: string;
+  userId: string;
+  relayUrls: string[];
+  directAddrs: string[];
+}) {
+  return params.bridgeHosts.map((candidate) => {
+    const { bridgeToken } = signBridgeToken({
+      localEndpointId: candidate.endpointId,
+      targetEndpointId: params.targetEndpointId,
+      orgId: params.orgId,
+      userId: params.userId,
+      relayUrls: params.relayUrls,
+      directAddrs: params.directAddrs,
+    });
+    return {
+      hostId: candidate.hostId,
+      hostName: candidate.hostName,
+      localEndpointId: candidate.endpointId,
+      wtPort: candidate.localBridge.wtPort,
+      wsPort: candidate.localBridge.wsPort,
+      wtCertSha256: candidate.localBridge.wtCertSha256,
+      wtCertExp: candidate.localBridge.wtCertExp,
+      bridgeSig: candidate.localBridge.bridgeSig,
+      bridgeToken,
+    };
+  });
+}
+
 const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const body = await get(connectV3Body$);
@@ -452,26 +512,10 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (!isTunnelV3Enabled(featureFlags) || !access.v3) {
-    return {
-      status: 409 as const,
-      body: {
-        error: {
-          code: "HOST_UNSUPPORTED",
-          message: `This computer does not advertise ${NODE_TUNNEL_V3_CAPABILITY}.`,
-        },
-      },
-    };
+    return v3HostUnsupported();
   }
   if (!access.irohTransport?.endpointId) {
-    return {
-      status: 503 as const,
-      body: {
-        error: {
-          code: "IROH_TRANSPORT_UNAVAILABLE",
-          message: `This computer advertises ${NODE_TUNNEL_V3_CAPABILITY}, but its verified iroh transport registration is unavailable.`,
-        },
-      },
-    };
+    return v3IrohTransportUnavailable();
   }
 
   const targetEndpointId = access.irohTransport.endpointId;
@@ -513,26 +557,13 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
       : [];
   signal.throwIfAborted();
 
-  const localBridges = bridgeHosts.map((candidate) => {
-    const { bridgeToken } = signBridgeToken({
-      localEndpointId: candidate.endpointId,
-      targetEndpointId,
-      orgId: auth.orgId,
-      userId: auth.userId,
-      relayUrls,
-      directAddrs,
-    });
-    return {
-      hostId: candidate.hostId,
-      hostName: candidate.hostName,
-      localEndpointId: candidate.endpointId,
-      wtPort: candidate.localBridge.wtPort,
-      wsPort: candidate.localBridge.wsPort,
-      wtCertSha256: candidate.localBridge.wtCertSha256,
-      wtCertExp: candidate.localBridge.wtCertExp,
-      bridgeSig: candidate.localBridge.bridgeSig,
-      bridgeToken,
-    };
+  const localBridges = signLocalBridges({
+    bridgeHosts,
+    targetEndpointId,
+    orgId: auth.orgId,
+    userId: auth.userId,
+    relayUrls,
+    directAddrs,
   });
 
   return {

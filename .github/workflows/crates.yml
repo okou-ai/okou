@@ -465,6 +465,9 @@ jobs:
 
       - name: Install wasm32 target and pinned WASM tools
         run: |
+          apt-get update
+          apt-get install -y --no-install-recommends clang
+          rm -rf /var/lib/apt/lists/*
           rustup target add wasm32-unknown-unknown
           WASM_BINDGEN_VERSION=0.2.130
           WASM_BINDGEN_SHA256=9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
