@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use guest_contracts::epoch_milliseconds::{
     MIN_PLAUSIBLE_EPOCH_MILLISECONDS, is_plausible_epoch_milliseconds,
 };
+use sandbox::{SandboxUnparkObserver, SandboxUnparkStage, SandboxUnparkStageOutcome};
 use tracing::warn;
 
 use crate::idle_pool::ExactIdleReservationMiss;
@@ -338,10 +339,30 @@ impl RunnerPreSpawnPhaseDurations {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct IdleUnparkStageRecord {
+    stage: SandboxUnparkStage,
+    duration: Duration,
+    success: bool,
+    outcome: Option<SandboxUnparkStageOutcome>,
+}
+
+impl IdleUnparkStageRecord {
+    const fn action_type(self) -> &'static str {
+        match self.stage {
+            SandboxUnparkStage::GuestRpcBind => "runner_pre_spawn_idle_unpark_guest_rpc_bind",
+            SandboxUnparkStage::VmmResume => "runner_pre_spawn_idle_unpark_vmm_resume",
+            SandboxUnparkStage::BalloonDeflate => "runner_pre_spawn_idle_unpark_balloon_deflate",
+            SandboxUnparkStage::GuestResume => "runner_pre_spawn_idle_unpark_guest_resume",
+        }
+    }
+}
+
 pub struct RunnerPreSpawnTiming {
     accepted_at: Instant,
     concurrency: RunnerPreSpawnConcurrencyGuard,
     phase_durations: RunnerPreSpawnPhaseDurations,
+    idle_unpark_stages: Vec<IdleUnparkStageRecord>,
     task_enqueued_at: Option<Instant>,
     finalizing_handoff: Option<FinalizingHandoffTelemetry>,
     finalizing_exact_idle_lookup: Option<FinalizingExactIdleLookup>,
@@ -364,6 +385,7 @@ impl RunnerPreSpawnTiming {
             accepted_at,
             concurrency: concurrency.enter(),
             phase_durations: RunnerPreSpawnPhaseDurations::default(),
+            idle_unpark_stages: Vec::new(),
             task_enqueued_at: None,
             finalizing_handoff: None,
             finalizing_exact_idle_lookup: None,
@@ -416,6 +438,10 @@ impl RunnerPreSpawnTiming {
         self.record_phase(phase, started_at.elapsed());
     }
 
+    pub fn clear_idle_unpark_stages(&mut self) {
+        self.idle_unpark_stages.clear();
+    }
+
     pub fn mark_task_enqueued(&mut self) {
         self.task_enqueued_at = Some(Instant::now());
     }
@@ -442,6 +468,16 @@ impl RunnerPreSpawnTiming {
                 telemetry.record(phase.action_type(), duration, true, None);
             }
         }
+        for stage in &self.idle_unpark_stages {
+            let error = (!stage.success).then_some("idle_unpark_stage_failed");
+            telemetry.record_with_outcome(
+                stage.action_type(),
+                stage.duration,
+                stage.success,
+                error,
+                stage.outcome.map(SandboxUnparkStageOutcome::as_str),
+            );
+        }
         if let Some(task_enqueued_at) = self.task_enqueued_at {
             telemetry.record(
                 "runner_pre_spawn_task_schedule_wait",
@@ -458,6 +494,32 @@ impl RunnerPreSpawnTiming {
         }
         if let Some(blank_pool_selection) = self.blank_pool_selection {
             blank_pool_selection.record(telemetry);
+        }
+    }
+}
+
+impl SandboxUnparkObserver for RunnerPreSpawnTiming {
+    fn record_stage(
+        &mut self,
+        stage: SandboxUnparkStage,
+        duration: Duration,
+        success: bool,
+        outcome: Option<SandboxUnparkStageOutcome>,
+    ) {
+        let record = IdleUnparkStageRecord {
+            stage,
+            duration,
+            success,
+            outcome,
+        };
+        if let Some(existing) = self
+            .idle_unpark_stages
+            .iter_mut()
+            .find(|existing| existing.stage == stage)
+        {
+            *existing = record;
+        } else {
+            self.idle_unpark_stages.push(record);
         }
     }
 }

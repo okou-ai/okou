@@ -2255,3 +2255,97 @@ async fn start_process_failure_records_phase_failure_without_spawn_completion() 
         Some(RunnerPreSpawnConcurrencyBucket::One),
     );
 }
+
+#[test]
+fn idle_unpark_stages_emit_bounded_operations_and_clear_on_retry() {
+    use sandbox::{SandboxUnparkObserver, SandboxUnparkStage, SandboxUnparkStageOutcome};
+
+    let mut timing = RunnerPreSpawnTiming::start_after_acceptance();
+    timing.record_stage(
+        SandboxUnparkStage::GuestRpcBind,
+        Duration::from_millis(2),
+        true,
+        None,
+    );
+    timing.record_stage(
+        SandboxUnparkStage::VmmResume,
+        Duration::from_millis(9),
+        false,
+        Some(SandboxUnparkStageOutcome::Failed),
+    );
+    timing.clear_idle_unpark_stages();
+
+    timing.record_stage(
+        SandboxUnparkStage::GuestRpcBind,
+        Duration::from_millis(1),
+        true,
+        None,
+    );
+    timing.record_stage(
+        SandboxUnparkStage::VmmResume,
+        Duration::from_millis(5),
+        true,
+        None,
+    );
+    timing.record_stage(
+        SandboxUnparkStage::BalloonDeflate,
+        Duration::ZERO,
+        true,
+        Some(SandboxUnparkStageOutcome::Skipped),
+    );
+    timing.record_stage(
+        SandboxUnparkStage::GuestResume,
+        Duration::from_millis(3),
+        false,
+        Some(SandboxUnparkStageOutcome::Failed),
+    );
+
+    let mut telemetry = new_telemetry();
+    RunnerSpawnTiming::start(Some(timing)).record_acceptance_to_executor_start(&mut telemetry);
+
+    assert_action_once_with_duration(&telemetry, "runner_pre_spawn_idle_unpark_guest_rpc_bind", 1);
+    assert_action_once_with_duration(&telemetry, "runner_pre_spawn_idle_unpark_vmm_resume", 5);
+    assert_action_once_with_duration(
+        &telemetry,
+        "runner_pre_spawn_idle_unpark_balloon_deflate",
+        0,
+    );
+    assert_action_once_with_duration(&telemetry, "runner_pre_spawn_idle_unpark_guest_resume", 3);
+
+    assert_action_outcome(
+        &telemetry,
+        "runner_pre_spawn_idle_unpark_guest_rpc_bind",
+        true,
+        None,
+    );
+    assert_action_outcome(
+        &telemetry,
+        "runner_pre_spawn_idle_unpark_vmm_resume",
+        true,
+        None,
+    );
+    assert_action_outcome(
+        &telemetry,
+        "runner_pre_spawn_idle_unpark_balloon_deflate",
+        true,
+        None,
+    );
+    assert_action_outcome(
+        &telemetry,
+        "runner_pre_spawn_idle_unpark_guest_resume",
+        false,
+        Some("idle_unpark_stage_failed"),
+    );
+
+    let outcomes = telemetry.pending_ops_with_outcome_snapshot();
+    let balloon = outcomes
+        .iter()
+        .find(|op| op.0 == "runner_pre_spawn_idle_unpark_balloon_deflate")
+        .unwrap();
+    assert_eq!(balloon.2.as_deref(), Some("skipped"));
+    let guest_resume = outcomes
+        .iter()
+        .find(|op| op.0 == "runner_pre_spawn_idle_unpark_guest_resume")
+        .unwrap();
+    assert_eq!(guest_resume.2.as_deref(), Some("failed"));
+}

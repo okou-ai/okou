@@ -58,8 +58,9 @@ async fn blank_pool_prepares_and_serves_a_job() {
         "parking must report the idle count while retaining the same budget",
     );
     assert_eq!(budget.allocated(), (2, 4096, 1));
+    assert_eq!(calls.blank_start_call_count(), 1);
     assert_eq!(calls.blank_park_call_count(), 1);
-    assert_eq!(calls.home_drive_mount_calls(), 1);
+    assert_eq!(calls.home_drive_mount_calls(), 0);
     let create_configs = calls.create_configs();
     assert_eq!(create_configs.len(), 1);
     assert!(
@@ -74,8 +75,8 @@ async fn blank_pool_prepares_and_serves_a_job() {
     assert!(calls.run_control_bind_calls().is_empty());
     let blank_sandbox_id = idle_pool.lock().await.status_snapshot().blank_sandboxes[0].sandbox_id;
 
-    // Keep the refill from mounting another home while checking that the
-    // consumed blank does not remount its already prepared home.
+    // Hold the replacement refill while checking that consuming the blank
+    // mounts `/home/user` once on Blank allocation.
     let refill_gate = sandbox_mock::MockLifecycleGate::new();
     calls.set_create_lifecycle_gate(refill_gate.clone());
 
@@ -101,7 +102,8 @@ async fn blank_pool_prepares_and_serves_a_job() {
         idle_pool.lock().await.status_snapshot().blank_sandboxes[0].sandbox_id,
         blank_sandbox_id
     );
-    assert_eq!(calls.home_drive_mount_calls(), 2);
+    assert_eq!(calls.blank_start_call_count(), 2);
+    assert_eq!(calls.home_drive_mount_calls(), 1);
 
     shutdown(&env, run_handle).await;
     let status: serde_json::Value = serde_json::from_str(
@@ -284,15 +286,13 @@ async fn full_exact_pool_yields_oldest_aged_capacity_to_one_blank() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn blank_mount_failure_destroys_sandbox_before_releasing_budget() {
+async fn blank_start_failure_destroys_sandbox_before_releasing_budget() {
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     let calls = Arc::clone(&overrides);
     let destroy_gate = sandbox_mock::MockLifecycleGate::new();
-    overrides.push_home_drive_mount_result(Ok(sandbox::ExecResult::new(
-        64,
-        Vec::new(),
-        b"simulated home mount failure".to_vec(),
-    )));
+    overrides.push_start_result(Err(sandbox::SandboxError::Start {
+        message: "simulated blank start failure".into(),
+    }));
     overrides.set_destroy_lifecycle_gate(destroy_gate.clone());
     let (config, env) = mock_run_config_with_overrides(test_profiles(), 16, 32_768, 8, overrides);
     let idle_pool = Arc::clone(&config.shared.idle_pool);
@@ -302,8 +302,9 @@ async fn blank_mount_failure_destroys_sandbox_before_releasing_budget() {
     destroy_gate
         .wait_entered(1, Duration::from_secs(5))
         .await
-        .expect("failed blank mount should enter factory destroy");
-    assert_eq!(calls.home_drive_mount_calls(), 1);
+        .expect("failed blank start should enter factory destroy");
+    assert_eq!(calls.blank_start_call_count(), 1);
+    assert_eq!(calls.home_drive_mount_calls(), 0);
     assert_eq!(idle_pool.lock().await.blank_len(), 0);
     assert_eq!(
         budget.allocated().2,
@@ -314,6 +315,56 @@ async fn blank_mount_failure_destroys_sandbox_before_releasing_budget() {
     destroy_gate.release_many(1);
     shutdown(&env, run_handle).await;
     wait_budget_count(&budget, 0, Duration::from_secs(5)).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn blank_allocation_mount_failure_destroys_sandbox_without_re_pooling() {
+    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+    let calls = Arc::clone(&overrides);
+    overrides.push_home_drive_mount_result(Ok(sandbox::ExecResult::new(
+        64,
+        Vec::new(),
+        b"simulated blank allocation home mount failure".to_vec(),
+    )));
+    let (config, env) = mock_run_config_with_overrides(test_profiles(), 16, 32_768, 8, overrides);
+    let idle_pool = Arc::clone(&config.shared.idle_pool);
+    let run_handle = tokio::spawn(run(config));
+
+    wait_idle_pool_len(&idle_pool, 1, Duration::from_secs(5)).await;
+    assert_eq!(calls.home_drive_mount_calls(), 0);
+    let blank_sandbox_id = idle_pool.lock().await.status_snapshot().blank_sandboxes[0].sandbox_id;
+
+    let run_id = RunId::new_v4();
+    let reuse_key = "session-blank-mount-fail";
+    push_job(
+        &env,
+        run_id,
+        "vm0/default",
+        Some(context_with_session(run_id, reuse_key)),
+    );
+    let completion = env
+        .handle
+        .wait_completion(run_id, Duration::from_secs(5))
+        .await
+        .expect("job with failed blank home mount should complete with failure");
+
+    assert_ne!(completion.exit_code, 0);
+    assert_eq!(completion.sandbox_id, Some(blank_sandbox_id));
+    assert_eq!(calls.home_drive_mount_calls(), 1);
+    assert!(calls.start_agent_process_calls().is_empty());
+    assert!(
+        !idle_pool
+            .lock()
+            .await
+            .has_reusable(reuse_key, "vm0/default", &None),
+        "failed blank mount must never re-pool into exact idle inventory"
+    );
+    assert!(
+        calls.destroy_call_count() >= 1,
+        "failed blank mount must destroy the unusable blank sandbox"
+    );
+
+    shutdown(&env, run_handle).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -532,87 +583,6 @@ async fn foreground_admission_drains_cancelled_blank_start_before_destroy() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn foreground_admission_drains_cancelled_blank_mount_before_destroy() {
-    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
-    let calls = Arc::clone(&overrides);
-    let mount_gate = sandbox_mock::MockLifecycleGate::new();
-    let stop_gate = sandbox_mock::MockLifecycleGate::new();
-    let destroy_gate = sandbox_mock::MockLifecycleGate::new();
-    overrides.set_home_drive_mount_lifecycle_gate(mount_gate.clone());
-    overrides.set_stop_lifecycle_gate(stop_gate.clone());
-    overrides.set_destroy_lifecycle_gate(destroy_gate.clone());
-    let (config, env) = mock_run_config_with_overrides(test_profiles(), 16, 32_768, 8, overrides);
-    let run_handle = tokio::spawn(run(config));
-
-    let assertions = AssertUnwindSafe(async {
-        assert!(
-            calls
-                .wait_home_drive_mount_call_count(1, Duration::from_secs(5))
-                .await,
-            "blank sandbox mount should enter the lifecycle gate"
-        );
-
-        let run_id = RunId::new_v4();
-        push_job(
-            &env,
-            run_id,
-            "vm0/default",
-            Some(context_with_session(
-                run_id,
-                "session-cancelled-blank-mount",
-            )),
-        );
-        assert!(
-            calls
-                .wait_home_drive_mount_call_count(2, Duration::from_secs(5))
-                .await,
-            "foreground mount should acquire admission while blank mount drains"
-        );
-        assert_eq!(
-            calls.destroy_call_count(),
-            0,
-            "blank sandbox must remain owned until its in-flight mount completes"
-        );
-
-        mount_gate.release_many(2);
-        stop_gate
-            .wait_entered(1, Duration::from_secs(5))
-            .await
-            .expect("cancelled blank sandbox should enter stop after mount completes");
-        let completion = env
-            .handle
-            .wait_completion(run_id, Duration::from_secs(5))
-            .await
-            .expect("foreground job should complete while cancelled blank stop is blocked");
-
-        assert_eq!(completion.exit_code, 0);
-        assert_eq!(
-            calls.destroy_call_count(),
-            0,
-            "cancelled blank must not be destroyed while its stop is blocked"
-        );
-
-        stop_gate.release_one();
-        destroy_gate
-            .wait_entered(1, Duration::from_secs(5))
-            .await
-            .expect("cancelled blank sandbox should enter destroy after stop completes");
-        assert_eq!(calls.destroy_call_count(), 1);
-    })
-    .catch_unwind()
-    .await;
-
-    // Release both sandbox owners before joining, including on assertion failure.
-    mount_gate.release_many(2);
-    stop_gate.release_many(2);
-    destroy_gate.release_many(2);
-    shutdown(&env, run_handle).await;
-    if let Err(panic) = assertions {
-        std::panic::resume_unwind(panic);
-    }
-}
-
-#[tokio::test(start_paused = true)]
 async fn foreground_admission_cancels_blank_create_without_leaking_ownership() {
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     let calls = Arc::clone(&overrides);
@@ -793,6 +763,8 @@ async fn home_cache_hit_combines_with_compatible_blank_inventory() {
 
     wait_idle_pool_len(&idle_pool, 1, Duration::from_secs(5)).await;
     let blank_sandbox_id = idle_pool.lock().await.status_snapshot().blank_sandboxes[0].sandbox_id;
+    assert_eq!(overrides.blank_start_call_count(), 1);
+    assert_eq!(overrides.home_drive_mount_calls(), 0);
 
     let run_id = RunId::new_v4();
     let mut context = context_with_session(run_id, "home-priority-session");
@@ -806,6 +778,10 @@ async fn home_cache_hit_combines_with_compatible_blank_inventory() {
 
     assert_eq!(completion.exit_code, 0);
     assert_eq!(completion.sandbox_id, Some(blank_sandbox_id));
+    assert!(overrides.blank_start_call_count() >= 1);
+    // MockSandbox::replace_home_drive invokes mount_home_drive once; neither
+    // blank refill nor Home reuse calls mount_blank_home.
+    assert_eq!(overrides.home_drive_mount_calls(), 1);
     assert_eq!(overrides.home_drive_replacements().len(), 1);
     let launches = overrides.start_agent_process_calls();
     assert_eq!(launches.len(), 1);
@@ -857,6 +833,8 @@ async fn claimed_home_cache_metadata_combines_with_reserved_blank() {
 
     wait_idle_pool_len(&idle_pool, 1, Duration::from_secs(5)).await;
     let blank_sandbox_id = idle_pool.lock().await.status_snapshot().blank_sandboxes[0].sandbox_id;
+    assert_eq!(overrides.blank_start_call_count(), 1);
+    assert_eq!(overrides.home_drive_mount_calls(), 0);
 
     let run_id = RunId::new_v4();
     let mut context = minimal_context(run_id);
@@ -878,6 +856,10 @@ async fn claimed_home_cache_metadata_combines_with_reserved_blank() {
 
     assert_eq!(completion.exit_code, 0);
     assert_eq!(completion.sandbox_id, Some(blank_sandbox_id));
+    assert!(overrides.blank_start_call_count() >= 1);
+    // MockSandbox::replace_home_drive invokes mount_home_drive once; neither
+    // blank refill nor Home reuse calls mount_blank_home.
+    assert_eq!(overrides.home_drive_mount_calls(), 1);
     assert_eq!(overrides.home_drive_replacements().len(), 1);
     let launches = overrides.start_agent_process_calls();
     assert_eq!(launches.len(), 1);

@@ -76,7 +76,8 @@ pub use sandbox::{
     SandboxFinalExecParkSubstage, SandboxFinalExecParkSubstageOutcome,
     SandboxFinalExecParkTransitionOutcome, SandboxGuestConnectionPhase, SandboxIdleAdmission,
     SandboxParkNonReusableReason, SandboxParkOutcome, SandboxStartObserver, SandboxStartOutcome,
-    SandboxStartStage, SevereMemoryRetentionDiagnostics,
+    SandboxStartStage, SandboxUnparkObserver, SandboxUnparkStage, SandboxUnparkStageOutcome,
+    SevereMemoryRetentionDiagnostics,
 };
 pub use snapshot::{
     PendingSnapshotPublish, SnapshotCreateConfig, SnapshotError, SnapshotOutput, SnapshotProvider,

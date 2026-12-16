@@ -40,7 +40,7 @@ pub use call_records::{
 pub use control::MockSandboxControl;
 pub use factory_runtime::{MockRuntimeProvider, MockSandboxFactory, MockSandboxRuntime};
 pub use lifecycle::{MockLifecycleGate, MockLifecycleGateTimeout};
-pub use overrides::MockSandboxOverrides;
+pub use overrides::{MockSandboxOverrides, MockUnparkStageObservation};
 pub use sandbox::MockSandbox;
 pub use snapshot::MockSnapshotProvider;
 

@@ -142,6 +142,7 @@ async fn reused_with_decoded_storage_restores_once_and_launches(kind: IdleSandbo
     .await;
 
     assert_eq!(outcome.exit_code(), 0, "{:?}", outcome.error());
+    assert_eq!(overrides.home_drive_mount_calls(), u32::from(!exact));
     let restores = overrides.guest_state_restore_calls();
     let [restore] = restores.as_slice() else {
         panic!("expected one Guest restore");
@@ -310,4 +311,84 @@ async fn reused_storage_failure_settles_admitted_fused_restore_and_unregisters()
     assert!(controls.prepared_storage.is_none());
     assert_eq!(overrides.guest_state_restore_calls().len(), 1);
     assert_proxy_registry_empty(dir.path()).await;
+}
+
+#[tokio::test]
+async fn blank_with_storage_mount_failure_retires_proxy_and_drops_home_lease() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = RunnerPaths::new(dir.path().join("runner"));
+    let cache = HomeImageCache::new(paths);
+    let mut config = test_executor_config(dir.path()).await;
+    config.home_cache = Some(cache.clone());
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    overrides.push_home_drive_mount_result(Ok(ExecResult::new(
+        64,
+        Vec::new(),
+        b"simulated overlap blank mount failure".to_vec(),
+    )));
+    let factory = MockSandboxFactory::with_overrides(Arc::clone(&overrides));
+    let sandbox = create_overridden_sandbox(Arc::clone(&overrides)).await;
+    let archive = config.home.storage_cache_dir("blank-storage", "v1");
+    std::fs::create_dir_all(&archive).unwrap();
+    std::fs::write(
+        archive.join("archive.tar.gz"),
+        storage_archive(b"blank data"),
+    )
+    .unwrap();
+    drop(
+        runner_host::lock::acquire(config.home.storage_lock("blank-storage", "v1"))
+            .await
+            .unwrap(),
+    );
+    config
+        .decoded_cache
+        .warm_from_archive("blank-storage", "v1")
+        .await
+        .unwrap();
+    std::fs::remove_file(archive.join("archive.tar.gz")).unwrap();
+
+    let mut context = blank_storage_context();
+    context.reuse_key = Some("thread:blank-overlap-mount-fail".into());
+    let params = default_params();
+    let sandbox_id = sandbox.id().parse().unwrap();
+    let home_image = Some(
+        cache
+            .lease_active(crate::home_image_cache::HomeImageLeaseRequest {
+                identity: HomeImageLeaseIdentity {
+                    rootfs_hash: "test-rootfs",
+                    run_id: context.run_id,
+                    sandbox_id,
+                    profile_name: "vm0/default",
+                    reuse_key: context.reuse_key(),
+                    working_dir: CANONICAL_WORKING_DIR,
+                    image_size_bytes: u64::from(params.home_disk_mb) * 1024 * 1024,
+                },
+                home_drive_available: true,
+            })
+            .await,
+    );
+    let mut run = blank_run(&factory, &params, sandbox);
+    run.home_image = home_image;
+    let mut telemetry = test_telemetry(&config, &context);
+    let outcome = execute_reused_sandbox(
+        run,
+        &context,
+        &config,
+        blank_start(),
+        &mut telemetry,
+        PreparedRunInputs::new(
+            RunControls::new(CancellationToken::new(), None),
+            prepare_run_payload_for_run(&context).unwrap(),
+        ),
+    )
+    .await;
+
+    assert_ne!(outcome.exit_code(), 0);
+    assert_eq!(overrides.home_drive_mount_calls(), 1);
+    assert!(outcome.home_image.is_none());
+    assert!(!outcome.sandbox_reuse_disposition.is_eligible());
+    assert!(overrides.start_agent_process_calls().is_empty());
+    assert_proxy_registry_empty(dir.path()).await;
+    config.background_fill.shutdown().await;
+    config.decoded_cache.shutdown().await;
 }

@@ -161,7 +161,7 @@ async fn blank_prefetch_retires_before_one_replacement_and_one_agent() {
         cold_report.assert_calls_async(1).await;
         tentative_blank.assert_calls_async(0).await;
         assert_eq!(overrides.guest_state_restore_calls().len(), 1);
-        assert_eq!(overrides.home_drive_mount_calls(), 1);
+        assert_eq!(overrides.home_drive_mount_calls(), 2);
         assert_telemetry_action(&telemetry, REPLACEMENT, true, None);
         assert_telemetry_action(
             &telemetry,
@@ -206,7 +206,7 @@ async fn blank_prefetch_success_and_safe_failure_bypass_fresh_admission() {
         assert_eq!(overrides.start_process_calls().len(), 1);
         assert_eq!(overrides.start_agent_process_calls().len(), 1);
         assert!(overrides.guest_state_restore_calls().is_empty());
-        assert_eq!(overrides.home_drive_mount_calls(), 0);
+        assert_eq!(overrides.home_drive_mount_calls(), 1);
         assert_no_telemetry_action(&telemetry, REPLACEMENT);
         assert_no_telemetry_action(&telemetry, "runner_fresh_pre_spawn_admission_wait");
         drop(holder);

@@ -1005,7 +1005,11 @@ pub async fn execute_job_reuse_with_hooks(
             },
             sandbox,
             source_ip,
-            home_image,
+            if kind == IdleSandboxKind::Blank {
+                None
+            } else {
+                home_image
+            },
         ),
         Ok(prepared_run_payload) => {
             let controls = RunControls::from_cancellation(cancellation, active_input_source)

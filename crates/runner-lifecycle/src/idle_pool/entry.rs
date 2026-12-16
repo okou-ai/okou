@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use futures_util::FutureExt;
 use sandbox::{
     DeviceRateLimits, Sandbox, SandboxBackingProcess, SandboxFactory,
-    SandboxFinalExecParkHandoffPoint, SandboxId,
+    SandboxFinalExecParkHandoffPoint, SandboxId, SandboxUnparkObserver,
 };
 use tokio::sync::oneshot;
 
@@ -350,14 +350,21 @@ impl ImmediateHandoffCandidate {
         }
     }
 
-    async fn try_activate_for_run(mut self, run_id: RunId) -> IdleUnparkResult {
+    async fn try_activate_for_run_with_observer(
+        mut self,
+        run_id: RunId,
+        observer: Option<&mut dyn SandboxUnparkObserver>,
+    ) -> IdleUnparkResult {
         let activation = async {
             self.resources
                 .sandbox
                 .bind_run_control(&run_id.to_string())?;
             // The backend recognizes running handoff ownership: it finishes
             // deflation and resumes Guest operations without resuming vCPUs.
-            self.resources.sandbox.unpark().await
+            match observer {
+                Some(observer) => self.resources.sandbox.unpark_with_observer(observer).await,
+                None => self.resources.sandbox.unpark().await,
+            }
         };
         let result = match AssertUnwindSafe(activation).catch_unwind().await {
             Ok(result) => result.map_err(|error| error.to_string()),
@@ -964,8 +971,26 @@ impl IdleEntry {
     /// Bind the next run identity while parked, then unpark and consume this
     /// idle entry. On failure the entry becomes an idle-owned destroy job so
     /// callers cannot keep using a partially unparked sandbox.
-    pub async fn try_unpark_for_run(mut self, run_id: RunId) -> IdleUnparkResult {
-        match self.activate_for_run(run_id).await {
+    pub async fn try_unpark_for_run(self, run_id: RunId) -> IdleUnparkResult {
+        self.try_unpark_for_run_inner(run_id, None).await
+    }
+
+    /// Same as [`try_unpark_for_run`](Self::try_unpark_for_run) while reporting
+    /// provider unpark stage timings to `observer`.
+    pub async fn try_unpark_for_run_with_observer(
+        self,
+        run_id: RunId,
+        observer: &mut dyn SandboxUnparkObserver,
+    ) -> IdleUnparkResult {
+        self.try_unpark_for_run_inner(run_id, Some(observer)).await
+    }
+
+    async fn try_unpark_for_run_inner(
+        mut self,
+        run_id: RunId,
+        observer: Option<&mut dyn SandboxUnparkObserver>,
+    ) -> IdleUnparkResult {
+        match self.activate_for_run(run_id, observer).await {
             Ok(()) => {
                 let (sandbox, budget_lease) = self.into_reuse_parts();
                 IdleUnparkResult::Reused {
@@ -988,12 +1013,19 @@ impl IdleEntry {
         }
     }
 
-    async fn activate_for_run(&mut self, run_id: RunId) -> Result<(), IdleActivationFailure> {
+    async fn activate_for_run(
+        &mut self,
+        run_id: RunId,
+        observer: Option<&mut dyn SandboxUnparkObserver>,
+    ) -> Result<(), IdleActivationFailure> {
         let activation = async {
             self.resources
                 .sandbox
                 .bind_run_control(&run_id.to_string())?;
-            self.resources.sandbox.unpark().await
+            match observer {
+                Some(observer) => self.resources.sandbox.unpark_with_observer(observer).await,
+                None => self.resources.sandbox.unpark().await,
+            }
         };
         match AssertUnwindSafe(activation).catch_unwind().await {
             Ok(Ok(())) => Ok(()),
@@ -1208,10 +1240,30 @@ impl ReservedIdleSandbox {
     }
 
     pub async fn try_unpark_for_run(self, run_id: RunId) -> IdleUnparkResult {
+        self.try_unpark_for_run_inner(run_id, None).await
+    }
+
+    pub async fn try_unpark_for_run_with_observer(
+        self,
+        run_id: RunId,
+        observer: &mut dyn SandboxUnparkObserver,
+    ) -> IdleUnparkResult {
+        self.try_unpark_for_run_inner(run_id, Some(observer)).await
+    }
+
+    async fn try_unpark_for_run_inner(
+        self,
+        run_id: RunId,
+        observer: Option<&mut dyn SandboxUnparkObserver>,
+    ) -> IdleUnparkResult {
         match self.state {
-            ReservedIdleSandboxState::Parked(entry) => entry.try_unpark_for_run(run_id).await,
+            ReservedIdleSandboxState::Parked(entry) => {
+                entry.try_unpark_for_run_inner(run_id, observer).await
+            }
             ReservedIdleSandboxState::Running(candidate) => {
-                candidate.try_activate_for_run(run_id).await
+                candidate
+                    .try_activate_for_run_with_observer(run_id, observer)
+                    .await
             }
         }
     }
@@ -1226,7 +1278,7 @@ impl ReservedIdleSandbox {
                 };
             }
         };
-        match entry.activate_for_run(run_id).await {
+        match entry.activate_for_run(run_id, None).await {
             Ok(()) => {
                 SpeculativeIdleUnparkResult::Ready(Box::new(SpeculativeIdleSandbox { entry }))
             }

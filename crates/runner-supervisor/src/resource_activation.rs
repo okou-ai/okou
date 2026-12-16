@@ -332,7 +332,10 @@ pub async fn activate_reserved_idle(
     ctx.preparing_committed(run_id).await;
 
     let started_at = Instant::now();
-    let unpark_result = reservation.try_unpark_for_run(run_id).await;
+    pre_spawn_timing.clear_idle_unpark_stages();
+    let unpark_result = reservation
+        .try_unpark_for_run_with_observer(run_id, pre_spawn_timing)
+        .await;
     pre_spawn_timing.record_phase_elapsed(RunnerPreSpawnPhase::IdleUnpark, started_at);
     match unpark_result {
         IdleUnparkResult::Reused {
@@ -604,7 +607,10 @@ pub async fn try_reuse_from_pool(
                 .record_phase_elapsed(RunnerPreSpawnPhase::ActiveStatusPublish, status_started_at);
             ctx.preparing_committed(run_id).await;
             let started_at = Instant::now();
-            let unpark_result = entry.try_unpark_for_run(run_id).await;
+            pre_spawn_timing.clear_idle_unpark_stages();
+            let unpark_result = entry
+                .try_unpark_for_run_with_observer(run_id, pre_spawn_timing)
+                .await;
             pre_spawn_timing.record_phase_elapsed(RunnerPreSpawnPhase::IdleUnpark, started_at);
             match unpark_result {
                 IdleUnparkResult::Reused {

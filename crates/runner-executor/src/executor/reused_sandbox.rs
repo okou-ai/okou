@@ -13,10 +13,11 @@ use super::agent_run::{
     PreparationCancellation, PreparedGuestRuntime, PreparedRunInputs, RunControls, RunStart,
 };
 use super::sandbox_run::{
-    DiskReplacement, FreshPreparation, NewSandboxHooks, PreparedSandboxRun,
+    DiskReplacement, FreshPreparation, HOME_DRIVE_MOUNT, NewSandboxHooks, PreparedSandboxRun,
     SANDBOX_PROXY_REGISTER_FAILED, StoragePreparation, cancel_prepared_storage,
-    execute_new_sandbox_with_prepared_notifier, execute_prepared_sandbox_attempt, register_proxy,
-    replace_disk_full_sandbox, unregister_proxy_registry,
+    execute_new_sandbox_with_prepared_notifier, execute_prepared_sandbox_attempt,
+    record_home_drive_mount_guest_exec, register_proxy, replace_disk_full_sandbox,
+    unregister_proxy_registry,
 };
 use super::storage::{InstructionReusePlan, plan_instruction_reuse};
 use super::{
@@ -24,6 +25,7 @@ use super::{
 };
 use crate::error::RunnerError;
 use crate::home_image_cache::HomeImageLease;
+use crate::home_mount::ensure_home_drive_mounted;
 use crate::idle_pool::IdleSandboxKind;
 use crate::network_log_manager::NetworkLogSession;
 use crate::storage_cache::{FreshArchiveDelivery, PreparedStorage};
@@ -106,9 +108,10 @@ pub(super) async fn execute_reused_sandbox(
         .as_ref()
         .ok()
         .and_then(|storage| overlapping_restore(run.kind, context, &start, disk_recovery, storage));
+    let mut blank_home_ready = run.kind != IdleSandboxKind::Blank;
     let preparation = match (storage, overlap) {
         (Ok(storage), Some(restore)) => {
-            Box::pin(prepare_reused_with_storage(
+            let result = Box::pin(prepare_reused_with_storage(
                 &run,
                 context,
                 config,
@@ -117,7 +120,11 @@ pub(super) async fn execute_reused_sandbox(
                 telemetry,
                 async |cancel, telemetry| storage.prepare(context, config, cancel, telemetry).await,
             ))
-            .await
+            .await;
+            if result.is_ok() {
+                blank_home_ready = true;
+            }
+            result
         }
         (Ok(storage), None) => {
             let prepared_storage = storage
@@ -142,8 +149,14 @@ pub(super) async fn execute_reused_sandbox(
                         )
                         .await
                         {
-                            Ok(session) => Ok(session),
-                            Err(ReboundHomeError::Proxy(error)) => Err(error),
+                            Ok(session) => {
+                                blank_home_ready = true;
+                                Ok(session)
+                            }
+                            Err(ReboundHomeError::Proxy(error)) => {
+                                blank_home_ready = true;
+                                Err(error)
+                            }
                             Err(ReboundHomeError::Replacement(error)) => {
                                 storage.delivery.cancel_and_drain(telemetry).await;
                                 telemetry.record(
@@ -159,6 +172,30 @@ pub(super) async fn execute_reused_sandbox(
                                     None,
                                 );
                             }
+                        }
+                    } else if run.kind == IdleSandboxKind::Blank {
+                        // Snapshot-restored blanks keep `/home/user` unmounted
+                        // in the blank pool so Home reuse skips unmount. Mount
+                        // once on Blank allocation in parallel with proxy setup.
+                        match mount_blank_home_and_register_proxy(
+                            run.sandbox.as_ref(),
+                            config,
+                            context,
+                            &run.source_ip,
+                            &storage.delivery,
+                            telemetry,
+                        )
+                        .await
+                        {
+                            Ok(session) => {
+                                blank_home_ready = true;
+                                Ok(session)
+                            }
+                            Err(BlankHomeMountError::Proxy(error)) => {
+                                blank_home_ready = true;
+                                Err(error)
+                            }
+                            Err(BlankHomeMountError::Mount(error)) => Err(error),
                         }
                     } else {
                         register_reused_proxy(config, context, &run.source_ip, telemetry).await
@@ -181,11 +218,18 @@ pub(super) async fn execute_reused_sandbox(
                 false,
                 Some(&error.to_string()),
             );
+            // Drop any Blank Home lease unless `/home/user` was successfully
+            // mounted or rebound so finalization never promotes an unmounted Home.
+            let home_image = if blank_home_ready {
+                run.home_image
+            } else {
+                None
+            };
             let outcome = ExecuteOutcome::reused_sandbox_failure(
                 ExecutionFailure::from_error(error.to_string()),
                 run.sandbox,
                 run.source_ip.clone(),
-                run.home_image,
+                home_image,
             );
             if disk_recovery
                 && unregister_proxy_registry(config, &run.source_ip, context.run_id)
@@ -324,6 +368,71 @@ enum ReboundHomeError {
     Proxy(RunnerError),
 }
 
+enum BlankHomeMountError {
+    Mount(RunnerError),
+    Proxy(RunnerError),
+}
+
+async fn mount_blank_home(
+    sandbox: &dyn Sandbox,
+    context: &ExecutionContext,
+    telemetry: &mut JobTelemetry,
+) -> RunnerResult<Instant> {
+    let mount_started = Instant::now();
+    let mount_result = ensure_home_drive_mounted(sandbox, context.run_id).await;
+    let mount_duration = mount_started.elapsed();
+    match mount_result {
+        Ok(guest_duration) => {
+            telemetry.record(HOME_DRIVE_MOUNT, mount_duration, true, None);
+            record_home_drive_mount_guest_exec(telemetry, guest_duration, true);
+            Ok(Instant::now())
+        }
+        Err(error) => {
+            telemetry.record(
+                HOME_DRIVE_MOUNT,
+                mount_duration,
+                false,
+                Some(&error.error.to_string()),
+            );
+            record_home_drive_mount_guest_exec(telemetry, error.guest_duration, false);
+            Err(error.error.into())
+        }
+    }
+}
+
+async fn mount_blank_home_and_register_proxy(
+    sandbox: &dyn Sandbox,
+    config: &ExecutorConfig,
+    context: &ExecutionContext,
+    source_ip: &str,
+    archive_delivery: &FreshArchiveDelivery,
+    telemetry: &mut JobTelemetry,
+) -> Result<NetworkLogSession, BlankHomeMountError> {
+    let (mount, registration) = {
+        let mut phase = telemetry.concurrent_phase();
+        let (home_telemetry, proxy_telemetry) = phase.collectors();
+        // Settle both operations so a failed mount can retire a published proxy
+        // entry and cancel archive fetches without abandoning the Guest RPC.
+        tokio::join!(
+            async {
+                let result = mount_blank_home(sandbox, context, home_telemetry).await;
+                if result.is_err() {
+                    archive_delivery.cancellation_token().cancel();
+                }
+                result
+            },
+            register_reused_proxy(config, context, source_ip, proxy_telemetry),
+        )
+    };
+    if let Err(error) = mount {
+        if let Ok(session) = registration {
+            retire_abandoned_reused_registration(config, context, source_ip, session).await;
+        }
+        return Err(BlankHomeMountError::Mount(error));
+    }
+    registration.map_err(BlankHomeMountError::Proxy)
+}
+
 async fn rebind_home_and_register_proxy(
     sandbox: &mut dyn Sandbox,
     lease: &mut HomeImageLease,
@@ -435,29 +544,99 @@ pub(super) async fn prepare_reused_with_storage(
                 if storage_failed.load(Ordering::Relaxed) {
                     return Err(RunnerError::Cancelled);
                 }
-                let session = register_reused_proxy(
-                    config,
-                    context,
-                    &run.source_ip,
-                    activation_telemetry,
-                )
-                .await?;
-                let registered = Instant::now();
-                let restored = match restore {
-                    ReusedStorageRestore::Concurrent(check) if !controls.guest_state_prepared => Some(
-                        PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
-                            run.sandbox.as_ref(),
-                            context,
-                            true,
-                            check,
-                            PreparationCancellation::new(&activation_cancel, &controls.hard_cancel),
-                            activation_telemetry,
+                if run.kind == IdleSandboxKind::Blank {
+                    // Snapshot-restored blanks defer `/home/user` mount until
+                    // allocation. `guest-state-restore` without an instruction
+                    // check does not touch `/home/user` and runs on an
+                    // independent guest-control worker thread, so mount can
+                    // overlap both proxy registration and state restore.
+                    let (mount, proxy_restore) = {
+                        let mut phase = activation_telemetry.concurrent_phase();
+                        let (mount_telemetry, proxy_telemetry) = phase.collectors();
+                        tokio::join!(
+                            mount_blank_home(run.sandbox.as_ref(), context, mount_telemetry),
+                            async {
+                                let session = register_reused_proxy(
+                                    config,
+                                    context,
+                                    &run.source_ip,
+                                    proxy_telemetry,
+                                )
+                                .await?;
+                                let registered = Instant::now();
+                                let restored = match restore {
+                                    ReusedStorageRestore::Concurrent(check)
+                                        if !controls.guest_state_prepared =>
+                                    {
+                                        Some(
+                                            PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
+                                                run.sandbox.as_ref(),
+                                                context,
+                                                true,
+                                                check,
+                                                PreparationCancellation::new(
+                                                    &activation_cancel,
+                                                    &controls.hard_cancel,
+                                                ),
+                                                proxy_telemetry,
+                                            )
+                                            .await,
+                                        )
+                                    }
+                                    _ => None,
+                                };
+                                Ok::<_, RunnerError>((session, restored, registered))
+                            },
                         )
-                        .await,
-                    ),
-                    _ => None,
-                };
-                Ok((session, restored, registered))
+                    };
+                    let mounted = match mount {
+                        Ok(mounted) => mounted,
+                        Err(error) => {
+                            if let Ok((session, _, _)) = proxy_restore {
+                                retire_abandoned_reused_registration(
+                                    config,
+                                    context,
+                                    &run.source_ip,
+                                    session,
+                                )
+                                .await;
+                            }
+                            return Err(error);
+                        }
+                    };
+                    proxy_restore.map(|(session, restored, registered)| {
+                        (session, restored, registered.max(mounted))
+                    })
+                } else {
+                    let session = register_reused_proxy(
+                        config,
+                        context,
+                        &run.source_ip,
+                        activation_telemetry,
+                    )
+                    .await?;
+                    let registered = Instant::now();
+                    let restored = match restore {
+                        ReusedStorageRestore::Concurrent(check) if !controls.guest_state_prepared => {
+                            Some(
+                                PreparedGuestRuntime::prepare_without_codex_model_catalog_prefetch(
+                                    run.sandbox.as_ref(),
+                                    context,
+                                    true,
+                                    check,
+                                    PreparationCancellation::new(
+                                        &activation_cancel,
+                                        &controls.hard_cancel,
+                                    ),
+                                    activation_telemetry,
+                                )
+                                .await,
+                            )
+                        }
+                        _ => None,
+                    };
+                    Ok((session, restored, registered))
+                }
             },
         )
     };

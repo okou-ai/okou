@@ -22,7 +22,6 @@ use crate::idle_lifecycle::{
 };
 use runner_executor::executor::{BlankPoolSelection, BlankPoolSelectionReason};
 use runner_executor::pre_spawn_admission::{BackgroundPreSpawnAdmissionLease, PreSpawnAdmission};
-use runner_lifecycle::home_mount::{HomeDriveMountError, ensure_home_drive_mounted};
 use runner_lifecycle::idle_pool::{
     BlankIdleReservationMiss, DestroyOutcome, IdlePool, ParkResult, ParkedIdleCandidate,
     ReservedIdleSandbox, RetainedIdleDestroyResult,
@@ -285,7 +284,6 @@ impl<T, E> BackgroundStageFailure<T, E> {
 
 enum BlankStageFailure {
     Start(BackgroundStageFailure<(), SandboxError>),
-    HomeMount(BackgroundStageFailure<Option<Duration>, HomeDriveMountError>),
     Park(BackgroundStageFailure<SandboxParkOutcome, SandboxError>),
     ParkNonReusable(SandboxParkNonReusableReason),
 }
@@ -295,11 +293,6 @@ impl BlankStageFailure {
         match self {
             Self::Start(failure) => {
                 failure.into_report("start", "sandbox start panicked", ToString::to_string)
-            }
-            Self::HomeMount(failure) => {
-                failure.into_report("home_mount", "home drive mount panicked", |error| {
-                    error.error.to_string()
-                })
             }
             Self::Park(failure) => {
                 failure.into_report("park", "sandbox park panicked", ToString::to_string)
@@ -838,8 +831,7 @@ async fn prepare_blank_sandbox(
         }
     };
 
-    let result =
-        prepare_created_blank(sandbox.as_mut(), sandbox_id, &cancel, &mut pre_spawn_lease).await;
+    let result = prepare_created_blank(sandbox.as_mut(), &cancel, &mut pre_spawn_lease).await;
     drop(pre_spawn_lease.take());
     if let Err(failure) = result {
         // The resource-budget lease still backs the sandbox during retirement.
@@ -863,20 +855,12 @@ async fn prepare_blank_sandbox(
 
 async fn prepare_created_blank(
     sandbox: &mut dyn Sandbox,
-    sandbox_id: SandboxId,
     cancel: &CancellationToken,
     pre_spawn_lease: &mut Option<BackgroundPreSpawnAdmissionLease>,
 ) -> Result<(), BlankStageFailure> {
-    run_background_stage(sandbox.start(), cancel, pre_spawn_lease)
+    run_background_stage(sandbox.start_for_blank_pool(), cancel, pre_spawn_lease)
         .await
         .map_err(BlankStageFailure::Start)?;
-    run_background_stage(
-        ensure_home_drive_mounted(sandbox, sandbox_id),
-        cancel,
-        pre_spawn_lease,
-    )
-    .await
-    .map_err(BlankStageFailure::HomeMount)?;
     match run_background_stage(sandbox.park_for_blank_pool(), cancel, pre_spawn_lease)
         .await
         .map_err(BlankStageFailure::Park)?

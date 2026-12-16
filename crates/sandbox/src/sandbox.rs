@@ -532,6 +532,71 @@ pub trait SandboxFinalExecParkObserver: Send {
     }
 }
 
+/// Distinct provider stages observed while unparking an idle sandbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SandboxUnparkStage {
+    /// Host-side guest RPC listener bind before resuming the guest.
+    GuestRpcBind,
+    /// VMM vCPU resume transition (`PATCH /vm {"state":"Resumed"}`).
+    VmmResume,
+    /// Balloon target reset to zero and wait for physical deflation.
+    BalloonDeflate,
+    /// Guest control `resume_operations` vsock round-trip.
+    GuestResume,
+}
+
+impl SandboxUnparkStage {
+    /// Stable low-cardinality suffix for telemetry action names.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::GuestRpcBind => "guest_rpc_bind",
+            Self::VmmResume => "vmm_resume",
+            Self::BalloonDeflate => "balloon_deflate",
+            Self::GuestResume => "guest_resume",
+        }
+    }
+}
+
+/// Low-cardinality non-default outcome for an observed unpark stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SandboxUnparkStageOutcome {
+    /// The stage was not required for this unpark transition (e.g. a reusable
+    /// blank-pool park with balloon already deflated, or memory already ready).
+    Skipped,
+    /// Direct running handoff (`FencedRunning`): vCPUs were never paused.
+    FencedRunning,
+    /// The provider stage failed.
+    Failed,
+}
+
+impl SandboxUnparkStageOutcome {
+    /// Stable low-cardinality value for telemetry dimensions.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Skipped => "skipped",
+            Self::FencedRunning => "fenced_running",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// Receives optional stage timing records during [`Sandbox::unpark_with_observer`].
+///
+/// Callbacks describe completed, skipped, or failed stages and are purely
+/// informational: they never own lifecycle transitions, cleanup, or
+/// cancellation. Implementations using the default `unpark_with_observer`
+/// method emit no callbacks.
+pub trait SandboxUnparkObserver: Send {
+    /// Records one observed unpark stage.
+    fn record_stage(
+        &mut self,
+        stage: SandboxUnparkStage,
+        duration: Duration,
+        success: bool,
+        outcome: Option<SandboxUnparkStageOutcome>,
+    );
+}
+
 /// A process-isolation environment that runs guest workloads for the runner.
 ///
 /// Implementations are created by a [`SandboxFactory`](crate::SandboxFactory)
@@ -645,6 +710,17 @@ pub trait Sandbox: Send + Sync + Any {
     /// `start` is equivalent to a sandbox that was never started, and
     /// the caller may drop the instance without calling `stop`/`kill`.
     async fn start(&mut self) -> Result<()>;
+    /// Start a tenant-free sandbox prepared for the blank pool.
+    ///
+    /// Providers that restore snapshot-detached home drives may defer mounting
+    /// `/home/user` until the blank is allocated to a run, avoiding an
+    /// unnecessary unmount round-trip on Home reuse. Callers that allocate a
+    /// blank for a non-Home run must mount the home drive before running user
+    /// workloads. Providers without deferred blank mounts delegate to
+    /// [`start`](Self::start).
+    async fn start_for_blank_pool(&mut self) -> Result<()> {
+        self.start().await
+    }
     /// Start the sandbox while reporting provider-supported phase timings.
     ///
     /// This has the same lifecycle, success, failure, and cleanup contract as
@@ -837,6 +913,19 @@ pub trait Sandbox: Send + Sync + Any {
     /// safe.
     async fn unpark(&mut self) -> Result<()> {
         Ok(())
+    }
+
+    /// Transition the sandbox back to the active state while reporting
+    /// provider-supported stage timings.
+    ///
+    /// This has the same lifecycle, idempotency, failure, and cleanup contract
+    /// as [`unpark`](Self::unpark). The default delegates to
+    /// [`unpark`](Self::unpark) and emits no callbacks.
+    async fn unpark_with_observer(
+        &mut self,
+        _observer: &mut dyn SandboxUnparkObserver,
+    ) -> Result<()> {
+        self.unpark().await
     }
 
     /// Unpark only for terminal guest operations before destroying the sandbox.

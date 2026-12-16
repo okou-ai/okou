@@ -814,6 +814,13 @@ impl Sandbox for MockSandbox {
             .unwrap_or(Ok(()))
     }
 
+    async fn start_for_blank_pool(&mut self) -> Result<()> {
+        if let Some(o) = &self.overrides {
+            *o.lifecycle.blank_start_calls.lock_ignoring_poison() += 1;
+        }
+        self.start().await
+    }
+
     async fn stop(&mut self) -> Result<()> {
         let Some(o) = &self.overrides else {
             return Ok(());
@@ -951,6 +958,25 @@ impl Sandbox for MockSandbox {
         *o.lifecycle.unpark_calls.lock_ignoring_poison() += 1;
         wait_lifecycle_gate(&o.lifecycle.unpark_gate).await;
         o.lifecycle.unpark_behaviors.next_result(())
+    }
+
+    async fn unpark_with_observer(
+        &mut self,
+        observer: &mut dyn SandboxUnparkObserver,
+    ) -> Result<()> {
+        let observations = self.overrides.as_ref().and_then(|o| {
+            o.lifecycle
+                .unpark_stage_observations
+                .lock_ignoring_poison()
+                .pop_front()
+        });
+        let result = self.unpark().await;
+        if let Some(observations) = observations {
+            for stage in observations {
+                observer.record_stage(stage.stage, stage.duration, stage.success, stage.outcome);
+            }
+        }
+        result
     }
 
     async fn unpark_for_terminal_operations(&mut self) -> Result<()> {

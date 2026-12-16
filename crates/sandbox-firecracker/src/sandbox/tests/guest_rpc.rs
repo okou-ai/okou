@@ -410,7 +410,11 @@ async fn running_rpc_sandbox(dir: &Path) -> (FirecrackerSandbox, UnixStream) {
     (sandbox, peer)
 }
 
-async fn acknowledge_lifecycle(peer: &mut UnixStream, request_type: u8, response_type: u8) {
+pub(super) async fn acknowledge_lifecycle(
+    peer: &mut UnixStream,
+    request_type: u8,
+    response_type: u8,
+) {
     let request = read_vsock_message(peer).await;
     assert_eq!(request.msg_type, request_type);
     peer.write_all(&guest_control_proto::encode(response_type, request.seq, &[]).unwrap())

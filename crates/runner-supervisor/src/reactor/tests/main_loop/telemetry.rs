@@ -1,8 +1,8 @@
 use super::super::super::*;
 use super::super::support::{
     context_with_session, minimal_context, mock_run_config_with_api_url,
-    mock_run_config_with_overrides_and_api_url, push_job, seed_idle_pool, shutdown, test_profiles,
-    wait_discover_entered,
+    mock_run_config_with_overrides_and_api_url, push_job, seed_idle_pool,
+    seed_idle_pool_with_overrides, shutdown, test_profiles, wait_discover_entered,
 };
 use crate::home_image_cache::HomeImageCache;
 use runner_host::paths::RunnerPaths;
@@ -350,4 +350,97 @@ async fn invalid_resume_session_flushes_blank_selection_without_startup_fact() {
 
     reuse_telemetry_mock.assert_calls_async(0).await;
     blank_selection_mock.assert_calls_async(1).await;
+}
+
+#[tokio::test]
+async fn telemetry_flush_includes_idle_unpark_stage_spans() {
+    use httpmock::prelude::*;
+    use sandbox::{SandboxUnparkStage, SandboxUnparkStageOutcome};
+    use sandbox_mock::MockUnparkStageObservation;
+
+    let server = MockServer::start_async().await;
+    let telemetry_mock = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path("/api/webhooks/run/telemetry")
+                .body_includes("runner_pre_spawn_idle_unpark")
+                .body_includes("runner_pre_spawn_idle_unpark_guest_rpc_bind")
+                .body_includes("runner_pre_spawn_idle_unpark_vmm_resume")
+                .body_includes("runner_pre_spawn_idle_unpark_balloon_deflate")
+                .body_includes(r#""outcome":"skipped""#)
+                .body_includes("runner_pre_spawn_idle_unpark_guest_resume");
+            then.status(200)
+                .header("content-type", "application/json")
+                .body(r#"{"success":true,"id":"ok"}"#);
+        })
+        .await;
+
+    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+    overrides.push_unpark_stage_observations(vec![
+        MockUnparkStageObservation {
+            stage: SandboxUnparkStage::GuestRpcBind,
+            duration: Duration::from_millis(1),
+            success: true,
+            outcome: None,
+        },
+        MockUnparkStageObservation {
+            stage: SandboxUnparkStage::VmmResume,
+            duration: Duration::from_millis(4),
+            success: true,
+            outcome: None,
+        },
+        MockUnparkStageObservation {
+            stage: SandboxUnparkStage::BalloonDeflate,
+            duration: Duration::ZERO,
+            success: true,
+            outcome: Some(SandboxUnparkStageOutcome::Skipped),
+        },
+        MockUnparkStageObservation {
+            stage: SandboxUnparkStage::GuestResume,
+            duration: Duration::from_millis(2),
+            success: true,
+            outcome: None,
+        },
+    ]);
+    let (config, env) = mock_run_config_with_overrides_and_api_url(
+        test_profiles(),
+        8,
+        32768,
+        4,
+        Arc::clone(&overrides),
+        &server.base_url(),
+    );
+    let idle_pool = config.shared.idle_pool.clone();
+    let budget = config.capacity.budget.clone();
+    let reused_sandbox_id = seed_idle_pool_with_overrides(
+        &idle_pool,
+        &budget,
+        &overrides,
+        "sess-reuse-unpark-stages",
+        "vm0/default",
+        2,
+        4096,
+    )
+    .await;
+    let run_handle = tokio::spawn(run(config));
+
+    let run_id = RunId::new_v4();
+    push_job(
+        &env,
+        run_id,
+        "vm0/default",
+        Some(context_with_session(run_id, "sess-reuse-unpark-stages")),
+    );
+
+    let completion = env
+        .handle
+        .wait_completion(run_id, Duration::from_secs(5))
+        .await
+        .expect("job should complete");
+    assert_eq!(completion.sandbox_id, Some(reused_sandbox_id));
+    assert_eq!(completion.exit_code, 0);
+
+    shutdown(&env, run_handle).await;
+
+    telemetry_mock.assert_calls_async(1).await;
 }

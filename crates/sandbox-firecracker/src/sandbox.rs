@@ -25,7 +25,8 @@ use sandbox::{
     SandboxFinalExecParkSubstageOutcome, SandboxFinalExecParkTransitionOutcome,
     SandboxIdleAdmission, SandboxIdleTransition, SandboxInvalidStateContext, SandboxOperation,
     SandboxOperationReason, SandboxParkNonReusableReason, SandboxParkOutcome, SandboxStartObserver,
-    SandboxStartOutcome, SandboxStartStage, StartAgentProcessRequest, StartProcessRequest,
+    SandboxStartOutcome, SandboxStartStage, SandboxUnparkObserver, SandboxUnparkStage,
+    SandboxUnparkStageOutcome, StartAgentProcessRequest, StartProcessRequest,
     StorageManifestRequest, WriteFileEntry, validate_exec_env_keys,
 };
 use tokio::io::AsyncRead;
@@ -559,6 +560,12 @@ impl sandbox::GuestActivityReader for FirecrackerActivityReader {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StartHomeMountPolicy {
+    MountAtStart,
+    DeferIfSnapshot,
+}
+
 pub struct FirecrackerSandbox {
     pub(crate) config: SandboxConfig,
     factory_config: FirecrackerConfig,
@@ -624,6 +631,11 @@ pub struct FirecrackerSandbox {
     park_attempt: Option<park_attempt::Attempt<NormalOperationFence>>,
     /// Accepted readiness producers survive cancellation of borrowed unpark.
     unpark_attempt: Option<unpark_attempt::Attempt>,
+    /// True only when a snapshot-restored blank started with `/home/user`
+    /// intentionally left unmounted (snapshots detach `/home/user` before pause).
+    /// Cleared fail-safe before any mount or Home replacement so fresh-boot and
+    /// already-mounted VMs always unmount before `PATCH /drives/home`.
+    pub(super) home_mount_deferred: AtomicBool,
     /// Only terminal data operations may use a positively joined cancelled attempt.
     terminal_unpark: Option<uuid::Uuid>,
     guest_rpc_endpoint: Option<crate::guest_rpc::GuestRpcEndpoint>,
@@ -754,6 +766,7 @@ impl FirecrackerSandbox {
             park_fence: None,
             park_attempt: None,
             unpark_attempt: None,
+            home_mount_deferred: AtomicBool::new(false),
             terminal_unpark: None,
             guest_rpc_endpoint: None,
             browser_cdp_endpoint: crate::guest_rpc::LazyBrowserCdpSlot::default(),
@@ -1658,6 +1671,7 @@ impl FirecrackerSandbox {
     async fn start_with_optional_observer(
         &mut self,
         observer: Option<&mut dyn SandboxStartObserver>,
+        home_mount_policy: StartHomeMountPolicy,
     ) -> sandbox::Result<SandboxStartOutcome> {
         if self.current_state() != SandboxState::Created {
             return Err(SandboxError::InvalidState {
@@ -1807,13 +1821,16 @@ impl FirecrackerSandbox {
 
         let guest_control_client = Arc::new(guest_control_client);
 
-        // Fresh boot, blank creation, and restored snapshots all observe the
-        // actual attached home before user operations become available. The
-        // executor repeats this fixed operation for exact reuse and handoff.
+        // Fresh boots auto-mount `/home/user` in guest-init; snapshot restores
+        // start with `/home/user` detached. Blank-pool starts from a snapshot
+        // defer mount until allocation so Home reuse skips an unnecessary
+        // unmount round-trip.
         let has_home_drive = self.config.home_drive.is_some();
+        let defer_home_mount = self.should_defer_home_mount(home_mount_policy);
+        let validate_home_at_start = has_home_drive && !defer_home_mount;
         match wait_for_guest_readiness(
             &guest_control_client,
-            has_home_drive,
+            validate_home_at_start,
             self.factory_config.dns_port,
             &mut timing,
         )
@@ -1931,14 +1948,22 @@ impl FirecrackerSandbox {
             .set_control(control_server.spawn(runtime_cancel));
 
         self.guest_rpc_endpoint = Some(guest_rpc_endpoint);
+        self.home_mount_deferred
+            .store(defer_home_mount, Ordering::Release);
 
         info!(id = %self.id, "sandbox started");
         timing.record(SandboxStartStage::RuntimeFinalize, finalize_started, true);
-        Ok(if has_home_drive {
+        Ok(if validate_home_at_start {
             SandboxStartOutcome::HomeMounted
         } else {
             SandboxStartOutcome::HomeUnverified
         })
+    }
+
+    fn should_defer_home_mount(&self, home_mount_policy: StartHomeMountPolicy) -> bool {
+        home_mount_policy == StartHomeMountPolicy::DeferIfSnapshot
+            && self.factory_config.snapshot.is_some()
+            && self.config.home_drive.is_some()
     }
 
     fn guest_endpoint_context(&self) -> crate::guest_endpoint_operations::GuestEndpointContext {
@@ -2596,7 +2621,10 @@ impl FirecrackerSandbox {
         Ok(outcome)
     }
 
-    async fn unpark_ready_for_operations(&mut self) -> sandbox::Result<()> {
+    async fn unpark_ready_for_operations(
+        &mut self,
+        mut observer: Option<&mut dyn SandboxUnparkObserver>,
+    ) -> sandbox::Result<()> {
         let (fenced_running, memory_ready) = match self.park_coordinator.state() {
             CoordinatorState::FencedRunning { memory_ready } => (true, memory_ready),
             _ => (false, false),
@@ -2638,15 +2666,37 @@ impl FirecrackerSandbox {
         }
 
         ensure_parked_before_unpark(&self.park_coordinator)?;
-        let guest_rpc_endpoint = self.bind_guest_rpc_endpoint().map_err(|error| {
-            idle_transition_error(
-                SandboxIdleTransition::Unpark,
-                format!("bind guest RPC transport: {error}"),
-            )
-        })?;
+        let rpc_bind_started = Instant::now();
+        let guest_rpc_endpoint = match self.bind_guest_rpc_endpoint() {
+            Ok(endpoint) => {
+                if let Some(observer) = observer.as_deref_mut() {
+                    observer.record_stage(
+                        SandboxUnparkStage::GuestRpcBind,
+                        rpc_bind_started.elapsed(),
+                        true,
+                        None,
+                    );
+                }
+                endpoint
+            }
+            Err(error) => {
+                if let Some(observer) = observer {
+                    observer.record_stage(
+                        SandboxUnparkStage::GuestRpcBind,
+                        rpc_bind_started.elapsed(),
+                        false,
+                        Some(SandboxUnparkStageOutcome::Failed),
+                    );
+                }
+                return Err(idle_transition_error(
+                    SandboxIdleTransition::Unpark,
+                    format!("bind guest RPC transport: {error}"),
+                ));
+            }
+        };
         if self.unpark_attempt.is_none() {
             self.unpark_attempt =
-                Some(self.make_unpark_attempt(uuid::Uuid::new_v4(), memory_ready));
+                Some(self.make_unpark_attempt(uuid::Uuid::new_v4(), fenced_running, memory_ready));
         }
 
         let coordinator = self.park_coordinator.clone();
@@ -2655,7 +2705,7 @@ impl FirecrackerSandbox {
             idle_transition_error(SandboxIdleTransition::Unpark, "unpark custody missing")
         })?;
         let park_fence = &mut self.park_fence;
-        unpark_with_ready_for_operations(
+        let result = unpark_with_ready_for_operations(
             &id,
             &coordinator,
             || async {
@@ -2670,7 +2720,11 @@ impl FirecrackerSandbox {
             },
             Some(attempt.id),
         )
-        .await?;
+        .await;
+        if let Some(observer) = observer {
+            attempt.report_stages(observer);
+        }
+        result?;
         self.is_parked = false;
         self.park_outcome = None;
         self.unpark_attempt = None;
@@ -2681,6 +2735,7 @@ impl FirecrackerSandbox {
     fn make_unpark_attempt(
         &self,
         attempt: uuid::Uuid,
+        fenced_running: bool,
         memory_ready: bool,
     ) -> unpark_attempt::Attempt {
         let guest = Arc::clone(&self.guest);
@@ -2690,21 +2745,46 @@ impl FirecrackerSandbox {
         let park_outcome = self.park_outcome.clone();
         let state_rx = self.state_tx.subscribe();
         let mut is_parked = self.is_parked;
-        unpark_attempt::Attempt::new(
+        let native_stages = Arc::new(Mutex::new(Vec::with_capacity(2)));
+        let guest_stage = Arc::new(Mutex::new(None));
+        let native_stages_producer = Arc::clone(&native_stages);
+        let guest_stage_producer = Arc::clone(&guest_stage);
+        unpark_attempt::Attempt::with_stages(
             attempt,
             async move {
                 // The same lifecycle writer already completed memory readiness.
                 // Nothing wrote the balloon target or paused vCPUs afterward.
                 if memory_ready {
+                    let vmm_outcome = if fenced_running {
+                        SandboxUnparkStageOutcome::FencedRunning
+                    } else {
+                        SandboxUnparkStageOutcome::Skipped
+                    };
+                    record_native_unpark_stage(
+                        &native_stages_producer,
+                        SandboxUnparkStage::VmmResume,
+                        Duration::ZERO,
+                        true,
+                        Some(vmm_outcome),
+                    );
+                    record_native_unpark_stage(
+                        &native_stages_producer,
+                        SandboxUnparkStage::BalloonDeflate,
+                        Duration::ZERO,
+                        true,
+                        Some(SandboxUnparkStageOutcome::Skipped),
+                    );
                     return Ok(());
                 }
-                unpark_inner(
+                unpark_inner_observed(
                     &mut is_parked,
+                    fenced_running,
                     memory_mb,
                     park_outcome.as_ref(),
                     &api_sock,
                     state_rx,
                     &id,
+                    &native_stages_producer,
                 )
                 .await
                 .map_err(|error| match error {
@@ -2713,14 +2793,30 @@ impl FirecrackerSandbox {
                 })
             },
             async move {
-                let guest = guest.lock().await.as_ref().cloned().ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::NotConnected,
-                        "guest connection missing during unpark resume",
-                    )
-                })?;
-                guest.resume_operations(GUEST_PARK_LIFECYCLE_TIMEOUT).await
+                let started = Instant::now();
+                let result = async {
+                    let guest = guest.lock().await.as_ref().cloned().ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::NotConnected,
+                            "guest connection missing during unpark resume",
+                        )
+                    })?;
+                    guest.resume_operations(GUEST_PARK_LIFECYCLE_TIMEOUT).await
+                }
+                .await;
+                let timing = unpark_attempt::UnparkStageTiming {
+                    stage: SandboxUnparkStage::GuestResume,
+                    duration: started.elapsed(),
+                    success: result.is_ok(),
+                    outcome: result.is_err().then_some(SandboxUnparkStageOutcome::Failed),
+                };
+                *guest_stage_producer
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(timing);
+                result
             },
+            native_stages,
+            guest_stage,
         )
     }
 
@@ -2998,7 +3094,23 @@ impl Sandbox for FirecrackerSandbox {
     // -- lifecycle --
 
     async fn start(&mut self) -> sandbox::Result<()> {
-        let result = self.start_with_optional_observer(None).await.map(|_| ());
+        let result = self
+            .start_with_optional_observer(None, StartHomeMountPolicy::MountAtStart)
+            .await
+            .map(|_| ());
+        #[cfg(feature = "test-support")]
+        if result.is_ok() {
+            self.run_preparation_checkpoint(crate::GuestPreparationStage::Start)
+                .await?;
+        }
+        result
+    }
+
+    async fn start_for_blank_pool(&mut self) -> sandbox::Result<()> {
+        let result = self
+            .start_with_optional_observer(None, StartHomeMountPolicy::DeferIfSnapshot)
+            .await
+            .map(|_| ());
         #[cfg(feature = "test-support")]
         if result.is_ok() {
             self.run_preparation_checkpoint(crate::GuestPreparationStage::Start)
@@ -3011,7 +3123,8 @@ impl Sandbox for FirecrackerSandbox {
         &mut self,
         observer: &mut dyn SandboxStartObserver,
     ) -> sandbox::Result<SandboxStartOutcome> {
-        self.start_with_optional_observer(Some(observer)).await
+        self.start_with_optional_observer(Some(observer), StartHomeMountPolicy::MountAtStart)
+            .await
     }
 
     async fn stop(&mut self) -> sandbox::Result<()> {
@@ -3152,7 +3265,14 @@ impl Sandbox for FirecrackerSandbox {
     }
 
     async fn unpark(&mut self) -> sandbox::Result<()> {
-        self.unpark_ready_for_operations().await
+        self.unpark_ready_for_operations(None).await
+    }
+
+    async fn unpark_with_observer(
+        &mut self,
+        observer: &mut dyn SandboxUnparkObserver,
+    ) -> sandbox::Result<()> {
+        self.unpark_ready_for_operations(Some(observer)).await
     }
 
     async fn unpark_for_terminal_operations(&mut self) -> sandbox::Result<()> {
@@ -3184,12 +3304,12 @@ impl Sandbox for FirecrackerSandbox {
                     "cancelled pause lost its original operation fence",
                 )
             })?);
-            self.unpark_attempt = Some(self.make_unpark_attempt(custody.id, false));
+            self.unpark_attempt = Some(self.make_unpark_attempt(custody.id, false, false));
             self.park_attempt = None;
             self.close_guest_listeners();
         }
         let Some(attempt) = self.unpark_attempt.as_ref().map(|attempt| attempt.id) else {
-            return self.unpark_ready_for_operations().await;
+            return self.unpark_ready_for_operations(None).await;
         };
         self.check_terminal_unpark(attempt)?;
         if self.park_fence.is_none() {
@@ -3290,6 +3410,9 @@ impl Sandbox for FirecrackerSandbox {
 
     async fn mount_home_drive(&self) -> sandbox::Result<ExecResult> {
         let operation = SandboxOperation::MountHomeDrive;
+        // Clear deferred-mount proof before issuing the Guest RPC so even a
+        // timed-out or cancelled mount cannot cause a later rebind to skip unmount.
+        self.home_mount_deferred.store(false, Ordering::Release);
 
         let result = self
             .run_bounded_guest_operation(operation, |guest| async move {
@@ -4859,6 +4982,25 @@ async fn park_inner(
     result
 }
 
+fn record_native_unpark_stage(
+    stages: &Mutex<Vec<unpark_attempt::UnparkStageTiming>>,
+    stage: SandboxUnparkStage,
+    duration: Duration,
+    success: bool,
+    outcome: Option<SandboxUnparkStageOutcome>,
+) {
+    stages
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(unpark_attempt::UnparkStageTiming {
+            stage,
+            duration,
+            success,
+            outcome,
+        });
+}
+
+#[cfg(test)]
 async fn unpark_inner(
     is_parked: &mut bool,
     memory_mb: u32,
@@ -4867,20 +5009,86 @@ async fn unpark_inner(
     state_rx: watch::Receiver<SandboxState>,
     log_id: &str,
 ) -> sandbox::Result<()> {
+    let native_stages = Mutex::new(Vec::new());
+    unpark_inner_observed(
+        is_parked,
+        false,
+        memory_mb,
+        park_outcome,
+        api_sock,
+        state_rx,
+        log_id,
+        &native_stages,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn unpark_inner_observed(
+    is_parked: &mut bool,
+    fenced_running: bool,
+    memory_mb: u32,
+    park_outcome: Option<&SandboxParkOutcome>,
+    api_sock: &std::path::Path,
+    state_rx: watch::Receiver<SandboxState>,
+    log_id: &str,
+    native_stages: &Mutex<Vec<unpark_attempt::UnparkStageTiming>>,
+) -> sandbox::Result<()> {
     // Resume vCPUs before any balloon work — the guest needs running
     // vCPUs to process the deflate PATCH.
-    let client = ApiClient::new(api_sock).map_err(|e| SandboxError::IdleTransition {
-        transition: SandboxIdleTransition::Unpark,
-        message: format!("create API client: {e}"),
-    })?;
+    let mut client = None;
     if *is_parked {
-        client
-            .resume()
-            .await
-            .map_err(|e| SandboxError::IdleTransition {
+        let started = Instant::now();
+        let api_client = match ApiClient::new(api_sock) {
+            Ok(api_client) => api_client,
+            Err(e) => {
+                record_native_unpark_stage(
+                    native_stages,
+                    SandboxUnparkStage::VmmResume,
+                    started.elapsed(),
+                    false,
+                    Some(SandboxUnparkStageOutcome::Failed),
+                );
+                return Err(SandboxError::IdleTransition {
+                    transition: SandboxIdleTransition::Unpark,
+                    message: format!("create API client: {e}"),
+                });
+            }
+        };
+        if let Err(e) = api_client.resume().await {
+            record_native_unpark_stage(
+                native_stages,
+                SandboxUnparkStage::VmmResume,
+                started.elapsed(),
+                false,
+                Some(SandboxUnparkStageOutcome::Failed),
+            );
+            return Err(SandboxError::IdleTransition {
                 transition: SandboxIdleTransition::Unpark,
                 message: format!("vm resume: {e}"),
-            })?;
+            });
+        }
+        record_native_unpark_stage(
+            native_stages,
+            SandboxUnparkStage::VmmResume,
+            started.elapsed(),
+            true,
+            None,
+        );
+        client = Some(api_client);
+    } else {
+        let outcome = if fenced_running {
+            SandboxUnparkStageOutcome::FencedRunning
+        } else {
+            SandboxUnparkStageOutcome::Skipped
+        };
+        record_native_unpark_stage(
+            native_stages,
+            SandboxUnparkStage::VmmResume,
+            Duration::ZERO,
+            true,
+            Some(outcome),
+        );
     }
 
     // Reusable park already completed deflation before pausing, or never
@@ -4889,6 +5097,26 @@ async fn unpark_inner(
     if memory_mb > balloon::MIN_GUEST_MIB
         && !matches!(park_outcome, Some(SandboxParkOutcome::Reusable))
     {
+        let started = Instant::now();
+        let api_client = match client {
+            Some(api_client) => api_client,
+            None => match ApiClient::new(api_sock) {
+                Ok(api_client) => api_client,
+                Err(e) => {
+                    record_native_unpark_stage(
+                        native_stages,
+                        SandboxUnparkStage::BalloonDeflate,
+                        started.elapsed(),
+                        false,
+                        Some(SandboxUnparkStageOutcome::Failed),
+                    );
+                    return Err(SandboxError::IdleTransition {
+                        transition: SandboxIdleTransition::Unpark,
+                        message: format!("create API client: {e}"),
+                    });
+                }
+            },
+        };
         // Propagate deflate failure rather than swallow it. On a healthy
         // Firecracker, PATCH /balloon doesn't return transient errors —
         // any failure here (Connect / Http / Other) strongly suggests FC
@@ -4897,17 +5125,47 @@ async fn unpark_inner(
         // through to fresh-create. Leaving is_parked=true
         // is safe: the sandbox is about to be dropped; a hypothetical retry
         // would re-enter this branch and attempt deflate again.
-        client
-            .patch_balloon(0)
-            .await
-            .map_err(|e| SandboxError::IdleTransition {
+        if let Err(e) = api_client.patch_balloon(0).await {
+            record_native_unpark_stage(
+                native_stages,
+                SandboxUnparkStage::BalloonDeflate,
+                started.elapsed(),
+                false,
+                Some(SandboxUnparkStageOutcome::Failed),
+            );
+            return Err(SandboxError::IdleTransition {
                 transition: SandboxIdleTransition::Unpark,
                 message: format!("balloon deflate: {e}"),
-            })?;
+            });
+        }
 
         // A successful target PATCH alone does not return physical memory.
         // Keep operations fenced until the Guest reports zero held pages.
-        balloon::wait_for_unpark_deflation(&client, state_rx, log_id).await?;
+        if let Err(e) = balloon::wait_for_unpark_deflation(&api_client, state_rx, log_id).await {
+            record_native_unpark_stage(
+                native_stages,
+                SandboxUnparkStage::BalloonDeflate,
+                started.elapsed(),
+                false,
+                Some(SandboxUnparkStageOutcome::Failed),
+            );
+            return Err(e);
+        }
+        record_native_unpark_stage(
+            native_stages,
+            SandboxUnparkStage::BalloonDeflate,
+            started.elapsed(),
+            true,
+            None,
+        );
+    } else {
+        record_native_unpark_stage(
+            native_stages,
+            SandboxUnparkStage::BalloonDeflate,
+            Duration::ZERO,
+            true,
+            Some(SandboxUnparkStageOutcome::Skipped),
+        );
     }
 
     *is_parked = false;

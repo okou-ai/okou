@@ -123,6 +123,14 @@ pub(crate) struct FileOverrideState {
     pub(crate) private_write_file_gate: Mutex<Option<MockLifecycleGate>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MockUnparkStageObservation {
+    pub stage: SandboxUnparkStage,
+    pub duration: Duration,
+    pub success: bool,
+    pub outcome: Option<SandboxUnparkStageOutcome>,
+}
+
 #[derive(Default)]
 pub(crate) struct LifecycleOverrideState {
     /// Full run IDs passed to `bind_run_control`, in call order.
@@ -171,7 +179,10 @@ pub(crate) struct LifecycleOverrideState {
     pub(crate) destroy_behaviors: Mutex<VecDeque<DestroyBehavior>>,
     /// Total `park()` calls across all sandboxes built from this override set.
     pub(crate) park_calls: Mutex<u32>,
+    pub(crate) blank_start_calls: Mutex<u32>,
     pub(crate) blank_park_calls: Mutex<u32>,
+    /// FIFO queue of stage observations emitted by `unpark_with_observer`.
+    pub(crate) unpark_stage_observations: Mutex<VecDeque<Vec<MockUnparkStageObservation>>>,
     /// Total `unpark()` calls across all sandboxes built from this override set.
     pub(crate) unpark_calls: Mutex<u32>,
     /// Total terminal-only `unpark()` calls across all attached sandboxes.
@@ -969,6 +980,15 @@ impl MockSandboxOverrides {
         self.lifecycle.unpark_behaviors.push_result(result);
     }
 
+    /// Queue unpark stage observations emitted by the next `unpark_with_observer`
+    /// call across all sandboxes built from these overrides.
+    pub fn push_unpark_stage_observations(&self, observations: Vec<MockUnparkStageObservation>) {
+        self.lifecycle
+            .unpark_stage_observations
+            .lock_ignoring_poison()
+            .push_back(observations);
+    }
+
     /// Queue an `unpark()` panic applied to the next factory-created sandbox.
     /// Used by runner tests to exercise panic-safe cleanup boundaries.
     pub fn push_unpark_panic(&self, message: impl Into<String>) {
@@ -992,6 +1012,11 @@ impl MockSandboxOverrides {
     /// Total `park()` calls across all sandboxes built from this override set.
     pub fn park_call_count(&self) -> u32 {
         *self.lifecycle.park_calls.lock_ignoring_poison()
+    }
+
+    /// Total blank preparation start calls, also included in ordinary start observations.
+    pub fn blank_start_call_count(&self) -> u32 {
+        *self.lifecycle.blank_start_calls.lock_ignoring_poison()
     }
 
     /// Total blank preparation park calls, also included in ordinary park counts.

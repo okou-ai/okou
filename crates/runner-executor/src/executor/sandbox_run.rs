@@ -48,7 +48,7 @@ use runner_types::ids::RunId;
 use runner_types::types::{ExecutionContext, HomeReuseResult};
 
 const SLOW_PROXY_REGISTER_THRESHOLD: Duration = Duration::from_secs(3);
-const HOME_DRIVE_MOUNT: &str = "home_drive_mount";
+pub(super) const HOME_DRIVE_MOUNT: &str = "home_drive_mount";
 const HOME_DRIVE_MOUNT_GUEST_EXEC: &str = "home_drive_mount_guest_exec";
 const HOME_DRIVE_MOUNT_GUEST_EXEC_UNAVAILABLE: &str = "home_drive_mount_guest_exec_unavailable";
 const RUNNER_FRESH_HOME_IMAGE_PREPARE: &str = "runner_fresh_home_image_prepare";
@@ -1667,7 +1667,7 @@ async fn activate_fresh_sandbox(
     ))
 }
 
-fn record_home_drive_mount_guest_exec(
+pub(super) fn record_home_drive_mount_guest_exec(
     telemetry: &mut JobTelemetry,
     guest_duration: Option<Duration>,
     success: bool,

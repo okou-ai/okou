@@ -1,5 +1,7 @@
 //! Exclusive replacement of a blank VM's fixed Home filesystem.
 
+use std::sync::atomic::Ordering;
+
 use super::FirecrackerSandbox;
 use crate::api::ApiClient;
 use crate::park_coordinator::{DirtyReason, ParkCoordinator};
@@ -61,20 +63,28 @@ impl FirecrackerSandbox {
         let active = self.sandbox_paths.home_image();
         let staged = active.with_file_name("home-replacement.ext4");
         crate::home_drive_image::prepare_home_drive_image(&staged, config, None, None).await?;
-        let detached = guest
-            .home_drive_operation_with_fence(
-                &guard.fence,
-                guest_control_proto::HomeDriveOperation::Unmount,
-                HOME_DRIVE_MOUNT_REQUEST_DEADLINE,
-            )
-            .await
-            .map_err(|error| failure(format!("detach blank Home: {error}")))?;
-        if detached.termination != (guest_control_proto::ExecTermination::Exited { exit_code: 0 }) {
-            return Err(failure(format!(
-                "detach blank Home failed: {:?}: {}",
-                detached.termination,
-                String::from_utf8_lossy(&detached.stderr)
-            )));
+        // Only skip Guest unmount when this snapshot-restored blank proved
+        // `/home/user` was never mounted since restore. Consume the proof
+        // before touching the drive so no subsequent rebind can skip unmount.
+        let skip_unmount = self.home_mount_deferred.swap(false, Ordering::AcqRel);
+        if !skip_unmount {
+            let detached = guest
+                .home_drive_operation_with_fence(
+                    &guard.fence,
+                    guest_control_proto::HomeDriveOperation::Unmount,
+                    HOME_DRIVE_MOUNT_REQUEST_DEADLINE,
+                )
+                .await
+                .map_err(|error| failure(format!("detach blank Home: {error}")))?;
+            if detached.termination
+                != (guest_control_proto::ExecTermination::Exited { exit_code: 0 })
+            {
+                return Err(failure(format!(
+                    "detach blank Home failed: {:?}: {}",
+                    detached.termination,
+                    String::from_utf8_lossy(&detached.stderr)
+                )));
+            }
         }
         // Synchronous rename has no cancellation boundary between the old
         // canonical path and the new active image. PATCH opens the new inode.

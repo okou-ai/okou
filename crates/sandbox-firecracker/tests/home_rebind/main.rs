@@ -91,6 +91,54 @@ async fn start_vm(factory: &dyn SandboxFactory, seed: Option<PathBuf>) -> Result
     Ok(vm)
 }
 
+async fn start_blank_vm(factory: &dyn SandboxFactory) -> Result<Box<dyn Sandbox>> {
+    let mut vm = factory
+        .create(SandboxConfig {
+            id: sandbox::SandboxId::new_v4(),
+            resources: ResourceLimits {
+                cpu_count: 2,
+                memory_mb: 4096,
+            },
+            device_rate_limits: None,
+            home_drive: Some(home(None)),
+        })
+        .await?;
+    let result = async {
+        vm.start_for_blank_pool().await?;
+        if vm.park_for_blank_pool().await? != sandbox::SandboxParkOutcome::Reusable {
+            return Err(io::Error::other("blank could not park for blank pool").into());
+        }
+        Result::Ok(())
+    }
+    .await;
+    if let Err(error) = result {
+        factory.destroy(vm).await;
+        return Err(error);
+    }
+    Ok(vm)
+}
+
+#[derive(Clone, Copy)]
+enum StartupCase {
+    FreshSeeded,
+    MountedBlankRebind,
+    DeferredBlankRebind,
+}
+
+impl StartupCase {
+    const fn label(self) -> &'static str {
+        match self {
+            Self::FreshSeeded => "fresh_seeded",
+            Self::MountedBlankRebind => "mounted_blank_rebind",
+            Self::DeferredBlankRebind => "deferred_blank_rebind",
+        }
+    }
+
+    const fn uses_blank(self) -> bool {
+        !matches!(self, Self::FreshSeeded)
+    }
+}
+
 async fn create_template(factory: &dyn SandboxFactory, base: &Path) -> Result<PathBuf> {
     let mut producer = start_vm(factory, None).await?;
     let template = base.join("home-template.ext4");
@@ -115,29 +163,31 @@ async fn run_case(
     base: &Path,
     template: &Path,
     restored: bool,
-    combined: bool,
+    case: StartupCase,
     iteration: u32,
 ) -> Result<()> {
     let seed = base.join("selected-cache.ext4");
     clone_seed(template, &seed).await?;
     // Source cloning and blank warmup are outside measured startup.
-    let blank = if combined {
-        let mut blank = start_vm(factory, None).await?;
-        let result = async {
-            exec(&*blank, "printf blank > /home/user/.home-rebind-blank").await?;
-            if blank.park().await? != sandbox::SandboxParkOutcome::Reusable {
-                return Err(io::Error::other("blank could not park").into());
+    let blank = match case {
+        StartupCase::FreshSeeded => None,
+        StartupCase::MountedBlankRebind => {
+            let mut blank = start_vm(factory, None).await?;
+            let result = async {
+                exec(&*blank, "printf blank > /home/user/.home-rebind-blank").await?;
+                if blank.park().await? != sandbox::SandboxParkOutcome::Reusable {
+                    return Err(io::Error::other("blank could not park").into());
+                }
+                Result::Ok(())
             }
-            Result::Ok(())
+            .await;
+            if let Err(error) = result {
+                factory.destroy(blank).await;
+                return Err(error);
+            }
+            Some(blank)
         }
-        .await;
-        if let Err(error) = result {
-            factory.destroy(blank).await;
-            return Err(error);
-        }
-        Some(blank)
-    } else {
-        None
+        StartupCase::DeferredBlankRebind => Some(start_blank_vm(factory).await?),
     };
     let started = Instant::now();
     let mut vm = match blank {
@@ -149,12 +199,12 @@ async fn run_case(
             .backing_process()
             .ok_or_else(|| io::Error::other("missing VMM backing identity"))?
             .identity();
-        if combined {
+        if case.uses_blank() {
             vm.bind_run_control(&uuid::Uuid::new_v4().to_string())?;
             vm.unpark().await?;
         }
         let rebind_started = Instant::now();
-        if combined {
+        if case.uses_blank() {
             vm.replace_home_drive(&home(Some(seed))).await?;
         }
         let rebind = rebind_started.elapsed();
@@ -172,8 +222,10 @@ async fn run_case(
             return Err(io::Error::other("VMM generation changed").into());
         }
         println!(
-            "HOME_STARTUP restored={restored} combined={combined} iteration={iteration} startup_us={} rebind_us={}",
-            elapsed.as_micros(), rebind.as_micros()
+            "HOME_STARTUP restored={restored} case={} iteration={iteration} startup_us={} rebind_us={}",
+            case.label(),
+            elapsed.as_micros(),
+            rebind.as_micros()
         );
         // Force the new write through a normal filesystem detach before
         // checking the active image again; warm VM memory alone is insufficient.
@@ -198,14 +250,26 @@ async fn run_case(
 async fn exercise(factory: &dyn SandboxFactory, base: &Path, restored: bool) -> Result<()> {
     let template = create_template(factory, base).await?;
     for iteration in 0..6 {
-        // Alternate ordering instead of assigning every warm sample to one path.
-        let order = if iteration % 2 == 0 {
-            [false, true]
-        } else {
-            [true, false]
+        // Rotate case ordering instead of assigning every warm sample to one path.
+        let order = match iteration % 3 {
+            0 => [
+                StartupCase::FreshSeeded,
+                StartupCase::MountedBlankRebind,
+                StartupCase::DeferredBlankRebind,
+            ],
+            1 => [
+                StartupCase::MountedBlankRebind,
+                StartupCase::DeferredBlankRebind,
+                StartupCase::FreshSeeded,
+            ],
+            _ => [
+                StartupCase::DeferredBlankRebind,
+                StartupCase::FreshSeeded,
+                StartupCase::MountedBlankRebind,
+            ],
         };
-        for combined in order {
-            run_case(factory, base, &template, restored, combined, iteration).await?;
+        for case in order {
+            run_case(factory, base, &template, restored, case, iteration).await?;
         }
     }
     std::fs::remove_file(template)?;

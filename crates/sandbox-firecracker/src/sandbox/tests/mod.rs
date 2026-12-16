@@ -22,6 +22,7 @@ use tracing_test_support::{
 };
 
 mod backing_process;
+mod deferred_home_and_unpark_timing;
 mod guest_connection_timing;
 mod guest_rpc;
 mod local_drain;
@@ -214,6 +215,7 @@ fn test_sandbox_with_state(state: SandboxState) -> FirecrackerSandbox {
         park_fence: None,
         park_attempt: None,
         unpark_attempt: None,
+        home_mount_deferred: AtomicBool::new(false),
         terminal_unpark: None,
         guest_rpc_endpoint: None,
         browser_cdp_endpoint: crate::guest_rpc::LazyBrowserCdpSlot::default(),
