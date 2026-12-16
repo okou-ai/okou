@@ -68,7 +68,7 @@ async fn claude_delivers_duplicate_follow_up_and_declares_steered_once()
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     steered.assert_calls(1);
 
-    let session_id = std::fs::read_to_string(runtime.paths.session_id_file())?;
+    let session_id = common::claude_history_id(&runtime.config)?;
     let history_path = common::claude_history_path_for_home(
         std::path::Path::new(&runtime.config.home_dir),
         session_id.trim(),

@@ -404,8 +404,8 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBeNull();
-      expect(continued.execution.nativeContinuation.generationRunId).toBeNull();
+      expect(continued.execution.continueSession).toBeTruthy();
+
       expect(continued.execution.nativeContinuation.recoveryPrompt).toContain(
         RECOVERY_HISTORY_COMMAND,
       );
@@ -480,12 +480,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBe(
-        recoveredSessionId,
-      );
-      expect(continued.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(continued.execution.continueSession).toBeTruthy();
     },
   );
 
@@ -580,12 +575,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBe(
-        cliSessionId,
-      );
-      expect(continued.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(continued.execution.continueSession).toBeTruthy();
     },
   );
 
@@ -665,8 +655,8 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBeNull();
-      expect(continued.execution.nativeContinuation.generationRunId).toBeNull();
+      expect(continued.execution.continueSession).toBeTruthy();
+
       expect(continued.execution.nativeContinuation.recoveryPrompt).toContain(
         RECOVERY_HISTORY_COMMAND,
       );
@@ -739,7 +729,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           orgId: setup.actor.orgId,
           chatThreadId: launched.threadId,
           failureReason: null,
-          sessionId: cliSessionId,
           framework: "claude-code",
           triggerSource: "web",
           selectedModel: CLAUDE_MODEL,
@@ -1013,7 +1002,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           runnerId: setup.registeredRunner.runnerId,
           runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
           sandboxStartupPath: "home",
-          sessionId: completionBody.completion.cliAgentSessionId,
           startedAt: expect.any(String),
         },
       ]);

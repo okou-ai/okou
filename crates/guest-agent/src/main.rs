@@ -21,9 +21,6 @@ use guest_contracts::diagnostics::{
     CliTerminationReason, EventDeliveryDiagnostic, FailureClass, FailureDiagnostic, FailureReason,
     WorkloadResourceLimitDiagnostic,
 };
-use guest_contracts::home_cache_history::{
-    HOME_CACHE_HISTORY_VERIFY_COMMAND, HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST,
-};
 use guest_telemetry::telemetry::record_sandbox_op;
 use guest_telemetry::{log_error, log_info, log_warn};
 use std::path::Path;
@@ -32,15 +29,6 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 const LOG_TAG: &str = "sandbox:guest-agent";
-
-fn finalization_failure_reason(error: &AgentError) -> Option<FailureReason> {
-    matches!(
-        error,
-        AgentError::SessionHistoryTooLarge { .. }
-            | AgentError::SessionHistoryEncodedTooLarge { .. }
-    )
-    .then_some(FailureReason::SessionHistoryLimit)
-}
 
 fn main() {
     if let Some(exit_code) = helper_exit_code_from_args() {
@@ -130,21 +118,6 @@ fn helper_exit_code_from_args() -> Option<i32> {
                     eprintln!("disk cleanup failed: {error}");
                     1
                 }
-            })
-        }
-        HOME_CACHE_HISTORY_VERIFY_COMMAND => {
-            if args.next().is_some() {
-                return Some(HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST);
-            }
-            Some(match guest_agent::home_cache_history::verify_from_stdin() {
-                Ok(report) => match serde_json::to_string(&report) {
-                    Ok(json) => {
-                        println!("{json}");
-                        0
-                    }
-                    Err(_) => 1,
-                },
-                Err(_) => HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST,
             })
         }
         "prepare-for-reuse" | "prepare-for-cache" => {
@@ -668,14 +641,11 @@ fn record_persistence_failure(
     if failure.wrote_failure_diagnostic {
         return;
     }
-    let mut diagnostic = failure_diagnostics::base_failure_diagnostic_for_config(
+    let diagnostic = failure_diagnostics::base_failure_diagnostic_for_config(
         config,
         FailureClass::FinalizationFailed,
     )
     .with_cli_exit_code(failure.cli_exit_code);
-    if let Some(reason) = finalization_failure_reason(failure.error) {
-        diagnostic = diagnostic.with_failure_reason(reason);
-    }
     let diagnostic = diagnostic.with_session_history_status(
         failure_diagnostics::diagnostic_session_history_status_for_config(config, session_metadata),
     );

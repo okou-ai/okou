@@ -3,7 +3,6 @@
 
 use crate::common;
 
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -159,8 +158,6 @@ async fn run_scenario(scenario: Scenario) -> Result<(), Box<dyn std::error::Erro
 
     let endpoint = endpoint_name(std::process::id(), scenario.endpoint_nonce);
     let listener = bind_abstract_listener(&endpoint)?;
-    let control_paths = guest_agent::paths::GuestPaths::from_runtime_dir(runtime_dir.clone());
-    let session_id_file = PathBuf::from(control_paths.session_id_file());
     let session_history_ready_file = codex_home.join(common::MOCK_CODEX_SESSION_HISTORY_READY_FILE);
     let (cancel_tx, cancel_rx) = oneshot::channel();
     let control = tokio::task::spawn_blocking(move || {
@@ -239,18 +236,12 @@ async fn run_scenario(scenario: Scenario) -> Result<(), Box<dyn std::error::Erro
         "guest-agent did not finish within its finalization budget",
     );
     let cancellation_ready = async {
-        tokio::try_join!(
-            common::wait_for_file_contains(
-                &session_id_file,
-                scenario.thread_id,
-                Duration::from_secs(5),
-            ),
-            common::wait_for_file_contains(
-                &session_history_ready_file,
-                common::MOCK_CODEX_SESSION_HISTORY_READY_EVENT,
-                Duration::from_secs(5),
-            ),
-        )?;
+        common::wait_for_file_contains(
+            &session_history_ready_file,
+            common::MOCK_CODEX_SESSION_HISTORY_READY_EVENT,
+            Duration::from_secs(5),
+        )
+        .await?;
         cancel_tx
             .send(())
             .map_err(|()| std::io::Error::other("process control task ended before cancellation"))
@@ -302,10 +293,6 @@ async fn run_scenario(scenario: Scenario) -> Result<(), Box<dyn std::error::Erro
     assert_eq!(
         cli_termination.reason,
         CliTerminationReason::UserCancellation
-    );
-    assert_eq!(
-        std::fs::read_to_string(paths.session_id_file())?.trim(),
-        scenario.thread_id
     );
     Ok(())
 }

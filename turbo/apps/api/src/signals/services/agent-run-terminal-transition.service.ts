@@ -5,7 +5,6 @@ import {
   type RunFailureReasonToken,
 } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { modelProviders } from "@okouai/db/schema/model-provider";
@@ -133,15 +132,6 @@ const activeTerminalRunFields = {
   userId: activeAgentRuns.userId,
   chatThreadId: activeAgentRuns.chatThreadId,
   status: activeAgentRuns.status,
-  // The native session this Run published to its Thread, if it initialized
-  // one. Single-table selections render columns unqualified, so the outer row
-  // is named explicitly.
-  sessionId:
-    sql`(SELECT thread.framework_session_id FROM ${chatThreads} AS thread
-    WHERE thread.id = ${activeAgentRuns}.chat_thread_id
-      AND thread.framework_session_run_id = ${activeAgentRuns}.run_id)`
-      .mapWith(nullableDriverValueDecoder(pgTextDecoder))
-      .as("thread_native_session_id"),
   framework: sql`${activeAgentRuns.launchSnapshot}->>'framework'`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
     .as("launch_framework"),
@@ -185,7 +175,6 @@ function runCompletionMetadata(
     orgId: run.orgId,
     chatThreadId: run.chatThreadId,
     failureReason,
-    sessionId: run.sessionId,
     framework: run.framework,
     triggerSource: run.triggerSource,
     modelProvider: run.modelProvider,

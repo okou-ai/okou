@@ -1,11 +1,5 @@
 use super::test_support::{HomePromotionFixture, add_healthy_cache_preparation_matcher};
 use super::*;
-use guest_contracts::home_cache_history::{
-    HomeCacheHistoryProof, HomeCacheHistoryProofBinding, TerminalHomeCachePreparationRequest,
-};
-use guest_contracts::session_history_identity::{
-    SessionHistoryFramework, SessionHistoryIdentity, SessionHistoryRefKind, SessionHistorySourceRef,
-};
 use sandbox::{ExecResult, Sandbox};
 use sandbox_mock::{ExecMatcher, MockSandbox, MockSandboxOverrides};
 use std::sync::Arc;
@@ -13,7 +7,6 @@ use std::sync::Arc;
 fn terminal_report() -> TerminalHomeCachePreparationReport {
     TerminalHomeCachePreparationReport {
         cleanup: crate::idle_reuse_preparation::healthy_reuse_preparation_report(),
-        history_proof: None,
     }
 }
 
@@ -89,7 +82,6 @@ async fn parked_home_is_cleaned_then_frozen_but_not_published_before_termination
     assert!(calls[0].sudo && calls[0].env_keys.is_empty());
     let request: TerminalHomeCachePreparationRequest =
         serde_json::from_slice(calls[0].stdin_bytes.as_ref().unwrap()).unwrap();
-    request.validate().unwrap();
     assert!(
         request
             .current_runtime_dir
@@ -145,62 +137,7 @@ async fn unsupported_malformed_truncated_or_cancelled_cleanup_never_freezes_or_p
 }
 
 #[tokio::test]
-async fn mismatched_proof_generation_or_digest_rejects_publication_before_freeze() {
-    for wrong_generation in [true, false] {
-        let fixture = HomePromotionFixture::new("thread:proof-binding").await;
-        let mut report = terminal_report();
-        let generation = if wrong_generation {
-            uuid::Uuid::new_v4().to_string()
-        } else {
-            fixture.promotion.publication_generation()
-        };
-        let identity = SessionHistoryIdentity::new(
-            SessionHistoryFramework::ClaudeCode,
-            hex::encode(Sha256::digest(b"session-1")),
-            SessionHistoryRefKind::Blob,
-            hex::encode(Sha256::digest(b"history")),
-            7,
-            SessionHistorySourceRef::ClaudeCode {
-                config_dir: "/home/user/.claude".into(),
-                working_dir: "/home/user/workspace".into(),
-                session_id: "session-1".into(),
-            },
-        )
-        .unwrap();
-        let proof = HomeCacheHistoryProof {
-            format_version: 1,
-            generation,
-            identity,
-        };
-        let digest = if wrong_generation {
-            hex::encode(Sha256::digest(proof.to_json_vec().unwrap()))
-        } else {
-            "f".repeat(64)
-        };
-        report.history_proof = Some(HomeCacheHistoryProofBinding {
-            proof,
-            sha256: digest,
-        });
-        let overrides = Arc::new(MockSandboxOverrides::new());
-        overrides.add_exec_result_matcher(
-            "prepare-for-cache",
-            ExecResult::new(0, serde_json::to_vec(&report).unwrap(), Vec::new()),
-        );
-        let sandbox =
-            MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides.clone());
-        let cache = fixture.cache.clone();
-        assert!(
-            prepare_home_image_from_active_sandbox(&sandbox, Some(fixture.promotion), "test")
-                .await
-                .is_none()
-        );
-        assert_eq!(overrides.exec_calls().len(), 1);
-        assert!(cache.held_home_states().await.is_empty());
-    }
-}
-
-#[tokio::test]
-async fn empty_history_proof_is_a_publication_candidate_not_an_idle_capacity_gate() {
+async fn terminal_cleanup_admits_publication_independently_of_idle_capacity() {
     let fixture = HomePromotionFixture::new("thread:home-no-history").await;
     let mut report = terminal_report();
     report.cleanup.after.available_bytes = 0;

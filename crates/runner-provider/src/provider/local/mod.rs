@@ -311,6 +311,7 @@ impl super::LocalJobSource for LocalProvider {
             storage_manifest: None,
             environment: environment_merge.environment,
             platform_environment: HashMap::new(),
+            continue_session: None,
             native_continuation: None,
             local_resume_session_id: req.session_id,
             local_secret_env_keys: environment_merge.local_secret_env_keys,

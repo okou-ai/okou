@@ -748,8 +748,8 @@ describe("Independent finalizing resource dispatch", () => {
       expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         runnerB.heartbeatGeneration,
       );
-      expect(next.execution.nativeContinuation.sessionId).toBeNull();
-      expect(next.execution.nativeContinuation.generationRunId).toBeNull();
+      expect(next.execution.continueSession).toBeTruthy();
+
       expect(next.execution.nativeContinuation.recoveryPrompt).toContain(
         RECOVERY_PROMPT_SNIPPET,
       );
@@ -904,8 +904,7 @@ describe("Independent finalizing resource dispatch", () => {
 
       expect(next.dispatch.envelope.runnerId).toBe(fixture.runnerA.runnerId);
       expect(next.dispatch.envelope.heartbeatGeneration).toBe(7);
-      expect(next.execution.nativeContinuation.sessionId).toBeNull();
-      expect(next.execution.nativeContinuation.generationRunId).toBeNull();
+      expect(next.execution.continueSession).toBeTruthy();
     },
   );
 

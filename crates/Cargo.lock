@@ -1872,7 +1872,6 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "uuid",
- "zstd",
 ]
 
 [[package]]

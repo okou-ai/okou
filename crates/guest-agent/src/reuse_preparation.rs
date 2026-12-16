@@ -209,16 +209,12 @@ pub fn prepare_for_cache_from_stdin() -> Result<
     }
     let request: guest_contracts::home_cache_history::TerminalHomeCachePreparationRequest =
         serde_json::from_slice(&bytes).map_err(|_| invalid_path("invalid terminal request"))?;
-    request
-        .validate()
-        .map_err(|_| invalid_path("invalid publication generation"))?;
     prepare(
         &ReusePreparationRequest {
             current_runtime_dir: request.current_runtime_dir,
             retained_runtime_dir: request.retained_runtime_dir,
         },
         RuntimeRetention::TerminalCache,
-        Some(&request.generation),
     )
 }
 
@@ -239,13 +235,12 @@ fn prepare_from_stdin_with_retention(
     let request = serde_json::from_slice(&bytes).map_err(|error| {
         ReusePreparationError::InvalidRequest(io::Error::new(io::ErrorKind::InvalidData, error))
     })?;
-    prepare(&request, retention, None).map(|report| report.cleanup)
+    prepare(&request, retention).map(|report| report.cleanup)
 }
 
 fn prepare(
     request: &ReusePreparationRequest,
     retention: RuntimeRetention,
-    generation: Option<&str>,
 ) -> Result<
     guest_contracts::home_cache_history::TerminalHomeCachePreparationReport,
     ReusePreparationError,
@@ -296,26 +291,9 @@ fn prepare(
         )));
     }
 
-    let captured_history = if retention == RuntimeRetention::TerminalCache {
-        // Containment and existing anchors have been checked before reading
-        // final metadata or changing any surviving proof. An unstarted current
-        // Run can still use finalized history from its required retained anchor.
-        let generation =
-            generation.ok_or_else(|| invalid_path("missing publication generation"))?;
-        let current_runtime = protected
-            .iter()
-            .any(|entry| entry.name == current_name)
-            .then_some(current_path);
-        let proof = crate::home_cache_history::capture(
-            current_runtime,
-            request.retained_runtime_dir.as_deref().map(Path::new),
-            generation,
-        );
+    if retention == RuntimeRetention::TerminalCache {
         protected.clear();
-        Some(proof)
-    } else {
-        None
-    };
+    }
     remove_managed_auth_file(&managed_codex_home_path(), CODEX_AUTH_FILENAME)
         .map_err(ReusePreparationError::Cleanup)?;
     remove_managed_auth_file(
@@ -365,23 +343,7 @@ fn prepare(
             )));
         }
     }
-    // Keep reclamation inside this final exec, before park or home freeze. The
-    // proof was captured in memory so even zero free bytes can reach cleanup.
-    let mut home_reclaimed = false;
-    let home = prepare_home_capacity(&mut home_reclaimed)?;
-    let history_proof = match captured_history {
-        Some(proof) if home.home_rejection_reason().is_none() => {
-            proof.persist().map_err(ReusePreparationError::Cleanup)?
-        }
-        Some(proof) => {
-            proof.discard().map_err(ReusePreparationError::Cleanup)?;
-            None
-        }
-        None => None,
-    };
-    // Proof persistence may consume the last part of the reserve. It can use
-    // the same single cleanup attempt, but must never repeat an earlier one.
-    let home = prepare_home_capacity(&mut home_reclaimed)?;
+    let home = prepare_home_capacity(&mut false)?;
     let after = rootfs_capacity().map_err(ReusePreparationError::Inspection)?;
     Ok(
         guest_contracts::home_cache_history::TerminalHomeCachePreparationReport {
@@ -391,7 +353,6 @@ fn prepare(
                 home,
                 removed_entries,
             },
-            history_proof,
         },
     )
 }

@@ -318,7 +318,7 @@ async fn execute_cli_injects_user_env_without_runner_owned_bootstrap_env()
         );
     }
 
-    let session_id = std::fs::read_to_string(runtime.paths.session_id_file())?;
+    let session_id = common::claude_history_id(&runtime.config)?;
     let canonical_history = Path::new(&runtime.config.claude_config_dir)
         .join("projects/-home-user-workspace")
         .join(format!("{}.jsonl", session_id.trim()));
@@ -477,7 +477,7 @@ async fn assert_user_runtime_env_reaches_claude(
         claude_config_dir.to_string_lossy()
     );
 
-    let session_id = std::fs::read_to_string(runtime.paths.session_id_file())?;
+    let session_id = common::claude_history_id(&runtime.config)?;
     let history_path = claude_config_dir
         .join("projects/-home-user-workspace")
         .join(format!("{}.jsonl", session_id.trim()));

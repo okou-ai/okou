@@ -14,7 +14,7 @@ use crate::failure_patterns::{
 };
 use crate::http::{HttpAttemptObserver, HttpClient};
 use crate::paths;
-use crate::session_metadata::{self, SessionHistoryLaunchSource, SessionMetadataStore};
+use crate::session_metadata::SessionMetadataStore;
 use bytes::Bytes;
 use guest_contracts::diagnostics::FailureReason;
 use serde_json::{Map, Value, json};
@@ -41,22 +41,13 @@ pub(crate) struct JsonlResultFailureDiagnostic {
 
 /// Send a single event using an explicit guest-agent runtime snapshot.
 ///
-/// Captures session metadata using the provided config and paths before
-/// preparing and posting the webhook payload.
 pub async fn send_event_for_config(
     http: &HttpClient,
     event: Value,
     seq: u32,
     config: &GuestConfig,
-    paths: &paths::GuestPaths,
+    _paths: &paths::GuestPaths,
 ) -> Result<(), AgentError> {
-    let capture = SessionMetadataCapture::new(
-        SessionHistoryLaunchSource::for_config(config),
-        SessionMetadataStore::default(),
-        paths.session_id_file(),
-    );
-    capture.capture_event(&event);
-
     if !http.has_api() {
         return Ok(());
     }
@@ -582,26 +573,13 @@ pub(crate) fn extract_claude_tool_info(event: &Value) -> Vec<ClaudeToolEvent<'_>
 ///
 pub(crate) struct SessionMetadataCapture {
     framework: Framework,
-    capture: session_metadata::SessionMetadataCapture,
+    store: SessionMetadataStore,
 }
 
 impl SessionMetadataCapture {
-    pub(crate) fn new(
-        launch_source: SessionHistoryLaunchSource,
-        store: SessionMetadataStore,
-        session_id_file: &str,
-    ) -> Self {
-        let framework = launch_source.framework();
-        Self {
-            framework,
-            capture: session_metadata::SessionMetadataCapture::new(
-                launch_source,
-                store,
-                session_id_file,
-            ),
-        }
+    pub(crate) fn new(framework: Framework, store: SessionMetadataStore) -> Self {
+        Self { framework, store }
     }
-
     pub(crate) fn capture_event(&self, event: &Value) {
         let session_id = match self.framework {
             Framework::ClaudeCode => extract_claude_session_id(event),
@@ -612,14 +590,7 @@ impl SessionMetadataCapture {
         let Some(session_id) = session_id else {
             return;
         };
-        match self.framework {
-            Framework::Pi => self
-                .capture
-                .capture_pi_session_id(&session_id, string_field(event, "session_file")),
-            Framework::ClaudeCode | Framework::Codex | Framework::Antigravity => {
-                self.capture.capture_session_id(&session_id);
-            }
-        }
+        self.store.capture(session_id);
     }
 }
 

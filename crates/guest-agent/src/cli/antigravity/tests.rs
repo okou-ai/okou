@@ -1,7 +1,6 @@
 use super::acp::{AcpNotification, JsonRpcError};
 use super::backend::{
-    build_child_env_values, has_non_empty_recovery_prompt, sanitize_operator_stderr_lines,
-    session_id_from_response,
+    build_child_env_values, sanitize_operator_stderr_lines, session_id_from_response,
 };
 use super::events::{EventProjector, TurnActivity, UsageTotals};
 use super::*;
@@ -10,7 +9,6 @@ use guest_contracts::antigravity_failure::{
     AntigravityRpcMethod,
 };
 use guest_contracts::diagnostics::FailureReason;
-use guest_contracts::env::NativeContinuation;
 use serde_json::json;
 
 const SESSION_ID: &str = "59bba40e-6fa2-4ddf-8340-24f38f4e9a12";
@@ -1818,31 +1816,6 @@ fn session_id_from_response_validates_resumed_identity_and_omitted_field() {
     assert!(session_id_from_response(&json!({"sessionId": null}), Some(SESSION_ID)).is_err());
     assert!(session_id_from_response(&json!({"sessionId": 42}), Some(SESSION_ID)).is_err());
     assert!(session_id_from_response(&json!({"sessionId": ""}), Some(SESSION_ID)).is_err());
-}
-
-#[test]
-fn has_non_empty_recovery_prompt_requires_non_blank_prompt() {
-    assert!(!has_non_empty_recovery_prompt(None));
-    assert!(!has_non_empty_recovery_prompt(Some(&NativeContinuation {
-        session_id: Some(SESSION_ID.into()),
-        generation_run_id: Some(SESSION_ID.into()),
-        recovery_prompt: None,
-    })));
-    assert!(!has_non_empty_recovery_prompt(Some(&NativeContinuation {
-        session_id: Some(SESSION_ID.into()),
-        generation_run_id: Some(SESSION_ID.into()),
-        recovery_prompt: Some(String::new()),
-    })));
-    assert!(!has_non_empty_recovery_prompt(Some(&NativeContinuation {
-        session_id: Some(SESSION_ID.into()),
-        generation_run_id: Some(SESSION_ID.into()),
-        recovery_prompt: Some("   \n\t  ".into()),
-    })));
-    assert!(has_non_empty_recovery_prompt(Some(&NativeContinuation {
-        session_id: Some(SESSION_ID.into()),
-        generation_run_id: Some(SESSION_ID.into()),
-        recovery_prompt: Some("Previous chat messages go here.".into()),
-    })));
 }
 
 #[test]

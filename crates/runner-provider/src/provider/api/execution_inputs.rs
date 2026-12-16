@@ -5,7 +5,7 @@ use api_contracts::generated::types::runners::storage::ArtifactEntryMissingRootP
 use guest_contracts::{
     agent_instructions::instruction_paths,
     env::CliAgentTypeSelection,
-    storage_manifest::{MEMORY_STORAGE_NAME, SHARED_SKILLS_DIR, member_memory_mount},
+    storage_manifest::{MEMBER_MEMORY_DIR, MEMORY_STORAGE_NAME, SHARED_SKILLS_DIR},
 };
 use runner_types::{
     storage_manifest::{
@@ -206,10 +206,30 @@ fn normalize(
     inputs: StartupInputs,
 ) -> Result<ExecutionContext, String> {
     let framework = CliAgentTypeSelection::parse(&context.cli_agent_type);
+    // The API still spells these paths for old Runners. Adapt its system
+    // instructions here without rewriting user messages or stored archives.
+    if let Some(prompt) = &mut context.append_system_prompt {
+        use api_contracts::generated::constants::runners::paths;
+        let profile_path = paths::USER_PROFILE_PATH;
+        for legacy in [
+            paths::CANONICAL_PI_MEMORY_MOUNT_PATH,
+            paths::CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
+            paths::CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+            paths::CANONICAL_CODEX_MEMORY_MOUNT_PATH,
+        ] {
+            let profile = format!("Consult {legacy}/{profile_path}");
+            if prompt.contains(&profile) {
+                *prompt = prompt.replace(
+                    &profile,
+                    &format!("Consult {MEMBER_MEMORY_DIR}/{profile_path}"),
+                );
+            }
+        }
+    }
     let packages = inputs.content_bundles;
     let memory = inputs
         .memory
-        .map(|memory| memory.bind(member_memory_mount(framework.framework())))
+        .map(|memory| memory.bind(MEMBER_MEMORY_DIR))
         .transpose()?;
     let mut paths: HashSet<_> = memory
         .iter()

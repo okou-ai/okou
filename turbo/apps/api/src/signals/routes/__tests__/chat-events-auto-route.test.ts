@@ -160,9 +160,7 @@ describe("Auto native routing", () => {
       expect(secondExecution.execution.modelUsageProvider).toBe(
         "@preset/okou-1-0",
       );
-      expect(secondExecution.execution.nativeContinuation.sessionId).toBe(
-        firstRun.threadId,
-      );
+      expect(secondExecution.execution.continueSession).toBeTruthy();
 
       await runOwned(() => {
         return completePiRun({

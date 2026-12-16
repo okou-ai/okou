@@ -15,7 +15,6 @@ use crate::env;
 use crate::error::AgentError;
 use crate::failure_patterns;
 use crate::paths;
-use crate::session_history;
 use crate::session_metadata::CapturedSessionMetadata;
 use crate::upstream_error_text::upstream_non_api_response_status;
 use guest_contracts::diagnostics::{
@@ -281,28 +280,40 @@ pub fn diagnostic_session_history_status_for_config(
     session_metadata: Option<&CapturedSessionMetadata>,
 ) -> SessionHistoryStatus {
     match config.framework {
-        env::Framework::ClaudeCode => claude_history_target_status(session_metadata),
+        env::Framework::ClaudeCode => claude_history_target_status(config, session_metadata),
         env::Framework::Codex => SessionHistoryStatus::NotApplicable,
         env::Framework::Pi | env::Framework::Antigravity => SessionHistoryStatus::NotApplicable,
     }
 }
 
 fn claude_history_target_status(
+    config: &env::GuestConfig,
     session_metadata: Option<&CapturedSessionMetadata>,
 ) -> SessionHistoryStatus {
     let Some(session_metadata) = session_metadata else {
         return SessionHistoryStatus::Missing;
     };
-    let Some(source) = session_metadata.history_source() else {
-        return SessionHistoryStatus::Unknown;
-    };
-    match session_history::resolve_session_history_from_source(source) {
-        Ok(history) if history.encoded_len().is_ok_and(|size| size == 0) => {
-            SessionHistoryStatus::Empty
+    #[cfg(target_os = "linux")]
+    {
+        let config_dir = &config.claude_config_dir;
+        let session_id = session_metadata.cli_agent_session_id();
+        let working_dir = paths::CANONICAL_WORKING_DIR;
+        let project = working_dir.replace('/', "-");
+        let file = crate::nofollow_fs::Dir::open_absolute(std::path::Path::new(config_dir))
+            .and_then(|dir| dir.open_child_dir("projects".as_ref()))
+            .and_then(|dir| dir.open_child_dir(project.as_ref()))
+            .and_then(|dir| dir.open_child_file(format!("{session_id}.jsonl").as_ref()));
+        if let Ok(meta) = file.and_then(|file| file.metadata())
+            && meta.is_file()
+        {
+            return if meta.len() == 0 {
+                SessionHistoryStatus::Empty
+            } else {
+                SessionHistoryStatus::Present
+            };
         }
-        Ok(_) => SessionHistoryStatus::Present,
-        Err(_) => SessionHistoryStatus::Unknown,
     }
+    SessionHistoryStatus::Unknown
 }
 
 /// Persist a nonempty guest error message with private file permissions.

@@ -9,6 +9,7 @@ const WAIT: Duration = Duration::from_secs(5);
 
 enum Successor {
     Continue,
+    LegacyContinue,
     Cancel,
     OtherGeneration,
     NewSession,
@@ -17,6 +18,11 @@ enum Successor {
 #[tokio::test]
 async fn supplied_http_continuation_preserves_finalizing_home_with_a_blank_available() {
     assert_finalizing_home(Successor::Continue).await;
+}
+
+#[tokio::test]
+async fn supplied_http_legacy_continuation_keeps_the_pinned_home() {
+    assert_finalizing_home(Successor::LegacyContinue).await;
 }
 
 #[tokio::test]
@@ -113,7 +119,15 @@ async fn assert_finalizing_home(successor: Successor) {
     let run_id = RunId::new_v4();
     let mut next = envelope(&env, identity, run_id);
     next["executionContext"]["reuseKey"] = json!(reuse_key);
-    if !matches!(successor, Successor::NewSession) {
+    if matches!(successor, Successor::Continue | Successor::NewSession) {
+        next["executionContext"]["continueSession"] =
+            json!(matches!(successor, Successor::Continue));
+        next["executionContext"]["nativeContinuation"] = json!({
+            "sessionId": null,
+            "generationRunId": null,
+            "recoveryPrompt": null
+        });
+    } else {
         next["executionContext"]["nativeContinuation"] = json!({
             "sessionId": RunId::new_v4(),
             "generationRunId": if matches!(successor, Successor::OtherGeneration) {
@@ -134,7 +148,7 @@ async fn assert_finalizing_home(successor: Successor) {
         // A different native producer must execute without waiting for this
         // sandbox, even though its reuse key matches the finalizing producer.
         execution.wait_entered(2, WAIT).await.unwrap();
-    } else if !matches!(successor, Successor::NewSession) {
+    } else {
         // Either causal event lets the baseline finish: before the repair the
         // second process starts on the blank, and the completion identity below
         // exposes the lost home continuity. No elapsed delay creates the race.

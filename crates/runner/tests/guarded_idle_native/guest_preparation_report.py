@@ -152,11 +152,11 @@ def validate(directory, contract):
                      "raw_hex":raw_history.hex()}, "original physical history changed")
     exact(session, {"history_run_id":history,"thread_id":thread,"history_hex":original.hex(),
                     "history_sha256":hashlib.sha256(original).hexdigest(),"history_bytes":len(original),
-                    "physical_history":physical,"final_identity_verified":True,"executor_completed":True,"exit_code":0},
+                    "physical_history":physical,"history_read":True,"executor_completed":True,"exit_code":0},
           "fixed restore did not retain complete real Executor history")
     previous = continuation[0]["evidence"]
     for key,value in {"original_run_id":history,"thread_id":thread,"original_history_sha256":session["history_sha256"],
-                      "original_history_bytes":len(original),"exit_code":0,"final_identity_verified":True,
+                      "original_history_bytes":len(original),"exit_code":0,"history_read":True,
                       "full_original_prefix_verified":True,"preparation_observed_by_native_process":True,
                       "original_full_lease_witness":True}.items():
         exact(previous.get(key),value,"original native Executor evidence disagrees")

@@ -828,12 +828,8 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CODEX_MODEL,
       });
       expect(sameModelContinuation.execution.cliAgentType).toBe("codex");
-      expect(sameModelContinuation.execution.nativeContinuation.sessionId).toBe(
-        firstCodexSessionId,
-      );
-      expect(
-        sameModelContinuation.execution.nativeContinuation.generationRunId,
-      ).toBe(first.runId);
+      expect(sameModelContinuation.execution.continueSession).toBeTruthy();
+
       expect(
         sameModelContinuation.execution.startupInputs.memory,
       ).toStrictEqual(first.execution.startupInputs.memory);
@@ -861,9 +857,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       expect(claudeContinuation.execution.cliAgentType).toBe("claude-code");
-      expect(
-        claudeContinuation.execution.nativeContinuation.sessionId,
-      ).toBeNull();
+      expect(claudeContinuation.execution.continueSession).toBeFalsy();
     },
   );
 
@@ -1413,9 +1407,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continuation.execution.nativeContinuation.sessionId).toBe(
-        firstSessionId,
-      );
+      expect(continuation.execution.continueSession).toBeTruthy();
 
       const skillNames =
         continuation.execution.startupInputs.contentBundles.skills.map(
@@ -1754,12 +1746,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBe(
-        cliSessionId,
-      );
-      expect(continued.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(continued.execution.continueSession).toBeTruthy();
 
       await accept(
         webhooksAgentCompleteApi.complete({
