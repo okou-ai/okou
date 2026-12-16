@@ -1188,6 +1188,7 @@ export function FeishuCard({
                   ? ROUTES.settingsLark
                   : ROUTES.settingsFeishu
               }
+              inert={connection.state === "loading"}
               aria-label={`${title}: ${actionLabel}`}
               data-slot="integration-card"
               data-testid={`${platform}-setup-button`}
@@ -1197,6 +1198,7 @@ export function FeishuCard({
               })}
             >
               <WorksChannelCardContent
+                loading={connection.state === "loading"}
                 actionsPlacement={connected ? "footer" : "header"}
                 icon={<img src={feishuIconImg} alt="" className="size-5" />}
                 title={title}
