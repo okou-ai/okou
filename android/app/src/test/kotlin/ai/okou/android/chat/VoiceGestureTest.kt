@@ -7,13 +7,20 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -27,6 +34,45 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VoiceGestureTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun holdTracksBothBubblesAndConsumesReleaseWithoutStartingTapRecording() {
+        var recording by mutableStateOf<VoiceCapture?>(null)
+        val requests = mutableListOf<Boolean>()
+        compose.setContent {
+            OkouTheme(false) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+                    VoiceMicButton(
+                        capture = { recording },
+                        request = { hold ->
+                            requests += hold
+                            recording = VoiceCapture(hold)
+                        },
+                        enabled = true,
+                    )
+                }
+            }
+        }
+        val mic =
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.voice_record))
+        mic.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1000)
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.voice_release_draft))
+            .assertIsDisplayed()
+        mic.performTouchInput { moveTo(center - Offset(132.dp.toPx(), 28.dp.toPx())) }
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.voice_release_text))
+            .assertIsDisplayed()
+        mic.performTouchInput {
+            moveTo(center - Offset(28.dp.toPx(), 132.dp.toPx()))
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals(listOf(true), requests)
+            assertEquals(VoiceAction.Send, recording?.recorder?.requestedAction)
+        }
+    }
 
     @Test
     fun narrowWindowWithLargeTextKeepsBothTargetsAndStableTimer() {

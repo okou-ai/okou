@@ -87,7 +87,7 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
 
 @Composable
 internal fun VoiceMicButton(
-    input: VoiceInput,
+    capture: () -> VoiceCapture?,
     request: (Boolean) -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
@@ -96,6 +96,7 @@ internal fun VoiceMicButton(
     var corner by remember { mutableStateOf(Offset.Zero) }
     var center by remember { mutableStateOf(Offset.Zero) }
     val latestRequest by rememberUpdatedState(request)
+    val currentCapture by rememberUpdatedState(capture)
     val label = stringResource(R.string.voice_record)
     FilledIconButton(
         onClick = { request(false) },
@@ -108,7 +109,7 @@ internal fun VoiceMicButton(
                     corner = it.positionInWindow()
                     center = corner + Offset(it.size.width / 2f, it.size.height / 2f)
                 }
-                .pointerInput(input, enabled) {
+                .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     awaitEachGesture {
                         val down =
@@ -118,7 +119,7 @@ internal fun VoiceMicButton(
                             )
                         awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                         latestRequest(true)
-                        val session = input.capture?.takeIf { it.holding }
+                        val session = currentCapture()?.takeIf { it.holding }
                         if (session != null)
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         try {
@@ -129,7 +130,7 @@ internal fun VoiceMicButton(
                                 val cancelled = pointer.isConsumed || event.changes.size != 1
                                 pointer.consume()
                                 if (cancelled) break
-                                if (session != null && session === input.capture) {
+                                if (session != null && session === currentCapture()) {
                                     val hit =
                                         session.targets?.hit(corner + pointer.position)
                                             ?: VoiceAction.Draft
@@ -155,7 +156,7 @@ internal fun VoiceMicButton(
             modifier = Modifier.size(24.dp),
         )
     }
-    input.capture?.takeIf { it.holding }?.let { VoiceOverlay(it, center) }
+    capture()?.takeIf { it.holding }?.let { VoiceOverlay(it, center) }
 }
 
 private object VoiceWindowPosition : PopupPositionProvider {
@@ -310,7 +311,9 @@ internal fun VoiceWaveform(levels: List<Float>, modifier: Modifier) {
         val stride = size.width / count
         val middle = size.height / 2
         for (i in 0 until count) {
-            val peak = levels.getOrNull(levels.size - count + i) ?: 0f
+            val sample =
+                if (levels.size > count) i * levels.size / count else levels.size - count + i
+            val peak = levels.getOrNull(sample) ?: 0f
             val half = maxOf(1.dp.toPx(), peak * middle * .94f)
             val x = stride * (i + .5f)
             drawLine(

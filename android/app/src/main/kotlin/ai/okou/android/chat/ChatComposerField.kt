@@ -1247,7 +1247,7 @@ internal fun ChatComposerField(
                     }
                     if (showMic) {
                         VoiceMicButton(
-                            voice.input,
+                            voice.input::capture,
                             voice.request,
                             enabled =
                                 voiceAvailable &&

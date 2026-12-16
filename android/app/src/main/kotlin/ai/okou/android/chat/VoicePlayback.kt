@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +64,7 @@ internal fun VoicePlayer(
 ) {
     val playback = LocalVoicePlayback.current
     val interactive = LocalDestinationInteractive.current
-    val owner = remember(playback, ids, local) { Any() }
+    val owner = remember(playback, local ?: ids) { Any() }
     var index by remember(owner) { mutableIntStateOf(0) }
     var failed by remember(owner) { mutableStateOf(false) }
     var seconds by remember(owner) { mutableStateOf(duration) }
@@ -79,7 +80,7 @@ internal fun VoicePlayer(
             val fileId = ids.getOrNull(index)
             var content by remember { mutableStateOf<ArtifactContent.Media?>(null) }
             var readable by remember { mutableStateOf<File?>(null) }
-            LaunchedWhenInteractive(owner, fileId) {
+            LaunchedWhenInteractive(owner, index) {
                 try {
                     if (local != null && withContext(Dispatchers.IO) { local.isFile }) {
                         readable = local
@@ -169,11 +170,21 @@ internal fun VoicePlayer(
         else
             seconds?.let { stringResource(R.string.voice_seconds, it) }
                 ?: stringResource(R.string.voice_message)
-    Text(
-        label,
+    Row(
         modifier,
-        style = MaterialTheme.typography.labelLarge,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (local != null && !failed) {
+            var levels by remember(local) { mutableStateOf(emptyList<Float>()) }
+            LaunchedWhenInteractive(local) { levels = voicePreview(local) }
+            if (levels.isNotEmpty()) VoiceWaveform(levels, Modifier.weight(1f).height(28.dp))
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }

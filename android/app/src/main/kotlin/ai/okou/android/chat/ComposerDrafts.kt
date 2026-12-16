@@ -259,7 +259,7 @@ internal fun List<JsonObject>.replaceDraftText(text: String): List<JsonObject> {
 internal fun List<JsonObject>.withDraftFiles(
     files: List<ChatAttachmentReference>,
 ): List<JsonObject> {
-    val remaining = files.associateBy { it.id }.toMutableMap()
+    val remaining = files.filterNot { it.voice }.associateBy { it.id }.toMutableMap()
     return buildList {
         for (part in this@withDraftFiles) {
             if (

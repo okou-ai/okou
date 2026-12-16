@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.generated.ComposerDraft
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import java.nio.ByteBuffer
@@ -24,7 +25,7 @@ class VoiceMessageTest {
     @Test
     fun voiceDraftRoundTripKeepsOrderWithoutFileMetadataOrDuplicateFileParts() {
         val clips = listOf(voiceReference(first), voiceReference(second))
-        val voiceOnly = plainDraftDocument("", clips)
+        val voiceOnly: ComposerDraft = plainDraftDocument("", clips)
         assertEquals(JsonNull, voiceOnly["draftAttachments"])
         assertEquals(listOf(first, second), voiceOnly.messageParts()?.single()?.voiceClipIds())
         assertTrue(checkNotNull(voiceOnly.editableContent()).hasContent)
@@ -34,7 +35,7 @@ class VoiceMessageTest {
         val draft = checkNotNull(mixed.editableContent())
         assertEquals("Hello", draft.text)
         assertEquals(listOf(file) + clips, draft.attachments)
-        val edited = plainDraftDocument("Edited", draft.attachments)
+        val edited: ComposerDraft = plainDraftDocument("Edited", draft.attachments)
         val parts = checkNotNull(edited.messageParts())
         assertEquals(listOf("voice", "text", "file"), parts.map { it.stringField("type") })
         assertEquals(3, wireMessage(parts).parts.size)
@@ -50,9 +51,12 @@ class VoiceMessageTest {
                 voicePart(listOf(clip)),
                 textDraftPart("Hello"),
             )
-        val draft = checkNotNull(handoffDraftContent(parts, listOf(clip)))
+        val files = listOf(clip)
+        val merged = parts.withDraftFiles(files)
+        assertEquals(parts, merged)
+        val draft = checkNotNull(handoffDraftContent(merged, files))
         assertEquals(listOf(clip), draft.attachments)
-        val updated =
+        val updated: ComposerDraft =
             plainDraftDocument("Edited", draft.attachments, draft.structuredParts, draft.mentions)
         assertEquals(
             listOf("voice", "additional_info", "text"),

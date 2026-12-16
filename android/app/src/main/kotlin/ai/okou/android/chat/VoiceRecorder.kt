@@ -5,6 +5,9 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.SystemClock
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicReference
@@ -63,9 +66,35 @@ internal fun wavDurationSeconds(wav: ByteArray): Double {
     return (wav.size - VoiceHeaderBytes).toDouble() / bytesPerSecond
 }
 
+/** Sample at most 48 short windows from our local PCM draft. Never fetch media for a preview. */
+internal suspend fun voicePreview(file: File): List<Float> =
+    withContext(Dispatchers.IO) {
+        try {
+            RandomAccessFile(file, "r").use { audio ->
+                val frames = (audio.length() - VoiceHeaderBytes) / 2
+                if (frames !in 1L..(VoiceSeconds * VoiceSampleRate).toLong())
+                    return@withContext emptyList()
+                val window = ByteArray(minOf(320, frames.toInt()) * 2)
+                val pcm = ByteBuffer.wrap(window).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                List(48) { index ->
+                    audio.seek(VoiceHeaderBytes + (frames - pcm.capacity()) * index / 47 * 2)
+                    audio.readFully(window)
+                    var peak = 0
+                    for (i in 0 until pcm.capacity()) peak = maxOf(peak, abs(pcm.get(i).toInt()))
+                    sqrt(peak / 32768f)
+                }
+            }
+        } catch (_: IOException) {
+            emptyList()
+        }
+    }
+
 /** One capture, owned by the foreground composer. Only the audio worker operates the device. */
 internal class VoiceRecorder {
     private val stop = AtomicReference<VoiceAction?>(null)
+
+    val requestedAction: VoiceAction?
+        get() = stop.get()
 
     fun finish(action: VoiceAction) {
         stop.compareAndSet(null, action)
@@ -76,7 +105,7 @@ internal class VoiceRecorder {
     ) // The foreground composer checks RECORD_AUDIO before starting.
     suspend fun record(progress: (Int, Float) -> Unit): VoiceResult? =
         withContext(Dispatchers.IO) {
-            if (stop.get() != null) return@withContext null
+            if (requestedAction != null) return@withContext null
             val minimum =
                 AudioRecord.getMinBufferSize(
                     VoiceSampleRate,
@@ -98,14 +127,14 @@ internal class VoiceRecorder {
                     .build()
             try {
                 val samples = ShortArray(VoiceSampleRate * VoiceSeconds)
-                if (stop.get() != null) return@withContext null
+                if (requestedAction != null) return@withContext null
                 audio.startRecording()
                 check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 val start = SystemClock.elapsedRealtime()
                 var size = 0
                 var previous = 0
                 var lastUpdate = start
-                while (stop.get() == null && size < samples.size) {
+                while (requestedAction == null && size < samples.size) {
                     ensureActive()
                     val now = SystemClock.elapsedRealtime()
                     if (now - start >= VoiceSeconds * 1000L) break
@@ -137,7 +166,7 @@ internal class VoiceRecorder {
                 if (size == 0) return@withContext null
                 val action =
                     voiceActionAtStop(
-                        stop.get(),
+                        requestedAction,
                         SystemClock.elapsedRealtime() - start,
                         VoiceHeaderBytes + size * 2,
                     )
