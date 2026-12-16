@@ -36,6 +36,64 @@ function nextTierInfo(
   return null;
 }
 
+function SidebarTopUpRow({
+  placement,
+  preparing,
+  amount,
+  onContinue,
+  onComparePlans,
+}: {
+  readonly placement: "sidebar" | "page";
+  readonly preparing: boolean;
+  readonly amount: string;
+  readonly onContinue: (newTab: boolean) => void;
+  readonly onComparePlans: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <PayAsYouGoDialog
+      credits={SIDEBAR_TOP_UP_CREDITS}
+      onContinue={onContinue}
+      onComparePlans={onComparePlans}
+      trigger={
+        <button
+          type="button"
+          disabled={preparing}
+          className={
+            placement === "page"
+              ? "group mt-[3px] flex w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-left text-xs font-medium text-nav-copy-muted transition-all duration-150 hover:bg-card hover:text-nav-copy hover:shadow-[0_1px_2px_rgba(35,31,30,0.04)] disabled:opacity-60"
+              : "group mt-[3px] flex w-full items-center justify-between rounded-[9px] px-[11px] py-[6px] text-left text-[11.5px] font-medium text-nav-copy-muted transition-all duration-150 hover:bg-card hover:text-nav-copy hover:shadow-[0_1px_2px_rgba(35,31,30,0.04)] disabled:opacity-60"
+          }
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Coins
+              aria-hidden="true"
+              size={12.5}
+              strokeWidth={1.6}
+              className="shrink-0 opacity-70 transition-opacity group-hover:opacity-100"
+            />
+            <span className="truncate">
+              {t(
+                ($) => {
+                  return $.billing.sidebar.topUpFrom;
+                },
+                { amount },
+              )}
+            </span>
+          </span>
+          <ChevronRight
+            aria-hidden="true"
+            size={12.5}
+            strokeWidth={1.6}
+            className="shrink-0 opacity-60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:opacity-100"
+          />
+        </button>
+      }
+    />
+  );
+}
+
 export function SidebarUpgradeCard({
   placement = "sidebar",
 }: {
@@ -104,8 +162,8 @@ export function SidebarUpgradeCard({
   );
   const trayClassName = canTopUp
     ? placement === "page"
-      ? "rounded-[23px] bg-foreground/[0.036] p-[3px]"
-      : "rounded-[15px] bg-foreground/[0.036] p-[3px]"
+      ? "rounded-[23px] bg-muted p-[3px]"
+      : "rounded-[15px] bg-muted p-[3px]"
     : undefined;
 
   return (
@@ -150,44 +208,12 @@ export function SidebarUpgradeCard({
         />
       </button>
       {canTopUp && (
-        <PayAsYouGoDialog
-          credits={SIDEBAR_TOP_UP_CREDITS}
+        <SidebarTopUpRow
+          placement={placement}
+          preparing={preparingTopUp}
+          amount={topUpAmount}
           onContinue={handleTopUpContinue}
           onComparePlans={handleClick}
-          trigger={
-            <button
-              type="button"
-              disabled={preparingTopUp}
-              className={
-                placement === "page"
-                  ? "group mt-[3px] flex w-full items-center justify-between rounded-[14px] px-3.5 py-2 text-left text-xs font-medium text-nav-copy-muted transition-all duration-150 hover:bg-card hover:text-nav-copy hover:shadow-[0_1px_2px_rgba(35,31,30,0.04)] disabled:opacity-60"
-                  : "group mt-[3px] flex w-full items-center justify-between rounded-[9px] px-[11px] py-[6px] text-left text-[11.5px] font-medium text-nav-copy-muted transition-all duration-150 hover:bg-card hover:text-nav-copy hover:shadow-[0_1px_2px_rgba(35,31,30,0.04)] disabled:opacity-60"
-              }
-            >
-              <span className="flex min-w-0 items-center gap-1.5">
-                <Coins
-                  aria-hidden="true"
-                  size={12.5}
-                  strokeWidth={1.6}
-                  className="shrink-0 opacity-70 transition-opacity group-hover:opacity-100"
-                />
-                <span className="truncate">
-                  {t(
-                    ($) => {
-                      return $.billing.sidebar.topUpFrom;
-                    },
-                    { amount: topUpAmount },
-                  )}
-                </span>
-              </span>
-              <ChevronRight
-                aria-hidden="true"
-                size={12.5}
-                strokeWidth={1.6}
-                className="shrink-0 opacity-60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:opacity-100"
-              />
-            </button>
-          }
         />
       )}
     </div>

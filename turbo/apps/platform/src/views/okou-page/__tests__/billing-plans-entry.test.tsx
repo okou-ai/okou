@@ -196,7 +196,7 @@ test("billing-plans-entry-010 Sidebar upgrade card renders from org tier without
   await expect(screen.findByText("Get Team")).resolves.toBeInTheDocument();
 });
 test("billing-plans-entry-011 Free admin can open the $5 pay-as-you-go dialog and start checkout from the sidebar tray", async () => {
-  const requests: Array<{ credits: number }> = [];
+  const requests: { credits: number }[] = [];
   context.mocks.data.org({ tier: "limited-free-1" });
   setBilling(context, () => {
     return billing("limited-free-1", { canBuyCredits: true });
@@ -228,7 +228,7 @@ test("billing-plans-entry-011 Free admin can open the $5 pay-as-you-go dialog an
   const payg = await screen.findByRole("dialog", { name: "Pay as you go" });
   click(await action("Continue with $5", payg));
   await waitFor(() => {
-    return expect(requests).toEqual([{ credits: 5000 }]);
+    return expect(requests).toStrictEqual([{ credits: 5000 }]);
   });
 });
 test("billing-plans-entry-012 Sidebar top-up entry is hidden when credits cannot be purchased or on Pro", async () => {
