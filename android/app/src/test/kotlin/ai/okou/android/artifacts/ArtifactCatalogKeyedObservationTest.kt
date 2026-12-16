@@ -19,12 +19,14 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -2827,10 +2829,14 @@ class ArtifactCatalogKeyedObservationTest {
         runTest(timeout = 15.seconds) {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
             val owners = ViewModelStore()
+            val renewStarted = CountDownLatch(1)
+            val releaseRenew = CountDownLatch(1)
             try {
                 ChatListApiFixture().use { api ->
                     val personalDetails = AtomicInteger()
                     val deniedDetails = AtomicInteger()
+                    val videoDetails = AtomicInteger()
+                    val gateVideoRenew = AtomicBoolean(false)
                     var allCatalogStatus = 200
                     api.commandResponse = { request ->
                         val url = checkNotNull(request.requestUrl)
@@ -2874,6 +2880,24 @@ class ArtifactCatalogKeyedObservationTest {
                             "/api/artifacts/catalog/art-denied" -> {
                                 deniedDetails.incrementAndGet()
                                 MockResponse().setResponseCode(403)
+                            }
+                            "/api/artifacts/catalog/art-video" -> {
+                                videoDetails.incrementAndGet()
+                                if (gateVideoRenew.get()) {
+                                    renewStarted.countDown()
+                                    check(releaseRenew.await(8, TimeUnit.SECONDS))
+                                }
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-video",
+                                        title = "Clip",
+                                        sourceChatId = null,
+                                        fileUrl =
+                                            api.server.url("/artifact-bytes/clip.mp4").toString(),
+                                        filename = "clip.mp4",
+                                        contentType = "video/mp4",
+                                    ),
+                                )
                             }
                             "/artifact-bytes/art-personal.md" -> MockResponse().setBody("# Mine")
                             "/artifact-bytes/art-healthy.md" -> MockResponse().setBody("# Healthy")
@@ -3126,9 +3150,66 @@ class ArtifactCatalogKeyedObservationTest {
                         it?.content is ArtifactContent.Text && it.problem == null
                     }
                     assertEquals(callsDuringDenial + 1, personalDetails.get())
+
+                    // 5. Media access renewal refuses already-evicted previews without hitting the
+                    // network and discards in-flight renewals that race with chat eviction instead
+                    // of resurrecting evicted content.
+                    model.select(null)
+                    model.query(queryPersonal, debounce = false)
+                    model.observeCatalog(queryPersonal).first {
+                        it.page != null && it.reading == null
+                    }
+                    model.select("art-video", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-video").first {
+                        it?.content is ArtifactContent.Media && it.problem == null
+                    }
+
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-video").value?.problem,
+                    )
+                    val videoCallsBeforeEvictedRenew = videoDetails.get()
+                    assertNull(model.previewStore.renewMediaAccess("art-video"))
+                    assertEquals(videoCallsBeforeEvictedRenew, videoDetails.get())
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-video").value?.problem,
+                    )
+                    assertNull(model.observePreview("art-video").value?.content)
+
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    model.pause()
+                    model.resume()
+                    model.observePreview("art-video").first {
+                        it?.content is ArtifactContent.Media && it.problem == null
+                    }
+
+                    gateVideoRenew.set(true)
+                    val inFlightRenew = async { model.previewStore.renewMediaAccess("art-video") }
+                    runCurrent()
+                    assertTrue(renewStarted.await(8, TimeUnit.SECONDS))
+
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-video").value?.problem,
+                    )
+                    releaseRenew.countDown()
+                    assertNull(inFlightRenew.await())
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-video").value?.problem,
+                    )
+                    assertNull(model.observePreview("art-video").value?.content)
                     model.setActive(false)
                 }
             } finally {
+                releaseRenew.countDown()
                 owners.clear()
                 Dispatchers.resetMain()
             }
@@ -3152,8 +3233,10 @@ class ArtifactCatalogKeyedObservationTest {
         title: String,
         sourceChatId: String?,
         fileUrl: String,
+        filename: String = "$id.md",
+        contentType: String = "text/markdown",
     ): String {
         val source = sourceChatId?.let { """"$it"""" } ?: "null"
-        return """{"id":"$id","title":"$title","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":$source,"file":{"id":"$id","filename":"$id.md","contentType":"text/markdown","size":40,"url":"$fileUrl","previewImageUrl":null}}"""
+        return """{"id":"$id","title":"$title","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":$source,"file":{"id":"$id","filename":"$filename","contentType":"$contentType","size":40,"url":"$fileUrl","previewImageUrl":null}}"""
     }
 }

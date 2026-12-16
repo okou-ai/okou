@@ -495,7 +495,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     fun fallbackFromLocalPdf(id: String) {
         if (!failedLocalPdfs.add(id)) return
-        val record = activePreviews[id] ?: return
+        val record = activePreviews[id]?.takeUnless { it.evicted } ?: return
         val wasLocal = record.state.content is ArtifactContent.LocalPdf
         if (wasLocal) {
             activePreviews[id] = record.copy(state = record.state.copy(content = null))
@@ -923,25 +923,28 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     }
 
     suspend fun renewMediaAccess(id: String): HttpUrl? {
-        if (id !in activePreviews) return null
+        if (activePreviews[id]?.evicted != false) return null
         val target = parsePreviewTarget(id, service::parseArtifact)
         if (target is PreviewTarget.ExternalMedia) return null
         return try {
             val details = service.info(id)
             if (failClosedIfUnavailable(id, details)) return null
+            if (activePreviews[id]?.evicted != false) return null
             val resource = details.resource as? ArtifactResource.File ?: return null
             val access = details.resolvedAccess ?: service.fileAccess(resource, details.item)
             val freshUrl = access.url ?: return null
-            val mediaContent =
-                service.fileContent(resource, access) as? ArtifactContent.Media ?: return freshUrl
-            updatePreview(id) {
-                copy(
-                    item = details.item,
-                    info = details,
-                    access = access,
-                    content = mediaContent,
-                    problem = null,
-                )
+            val mediaContent = service.fileContent(resource, access) as? ArtifactContent.Media
+            if (activePreviews[id]?.evicted != false) return null
+            if (mediaContent != null) {
+                updatePreview(id) {
+                    copy(
+                        item = details.item,
+                        info = details,
+                        access = access,
+                        content = mediaContent,
+                        problem = null,
+                    )
+                }
             }
             freshUrl
         } catch (cancelled: CancellationException) {
@@ -950,7 +953,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             val errorType = problem(error)
             val revoked =
                 errorType == ArtifactProblem.Denied || errorType == ArtifactProblem.Missing
-            if (revoked) {
+            if (revoked && activePreviews[id]?.evicted == false) {
                 evictPreviewLinkEditors(id)
                 previewJobs.remove(id)?.cancel()
                 val uploadedVisual = isUploadedVisual(id, target)
@@ -1285,7 +1288,8 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 parsePreviewTarget(id, service::parseArtifact).inlineRevokeSource ?: id
             inlineImages.revoke(revokeSource)
             previewJobs.remove(id)?.cancel()
-            activePreviews[id]?.let { record ->
+            val record = activePreviews[id]
+            if (record != null && !record.evicted) {
                 activePreviews[id] =
                     PreviewRecord(
                         state = ArtifactPreviewState(id, record.state.item, problem = lostAccess),
@@ -1294,7 +1298,10 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
         } else {
             previews.peekKey(id)?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
-            activePreviews[id]?.let { activePreviews[id] = it.copy(state = it.state.withoutSave()) }
+            val record = activePreviews[id]
+            if (record != null && !record.evicted) {
+                activePreviews[id] = record.copy(state = record.state.withoutSave())
+            }
         }
         if (saveDenied) {
             mutableSaveResult.value = id to ArtifactSaveResult.Denied
@@ -1321,7 +1328,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     private fun readPreview(id: String, refresh: Boolean = false) {
         if (!catalog.active || !catalog.foreground || isVisitDeniedFor(id)) return
-        val record = activePreviews[id] ?: return
+        val record = activePreviews[id]?.takeUnless { it.evicted } ?: return
         val before = record.state
         val selected = isSelected(id)
         val preparedImage = before.content as? ArtifactContent.PreparedImage
@@ -1719,7 +1726,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         change: ArtifactPreviewState.() -> ArtifactPreviewState,
     ) {
         currentCoroutineContext().ensureActive()
-        val record = activePreviews[id] ?: return
+        val record = activePreviews[id]?.takeUnless { it.evicted } ?: return
         val preview = record.state
         val next = preview.change()
         val previous = (preview.content as? ArtifactContent.Text)?.markdown
@@ -1737,7 +1744,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (documentScopes.isNotEmpty()) {
             evictDocumentScopedPreviews(documentScopes)
         }
-        activePreviews[id] = record.copy(state = next, evicted = false)
+        activePreviews[id] = record.copy(state = next)
         previewObservers.sync(id)
     }
 
