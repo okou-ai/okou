@@ -112,11 +112,10 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(sha256, hashlib.sha256(blob.read_bytes()).hexdigest())
         return blob
 
-    def build_seed(self, job="build", content="compiled"):
+    def build_seed(self, job="warm-debug", content="compiled"):
         (self.home / TASK).write_text(content)
         (self.home / TASK.with_name("build-cache-1.lock")).touch()
         outputs, log, _ = self.run_cli("publish-build", self.home, GITHUB_JOB=job,
-                                       SHARD_INDEX="0" if job in ("build-test", "instrumentation") else "",
                                        OKOU_ANDROID_CI_BUILD_CACHE="true")
         self.assertIn("files=1", log)
         checksum = outputs["sha256"]
@@ -127,9 +126,7 @@ class CacheTest(unittest.TestCase):
     def build_snapshots(self):
         return {
             "debug": self.build_seed(),
-            "unit-test": self.build_seed("build-test", "unit"),
-            "android-test": self.build_seed("instrumentation", "device"),
-            "release": self.build_seed("release-smoke", "optimized"),
+            "release": self.build_seed("warm-release", "optimized"),
         }
 
     def restore_build(self, target, job, snapshots, **extra):
@@ -144,8 +141,8 @@ class CacheTest(unittest.TestCase):
         snapshots = self.build_snapshots()
         for variant, blob in snapshots.items():
             self.assertIn(f"/build-v1/{variant}/Linux-X64/", blob.as_posix())
-        for job, expected in [("build", "compiled"), ("build-test", "unit"),
-                              ("instrumentation", "device"), ("release-smoke", "optimized")]:
+        for job, expected in [("build", "compiled"), ("build-test", "compiled"),
+                              ("instrumentation", "compiled"), ("release-smoke", "optimized")]:
             target = self.root / job
             outputs, log, _ = self.restore_build(target, job, snapshots)
             self.assertEqual(outputs, {})
@@ -174,27 +171,29 @@ class CacheTest(unittest.TestCase):
         (self.home / TASK).write_text("compiled")
         for settings in (dict(GITHUB_EVENT_NAME="pull_request"), dict(GITHUB_EVENT_NAME="merge_group"),
                          dict(GITHUB_EVENT_NAME="workflow_dispatch"), dict(GITHUB_REF="refs/heads/topic"),
-                         dict(GITHUB_JOB="instrumentation", SHARD_INDEX="1"),
-                         dict(GITHUB_JOB="build-test", SHARD_INDEX="2"),
-                         dict(GITHUB_JOB="build-test", SHARD_INDEX=""),
-                         dict(GITHUB_JOB="instrumentation", GITHUB_EVENT_NAME="pull_request"),
-                         dict(GITHUB_JOB="build-test", GITHUB_EVENT_NAME="merge_group"),
+                         dict(GITHUB_JOB="build"), dict(GITHUB_JOB="release-smoke"),
+                         dict(GITHUB_JOB="instrumentation"), dict(GITHUB_JOB="build-test"),
                          dict(OKOU_ANDROID_CI_BUILD_CACHE="")):
-            defaults = dict(OKOU_ANDROID_CI_BUILD_CACHE="true", GITHUB_JOB="build")
-            outputs, _, _ = self.run_cli("publish-build", self.home, **(defaults | settings))
+            defaults = dict(OKOU_ANDROID_CI_BUILD_CACHE="true", GITHUB_JOB="warm-debug")
+            outputs, _, _ = self.run_cli("publish-build", self.home, status=1, **(defaults | settings))
             self.assertEqual(outputs, {})
         self.assertFalse((self.root / "aws-called").exists())
-        outputs, _, _ = self.run_cli("publish-build", self.home, GITHUB_JOB="build",
+        outputs, _, _ = self.run_cli("publish-build", self.home, status=1, GITHUB_JOB="warm-release",
                                       OKOU_ANDROID_CI_BUILD_CACHE="true", DENY="1")
         self.assertEqual(outputs, {})
+
+        # Even when pointers are available, the warmers may only seed dependencies.
+        self.seed()
         snapshots = self.build_snapshots()
-        for job in ("build", "release-smoke", "build-test", "instrumentation"):
+        for job in ("warm-debug", "warm-release"):
             target = self.root / job
             self.restore_build(target, job, snapshots, GITHUB_EVENT_NAME="push")
             self.assertFalse((target / TASK.parent).exists())
-        for job, expected in [("build-test", "unit"), ("instrumentation", "device")]:
-            target = self.root / f"{job}-reader"
-            self.restore_build(target, job, snapshots, GITHUB_EVENT_NAME="push", SHARD_INDEX="1")
+            self.assertEqual((target / self.library).read_text(), "seed")
+        for job in ("build", "build-test", "instrumentation", "release-smoke"):
+            target = self.root / job
+            self.restore_build(target, job, snapshots, GITHUB_EVENT_NAME="push")
+            expected = "optimized" if job == "release-smoke" else "compiled"
             self.assertEqual((target / TASK).read_text(), expected)
 
     def test_incompatible_expired_or_unsafe_build_cache_is_a_miss(self):
