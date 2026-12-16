@@ -16,6 +16,7 @@ import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItem
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManualFieldsItemInputType
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormLabelHeight
@@ -124,7 +125,7 @@ internal fun ConnectorRenameSheet(
             ),
         actions = {
             OkouFormActions(
-                cancelLabel = stringResource(R.string.settings_cancel),
+                cancelLabel = stringResource(UiR.string.settings_cancel),
                 confirmLabel = if (saving) savingLabel else saveLabel,
                 cancel = cancel,
                 confirm = { save(form.name) },
@@ -324,7 +325,7 @@ internal fun ConnectorAuthorizationSheet(
                     else if (problem != null) ConnectorAuthorizationFeedback(problem)
                 }
                 OkouFormActions(
-                    cancelLabel = stringResource(R.string.settings_cancel),
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = submitLabel?.let { stringResource(it) },
                     cancel = cancel,
                     confirm = {

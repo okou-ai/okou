@@ -504,7 +504,7 @@ private fun PermissionGroupHeader(
             supportingContent = { Text(stringResource(summary)) },
             trailingContent = {
                 Icon(
-                    painterResource(UiR.drawable.ic_expand_more),
+                    painterResource(UiR.drawable.okou_ic_expand_more),
                     null,
                     modifier = Modifier.rotate(if (expanded) 180f else 0f),
                 )
@@ -643,7 +643,7 @@ private fun ConnectorPermissionFooter(
             }
         }
         OkouFormActions(
-            cancelLabel = stringResource(R.string.settings_cancel),
+            cancelLabel = stringResource(UiR.string.settings_cancel),
             confirmLabel = if (saving) savingLabel else applyLabel,
             cancel = cancel,
             confirm = apply,

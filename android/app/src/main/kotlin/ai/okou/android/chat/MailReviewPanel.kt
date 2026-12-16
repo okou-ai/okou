@@ -15,6 +15,7 @@ import ai.okou.android.chat.MailDraftModel.BatchEntry
 import ai.okou.android.chat.MailDraftModel.Entry
 import ai.okou.android.chat.MailDraftModel.Error
 import ai.okou.android.connectors.ConnectorMark
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationActivated
@@ -318,7 +319,8 @@ internal fun MailReviewCard(
                 else ConnectorMark(icon, 20.dp)
             },
             trailing = {
-                if (enabled) ConversationResourceCardTrailingIcon(R.drawable.ic_chevron_right)
+                if (enabled)
+                    ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_chevron_right)
             },
         ) {
             if (batchEntry == null && entry == null && !switchFailed) {

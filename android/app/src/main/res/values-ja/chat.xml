@@ -7,7 +7,6 @@
     <string name="chat_undo">元に戻す</string>
     <string name="chat_action_connection_failed">接続できませんでした。接続を確認してから、もう一度お試しください。</string>
     <string name="chat_undo_failed">元に戻せませんでした</string>
-    <string name="chat_feedback_dismiss">閉じる</string>
     <string name="chat_list_first_load_failed">一時的に読み込めません</string>
     <string name="chat_list_title">チャット</string>
     <string name="chat_loading">チャットを読み込み中…</string>

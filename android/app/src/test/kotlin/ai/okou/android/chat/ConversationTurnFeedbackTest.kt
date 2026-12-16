@@ -16,6 +16,7 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import ai.okou.android.showFeedbackFailure
@@ -244,7 +245,7 @@ class ConversationTurnFeedbackTest {
             compose.runOnIdle { messages.value = rows.toList() }
             assertEquals(bounds, avatar.getUnclippedBoundsInRoot())
             assertEquals(headerBounds, header.getUnclippedBoundsInRoot())
-            compose.onNodeWithText(compose.activity.getString(R.string.app_name)).assertExists()
+            compose.onNodeWithText(compose.activity.getString(UiR.string.app_name)).assertExists()
         }
 
         show(reply, failed)

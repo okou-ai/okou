@@ -10,6 +10,7 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.ArtifactPageState
 import android.content.Intent
 import android.view.inspector.WindowInspector
@@ -363,7 +364,7 @@ class ArtifactPresentationAndAvatarTest {
                             wide = false,
                             saveLauncher = saveLauncher,
                             onBack = {},
-                            backLabel = R.string.back,
+                            backLabel = UiR.string.back,
                         )
                     }
                 }
@@ -413,7 +414,7 @@ class ArtifactPresentationAndAvatarTest {
             val page = ArtifactPageState(selectedId = fixture.slides.id)
             val restoration = StateRestorationTester(compose)
             restoration.setContent {
-                SlidesSequenceHost(model, visit, page, lifecycle, backLabel = R.string.back)
+                SlidesSequenceHost(model, visit, page, lifecycle, backLabel = UiR.string.back)
             }
 
             val moreActions = waitForMoreActions()
@@ -530,7 +531,7 @@ class ArtifactPresentationAndAvatarTest {
             val page = ArtifactPageState(selectedId = slidesId)
             try {
                 compose.setContent {
-                    SlidesSequenceHost(model, visit, page, backLabel = R.string.back)
+                    SlidesSequenceHost(model, visit, page, backLabel = UiR.string.back)
                 }
 
                 compose.waitUntil(5_000) {

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Okou</string>
+    <string name="back">Back</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="on_this_device">On this device</string>
+    <string name="settings_models">Models</string>
+    <string name="settings_tools">Tools</string>
+    <string name="settings_my_okou">My Okou</string>
+    <string name="settings_about">About</string>
+    <string name="artifact_today">Today</string>
+    <string name="artifact_yesterday">Yesterday</string>
+    <string name="artifact_link_current_access">Current access · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">Last confirmed access · %1$s</string>
+    <string name="artifact_metadata">%1$s · %2$s</string>
+    <string name="chat_feedback_dismiss">Dismiss</string>
+    <string name="chat_search_clear">Clear search</string>
+</resources>

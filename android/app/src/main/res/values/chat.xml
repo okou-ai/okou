@@ -7,7 +7,6 @@
     <string name="chat_undo">Undo</string>
     <string name="chat_action_connection_failed">Couldn’t connect. Check your connection and try again.</string>
     <string name="chat_undo_failed">Couldn’t undo the change.</string>
-    <string name="chat_feedback_dismiss">Dismiss</string>
     <string name="chat_list_first_load_failed">Couldn’t load</string>
     <string name="chat_list_title">Chats</string>
     <string name="chat_loading">Loading chats…</string>

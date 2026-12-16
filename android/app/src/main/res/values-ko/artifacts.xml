@@ -24,10 +24,7 @@
     <string name="artifact_video">동영상</string>
     <string name="artifact_avatar">아바타</string>
     <string name="artifact_shared_chat">공유 대화</string>
-    <string name="artifact_today">오늘</string>
-    <string name="artifact_yesterday">어제</string>
     <string name="artifact_select_prompt">미리 볼 결과물을 선택하세요</string>
-    <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">아직 결과물이 없습니다</string>
     <string name="artifact_empty_type">이 유형의 결과물이 없습니다</string>
     <string name="artifact_no_matches">일치하는 결과물이 없습니다</string>
@@ -89,8 +86,6 @@
     <string name="artifact_copy_link">링크 복사</string>
     <string name="artifact_share_link">링크 공유</string>
     <string name="artifact_manage_access">액세스 관리</string>
-    <string name="artifact_link_current_access">현재 공개 범위 · %1$s</string>
-    <string name="artifact_link_last_confirmed_access">마지막으로 확인한 공개 범위 · %1$s</string>
     <string name="artifact_link_private">초대받은 사람</string>
     <string name="artifact_link_workspace">워크스페이스 구성원 및 초대받은 사람</string>
     <string name="artifact_link_public">링크가 있는 모든 사용자</string>

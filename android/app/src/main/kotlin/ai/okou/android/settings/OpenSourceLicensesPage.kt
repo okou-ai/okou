@@ -14,6 +14,7 @@ import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
@@ -240,7 +241,7 @@ private fun OpenSourceLicenseRow(
             Text(supporting, color = MaterialTheme.colorScheme.onSurfaceVariant)
         },
         trailingContent = {
-            Icon(painterResource(R.drawable.ic_chevron_right), null, Modifier.size(24.dp))
+            Icon(painterResource(UiR.drawable.okou_ic_chevron_right), null, Modifier.size(24.dp))
         },
         content = { Text(entry.name) },
     )

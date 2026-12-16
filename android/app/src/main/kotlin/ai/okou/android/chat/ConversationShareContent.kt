@@ -16,6 +16,7 @@ import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.ShareLinkTextInset
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.shareLinkScopeLabel
 import ai.okou.android.updateFocusOutline
@@ -133,7 +134,7 @@ internal fun ConversationShareMessage(
         Text(
             stringResource(
                 if (message.role == HistoryRole.User) R.string.conversation_find_you
-                else R.string.app_name,
+                else UiR.string.app_name,
             ),
             style = MaterialTheme.typography.titleSmall,
             color = foreground,

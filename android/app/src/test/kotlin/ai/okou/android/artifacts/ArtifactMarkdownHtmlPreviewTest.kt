@@ -12,6 +12,7 @@ import ai.okou.android.chat.HtmlSizeKey
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.startChatWebView
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.ArtifactPageState
 import android.content.ClipboardManager
 import android.os.Looper
@@ -475,7 +476,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                                 wide = false,
                                 saveLauncher = saveLauncher,
                                 onBack = {},
-                                backLabel = R.string.back,
+                                backLabel = UiR.string.back,
                             )
                         }
                     }
@@ -621,7 +622,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                             wide = false,
                             saveLauncher = saveLauncher,
                             onBack = {},
-                            backLabel = R.string.back,
+                            backLabel = UiR.string.back,
                         )
                     }
                 }

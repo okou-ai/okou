@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="back">वापस</string>
+    <string name="settings_cancel">रद्द करें</string>
+    <string name="on_this_device">इस डिवाइस पर</string>
+    <string name="settings_models">मॉडल</string>
+    <string name="settings_tools">टूल</string>
+    <string name="settings_my_okou">मेरा Okou</string>
+    <string name="settings_about">ऐप के बारे में</string>
+    <string name="artifact_today">आज</string>
+    <string name="artifact_yesterday">कल</string>
+    <string name="artifact_link_current_access">मौजूदा ऐक्सेस · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">पिछली बार पुष्टि किया गया ऐक्सेस · %1$s</string>
+    <string name="artifact_metadata">%1$s · %2$s</string>
+    <string name="chat_feedback_dismiss">बंद करें</string>
+    <string name="chat_search_clear">खोज मिटाएँ</string>
+</resources>

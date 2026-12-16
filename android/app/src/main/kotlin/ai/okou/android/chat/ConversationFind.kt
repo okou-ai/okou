@@ -14,6 +14,7 @@ import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
@@ -908,7 +909,7 @@ private fun FindResultRow(
             } else {
                 stringResource(
                     if (result.role == HistoryRole.User) R.string.conversation_find_you
-                    else R.string.app_name,
+                    else UiR.string.app_name,
                 )
             }
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)

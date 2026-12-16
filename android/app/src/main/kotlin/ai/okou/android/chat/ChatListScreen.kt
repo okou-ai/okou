@@ -1931,7 +1931,8 @@ private fun ProjectRowContent(
             }
             Icon(
                 painterResource(
-                    if (collapsed) R.drawable.ic_chevron_right else UiR.drawable.ic_expand_more,
+                    if (collapsed) UiR.drawable.okou_ic_chevron_right
+                    else UiR.drawable.okou_ic_expand_more,
                 ),
                 contentDescription = null,
                 tint = colors.onSurfaceVariant,

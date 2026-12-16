@@ -13,6 +13,7 @@ import ai.okou.android.chat.ChatAttachmentFilePreview
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.FullCodePage
+import ai.okou.android.core.ui.R as UiR
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -431,7 +432,7 @@ class PreviewDesignAlignmentTest {
             CompositionLocalProvider(LocalDestinationInteractive provides true) {
                 OkouTheme(dark = false) {
                     ImageViewerToolbar(
-                        backLabel = R.string.back,
+                        backLabel = UiR.string.back,
                         onBack = {},
                         wide = false,
                         expanded = false,

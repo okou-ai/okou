@@ -5,6 +5,7 @@ import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.ForYouService
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -129,7 +130,7 @@ class ForYouStartupRootTest {
         )
         compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
 
-        compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
         entry.assertIsDisplayed().assertIsEnabled()
         app.feed.cardsFailureStatus = null
         entry.performClick()
@@ -145,7 +146,7 @@ class ForYouStartupRootTest {
         compose.waitUntilExactlyOneExists(hasText(FIRST_SUGGESTION_TITLE), 10_000)
         compose.onNodeWithContentDescription(app.getString(R.string.for_you_next)).performClick()
         compose.waitUntilExactlyOneExists(hasText(NEXT_SUGGESTION_TITLE), 10_000)
-        compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
         entry.assertIsDisplayed().assertIsEnabled()
         app.feed.cardsFailureStatus = 400
         entry.performClick()

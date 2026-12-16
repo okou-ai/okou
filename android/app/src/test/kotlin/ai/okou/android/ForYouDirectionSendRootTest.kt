@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.core.ui.R as UiR
 import android.net.Uri
 import android.os.Looper
 import android.text.format.Formatter
@@ -332,7 +333,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
 
         compose.onNodeWithContentDescription("notes.txt").performClick()
         awaitText("Interview notes")
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
         awaitDestination("Personal chat")
         input
             .assertTextContains(SUGGESTION_NOTE)

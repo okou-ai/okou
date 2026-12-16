@@ -107,6 +107,7 @@ import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.ConnectorVisibilityLifecycle
 import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.connectors.rememberConnectorPermissionTime
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
@@ -2817,7 +2818,7 @@ internal fun OkouApp(
     fun detailTitle(target: WorkspaceTarget, thread: ConfirmedChat?) =
         when (target) {
             WorkspaceTarget.List ->
-                stringResource(if (wideWelcome) R.string.composer_new else R.string.app_name)
+                stringResource(if (wideWelcome) R.string.composer_new else UiR.string.app_name)
             WorkspaceTarget.ForYou -> stringResource(R.string.for_you)
             is WorkspaceTarget.Chat ->
                 thread?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
@@ -3198,9 +3199,10 @@ internal fun OkouApp(
                                 findVisit?.target == null
                         )
                             R.string.artifact_return_preview
-                        else R.string.back,
+                        else UiR.string.back,
                     ),
-                backIcon = if (sharing) R.drawable.ic_close else R.drawable.ic_arrow_back,
+                backIcon =
+                    if (sharing) UiR.drawable.okou_ic_close else UiR.drawable.okou_ic_arrow_back,
                 backModifier = if (sharing) Modifier.focusRequester(shareCloseFocus) else Modifier,
                 horizontalInset = if (conversationTitle && window.width < 360) 8.dp else 12.dp,
                 noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
@@ -4619,13 +4621,13 @@ internal fun OkouApp(
                                             findVisit?.target == null
                                     )
                                         R.string.artifact_return_preview
-                                    else R.string.back
+                                    else UiR.string.back
                                 } else if (
                                     recoveryOrigin?.artifacts?.sourceId != null ||
                                         underlayReturnPreviewBack
                                 )
                                     R.string.artifact_return_preview
-                                else R.string.back,
+                                else UiR.string.back,
                             )
                         val liveBarActive = currentMain && shareVisit == null
                         val liveChrome =

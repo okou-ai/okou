@@ -3,7 +3,6 @@
     <string name="chat_search_workspace">Cerca nell’area di lavoro</string>
     <string name="chat_search_chats">Cerca chat</string>
     <string name="chat_search_messages_hint">Cerca messaggi</string>
-    <string name="chat_search_clear">Cancella ricerca</string>
     <string name="chat_search_recent">Chat recenti</string>
     <string name="chat_search_empty">Nessuna chat corrispondente</string>
     <string name="chat_search_all">Tutto</string>

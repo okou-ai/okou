@@ -4,7 +4,6 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -203,16 +202,6 @@ private fun NewChatAction(enabled: Boolean, onClick: () -> Unit) {
             androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.labelLarge, label)
         }
     }
-}
-
-@Composable
-internal fun ChatSkeletonBlock(modifier: Modifier, cornerRadius: Dp = 8.dp) {
-    Box(
-        modifier.background(
-            MaterialTheme.colorScheme.surfaceContainerHigh,
-            RoundedCornerShape(cornerRadius),
-        ),
-    )
 }
 
 @Composable

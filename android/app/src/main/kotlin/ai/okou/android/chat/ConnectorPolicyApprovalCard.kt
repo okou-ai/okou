@@ -11,6 +11,7 @@ import ai.okou.android.chat.ConnectorConversationAction.Policy
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorPolicyMenuRow
 import ai.okou.android.connectors.CustomConnectorMark
+import ai.okou.android.core.ui.R as UiR
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -232,7 +233,7 @@ internal fun PermissionReviewSheet(
                 OkouFormActions(
                     cancelLabel =
                         stringResource(
-                            if (canConfirm) R.string.settings_cancel else R.string.updates_close,
+                            if (canConfirm) UiR.string.settings_cancel else R.string.updates_close,
                         ),
                     confirmLabel =
                         when {

@@ -5,6 +5,7 @@ import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateRecord
@@ -365,7 +366,7 @@ class NativeUpdateTest {
             }
             fun captureState(name: String) = captureUpdate(device, name)
             val focusedAppWindow = By.Window.pkg(app.packageName).focused(true)
-            val back = By.pkg(app.packageName).desc(app.getString(R.string.back))
+            val back = By.pkg(app.packageName).desc(app.getString(UiR.string.back))
             fun awaitFocusedWindowShowing(
                 label: BySelector,
                 without: BySelector? = null,
@@ -987,7 +988,7 @@ class NativeUpdateTest {
                 awaitFocusedWindowShowing(searchWithQuery)
             }
             awaitFocusedWindowShowing(searchWithQuery)
-            button(By.pkg(app.packageName).desc(app.getString(R.string.back))).click()
+            button(By.pkg(app.packageName).desc(app.getString(UiR.string.back))).click()
             device.awaitChatList(app)
             val ready = button(By.pkg(app.packageName).desc(app.getString(R.string.updates_ready)))
             captureState("toolbar-ready")

@@ -553,7 +553,6 @@ androidComponents.onVariants { variant ->
 dependencies {
     implementation(libs.sentry.android.core)
     implementation(libs.appcompat)
-    implementation(libs.browser)
     implementation(libs.clerk.ui)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
@@ -595,6 +594,7 @@ dependencies {
     implementation(project(":core:markdown"))
     implementation(project(":core:ui"))
     implementation(libs.datastore.preferences.core)
+    testImplementation(libs.browser)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.mockwebserver)

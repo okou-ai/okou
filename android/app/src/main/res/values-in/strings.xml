@@ -7,12 +7,10 @@
     <string name="controls_stop">Hentikan pekerjaan berjalan</string>
     <string name="controls_stop_failed">Tugas tidak dapat dihentikan.</string>
     <string name="settings">Setelan</string>
-    <string name="back">Kembali</string>
     <string name="appearance">Mode tampilan</string>
     <string name="appearance_system">Ikuti sistem</string>
     <string name="appearance_light">Terang</string>
     <string name="appearance_dark">Gelap</string>
-    <string name="on_this_device">Di perangkat ini</string>
     <string name="retry">Coba lagi</string>
     <string name="auth_preparing_workspace">Menyiapkan ruang kerja Anda…</string>
     <string name="auth_choose_workspace">Pilih ruang kerja</string>
@@ -127,7 +125,6 @@
     <string name="updates_unavailable">Pembaruan yang sesuai belum tersedia.</string>
     <string name="updates_android_unsupported">Perbarui Android ke versi yang lebih baru, lalu periksa lagi.</string>
     <string name="settings_account">Akun</string>
-    <string name="settings_cancel">Batal</string>
     <string name="settings_saving">Menyimpan…</string>
     <string name="settings_sign_out_title">Keluar?</string>
     <string name="settings_sign_out_body">Masuk lagi untuk menggunakan Okou di perangkat ini. Draf tetap tersimpan di akun ini.</string>

@@ -310,7 +310,7 @@ internal fun ChatDraftAttachmentSummary(
             )
         }
         Spacer(Modifier.weight(1f))
-        Icon(painterResource(UiR.drawable.ic_expand_more), null, tint = foreground)
+        Icon(painterResource(UiR.drawable.okou_ic_expand_more), null, tint = foreground)
     }
 }
 
@@ -493,7 +493,11 @@ private fun ChatDraftAttachmentCard(
                         .border(1.dp, colors.outlineVariant, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(painterResource(R.drawable.ic_close), removeLabel, Modifier.size(16.dp))
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_close),
+                        removeLabel,
+                        Modifier.size(16.dp),
+                    )
                 }
             }
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))
@@ -594,7 +598,11 @@ private fun ChatDraftAttachmentCard(
                     enabled = editAvailable,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_close), removeLabel, Modifier.size(20.dp))
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_close),
+                        removeLabel,
+                        Modifier.size(20.dp),
+                    )
                 }
             }
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))

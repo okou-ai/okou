@@ -110,7 +110,7 @@ fun OkouOutlinedSelectionField(
     value: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    icon: Int = R.drawable.ic_expand_more,
+    icon: Int = R.drawable.okou_ic_expand_more,
     isError: Boolean = false,
     onClick: () -> Unit,
 ) {

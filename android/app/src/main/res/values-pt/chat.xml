@@ -7,7 +7,6 @@
     <string name="chat_undo">Desfazer</string>
     <string name="chat_action_connection_failed">Não foi possível conectar. Verifique sua conexão e tente novamente.</string>
     <string name="chat_undo_failed">Não foi possível desfazer a alteração.</string>
-    <string name="chat_feedback_dismiss">Fechar</string>
     <string name="chat_list_first_load_failed">Temporariamente indisponível para carregar</string>
     <string name="chat_list_title">Conversas</string>
     <string name="chat_loading">Carregando conversas…</string>

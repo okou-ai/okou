@@ -4,6 +4,7 @@ import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.updateFocusOutline
@@ -523,7 +524,7 @@ private fun BucketDetailStrip(
                         modifier = Modifier.onFocusChanged { closeFocused = it.isFocused },
                     ) {
                         Icon(
-                            painterResource(R.drawable.ic_close),
+                            painterResource(UiR.drawable.okou_ic_close),
                             contentDescription = stringResource(R.string.updates_close),
                             tint = colors.onSurfaceVariant,
                         )

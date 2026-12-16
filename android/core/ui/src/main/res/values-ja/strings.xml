@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="back">戻る</string>
+    <string name="settings_cancel">キャンセル</string>
+    <string name="on_this_device">このデバイス</string>
+    <string name="settings_models">モデル</string>
+    <string name="settings_tools">ツール</string>
+    <string name="settings_my_okou">マイ Okou</string>
+    <string name="settings_about">アプリについて</string>
+    <string name="artifact_today">今日</string>
+    <string name="artifact_yesterday">昨日</string>
+    <string name="artifact_link_current_access">現在の公開範囲 · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">前回確認した公開範囲 · %1$s</string>
+    <string name="artifact_metadata">%1$s · %2$s</string>
+    <string name="chat_feedback_dismiss">閉じる</string>
+    <string name="chat_search_clear">検索をクリア</string>
+</resources>

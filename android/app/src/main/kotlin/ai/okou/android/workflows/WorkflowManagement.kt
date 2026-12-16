@@ -25,6 +25,7 @@ import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant3
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.chat.chatTime
 import ai.okou.android.collectFocusedSelection
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouFormLabelHeight
 import ai.okou.android.okouFormSupportingTextStyle
 import ai.okou.android.preferences.TimezoneSelectionSheet
@@ -879,7 +880,7 @@ private fun WorkflowWeekdayField(
                     enabled = enabled,
                     leadingIcon = {
                         Box(Modifier.size(FilterChipDefaults.IconSize)) {
-                            if (selected) Icon(painterResource(R.drawable.ic_check), null)
+                            if (selected) Icon(painterResource(UiR.drawable.okou_ic_check), null)
                         }
                     },
                 )

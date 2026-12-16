@@ -35,6 +35,7 @@ import ai.okou.android.connectors.ConnectorRenameEditor
 import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
 import ai.okou.android.connectors.ConnectorSkeleton
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settings.ModelAccountProvider
 import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
@@ -960,7 +961,7 @@ class FormAndChoiceControlsTest {
                     Column {
                         SettingsRow(
                             title = "Disabled choice",
-                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             value = "Choice value",
                             supportingText = "Choice detail",
                             modifier = Modifier.testTag("disabled_choice"),
@@ -969,14 +970,14 @@ class FormAndChoiceControlsTest {
                         )
                         SettingsSwitchRow(
                             title = "Disabled switch",
-                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             checked = true,
                             onCheckedChange = null,
                             supportingText = "Switch detail",
                         )
                         SettingsRow(
                             title = "Read-only info",
-                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             value = "Info value",
                         )
                     }

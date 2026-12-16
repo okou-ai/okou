@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.chat.WorkDuration
 import ai.okou.android.chat.formatWorkDuration
 import ai.okou.android.connectors.formatConnectorPolicyDuration
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.preferences.languageTag
 import android.content.Context
 import android.content.res.Configuration
@@ -54,7 +55,7 @@ class LocalizedResourcesTest {
             val resources = resourcesFor(tag)
             assertEquals(tag, settings, resources.getString(R.string.settings))
             assertEquals(tag, system, resources.getString(R.string.appearance_system))
-            assertEquals(tag, "Okou", resources.getString(R.string.app_name))
+            assertEquals(tag, "Okou", resources.getString(UiR.string.app_name))
         }
 
         // Verify androidResources.localeFilters retains third-party library translations for

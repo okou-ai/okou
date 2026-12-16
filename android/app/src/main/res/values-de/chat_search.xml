@@ -3,7 +3,6 @@
     <string name="chat_search_workspace">Arbeitsbereich durchsuchen</string>
     <string name="chat_search_chats">Chats durchsuchen</string>
     <string name="chat_search_messages_hint">Nachrichten durchsuchen</string>
-    <string name="chat_search_clear">Suche leeren</string>
     <string name="chat_search_recent">Letzte Chats</string>
     <string name="chat_search_empty">Keine passenden Chats</string>
     <string name="chat_search_all">Alle</string>

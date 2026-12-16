@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="back">Voltar</string>
+    <string name="settings_cancel">Cancelar</string>
+    <string name="on_this_device">Neste dispositivo</string>
+    <string name="settings_models">Modelos</string>
+    <string name="settings_tools">Ferramentas</string>
+    <string name="settings_my_okou">Meu Okou</string>
+    <string name="settings_about">Sobre</string>
+    <string name="artifact_today">Hoje</string>
+    <string name="artifact_yesterday">Ontem</string>
+    <string name="artifact_link_current_access">Acesso atual · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">Último acesso confirmado · %1$s</string>
+    <string name="artifact_metadata">%1$s · %2$s</string>
+    <string name="chat_feedback_dismiss">Fechar</string>
+    <string name="chat_search_clear">Limpar busca</string>
+</resources>

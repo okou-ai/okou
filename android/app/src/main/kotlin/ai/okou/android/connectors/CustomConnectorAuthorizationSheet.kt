@@ -8,6 +8,7 @@ import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.CustomConnectorAuthMode
 import ai.okou.android.api.generated.CustomConnectorFieldKind
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -177,7 +178,7 @@ internal fun CustomConnectorAuthorizationSheet(
                     }
                 }
                 OkouFormActions(
-                    cancelLabel = stringResource(R.string.settings_cancel),
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = stringResource(submitLabel),
                     cancel = cancel,
                     confirm = {

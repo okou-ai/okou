@@ -8,6 +8,7 @@ import ai.okou.android.OkouLinearProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.contentFade
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
@@ -266,7 +267,7 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
                     Text(stringResource(R.string.updates_open_settings))
                 }
             } else {
-                VoiceButton(R.drawable.ic_close, R.string.voice_dismiss) { input?.error = 0 }
+                VoiceButton(UiR.drawable.okou_ic_close, R.string.voice_dismiss) { input?.error = 0 }
             }
         }
     }

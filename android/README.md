@@ -536,15 +536,21 @@ Review those transitions manually.
 
 ### Saved-state policy
 
-`state/SavedUiState.kt` owns first-party Bundle metadata and both journal-backed
-editor adapters. Text stays in its existing private journal; native selection is
-restored only after that body is available. Raw saveable APIs and provider writes
-outside this boundary fail `scripts/check-saved-state.py`, including handle
-creation factories, aliases and qualified references. This source-policy check
+Reviewed `ai.okou.android.state` boundary files own first-party Bundle metadata and both
+journal-backed editor adapters: `app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt` for
+app-shell/feature metadata and `core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt`
+for shared UI controls (`rememberSettingsFlag`, `rememberSettingsChoiceFocus`,
+`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`). Text stays in its existing private
+journal; native selection is restored only after that body is available. Raw saveable APIs and
+provider writes outside the explicit reviewed per-module `BOUNDARIES` allowlist fail
+`scripts/check-saved-state.py`, including handle creation factories, aliases and qualified
+references. Future `:feature:*` modules that introduce saved UI metadata add their own single
+reviewed `<Feature>SavedState.kt` path to `BOUNDARIES` in code review. This source-policy check
 does not infer arbitrary Kotlin data flow or inspect dependencies' internal providers.
 
 `MainActivity` checks the entire app-owned saved Bundle after its superclass
-collects Jetpack providers on every Debug save. The shared budget is **less than
+collects Jetpack providers on every Debug save (including entries saved from `:core:ui` and
+future feature modules). The shared budget is **less than
 50,000 bytes**, following Android's below-50-KB guidance, with room below the
 process-shared Binder buffer. This is not a platform success guarantee or a
 document-size limit. Release performs no additional serialization; excess Debug
@@ -560,6 +566,25 @@ independent and are not evicted by this policy.
 restoration and thousands of Project presentation choices. Existing long-text
 Activity recreation cases run the same Debug budget check; there is no separate
 64-KiB assertion per feature.
+
+### Multi-module UI resources and localization
+
+Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all Android modules:
+
+- Shared UI chrome resources (drawables and strings owned by `:core:ui` composables, including
+  `app_name` and shared navigation/dialog/feedback labels) live in `core/ui/src/main/res/` under
+  namespace `ai.okou.android.core.ui`. Other modules reference them via
+  `import ai.okou.android.core.ui.R as UiR`. Shared `:core:ui` drawables use the `okou_` prefix
+  (`okou_ic_*`, `okou_entry_mark`, `okou_content_empty`, `okou_load_failed`) so flat Android
+  resource merging cannot collide with third-party AAR drawables (such as `clerk-android-ui`).
+- Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the future
+  `:feature:*` module), with zero duplicate resource names across modules.
+- Every translatable string in `:core:ui`, `:app`, and future `:feature:*` modules must be
+  provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,
+  `values-de`, `values-es`, `values-fr`, `values-hi`, `values-in`, `values-it`, `values-ja`,
+  `values-ko`, `values-pt`). AGP merges every module's resource tables into `:app` (filtering
+  third-party locales via `androidResources.localeFilters`), and `:app`'s
+  `LocalizedResourcesTest` verifies all 12 locales end-to-end.
 
 ### Other focused commands
 

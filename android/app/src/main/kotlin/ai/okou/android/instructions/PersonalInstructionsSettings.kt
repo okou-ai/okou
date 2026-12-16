@@ -15,6 +15,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.canAdoptConfirmedForm
 import ai.okou.android.collectFocusedSelection
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -448,7 +449,7 @@ private fun InstructionsActions(
     val saveLabel = stringResource(R.string.instructions_save)
     val savingLabel = stringResource(R.string.settings_saving)
     OkouFormActions(
-        cancelLabel = stringResource(R.string.settings_cancel),
+        cancelLabel = stringResource(UiR.string.settings_cancel),
         confirmLabel = if (saving) savingLabel else saveLabel,
         cancel = cancel,
         confirm = save,

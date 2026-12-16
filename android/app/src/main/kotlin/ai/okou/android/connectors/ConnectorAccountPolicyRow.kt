@@ -139,7 +139,8 @@ internal fun ConnectorPolicyMenuRow(
                 segmented = segmented,
                 supportingContent = supportingContent,
                 trailingContent = {
-                    if (showExpandIcon) Icon(painterResource(UiR.drawable.ic_expand_more), null)
+                    if (showExpandIcon)
+                        Icon(painterResource(UiR.drawable.okou_ic_expand_more), null)
                     else Spacer(Modifier.size(24.dp))
                 },
                 content = title,

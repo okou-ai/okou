@@ -9,6 +9,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
+import ai.okou.android.core.ui.R as UiR
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -113,7 +114,7 @@ class OpenSourceLicensesRootTest {
             compose.onNodeWithText("No matching licenses").assertIsDisplayed()
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(R.string.chat_search_clear),
+                    compose.activity.getString(UiR.string.chat_search_clear),
                 )
                 .performClick()
             compose.onNodeWithText("No matching licenses").assertDoesNotExist()

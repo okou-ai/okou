@@ -7,12 +7,10 @@
     <string name="controls_stop">Laufende Arbeit stoppen</string>
     <string name="controls_stop_failed">Die Aufgabe konnte nicht gestoppt werden.</string>
     <string name="settings">Einstellungen</string>
-    <string name="back">Zurück</string>
     <string name="appearance">Anzeigemodus</string>
     <string name="appearance_system">Systemeinstellung</string>
     <string name="appearance_light">Hell</string>
     <string name="appearance_dark">Dunkel</string>
-    <string name="on_this_device">Auf diesem Gerät</string>
     <string name="retry">Erneut versuchen</string>
     <string name="auth_preparing_workspace">Arbeitsbereich wird vorbereitet…</string>
     <string name="auth_choose_workspace">Arbeitsbereich auswählen</string>
@@ -127,7 +125,6 @@
     <string name="updates_unavailable">Ein passendes Update ist noch nicht verfügbar.</string>
     <string name="updates_android_unsupported">Aktualisiere Android und prüfe danach erneut.</string>
     <string name="settings_account">Konto</string>
-    <string name="settings_cancel">Abbrechen</string>
     <string name="settings_saving">Wird gespeichert…</string>
     <string name="settings_sign_out_title">Abmelden?</string>
     <string name="settings_sign_out_body">Um Okou auf diesem Gerät erneut zu nutzen, melde dich wieder an. Entwürfe bleiben bei diesem Konto.</string>

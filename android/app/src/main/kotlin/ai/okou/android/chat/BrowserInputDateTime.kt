@@ -4,6 +4,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Field
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
@@ -200,5 +201,5 @@ private fun BrowserPickerConfirm(enabled: Boolean, confirm: () -> Unit) {
 
 @Composable
 private fun BrowserPickerCancel(cancel: () -> Unit) {
-    TextButton(cancel) { Text(stringResource(R.string.settings_cancel)) }
+    TextButton(cancel) { Text(stringResource(UiR.string.settings_cancel)) }
 }

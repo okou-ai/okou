@@ -7,12 +7,10 @@
     <string name="controls_stop">Parar o trabalho em andamento</string>
     <string name="controls_stop_failed">Não foi possível interromper a tarefa.</string>
     <string name="settings">Configurações</string>
-    <string name="back">Voltar</string>
     <string name="appearance">Modo de exibição</string>
     <string name="appearance_system">Seguir o sistema</string>
     <string name="appearance_light">Claro</string>
     <string name="appearance_dark">Escuro</string>
-    <string name="on_this_device">Neste dispositivo</string>
     <string name="retry">Tentar novamente</string>
     <string name="auth_preparing_workspace">Preparando seu espaço de trabalho…</string>
     <string name="auth_choose_workspace">Escolha seu espaço de trabalho</string>
@@ -127,7 +125,6 @@
     <string name="updates_unavailable">Ainda não há uma atualização adequada.</string>
     <string name="updates_android_unsupported">Atualize o Android para uma versão mais recente e verifique novamente.</string>
     <string name="settings_account">Conta</string>
-    <string name="settings_cancel">Cancelar</string>
     <string name="settings_saving">Salvando…</string>
     <string name="settings_sign_out_title">Sair?</string>
     <string name="settings_sign_out_body">Para voltar a usar o Okou neste dispositivo, entre novamente. Os rascunhos permanecem nesta conta.</string>

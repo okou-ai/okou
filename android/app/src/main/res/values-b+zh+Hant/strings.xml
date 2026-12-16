@@ -7,12 +7,10 @@
     <string name="controls_stop">停止任務</string>
     <string name="controls_stop_failed">無法停止任務。</string>
     <string name="settings">設定</string>
-    <string name="back">返回</string>
     <string name="appearance">顯示模式</string>
     <string name="appearance_system">跟隨系統</string>
     <string name="appearance_light">淺色</string>
     <string name="appearance_dark">深色</string>
-    <string name="on_this_device">此裝置</string>
     <string name="retry">重試</string>
     <string name="auth_preparing_workspace">正在準備工作區…</string>
     <string name="auth_choose_workspace">選擇工作區</string>
@@ -127,7 +125,6 @@
     <string name="updates_unavailable">暫未找到適用的更新。</string>
     <string name="updates_android_unsupported">需較新版本的 Android。更新系統後再檢查。</string>
     <string name="settings_account">帳戶</string>
-    <string name="settings_cancel">取消</string>
     <string name="settings_saving">正在儲存…</string>
     <string name="settings_sign_out_title">登出？</string>
     <string name="settings_sign_out_body">在這部裝置上繼續使用 Okou 時需要重新登入。草稿會保留在目前的帳戶下。</string>

@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.instructions.InstructionsPhase
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
@@ -264,7 +265,7 @@ class NativeInstructionsTest {
             awaitIme(false)
             assertEquals(1, fixture.requests.count { it.method == "PUT" })
             assertTrue(text(app.getString(R.string.instructions_save)).isEnabled)
-            click(R.string.settings_cancel)
+            click(UiR.string.settings_cancel)
             reveal(app.getString(R.string.instructions_unsaved))
             device.confirmInstructionsDiscard(app)
             reveal(app.getString(R.string.appearance))

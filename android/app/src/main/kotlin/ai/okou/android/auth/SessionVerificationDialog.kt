@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -81,7 +82,7 @@ internal fun SessionVerificationDialog(prompt: SessionVerificationPrompt) {
         },
         dismissButton = {
             TextButton(onClick = { request.submit(null) }) {
-                Text(stringResource(R.string.settings_cancel))
+                Text(stringResource(UiR.string.settings_cancel))
             }
         },
     )
