@@ -5149,7 +5149,6 @@
     "alwaysAllowed": "一律允許",
     "approval": "遠端裝置存取",
     "approvalReason": "存取原因",
-    "approvalReasonFull": "全文",
     "approvalTitle": "允許存取 {{device}} 嗎？",
     "approved": "已授權",
     "ask": "每次先詢問我",

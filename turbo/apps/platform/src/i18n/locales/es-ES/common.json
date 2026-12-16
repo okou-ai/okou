@@ -5240,7 +5240,6 @@
     "alwaysAllowed": "Siempre permitido",
     "approval": "Acceso a un dispositivo remoto",
     "approvalReason": "Motivo del acceso",
-    "approvalReasonFull": "Ver todo",
     "approvalTitle": "¿Permitir el acceso a {{device}}?",
     "approved": "Acceso al dispositivo concedido",
     "ask": "Preguntar siempre",

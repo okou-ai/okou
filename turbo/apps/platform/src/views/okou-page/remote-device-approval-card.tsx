@@ -10,7 +10,6 @@ import {
   Dialog,
   DialogContent,
   DialogTrigger,
-  IconButton,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -23,7 +22,7 @@ import {
 } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ArrowUpRight, Check, ChevronRight, Laptop } from "lucide-react";
+import { Check, Laptop } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -133,15 +132,9 @@ function ApprovalReason({ reason }: { readonly reason: string }) {
         openOnHover
         delay={240}
         closeDelay={180}
-        className="flex w-full items-center gap-2 rounded-md text-left hover:bg-state-hover focus-visible:bg-state-hover"
+        className="block w-full truncate rounded-md text-left hover:bg-state-hover focus-visible:bg-state-hover"
       >
-        <span className="min-w-0 flex-1 truncate">{reason}</span>
-        <span className="flex shrink-0 items-center gap-0.5 text-xs">
-          {t(($) => {
-            return $.remoteDevices.approvalReasonFull;
-          })}
-          <ChevronRight size={13} aria-hidden />
-        </span>
+        {reason}
       </PopoverTrigger>
       <PopoverContent
         align="start"
@@ -294,17 +287,6 @@ function RemoteDeviceApprovalLayout({
           />
           {actions && (
             <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 @[640px]:w-auto @[640px]:max-w-[45%]">
-              <DialogTrigger
-                render={
-                  <IconButton
-                    aria-label={t(($) => {
-                      return $.remoteDevices.approval;
-                    })}
-                  />
-                }
-              >
-                <ArrowUpRight size={16} />
-              </DialogTrigger>
               {actions}
             </div>
           )}

@@ -5178,7 +5178,6 @@
     "alwaysAllowed": "Always allowed",
     "approval": "Remote device access",
     "approvalReason": "Reason for access",
-    "approvalReasonFull": "Full text",
     "approvalTitle": "Allow access to {{device}}?",
     "approved": "Device access granted",
     "ask": "Ask every time",
