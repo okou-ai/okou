@@ -77,6 +77,7 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
         )
         assertEquals(
             listOf(
+                WorkspacePaneEntry.List(WorkspacePane.Start, "chat-1", wide = false),
                 WorkspacePaneEntry.Detail(WorkspacePane.Detail, "chat-1", wide = false),
                 WorkspacePaneEntry.List(WorkspacePane.ContextualHub, "chat-1", wide = false),
             ),
@@ -86,6 +87,22 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
                 showDetail = false,
                 composerKey = "chat-1",
                 previousPane = WorkspacePane.Detail,
+            ),
+        )
+        assertEquals(
+            listOf(
+                WorkspacePaneEntry.List(WorkspacePane.Start, "chat-1", wide = false),
+                WorkspacePaneEntry.Detail(WorkspacePane.Detail, "chat-1", wide = false),
+                WorkspacePaneEntry.List(WorkspacePane.ContextualHub, "chat-1", wide = false),
+                WorkspacePaneEntry.Detail(WorkspacePane.HubDetail, "chat-1", wide = false),
+            ),
+            buildWorkspacePaneBackStack(
+                listWidth = null,
+                pane = WorkspacePane.HubDetail,
+                showDetail = true,
+                composerKey = "chat-1",
+                previousPane = WorkspacePane.ContextualHub,
+                contextualHub = true,
             ),
         )
         assertEquals(

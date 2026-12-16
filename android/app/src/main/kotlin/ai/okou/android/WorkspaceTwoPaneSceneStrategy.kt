@@ -58,7 +58,7 @@ internal sealed interface WorkspacePaneEntry {
         override val wide: Boolean,
     ) : WorkspacePaneEntry {
         override val contentKey: String
-            get() = "list"
+            get() = if (pane == WorkspacePane.ContextualHub) "contextual_hub" else "list"
     }
 
     data class Detail(
@@ -67,7 +67,15 @@ internal sealed interface WorkspacePaneEntry {
         override val wide: Boolean,
     ) : WorkspacePaneEntry {
         override val contentKey: String
-            get() = "detail"
+            get() =
+                if (
+                    !wide &&
+                        (pane == WorkspacePane.HubDetail || pane == WorkspacePane.ImagePreview)
+                ) {
+                    "hub_detail"
+                } else {
+                    "detail"
+                }
     }
 
     data class ExpandedCode(override val composerKey: String?) : WorkspacePaneEntry {
@@ -265,6 +273,7 @@ internal fun WorkspaceTwoPaneLayout(
             showDetail = showDetail,
             composerKey = composerKey,
             previousPane = predictiveBack?.previous,
+            contextualHub = contextualHub,
         )
     val expandHost = remember { WideDetailExpandHost() }
     val currentPaneState = rememberUpdatedState(pane)
@@ -325,14 +334,33 @@ internal fun buildWorkspacePaneBackStack(
     showDetail: Boolean,
     composerKey: String?,
     previousPane: WorkspacePane?,
+    contextualHub: Boolean = false,
 ): List<WorkspacePaneEntry> {
     if (listWidth == null) {
         val current = compactPaneEntry(pane, composerKey)
-        val previous = previousPane?.let { compactPaneEntry(it, composerKey) }
-        return deduplicateBackStack(
-            listOfNotNull(previous, current),
-            WorkspacePaneEntry::contentKey,
-        )
+        val stack = buildList {
+            when {
+                pane == WorkspacePane.ContextualHub &&
+                    (previousPane == null || previousPane == WorkspacePane.Detail) -> {
+                    add(compactPaneEntry(WorkspacePane.Start, composerKey))
+                    add(compactPaneEntry(WorkspacePane.Detail, composerKey))
+                }
+                pane == WorkspacePane.HubDetail &&
+                    (previousPane == WorkspacePane.ContextualHub ||
+                        (previousPane == null && contextualHub)) -> {
+                    add(compactPaneEntry(WorkspacePane.Start, composerKey))
+                    add(compactPaneEntry(WorkspacePane.Detail, composerKey))
+                    add(compactPaneEntry(WorkspacePane.ContextualHub, composerKey))
+                }
+                pane == WorkspacePane.Detail && previousPane == null ->
+                    add(compactPaneEntry(WorkspacePane.Start, composerKey))
+                (pane == WorkspacePane.HubDetail || pane == WorkspacePane.ImagePreview) &&
+                    previousPane == null -> add(compactPaneEntry(WorkspacePane.Start, composerKey))
+                previousPane != null -> add(compactPaneEntry(previousPane, composerKey))
+            }
+            add(current)
+        }
+        return deduplicateBackStack(stack, WorkspacePaneEntry::contentKey)
     }
     if (pane == WorkspacePane.ExpandedCode) {
         val previous = previousPane?.takeIf { it.start }

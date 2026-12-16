@@ -85,12 +85,11 @@ internal class WorkspacePageMotionTest {
         compose.mainClock.autoAdvance = false
         try {
             navigate(toDetail = true)
-            val exiting = markerInMotion(detail = false, settled.center)
+            val exiting = markerInMotion(detail = false, settled.center, expectDimmed = true)
             assertTrue(
-                "Expected the source to exit left of $settled, saw $exiting",
+                "Expected the source underlay to parallax left of $settled, saw $exiting",
                 exiting.center < settled.center,
             )
-            assertNull(marker(detail = true))
             compose.onNodeWithTag("home").assertDoesNotExist()
             assertFalse(compose.runOnIdle { homeFocus.requestFocus() })
             compose.onNodeWithTag("motion viewport").performTouchInput {
@@ -102,11 +101,10 @@ internal class WorkspacePageMotionTest {
                 assertEquals(0, homeClicks)
             }
 
-            val entering = markerInMotion(detail = true, settled.center)
-            assertNull(marker(detail = false))
+            val entering = markerInMotion(detail = true, settled.center, expectDimmed = false)
             assertTrue(
-                "Expected the target to enter right of $settled, saw $entering",
-                entering.center > settled.center,
+                "Expected the opaque target to enter right of $settled, saw $entering",
+                entering.center > settled.center && entering.strength > 0.98f,
             )
             compose.onNodeWithTag("detail").assertExists()
             compose.mainClock.advanceTimeBy(250)
@@ -135,7 +133,12 @@ internal class WorkspacePageMotionTest {
             for ((destination, direction) in path) {
                 compose.runOnIdle { pane.value = destination }
                 val directory = destination == WorkspacePane.ContextualHub
-                val entering = markerInMotion(detail = directory, center)
+                val entering =
+                    markerInMotion(
+                        detail = directory,
+                        settledCenter = center,
+                        expectDimmed = direction == WorkspacePageDirection.Pop,
+                    )
                 assertTrue(
                     "Expected $destination to enter in $direction from $entering toward $center",
                     (entering.center - center) * direction.sign > 0f,
@@ -156,7 +159,7 @@ internal class WorkspacePageMotionTest {
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle { pane.value = WorkspacePane.ContextualHub }
-            val entering = markerInMotion(detail = true, settled.center)
+            val entering = markerInMotion(detail = true, settled.center, expectDimmed = false)
             assertTrue(entering.center < settled.center)
             compose.mainClock.advanceTimeBy(48)
 
@@ -165,9 +168,12 @@ internal class WorkspacePageMotionTest {
             val reversing = checkNotNull(marker(detail = true))
             assertTrue(reversing.center < settled.center)
             compose.mainClock.advanceTimeBy(32)
-            val fading = checkNotNull(marker(detail = true))
-            assertTrue(fading.center <= reversing.center)
-            assertTrue(fading.strength < reversing.strength)
+            val exiting = marker(detail = true)
+            assertTrue(
+                "Expected reversing RTL push to slide further left or exit from $reversing, " +
+                    "saw $exiting",
+                exiting == null || exiting.center < reversing.center,
+            )
             compose.mainClock.advanceTimeBy(250)
             assertEquals(settled, marker(detail = false))
 
@@ -191,9 +197,9 @@ internal class WorkspacePageMotionTest {
         compose.mainClock.autoAdvance = false
         try {
             navigate(toDetail = true)
-            val exiting = markerInMotion(detail = false, settled.center)
+            val exiting = markerInMotion(detail = false, settled.center, expectDimmed = true)
             assertTrue(
-                "Expected the RTL source to exit right of $settled, saw $exiting",
+                "Expected the RTL underlay to parallax right of $settled, saw $exiting",
                 exiting.center > settled.center,
             )
 
@@ -204,7 +210,7 @@ internal class WorkspacePageMotionTest {
             compose.mainClock.advanceTimeBy(128)
             val returning = checkNotNull(marker(detail = false))
             assertTrue(
-                "Expected the source to return toward $settled from $reversing, saw $returning",
+                "Expected the underlay to return toward $settled from $reversing, saw $returning",
                 returning.center < reversing.center && returning.strength > reversing.strength,
             )
             compose.mainClock.advanceTimeBy(250)
@@ -216,33 +222,32 @@ internal class WorkspacePageMotionTest {
     }
 
     @Test
-    fun reversingDuringTargetEnterFadesOutTargetSnapshotAndReturnsSource() {
+    fun reversingDuringTargetEnterReversesOpaqueTargetAndReturnsSource() {
         render()
         val settled = checkNotNull(marker(detail = false))
         compose.mainClock.autoAdvance = false
         try {
             navigate(toDetail = true)
-            markerInMotion(detail = true, settled.center)
-            compose.mainClock.advanceTimeBy(64)
-            val entering = checkNotNull(marker(detail = true))
-            assertNull(marker(detail = false))
+            val entering = markerInMotion(detail = true, settled.center, expectDimmed = false)
             assertTrue(
-                "Expected target to enter right of $settled, saw $entering",
-                entering.center > settled.center && entering.strength < 0.99f,
+                "Expected opaque target to enter right of $settled, saw $entering",
+                entering.center > settled.center && entering.strength > 0.98f,
             )
 
             navigate(toDetail = false)
             val departingTarget = checkNotNull(marker(detail = true))
             assertTrue(departingTarget.center > settled.center)
             compose.mainClock.advanceTimeBy(32)
-            val fadingTarget = checkNotNull(marker(detail = true))
+            val retreating = marker(detail = true)
             assertTrue(
-                "Expected departing target to fade from $departingTarget, saw $fadingTarget",
-                fadingTarget.strength < departingTarget.strength,
+                "Expected departing target to slide further right from $departingTarget, " +
+                    "saw $retreating",
+                retreating == null || retreating.center > departingTarget.center,
             )
-            val returningSource = markerInMotion(detail = false, settled.center)
+            val returningSource =
+                markerInMotion(detail = false, settled.center, expectDimmed = true)
             assertTrue(
-                "Expected source to return from left of $settled, saw $returningSource",
+                "Expected source underlay to return from left of $settled, saw $returningSource",
                 returningSource.center < settled.center,
             )
             compose.mainClock.advanceTimeBy(250)
@@ -612,10 +617,10 @@ internal class WorkspacePageMotionTest {
             assertEquals(Marker(center, 1f), marker(detail = true))
 
             navigate(toDetail = false)
-            val exiting = markerInMotion(detail = true, center)
+            val exiting = markerInMotion(detail = true, center, expectDimmed = false)
             assertTrue(
-                "Expected pop to slide exiting detail right of $center, saw $exiting",
-                exiting.center > center,
+                "Expected pop to slide opaque exiting detail right of $center, saw $exiting",
+                exiting.center > center && exiting.strength > 0.98f,
             )
             compose.mainClock.advanceTimeBy(250)
             assertEquals(Marker(center, 1f), marker(detail = false))
@@ -631,12 +636,14 @@ internal class WorkspacePageMotionTest {
     ) {
         compose.setContent {
             val directory = pane.value == WorkspacePane.ContextualHub
+            val contextual =
+                pane.value == WorkspacePane.ContextualHub || pane.value == WorkspacePane.HubDetail
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 WorkspaceTwoPaneLayout(
                     listWidth = null,
                     showList = directory,
                     showDetail = !directory,
-                    contextualHub = directory,
+                    contextualHub = contextual,
                     hubDetail = pane.value == WorkspacePane.HubDetail,
                     composerKey = "draft",
                     modifier =
@@ -731,14 +738,17 @@ internal class WorkspacePageMotionTest {
         detail: Boolean,
         settledCenter: Float,
         translates: Boolean = true,
+        expectDimmed: Boolean = true,
     ): Marker {
         var last: Marker? = null
         repeat(16) {
             val sample = marker(detail)
+            val strengthMatches =
+                if (expectDimmed) sample != null && sample.strength < 0.99f else true
             if (
                 sample != null &&
                     (sample.center != settledCenter) == translates &&
-                    sample.strength < 0.99f
+                    strengthMatches
             ) {
                 return sample
             }

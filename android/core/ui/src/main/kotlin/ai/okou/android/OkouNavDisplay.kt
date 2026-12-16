@@ -16,7 +16,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.MaterialTheme
@@ -39,11 +38,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -71,7 +73,10 @@ import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 
 const val WorkspacePageExitMillis = 90
-private val SharedAxisTravel = 30.dp
+private const val SlideOverUnderlayParallaxFraction = 0.25f
+private const val SlideOverScrimMaxAlpha = 0.12f
+private val SlideOverEdgeShadowWidth = 16.dp
+private const val SlideOverEdgeShadowMaxAlpha = 0.14f
 private const val ImageViewerScale = 0.98f
 
 enum class WorkspacePageMotion {
@@ -114,7 +119,6 @@ private class OkouNavLayerState<T : Any>(
     initialHostLifecycleOwner: LifecycleOwner,
     initialBackground: Color,
     initialLayoutDirection: LayoutDirection,
-    initialSharedAxisTravelPx: Int,
     initialAnimate: Boolean,
 ) {
     var currentSceneKey by mutableStateOf<OkouSceneKey?>(null)
@@ -124,10 +128,13 @@ private class OkouNavLayerState<T : Any>(
     var lastSceneKey: OkouSceneKey? = null
     var settledSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var previewSceneKey by mutableStateOf<OkouSceneKey?>(null)
-    var previewTargetSceneKey: OkouSceneKey? = null
+    var previewTargetSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var previewCommitted by mutableStateOf(false)
+    var previewCancelled by mutableStateOf(false)
     var previewFadeOnly by mutableStateOf(false)
     var previewDurationMillis by mutableIntStateOf(OkouMotion.Medium1)
+    var slideOverTopSceneKey by mutableStateOf<OkouSceneKey?>(null)
+    var slideOverUnderlaySceneKey by mutableStateOf<OkouSceneKey?>(null)
     var canSeekGesture: Boolean = true
     var hostLifecycleOwner by mutableStateOf(initialHostLifecycleOwner)
     var dragging by mutableStateOf(false)
@@ -137,7 +144,6 @@ private class OkouNavLayerState<T : Any>(
     var animate by mutableStateOf(initialAnimate)
     var background by mutableStateOf(initialBackground)
     var layoutDirection by mutableStateOf(initialLayoutDirection)
-    var sharedAxisTravelPx by mutableIntStateOf(initialSharedAxisTravelPx)
     val routesBySceneKey = mutableMapOf<OkouSceneKey, T>()
 
     fun liveDelegate(sceneKey: OkouSceneKey): Scene<T>? =
@@ -148,6 +154,45 @@ private class OkouNavLayerState<T : Any>(
         }
 
     fun routeFor(scene: Scene<T>): T? = routesBySceneKey[scene.rawSceneKey()] ?: scene.routeKey()
+
+    fun predictiveSlideSign(): Int =
+        when (swipeEdge) {
+            NavigationEvent.EDGE_LEFT -> 1
+            NavigationEvent.EDGE_RIGHT -> -1
+            else -> if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+        }
+}
+
+private fun DrawScope.drawSlideOverEdgeShadow(
+    leadingRightEdge: Boolean,
+    shadowWidthPx: Float,
+    alpha: Float,
+) {
+    if (alpha <= 0f || shadowWidthPx <= 0f) return
+    val edgeColor = Color.Black.copy(alpha = alpha)
+    if (leadingRightEdge) {
+        drawRect(
+            brush =
+                Brush.horizontalGradient(
+                    colors = listOf(edgeColor, Color.Transparent),
+                    startX = size.width,
+                    endX = size.width + shadowWidthPx,
+                ),
+            topLeft = Offset(size.width, 0f),
+            size = Size(shadowWidthPx, size.height),
+        )
+    } else {
+        drawRect(
+            brush =
+                Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, edgeColor),
+                    startX = -shadowWidthPx,
+                    endX = 0f,
+                ),
+            topLeft = Offset(-shadowWidthPx, 0f),
+            size = Size(shadowWidthPx, size.height),
+        )
+    }
 }
 
 private class OkouDecoratedScene<T : Any>(
@@ -180,8 +225,11 @@ private class OkouDecoratedScene<T : Any>(
                 layerState.previewSceneKey = null
                 layerState.previewTargetSceneKey = null
                 layerState.previewCommitted = false
+                layerState.previewCancelled = false
                 layerState.previewFadeOnly = false
                 layerState.previewDurationMillis = OkouMotion.Medium1
+                layerState.slideOverTopSceneKey = null
+                layerState.slideOverUnderlaySceneKey = null
                 layerState.routesBySceneKey.keys.retainAll(
                     setOfNotNull(layerState.currentSceneKey, layerState.previousSceneKey),
                 )
@@ -191,37 +239,61 @@ private class OkouDecoratedScene<T : Any>(
             layerState.dragging || layerState.previewSceneKey == layerState.currentSceneKey
         val isUnderlay = isPrevious && previewActive
         val isExiting = !isCurrent && !isUnderlay
-        // Drive predictive pop slide and fade as eager transition animations with edge-invariant
-        // targets so seeking never hits DeferredAnimation delay desynchronization on edge changes
-        // or repeat drags after cancel.
-        val predictiveActive = layerState.animate && layerState.previewSceneKey == sceneKey
-        val predictiveAlphaState: State<Float>?
-        val predictiveSlideState: State<Float>?
-        if (predictiveActive) {
-            val durationMillis = layerState.previewDurationMillis
-            val fadeEasing = if (layerState.previewFadeOnly) LinearEasing else OkouMotion.Exit
-            predictiveAlphaState =
+        // Drive predictive slide-over, underlay parallax, and scrim as eager transition animations
+        // with edge-invariant targets so seeking never hits DeferredAnimation delay
+        // desynchronization on edge changes or repeat drags after cancel.
+        val predictiveTop = layerState.animate && layerState.previewSceneKey == sceneKey
+        val predictiveUnderlay =
+            layerState.animate &&
+                !layerState.previewFadeOnly &&
+                layerState.previewTargetSceneKey == sceneKey
+        val standardSlideTop =
+            !predictiveTop &&
+                !predictiveUnderlay &&
+                layerState.animate &&
+                layerState.slideOverTopSceneKey == sceneKey
+        val standardSlideUnderlay =
+            !predictiveTop &&
+                !predictiveUnderlay &&
+                layerState.animate &&
+                layerState.slideOverUnderlaySceneKey == sceneKey
+
+        val predictiveTopProgress: State<Float>? =
+            if (predictiveTop) {
+                val durationMillis = layerState.previewDurationMillis
                 navTransition.animateFloat(
-                    transitionSpec = { tween(durationMillis, easing = fadeEasing) },
-                    label = "predictiveBackAlpha",
+                    transitionSpec = { tween(durationMillis, easing = LinearEasing) },
+                    label = "predictiveBackTopProgress",
                 ) { state ->
-                    if (state == EnterExitState.PostExit) 0f else 1f
+                    if (state == EnterExitState.PostExit) 1f else 0f
                 }
-            predictiveSlideState =
-                if (!layerState.previewFadeOnly) {
-                    navTransition.animateFloat(
-                        transitionSpec = { tween(durationMillis, easing = OkouMotion.Standard) },
-                        label = "predictiveBackSlide",
-                    ) { state ->
-                        if (state == EnterExitState.PostExit) 1f else 0f
-                    }
-                } else {
-                    null
+            } else {
+                null
+            }
+        val predictiveUnderlayAway: State<Float>? =
+            if (predictiveUnderlay) {
+                val durationMillis = layerState.previewDurationMillis
+                navTransition.animateFloat(
+                    transitionSpec = { tween(durationMillis, easing = LinearEasing) },
+                    label = "predictiveBackUnderlayAway",
+                ) { state ->
+                    if (state == EnterExitState.PreEnter) 1f else 0f
                 }
-        } else {
-            predictiveAlphaState = null
-            predictiveSlideState = null
-        }
+            } else {
+                null
+            }
+        val standardSlideAway: State<Float>? =
+            if (standardSlideTop || standardSlideUnderlay) {
+                navTransition.animateFloat(
+                    transitionSpec = { tween(OkouMotion.Medium1, easing = OkouMotion.Standard) },
+                    label = "standardSlideOverAway",
+                ) { state ->
+                    if (state == EnterExitState.Visible) 0f else 1f
+                }
+            } else {
+                null
+            }
+
         val live = layerState.liveDelegate(sceneKey)
         val renderedDelegate = retainLivePageContent(live != null, live ?: delegate)
         val maxLifecycle =
@@ -232,37 +304,90 @@ private class OkouDecoratedScene<T : Any>(
                 isUnderlay -> Lifecycle.State.STARTED
                 else -> Lifecycle.State.CREATED
             }
-        val predictiveModifier =
-            if (predictiveAlphaState != null) {
-                val slideModifier =
-                    if (predictiveSlideState != null) {
-                        Modifier.absoluteOffset {
-                            val sign =
-                                when (layerState.swipeEdge) {
-                                    NavigationEvent.EDGE_LEFT -> 1
-                                    NavigationEvent.EDGE_RIGHT -> -1
-                                    else ->
-                                        if (layerState.layoutDirection == LayoutDirection.Rtl) -1
-                                        else 1
-                                }
-                            IntOffset(
-                                x =
-                                    (predictiveSlideState.value *
-                                            layerState.sharedAxisTravelPx *
-                                            sign)
-                                        .roundToInt(),
-                                y = 0,
-                            )
-                        }
+
+        val motionModifier =
+            when {
+                predictiveTopProgress != null ->
+                    if (layerState.previewFadeOnly) {
+                        Modifier.graphicsLayer { alpha = 1f - predictiveTopProgress.value }
                     } else {
-                        Modifier
+                        Modifier.layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            layout(placeable.width, placeable.height) {
+                                val sign = layerState.predictiveSlideSign()
+                                val offsetX =
+                                    (predictiveTopProgress.value * placeable.width * sign)
+                                        .roundToInt()
+                                placeable.place(x = offsetX, y = 0)
+                            }
+                        }
                     }
-                slideModifier.graphicsLayer { alpha = predictiveAlphaState.value }
-            } else {
-                Modifier
+                predictiveUnderlayAway != null ->
+                    Modifier.layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, placeable.height) {
+                            val sign = layerState.predictiveSlideSign()
+                            val offsetX =
+                                -(placeable.width *
+                                        SlideOverUnderlayParallaxFraction *
+                                        sign *
+                                        predictiveUnderlayAway.value)
+                                    .roundToInt()
+                            placeable.place(x = offsetX, y = 0)
+                        }
+                    }
+                else -> Modifier
             }
+
         val layerModifier =
             when {
+                predictiveTopProgress != null ->
+                    Modifier.drawBehind {
+                        if (!layerState.dragging || layerState.dragProgress > 0f) {
+                            drawRect(layerState.background)
+                            if (!layerState.previewFadeOnly) {
+                                val progress = predictiveTopProgress.value
+                                if (progress > 0f && progress < 1f) {
+                                    drawSlideOverEdgeShadow(
+                                        leadingRightEdge = layerState.predictiveSlideSign() < 0,
+                                        shadowWidthPx = SlideOverEdgeShadowWidth.toPx(),
+                                        alpha = SlideOverEdgeShadowMaxAlpha * (1f - progress),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                predictiveUnderlayAway != null ->
+                    Modifier.drawWithContent {
+                        if (!layerState.dragging || layerState.dragProgress > 0f) {
+                            drawContent()
+                            val scrimAlpha = SlideOverScrimMaxAlpha * predictiveUnderlayAway.value
+                            if (scrimAlpha > 0f) {
+                                drawRect(Color.Black.copy(alpha = scrimAlpha))
+                            }
+                        }
+                    }
+                standardSlideTop && standardSlideAway != null ->
+                    Modifier.drawBehind {
+                        drawRect(layerState.background)
+                        val away = standardSlideAway.value
+                        if (away > 0.001f && away < 0.999f) {
+                            drawSlideOverEdgeShadow(
+                                leadingRightEdge =
+                                    layerState.layoutDirection == LayoutDirection.Rtl,
+                                shadowWidthPx = SlideOverEdgeShadowWidth.toPx(),
+                                alpha = SlideOverEdgeShadowMaxAlpha * (1f - away),
+                            )
+                        }
+                    }
+                standardSlideUnderlay && standardSlideAway != null ->
+                    Modifier.drawWithContent {
+                        drawContent()
+                        val scrimAlpha = SlideOverScrimMaxAlpha * standardSlideAway.value
+                        if (scrimAlpha > 0f) {
+                            drawRect(Color.Black.copy(alpha = scrimAlpha))
+                        }
+                    }
                 isCurrent && previewActive ->
                     Modifier.drawBehind {
                         if (!layerState.dragging || layerState.dragProgress > 0f) {
@@ -286,7 +411,7 @@ private class OkouDecoratedScene<T : Any>(
         LiveTransitionLayer(
             active = isCurrent,
             maxLifecycle = maxLifecycle,
-            modifier = predictiveModifier.then(layerModifier).fillMaxSize(),
+            modifier = motionModifier.then(layerModifier).fillMaxSize(),
             contentAlignment = Alignment.Center,
             parentLifecycleOwner = layerState.hostLifecycleOwner,
         ) {
@@ -328,40 +453,35 @@ private fun <T> rememberReferentiallyUpdatedState(newValue: T): State<T> {
 private fun resolveStandardContentTransform(
     spec: WorkspacePageTransition?,
     layoutDirection: LayoutDirection,
-    sharedAxisTravelPx: Int,
 ): ContentTransform {
     if (spec == null) return EnterTransition.None togetherWith ExitTransition.None
     val rtlSign = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
-    val dirSign = if (spec.direction == WorkspacePageDirection.Push) 1 else -1
-    val travelSign = dirSign * rtlSign
     val enterDuration = OkouMotion.Medium1 - WorkspacePageExitMillis
     return when (spec.motion) {
         WorkspacePageMotion.Standard ->
-            (slideInHorizontally(
-                animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
-            ) {
-                sharedAxisTravelPx * travelSign
-            } +
-                fadeIn(
-                    animationSpec =
-                        tween(
-                            durationMillis = enterDuration,
-                            delayMillis = WorkspacePageExitMillis,
-                            easing = OkouMotion.Enter,
-                        ),
-                )) togetherWith
-                (slideOutHorizontally(
+            if (spec.direction == WorkspacePageDirection.Push) {
+                slideInHorizontally(
                     animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
-                ) {
-                    -sharedAxisTravelPx * travelSign
-                } +
-                    fadeOut(
-                        animationSpec =
-                            tween(
-                                durationMillis = WorkspacePageExitMillis,
-                                easing = OkouMotion.Exit,
-                            ),
-                    ))
+                ) { fullWidth ->
+                    fullWidth * rtlSign
+                } togetherWith
+                    slideOutHorizontally(
+                        animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+                    ) { fullWidth ->
+                        -(fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * rtlSign
+                    }
+            } else {
+                slideInHorizontally(
+                    animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+                ) { fullWidth ->
+                    -(fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * rtlSign
+                } togetherWith
+                    slideOutHorizontally(
+                        animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+                    ) { fullWidth ->
+                        fullWidth * rtlSign
+                    }
+            }
         WorkspacePageMotion.FadeThrough ->
             fadeIn(
                 animationSpec =
@@ -422,19 +542,12 @@ fun <T : Any> OkouNavDisplay(
         LocalDestinationInteractive.current && LocalOkouParentInteractive.current()
     val background = MaterialTheme.colorScheme.background
     val layoutDirection = LocalLayoutDirection.current
-    val sharedAxisTravelPx = with(LocalDensity.current) { SharedAxisTravel.roundToPx() }
     val reducedMotion = rememberReducedMotion()
     val animate = enabled && hostInteractive && !reducedMotion
     val imeVisible = WindowInsets.isImeVisible
 
     val layerState = remember {
-        OkouNavLayerState<T>(
-            hostLifecycleOwner,
-            background,
-            layoutDirection,
-            sharedAxisTravelPx,
-            animate,
-        )
+        OkouNavLayerState<T>(hostLifecycleOwner, background, layoutDirection, animate)
     }
     val sceneDecoratorStrategies =
         remember(layerState) { listOf(OkouNavSceneDecoratorStrategy(layerState)) }
@@ -487,6 +600,9 @@ fun <T : Any> OkouNavDisplay(
     val previousScene = sceneState.previousScenes.lastOrNull()
     val previousSceneKey = previousScene?.rawSceneKey()
 
+    fun transitionSpec(from: T?, to: T?): WorkspacePageTransition? =
+        if (from != null && to != null) latestTransition(from, to) else null
+
     val previousSceneKeyBeforeChange = layerState.lastSceneKey
     if (previousSceneKeyBeforeChange == null) {
         layerState.settledSceneKey = currentSceneKey
@@ -500,8 +616,33 @@ fun <T : Any> OkouNavDisplay(
             layerState.previewSceneKey = null
             layerState.previewTargetSceneKey = null
             layerState.previewCommitted = false
+            layerState.previewCancelled = false
             layerState.previewFadeOnly = false
             layerState.previewDurationMillis = OkouMotion.Medium1
+            val standardSpec =
+                if (animate) {
+                    transitionSpec(
+                        layerState.routesBySceneKey[previousSceneKeyBeforeChange],
+                        currentRoute,
+                    )
+                } else {
+                    null
+                }
+            if (standardSpec?.motion == WorkspacePageMotion.Standard) {
+                if (standardSpec.direction == WorkspacePageDirection.Push) {
+                    layerState.slideOverTopSceneKey = currentSceneKey
+                    layerState.slideOverUnderlaySceneKey = previousSceneKeyBeforeChange
+                } else {
+                    layerState.slideOverTopSceneKey = previousSceneKeyBeforeChange
+                    layerState.slideOverUnderlaySceneKey = currentSceneKey
+                }
+            } else {
+                layerState.slideOverTopSceneKey = null
+                layerState.slideOverUnderlaySceneKey = null
+            }
+        } else {
+            layerState.slideOverTopSceneKey = null
+            layerState.slideOverUnderlaySceneKey = null
         }
     }
     layerState.lastSceneKey = currentSceneKey
@@ -515,7 +656,6 @@ fun <T : Any> OkouNavDisplay(
     layerState.animate = animate
     layerState.background = background
     layerState.layoutDirection = layoutDirection
-    layerState.sharedAxisTravelPx = sharedAxisTravelPx
     currentRoute?.let { layerState.routesBySceneKey[currentSceneKey] = it }
     if (previousScene != null && previousSceneKey != null) {
         previousScene.routeKey()?.let { layerState.routesBySceneKey[previousSceneKey] = it }
@@ -560,11 +700,9 @@ fun <T : Any> OkouNavDisplay(
     val seekPreview = allowPreviewDrag && layerState.canSeekGesture
     // 3-button Back (and non-edge programmatic Back) reports EDGE_NONE, including with non-zero
     // progress when held on Android 16+. Only physical edge swipes drive predictive drag; edge-free
-    // Back always runs standard Shared Axis Pop on release.
+    // Back always runs standard slide-over Pop on release.
     val seekBackEvent = rawBackEvent?.takeIf { it.swipeEdge != NavigationEvent.EDGE_NONE }
     val backEvent = if (seekPreview) seekBackEvent else null
-    fun transitionSpec(from: T?, to: T?): WorkspacePageTransition? =
-        if (from != null && to != null) latestTransition(from, to) else null
 
     key(backRegistration) {
         NavigationBackHandler(
@@ -572,7 +710,7 @@ fun <T : Any> OkouNavDisplay(
             isBackEnabled = backEnabled,
             onBackCancelled = {
                 layerState.previewCommitted = false
-                layerState.previewTargetSceneKey = null
+                layerState.previewCancelled = true
             },
             onBackCompleted = {
                 // NavigationEventHandler publishes Idle to Compose state before invoking us,
@@ -588,12 +726,15 @@ fun <T : Any> OkouNavDisplay(
                     } else {
                         null
                     }
-                val alreadySeeking = layerState.previewSceneKey == layerState.currentSceneKey
-                if (
+                val alreadySeeking =
+                    !layerState.previewCancelled &&
+                        layerState.previewSceneKey == layerState.currentSceneKey
+                val validEdgeRelease =
                     releaseEvent != null &&
                         releaseEvent.progress > 0f &&
                         releaseEvent.swipeEdge != NavigationEvent.EDGE_NONE
-                ) {
+                if (validEdgeRelease) {
+                    layerState.previewCancelled = false
                     layerState.previewTargetSceneKey = layerState.previousSceneKey
                     layerState.swipeEdge = releaseEvent.swipeEdge
                     if (!alreadySeeking) {
@@ -613,7 +754,8 @@ fun <T : Any> OkouNavDisplay(
                     }
                 }
                 layerState.previewCommitted =
-                    layerState.previewSceneKey == layerState.currentSceneKey &&
+                    (alreadySeeking || validEdgeRelease) &&
+                        layerState.previewSceneKey == layerState.currentSceneKey &&
                         layerState.previewTargetSceneKey == layerState.previousSceneKey
                 latestOnBack?.invoke()
             },
@@ -625,10 +767,13 @@ fun <T : Any> OkouNavDisplay(
     if (backEvent != null) {
         val previewSpec = transitionSpec(currentRoute, previousScene?.routeKey())
         layerState.previewCommitted = false
+        layerState.previewCancelled = false
         layerState.previewSceneKey = currentSceneKey
         layerState.previewTargetSceneKey = previousSceneKey
         layerState.previewFadeOnly = previewSpec?.motion == WorkspacePageMotion.FadeThrough
         layerState.previewDurationMillis = OkouMotion.Medium1
+        layerState.slideOverTopSceneKey = null
+        layerState.slideOverUnderlaySceneKey = null
         layerState.swipeEdge = backEvent.swipeEdge
     }
 
@@ -650,7 +795,6 @@ fun <T : Any> OkouNavDisplay(
                             layerState.routeFor(targetState),
                         ),
                     layoutDirection = layerState.layoutDirection,
-                    sharedAxisTravelPx = layerState.sharedAxisTravelPx,
                 )
             }
         }

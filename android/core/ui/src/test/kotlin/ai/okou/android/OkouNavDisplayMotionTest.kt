@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,6 +27,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
@@ -52,13 +55,14 @@ internal class OkouNavDisplayMotionTest {
     private val backInput = DirectNavigationEventInput()
     private var backStack by mutableStateOf(listOf(0))
     private var containerWidth by mutableStateOf(300.dp)
+    private var layoutDirection by mutableStateOf(LayoutDirection.Ltr)
 
     @Test
-    fun standardPushAndPopUseFixed30DpTravelAcrossContainerWidths() {
+    fun standardPushAndPopSlideFullWidthWithUnderlayParallaxAndScrimAcrossWidths() {
         render()
         compose.onNodeWithTag("motion-page-0").assertIsDisplayed()
 
-        fun measureInitialPushOffset(): Float {
+        fun measurePushTravel(widthDp: Float): Pair<Float, Float> {
             val initialLeft = unclippedBounds("motion-page-0").left.value
             compose.mainClock.autoAdvance = false
             try {
@@ -69,59 +73,128 @@ internal class OkouNavDisplayMotionTest {
                 compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
                     compose.onAllNodesWithTag("motion-page-1").fetchSemanticsNodes().isNotEmpty()
                 }
-                val enterOffset = unclippedBounds("motion-page-1").left.value - initialLeft
+                val initialEnterOffset = unclippedBounds("motion-page-1").left.value - initialLeft
                 compose.mainClock.advanceTimeBy(48)
-                val exitingOffset =
+                val exitingParallax =
                     initialLeft -
                         compose
                             .onNodeWithTag("motion-page-0", useUnmergedTree = true)
                             .getUnclippedBoundsInRoot()
                             .left
                             .value
+                val frame =
+                    compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+                val underlayPixel = frame[(frame.width * 0.02f).toInt(), frame.height / 2]
+                val topPixel = frame[(frame.width * 0.95f).toInt(), frame.height / 2]
                 assertTrue(
-                    "Expected exiting page to slide left within 30dp, saw ${exitingOffset}dp",
-                    exitingOffset in 1f..30.5f,
+                    "Expected dimmed red underlay during push, saw $underlayPixel",
+                    underlayPixel.red in 0.8f..0.99f && underlayPixel.blue < 0.05f,
+                )
+                assertEquals(Color.Blue, topPixel)
+                assertTrue(
+                    "Expected underlay parallax within 25% of ${widthDp}dp, " +
+                        "saw ${exitingParallax}dp",
+                    exitingParallax in (widthDp * 0.05f)..(widthDp * 0.255f),
                 )
                 compose.mainClock.advanceTimeBy(300)
                 compose.onNodeWithTag("motion-page-1").assertIsDisplayed()
-                return enterOffset
+                return initialEnterOffset to exitingParallax
             } finally {
                 compose.mainClock.autoAdvance = true
             }
         }
 
-        val narrowOffset = measureInitialPushOffset()
+        val (narrowEnter, narrowParallax) = measurePushTravel(300f)
         assertTrue(
-            "Expected ~30dp standard enter travel at 300dp width, saw ${narrowOffset}dp",
-            narrowOffset in 20f..30.5f,
+            "Expected full-width push start near 300dp, saw ${narrowEnter}dp",
+            narrowEnter in 220f..301f,
         )
 
-        compose.runOnIdle {
-            backStack = listOf(0)
-            containerWidth = 400.dp
+        // Symmetric standard pop slides opaque page 1 right while returning page 0 from -25% to 0.
+        val settledLeft = unclippedBounds("motion-page-1").left.value
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backStack = listOf(0)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("motion-page-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            val exitingTopOffset =
+                compose
+                    .onNodeWithTag("motion-page-1", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+                    .value - settledLeft
+            val returningUnderlayShift = settledLeft - unclippedBounds("motion-page-0").left.value
+            assertTrue(
+                "Expected opaque exiting page 1 to slide far right during pop, " +
+                    "saw ${exitingTopOffset}dp",
+                exitingTopOffset > 100f,
+            )
+            assertTrue(
+                "Expected returning underlay to parallax from left toward rest, " +
+                    "saw ${returningUnderlayShift}dp",
+                returningUnderlayShift in 5f..75.5f,
+            )
+            val frame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            assertTrue(
+                "Expected dimmed red underlay at left edge during pop",
+                frame[(frame.width * 0.02f).toInt(), frame.height / 2].red in 0.8f..0.99f,
+            )
+            assertEquals(Color.Blue, frame[(frame.width * 0.95f).toInt(), frame.height / 2])
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(settledLeft, unclippedBounds("motion-page-0").left.value, 0.5f)
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
+
+        compose.runOnIdle { containerWidth = 400.dp }
         compose.onNodeWithTag("motion-page-0").assertIsDisplayed()
 
-        val wideOffset = measureInitialPushOffset()
+        val (wideEnter, wideParallax) = measurePushTravel(400f)
         assertTrue(
-            "Expected fixed ~30dp standard enter travel at 400dp width, saw ${wideOffset}dp",
-            wideOffset in 20f..30.5f,
+            "Expected wider container to scale full-width push travel (400dp vs 300dp), " +
+                "saw narrow=${narrowEnter}dp wide=${wideEnter}dp",
+            wideEnter > narrowEnter + 60f,
         )
-        assertEquals(narrowOffset, wideOffset, 2f)
+        assertTrue(
+            "Expected wider container to scale 25% underlay parallax, " +
+                "saw narrow=${narrowParallax}dp wide=${wideParallax}dp",
+            wideParallax > narrowParallax + 5f,
+        )
     }
 
     @Test
-    fun predictiveBackUsesFixed30DpTravelAcrossContainerWidths() {
+    fun predictiveBackSlidesFullWidthWithUnderlayParallaxAndScrimAcrossWidths() {
         render()
         backStack = listOf(0, 1)
         compose.onNodeWithTag("motion-page-1").assertIsDisplayed()
         val narrowInitial = unclippedBounds("motion-page-1")
 
-        drag(progress = 0.8f, edge = NavigationEvent.EDGE_LEFT)
+        drag(progress = 0.5f, edge = NavigationEvent.EDGE_LEFT)
         val narrowTravel = (unclippedBounds("motion-page-1").left - narrowInitial.left).value
+        val narrowUnderlayShift =
+            (narrowInitial.left -
+                    compose
+                        .onNodeWithTag("motion-page-0", useUnmergedTree = true)
+                        .getUnclippedBoundsInRoot()
+                        .left)
+                .value
+        assertEquals(150f, narrowTravel, 2f)
+        assertEquals(37.5f, narrowUnderlayShift, 2f)
+        val narrowFrame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+        val narrowUnderlay =
+            narrowFrame[(narrowFrame.width * 0.02f).toInt(), narrowFrame.height / 2]
         assertTrue(
-            "Expected ~30dp predictive travel at 300dp width, saw ${narrowTravel}dp",
-            narrowTravel in 28f..30.5f,
+            "Expected 6% scrim on red underlay at 0.5 progress, saw $narrowUnderlay",
+            narrowUnderlay.red in 0.88f..0.97f && narrowUnderlay.blue < 0.05f,
+        )
+        assertEquals(
+            Color.Blue,
+            narrowFrame[(narrowFrame.width * 0.75f).toInt(), narrowFrame.height / 2],
         )
         compose.runOnIdle { backInput.backCancelled() }
         compose.waitForIdle()
@@ -130,15 +203,117 @@ internal class OkouNavDisplayMotionTest {
         compose.waitForIdle()
         val wideInitial = unclippedBounds("motion-page-1")
 
-        drag(progress = 0.8f, edge = NavigationEvent.EDGE_LEFT)
+        drag(progress = 0.5f, edge = NavigationEvent.EDGE_LEFT)
         val wideTravel = (unclippedBounds("motion-page-1").left - wideInitial.left).value
-        assertTrue(
-            "Expected fixed ~30dp predictive travel at 400dp width, saw ${wideTravel}dp",
-            wideTravel in 28f..30.5f,
-        )
-        assertEquals(narrowTravel, wideTravel, 1f)
+        val wideUnderlayShift =
+            (wideInitial.left -
+                    compose
+                        .onNodeWithTag("motion-page-0", useUnmergedTree = true)
+                        .getUnclippedBoundsInRoot()
+                        .left)
+                .value
+        assertEquals(200f, wideTravel, 2f)
+        assertEquals(50f, wideUnderlayShift, 2f)
         compose.runOnIdle { backInput.backCancelled() }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun predictiveBackFromRightEdgeSlidesLeftWithMirroredUnderlayParallax() {
+        render()
+        backStack = listOf(0, 1)
+        compose.onNodeWithTag("motion-page-1").assertIsDisplayed()
+        val initial = unclippedBounds("motion-page-1")
+
+        drag(progress = 0.5f, edge = NavigationEvent.EDGE_RIGHT)
+        val topShiftLeft = (initial.left - unclippedBounds("motion-page-1").left).value
+        val underlayShiftRight =
+            (compose
+                    .onNodeWithTag("motion-page-0", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left - initial.left)
+                .value
+        assertEquals(150f, topShiftLeft, 2f)
+        assertEquals(37.5f, underlayShiftRight, 2f)
+        val frame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+        assertEquals(Color.Blue, frame[(frame.width * 0.25f).toInt(), frame.height / 2])
+        val rightEdge = frame[(frame.width * 0.98f).toInt(), frame.height / 2]
+        assertTrue(
+            "Expected dimmed red underlay on right edge during EDGE_RIGHT drag, saw $rightEdge",
+            rightEdge.red in 0.88f..0.97f && rightEdge.blue < 0.05f,
+        )
+
+        compose.runOnIdle { backInput.backCompleted() }
+        compose.waitForIdle()
+        assertEquals(initial, unclippedBounds("motion-page-0"))
+        val settled = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+        assertEquals(Color.Red, settled[settled.width / 2, settled.height / 2])
+    }
+
+    @Test
+    fun rtlMirrorsStandardSlideOverPushAndPopDirections() {
+        layoutDirection = LayoutDirection.Rtl
+        render()
+        compose.onNodeWithTag("motion-page-0").assertIsDisplayed()
+        val initialLeft = unclippedBounds("motion-page-0").left.value
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backStack = listOf(0, 1)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("motion-page-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            val pushTopLeft = unclippedBounds("motion-page-1").left.value
+            val pushUnderlayLeft =
+                compose
+                    .onNodeWithTag("motion-page-0", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+                    .value
+            assertTrue(
+                "Expected RTL push to enter from left of $initialLeft, saw $pushTopLeft",
+                pushTopLeft < initialLeft - 20f,
+            )
+            assertTrue(
+                "Expected RTL underlay to parallax right of $initialLeft, saw $pushUnderlayLeft",
+                pushUnderlayLeft > initialLeft + 10f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(initialLeft, unclippedBounds("motion-page-1").left.value, 0.5f)
+
+            compose.runOnIdle {
+                backStack = listOf(0)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("motion-page-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            val popTopLeft =
+                compose
+                    .onNodeWithTag("motion-page-1", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+                    .value
+            val popUnderlayLeft = unclippedBounds("motion-page-0").left.value
+            assertTrue(
+                "Expected RTL pop to exit left of $initialLeft, saw $popTopLeft",
+                popTopLeft < initialLeft - 100f,
+            )
+            assertTrue(
+                "Expected RTL returning underlay to parallax from right of $initialLeft, " +
+                    "saw $popUnderlayLeft",
+                popUnderlayLeft > initialLeft + 5f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(initialLeft, unclippedBounds("motion-page-0").left.value, 0.5f)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test
@@ -178,11 +353,27 @@ internal class OkouNavDisplayMotionTest {
                 compose.onAllNodesWithTag("motion-page-0").fetchSemanticsNodes().isNotEmpty()
             }
             compose.mainClock.advanceTimeBy(32)
+            val exitingLeft =
+                compose
+                    .onNodeWithTag("motion-page-1", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+            val returningLeft = unclippedBounds("motion-page-0").left
+            assertTrue(
+                "Expected EDGE_NONE release to run standard slide-over pop past 25% width, " +
+                    "saw ${exitingLeft - initial.left}",
+                (exitingLeft - initial.left) > containerWidth * 0.25f,
+            )
+            assertTrue(
+                "Expected returning underlay to parallax from left of ${initial.left}, " +
+                    "saw $returningLeft",
+                returningLeft < initial.left,
+            )
             val popFrame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
             val leftEdge = popFrame[(popFrame.width * 0.02f).toInt(), popFrame.height / 2]
             assertTrue(
-                "Expected standard pop delayed enter instead of red underlay, saw $leftEdge",
-                leftEdge.green > 0.5f || leftEdge.blue > 0.5f,
+                "Expected dimmed red underlay at left edge during standard pop, saw $leftEdge",
+                leftEdge.red in 0.75f..0.99f && leftEdge.blue < 0.05f,
             )
             compose.mainClock.advanceTimeBy(300)
             compose.onNodeWithTag("motion-page-0").assertIsDisplayed()
@@ -192,34 +383,59 @@ internal class OkouNavDisplayMotionTest {
         }
     }
 
+    @Test
+    fun leadingEdgeShadowDarkensAdjacentUnderlayDuringDragAndClearsAtRest() {
+        render()
+        backStack = listOf(0, 1)
+        compose.onNodeWithTag("motion-page-1").assertIsDisplayed()
+
+        drag(progress = 0.5f, edge = NavigationEvent.EDGE_LEFT)
+        val draggedFrame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+        val midY = draggedFrame.height / 2
+        val farUnderlay = draggedFrame[(draggedFrame.width * 0.05f).toInt(), midY]
+        val adjacentShadow = draggedFrame[(draggedFrame.width * 0.5f).toInt() - 2, midY]
+        assertTrue(
+            "Expected leading-edge shadow next to top page to darken underlay beyond scrim " +
+                "(far=$farUnderlay, adjacent=$adjacentShadow)",
+            adjacentShadow.red < farUnderlay.red - 0.02f && adjacentShadow.blue < 0.05f,
+        )
+
+        compose.runOnIdle { backInput.backCompleted() }
+        compose.waitForIdle()
+        val settled = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+        assertEquals(Color.Red, settled[settled.width / 2, midY])
+    }
+
     private fun unclippedBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
     private fun render() {
         compose.setContent {
-            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-                Box(Modifier.size(containerWidth, 240.dp).testTag("motion-container")) {
-                    OkouNavDisplay(
-                        backStack = backStack,
-                        modifier = Modifier.fillMaxSize(),
-                        onBack =
-                            if (backStack.size > 1) {
-                                { backStack = backStack.dropLast(1) }
-                            } else {
-                                null
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                    Box(Modifier.size(containerWidth, 240.dp).testTag("motion-container")) {
+                        OkouNavDisplay(
+                            backStack = backStack,
+                            modifier = Modifier.fillMaxSize(),
+                            onBack =
+                                if (backStack.size > 1) {
+                                    { backStack = backStack.dropLast(1) }
+                                } else {
+                                    null
+                                },
+                            transition = { from, to ->
+                                WorkspacePageTransition(
+                                    if (to > from) WorkspacePageDirection.Push
+                                    else WorkspacePageDirection.Pop,
+                                )
                             },
-                        transition = { from, to ->
-                            WorkspacePageTransition(
-                                if (to > from) WorkspacePageDirection.Push
-                                else WorkspacePageDirection.Pop,
-                            )
-                        },
-                    ) { page ->
-                        Box(
-                            Modifier.fillMaxSize()
-                                .background(if (page == 0) Color.Red else Color.Blue)
-                                .testTag("motion-page-$page"),
-                        ) {
-                            Text("Page $page")
+                        ) { page ->
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .background(if (page == 0) Color.Red else Color.Blue)
+                                    .testTag("motion-page-$page"),
+                            ) {
+                                Text("Page $page")
+                            }
                         }
                     }
                 }
