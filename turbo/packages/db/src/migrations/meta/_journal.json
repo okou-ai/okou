@@ -4866,6 +4866,13 @@
       "when": 1797389520120,
       "tag": "1773_custom_connector_access",
       "breakpoints": true
+    },
+    {
+      "idx": 1774,
+      "version": "7",
+      "when": 1797408537412,
+      "tag": "1774_invitation_observer_lookup",
+      "breakpoints": true
     }
   ]
 }
