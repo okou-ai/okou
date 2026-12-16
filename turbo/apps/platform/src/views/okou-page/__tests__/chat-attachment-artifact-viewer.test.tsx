@@ -18,7 +18,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage, startPage } from "../../../__tests__/page-helper.ts";
 import {
   billingPlanCapabilities,
   defaultBillingStatus,
@@ -188,7 +188,7 @@ function attachmentHref(file: ReturnType<typeof attachment>) {
   );
 }
 
-test("a download resumed on the App origin uses the active session and authorized file", async () => {
+test("a background tab starts its authorized download before the stylesheet is ready", async () => {
   const file = attachment("cross-origin.zip", "application/zip");
   const browser = context.mocks.browser.blobDownload();
   context.mocks.api(
@@ -207,16 +207,32 @@ test("a download resumed on the App origin uses the active session and authorize
       });
     },
   );
-  await setupPage({
-    context,
-    host: "app.okou.ai",
-    path: file.path.replace("/artifacts/", "/downloads/artifact/"),
-  });
-  await waitFor(() => {
-    expect(browser.downloads).toStrictEqual([
-      { url: file.url, filename: file.filename, blob: null },
-    ]);
-  });
+  const styles = context.mocks.deferred<"loaded">();
+  const previous = window.__mainStylesheetLoaded;
+  window.__mainStylesheetLoaded = styles.promise;
+  try {
+    const startup = await startPage({
+      context,
+      host: "app.okou.ai",
+      path: file.path.replace("/artifacts/", "/downloads/artifact/"),
+    });
+    try {
+      await waitFor(() => {
+        expect(browser.downloads).toStrictEqual([
+          { url: file.url, filename: file.filename, blob: null },
+        ]);
+      });
+    } finally {
+      styles.resolve("loaded");
+      await startup.ready;
+    }
+  } finally {
+    if (previous === undefined) {
+      delete window.__mainStylesheetLoaded;
+    } else {
+      window.__mainStylesheetLoaded = previous;
+    }
+  }
 });
 
 test("chat-attachment-artifact-viewer-029 inline ZIP links download directly without opening the sidebar", async () => {

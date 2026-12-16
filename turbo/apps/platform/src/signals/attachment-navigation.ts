@@ -91,7 +91,8 @@ export const setupAttachmentNavigation$ = command(
           : label,
       ),
     );
-    await set(hideAppSkeleton$, signal);
+    // Stylesheet readiness waits for animation frames, which can be suspended
+    // in a background tab. Start the authorized download before waiting for paint.
     if (file && file !== "paywall") {
       await downloadAttachmentUrl(
         file.url,
@@ -101,5 +102,6 @@ export const setupAttachmentNavigation$ = command(
         signal,
       );
     }
+    await set(hideAppSkeleton$, signal);
   },
 );
