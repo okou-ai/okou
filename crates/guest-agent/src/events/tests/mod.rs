@@ -1186,10 +1186,16 @@ fn claude_diagnostics_use_first_valid_init_event() {
     let store = SessionMetadataStore::default();
     let first = "8d7b6a3e-2f1c-4a5b-9c8d-7e6f5a4b3c2d";
     for id in ["../ignored", first, "f97b6a3e-2f1c-4a5b-9c8d-7e6f5a4b3c2d"] {
-        capture_claude_session(
+        capture_session(
             &store,
+            Framework::ClaudeCode,
             &serde_json::json!({"type":"system","subtype":"init","session_id":id}),
         );
     }
-    assert_eq!(store.captured().unwrap().cli_agent_session_id(), first);
+    let captured = store.captured().unwrap();
+    assert_eq!(captured.cli_agent_session_id(), first);
+    assert!(matches!(
+        captured.source(),
+        Some(crate::session_metadata::SessionSource::ClaudeCode(id)) if id == first
+    ));
 }

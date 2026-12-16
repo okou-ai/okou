@@ -26,6 +26,75 @@ backup or per-session verification. Use run_id to correlate startup
 path, Home cache outcomes and terminal publication. A cache hit describes image
 availability only. Keep session IDs, paths, hashes and contents out of labels.
 
+## Copying an observed Session
+
+On Linux, `SessionSource::copy_to` extracts the observed Session. It checks
+file identity, framing and references needed for a self-contained copy.
+The CLI still decides which Session to list and resume. A copy preserves
+a history even if the CLI omits it from the current workspace listing.
+Callers must not treat a successful copy as evidence of continuation.
+
+Use the in-memory source captured from CLI events or the equivalent facts for
+an isolated Home. No final identity file is required. Stop writers first,
+keep the source generation pinned until publication and supply a separate,
+trusted destination directory. Both roots must be absolute. The operation
+blocks while copying, so run it outside the async executor.
+
+| Framework   | Files selected relative to Home                                                        | Checks                                                                                                                                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | `.claude/projects/-home-user-workspace/<id>.jsonl`                                     | At least one record carries the observed `sessionId`. All such IDs must agree.                                                                                                                           |
+| Codex       | One matching `.jsonl` or `.jsonl.zst` rollout under `.codex/sessions/YYYY/MM/DD/`      | Normalize the thread UUID and match `session_meta.payload.id`. Reject duplicate candidates, invalid compressed streams and searches exceeding 16,384 directory entries. Preserve the original encoding.  |
+| Pi          | The exact file reported by the SDK under `.pi/agent/sessions/--home-user-workspace--/` | The session header must match the SDK ID. The init event keeps its separate correlation ID.                                                                                                              |
+| Antigravity | `.gemini/antigravity-cli/conversations/<uuid>.db` and its WAL when present             | Rebuild the transient shared memory index on the private copy. Check the database and checkpoint committed frames into one standalone file. Reject nonempty rollback journals and unverifiable WAL data. |
+
+Codex identifies a thread by the first UUID in
+`rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`. A separate rollout
+UUID can follow a revert. Each record needs a type, a string timestamp and
+an object payload. An optional ordinal must be null or an unsigned integer.
+The first `session_meta` must identify the observed thread. Its payload needs
+string fields `timestamp`, `cwd`, `originator` and `cli_version`. A non-null
+`model_provider` must be a string. Older histories can omit `session_id`.
+When present, it identifies the root thread and can differ from `id`.
+The copier leaves workspace filtering, previews and message interpretation
+to Codex.
+
+A fork can include its parent's metadata from another directory in the same
+file. Follow only the declared `forked_from_id` chain. An absent `history_mode` means
+`legacy`. Accept `legacy` and `paginated`, and reject an unknown mode or a
+non-null `history_base` that would require a separate history file.
+
+For Pi, require the exact path reported by the SDK. Reject extra separators
+and `.` or `..` components. Check the first nonblank record regardless of
+the SDK's discovery window. The SDK assigns links when
+migrating v1. In v2 and v3 each entry needs a
+unique nonempty ID and a string or null `parentId`. Forward references and
+missing targets are valid. Reject cycles in any branch and unsupported
+versions. The copier indexes IDs and parent links in a temporary SQLite
+file under the private destination and removes it before returning. Allow
+scratch space for these links in addition to the original JSONL.
+
+JSONL validation limits allocations for field names and identity metadata
+while streaming message bodies of any length. Separate records with LF or
+CRLF, as the native readers split on LF. Reject malformed records, unsafe
+links, non-regular files, mount crossings and changes to the selected files
+during extraction.
+
+For Antigravity, SQLite determines the last committed transaction. The copier
+runs `integrity_check` on the private copy before checkpointing to detect
+missing or inconsistent index entries.
+
+A rollback can leave complete, uncommitted frames after the last commit.
+A restarted WAL can also retain frames from a previous checkpoint cycle.
+Leave both out of the snapshot. Reject torn frames or evidence of a skipped
+current commit. An empty WAL contributes no frames and stays out of the copy.
+
+A successful copy returns a private temporary Home and the stored file’s
+length and SHA-256. Dropping it discards the copy. Keep the result and
+errors containing private file details out of telemetry.
+
+Ordinary finalization, Sandbox reuse and local Home reuse do not invoke this
+operation or scan history for pruning. The copy has no Session size cutoff.
+
 ## Member memory and rolling upgrades
 
 The real mount, fingerprint and writeback root is `/home/user/.agents/memory`.

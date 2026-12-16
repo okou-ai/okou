@@ -895,6 +895,106 @@ impl ContainmentFixture {
 }
 
 #[tokio::test]
+async fn large_native_sessions_survive_finalization_and_both_reuse_paths() -> TestResult {
+    use guest_agent::env::{GuestConfig, GuestConfigRaw};
+    use guest_agent::finalization::prepare_finalization_for_runtime;
+    use guest_agent::http::HttpClient;
+    use guest_agent::paths::GuestPaths;
+    use guest_agent::run_context::GuestRuntime;
+    use guest_agent::session_metadata::SessionSource;
+    use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
+    use std::io::{Read, Write};
+
+    const MIB: u64 = 1024 * 1024;
+    const LINE: usize = 64 * 1024;
+    let prefix = r#"{"type":"user","sessionId":"current","message":{"role":"user","content":""#;
+    let suffix = "\"}}\n";
+    let record = format!(
+        "{prefix}{}{suffix}",
+        "x".repeat(LINE - prefix.len() - suffix.len())
+    );
+    for (history_mib, home_mib) in [(70, 100), (129, 129)] {
+        let home = tempfile::tempdir()?;
+        let codex_home = home.path().join(".codex");
+        let file = home
+            .path()
+            .join(".claude/projects/-home-user-workspace/current.jsonl");
+        std::fs::create_dir_all(file.parent().unwrap())?;
+        let lines = history_mib * MIB / LINE as u64;
+        let mut history = File::create(&file)?;
+        for _ in 0..lines {
+            history.write_all(record.as_bytes())?;
+        }
+        drop(history);
+        let other = File::create(home.path().join("other"))?;
+        other.set_len((home_mib - history_mib) * MIB)?;
+        let initial = file.metadata()?;
+        assert_eq!(initial.len() + other.metadata()?.len(), home_mib * MIB);
+        let opens = Inotify::init(InitFlags::IN_CLOEXEC | InitFlags::IN_NONBLOCK)?;
+        opens.add_watch(&file, AddWatchFlags::IN_OPEN)?;
+
+        let paths = GuestPaths::from_home(home.path(), "current")?;
+        let payload =
+            common::write_run_payload_file_for_test(paths.runtime_dir(), &Default::default())?;
+        let config = GuestConfig::from_raw(GuestConfigRaw {
+            run_id: "current".into(),
+            api_url: "http://127.0.0.1".into(),
+            api_token: "test-token".into(),
+            cli_agent_type: "claude-code".into(),
+            home: Some(path_string(home.path())),
+            test_claude_config_dir: Some(home.path().join(".claude")),
+            run_payload_file: path_string(&payload),
+            ..Default::default()
+        })?;
+        let runtime = GuestRuntime {
+            http: HttpClient::for_config(&config)?,
+            config,
+            paths,
+            workload_containment: None,
+            process_control_endpoint: None,
+        };
+        prepare_finalization_for_runtime(&runtime).await?;
+        let request = ReusePreparationRequest {
+            current_runtime_dir: path_string(runtime.paths.runtime_dir()),
+            retained_runtime_dir: None,
+        };
+        let idle = run_helper_with_codex_home(&request, &codex_home).await?;
+        assert!(
+            idle.status.success(),
+            "{}",
+            String::from_utf8_lossy(&idle.stderr)
+        );
+        let runs = guest_contracts::runtime_paths::runtime_parent_for_home(home.path());
+        let local = run_cache_helper(&request, &runs, &codex_home, None).await?;
+        assert!(
+            local.status.success(),
+            "{}",
+            String::from_utf8_lossy(&local.stderr)
+        );
+        let retained = file.metadata()?;
+        assert_eq!(retained.ino(), initial.ino());
+        assert_eq!(retained.modified()?, initial.modified()?);
+        // Neither finalization nor ordinary reuse should scan or prune the history.
+        assert!(matches!(
+            opens.read_events(),
+            Err(nix::errno::Errno::EAGAIN)
+        ));
+
+        let out = tempfile::tempdir()?;
+        let copy = SessionSource::ClaudeCode("current".into()).copy_to(home.path(), out.path())?;
+        assert_eq!(copy.bytes, history_mib * MIB);
+        assert!(!opens.read_events()?.is_empty());
+        let mut saved = File::open(copy.home.path().join(copy.relative_path))?;
+        let mut buffer = vec![0; LINE];
+        for _ in 0..lines {
+            saved.read_exact(&mut buffer)?;
+            assert_eq!(buffer, record.as_bytes());
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_history() -> TestResult
 {
     let home = tempfile::tempdir()?;
