@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import android.content.Context
+import android.util.AndroidRuntimeException
 import android.util.LruCache
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.compositionLocalOf
@@ -12,6 +13,7 @@ import androidx.webkit.WebViewOutcomeReceiver
 import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
+import java.util.concurrent.Executor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
@@ -65,9 +67,21 @@ internal class ConversationHtmlViewport(
 
 internal fun startChatWebView(context: Context): CompletableDeferred<Boolean> {
     val started = CompletableDeferred<Boolean>()
+    // AndroidX loads the provider on this executor before it can report startup errors.
+    val executor = Executor { task ->
+        Dispatchers.Default.asExecutor().execute {
+            try {
+                task.run()
+            } catch (_: AndroidRuntimeException) {
+                started.complete(false)
+            } catch (_: UnsupportedOperationException) {
+                started.complete(false)
+            }
+        }
+    }
     WebViewCompat.startUpWebView(
         context.applicationContext,
-        WebViewStartUpConfig.Builder(Dispatchers.Default.asExecutor()).build(),
+        WebViewStartUpConfig.Builder(executor).build(),
         object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
             override fun onResult(result: WebViewStartUpResult) {
                 started.complete(true)

@@ -2357,8 +2357,9 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   The conversation owns vertical scrolling. The view cannot run author scripts,
   navigate, or request network resources. Only embedded images and authorized
   inline image data can appear. Keep ordinary `html` examples, disabled previews,
-  interrupted open fences and failed previews readable as code. Verify all four
-  cases, a closed preview followed by streamed text, and width changes. Open
+  interrupted open fences and failed previews readable as code. Verify this
+  also works with an unavailable system WebView provider. Check a closed
+  preview followed by streamed text and width changes. Open
   a reply with twelve mixed-height blocks in light and dark mode. Check cold
   entry, fast scrolling, stopping mid-reply and reversing direction for blank
   frames, color flashes, redundant loads and jumps.

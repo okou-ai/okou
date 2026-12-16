@@ -3,12 +3,15 @@ package ai.okou.android.chat
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import android.util.AndroidRuntimeException
+import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layoutBounds
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -37,6 +41,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
@@ -158,6 +164,36 @@ class ConversationHtmlPreviewTest {
     }
 
     @Test
+    @Config(shadows = [MissingWebViewProvider::class])
+    fun missingSystemProviderKeepsTheReplyReadableAsCode() {
+        compose.setContent {
+            OkouTheme(dark = false) {
+                val context = LocalContext.current
+                val viewport = remember {
+                    ConversationHtmlViewport(LazyListState()) { startChatWebView(context) }
+                }
+                CompositionLocalProvider(LocalHtmlViewport provides viewport) {
+                    Box(Modifier.width(260.dp).height(200.dp).layoutBounds(viewport.bounds)) {
+                        HistoryMarkdown(
+                            source = "```html-preview\n<p>Sales</p>\n```",
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts = null,
+                            messageId = "reply",
+                            artifactTurnKey = "reply",
+                            actionContext =
+                                ConversationActionContext("thread", htmlPreviewEnabled = true),
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
+        compose.onNodeWithText("<p>Sales</p>", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("conversation_html_placeholder").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()
+    }
+
+    @Test
     fun onlyTwoRecentlyHiddenDrawnPagesSurviveAndEvictionPreservesHeight() {
         val viewport = ConversationHtmlViewport(LazyListState()) { error("Unexpected startup") }
         fun card(managed: Boolean = false, drawn: Boolean = true) =
@@ -181,5 +217,14 @@ class ConversationHtmlPreviewTest {
         assertNull(second.page)
         assertEquals(320, second.height)
         assertSame(page, first.page)
+    }
+}
+
+@Implements(WebView::class)
+class MissingWebViewProvider {
+    companion object {
+        @JvmStatic
+        @Implementation
+        fun getWebViewClassLoader(): ClassLoader = throw AndroidRuntimeException("Missing provider")
     }
 }
