@@ -38,7 +38,10 @@ final class AttachmentDownloadTests: XCTestCase {
       }
       let path = count == 1 ? "expired" : "current"
       return ChatHTTPResponse(
-        body: "{\"url\":\"\(origin)/\(path)\",\"downloadUrl\":\"\(origin)/\(path)\"}")
+        body: """
+          {"url":"\(origin)/\(path)","downloadUrl":"\(origin)/\(path)",\
+          "expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}
+          """)
     }
     let commands = fixture.commands
     var file = try await commands.downloadAttachment(attachment)
@@ -67,7 +70,10 @@ final class AttachmentDownloadTests: XCTestCase {
         return ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"File not found\"}}")
       }
       return ChatHTTPResponse(
-        body: "{\"url\":\"\(origin)/file\",\"downloadUrl\":\"\(origin)/file\"}")
+        body: """
+          {"url":"\(origin)/file","downloadUrl":"\(origin)/file",\
+          "expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}
+          """)
     }
     let commands = fixture.commands
     do {
@@ -95,7 +101,9 @@ final class AttachmentDownloadTests: XCTestCase {
       let url = insecure.withLock { $0 } ? "http://untrusted.example/file" : "\(origin)/poster"
       return ChatHTTPResponse(
         body:
-          "{\"url\":\"\(origin)/original\",\"downloadUrl\":\"\(origin)/original\",\"previewImageUrl\":\"\(url)\"}"
+          "{\"url\":\"\(origin)/original\",\"downloadUrl\":\"\(origin)/original\","
+          + "\"expiresAt\":\"2099-01-01T00:00:00Z\",\"publicUrl\":null,"
+          + "\"previewImageUrl\":\"\(url)\"}"
       )
     }
     let commands = fixture.commands
@@ -120,7 +128,10 @@ final class AttachmentDownloadTests: XCTestCase {
           request, method: "GET", path: "/api/web/file-url", query: ["file_id": "image"])
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(
-        body: "{\"url\":\"\(origin)/image\",\"downloadUrl\":\"\(origin)/image\"}")
+        body: """
+          {"url":"\(origin)/image","downloadUrl":"\(origin)/image",\
+          "expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}
+          """)
     }
     let commands = fixture.commands
     let image = ChatMessageAttachment(id: "image", filename: "image.png", contentType: "image/png")

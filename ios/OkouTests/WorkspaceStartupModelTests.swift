@@ -128,7 +128,7 @@ final class WorkspaceStartupModelTests: XCTestCase {
         case "/api/chat-drafts/composer",
           "/api/chat-threads/\(ConversationHistoryFixture.threadID)/composer-draft":
           return ChatHTTPResponse(
-            body: #"{"revision":"0","document":null,"clientMutationId":null}"#)
+            body: #"{"draftUserMessage":null,"draftAttachments":null}"#)
         case "/api/realtime/token":
           return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Fixture offline"}}"#)
         default: throw URLError(.unsupportedURL)

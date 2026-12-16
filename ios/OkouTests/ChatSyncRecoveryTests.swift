@@ -244,7 +244,7 @@ private final class SyncRecoveryFixture: Sendable {
           return $0.renameOffline
         }
         if offline { throw URLError(.networkConnectionLost) }
-        return ChatHTTPResponse(body: "{}")
+        return ChatHTTPResponse(status: 204, body: "")
       default:
         throw URLError(.unsupportedURL)
       }
