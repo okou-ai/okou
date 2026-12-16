@@ -163,11 +163,9 @@ def model_usage_protocol(flow: http.HTTPFlow) -> usage.ModelUsageProtocol | None
     """Classify model usage from the observed request and CLI fallback."""
     target = model_usage_request.normalized_target(flow)
     firewall_name = flow_metadata.firewall_name(flow.metadata)
+    if model_usage_request.is_non_inference_request(flow, namespace=firewall_name, target=target):
+        return None
     if firewall_name == model_usage_request.ANTIGRAVITY_FIREWALL_NAME:
-        if model_usage_request.is_non_inference_antigravity_request(
-            flow, namespace=firewall_name, target=target
-        ):
-            return None
         return model_usage_request.explicit_protocol(target)
     protocol = model_usage_request.explicit_protocol(target)
     if protocol is not None:

@@ -24,10 +24,14 @@ import {
 } from "./antigravity-usage.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import {
+  parseClaudeCodeUsageResponseJson,
+  type ParsedClaudeCodeUsageResponse,
+} from "./claude-code-usage.service";
+import {
   parseCodexUsageResponseJson,
   type ParsedCodexUsageResponse,
 } from "./codex-usage.service";
-import { userFeatureSwitchContext } from "./feature-switches.service";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import type { SubscriptionUsageMetadata } from "./model-provider-subscription-usage.types";
 import {
   storedSubscription,
@@ -38,8 +42,6 @@ import {
 
 const L = logger("runner-subscription-usage.service");
 
-const CODEX_PROVIDER_TYPE = "codex-oauth-token";
-const ANTIGRAVITY_PROVIDER_TYPE = "antigravity";
 const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 // Bounded retry handles concurrent startup webhooks (e.g. repeated
@@ -47,7 +49,20 @@ const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 const MAX_CAS_ATTEMPTS = 3;
 
 type SupportedWebhookProviderType =
-  typeof CODEX_PROVIDER_TYPE | typeof ANTIGRAVITY_PROVIDER_TYPE;
+  "codex-oauth-token" | "antigravity" | "claude-code-oauth-token";
+
+const ENDPOINT_PROVIDER_TYPES: Readonly<
+  Record<
+    WebhookSubscriptionUsageRequest["endpoint"],
+    SupportedWebhookProviderType
+  >
+> = {
+  codex_usage: "codex-oauth-token",
+  antigravity_load_code_assist: "antigravity",
+  antigravity_quota_summary: "antigravity",
+  claude_code_usage: "claude-code-oauth-token",
+};
+
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
 
 interface EligibleRunScope {
@@ -55,6 +70,11 @@ interface EligibleRunScope {
   readonly userId: string;
   readonly accountId: string;
   readonly providerType: SupportedWebhookProviderType;
+}
+
+interface EligibleRunAccount {
+  readonly scope: EligibleRunScope;
+  readonly account: AccountRow;
 }
 
 type ParsedUsageObservation =
@@ -82,13 +102,17 @@ type ParsedUsageObservation =
       readonly method: CloudCodeMethod;
       readonly reason: CloudCodeReason | undefined;
       readonly effectiveObservedAtMs: number;
+    }
+  | {
+      readonly kind: "claude_success";
+      readonly usage: ParsedClaudeCodeUsageResponse;
+      readonly effectiveObservedAtMs: number;
+    }
+  | {
+      readonly kind: "claude_auth_rejected";
+      readonly httpStatus: 401 | 403;
+      readonly effectiveObservedAtMs: number;
     };
-
-function resolveEndpointProviderType(
-  endpoint: WebhookSubscriptionUsageRequest["endpoint"],
-): SupportedWebhookProviderType {
-  return endpoint === "usage" ? CODEX_PROVIDER_TYPE : ANTIGRAVITY_PROVIDER_TYPE;
-}
 
 function resolveEffectiveObservedAtMs(
   observedAtMs: number,
@@ -103,50 +127,78 @@ function resolveEffectiveObservedAtMs(
   return Math.min(observedAtMs, nowMs);
 }
 
-function parseUsageWebhookPayload(
+function parseCodexUsageWebhook(
   body: WebhookSubscriptionUsageRequest,
   effectiveObservedAtMs: number,
   nowMs: number,
 ): ParsedUsageObservation | null {
-  if (body.endpoint === "usage") {
-    if (body.httpStatus === 401) {
-      return { kind: "codex_auth_rejected", effectiveObservedAtMs };
-    }
-    if (body.httpStatus === 200 && body.responseBody !== undefined) {
-      const parsed = parseCodexUsageResponseJson(
-        body.responseBody,
-        effectiveObservedAtMs,
-        nowMs,
-      );
-      if (parsed) {
-        return { kind: "codex_success", usage: parsed, effectiveObservedAtMs };
-      }
-    }
-    return null;
+  if (body.httpStatus === 401) {
+    return { kind: "codex_auth_rejected", effectiveObservedAtMs };
   }
+  if (body.httpStatus === 200 && body.responseBody !== undefined) {
+    const parsed = parseCodexUsageResponseJson(
+      body.responseBody,
+      effectiveObservedAtMs,
+      nowMs,
+    );
+    if (parsed) {
+      return { kind: "codex_success", usage: parsed, effectiveObservedAtMs };
+    }
+  }
+  return null;
+}
 
-  if (body.endpoint === "load_code_assist") {
-    if (body.httpStatus === 403) {
+function parseClaudeUsageWebhook(
+  body: WebhookSubscriptionUsageRequest,
+  effectiveObservedAtMs: number,
+  nowMs: number,
+): ParsedUsageObservation | null {
+  if (body.httpStatus === 401 || body.httpStatus === 403) {
+    return {
+      kind: "claude_auth_rejected",
+      httpStatus: body.httpStatus,
+      effectiveObservedAtMs,
+    };
+  }
+  if (body.httpStatus === 200 && body.responseBody !== undefined) {
+    const parsed = parseClaudeCodeUsageResponseJson(body.responseBody, nowMs);
+    if (parsed) {
+      return { kind: "claude_success", usage: parsed, effectiveObservedAtMs };
+    }
+  }
+  return null;
+}
+
+function parseAntigravityLoadCodeAssistWebhook(
+  body: WebhookSubscriptionUsageRequest,
+  effectiveObservedAtMs: number,
+): ParsedUsageObservation | null {
+  if (body.httpStatus === 403) {
+    return {
+      kind: "antigravity_forbidden",
+      method: "loadCodeAssist",
+      reason: parseAntigravityCloudCodeForbiddenReason(body.responseBody),
+      effectiveObservedAtMs,
+    };
+  }
+  if (body.httpStatus === 200 && body.responseBody !== undefined) {
+    const parsed = parseAntigravityLoadCodeAssistJson(body.responseBody);
+    if (parsed.ok && parsed.planType !== null) {
       return {
-        kind: "antigravity_forbidden",
-        method: "loadCodeAssist",
-        reason: parseAntigravityCloudCodeForbiddenReason(body.responseBody),
+        kind: "antigravity_load_code_assist",
+        planType: parsed.planType,
         effectiveObservedAtMs,
       };
     }
-    if (body.httpStatus === 200 && body.responseBody !== undefined) {
-      const parsed = parseAntigravityLoadCodeAssistJson(body.responseBody);
-      if (parsed.ok && parsed.planType !== null) {
-        return {
-          kind: "antigravity_load_code_assist",
-          planType: parsed.planType,
-          effectiveObservedAtMs,
-        };
-      }
-    }
-    return null;
   }
+  return null;
+}
 
+function parseAntigravityQuotaSummaryWebhook(
+  body: WebhookSubscriptionUsageRequest,
+  effectiveObservedAtMs: number,
+  nowMs: number,
+): ParsedUsageObservation | null {
   if (body.httpStatus === 403) {
     return {
       kind: "antigravity_forbidden",
@@ -168,52 +220,79 @@ function parseUsageWebhookPayload(
   return null;
 }
 
-const loadEligibleRunScope$ = command(
+function parseUsageWebhookPayload(
+  body: WebhookSubscriptionUsageRequest,
+  effectiveObservedAtMs: number,
+  nowMs: number,
+): ParsedUsageObservation | null {
+  switch (body.endpoint) {
+    case "codex_usage": {
+      return parseCodexUsageWebhook(body, effectiveObservedAtMs, nowMs);
+    }
+    case "antigravity_load_code_assist": {
+      return parseAntigravityLoadCodeAssistWebhook(body, effectiveObservedAtMs);
+    }
+    case "antigravity_quota_summary": {
+      return parseAntigravityQuotaSummaryWebhook(
+        body,
+        effectiveObservedAtMs,
+        nowMs,
+      );
+    }
+    case "claude_code_usage": {
+      return parseClaudeUsageWebhook(body, effectiveObservedAtMs, nowMs);
+    }
+  }
+}
+
+const loadEligibleRunAccount$ = command(
   async (
     { get },
     args: {
       readonly firewallAuth: FirewallAuth;
-      readonly expectedProviderType: SupportedWebhookProviderType;
-      readonly expectedAccountId?: string;
+      readonly providerType: SupportedWebhookProviderType;
+      readonly accountId: string;
     },
     signal: AbortSignal,
-  ): Promise<EligibleRunScope | undefined> => {
-    const [run] = await get(db$)
+  ): Promise<EligibleRunAccount | undefined> => {
+    const [row] = await get(db$)
       .select({
-        orgId: activeAgentRuns.orgId,
-        userId: activeAgentRuns.userId,
-        status: activeAgentRuns.status,
-        modelProvider: activeAgentRuns.modelProvider,
-        modelProviderId: activeAgentRuns.modelProviderId,
-        modelProviderCredentialScope:
-          activeAgentRuns.modelProviderCredentialScope,
+        account: modelProviderAccounts,
       })
       .from(activeAgentRuns)
-      .where(eq(activeAgentRuns.runId, args.firewallAuth.runId))
+      .innerJoin(
+        modelProviderAccounts,
+        eq(modelProviderAccounts.id, activeAgentRuns.modelProviderId),
+      )
+      .where(
+        and(
+          eq(activeAgentRuns.runId, args.firewallAuth.runId),
+          eq(activeAgentRuns.status, "running"),
+          eq(activeAgentRuns.orgId, args.firewallAuth.orgId),
+          eq(activeAgentRuns.userId, args.firewallAuth.userId),
+          eq(activeAgentRuns.modelProvider, args.providerType),
+          eq(activeAgentRuns.modelProviderCredentialScope, "member"),
+          eq(activeAgentRuns.modelProviderId, args.accountId),
+          eq(modelProviderAccounts.orgId, args.firewallAuth.orgId),
+          eq(modelProviderAccounts.userId, args.firewallAuth.userId),
+          eq(modelProviderAccounts.type, args.providerType),
+          isNull(modelProviderAccounts.disconnectedAt),
+          eq(modelProviderAccounts.needsReconnect, false),
+        ),
+      )
       .limit(1);
     signal.throwIfAborted();
-    if (
-      !run ||
-      run.status !== "running" ||
-      run.orgId !== args.firewallAuth.orgId ||
-      run.userId !== args.firewallAuth.userId ||
-      run.modelProvider !== args.expectedProviderType ||
-      run.modelProviderCredentialScope !== "member" ||
-      !run.modelProviderId
-    ) {
-      return undefined;
-    }
-    if (
-      args.expectedAccountId !== undefined &&
-      run.modelProviderId !== args.expectedAccountId
-    ) {
+    if (!row) {
       return undefined;
     }
     return {
-      orgId: run.orgId,
-      userId: run.userId,
-      accountId: run.modelProviderId,
-      providerType: args.expectedProviderType,
+      scope: {
+        orgId: args.firewallAuth.orgId,
+        userId: args.firewallAuth.userId,
+        accountId: row.account.id,
+        providerType: args.providerType,
+      },
+      account: row.account,
     };
   },
 );
@@ -234,6 +313,7 @@ const loadConnectedProviderAccount$ = command(
           eq(modelProviderAccounts.userId, scope.userId),
           eq(modelProviderAccounts.type, scope.providerType),
           isNull(modelProviderAccounts.disconnectedAt),
+          eq(modelProviderAccounts.needsReconnect, false),
         ),
       )
       .limit(1);
@@ -256,6 +336,40 @@ function isStaleObservation(
   return watermarkMs > 0 && observedAtMs <= watermarkMs;
 }
 
+function observationFreshnessWatermarkMs(
+  parsed: ParsedUsageObservation,
+  quotaCachedAtMs: number,
+  metadataObservedAtMs: number,
+): number {
+  switch (parsed.kind) {
+    case "antigravity_load_code_assist": {
+      return metadataObservedAtMs;
+    }
+    case "antigravity_quota_summary":
+    case "claude_auth_rejected":
+    case "claude_success": {
+      return quotaCachedAtMs;
+    }
+    case "antigravity_forbidden": {
+      return parsed.method === "loadCodeAssist"
+        ? Math.max(quotaCachedAtMs, metadataObservedAtMs)
+        : quotaCachedAtMs;
+    }
+    case "codex_auth_rejected":
+    case "codex_success": {
+      return Math.max(quotaCachedAtMs, metadataObservedAtMs);
+    }
+  }
+}
+
+function isAuthRejectedObservation(parsed: ParsedUsageObservation): boolean {
+  return (
+    parsed.kind === "antigravity_forbidden" ||
+    parsed.kind === "codex_auth_rejected" ||
+    parsed.kind === "claude_auth_rejected"
+  );
+}
+
 function shouldIgnoreRunObservation(
   account: AccountRow,
   parsed: ParsedUsageObservation,
@@ -272,44 +386,18 @@ function shouldIgnoreRunObservation(
     return true;
   }
   const stored = storedSubscription(account);
-  const quotaCachedAtMs = account.subscriptionUsageCachedAt?.getTime() ?? 0;
-  const metadataObservedAtMs = stored.snapshot?.metadataObservedAtMs ?? 0;
-  switch (parsed.kind) {
-    case "antigravity_load_code_assist": {
-      return isStaleObservation(
-        parsed.effectiveObservedAtMs,
-        metadataObservedAtMs,
-      );
-    }
-    case "antigravity_quota_summary": {
-      return isStaleObservation(parsed.effectiveObservedAtMs, quotaCachedAtMs);
-    }
-    case "antigravity_forbidden": {
-      const watermarkMs =
-        parsed.method === "loadCodeAssist"
-          ? Math.max(quotaCachedAtMs, metadataObservedAtMs)
-          : quotaCachedAtMs;
-      return (
-        isRetryCooldownActive(stored, nowMs) ||
-        isStaleObservation(parsed.effectiveObservedAtMs, watermarkMs)
-      );
-    }
-    case "codex_auth_rejected": {
-      return (
-        isRetryCooldownActive(stored, nowMs) ||
-        isStaleObservation(
-          parsed.effectiveObservedAtMs,
-          Math.max(quotaCachedAtMs, metadataObservedAtMs),
-        )
-      );
-    }
-    case "codex_success": {
-      return isStaleObservation(
-        parsed.effectiveObservedAtMs,
-        Math.max(quotaCachedAtMs, metadataObservedAtMs),
-      );
-    }
+  if (
+    isAuthRejectedObservation(parsed) &&
+    isRetryCooldownActive(stored, nowMs)
+  ) {
+    return true;
   }
+  const watermarkMs = observationFreshnessWatermarkMs(
+    parsed,
+    account.subscriptionUsageCachedAt?.getTime() ?? 0,
+    stored.snapshot?.metadataObservedAtMs ?? 0,
+  );
+  return isStaleObservation(parsed.effectiveObservedAtMs, watermarkMs);
 }
 
 function buildObservedSubscription(
@@ -344,6 +432,13 @@ function buildObservedSubscription(
       startedAtMs: parsed.effectiveObservedAtMs,
     };
   }
+  if (parsed.kind === "claude_success") {
+    return {
+      snapshot: {},
+      usage: parsed.usage.subscriptionUsage,
+      startedAtMs: parsed.effectiveObservedAtMs,
+    };
+  }
   return undefined;
 }
 
@@ -368,6 +463,16 @@ function notifyPersistedUsageObservation(args: {
     });
     return;
   }
+  if (parsed.kind === "claude_auth_rejected") {
+    L.warn("claude code oauth usage returned auth error during sandbox run", {
+      upstreamStatus: parsed.httpStatus,
+      modelProviderAccountId: accountId,
+      orgId: scope.orgId,
+      providerType: scope.providerType,
+      userId: scope.userId,
+    });
+    return;
+  }
   if (
     parsed.kind === "codex_success" &&
     (updated.subscriptionUsageCache?.subscriptionResetCredits ?? 0) <= 0
@@ -384,26 +489,28 @@ const persistUsageObservation$ = command(
     { set },
     args: {
       readonly scope: EligibleRunScope;
+      readonly initialAccount: AccountRow;
       readonly parsed: ParsedUsageObservation;
       readonly nowMs: number;
     },
     signal: AbortSignal,
   ): Promise<WebhookSubscriptionUsageResponse> => {
-    const { scope, parsed, nowMs } = args;
+    const { scope, initialAccount, parsed, nowMs } = args;
     const isCodexAuthRejected = parsed.kind === "codex_auth_rejected";
     const isAuthRejected =
-      isCodexAuthRejected || parsed.kind === "antigravity_forbidden";
+      isCodexAuthRejected ||
+      parsed.kind === "antigravity_forbidden" ||
+      parsed.kind === "claude_auth_rejected";
     const observed = buildObservedSubscription(parsed);
     const cache = modelProviderAccounts.subscriptionUsageCache;
     const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
 
     for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
-      const account = await set(loadConnectedProviderAccount$, scope, signal);
-      if (
-        !account ||
-        account.needsReconnect ||
-        shouldIgnoreRunObservation(account, parsed, nowMs)
-      ) {
+      const account =
+        attempt === 0
+          ? initialAccount
+          : await set(loadConnectedProviderAccount$, scope, signal);
+      if (!account || shouldIgnoreRunObservation(account, parsed, nowMs)) {
         return { status: "ignored" };
       }
 
@@ -464,7 +571,7 @@ const persistUsageObservation$ = command(
 
 export const publishSubscriptionUsageWebhook$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly auth: FirewallAuth;
       readonly body: WebhookSubscriptionUsageRequest;
@@ -480,35 +587,6 @@ export const publishSubscriptionUsageWebhook$ = command(
       return { status: "ignored" };
     }
 
-    const expectedProviderType = resolveEndpointProviderType(
-      args.body.endpoint,
-    );
-    const scope = await set(
-      loadEligibleRunScope$,
-      {
-        firewallAuth: args.auth,
-        expectedProviderType,
-        expectedAccountId: args.body.accountId,
-      },
-      signal,
-    );
-    if (!scope) {
-      return { status: "ignored" };
-    }
-
-    const featureSwitchContext = await get(
-      userFeatureSwitchContext(scope.orgId, scope.userId),
-    );
-    signal.throwIfAborted();
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
-        featureSwitchContext,
-      )
-    ) {
-      return { status: "ignored" };
-    }
-
     const parsed = parseUsageWebhookPayload(
       args.body,
       effectiveObservedAtMs,
@@ -518,9 +596,46 @@ export const publishSubscriptionUsageWebhook$ = command(
       return { status: "ignored" };
     }
 
+    const providerType = ENDPOINT_PROVIDER_TYPES[args.body.endpoint];
+    const eligible = await set(
+      loadEligibleRunAccount$,
+      {
+        firewallAuth: args.auth,
+        providerType,
+        accountId: args.body.accountId,
+      },
+      signal,
+    );
+    if (
+      !eligible ||
+      shouldIgnoreRunObservation(eligible.account, parsed, nowMs)
+    ) {
+      return { status: "ignored" };
+    }
+
+    const featureSwitchContext = await set(
+      loadUserFeatureSwitchContext$,
+      eligible.scope.orgId,
+      eligible.scope.userId,
+      signal,
+    );
+    if (
+      !isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        featureSwitchContext,
+      )
+    ) {
+      return { status: "ignored" };
+    }
+
     return await set(
       persistUsageObservation$,
-      { scope, parsed, nowMs },
+      {
+        scope: eligible.scope,
+        initialAccount: eligible.account,
+        parsed,
+        nowMs,
+      },
       signal,
     );
   },

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
+import { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/contracts/claude-code-device-auth";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   personalModelProviderAccountsByIdContract,
@@ -27,7 +28,10 @@ import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org"
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { featureSwitchesRoutes } from "../feature-switches";
-import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
+import {
+  antigravityDeviceAuthRoutes,
+  claudeCodeDeviceAuthRoutes,
+} from "../model-provider-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import {
   meModelProvidersListRoutes,
@@ -69,9 +73,13 @@ const ANTIGRAVITY_LOAD_CODE_ASSIST_URL =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
 const ANTIGRAVITY_QUOTA_SUMMARY_URL =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
+const CLAUDE_TOKEN_URL = "https://platform.claude.com/v1/oauth/token";
+const CLAUDE_PROFILE_URL = "https://api.anthropic.com/api/oauth/profile";
+const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 
 const routes = Object.freeze([
   ...antigravityDeviceAuthRoutes,
+  ...claudeCodeDeviceAuthRoutes,
   ...featureSwitchesRoutes,
   ...meModelProvidersListRoutes,
   ...meThirdPartySubscriptionsListRoutes,
@@ -382,7 +390,7 @@ describe("Unified MITM subscription usage webhook", () => {
       expect(execution.featureFlags).toBeUndefined();
       const validBody: WebhookSubscriptionUsageRequest = {
         accountId: accountA.providerId,
-        endpoint: "usage",
+        endpoint: "codex_usage",
         observedAtMs: now(),
         httpStatus: 200,
         responseBody: makeChatgptUsageJson({ baseMs: now() }),
@@ -431,7 +439,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: accountBId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({
@@ -441,26 +449,37 @@ describe("Unified MITM subscription usage webhook", () => {
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
-      // Non-usage endpoints are rejected by the strict webhook schema.
-      await accept(
-        app()(webhookSubscriptionUsageContract).publish({
-          headers: { authorization: `Bearer ${execution.firewallToken}` },
-          body: {
-            accountId: accountA.providerId,
-            endpoint: "reset_credit_details" as "usage",
-            observedAtMs: now(),
-            httpStatus: 200,
-            responseBody: JSON.stringify({ credits: [] }),
-          },
-        }),
-        [400],
-      );
+      // Non-usage endpoints and missing required accountId are rejected by the
+      // strict webhook schema with 400.
+      const malformedSchemaBodies: readonly Record<string, unknown>[] = [
+        {
+          accountId: accountA.providerId,
+          endpoint: "reset_credit_details",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: JSON.stringify({ credits: [] }),
+        },
+        {
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+        },
+      ];
+      for (const badBody of malformedSchemaBodies) {
+        await accept(
+          app()(webhookSubscriptionUsageContract).publish({
+            headers: { authorization: `Bearer ${execution.firewallToken}` },
+            body: badBody as WebhookSubscriptionUsageRequest,
+          }),
+          [400],
+        );
+      }
 
       // Run bound to A publishes strictly to A.
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: accountA.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({
@@ -553,7 +572,7 @@ describe("Unified MITM subscription usage webhook", () => {
 
       const published = await publishUsage(run1.execution.firewallToken, {
         accountId: account.providerId,
-        endpoint: "usage",
+        endpoint: "codex_usage",
         observedAtMs: now(),
         httpStatus: 200,
         responseBody: makeChatgptUsageJson({
@@ -601,7 +620,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: now(),
           httpStatus: 401,
         }),
@@ -619,7 +638,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({ baseMs: now() }),
@@ -680,41 +699,41 @@ describe("Unified MITM subscription usage webhook", () => {
       const invalidPayloads: readonly WebhookSubscriptionUsageRequest[] = [
         {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
         },
         {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: "not-json",
         },
         {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: "[1,2,3]",
         },
         {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: "{}",
         },
         {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: JSON.stringify({ rate_limit: { primary_window: {} } }),
         },
         {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: JSON.stringify({
@@ -729,20 +748,20 @@ describe("Unified MITM subscription usage webhook", () => {
         },
         {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 500,
         },
         {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t - FIVE_MINUTES_MS - 1,
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({ baseMs: t }),
         },
         {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t + 61_000,
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({ baseMs: t }),
@@ -758,7 +777,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({
@@ -774,7 +793,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({ baseMs: t, fiveHourUsed: 15 }),
@@ -796,7 +815,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({
@@ -819,7 +838,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 401,
         }),
@@ -827,7 +846,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t + 1000,
           httpStatus: 401,
         }),
@@ -883,7 +902,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: JSON.stringify({
@@ -906,7 +925,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t - 1000,
           httpStatus: 200,
           responseBody: JSON.stringify({
@@ -930,7 +949,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: JSON.stringify({
@@ -971,7 +990,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: beforeResetMs,
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({
@@ -985,7 +1004,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({ baseMs: t, fiveHourUsed: 5 }),
@@ -1015,7 +1034,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: beforeReconnectMs,
           httpStatus: 401,
         }),
@@ -1025,7 +1044,7 @@ describe("Unified MITM subscription usage webhook", () => {
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: t + 1000,
           httpStatus: 401,
         }),
@@ -1287,7 +1306,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
-          endpoint: "load_code_assist",
+          endpoint: "antigravity_load_code_assist",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeAntigravityLoadCodeAssistJson({
@@ -1302,7 +1321,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
-          endpoint: "load_code_assist",
+          endpoint: "antigravity_load_code_assist",
           observedAtMs: t - 500,
           httpStatus: 403,
         }),
@@ -1312,7 +1331,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
-          endpoint: "quota_summary",
+          endpoint: "antigravity_quota_summary",
           observedAtMs: t + 200,
           httpStatus: 200,
           responseBody: makeAntigravityQuotaSummaryJson({
@@ -1351,7 +1370,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "quota_summary",
+          endpoint: "antigravity_quota_summary",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeAntigravityQuotaSummaryJson({
@@ -1363,7 +1382,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "load_code_assist",
+          endpoint: "antigravity_load_code_assist",
           observedAtMs: t - 1000,
           httpStatus: 200,
           responseBody: makeAntigravityLoadCodeAssistJson({
@@ -1388,7 +1407,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       const concurrentResults = await Promise.all([
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "load_code_assist",
+          endpoint: "antigravity_load_code_assist",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeAntigravityLoadCodeAssistJson({
@@ -1398,7 +1417,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         }),
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "quota_summary",
+          endpoint: "antigravity_quota_summary",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeAntigravityQuotaSummaryJson({
@@ -1424,7 +1443,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "load_code_assist",
+          endpoint: "antigravity_load_code_assist",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeAntigravityLoadCodeAssistJson({
@@ -1436,7 +1455,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "quota_summary",
+          endpoint: "antigravity_quota_summary",
           observedAtMs: t,
           httpStatus: 401,
         }),
@@ -1448,7 +1467,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "quota_summary",
+          endpoint: "antigravity_quota_summary",
           observedAtMs: t,
           httpStatus: 403,
           responseBody: JSON.stringify({
@@ -1470,7 +1489,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "quota_summary",
+          endpoint: "antigravity_quota_summary",
           observedAtMs: t,
           httpStatus: 403,
         }),
@@ -1482,7 +1501,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "load_code_assist",
+          endpoint: "antigravity_load_code_assist",
           observedAtMs: t,
           httpStatus: 200,
           responseBody: makeAntigravityLoadCodeAssistJson({
@@ -1530,7 +1549,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
-          endpoint: "quota_summary",
+          endpoint: "antigravity_quota_summary",
           observedAtMs: t + 1000,
           httpStatus: 200,
           responseBody: makeAntigravityQuotaSummaryJson({
@@ -1584,7 +1603,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccountA,
-          endpoint: "usage",
+          endpoint: "codex_usage",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: makeChatgptUsageJson({ baseMs: now() }),
@@ -1593,7 +1612,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(codexRun.execution.firewallToken, {
           accountId: codexAccount.providerId,
-          endpoint: "load_code_assist",
+          endpoint: "antigravity_load_code_assist",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: makeAntigravityLoadCodeAssistJson({
@@ -1622,7 +1641,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccountB,
-          endpoint: "load_code_assist",
+          endpoint: "antigravity_load_code_assist",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: makeAntigravityLoadCodeAssistJson({
@@ -1636,7 +1655,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccountA,
-          endpoint: "load_code_assist",
+          endpoint: "antigravity_load_code_assist",
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: makeAntigravityLoadCodeAssistJson({
@@ -1657,13 +1676,642 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       await expect(
         publishUsage(agyRun.execution.firewallToken, {
           accountId: agyAccountA,
-          endpoint: "load_code_assist",
+          endpoint: "antigravity_load_code_assist",
           observedAtMs: now() + 1000,
           httpStatus: 200,
           responseBody: makeAntigravityLoadCodeAssistJson({
             id: "g1-ultra-tier",
             name: "Google AI Ultra",
           }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+    },
+  );
+});
+
+function makeClaudeUsageJson(options: {
+  readonly sessionPercent: number;
+  readonly weeklyPercent: number;
+  readonly fiveHourResetAt: string;
+  readonly weeklyResetAt: string;
+  readonly modelPercent?: number;
+  readonly legacyOnly?: boolean;
+}): string {
+  if (options.legacyOnly) {
+    return JSON.stringify({
+      five_hour: {
+        utilization: options.sessionPercent,
+        resets_at: options.fiveHourResetAt,
+      },
+      seven_day: {
+        utilization: options.weeklyPercent,
+        resets_at: options.weeklyResetAt,
+      },
+    });
+  }
+  return JSON.stringify({
+    five_hour: {
+      utilization: options.sessionPercent,
+      resets_at: options.fiveHourResetAt,
+    },
+    seven_day: {
+      utilization: options.weeklyPercent,
+      resets_at: options.weeklyResetAt,
+    },
+    limits: [
+      {
+        kind: "session",
+        percent: options.sessionPercent,
+        resets_at: options.fiveHourResetAt,
+      },
+      {
+        kind: "weekly_all",
+        percent: options.weeklyPercent,
+        resets_at: options.weeklyResetAt,
+      },
+      ...(options.modelPercent === undefined
+        ? []
+        : [
+            {
+              kind: "weekly_scoped",
+              is_active: false,
+              percent: options.modelPercent,
+              resets_at: options.weeklyResetAt,
+              scope: {
+                model: {
+                  id: "claude-opus-5",
+                  display_name: "Opus",
+                },
+              },
+            },
+          ]),
+    ],
+  });
+}
+
+async function setupClaudeRunEnvironment(options: {
+  readonly enableSandboxSubscriptionUsage: boolean;
+}) {
+  mockSecretKmsHttp();
+  mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+  const actor = bdd.user({
+    orgId: createUniqueStaffOrgIdFixture(),
+    orgRole: "org:admin",
+  });
+  chatCallbacks.acceptChatObjectStorage();
+  runsApi.acceptStorageDownloads();
+  runsApi.acceptTelemetryIngest();
+  chatCallbacks.disableVapid();
+  const runnerId = randomUUID();
+  const runnerHostname = `claude-sandbox-usage-${runnerId.slice(0, 8)}.runner.vm0.ai`;
+  let heartbeatSequence = 1;
+  const runnerGroup = await runsApi.configureRunnerGroup({
+    runnerIdentity: { runnerId, heartbeatGeneration: 1 },
+    hostname: runnerHostname,
+    heartbeat: { snapshotSequence: heartbeatSequence },
+  });
+  await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
+  await setFeatureSwitches(actor, {
+    [FeatureSwitchKey.SandboxSubscriptionUsage]:
+      options.enableSandboxSubscriptionUsage,
+  });
+  const tokens = new Map<string, string>();
+  registerRunCleanup(actor, tokens);
+  return {
+    actor,
+    tokens,
+    ephemeralUrl: `https://${runnerHostname}/runners/${runnerId}/control/ephemeral-tasks`,
+    refreshRunnerHeartbeat: async () => {
+      heartbeatSequence += 1;
+      await runsApi.registerDirectRunner(runnerGroup, {
+        runnerIdentity: { runnerId, heartbeatGeneration: 1 },
+        hostname: runnerHostname,
+        heartbeat: { snapshotSequence: heartbeatSequence },
+      });
+    },
+  };
+}
+
+async function connectClaudeAccount(
+  actor: ApiTestUser,
+  options: {
+    readonly accountUuid: string;
+    readonly email: string;
+    readonly orgUuid?: string;
+    readonly orgName?: string;
+    readonly rateLimitTier?: string;
+    readonly mode?: "add" | "reconnect";
+    readonly modelProviderId?: string;
+  },
+): Promise<string> {
+  server.use(
+    http.post(CLAUDE_TOKEN_URL, () => {
+      return HttpResponse.json({
+        access_token: `sk-ant-oat01-${options.accountUuid}`,
+      });
+    }),
+    http.get(CLAUDE_PROFILE_URL, () => {
+      return HttpResponse.json({
+        account: {
+          uuid: options.accountUuid,
+          email: options.email,
+          has_claude_max: true,
+          has_claude_pro: false,
+        },
+        organization: {
+          uuid: options.orgUuid ?? `org-${options.accountUuid}`,
+          name: options.orgName ?? "Ultra Workspace",
+          organization_type: "claude_max",
+          rate_limit_tier: options.rateLimitTier ?? "default_claude_max_20x",
+        },
+      });
+    }),
+  );
+  mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+  const deviceApi = app()(claudeCodeDeviceAuthContract);
+  const started = await accept(
+    deviceApi.start({
+      headers: userHeaders,
+      body: {
+        scope: "personal",
+        ...(options.mode ? { mode: options.mode } : {}),
+        ...(options.modelProviderId
+          ? { modelProviderId: options.modelProviderId }
+          : {}),
+      },
+    }),
+    [200],
+  );
+  const state =
+    new URL(started.body.browserUrl).searchParams.get("state") ?? "";
+  const completed = await accept(
+    deviceApi.complete({
+      headers: userHeaders,
+      body: {
+        sessionToken: started.body.sessionToken,
+        authorizationCode: `code-${options.accountUuid}#${state}`,
+      },
+    }),
+    [200],
+  );
+  return completed.body.provider.id;
+}
+
+async function launchClaudeRun(
+  actor: ApiTestUser,
+  tokens: Map<string, string>,
+  prompt: string,
+) {
+  const launched = await chat.sendAndLaunch(actor, {
+    prompt,
+    model: "claude-fable-5-1",
+  });
+  const execution = await runsApi.executionInput(launched.runId);
+  tokens.set(launched.runId, execution.sandboxToken);
+  return { runId: launched.runId, execution };
+}
+
+describe("Claude Code running-sandbox subscription usage webhooks", () => {
+  afterEach(() => {
+    clearMockNow();
+  });
+
+  it(
+    "handles due-only separate usage firewall admission, verified plan preservation, CAS staleness, 401/403 cooldown, and rollback",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = Date.UTC(2030, 8, 1, 10, 0, 0);
+      mockNow(start);
+      const { actor, tokens, ephemeralUrl, refreshRunnerHeartbeat } =
+        await setupClaudeRunEnvironment({
+          enableSandboxSubscriptionUsage: true,
+        });
+
+      let ephemeralCalls = 0;
+      let directUsageCalls = 0;
+      let directUsageSucceeds = false;
+      const fiveHourResetAt = new Date(start + 3 * 3_600_000).toISOString();
+      const weeklyResetAt = new Date(start + 4 * 24 * 3_600_000).toISOString();
+
+      server.use(
+        http.post(ephemeralUrl, () => {
+          ephemeralCalls += 1;
+          return HttpResponse.json({}, { status: 500 });
+        }),
+        http.get(CLAUDE_USAGE_URL, () => {
+          directUsageCalls += 1;
+          if (!directUsageSucceeds) {
+            return HttpResponse.json({}, { status: 500 });
+          }
+          return HttpResponse.json({
+            five_hour: {
+              utilization: 60,
+              resets_at: new Date(now() + 3_600_000).toISOString(),
+            },
+            seven_day: {
+              utilization: 35,
+              resets_at: new Date(now() + 2 * 24 * 3_600_000).toISOString(),
+            },
+          });
+        }),
+      );
+
+      const accountId = await connectClaudeAccount(actor, {
+        accountUuid: "claude-acct-1",
+        email: "ultra@example.com",
+        orgName: "Ultra Workspace",
+        rateLimitTier: "default_claude_max_20x",
+      });
+      ephemeralCalls = 0;
+      directUsageCalls = 0;
+
+      // Empty cache -> due-only admission attaches separate model-provider:claude-code-oauth-usage
+      // firewall while keeping model-provider:claude-code-oauth-token untouched.
+      const run1 = await launchClaudeRun(actor, tokens, "Claude usage run 1");
+      expect(run1.execution.cliAgentType).toBe("claude-code");
+      expect(
+        run1.execution.networkPolicies?.[
+          "model-provider:claude-code-oauth-usage"
+        ],
+      ).toStrictEqual({
+        allow: ["claude-code:oauth-usage"],
+        ask: [],
+        deny: [],
+        unknownPolicy: "deny",
+      });
+      expect(
+        run1.execution.networkPolicies?.[
+          "model-provider:claude-code-oauth-token"
+        ],
+      ).toMatchObject({
+        unknownPolicy: "allow",
+      });
+      expect(
+        run1.execution.networkPolicies?.[
+          "model-provider:claude-code-oauth-token"
+        ]?.allow,
+      ).not.toContain("claude-code:oauth-usage");
+      expect(run1.execution.featureFlags).toStrictEqual({
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+      });
+
+      // Publish structured 200 -> updates quota and preserves verified planType/email/workspace.
+      let t = start + 1000;
+      mockNow(t);
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId,
+          endpoint: "claude_code_usage",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: makeClaudeUsageJson({
+            sessionPercent: 25,
+            weeklyPercent: 40,
+            fiveHourResetAt,
+            weeklyResetAt,
+            modelPercent: 15,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      const afterFirstPublish = await listSubscription(actor, accountId);
+      expect(ephemeralCalls).toBe(0);
+      expect(directUsageCalls).toBe(0);
+      expect(afterFirstPublish).toMatchObject({
+        planType: "ultra",
+        accountEmail: "ultra@example.com",
+        workspaceName: "Ultra Workspace",
+        subscriptionUsage: {
+          fiveHour: {
+            usedPercent: 25,
+            remainingPercent: 75,
+            resetAt: fiveHourResetAt,
+          },
+          weekly: {
+            usedPercent: 40,
+            remainingPercent: 60,
+            resetAt: weeklyResetAt,
+          },
+          modelWindows: [
+            {
+              key: "claude-opus-5",
+              label: "Opus",
+              usedPercent: 15,
+              remainingPercent: 85,
+            },
+          ],
+        },
+        subscriptionUsageCachedAt: new Date(t).toISOString(),
+      });
+
+      // Fresh cache -> next run omits model-provider:claude-code-oauth-usage and _sandboxSubscriptionUsage.
+      const run2 = await launchClaudeRun(actor, tokens, "Claude usage run 2");
+      expect(
+        run2.execution.networkPolicies?.[
+          "model-provider:claude-code-oauth-usage"
+        ],
+      ).toBeUndefined();
+      expect(run2.execution.featureFlags).toBeUndefined();
+
+      // Stale delivery older than published observedAtMs is ignored via CAS.
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId,
+          endpoint: "claude_code_usage",
+          observedAtMs: t - 500,
+          httpStatus: 200,
+          responseBody: makeClaudeUsageJson({
+            sessionPercent: 99,
+            weeklyPercent: 99,
+            fiveHourResetAt,
+            weeklyResetAt,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // Newer legacy-only 0% payload updates quota and still preserves verified planType.
+      t += 10_000;
+      mockNow(t);
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "claude_code_usage",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: makeClaudeUsageJson({
+            sessionPercent: 0,
+            weeklyPercent: 0,
+            fiveHourResetAt,
+            weeklyResetAt,
+            legacyOnly: true,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+      await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+        planType: "ultra",
+        subscriptionUsage: {
+          fiveHour: { usedPercent: 0, remainingPercent: 100 },
+          weekly: { usedPercent: 0, remainingPercent: 100 },
+        },
+      });
+
+      // 401 arms 60m cooldown without clearing cached quota or verified planType; duplicate 403 is ignored.
+      t += 2000;
+      mockNow(t);
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "claude_code_usage",
+          observedAtMs: t,
+          httpStatus: 401,
+        }),
+      ).resolves.toStrictEqual({ status: "auth_rejected" });
+      t += 1000;
+      mockNow(t);
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "claude_code_usage",
+          observedAtMs: t,
+          httpStatus: 403,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // Still fresh within 5m: returns preserved cached quota & ultra plan without any reads.
+      const freshDuringCooldown = await listSubscription(actor, accountId);
+      expect(ephemeralCalls).toBe(0);
+      expect(directUsageCalls).toBe(0);
+      expect(freshDuringCooldown).toMatchObject({
+        planType: "ultra",
+        subscriptionUsage: { fiveHour: { usedPercent: 0 } },
+      });
+
+      // Past 5m TTL during 60m cooldown: suppresses both Run usage admission and list EphemeralTask calls.
+      t += FIVE_MINUTES_MS + 10_000;
+      mockNow(t);
+      await refreshRunnerHeartbeat();
+      const runCooldown = await launchClaudeRun(
+        actor,
+        tokens,
+        "Claude cooldown run",
+      );
+      expect(
+        runCooldown.execution.networkPolicies?.[
+          "model-provider:claude-code-oauth-usage"
+        ],
+      ).toBeUndefined();
+      expect(runCooldown.execution.featureFlags).toBeUndefined();
+
+      const staleDuringCooldown = await listSubscription(actor, accountId);
+      expect(ephemeralCalls).toBe(0);
+      expect(directUsageCalls).toBe(0);
+      expect(staleDuringCooldown).toMatchObject({
+        planType: "ultra",
+        subscriptionUsage: null,
+      });
+
+      // After 60m cooldown expires, 403 also arms cooldown cleanly.
+      t += 65 * 60_000;
+      mockNow(t);
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "claude_code_usage",
+          observedAtMs: t,
+          httpStatus: 403,
+        }),
+      ).resolves.toStrictEqual({ status: "auth_rejected" });
+
+      // Disabling _sandboxSubscriptionUsage ignores webhooks and rolls back immediately to direct reads.
+      await setFeatureSwitches(actor, {
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
+      });
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "claude_code_usage",
+          observedAtMs: t + 1000,
+          httpStatus: 200,
+          responseBody: makeClaudeUsageJson({
+            sessionPercent: 50,
+            weeklyPercent: 50,
+            fiveHourResetAt,
+            weeklyResetAt,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      directUsageSucceeds = true;
+      mockNow(t + 65 * 60_000);
+      const rolledBack = await listSubscription(actor, accountId);
+      expect(ephemeralCalls).toBe(0);
+      expect(directUsageCalls).toBe(1);
+      expect(rolledBack).toMatchObject({
+        planType: "ultra",
+        subscriptionUsage: {
+          fiveHour: { usedPercent: 60, remainingPercent: 40 },
+          weekly: { usedPercent: 35, remainingPercent: 65 },
+        },
+      });
+    },
+  );
+
+  it(
+    "enforces cross-provider endpoint isolation, A->B switch isolation, and post-completion rejection for Claude Code",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = Date.UTC(2030, 8, 2, 10, 0, 0);
+      mockNow(start);
+      const { actor, tokens, ephemeralUrl } = await setupClaudeRunEnvironment({
+        enableSandboxSubscriptionUsage: true,
+      });
+      mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
+      mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
+      await setFeatureSwitches(actor, {
+        [FeatureSwitchKey.GeminiAntigravity]: true,
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+      });
+      server.use(
+        http.post(ephemeralUrl, () => {
+          return HttpResponse.json({}, { status: 500 });
+        }),
+      );
+
+      const codexAccount = await createCodexAccount(
+        actor,
+        "ws-claude-cross-check",
+      );
+      const agyAccount = await connectAntigravityAccount(actor, {
+        googleId: "agy-claude-cross-1",
+        email: "agy-cross@gmail.com",
+        failInitialCloudCode: true,
+      });
+      const claudeAccountA = await connectClaudeAccount(actor, {
+        accountUuid: "claude-iso-a",
+        email: "a@claude.example",
+        orgName: "Org A",
+      });
+
+      const [codexRun, agyRun, claudeRun] = await Promise.all([
+        launchCodexRun(actor, tokens, "Cross-provider Codex run"),
+        launchAntigravityRun(actor, tokens, "Cross-provider Antigravity run"),
+        launchClaudeRun(actor, tokens, "Cross-provider Claude run"),
+      ]);
+
+      const fiveHourResetAt = new Date(start + 3 * 3_600_000).toISOString();
+      const weeklyResetAt = new Date(start + 4 * 24 * 3_600_000).toISOString();
+      const claudeBody = makeClaudeUsageJson({
+        sessionPercent: 20,
+        weeklyPercent: 30,
+        fiveHourResetAt,
+        weeklyResetAt,
+      });
+
+      // Cross-provider endpoints are rejected cleanly in both directions.
+      await expect(
+        publishUsage(codexRun.execution.firewallToken, {
+          accountId: codexAccount.providerId,
+          endpoint: "claude_code_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: claudeBody,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(agyRun.execution.firewallToken, {
+          accountId: agyAccount,
+          endpoint: "claude_code_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: claudeBody,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(claudeRun.execution.firewallToken, {
+          accountId: claudeAccountA,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({ baseMs: now() }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(claudeRun.execution.firewallToken, {
+          accountId: claudeAccountA,
+          endpoint: "antigravity_load_code_assist",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeAntigravityLoadCodeAssistJson({
+            id: "g1-pro-tier",
+            name: "Google AI Pro",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(claudeRun.execution.firewallToken, {
+          accountId: claudeAccountA,
+          endpoint: "antigravity_quota_summary",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeAntigravityQuotaSummaryJson({
+            remainingFraction: 0.5,
+            resetTime: fiveHourResetAt,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // Connect Account B and activate it -> Run bound to A cannot publish to B.
+      const claudeAccountB = await connectClaudeAccount(actor, {
+        accountUuid: "claude-iso-b",
+        email: "b@claude.example",
+        orgName: "Org B",
+        mode: "add",
+      });
+      mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+      await accept(
+        app()(personalModelProviderAccountsByIdContract).activate({
+          headers: userHeaders,
+          params: { id: claudeAccountB },
+          body: {},
+        }),
+        [200],
+      );
+      await expect(
+        publishUsage(claudeRun.execution.firewallToken, {
+          accountId: claudeAccountB,
+          endpoint: "claude_code_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: claudeBody,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // Bound run publishes strictly to Account A, then rejects post-completion deliveries.
+      await expect(
+        publishUsage(claudeRun.execution.firewallToken, {
+          accountId: claudeAccountA,
+          endpoint: "claude_code_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: claudeBody,
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      await webhooks.requestAgentComplete(
+        { runId: claudeRun.runId, exitCode: 0 },
+        { authorization: `Bearer ${claudeRun.execution.sandboxToken}` },
+        [200],
+      );
+      tokens.delete(claudeRun.runId);
+      await flushWaitUntilForTest();
+
+      await expect(
+        publishUsage(claudeRun.execution.firewallToken, {
+          accountId: claudeAccountA,
+          endpoint: "claude_code_usage",
+          observedAtMs: now() + 1000,
+          httpStatus: 200,
+          responseBody: claudeBody,
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
     },
