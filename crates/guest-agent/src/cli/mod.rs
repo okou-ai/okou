@@ -1370,7 +1370,7 @@ async fn execute_cli_inner(
 
     let claude_subscription_usage_trigger =
         runtime.should_trigger_claude_subscription_usage().then(|| {
-            crate::subscription_usage::BackgroundClaudeUsageTrigger::start(
+            crate::subscription_usage::BackgroundUsageTrigger::start_claude(
                 workload_containment.cloned(),
             )
         });

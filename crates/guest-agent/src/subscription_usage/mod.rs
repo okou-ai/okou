@@ -10,6 +10,7 @@
 mod antigravity;
 mod claude;
 mod codex;
+mod process;
 mod workspace;
 
 use std::ffi::OsString;
@@ -37,102 +38,55 @@ const RUNNING_SANDBOX_TRIGGER_TIMEOUT: Duration = Duration::from_secs(14);
 const RUNNING_SANDBOX_CLEANUP_GRACE: Duration = Duration::from_secs(1);
 
 pub(crate) fn has_test_codex_binary_override() -> bool {
-    #[cfg(debug_assertions)]
-    {
-        codex::has_test_codex_binary_override()
-    }
-    #[cfg(not(debug_assertions))]
-    {
-        false
-    }
+    process::has_test_binary_override(codex::TEST_CODEX_BIN_ENV)
 }
 
 pub(crate) fn has_test_claude_binary_override() -> bool {
-    #[cfg(debug_assertions)]
-    {
-        claude::has_test_claude_binary_override()
-    }
-    #[cfg(not(debug_assertions))]
-    {
-        false
-    }
+    process::has_test_binary_override(claude::TEST_CLAUDE_BIN_ENV)
 }
 
-/// Best-effort background Codex usage trigger scoped to one running sandbox turn.
+/// Best-effort background subscription-usage trigger scoped to one running
+/// sandbox turn.
 ///
-/// Spawns the isolated probe once in the background and ignores its output so
-/// the host MITM proxy observes the upstream `/wham/usage` response. Always
+/// Spawns the isolated provider probe once in the background and ignores its
+/// output so the host MITM proxy observes the upstream usage response. Always
 /// call [`Self::cancel_and_cleanup`] before exiting the turn; `Drop` remains a
 /// synchronous cancellation safety net.
-pub(crate) struct BackgroundCodexUsageTrigger {
+pub(crate) struct BackgroundUsageTrigger {
     cancel: CancellationToken,
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
-impl BackgroundCodexUsageTrigger {
-    pub(crate) fn start(containment: Option<WorkloadContainment>) -> Self {
-        let cancel = CancellationToken::new();
-        let task_cancel = cancel.clone();
+impl BackgroundUsageTrigger {
+    pub(crate) fn start_codex(containment: Option<WorkloadContainment>) -> Self {
         let request = CodexSubscriptionUsageRequest {
             account_id: None,
             exclude_reset_credit_details: true,
             timeout: RUNNING_SANDBOX_TRIGGER_TIMEOUT,
             proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
         };
-        let task = tokio::spawn(async move {
-            let _ = codex::trigger(&request, containment.as_ref(), task_cancel).await;
-        });
-        Self {
-            cancel,
-            task: Some(task),
-        }
+        Self::spawn(|cancel| async move {
+            let _ = codex::trigger(&request, containment.as_ref(), cancel).await;
+        })
     }
 
-    pub(crate) async fn cancel_and_cleanup(mut self) {
-        self.cancel.cancel();
-        if let Some(mut task) = self.task.take()
-            && tokio::time::timeout(RUNNING_SANDBOX_CLEANUP_GRACE, &mut task)
-                .await
-                .is_err()
-        {
-            task.abort();
-            let _ = task.await;
-        }
-    }
-}
-
-impl Drop for BackgroundCodexUsageTrigger {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-        if let Some(task) = self.task.take() {
-            task.abort();
-        }
-    }
-}
-
-/// Best-effort background Claude Code usage trigger scoped to one running
-/// sandbox turn.
-///
-/// Spawns the isolated `/usage` probe once in the background and ignores its
-/// output so the host MITM proxy observes the upstream `/api/oauth/usage`
-/// response. Always call [`Self::cancel_and_cleanup`] before exiting the turn;
-/// `Drop` remains a synchronous cancellation safety net.
-pub(crate) struct BackgroundClaudeUsageTrigger {
-    cancel: CancellationToken,
-    task: Option<tokio::task::JoinHandle<()>>,
-}
-
-impl BackgroundClaudeUsageTrigger {
-    pub(crate) fn start(containment: Option<WorkloadContainment>) -> Self {
-        let cancel = CancellationToken::new();
-        let task_cancel = cancel.clone();
+    pub(crate) fn start_claude(containment: Option<WorkloadContainment>) -> Self {
         let request = ClaudeSubscriptionUsageRequest {
             timeout: RUNNING_SANDBOX_TRIGGER_TIMEOUT,
             proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
         };
-        let task = tokio::spawn(async move {
-            let _ = claude::trigger(&request, containment.as_ref(), task_cancel).await;
-        });
+        Self::spawn(|cancel| async move {
+            let _ = claude::trigger(&request, containment.as_ref(), cancel).await;
+        })
+    }
+
+    fn spawn<F, Fut>(build_task: F) -> Self
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(build_task(cancel.clone()));
         Self {
             cancel,
             task: Some(task),
@@ -152,7 +106,7 @@ impl BackgroundClaudeUsageTrigger {
     }
 }
 
-impl Drop for BackgroundClaudeUsageTrigger {
+impl Drop for BackgroundUsageTrigger {
     fn drop(&mut self) {
         self.cancel.cancel();
         if let Some(task) = self.task.take() {
