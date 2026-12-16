@@ -621,7 +621,7 @@ function useDeviceHistoryItem(device: RemoteDeviceDirectoryItem) {
             pageSignal,
           ),
           Reason.DomCallback,
-          "open device access history",
+          "open device audit logs",
         );
       }}
     >

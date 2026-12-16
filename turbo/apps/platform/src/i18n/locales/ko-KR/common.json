@@ -589,7 +589,8 @@
       "permissionChanged": "권한 업데이트됨",
       "requestCompleted": "커넥터 요청 완료",
       "sessionEnded": "원격 세션 종료됨",
-      "sessionStarted": "원격 세션 시작됨"
+      "sessionStarted": "원격 세션 시작됨",
+      "verificationChecked": "본인 인증"
     },
     "actors": {
       "system": "시스템",
@@ -606,7 +607,7 @@
       "yesterday": "어제, {{date}}"
     },
     "deletedMarker": "삭제됨",
-    "description": "접근을 허용한 커넥터 권한, 계정, 기기입니다. 이 워크스페이스에서의 내 활동만 표시됩니다.",
+    "description": "이 워크스페이스에서의 본인 인증, 커넥터 권한, 계정 및 기기 접근 기록입니다.",
     "detail": {
       "access": "액세스",
       "accessAllowed": "허용됨",
@@ -651,7 +652,9 @@
       "permissionGranted": "권한 부여됨",
       "permissionsGranted": "권한 {{total}}개 부여됨",
       "requestBlocked": "커넥터 요청 차단됨",
-      "requestFailed": "커넥터 요청 실패"
+      "requestFailed": "커넥터 요청 실패",
+      "verificationRequired": "인증 필요",
+      "verified": "본인 인증 완료"
     },
     "fallbacks": {
       "connector": "커넥터",
@@ -703,12 +706,27 @@
       "last30Days": "지난 30일",
       "last7Days": "지난 7일"
     },
-    "title": "접근 권한 기록",
+    "title": "감사 로그",
     "upgrade": {
       "action": "Team으로 업그레이드",
       "description": "현재 요금제에서는 최근 이벤트 3개만 표시됩니다.",
       "memberHint": "워크스페이스 관리자에게 Team으로 업그레이드해 달라고 요청하세요.",
-      "title": "전체 접근 권한 기록 보기"
+      "title": "모든 감사 로그 보기"
+    },
+    "verification": {
+      "accountAccess": "계정 접근",
+      "bankingGrant": "뱅킹 승인",
+      "cliApproval": "CLI 기기 승인",
+      "connectionApproval": "연결 승인",
+      "connectorAuthorization": "커넥터 승인",
+      "connectorPermissions": "커넥터 권한",
+      "deviceAccess": "기기 접근",
+      "deviceSharing": "기기 공유",
+      "disableVerification": "본인 인증 끄기",
+      "oauthConsent": "OAuth 동의 화면",
+      "remoteDesktop": "원격 데스크톱",
+      "serviceAccess": "기기 서비스 접근",
+      "terminal": "터미널"
     }
   },
   "auth": {

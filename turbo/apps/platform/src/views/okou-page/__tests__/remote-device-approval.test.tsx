@@ -1667,9 +1667,9 @@ test("an offline node opens last seen information and its history stays scoped t
     return respond(200, { events: [], nextCursor: null });
   });
   click(await screen.findByLabelText("More options for Build Mac"));
-  click(await findFastControl("menuitem", "Access history"));
+  click(await findFastControl("menuitem", "Audit Logs"));
   const settings = await screen.findByRole("dialog", { name: "Settings" });
-  await within(settings).findByRole("heading", { name: "Access history" });
+  await within(settings).findByRole("heading", { name: "Audit Logs" });
   await waitFor(() => {
     expect(historyQueries).toContainEqual({ type: "remote_device", deviceId });
   });

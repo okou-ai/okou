@@ -90,7 +90,7 @@ export const auditEvents = pgTable(
       ),
       check(
         "chk_audit_events_type",
-        sql`${t.type} IN ('connector', 'remote_device')`,
+        sql`${t.type} IN ('connector', 'remote_device', 'security')`,
       ),
       check(
         "chk_audit_events_outcome",

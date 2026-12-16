@@ -1,4 +1,4 @@
-import { reverificationDenied$ } from "../auth/reverification";
+import { checkReverification$ } from "../auth/reverification";
 import { sql } from "drizzle-orm";
 import { writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
@@ -429,7 +429,10 @@ function pairedService(terminal: boolean) {
       signal.throwIfAborted();
     };
     if (auth.tokenType === "session") {
-      const denied = await get(reverificationDenied$);
+      const denied = await set(
+        checkReverification$,
+        terminal ? "terminal" : "remoteDesktop",
+      );
       signal.throwIfAborted();
       if (denied) {
         await recordAccess(denied.status);
