@@ -4237,7 +4237,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             val pixels = preview.captureToImage().toPixelMap()
             assertEquals(theme.surface, pixels[centerX, centerY])
 
-            compose.mainClock.advanceTimeBy(280)
+            compose.mainClock.advanceTimeBy(200)
             loading.assertIsDisplayed()
             val settledFrame =
                 compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
