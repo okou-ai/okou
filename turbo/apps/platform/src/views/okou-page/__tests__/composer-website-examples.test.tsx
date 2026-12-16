@@ -286,9 +286,14 @@ test.each([
       },
     });
     const panel = await openCreateTab("Website");
-    const name = categories
+    const posterName = categories
       ? "Court and lesson booking"
       : "Use template Blueprint Grid";
+    const poster = await within(panel).findByLabelText(posterName);
+    expect(poster.querySelector("img")).toBeInTheDocument();
+    expect(poster.querySelector("video")).toBeNull();
+
+    const name = categories ? "Conference registration" : "Use template Cobalt";
     const card = await within(panel).findByLabelText(name);
     const video = card.querySelector("video")!;
     const scroller = card.closest<HTMLElement>(
@@ -313,7 +318,7 @@ test.each([
     if (!motion) {
       return;
     }
-    expect(video.src).toContain("/website/motion/blueprint-grid-");
+    expect(video.src).toContain("/website/motion/events-cobalt-");
     expect(video.muted).toBeTruthy();
     expect(video.loop).toBeTruthy();
     position.mockReturnValue(new DOMRect(10, 370, 208, 117));

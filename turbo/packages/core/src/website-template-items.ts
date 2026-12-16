@@ -39,8 +39,6 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
       "Blueprint-inspired website template with oversized uppercase type, mono labels, ruled editorial grids, and cobalt navigation details.",
     templateId: "template:blueprint-grid",
     previewUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/blueprint-grid-example.html`,
-    previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/blueprint-grid-8a1f3ec2f797.mp4",
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/blueprint-grid-preview-960x540.webp`,
   },
   {
@@ -51,8 +49,6 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
       "Hospitality website template with a crest-style hero, postcard cards, coastal contour details, hairline lists, and travel editorial motion.",
     templateId: "template:coastal-hotel",
     previewUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/coastal-hotel-example.html`,
-    previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/coastal-hotel-2678bd478d12.mp4",
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/coastal-hotel-preview-960x540.webp`,
   },
   {
@@ -120,8 +116,6 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
       "Soft glassmorphism website template with frosted panels, blooming gradient light, italic serif accents, and pinned device storytelling.",
     templateId: "template:glass-bloom",
     previewUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/glass-bloom-example.html`,
-    previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/glass-bloom-cfd14abb0e90.mp4",
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/glass-bloom-preview-960x540.webp`,
   },
   {
@@ -166,7 +160,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/culture-stickerbomb-b9efd2ace5/index.html",
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/culture-stickerbomb-ddf9c6127df7.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/culture-stickerbomb-d5288ac8eda4.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/culture-stickerbomb-b9efd2ace5/culture-stickerbomb-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -181,7 +175,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/hotel-daylight-9774f6339b/index.html",
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/hotel-daylight-5a810ca7102e.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/hotel-daylight-668244eb182e.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/hotel-daylight-9774f6339b/hotel-daylight-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -196,7 +190,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/hotel-cumulus-9774f6339b/index.html",
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/hotel-cumulus-4b5b2a72156a.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/hotel-cumulus-2f9bd0a02415.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/hotel-cumulus-9774f6339b/hotel-cumulus-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -211,7 +205,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/restaurant-roundel-9774f6339b/index.html",
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/restaurant-roundel-a512e8b8bd01.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/restaurant-roundel-63e97b11a485.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/restaurant-roundel-9774f6339b/restaurant-roundel-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -241,7 +235,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/health-monochrome-9f8a75e934/index.html",
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/health-monochrome-6abb8f23c1e0.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/health-monochrome-8256e6c79723.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/health-monochrome-9f8a75e934/health-monochrome-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -256,7 +250,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/professional-halftone-9774f6339b/index.html",
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/professional-halftone-b39ed2c0ea62.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/professional-halftone-b7860d24f57c.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/professional-halftone-9774f6339b/professional-halftone-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -270,8 +264,6 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:realestate-axon",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/realestate-axon-9774f6339b/index.html",
-    previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/realestate-axon-29ec7f93cd31.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/realestate-axon-9774f6339b/realestate-axon-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -286,7 +278,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/creative-orbit-20261214-8dfc02cc/index.html",
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/creative-orbit-3f2fcffa9169.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/creative-orbit-a1771c8e16d3.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/creative-orbit-20261214-8dfc02cc/creative-orbit-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -301,7 +293,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/creator-signature-9774f6339b/index.html",
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/creator-signature-680e693efa8d.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/creator-signature-b19d608a9508.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/creator-signature-9774f6339b/creator-signature-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -316,7 +308,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/consumer-ember-9774f6339b/index.html",
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/consumer-ember-04744fd10b2a.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/consumer-ember-8fe84dcaccd9.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/consumer-ember-9774f6339b/consumer-ember-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -331,7 +323,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/saas-glassline-081199064a/index.html",
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/saas-glassline-a935cee46fe3.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/saas-glassline-4a3b69d81523.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/saas-glassline-081199064a/saas-glassline-preview-960x540.webp",
     packageWorkflow: "skill",
