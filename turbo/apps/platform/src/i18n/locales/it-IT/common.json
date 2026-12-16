@@ -2648,6 +2648,7 @@
     "templates": {
       "categories": {
         "illustration": "Illustrazione",
+        "poster": "Poster",
         "presentation": "Presentazione",
         "video": "Video",
         "website": "Sito web",

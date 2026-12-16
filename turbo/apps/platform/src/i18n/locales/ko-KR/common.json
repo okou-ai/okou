@@ -2581,6 +2581,7 @@
     "templates": {
       "categories": {
         "illustration": "일러스트",
+        "poster": "포스터",
         "presentation": "프레젠테이션",
         "video": "비디오",
         "website": "웹사이트",
