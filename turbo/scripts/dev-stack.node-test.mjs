@@ -11,6 +11,13 @@ const server = fileURLToPath(
   new URL("../apps/api/scripts/dev-server.mjs", import.meta.url),
 );
 
+function probeLoopback(port, pathname) {
+  const url = new URL("http://127.0.0.1");
+  url.port = String(port);
+  url.pathname = pathname;
+  return fetch(url, { redirect: "error" });
+}
+
 test(
   "full development starts a local relay and delivers only core cron requests to the API",
   { timeout: 30000 },
@@ -126,7 +133,7 @@ test(
       "https://relay.example.test/endpoint",
     );
 
-    const response = await fetch("http://127.0.0.1:8788/healthz");
+    const response = await probeLoopback(8788, "/healthz");
     assert.equal(response.status, 200);
     assert.equal(await response.text(), "ok");
 
@@ -149,12 +156,12 @@ test(
           env: { ...process.env, HOME: root },
         });
         try {
-          const origin = "http://127.0.0.1:3043";
-          assert.equal((await fetch(origin + "/_dev/ready")).status, 204);
-          assert.equal(await (await fetch(origin + "/healthz")).text(), "ok");
-          assert.equal((await fetch(origin + "/health")).status, 401);
+          const ingressProbe = (path) => probeLoopback(3043, path);
+          assert.equal((await ingressProbe("/_dev/ready")).status, 204);
+          assert.equal(await (await ingressProbe("/healthz")).text(), "ok");
+          assert.equal((await ingressProbe("/health")).status, 401);
           assert.equal(
-            (await fetch(origin + "/api/cron/process-usage-events")).status,
+            (await ingressProbe("/api/cron/process-usage-events")).status,
             404,
           );
         } finally {
