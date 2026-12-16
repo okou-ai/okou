@@ -43,8 +43,12 @@ def read_receipt(name):
             and isinstance(entry.get("etag"), str)
         ):
             return entry
-    except (ValueError, OSError):
-        pass
+    except FileNotFoundError:
+        return None
+    except (ValueError, OSError) as error:
+        print(f"::warning::Cannot read {name} receipt ({type(error).__name__})")
+        return None
+    print(f"::warning::Invalid {name} receipt")
     return None
 
 
