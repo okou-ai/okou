@@ -177,6 +177,7 @@ export function AgentPhoneCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={statusLoadable.state === "loading"}
           actionsPlacement={status?.linked ? "footer" : "header"}
           icon={<img src={imessageIconImg} alt="" className="size-5" />}
           title={t(($) => {
