@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import android.view.KeyEvent as AndroidKeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
@@ -111,6 +112,13 @@ internal class WorkspaceMenuMotionTest {
             TransformOrigin(0f, 0f),
             calculateMenuTransformOrigin(
                 anchorBounds = IntRect(10, 20, 50, 60),
+                menuBounds = IntRect(20, 30, 20, 30),
+            ),
+        )
+        assertEquals(
+            TransformOrigin(1f, 1f),
+            calculateMenuTransformOrigin(
+                anchorBounds = IntRect(10, 20, 50, 60),
                 menuBounds = IntRect(10, 20, 10, 20),
             ),
         )
@@ -175,6 +183,7 @@ internal class WorkspaceMenuMotionTest {
         var open by mutableStateOf(true)
         var label by mutableStateOf("First visit")
         var clicks = 0
+        var closes = 0
         var backs = 0
         val keyboardMode =
             object : InputModeManager {
@@ -195,7 +204,10 @@ internal class WorkspaceMenuMotionTest {
                             items =
                                 if (open) listOf(WorkspaceMenuItem(label) { clicks++ })
                                 else emptyList(),
-                            close = { open = false },
+                            close = {
+                                closes++
+                                open = false
+                            },
                             back = {
                                 backs++
                                 open = false
@@ -239,8 +251,26 @@ internal class WorkspaceMenuMotionTest {
 
         compose.onNodeWithText("Second visit").performClick()
         assertEquals(1, clicks)
-        compose.onNodeWithText("Second visit").performKeyInput { pressKey(Key.Escape) }
+        compose.runOnIdle {
+            val window = popupWindows().single()
+            for (action in listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) {
+                assertTrue(
+                    window.dispatchKeyEvent(AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK)),
+                )
+            }
+        }
         assertEquals(1, backs)
+        assertEquals(0, closes)
+        compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
+
+        compose.runOnIdle {
+            label = "Third visit"
+            open = true
+        }
+        compose.onNodeWithText("Third visit").assertIsDisplayed()
+        compose.onNodeWithText("Third visit").performKeyInput { pressKey(Key.Escape) }
+        assertEquals(2, backs)
+        assertEquals(0, closes)
         compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
     }
 

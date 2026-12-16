@@ -42,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -91,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.window.PopupProperties
 import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlin.math.roundToInt
@@ -454,11 +456,19 @@ fun WorkspaceMenu(
                 }
             }
         }
-        if (open) {
-            NavigationBackHandler(
-                rememberNavigationEventState(NavigationEventInfo.None),
-                onBackCompleted = back,
-            )
+        // PopupLayout clears its ViewTreeNavigationEventDispatcherOwner while exiting as
+        // FLAG_NOT_FOCUSABLE and restores it in Popup's SideEffect after subcomposition.
+        // Retain the popup's dispatcher owner across its lifetime so mid-exit reopen can
+        // reattach NavigationBackHandler immediately.
+        val currentBackOwner = LocalNavigationEventDispatcherOwner.current
+        val popupBackOwner = remember { currentBackOwner } ?: currentBackOwner
+        if (open && popupBackOwner != null) {
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides popupBackOwner) {
+                NavigationBackHandler(
+                    rememberNavigationEventState(NavigationEventInfo.None),
+                    onBackCompleted = back,
+                )
+            }
         }
         Surface(
             modifier =
