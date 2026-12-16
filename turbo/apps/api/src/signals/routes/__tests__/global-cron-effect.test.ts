@@ -5,6 +5,7 @@ import {
   chatThreadUsageContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import {
   cronBrowserReconcileContract,
@@ -79,6 +80,7 @@ import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
+import { connectorCatalogRoutes } from "../connector-catalog";
 import { builtinConnectorsRoutes } from "../connectors";
 import { cronBrowserReconcileRoutes } from "../cron-browser-reconcile";
 import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
@@ -668,6 +670,71 @@ describe("connector catalog v4 preparation", () => {
   const context = testContext();
   const { headers, useCatalogR2Http } =
     createCatalogPublicationFixture(context);
+
+  it("cron-connector-catalog-v4-013 drains legacy entries and restarts retention when a release is restored", async () => {
+    // This operator changes the shared catalog pointer and retires its entries.
+    const app = await setupApp({
+      context,
+      routes: [...cronConnectorCatalogRoutes, ...connectorCatalogRoutes],
+      isolatePg: true,
+    });
+    const cron = app(cronConnectorCatalogContract);
+    const storage = useCatalogR2Http();
+    const auth = { headers: { authorization: `Bearer ${env("CRON_SECRET")}` } };
+    const hour = 60 * 60 * 1000;
+    const start = now();
+    async function publish(catalogVersion: string) {
+      storage.registerRelease({
+        ...API_TEST_CONNECTOR_CATALOG,
+        catalogVersion,
+        connectors: API_TEST_CONNECTOR_CATALOG.connectors.filter(({ slug }) => {
+          return slug === "figma" || slug === "reap";
+        }),
+      });
+      expect((await accept(cron.sync(auth), [200])).body.outcome).toBe(
+        "accepted",
+      );
+      await flushWaitUntilForTest();
+    }
+    async function prune() {
+      return (await accept(cron.prune(auth), [200])).body;
+    }
+    const first = `20261205-${randomUUID().slice(0, 8)}`;
+    const second = `20261206-${randomUUID().slice(0, 8)}`;
+    mockNow(start);
+    await publish(first);
+    await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
+    mockNow(start + hour);
+    await accept(cron.prune({ headers }), [401]);
+    expect((await prune()).versions).toBe(1);
+
+    await publish(second);
+    expect((await prune()).versions).toBe(0);
+    mockNow(start + 23 * hour);
+    expect((await prune()).versions).toBe(0);
+    await publish(first);
+    await publish(second);
+    expect((await prune()).versions).toBe(0);
+    mockNow(start + 24 * hour);
+    expect((await prune()).versions).toBe(0);
+    mockNow(start + 46 * hour);
+    await expect(prune()).resolves.toStrictEqual({ versions: 1, entries: 2 });
+    await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
+
+    // Restoring a pruned generation must rebuild it from the release.
+    await publish(first);
+    createRouteMocks(context).clerk.session(
+      `user_${randomUUID()}`,
+      `org_${randomUUID()}`,
+    );
+    const catalog = app(connectorCatalogContract);
+    const restored = await accept(
+      catalog.get({ headers, params: { connectorSlug: "figma" } }),
+      [200],
+    );
+    expect(restored.body.connector.slug).toBe("figma");
+  });
+
   it(
     "cron-connector-catalog-v4-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

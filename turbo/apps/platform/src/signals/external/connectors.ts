@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import type {
   PublicConnectorCatalogDiscoveryResponse,
@@ -257,9 +257,10 @@ export function relatedConnectorCatalog(
 
 export function connectorCatalogItemBySlug(
   connectorSlug: ConnectorSlug,
+  reload$?: State<number>,
 ): Computed<Promise<PlatformConnectorCatalogStatusItem | null>> {
   return computed(async (get) => {
-    get(builtinConnectorsReloadVersion$);
+    get(reload$ ?? builtinConnectorsReloadVersion$);
     await get(featureSwitches$);
     const createClient = get(apiClient$);
     const client = createClient(connectorCatalogContract);

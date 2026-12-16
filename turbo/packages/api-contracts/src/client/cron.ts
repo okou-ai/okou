@@ -142,6 +142,14 @@ export const cronCompactUsageEventsContract: ClientDescriptor<
 export const cronConnectorCatalogContract: ClientDescriptor<
   typeof OriginalCronConnectorCatalogContract
 > = {
+  prune: {
+    method: "GET",
+    path: "/api/cron/prune-connector-catalog",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
   sync: {
     method: "GET",
     path: "/api/cron/sync-connector-catalog",

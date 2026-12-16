@@ -1079,7 +1079,8 @@
     },
     "sidebar": {
       "description": "Mehr Credits und Cloud-Computer",
-      "getPlan": "Holen Sie sich {{plan}}"
+      "getPlan": "Holen Sie sich {{plan}}",
+      "topUpFrom": "Ab {{amount}} aufladen"
     },
     "toasts": {
       "autoRechargeUpdated": "Automatisches Aufladen aktualisiert",
@@ -2603,6 +2604,7 @@
     "templates": {
       "categories": {
         "illustration": "Illustration",
+        "poster": "Plakat",
         "presentation": "Präsentation",
         "video": "Video",
         "website": "Webseite",
@@ -2842,11 +2844,13 @@
     }
   },
   "computers": {
-    "active": "Meine aktiven Okou-Computer",
+    "active": "Meine aktiven Chats",
     "busy": "Alle Okou-Computer sind belegt",
     "buy": "Limit erhöhen · {{price}}/Monat",
+    "cloud": "Okou-Computer",
     "connect": "Computer verbinden",
-    "empty": "Keine aktiven Okou-Computer",
+    "description": "Okou kann in der Cloud arbeiten oder Apps und Dateien auf einem verbundenen Computer nutzen.",
+    "empty": "Keine aktiven Chats. Starte einen Chat und gib Okou eine Aufgabe.",
     "fullAdmin": "Bitte einen Admin des Arbeitsbereichs um ein Upgrade.",
     "fullRemove": "Du kannst bis zu {{limit}} Computer verbinden. Entferne zuerst einen, um einen weiteren zu verbinden.",
     "fullTitle": "Computerlimit erreicht",
@@ -2856,6 +2860,9 @@
     "manage": "Limit verwalten",
     "members": "Nutzung anzeigen",
     "mine": "Meine Computer",
+    "myHint": "Starte einen Chat auf einem verbundenen Computer, um lokale Apps und Dateien zu nutzen.",
+    "myTitle": "Meine Computer",
+    "noChats": "Keine passenden Chats",
     "noneShared": "Keine Computer für dich freigegeben",
     "okou": "Okou-Computer",
     "one": "Jede aktive Aufgabe benötigt einen Okou-Computer. Abgeschlossene Aufgaben zählen nicht zum Limit.",
@@ -2865,12 +2872,20 @@
     "quantity_one": "{{count}} Okou-Computer",
     "quantity_other": "{{count}} Okou-Computer",
     "queued": "Deine Aufgabe wartet und startet automatisch, sobald ein Computer frei ist.",
+    "reconnect": "Prüfe, ob der Computer wach und online ist und Okou ausgeführt wird.",
+    "registered": "{{used}} von {{limit}} registriert",
+    "rule": "Jede Aufgabe nutzt bis zum Abschluss einen Cloud-Computer.",
+    "scopeHint": "Hier siehst du nur kürzlich aktive Chats. Auch andere Aufgaben können Computer belegen.",
+    "search": "Chats und Computer suchen",
     "team": "Teamcomputer",
+    "teamHint": "Nutze freigegebene Computer im Rahmen der erteilten Berechtigungen.",
+    "teamTitle": "Teamcomputer",
     "title": "Computer",
     "usage": "{{active}} / {{limit}} im Arbeitsbereich aktiv",
     "view": "Computer anzeigen",
+    "waitHint": "Alle Cloud-Computer sind belegt. Neue Aufgaben starten automatisch, sobald ein Computer frei ist.",
     "waiting": "Warten auf einen Okou-Computer",
-    "you": "Du"
+    "working": "Für dich im Einsatz"
   },
   "connectorChatAccess": {
     "accountAccess": "Zugriff für {{account}}",

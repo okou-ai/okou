@@ -210,9 +210,9 @@ export const retainProjectArtifactCandidates$ = command(
 );
 
 export const invalidateProjectArtifactCandidates$ = command(
-  ({ get, set }, projectId?: string) => {
+  ({ get, set }, projectId: string) => {
     for (const entry of get(get(candidateIndex$))) {
-      if (projectId === undefined || entry.projectId === projectId) {
+      if (entry.projectId === projectId) {
         set(entry.invalidate$);
       }
     }

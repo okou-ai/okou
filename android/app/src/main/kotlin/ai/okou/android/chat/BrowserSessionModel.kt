@@ -18,8 +18,11 @@ import android.graphics.Bitmap
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -96,6 +99,11 @@ internal constructor(
     private val screenshotJobs = ConversationCardTracker<String>(scope)
     private val screenshotEdges = mutableMapOf<String, Int>()
     private val inFlightScreenshots = mutableMapOf<String, ScreenshotTarget>()
+
+    internal fun currentEntry(threadId: String): Entry = mutable.value[threadId] ?: Entry()
+
+    internal fun observe(threadId: String): Flow<Entry> =
+        mutable.map { it[threadId] ?: Entry() }.distinctUntilChanged()
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (!changes.resync && changes.browserSessionThreads.isEmpty()) return

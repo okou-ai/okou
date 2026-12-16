@@ -1,7 +1,6 @@
 import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { useCatalogAttachmentLink } from "./attachment-link.ts";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { useGet, useLoadable, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -15,7 +14,6 @@ import {
   ListChecks,
 } from "lucide-react";
 import { Badge, Button, buttonVariants, cn } from "@okouai/ui";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -25,24 +23,10 @@ import { Subagents } from "./agent-context.tsx";
 type Props = { readonly thread: ChatPanelSignals };
 
 export function RunActivity({ thread }: Props) {
-  const flags = useLoadable(featureSwitches$);
-  if (
-    flags.state !== "hasData" ||
-    !flags.data[FeatureSwitchKey.ChatRunActivity]
-  ) {
-    return null;
-  }
-  return <ActivityHost thread={thread} />;
-}
-
-function ActivityHost({ thread }: Props) {
-  const mount = useSet(thread.runActivity.mount$);
   const run = useGet(thread.runActivity.current$);
-  return (
-    <div ref={mount} className="pointer-events-none absolute inset-0">
-      {run && <ActivityPanel key={run.runId} thread={thread} run={run} />}
-    </div>
-  );
+  return run ? (
+    <ActivityPanel key={run.runId} thread={thread} run={run} />
+  ) : null;
 }
 
 type Activity = NonNullable<

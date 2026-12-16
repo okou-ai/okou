@@ -88,7 +88,7 @@ Choose preview containers and viewport framing by task and media shape:
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat card               | Use the [conversation resource card](conversation.md#conversation-resource-cards) with the artifact name and type. Use the thumbnail slot for images and video, with the type icon as the fallback. Leave 12dp from preceding text and 8dp between cards.                                                                                                                                                         |
-| Reading and summary frame | Applies to documents, audio, website covers, `.pptx`, and unsupported files. Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the default `TopAppBar` `titleLarge` (22/28sp) style. In a sequence use the browsing scope label below. |
+| Reading and summary frame | Applies to documents, audio, website covers, `.pptx`, and unsupported files. Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. Use the 64dp `ImageViewerToolbar`, Back target 48dp, horizontal inset 12dp one pane or 28dp wide, and the centered `labelLarge` browsing scope label below. |
 | Item title and metadata   | 20dp type icon, 8dp gap, one-line `titleLarge` (22/28sp) in `OnSurface`. Expose full title when ellipsized. Type, available creation time, and `Preview only` are supporting `bodyMedium` (14/20sp) 4dp below.                                                                                                                                                                                                    |
 | Source chat               | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                                         |
 | Actions                   | Keep image, video/avatar, PDF, and hosted HTML presentation actions in the viewer app bar (`more_vert`). Files, audio, site links and access management use the common `DropdownMenu` from `more_vert`. Websites use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                        |
@@ -130,10 +130,10 @@ actions. Center the browsing scope in the bar, even for one item. Keep
 it stable while loading and paging. Use `Artifacts` or the active category,
 `Search results`, or `Chat resources` for their respective lists. Use
 `Reply content` for an Okou reply, `Message attachments` for a user message,
-`Unsent images` for draft images and `Document media` for inline images
-and videos opened from a Markdown document. A standalone named diagram
-can use its name. Use `OnSurface` `labelLarge` (14/20sp,
-500), one line, full accessible label. Keep item type and name in
+`Unsent images` for draft images, `Attachments` for single draft or mail
+attachments, and `Document media` for inline images and videos opened from a
+Markdown document. A standalone named diagram uses its name. Use `OnSurface`
+`labelLarge` (14/20sp, 500), one line, full accessible label. Keep item type and name in
 non-image body header. Omit page and total counters. Change item
 description, state, and permitted actions after the new page settles.
 Use full screen on phone. Wide chat, draft, resources, and the omnibox hub
@@ -152,12 +152,16 @@ retains its own keys.
 
 ### Markdown documents
 
-Open Markdown files from the catalog, conversation resources, search and
-message cards in the same selectable reader. Use the conversation renderer
-for headings, lists, quotes, rules, inline HTML, math and native tables.
-Keep document links inline. Never turn them into message cards or approval
-controls. Open web links in Custom Tabs with a Snackbar on failure. Keep
-authorized chat and artifact destinations in the app.
+Open Markdown files from the catalog, conversation resources, search,
+message cards, and local draft or mail attachments in the same selectable
+reader. Use the conversation renderer for headings, lists, quotes, rules,
+inline HTML, math and native tables. Keep document links inline. Never turn
+them into message cards or approval controls. Open web links in Custom Tabs
+and `mailto:` links in the mail app with a Snackbar on failure, and expose
+code/table Copy actions with Snackbar feedback. Keep authorized chat and
+artifact destinations in the app for synced workspace documents; local
+attachment previews render full code inline without opening a separate
+code or media overlay.
 
 Use the conversation code card with highlighting, Copy and a 12-line
 preview. Full Code replaces the document in its current pane, with the

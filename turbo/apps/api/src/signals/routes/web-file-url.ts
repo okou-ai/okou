@@ -20,31 +20,25 @@ const fileUrlInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(authContext$);
   const params = get(queryOf(webFilesContract.fileUrl));
 
-  const [object, previewImageUrl] = await Promise.all([
-    set(
-      uploadedArtifactObject$,
-      {
-        userId: auth.userId,
-        orgId: auth.orgId,
-        id: params.file_id,
-        resolvePrivateUrl: false,
-      },
-      signal,
-    ),
-    set(
-      uploadedArtifactPreviewImageUrl$,
-      {
-        userId: auth.userId,
-        orgId: auth.orgId,
-        id: params.file_id,
-      },
-      signal,
-    ),
-  ]);
+  const identity = {
+    userId: auth.userId,
+    orgId: auth.orgId,
+    id: params.file_id,
+  };
+  const object = await set(
+    uploadedArtifactObject$,
+    { ...identity, resolvePrivateUrl: false },
+    signal,
+  );
   signal.throwIfAborted();
   if (!object) {
     return notFound("File not found");
   }
+  const previewImageUrl = await set(
+    uploadedArtifactPreviewImageUrl$,
+    identity,
+    signal,
+  );
 
   // Signed against the object key resolved for this user, so the URL never
   // widens beyond what the ownership check already allowed.

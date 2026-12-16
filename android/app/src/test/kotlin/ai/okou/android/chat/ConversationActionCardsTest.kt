@@ -702,4 +702,89 @@ class ConversationActionCardsTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun mailReviewOverlayTracksBatchSwitchPendingAndClearsBatchReviewOnClose() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        var ownerJob: Job? = null
+        try {
+            val overlays = ConversationCardOverlaySlot()
+            val switches =
+                WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
+                    store.put("switches", it)
+                }
+            val drafts =
+                mapOf(firstMailId to mailDraft("First"), secondMailId to mailDraft("Second"))
+            val mailService =
+                object : MailDraftService {
+                    override suspend fun get(id: String): MailDraft = drafts.getValue(id)
+
+                    override suspend fun getBatch(id: String): MailDraftBatch = mailBatch(drafts)
+
+                    override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+                    override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+                        error("Unexpected sendBatch")
+
+                    override suspend fun delete(id: String) = error("Unexpected delete")
+
+                    override suspend fun part(id: String, partId: String, maxBytes: Long) =
+                        error("Unexpected part")
+
+                    override suspend fun downloadPart(
+                        id: String,
+                        partId: String,
+                        file: File,
+                        maxBytes: Long,
+                    ) = error("Unexpected download")
+                }
+            val cards =
+                ConversationActionCards.forTesting(overlays = overlays) { scope ->
+                    ConversationActionCardStores(
+                        mailDrafts =
+                            MailDraftModel(
+                                mailService,
+                                featureSwitches = switches,
+                                onSessionFailure = { throw it },
+                                scope = scope,
+                            ),
+                    )
+                }
+            ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+            store.put("cards", cards)
+
+            val mailDrafts = checkNotNull(cards.mailDrafts)
+            val batchReview =
+                ConversationCardOverlay.MailReview(
+                    review = MailReviewLink.Batch(mailBatchId),
+                    awaitBatchSwitch = true,
+                )
+            assertTrue(cards.showMailReview(batchReview))
+            assertTrue(cards.overlayState.value.mailBatchSwitchPending)
+            assertTrue(cards.overlayState.value.activeMailReview === batchReview)
+
+            cards.clearMailBatchSwitchPending(batchReview)
+            assertFalse(cards.overlayState.value.mailBatchSwitchPending)
+            assertTrue(cards.overlayState.value.activeMailReview === batchReview)
+
+            mailDrafts.activateBatch(mailBatchId, reviewing = true)
+            runCurrent()
+            mailDrafts.setBatchFilter(mailBatchId, MailBatchFilter.Drafts)
+            mailDrafts.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+            assertEquals(
+                setOf(firstMailId),
+                mailDrafts.batchReviews.value[mailBatchId]?.selectedIds,
+            )
+
+            assertTrue(cards.closeMailReview(batchReview))
+            assertNull(cards.overlayState.value.activeMailReview)
+            assertNull(mailDrafts.batchReviews.value[mailBatchId])
+        } finally {
+            store.clear()
+            runCurrent()
+            withContext(NonCancellable) { ownerJob?.join() }
+            Dispatchers.resetMain()
+        }
+    }
 }

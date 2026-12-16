@@ -7,7 +7,7 @@ import { accept } from "../../lib/accept.ts";
 import { authenticatedIdentity$ } from "../auth.ts";
 import { apiClient$ } from "../api-client.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
-import { createDeferredPromise } from "../utils.ts";
+import { createDeferredPromise, waitLoopUntil } from "../utils.ts";
 import { runChatActionCallback$ } from "./action-callback.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
@@ -89,16 +89,27 @@ function createWalletConnectSignals(
   });
   const continueAfterAuthorization$ = command(
     async ({ get, set }, signal: AbortSignal) => {
+      let revision = get(shared.revision$);
       let status = await get(status$);
       signal.throwIfAborted();
       if (status.status === "pending") {
         set(shared.ensureSubscribed$, signal);
-        while (status.status === "pending") {
-          await shared.waitForNextChange(signal);
-          signal.throwIfAborted();
-          status = await get(status$);
-          signal.throwIfAborted();
-        }
+        await waitLoopUntil(
+          async (loopSignal) => {
+            // A notification can invalidate the read while it is still pending.
+            if (revision === get(shared.revision$)) {
+              await shared.waitForNextChange(loopSignal);
+              loopSignal.throwIfAborted();
+            }
+            revision = get(shared.revision$);
+            status = await get(status$);
+            loopSignal.throwIfAborted();
+            return status.status !== "pending";
+          },
+          0,
+          signal,
+        );
+        signal.throwIfAborted();
       }
       if (status.status !== "authorized") {
         return false;

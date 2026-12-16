@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.59.0](https://github.com/okou-ai/okou/compare/api-v3.58.2...api-v3.59.0) (2026-12-16)
+
+
+### Features
+
+* add a themed sidebar guide and an owner-only workflow picker api ([#56989](https://github.com/okou-ai/okou/issues/56989)) ([7fd9f3d](https://github.com/okou-ai/okou/commit/7fd9f3d2806fadf0b7591dac42a11644f943d9a5))
+* **api:** prune retired connector catalog versions within a day ([#57005](https://github.com/okou-ai/okou/issues/57005)) ([4eac36e](https://github.com/okou-ai/okou/commit/4eac36e7bc2267cb8ef4f932d66be9a7684fc104))
+* show computer versions and let owners update desktop and node remotely ([#56966](https://github.com/okou-ai/okou/issues/56966)) ([b47d563](https://github.com/okou-ai/okou/commit/b47d56344deaba10c628d6d98b5587774a315afa))
+
+
+### Bug Fixes
+
+* **api:** batch artifact access and preview queries by request ([#56976](https://github.com/okou-ai/okou/issues/56976)) ([32b6774](https://github.com/okou-ai/okou/commit/32b6774e356ccb26edc83f834e06a0f9b29c3c8d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.55.0
+    * @okouai/core bumped to 8.980.0
+    * @okouai/db bumped to 3.27.0
+    * @okouai/pi-agent-runtime bumped to 1.57.11
+
 ## [3.58.2](https://github.com/okou-ai/okou/compare/api-v3.58.1...api-v3.58.2) (2026-12-16)
 
 

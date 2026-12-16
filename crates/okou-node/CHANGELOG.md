@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.25.0](https://github.com/okou-ai/okou/compare/okou-node-v1.24.2...okou-node-v1.25.0) (2026-12-16)
+
+
+### Features
+
+* show computer versions and let owners update desktop and node remotely ([#56966](https://github.com/okou-ai/okou/issues/56966)) ([b47d563](https://github.com/okou-ai/okou/commit/b47d56344deaba10c628d6d98b5587774a315afa))
+
 ## [1.24.2](https://github.com/okou-ai/okou/compare/okou-node-v1.24.1...okou-node-v1.24.2) (2026-12-16)
 
 

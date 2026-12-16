@@ -58,7 +58,11 @@ internal class ConnectorPolicyApprovalStore(
     sealed interface Review {
         data class Member(val account: MemberApprovalReview, val branding: Branding?) : Review
 
-        data class Rules(val rows: List<PermissionRow>, val duration: PermissionDuration?) : Review
+        data class Rules(
+            val rows: List<PermissionRow>,
+            val duration: PermissionDuration?,
+            val chosenDuration: PermissionDuration? = null,
+        ) : Review
     }
 
     data class Entry(
@@ -80,6 +84,9 @@ internal class ConnectorPolicyApprovalStore(
         val selectedDuration
             get() = (review as? Review.Rules)?.duration
 
+        val chosenDuration
+            get() = (review as? Review.Rules)?.chosenDuration
+
         val followupPrompt: String?
             get() {
                 val prompt = request.prompt ?: return null
@@ -92,8 +99,12 @@ internal class ConnectorPolicyApprovalStore(
         fun withDuration(duration: PermissionDuration?): Entry =
             if (review is Review.Rules) copy(review = review.copy(duration = duration)) else this
 
+        fun withChosenDuration(duration: PermissionDuration?): Entry =
+            if (review is Review.Rules) copy(review = review.copy(chosenDuration = duration))
+            else this
+
         fun withPermissions(rows: List<PermissionRow>) =
-            copy(review = Review.Rules(rows, selectedDuration))
+            copy(review = Review.Rules(rows, selectedDuration, chosenDuration))
 
         val permissionsNeedingChange: Set<Permission>
             get() {
@@ -158,7 +169,17 @@ internal class ConnectorPolicyApprovalStore(
     }
 
     fun deactivate(id: String) {
-        if (book.cards.deactivate(id)) pruneInactive(id)
+        if (book.cards.deactivate(id)) {
+            book.cancelRead(id)
+            pruneInactive(id)
+        }
+    }
+
+    internal fun selectDuration(id: String, duration: PermissionDuration) {
+        val current = entries.value[id] ?: return
+        if (current.phase == Phase.Applying || current.selectedDuration != null) return
+        if (current.review !is Review.Rules) return
+        book.put(id, current.withChosenDuration(duration))
     }
 
     fun onChatChanges(changes: ChatChanges) {
@@ -382,7 +403,7 @@ internal class ConnectorPolicyApprovalStore(
                     book.put(id, active.withDuration(null).copy(phase = Phase.Ready))
                     return@launchExclusive
                 }
-                val target = active.withDuration(null)
+                val target = active.withDuration(null).withChosenDuration(null)
                 val prompt = target.followupPrompt
                 if (prompt == null) {
                     book.put(id, target.copy(phase = Phase.Applied))
@@ -481,7 +502,10 @@ internal class ConnectorPolicyApprovalStore(
         return if (
             current.phase == Phase.Applied && current.followup.canSend && current.needsPolicyChange
         ) {
-            current.withDuration(null).copy(phase = Phase.Ready, followup = FollowupState.Idle)
+            current
+                .withDuration(null)
+                .withChosenDuration(null)
+                .copy(phase = Phase.Ready, followup = FollowupState.Idle)
         } else {
             current
         }

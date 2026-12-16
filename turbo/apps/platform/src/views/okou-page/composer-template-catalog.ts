@@ -75,7 +75,7 @@ export function toDocumentGenerationTemplate(
 
 export type ComposerTemplatePreviewCategory = "illustration" | "website";
 
-interface ComposerTemplatePreview {
+export interface ComposerTemplatePreview {
   readonly slug: string;
   readonly title: string;
   readonly coverUrl: string;
@@ -84,7 +84,7 @@ interface ComposerTemplatePreview {
   readonly websiteItem?: BuiltinWebsiteTemplateItem;
 }
 
-function illustrationPreview(
+export function illustrationPreview(
   item: BuiltinIllustrationTemplateItem,
 ): ComposerTemplatePreview {
   // Width-only preserves portrait artwork before the recommendation tile crops it.

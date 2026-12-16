@@ -90,12 +90,8 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
                 ActionStatusNote(R.string.browser_input_applying)
             entry.operation == BrowserActionOperation.Cancelling ->
                 ActionStatusNote(R.string.browser_input_cancelling)
-            entry.problem == BrowserActionProblem.ReadFailed ->
-                ActionStatusNote(R.string.conversation_action_check_failed)
             entry.problem == BrowserActionProblem.WriteFailed ->
                 ActionStatusNote(R.string.browser_input_write_failed, error = true)
-            entry.action?.state == ActionState.APPLYING ->
-                ActionStatusNote(R.string.browser_input_applying)
             else ->
                 followupStatusCopy(
                     entry.followup,
@@ -108,7 +104,14 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
                             ActionStatusNote(R.string.conversation_action_cancelled)
                         ActionState.STALE -> ActionStatusNote(R.string.browser_input_stale)
                         ActionState.UNCERTAIN -> ActionStatusNote(R.string.browser_input_uncertain)
-                        else -> null
+                        else ->
+                            when {
+                                entry.problem == BrowserActionProblem.ReadFailed ->
+                                    ActionStatusNote(R.string.conversation_action_check_failed)
+                                entry.action?.state == ActionState.APPLYING ->
+                                    ActionStatusNote(R.string.browser_input_applying)
+                                else -> null
+                            }
                     }
         }
     status?.let { ConversationActionNote(it) }

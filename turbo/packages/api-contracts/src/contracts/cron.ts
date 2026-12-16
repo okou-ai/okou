@@ -587,6 +587,16 @@ export const cronSyncSkillsContract = c.router({
 });
 
 export const cronConnectorCatalogContract = c.router({
+  prune: {
+    method: "GET",
+    path: "/api/cron/prune-connector-catalog",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ versions: number().int(), entries: number().int() }),
+      401: apiErrorSchema,
+    },
+    summary: "Remove retired connector catalog versions",
+  },
   sync: {
     method: "GET",
     path: "/api/cron/sync-connector-catalog",

@@ -1075,7 +1075,8 @@
     },
     "sidebar": {
       "description": "更多積分和雲端電腦",
-      "getPlan": "獲取{{plan}}"
+      "getPlan": "獲取{{plan}}",
+      "topUpFrom": "{{amount}} 起儲值"
     },
     "toasts": {
       "autoRechargeUpdated": "自動充值已更新",
@@ -2580,6 +2581,7 @@
     "templates": {
       "categories": {
         "illustration": "插畫",
+        "poster": "海報",
         "presentation": "簡報",
         "video": "影片",
         "website": "網站",
@@ -2819,11 +2821,13 @@
     }
   },
   "computers": {
-    "active": "我正在使用的 Okou 電腦",
+    "active": "我的進行中對話",
     "busy": "所有 Okou 電腦都在忙",
     "buy": "提高活躍上限 · {{price}}/月",
+    "cloud": "Okou 雲端電腦",
     "connect": "連接電腦",
-    "empty": "目前沒有使用中的 Okou 電腦",
+    "description": "Okou 可以在雲端工作，也可以使用你連接的電腦上的應用程式和檔案。",
+    "empty": "目前沒有進行中的對話。開啟新對話，交給 Okou 一項任務。",
     "fullAdmin": "請聯絡工作區管理員升級。",
     "fullRemove": "每人最多可連接 {{limit}} 台電腦。請先移除一台，再連接新電腦。",
     "fullTitle": "已達電腦連接上限",
@@ -2833,6 +2837,9 @@
     "manage": "管理活躍上限",
     "members": "查看用量",
     "mine": "我的電腦",
+    "myHint": "在已連接的電腦上開啟對話，讓 Okou 使用本機應用程式和檔案。",
+    "myTitle": "我的電腦",
+    "noChats": "沒有符合的對話",
     "noneShared": "還沒有人與你共用電腦",
     "okou": "Okou 電腦",
     "one": "每個執行中的任務都需要一台 Okou 電腦。已結束的任務不計入上限。",
@@ -2841,12 +2848,20 @@
     "purchase": "提高工作區可同時執行的任務數，按月計費。",
     "quantity_other": "{{count}} 台 Okou 電腦",
     "queued": "任務已排隊，有可用電腦時會自動開始。",
+    "reconnect": "請確認電腦已喚醒、已連上網路，且 Okou 正在執行。",
+    "registered": "已註冊 {{used}} / {{limit}} 台",
+    "rule": "每項任務占用一台雲端電腦，完成後自動釋放。",
+    "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用電腦。",
+    "search": "搜尋對話和電腦",
     "team": "團隊電腦",
+    "teamHint": "在擁有者授權的範圍內使用與你共享的電腦。",
+    "teamTitle": "團隊電腦",
     "title": "電腦",
     "usage": "工作區已用 {{active}} / {{limit}} 台",
     "view": "查看電腦",
+    "waitHint": "所有雲端電腦都在忙。有電腦可用時，新任務會自動開始。",
     "waiting": "正在等待可用的 Okou 電腦",
-    "you": "我"
+    "working": "正在為你工作"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 的存取權限",

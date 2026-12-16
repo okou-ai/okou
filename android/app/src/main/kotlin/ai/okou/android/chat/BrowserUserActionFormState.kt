@@ -15,6 +15,9 @@ import ai.okou.android.api.generated.BrowserUserActionResponse
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Field
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlColorMode as ColorMode
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.util.Locale
 
 internal const val BrowserFileByteLimit = 10_485_760L
@@ -87,8 +90,76 @@ internal data class BrowserInputForm(
         return BrowserFormSubmission(BrowserUserActionApplyRequest(values), invalid)
     }
 
+    fun withTextEdits(inputs: Map<String, BrowserTextEditor>): BrowserInputForm {
+        val textEdits = currentTextEdits(inputs)
+        return if (textEdits.isEmpty()) this else copy(edits = edits + textEdits)
+    }
+
+    fun currentTextEdits(
+        inputs: Map<String, BrowserTextEditor>,
+    ): Map<String, BrowserFieldEdit.Text> = buildMap {
+        for ((key, editor) in inputs) {
+            editor.currentEdit(edits[key])?.let { put(key, it) }
+        }
+    }
+
+    fun buildTextEditors(): Map<String, BrowserTextEditor> =
+        reconcileTextEditors(previous = null, previousInputs = emptyMap())
+
+    fun reconcileTextEditors(
+        previous: BrowserInputForm?,
+        previousInputs: Map<String, BrowserTextEditor>,
+    ): Map<String, BrowserTextEditor> {
+        val older = previous?.action?.fields?.associateBy { it.key }.orEmpty()
+        return action.fields
+            .mapNotNull { field ->
+                val default = field.defaultTextValue() ?: return@mapNotNull null
+                val existing =
+                    previousInputs[field.key]?.takeIf {
+                        val oldField = older[field.key]
+                        oldField != null && field.sameControl(oldField)
+                    }
+                field.key to
+                    (existing
+                        ?: BrowserTextEditor(
+                            (edits[field.key] as? BrowserFieldEdit.Text)?.value ?: default,
+                        ))
+            }
+            .toMap()
+    }
+
     override fun toString() = "BrowserInputForm"
 }
+
+/** Model-owned text input state so volatile edits survive recomposition and rotation. */
+internal class BrowserTextEditor(initial: String) {
+    val initialValue = initial
+    val input = TextFieldState(initial)
+
+    fun currentEdit(previous: BrowserFieldEdit?): BrowserFieldEdit.Text? {
+        val value = input.text.toString()
+        return if (value != initialValue || previous != null) BrowserFieldEdit.Text(value) else null
+    }
+
+    fun sync(value: String) {
+        if (input.text.toString() != value) input.setTextAndPlaceCursorAtEnd(value)
+    }
+
+    fun clear() {
+        input.clearText()
+    }
+}
+
+private fun Field.defaultTextValue(): String? =
+    when (fieldKind) {
+        FieldKind.SELECT,
+        FieldKind.RADIO,
+        FieldKind.CHECKBOX,
+        FieldKind.FILE -> null
+        FieldKind.COLOR -> control.colorValue.orEmpty()
+        FieldKind.RANGE -> control.rangeValue.orEmpty()
+        else -> ""
+    }
 
 internal data class BrowserFormSubmission(
     val body: BrowserUserActionApplyRequest,

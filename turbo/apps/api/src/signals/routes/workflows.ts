@@ -1,5 +1,6 @@
 import { reconcileAccountBoundAutomationWatches$ } from "../services/automation-event-watch-lifecycle.service";
 import { visibleWorkflowCondition } from "../services/workflow-visibility";
+import { ownedSummaries$ } from "./workflow-owned-summaries";
 import { workflowRecencyRoutes } from "./workflow-recency";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -1607,6 +1608,13 @@ export const workflowsRoutes: readonly RouteEntry[] = [
   },
   // Registered before the `/:workflowId` routes so the static path wins.
   ...workflowRecencyRoutes,
+  {
+    route: workflowsCollectionContract.ownedSummaries,
+    handler: authRoute(
+      { ...workflowReadAuth, accept: ["session"] },
+      ownedSummaries$,
+    ),
+  },
   {
     route: workflowsCollectionContract.composer,
     handler: authRoute(workflowReadAuth, listComposerWorkflowsInner$),

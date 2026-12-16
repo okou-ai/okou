@@ -189,6 +189,17 @@ export const workflowVisibilityContract: ClientDescriptor<
 export const workflowsCollectionContract: ClientDescriptor<
   typeof OriginalWorkflowsCollectionContract
 > = {
+  ownedSummaries: {
+    method: "GET",
+    path: "/api/workflows/owned-summaries",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   list: {
     method: "GET",
     path: "/api/workflows",
