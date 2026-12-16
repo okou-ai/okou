@@ -199,8 +199,8 @@ class ConversationHandoffCardTest {
                     jsonResponse("""{"status":"authorized","authorizationId":"$authorizationId"}""")
                 } else null
             }
-            fun assertChecking() {
-                assertStatusColor("Checking request…", colors.onSurfaceVariant)
+            fun assertSending() {
+                assertStatusColor("Sending follow-up…", colors.onSurfaceVariant)
                 compose.onNodeWithText("Continue").assertIsNotEnabled()
                 compose.onNodeWithTag("conversation_handoff_skeleton").assertDoesNotExist()
             }
@@ -211,7 +211,7 @@ class ConversationHandoffCardTest {
                 compose.waitUntil(timeoutMillis = 10_000) {
                     compose.runOnIdle { composer.sent.isNotEmpty() }
                 }
-                assertChecking()
+                assertSending()
             } finally {
                 releaseSend.complete(Unit)
             }

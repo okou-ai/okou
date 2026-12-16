@@ -2023,8 +2023,8 @@ the editor and returns keyboard focus to Answer without sending a response.
 On the card, use Decline to answer for forms and Decline for confirmations.
 Offer Cancel request as a separate text button on every pending card.
 Declining explicitly refuses the request. Cancelling dismisses it without
-making a choice. Neither sends any field values. Show `Response submitted` after a successful submission or matching transcript
-event, including answers from another client. If submission fails, end the
+making a choice. Neither sends any field values. Show `Response submitted` after a successful submission or matching sent transcript
+event, including answers from another client, and show `Follow-up rejected` or `Follow-up revoked` for recorded rejection or revocation. If submission fails, end the
 local attempt, keep the draft and actions usable, and report the failure so the
 user can retry under the same deterministic request ID.
 

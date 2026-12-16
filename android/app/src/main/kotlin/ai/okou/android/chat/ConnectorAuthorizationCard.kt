@@ -75,6 +75,22 @@ internal fun ConnectorAuthorizationCard(
         }
     val phase = entry?.phase ?: Phase.Initial
     val followup = entry?.followup ?: FollowupState.Idle
+    val cards = LocalConversationActionCards.current
+    val authFocus = cards?.let {
+        rememberCardOverlayFocus(
+            it,
+            id,
+            busy =
+                phase == Phase.Reading ||
+                    phase == Phase.Applying ||
+                    followup == FollowupState.Sending,
+            enabled =
+                card.canOpenAuthorization &&
+                    phase == Phase.Ready &&
+                    followup == FollowupState.Idle &&
+                    !reuseAccount,
+        )
+    }
     ConversationActionCard(title, modifier, testTag = "connector-conversation-card") {
         when (action) {
             is Authorize -> {
@@ -137,18 +153,26 @@ internal fun ConnectorAuthorizationCard(
             applied = R.string.connector_connected,
             button = button,
             enabled = card.canOpenAuthorization,
+            focusRequester = authFocus?.requester,
         ) {
             if (phase == Phase.Applied && followup == FollowupState.Failed) {
                 model.retryFollowup(id)
             } else {
-                when (action) {
-                    is Authorize -> model.openAuthorization(id, account)
-                    is CustomAuthorization ->
-                        model.openCustomAuthorization(
-                            id,
-                            entry?.customConnector,
-                            entry?.customAccount,
-                        )
+                val open = {
+                    when (action) {
+                        is Authorize -> model.openAuthorization(id, account)
+                        is CustomAuthorization ->
+                            model.openCustomAuthorization(
+                                id,
+                                entry?.customConnector,
+                                entry?.customAccount,
+                            )
+                    }
+                }
+                if (authFocus != null) {
+                    authFocus.track(ConversationAuthorizationOwner.ConnectorCard, open)
+                } else {
+                    open().let {}
                 }
             }
         }

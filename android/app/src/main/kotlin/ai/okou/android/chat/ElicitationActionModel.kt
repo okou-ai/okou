@@ -299,7 +299,7 @@ internal constructor(
 
     internal fun clear() {
         retired = true
-        mutable.value = State()
+        mutable.update { State() }
         cards.clear()
     }
 }

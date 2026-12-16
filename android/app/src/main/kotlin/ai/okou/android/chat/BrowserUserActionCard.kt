@@ -143,12 +143,15 @@ private fun BrowserActionButtons(
                     Text(stringResource(R.string.settings_cancel))
                 }
             }
-        entry.canContinue ->
+        entry.canContinue ||
+            (entry.followup == FollowupState.Sending &&
+                (entry.action?.state == ActionState.SUCCEEDED ||
+                    entry.action?.state == ActionState.CANCELLED)) ->
             ConversationActionButtons {
                 Button(
                     { model.continueRequest(request) },
                     Modifier.focusRequester(focus),
-                    enabled = entry.operation == null,
+                    enabled = entry.canContinue && entry.operation == null,
                 ) {
                     Text(stringResource(R.string.conversation_action_continue))
                 }

@@ -16,7 +16,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Each opening has its own identity, even for two links to the same request. */
@@ -35,11 +41,16 @@ internal sealed interface ConversationCardOverlay {
         val request: ConversationWorkspaceRequest.Reset,
         val account: RecoverySubscriptionsSubscriptionsItem,
     ) : Review()
+
+    class RecoveryReset(val key: Any) : Review()
+
+    class MailReview(val review: MailReviewLink) : ConversationCardOverlay
 }
 
 internal data class ConversationOverlayState(
     val active: ConversationCardOverlay? = null,
-    val focusReturnTarget: ConversationCardOverlay.Review? = null,
+    val focusReturnTarget: ConversationCardOverlay? = null,
+    val suspendedMailReview: ConversationCardOverlay.MailReview? = null,
 )
 
 /** Shared with authorization because its preparation can finish after another card opens. */
@@ -49,30 +60,56 @@ internal class ConversationCardOverlaySlot {
     val active: ConversationCardOverlay?
         get() = mutable.value.active
 
+    fun isMailReviewActive(target: ConversationCardOverlay.MailReview): Boolean {
+        val current = mutable.value
+        return current.active === target || current.suspendedMailReview === target
+    }
+
     fun show(target: ConversationCardOverlay): Boolean {
         while (true) {
             val current = mutable.value
-            if (current.active != null) return false
-            if (mutable.compareAndSet(current, ConversationOverlayState(active = target))) {
-                return true
-            }
+            val next =
+                when {
+                    current.active == null -> ConversationOverlayState(active = target)
+                    current.active is ConversationCardOverlay.MailReview &&
+                        target === ConversationAuthorizationOwner.MailDraft ->
+                        ConversationOverlayState(
+                            active = target,
+                            suspendedMailReview = current.active,
+                        )
+                    else -> return false
+                }
+            if (mutable.compareAndSet(current, next)) return true
         }
     }
 
     fun close(target: ConversationCardOverlay, returnFocus: Boolean = false): Boolean {
         while (true) {
             val current = mutable.value
-            if (current.active !== target) return false
-            val nextFocus = if (returnFocus) target as? ConversationCardOverlay.Review else null
-            if (
-                mutable.compareAndSet(
-                    current,
-                    ConversationOverlayState(focusReturnTarget = nextFocus),
-                )
-            ) {
-                return true
-            }
+            val next =
+                when {
+                    current.active === target -> {
+                        val restored =
+                            if (target === ConversationAuthorizationOwner.MailDraft) {
+                                current.suspendedMailReview
+                            } else {
+                                null
+                            }
+                        ConversationOverlayState(
+                            active = restored,
+                            focusReturnTarget = if (returnFocus) target else null,
+                        )
+                    }
+                    current.suspendedMailReview === target ->
+                        current.copy(suspendedMailReview = null)
+                    else -> return false
+                }
+            if (mutable.compareAndSet(current, next)) return true
         }
+    }
+
+    fun clear() {
+        mutable.update { ConversationOverlayState() }
     }
 }
 
@@ -194,8 +231,68 @@ private constructor(
     val elicitationActions: ElicitationActionModel?
         get() = stores.elicitationActions
 
+    private val validatedOverlay = MutableStateFlow<ConversationCardOverlay.Review?>(null)
+
     init {
         viewModelScope.launch { changes.collect(::onChatChanges) }
+        viewModelScope.launch {
+            combine(
+                    overlays.state.map { it.active as? ConversationCardOverlay.Review },
+                    validatedOverlay,
+                ) { active, validated ->
+                    active?.takeIf { it === validated }
+                }
+                .distinctUntilChanged { old, new -> old === new }
+                .collectLatest { target ->
+                    if (target != null) observeOverlayValidity(target)
+                }
+        }
+    }
+
+    private suspend fun observeOverlayValidity(target: ConversationCardOverlay.Review) {
+        when (target) {
+            is ConversationCardOverlay.Browser -> {
+                val model = browserUserActions ?: return
+                model.observe(target.request).first { it?.editor == null }
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.Form -> {
+                val model = elicitationActions ?: return
+                model.observe(target.request).first { it.editor == null }
+                model.closeEditor(target.request)
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.Banking -> {
+                val model = bankingActions ?: return
+                model.observe(target.key, target.request).first {
+                    it.workspace.disabled || it.workspace.editor == null
+                }
+                model.closeEditor(target.key)
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.Permissions -> {
+                val model = connectors?.policy ?: return
+                if (target.request.action !is ConnectorConversationAction.Permissions) {
+                    closeOverlay(target)
+                    return
+                }
+                var seenEntry = model.currentEntry(target.id) != null
+                model.observeEntry(target.id).first { entry ->
+                    if (entry != null) seenEntry = true
+                    (entry == null && seenEntry) ||
+                        (entry != null && !entry.isValidPermissionOverlay(target.request))
+                }
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.Reset -> {
+                val model = codexResets ?: return
+                model.observe(target.request).first {
+                    it.phase == CodexResetModel.Phase.Unavailable
+                }
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.RecoveryReset -> Unit
+        }
     }
 
     internal fun onChatChanges(changes: ChatChanges) {
@@ -225,16 +322,35 @@ private constructor(
                 is ConversationCardOverlay.Browser ->
                     browserUserActions?.open(target.request) == true
                 is ConversationCardOverlay.Form -> elicitationActions?.open(target.request) == true
-                is ConversationCardOverlay.Banking -> bankingActions != null
+                is ConversationCardOverlay.Banking ->
+                    bankingActions?.openEditor(target.key, target.request) == true
                 is ConversationCardOverlay.Permissions -> connectors != null
                 is ConversationCardOverlay.Reset -> codexResets != null
+                is ConversationCardOverlay.RecoveryReset -> true
             }
-        if (!opened) overlays.close(target)
-        return opened
+        if (!opened) {
+            overlays.close(target)
+            return false
+        }
+        validatedOverlay.update { target }
+        return true
     }
 
-    internal fun closeOverlay(target: ConversationCardOverlay.Review): Boolean =
-        overlays.close(target, returnFocus = true)
+    internal fun closeOverlay(target: ConversationCardOverlay.Review): Boolean {
+        validatedOverlay.update { if (it === target) null else it }
+        return overlays.close(target, returnFocus = true)
+    }
+
+    internal fun showMailReview(target: ConversationCardOverlay.MailReview): Boolean =
+        overlays.show(target)
+
+    internal fun closeMailReview(
+        target: ConversationCardOverlay.MailReview,
+        returnFocus: Boolean = false,
+    ): Boolean = overlays.close(target, returnFocus = returnFocus)
+
+    internal fun isMailReviewActive(target: ConversationCardOverlay.MailReview): Boolean =
+        overlays.isMailReviewActive(target)
 
     internal fun onConversationChanged(id: String?) {
         if (conversationId != null && conversationId != id) dismissOverlays()
@@ -248,13 +364,17 @@ private constructor(
         when (target) {
             is ConversationCardOverlay.Browser -> browserUserActions?.closeEditor(target.request)
             is ConversationCardOverlay.Form -> elicitationActions?.closeEditor(target.request)
+            is ConversationCardOverlay.Banking -> bankingActions?.closeEditor(target.key)
             else -> Unit
         }
+        validatedOverlay.update { null }
         overlays.close(target)
     }
 
     override fun onCleared() {
-        overlays.active?.let(overlays::close)
+        validatedOverlay.update { null }
+        overlays.clear()
+        bankingActions?.closeEditor()
         browserUserActions?.clear()
         elicitationActions?.clear()
     }
@@ -409,3 +529,12 @@ private constructor(
 
 internal val LocalConversationActionCards =
     staticCompositionLocalOf<ConversationActionCards?> { null }
+
+internal fun ConnectorPolicyApprovalStore.Entry.isValidPermissionOverlay(
+    targetRequest: ConnectorConversationRequest,
+): Boolean =
+    request == targetRequest &&
+        followup == FollowupState.Idle &&
+        phase != ConnectorCardPhase.Applied &&
+        phase != ConnectorCardPhase.ReadFailed &&
+        phase != ConnectorCardPhase.Unavailable

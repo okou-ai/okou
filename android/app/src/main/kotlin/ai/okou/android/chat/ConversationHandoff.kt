@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 internal sealed interface ConversationHandoff {
     val url: String
@@ -178,14 +177,20 @@ internal constructor(
     private fun refresh(request: ConversationHandoff) {
         if (!scope.isActive || !cards.isVisible(request)) return
         val raw = mutable.value[request]
-        if (raw?.busy == true) {
+        if (raw?.busy == true || cards.hasJob(request)) {
             cards.requestPending(request)
             return
         }
         val entry = raw?.let { syncEntry(request, it) } ?: Entry()
         if (entry.isSettled) return
-        put(request, entry.copy(busy = true, failed = false))
-        scope.launch {
+        cards.launchExclusive(
+            key = request,
+            onStarted = { put(request, entry.copy(busy = true, failed = false)) },
+            onFinally = {
+                if (cards.takePending(request)) refresh(request)
+                pruneInactive(request)
+            },
+        ) {
             try {
                 val next =
                     readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
@@ -204,9 +209,6 @@ internal constructor(
                 throw cancelled
             } catch (failure: ApiFailure) {
                 fail(request, entry, failure)
-            } finally {
-                if (cards.takePending(request)) refresh(request)
-                pruneInactive(request)
             }
         }
     }
@@ -232,8 +234,19 @@ internal constructor(
         ) {
             return
         }
-        put(request, entry.copy(busy = true, failed = false, followup = FollowupState.Sending))
-        scope.launch {
+        cards.launchExclusive(
+            key = request,
+            onStarted = {
+                put(
+                    request,
+                    entry.copy(busy = true, failed = false, followup = FollowupState.Sending),
+                )
+            },
+            onFinally = {
+                if (cards.takePending(request)) refresh(request)
+                pruneInactive(request)
+            },
+        ) {
             try {
                 val delivery = continuation.send(request.threadId, id, prompt)
                 put(request, Entry(authorized, followup = delivery.toFollowupState()))
@@ -248,9 +261,6 @@ internal constructor(
                     ),
                 )
                 if (failure.isWorkspaceSessionFailure()) onFailure(failure)
-            } finally {
-                if (cards.takePending(request)) refresh(request)
-                pruneInactive(request)
             }
         }
     }
@@ -301,7 +311,12 @@ internal constructor(
     private fun pruneInactive(request: ConversationHandoff) {
         val entries = mutable.value
         val entry = entries[request] ?: return
-        if (cards.isVisible(request) || cards.hasPending(request) || entry.busy) {
+        if (
+            cards.isVisible(request) ||
+                cards.hasJob(request) ||
+                cards.hasPending(request) ||
+                entry.busy
+        ) {
             return
         }
         val retain =
@@ -317,6 +332,6 @@ internal constructor(
                     else -> false
                 }
         val evicted = cards.keyToEvict(request, retain) ?: return
-        mutable.value = entries - evicted
+        mutable.update { it - evicted }
     }
 }

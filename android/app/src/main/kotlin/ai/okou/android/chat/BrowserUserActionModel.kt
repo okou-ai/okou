@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 internal enum class BrowserActionOperation {
     Reading,
@@ -358,9 +359,12 @@ internal constructor(
         request: BrowserUserActionRequest,
         change: (BrowserActionEntry) -> BrowserActionEntry,
     ) {
-        val previous = current(request) ?: return
-        val next = change(previous)
-        if (next != previous) entries.value = entries.value + (request.token to next)
+        entries.update { current ->
+            val previous =
+                current[request.token]?.takeIf { it.request == request } ?: return@update current
+            val next = change(previous)
+            if (next == previous) current else current + (request.token to next)
+        }
     }
 
     private fun updateEditor(
@@ -377,7 +381,7 @@ internal constructor(
         val evicted =
             jobs.keyToEvict(request, retain = entry.action != null || entry.terminalProblem)
                 ?: return
-        entries.value = entries.value - evicted.token
+        entries.update { it - evicted.token }
     }
 
     private fun cancelEditorJob(request: BrowserUserActionRequest): Boolean {
@@ -429,7 +433,7 @@ internal constructor(
                 jobs.clearPending(current.request)
                 jobs.keyToEvict(current.request, retain = false)
             }
-            entries.value = entries.value + (request.token to BrowserActionEntry(request))
+            entries.update { it + (request.token to BrowserActionEntry(request)) }
         }
         if (jobs.hasJob(request)) {
             jobs.requestPending(request)
@@ -510,11 +514,23 @@ internal constructor(
                     }
                     return
                 }
-                update(request) {
-                    it.copy(editor = null, problem = BrowserActionProblem.WriteFailed)
+                if (surfaceAccessFailure(request, error)) {
+                    if (current(request)?.terminalProblem != true) {
+                        update(request) {
+                            it.copy(editor = null, problem = BrowserActionProblem.WriteFailed)
+                        }
+                    }
+                    return
                 }
-                if (surfaceAccessFailure(request, error)) return
-                if (error is ApiFailure.Http && error.status == 409) jobs.requestPending(request)
+                val conflict = error is ApiFailure.Http && error.status == 409
+                update(request) {
+                    it.copy(
+                        editor =
+                            if (kind == BrowserActionWrite.Apply && !conflict) it.editor else null,
+                        problem = BrowserActionProblem.WriteFailed,
+                    )
+                }
+                if (conflict) jobs.requestPending(request)
                 return
             } catch (_: BrowserActionMismatch) {
                 unavailable(request)
@@ -606,7 +622,7 @@ internal constructor(
     internal fun clear() {
         retired = true
         jobs.clear()
-        entries.value = emptyMap()
+        entries.update { emptyMap() }
         returnedFiles.clear()
     }
 }

@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -21,7 +23,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 internal enum class ConnectorCardPhase {
     Initial,
@@ -90,22 +91,25 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         claims.claim(id, request)
 
     fun launchRead(id: String, entry: E, load: suspend (E) -> E) {
-        put(id, withOutcome(entry, Phase.Reading, entry.followup))
-        scope.launch {
+        cards.launchExclusive(
+            key = id,
+            onStarted = { put(id, withOutcome(entry, Phase.Reading, entry.followup)) },
+            onFinally = { drainRefresh(id, entry.request) },
+        ) {
             try {
                 val loaded =
                     readWithBoundedRetry({ scope.isActive }) {
                         if (!cards.isVisible(id)) return@readWithBoundedRetry entry
                         load(entry)
                     }
-                val current = entries.value[id] ?: return@launch
+                val current = entries.value[id] ?: return@launchExclusive
                 if (current.phase == Phase.Reading && current.followup == FollowupState.Idle) {
                     if (!publishRecorded(id, loaded)) put(id, loaded)
                 }
             } catch (error: ApiFailure) {
                 val current = entries.value[id]
                 if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle) {
-                    return@launch
+                    return@launchExclusive
                 }
                 if (!publishRecorded(id, entry)) {
                     val phase =
@@ -113,8 +117,6 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                     put(id, withOutcome(entry, phase, entry.followup))
                 }
                 report(error)
-            } finally {
-                drainRefresh(id, entry.request)
             }
         }
     }
@@ -150,15 +152,27 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     }
 
     fun launchFollowup(id: String, entry: E, prompt: String) {
-        put(id, withOutcome(entry, Phase.Applied, FollowupState.Sending))
-        scope.launch {
-            try {
-                sendFollowup(id, entry, prompt)
-            } finally {
-                drainRefresh(id, entry.request)
-            }
+        cards.launchExclusive(
+            key = id,
+            onStarted = { put(id, withOutcome(entry, Phase.Applied, FollowupState.Sending)) },
+            onFinally = { drainRefresh(id, entry.request) },
+        ) {
+            sendFollowup(id, entry, prompt)
         }
     }
+
+    fun launchExclusive(
+        id: String,
+        request: ConnectorConversationRequest,
+        onStarted: () -> Unit,
+        work: suspend CoroutineScope.() -> Unit,
+    ): Boolean =
+        cards.launchExclusive(
+            key = id,
+            onStarted = onStarted,
+            onFinally = { drainRefresh(id, request) },
+            work = work,
+        )
 
     fun isBusyOffscreen(id: String, entry: E): Boolean =
         cards.isVisible(id) ||
@@ -219,6 +233,7 @@ internal fun ConnectorCardFooter(
     @StringRes applied: Int,
     @StringRes button: Int?,
     enabled: Boolean = true,
+    focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
     val status =
@@ -247,19 +262,29 @@ internal fun ConnectorCardFooter(
     }
 
     val retryFollowup = phase == Phase.Applied && followup == FollowupState.Failed
-    val actionLabel = if (retryFollowup) R.string.conversation_action_continue else button
+    val sendingFollowup = phase == Phase.Applied && followup == FollowupState.Sending
+    val actionLabel =
+        if (retryFollowup || sendingFollowup) R.string.conversation_action_continue else button
     val showButton =
         actionLabel != null &&
             (retryFollowup ||
+                sendingFollowup ||
                 followup == FollowupState.Idle &&
                     (phase == Phase.Ready ||
+                        phase == Phase.Applying ||
                         phase == Phase.ApplyFailed ||
                         phase == Phase.Reading && hasDetails))
     if (showButton) {
         ConversationActionButtons {
             Button(
                 onClick = onClick,
-                enabled = retryFollowup || phase != Phase.Reading && enabled,
+                modifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
+                enabled =
+                    retryFollowup ||
+                        (phase != Phase.Reading &&
+                            phase != Phase.Applying &&
+                            !sendingFollowup &&
+                            enabled),
             ) {
                 Text(stringResource(actionLabel))
             }

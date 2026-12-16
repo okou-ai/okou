@@ -39,6 +39,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -56,7 +57,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -855,6 +859,127 @@ class ConnectorConversationCardTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun permissionReviewShowsSavingStateFooterErrorAndReturnsKeyboardFocus() {
+        val keyboard = InstrumentationRegistry.getInstrumentation()
+        keyboard.setInTouchMode(false)
+        val writeEntered = CountDownLatch(1)
+        val releaseWrite = CountDownLatch(1)
+        try {
+            compose.activityRule.scenario.recreate()
+            val apiFixture = PermissionApi(rejectFirstWrite = true)
+            apiFixture.beforeWrite = {
+                if (apiFixture.writes.size == 1) {
+                    writeEntered.countDown()
+                    check(releaseWrite.await(5, TimeUnit.SECONDS))
+                }
+            }
+            withPermissions(apiFixture) { service ->
+                renderActionCard(service, batchRequest()) { request ->
+                    AcceptedInput(checkNotNull(request.threadId))
+                }
+                compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 10_000)
+                val review = compose.onNodeWithText("Review")
+                review.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                review.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+                compose.waitUntilAtLeastOneExists(hasText("Allow"), 10_000)
+                compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitUntilDoesNotExist(hasText("Allow"), 5_000)
+                review.assertIsFocused()
+
+                review.performKeyInput { pressKey(Key.Enter) }
+                compose.waitUntilAtLeastOneExists(hasText("Allow"), 10_000)
+                compose.onNodeWithText("Allow").performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitUntil(5_000) { writeEntered.count == 0L }
+                compose.onNodeWithText("Saving…").assertIsDisplayed().assertIsNotEnabled()
+                compose.onNodeWithText("Cancel").assertIsNotEnabled()
+                releaseWrite.countDown()
+
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t save the request.") and hasAnyAncestor(isDialog()),
+                    10_000,
+                )
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                compose
+                    .onNode(
+                        hasText("Couldn’t save the request.") and hasAnyAncestor(isDialog()),
+                        useUnmergedTree = true,
+                    )
+                    .assertTextColor(colors.error)
+                compose
+                    .onNodeWithText("Allow")
+                    .assertIsEnabled()
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+            }
+        } finally {
+            releaseWrite.countDown()
+            keyboard.resetInTouchMode()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun connectorAuthReturnsKeyboardFocusOnSheetDismissal() {
+        val keyboard = InstrumentationRegistry.getInstrumentation()
+        keyboard.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            ConnectorApiFixture(includeGrantExamples = true).use { fixture ->
+                renderBuiltinConnect(fixture, CONNECTOR_MANUAL_EXAMPLE)
+                val connect = hasText("Connect account") and hasClickAction()
+                compose.waitUntilAtLeastOneExists(connect, 10_000)
+                val button = compose.onNode(connect)
+                button.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                button.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+                val inSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+                compose.waitUntilAtLeastOneExists(hasText("Cancel") and inSheet, 10_000)
+                compose
+                    .onNode(hasText("Cancel") and inSheet)
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitUntilDoesNotExist(hasTestTag("connector-sheet"), 5_000)
+                button.assertIsFocused()
+            }
+        } finally {
+            keyboard.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun connectorContinueStaysDisabledWhileSendingFollowup() {
+        val sendEntered = CompletableDeferred<Unit>()
+        val releaseSend = CompletableDeferred<AcceptedInput>()
+        ConnectorApiFixture().use { fixture ->
+            val block =
+                ConversationActionBlock.Connector(
+                    "/connectors/$CONNECTOR_CALENDAR/connect?threadId=$threadId&callbackPrompt=Continue",
+                    ConnectorConversationRequest(
+                        threadId,
+                        "Continue",
+                        ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, null),
+                    ),
+                )
+            try {
+                renderActionCard(fixture.service, block) {
+                    sendEntered.complete(Unit)
+                    releaseSend.await()
+                }
+                val continueButton = hasText("Continue") and hasClickAction()
+                compose.waitUntilAtLeastOneExists(continueButton, 10_000)
+                compose.onNode(continueButton).performClick()
+                compose.waitUntil(5_000) { sendEntered.isCompleted }
+                compose.onNodeWithText("Sending follow-up…").assertIsDisplayed()
+                compose.onNode(continueButton).assertIsDisplayed().assertIsNotEnabled()
+                compose.runOnIdle { releaseSend.complete(AcceptedInput(threadId)) }
+                compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+            } finally {
+                releaseSend.cancel()
+            }
+        }
+    }
+
     private fun withPermissions(apiFixture: PermissionApi, verify: (ConnectorService) -> Unit) {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
@@ -873,7 +998,7 @@ class ConnectorConversationCardTest {
     private fun renderActionCard(
         service: ConnectorService,
         block: ConversationActionBlock.Connector,
-        send: (SendRequestVariant1) -> AcceptedInput,
+        send: suspend (SendRequestVariant1) -> AcceptedInput,
     ) {
         renderConversation(service, send) {
             ConnectorConversationCard(block, "assistant-message", Modifier)
@@ -882,7 +1007,7 @@ class ConnectorConversationCardTest {
 
     private fun renderConversation(
         service: ConnectorService,
-        send: (SendRequestVariant1) -> AcceptedInput,
+        send: suspend (SendRequestVariant1) -> AcceptedInput,
         invalidations: Flow<ChatChanges> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
         lifecycleOwner: LifecycleOwner = compose.activity,
@@ -932,6 +1057,7 @@ class ConnectorConversationCardTest {
     ) : Dispatcher() {
         val writes = CopyOnWriteArrayList<String>()
         @Volatile var missingGrantTarget: String? = null
+        @Volatile var beforeWrite: (() -> Unit)? = null
         private val grants = ConcurrentHashMap<String, String>()
         private val slackWrites = AtomicInteger()
 
@@ -966,6 +1092,7 @@ class ConnectorConversationCardTest {
                     val grant = body.getValue("grants").jsonArray.single().jsonObject
                     val duration = grant.getValue("expiresIn").jsonPrimitive.content
                     writes += "$slug:$duration"
+                    beforeWrite?.invoke()
                     if (rejectFirstWrite && writes.size == 1)
                         return MockResponse().setResponseCode(400)
                     if (

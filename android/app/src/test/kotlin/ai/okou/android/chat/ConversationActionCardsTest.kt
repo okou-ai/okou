@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.generated.BrowserAuthorizationRequest
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
@@ -639,6 +640,227 @@ class ConversationActionCardsTest {
             store.clear()
             runCurrent()
             ownerJob?.join()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun effectFreeOverlayValidityClosesInvalidatedOverlaysWithoutHostComposition() =
+        runTest(timeout = 5.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val store = ViewModelStore()
+            var ownerJob: Job? = null
+            try {
+                BrowserUserActionFixture().use { browserApi ->
+                    BankingApiFixture().use { bankingApi ->
+                        browserApi.response =
+                            browserInputResponse(
+                                state = ActionState.PENDING,
+                                fields =
+                                    listOf(
+                                        browserInputField(
+                                            "name",
+                                            FieldKind.TEXT,
+                                            InputType.TEXT,
+                                        ),
+                                    ),
+                            )
+                        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
+                        val history = MutableStateFlow(ConversationUiState())
+                        val switches =
+                            WorkspaceFeatureSwitches({ setOf("mcpFormElicitation") }).also {
+                                store.put("switches", it)
+                            }
+                        var codexUnavailable = false
+                        val codexAccount =
+                            RecoverySubscriptionsSubscriptionsItem(
+                                id = "account-1",
+                                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
+                                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                                accountEmail = "account-1@example.test",
+                                createdAt = "2026-12-07T00:00:00Z",
+                                updatedAt = "2026-12-07T00:00:00Z",
+                                needsReconnect = false,
+                                lastRefreshErrorCode = null,
+                                subscriptionResetSupported = true,
+                                subscriptionResetCredits = 1,
+                            )
+                        val codexService =
+                            object : CodexResetService {
+                                override suspend fun subscription(accountId: String) =
+                                    if (codexUnavailable)
+                                        throw ApiFailure.Http(404, null, null, null)
+                                    else codexAccount
+
+                                override suspend fun resetSubscription(
+                                    accountId: String,
+                                    idempotencyKey: String,
+                                ): ResetSubscriptionResult = error("Unexpected reset")
+                            }
+                        val cards =
+                            ConversationActionCards.forTesting(changes) { scope ->
+                                ConversationActionCardStores(
+                                    browserUserActions =
+                                        BrowserUserActionModel(
+                                            browserApi.service,
+                                            browserApi.composer.service,
+                                            {},
+                                            { throw it },
+                                            scope = scope,
+                                        ),
+                                    elicitationActions =
+                                        ElicitationActionModel(
+                                            ElicitationTestComposer(),
+                                            switches,
+                                            history,
+                                            {},
+                                            { throw it },
+                                            scope = scope,
+                                        ),
+                                    bankingActions =
+                                        BankingActionModel(
+                                            bankingApi.service,
+                                            bankingApi.composer.service,
+                                            {},
+                                            { throw it },
+                                            scope = scope,
+                                        ),
+                                    codexResets =
+                                        CodexResetModel(codexService, { throw it }, scope = scope),
+                                )
+                            }
+                        ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+                        store.put("cards", cards)
+
+                        // Browser overlay closes when editor is cleared.
+                        val browserModel = checkNotNull(cards.browserUserActions)
+                        browserModel.activate(browserInputRequest)
+                        browserModel.observe(browserInputRequest).first { it?.action != null }
+                        assertTrue(
+                            cards.showOverlay(ConversationCardOverlay.Browser(browserInputRequest)),
+                        )
+                        runCurrent()
+                        assertTrue(cards.activeOverlay is ConversationCardOverlay.Browser)
+                        browserModel.closeEditor(browserInputRequest)
+                        runCurrent()
+                        assertNull(cards.activeOverlay)
+
+                        // Form overlay closes when a transcript receipt arrives.
+                        val form =
+                            elicitationFixtureRequest(
+                                """"name":{"type":"string","title":"Display name"}""",
+                                """"name"""",
+                            )
+                        val elicitationModel = checkNotNull(cards.elicitationActions)
+                        elicitationModel.activate(form)
+                        runCurrent()
+                        assertTrue(cards.showOverlay(ConversationCardOverlay.Form(form)))
+                        runCurrent()
+                        assertTrue(cards.activeOverlay is ConversationCardOverlay.Form)
+                        history.value =
+                            historyWithInput(form.threadId, form.requestId, FollowupDelivery.Sent)
+                        runCurrent()
+                        assertNull(cards.activeOverlay)
+                        assertNull(elicitationModel.currentCard(form).editor)
+
+                        // Banking overlay closes when banking becomes disabled.
+                        val bankingKey =
+                            BankingCardKey.forCard(
+                                bankingRequest,
+                                "message",
+                                bankingBlock.originalUrl,
+                            )
+                        val bankingModel = checkNotNull(cards.bankingActions)
+                        bankingModel.activate(bankingKey)
+                        bankingModel.state.first { !it.reading && it.status != null }
+                        assertTrue(
+                            cards.showOverlay(
+                                ConversationCardOverlay.Banking(bankingKey, bankingRequest),
+                            ),
+                        )
+                        runCurrent()
+                        assertTrue(cards.activeOverlay is ConversationCardOverlay.Banking)
+                        bankingApi.readStatus = 403
+                        changes.emit(ChatChanges(bankingAccess = true))
+                        runCurrent()
+                        bankingModel.state.first { it.disabled }
+                        runCurrent()
+                        assertNull(cards.activeOverlay)
+                        assertNull(bankingModel.state.value.editor)
+
+                        // Reset overlay closes when subscription becomes unavailable.
+                        val codexRequest = ConversationWorkspaceRequest.Reset("account-1", "op-1")
+                        val codexModel = checkNotNull(cards.codexResets)
+                        codexModel.activate(codexRequest)
+                        runCurrent()
+                        assertTrue(
+                            cards.showOverlay(
+                                ConversationCardOverlay.Reset(codexRequest, codexAccount),
+                            ),
+                        )
+                        runCurrent()
+                        assertTrue(cards.activeOverlay is ConversationCardOverlay.Reset)
+                        codexUnavailable = true
+                        changes.emit(ChatChanges(runModels = true))
+                        runCurrent()
+                        assertNull(cards.activeOverlay)
+                    }
+                }
+            } finally {
+                store.clear()
+                runCurrent()
+                withContext(NonCancellable) { ownerJob?.join() }
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun mailReviewBlocksOtherOverlaysAllowsMailDraftStackingAndRestoresOnClose() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        var ownerJob: Job? = null
+        try {
+            val overlays = ConversationCardOverlaySlot()
+            val cards =
+                ConversationActionCards.forTesting(
+                    ConversationActionCardStores(),
+                    overlays = overlays,
+                )
+            ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+            store.put("cards", cards)
+
+            val mailReview = ConversationCardOverlay.MailReview(MailReviewLink.Single(firstMailId))
+            assertTrue(cards.showMailReview(mailReview))
+            assertTrue(cards.isMailReviewActive(mailReview))
+            assertFalse(cards.showOverlay(ConversationCardOverlay.RecoveryReset("reset-1")))
+
+            // MailDraft reconnect may stack over MailReview and restores it when closed.
+            assertTrue(overlays.show(ConversationAuthorizationOwner.MailDraft))
+            assertTrue(cards.activeOverlay === ConversationAuthorizationOwner.MailDraft)
+            assertTrue(cards.isMailReviewActive(mailReview))
+            assertTrue(
+                overlays.close(ConversationAuthorizationOwner.MailDraft, returnFocus = true),
+            )
+            assertTrue(cards.activeOverlay === mailReview)
+            assertTrue(
+                cards.overlayState.value.focusReturnTarget ===
+                    ConversationAuthorizationOwner.MailDraft,
+            )
+
+            assertTrue(cards.closeMailReview(mailReview))
+            assertNull(cards.activeOverlay)
+            assertFalse(cards.isMailReviewActive(mailReview))
+
+            val recoveryReset = ConversationCardOverlay.RecoveryReset("reset-1")
+            assertTrue(cards.showOverlay(recoveryReset))
+            assertFalse(cards.showMailReview(mailReview))
+            assertTrue(cards.closeOverlay(recoveryReset))
+            assertNull(cards.activeOverlay)
+            assertTrue(cards.overlayState.value.focusReturnTarget === recoveryReset)
+        } finally {
+            store.clear()
+            runCurrent()
+            withContext(NonCancellable) { ownerJob?.join() }
             Dispatchers.resetMain()
         }
     }

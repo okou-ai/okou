@@ -208,8 +208,8 @@ internal fun ConversationRoute(
                     ?: key(model, threadId) {
                         remember { model.observe(threadId) }.collectAsStateWithLifecycle().value
                     }
-            val mailModel =
-                LocalConversationActionCards.current?.mailDrafts.takeIf { historyAvailable }
+            val actionCards = LocalConversationActionCards.current
+            val mailModel = actionCards?.mailDrafts.takeIf { historyAvailable }
             var mailReview by
                 remember(threadId, mailModel, overlayDismissEpoch) {
                     mutableStateOf<ConversationMailVisit?>(null)
@@ -964,16 +964,22 @@ internal fun ConversationRoute(
                                 val source = ConversationLinkSource(key, anchor)
                                 val review = nativeMail(link)
                                 if (review != null) {
-                                    mailReview =
-                                        ConversationMailVisit(
-                                            review,
-                                            link,
-                                            source,
-                                            awaitBatchSwitch =
-                                                review is MailReviewLink.Batch &&
-                                                    mailModel?.switches?.value?.batchEnabled ==
-                                                        null,
-                                        )
+                                    val overlay = ConversationCardOverlay.MailReview(review)
+                                    if (
+                                        actionCards == null || actionCards.showMailReview(overlay)
+                                    ) {
+                                        mailReview =
+                                            ConversationMailVisit(
+                                                review,
+                                                link,
+                                                source,
+                                                awaitBatchSwitch =
+                                                    review is MailReviewLink.Batch &&
+                                                        mailModel?.switches?.value?.batchEnabled ==
+                                                            null,
+                                                overlay = overlay,
+                                            )
+                                    }
                                 } else onLink?.invoke(link, source)
                             },
                             restoringLink.takeIf { destinationResumed && readingReady },
@@ -1624,10 +1630,28 @@ internal fun ConversationRoute(
                 if (selectedUsage != null) {
                     ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
                 }
+                val overlayState = actionCards?.overlayState?.collectAsStateWithLifecycle()?.value
                 val visit = mailReview
-                if (mailModel != null && visit != null && !missing) {
+                val mailOverlayActive =
+                    visit != null &&
+                        (actionCards == null ||
+                            overlayState?.active === visit.overlay ||
+                            overlayState?.suspendedMailReview === visit.overlay)
+                if (actionCards != null && visit != null) {
+                    DisposableEffect(actionCards, visit.overlay, missing, mailOverlayActive) {
+                        if (missing && mailOverlayActive) actionCards.closeMailReview(visit.overlay)
+                        if (!mailOverlayActive) mailReview = null
+                        onDispose {
+                            if (actionCards.isMailReviewActive(visit.overlay)) {
+                                actionCards.closeMailReview(visit.overlay)
+                            }
+                        }
+                    }
+                }
+                if (mailModel != null && visit != null && mailOverlayActive && !missing) {
                     val (review, link, source) = visit
                     val dismiss = {
+                        actionCards?.closeMailReview(visit.overlay)
                         mailReview = null
                         mailLinkRestore = source.key
                     }
@@ -1652,6 +1676,7 @@ internal fun ConversationRoute(
                             onUnavailable = {
                                 if (onLink == null) dismiss()
                                 else {
+                                    actionCards?.closeMailReview(visit.overlay)
                                     mailReview = null
                                     onLink(link, source)
                                 }
@@ -1670,6 +1695,7 @@ private data class ConversationMailVisit(
     val link: ConversationLink,
     val source: ConversationLinkSource,
     val awaitBatchSwitch: Boolean,
+    val overlay: ConversationCardOverlay.MailReview = ConversationCardOverlay.MailReview(review),
 )
 
 private val TimelineFixedKeys =

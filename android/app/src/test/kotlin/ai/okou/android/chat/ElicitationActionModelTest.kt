@@ -259,6 +259,46 @@ class ElicitationActionModelTest {
     }
 
     @Test
+    fun rejectedAndRevokedReceiptsSupersedeAnswered() = runTest {
+        withModel { _, model, history, _ ->
+            model.activate(confirmation)
+            history.value =
+                historyWithInput(
+                    confirmation.threadId,
+                    confirmation.requestId,
+                    FollowupDelivery.Sent,
+                )
+            runCurrent()
+            assertEquals(
+                FollowupState.Sent,
+                model.observe(confirmation).first().entry,
+            )
+            history.value =
+                historyWithInput(
+                    confirmation.threadId,
+                    confirmation.requestId,
+                    FollowupDelivery.Rejected,
+                )
+            runCurrent()
+            assertEquals(
+                FollowupState.Rejected,
+                model.observe(confirmation).first().entry,
+            )
+            history.value =
+                historyWithInput(
+                    confirmation.threadId,
+                    confirmation.requestId,
+                    FollowupDelivery.Revoked,
+                )
+            runCurrent()
+            assertEquals(
+                FollowupState.Revoked,
+                model.observe(confirmation).first().entry,
+            )
+        }
+    }
+
+    @Test
     fun failedWriteWithRecordedReceiptSettlesEditorReportsSessionFailureAndUnblocksOtherForms() =
         runTest {
             val sessionFailures = mutableListOf<ApiFailure>()

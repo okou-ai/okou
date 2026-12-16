@@ -56,6 +56,8 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         }
     val notice =
         when {
+            entry.followup == FollowupState.Sending ->
+                ActionStatusNote(R.string.chat_connector_sending)
             entry.busy -> ActionStatusNote(R.string.conversation_action_checking)
             entry.failed && request is ConversationHandoff.Plan ->
                 ActionStatusNote(R.string.handoff_plan_check_failed)

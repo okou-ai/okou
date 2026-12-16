@@ -40,6 +40,11 @@ internal fun BrowserAuthorizationCard(
         entry.approval == ApprovalState.Authorized &&
             request.prompt != null &&
             entry.followup.canSend
+    val showAllowActions = readyToAllow || entry.approval == ApprovalState.Applying
+    val showContinueAction =
+        entry.approval == ApprovalState.Authorized &&
+            request.prompt != null &&
+            (entry.followup.canSend || entry.followup == FollowupState.Sending)
     val status =
         when (entry.approval) {
             ApprovalState.Authorized ->
@@ -58,23 +63,29 @@ internal fun BrowserAuthorizationCard(
     ConversationActionCard(
         R.string.conversation_browser_title,
         modifier,
-        R.string.conversation_browser_description.takeIf { entry.approval == ApprovalState.Ready },
+        R.string.conversation_browser_description,
         testTag = "conversation_browser_authorization",
     ) {
         if (entry.approval == ApprovalState.Reading) {
             ConversationActionSkeleton(request, "conversation_browser_skeleton")
         }
         status?.let { ConversationActionNote(it) }
-        if (readyToAllow || readyToContinue) {
+        if (showAllowActions || showContinueAction) {
             ConversationActionButtons {
-                Button(onClick = { model.allow(request) }) {
+                Button(
+                    onClick = { model.allow(request) },
+                    enabled = readyToAllow || readyToContinue,
+                ) {
                     val label =
-                        if (readyToContinue) R.string.conversation_action_continue
+                        if (showContinueAction) R.string.conversation_action_continue
                         else R.string.conversation_browser_allow
                     Text(stringResource(label))
                 }
-                if (readyToAllow) {
-                    OutlinedButton(onClick = { model.cancel(request) }) {
+                if (showAllowActions) {
+                    OutlinedButton(
+                        onClick = { model.cancel(request) },
+                        enabled = readyToAllow,
+                    ) {
                         Text(stringResource(R.string.settings_cancel))
                     }
                 }

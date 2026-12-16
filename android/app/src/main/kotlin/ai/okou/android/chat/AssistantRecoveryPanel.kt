@@ -20,7 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -181,16 +181,56 @@ fun AssistantRecoveryPanel(
     val recoveryEnabled = !busy && !savingModel && !unknownReset && !unresolvedOther
     val recoveryProgress = read.selection?.let(input.recovering::get)
     val account = read.data?.resetAccount
-    var confirmReset by remember(read.selection, account?.id) { mutableStateOf(false) }
-    LaunchedEffect(unknownReset) { if (unknownReset) confirmReset = false }
-    if (confirmReset && account != null && !unknownReset) {
+    val cards = LocalConversationActionCards.current
+    val resetOverlayKey = remember(read.selection, account?.id) { Any() }
+    val overlayState = cards?.overlayState?.collectAsStateWithLifecycle()?.value
+    val activeRecoveryReset =
+        (overlayState?.active as? ConversationCardOverlay.RecoveryReset)?.takeIf {
+            it.key === resetOverlayKey
+        }
+    var localConfirmReset by
+        remember(read.selection, account?.id, unknownReset) { mutableStateOf(false) }
+    val canShowResetDialog = account != null && !unknownReset
+    if (cards != null && activeRecoveryReset != null) {
+        DisposableEffect(cards, activeRecoveryReset, canShowResetDialog) {
+            if (!canShowResetDialog) cards.closeOverlay(activeRecoveryReset)
+            onDispose { cards.closeOverlay(activeRecoveryReset) }
+        }
+    }
+    val resetEnabled =
+        !busy &&
+            !savingModel &&
+            !unresolvedOther &&
+            (!unknownReset || attempt.reset.accountId == read.data?.account?.id)
+    val resetFocus = cards?.let {
+        rememberCardOverlayFocus(
+            it,
+            resetOverlayKey,
+            busy = busy || savingModel,
+            enabled = resetEnabled && canShowResetDialog,
+        )
+    }
+    if (
+        account != null &&
+            !unknownReset &&
+            (activeRecoveryReset != null || (cards == null && localConfirmReset))
+    ) {
         OkouConfirmationDialog(
             title = stringResource(R.string.recovery_reset_title),
             confirm = stringResource(R.string.recovery_reset),
-            onDismiss = { confirmReset = false },
+            onDismiss = {
+                if (activeRecoveryReset != null) cards.closeOverlay(activeRecoveryReset)
+                else localConfirmReset = false
+            },
             onConfirm = {
-                confirmReset = false
-                composer.confirmRecoveryReset(target, failure.id, account.id)
+                val closed =
+                    if (activeRecoveryReset != null) {
+                        cards.closeOverlay(activeRecoveryReset)
+                    } else {
+                        localConfirmReset = false
+                        true
+                    }
+                if (closed) composer.confirmRecoveryReset(target, failure.id, account.id)
             },
             confirmEnabled = !busy && !savingModel && entry.pending == null,
         ) {
@@ -282,11 +322,6 @@ fun AssistantRecoveryPanel(
                             Button(onClick = changeModel, enabled = recoveryEnabled) { Text(label) }
                     }
                     if (data.resetAccount != null && !confirmedReset || unknownReset) {
-                        val resetEnabled =
-                            !busy &&
-                                !savingModel &&
-                                !unresolvedOther &&
-                                (!unknownReset || attempt.reset.accountId == data.account?.id)
                         OutlinedButton(
                             onClick = {
                                 if (unknownReset)
@@ -295,8 +330,15 @@ fun AssistantRecoveryPanel(
                                         failure.id,
                                         attempt.reset.idempotencyKey,
                                     )
-                                else confirmReset = true
+                                else if (resetFocus != null)
+                                    resetFocus.open(
+                                        ConversationCardOverlay.RecoveryReset(resetOverlayKey),
+                                    )
+                                else localConfirmReset = true
                             },
+                            modifier =
+                                resetFocus?.let { Modifier.focusRequester(it.requester) }
+                                    ?: Modifier,
                             enabled = resetEnabled,
                         ) {
                             Text(

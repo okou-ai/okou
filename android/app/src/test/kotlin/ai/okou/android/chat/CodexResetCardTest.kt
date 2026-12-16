@@ -16,10 +16,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -30,12 +32,15 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -315,6 +320,39 @@ class CodexResetCardTest {
             waitFor("Usage resets are unavailable for this account.")
             compose.onNodeWithText("Action unavailable").assertDoesNotExist()
             compose.onNode(hasText("Reset usage") and hasClickAction()).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun cancellingResetConfirmationReturnsKeyboardFocusToResetButton() {
+        val keyboard = InstrumentationRegistry.getInstrumentation()
+        keyboard.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            ChatListApiFixture().use { fixture ->
+                fixture.commandResponse = { request ->
+                    if (request.path == "/api/me/subscriptions/$accountId") subscriptionResponse(1)
+                    else null
+                }
+                render(fixture, "[Reset usage]($resetLink)")
+                val reset =
+                    hasText("Reset usage") and hasClickAction() and !hasAnyAncestor(isDialog())
+                compose.waitUntilAtLeastOneExists(reset and isEnabled(), 10_000)
+                val button = compose.onNode(reset)
+                button.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                button.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+                waitFor("This uses one reset credit for $identity.")
+                compose
+                    .onNode(hasText("Cancel") and hasClickAction() and hasAnyAncestor(isDialog()))
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                compose.waitUntilDoesNotExist(
+                    hasText("This uses one reset credit for $identity."),
+                    5_000,
+                )
+                button.assertIsFocused()
+            }
+        } finally {
+            keyboard.resetInTouchMode()
         }
     }
 

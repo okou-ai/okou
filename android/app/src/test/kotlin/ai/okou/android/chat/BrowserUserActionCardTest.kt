@@ -641,6 +641,84 @@ class BrowserUserActionCardTest {
             ) {
                 it.error
             }
+            verify(
+                "Couldn’t update this request. Try again.",
+                readProblem = BrowserActionProblem.WriteFailed,
+            ) {
+                it.error
+            }
+        }
+    }
+
+    @Test
+    fun failedApplyKeepsSheetDraftForRetryAndSendingContinueStaysDisabled() {
+        val sending = CountDownLatch(1)
+        val releaseSend = CountDownLatch(1)
+        var failApply = true
+        BrowserUserActionFixture().use { api ->
+            api.response =
+                browserInputResponse(
+                    fields =
+                        listOf(
+                            browserInputField("name", label = "Display name"),
+                        ),
+                )
+            api.apply = {
+                if (failApply) {
+                    MockResponse().setResponseCode(503)
+                } else {
+                    api.response =
+                        api.response.copy(state = BrowserUserActionResponseState.SUCCEEDED)
+                    jsonResponse(Json.encodeToString(api.response))
+                }
+            }
+            api.composer.beforeSendReturn = {
+                sending.countDown()
+                check(releaseSend.await(5, TimeUnit.SECONDS))
+            }
+            try {
+                render(api) { BrowserUserActionCard(browserInputRequest) }
+                compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+                compose.onNodeWithText("Enter input").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Display name (required)"), 5_000)
+                compose.onNode(hasSetTextAction()).performTextInput("Ada")
+                compose.onNodeWithText("Apply input").performClick()
+
+                val inSheet = hasAnyAncestor(hasTestTag("browser-input-sheet"))
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t update this request. Try again.") and inSheet,
+                    5_000,
+                )
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                compose
+                    .onNode(
+                        hasText("Couldn’t update this request. Try again.") and inSheet,
+                        useUnmergedTree = true,
+                    )
+                    .assertTextColor(colors.error)
+                compose.onNode(hasSetTextAction()).assert(hasText("Ada"))
+
+                failApply = false
+                compose.onNode(hasText("Apply input") and inSheet).assertIsEnabled().performClick()
+                compose.waitUntil(5_000) {
+                    compose.waitForIdle()
+                    sending.count == 0L
+                }
+                compose.onNodeWithText("Sending…").assertIsDisplayed()
+                compose.onNodeWithText("Continue").assertIsDisplayed().assertIsNotEnabled()
+                releaseSend.countDown()
+
+                compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+                val applyBodies =
+                    api.requests
+                        .filter { it.path.orEmpty().endsWith("/apply") }
+                        .map { it.body.readUtf8() }
+                assertEquals(2, applyBodies.size)
+                assertTrue(applyBodies.last().contains(""""value":"Ada""""))
+            } finally {
+                releaseSend.countDown()
+            }
         }
     }
 

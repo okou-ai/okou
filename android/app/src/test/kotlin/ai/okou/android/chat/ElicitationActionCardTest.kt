@@ -345,6 +345,35 @@ class ElicitationActionCardTest {
         compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
     }
 
+    @Test
+    fun rejectedAndRevokedTranscriptReceiptsRenderErrorStatus() {
+        val form =
+            elicitationFixtureRequest(
+                """"name":{"type":"string","title":"Display name"}""",
+                """"name"""",
+            )
+        val history = MutableStateFlow(ConversationUiState())
+        render(history = history) { ElicitationActionCard(form) }
+        await("Answer")
+
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        history.value = historyWithInput(form.threadId, form.requestId, FollowupDelivery.Rejected)
+        await("Follow-up rejected")
+        compose
+            .onNodeWithText("Follow-up rejected", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextColor(colors.error)
+        compose.onNodeWithText("Answer").assertDoesNotExist()
+
+        history.value = historyWithInput(form.threadId, form.requestId, FollowupDelivery.Revoked)
+        await("Follow-up revoked")
+        compose
+            .onNodeWithText("Follow-up revoked", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextColor(colors.error)
+        compose.onNodeWithText("Answer").assertDoesNotExist()
+    }
+
     private fun render(
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         content: @Composable () -> Unit,
