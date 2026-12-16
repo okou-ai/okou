@@ -80,6 +80,7 @@ export interface ConnectorRuntimeConnector<
   Detail extends ConnectorRuntimeCatalogDetail = PublicConnectorCatalogDetail,
 > extends ConnectorRuntimeCatalogConnector {
   readonly catalogConnector: Detail;
+  readonly isMcp: boolean;
   readonly skillSourceVersionId: string | null;
 }
 
@@ -115,7 +116,6 @@ export interface ConnectorRuntimeSelection<
   Detail extends ConnectorRuntimeCatalogDetail = PublicConnectorCatalogDetail,
 > extends ConnectorRuntimeLookup<Detail> {
   readonly catalogIdentity: ExternalCatalogIdentity;
-  readonly toolSlugs?: ReadonlySet<string>;
 }
 
 export type ConnectorExecutionRuntimeSelection =
@@ -609,6 +609,8 @@ export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
       catalogConnector.authMethods,
       filteredMethodKeys,
     ),
+    isMcp:
+      connector.firewall.kind === "mcp-tools" || connector.mcp !== undefined,
     skillSourceVersionId: connector.skillSourceVersionId,
   };
 }

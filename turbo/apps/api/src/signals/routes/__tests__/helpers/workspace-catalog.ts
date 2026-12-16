@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { http, HttpResponse } from "msw";
 import { connectorSkillBundleReceiptKey } from "@okouai/connectors/connector-catalog/artifacts/skill-bundles";
 import {
@@ -209,14 +210,15 @@ export function workspaceCatalog(context: TestContext) {
   }
   const baselineHash = publish(baseline);
   const catalogHash = publish(candidate);
+  function storageKey(url: string) {
+    return (
+      "connectors/" +
+      decodeURIComponent(url.slice(prefix.length).split("?")[0] ?? "")
+    );
+  }
   server.use(
     http.get(prefix + "*", ({ request }) => {
-      const buffer = objects.get(
-        "connectors/" +
-          decodeURIComponent(
-            request.url.slice(prefix.length).split("?")[0] ?? "",
-          ),
-      );
+      const buffer = objects.get(storageKey(request.url));
       return buffer
         ? new HttpResponse(new Uint8Array(buffer), {
             headers: { "Content-Length": String(buffer.length) },
@@ -226,7 +228,11 @@ export function workspaceCatalog(context: TestContext) {
     http.head(prefix + "*", () => {
       return new HttpResponse(null, { status: 404 });
     }),
-    http.put(prefix + "*", () => {
+    http.put(prefix + "*", async ({ request }) => {
+      objects.set(
+        storageKey(request.url),
+        Buffer.from(await request.arrayBuffer()),
+      );
       return new HttpResponse(null, { headers: { ETag: '"uploaded"' } });
     }),
   );
@@ -238,6 +244,15 @@ export function workspaceCatalog(context: TestContext) {
     baselineHash,
     catalogHash,
     baselineSize: baseline.connectors.length,
+    runSnapshot: (): unknown => {
+      const bytes = objects.get(
+        "connectors/v5/run-snapshots/v1/" + catalogHash + ".json.gz",
+      );
+      if (!bytes) {
+        throw new Error("Missing v5 Run snapshot");
+      }
+      return JSON.parse(gunzipSync(bytes).toString("utf8"));
+    },
     restoreBaseline: () => {
       return publish(baseline);
     },

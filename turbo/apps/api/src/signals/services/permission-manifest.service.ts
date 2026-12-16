@@ -241,7 +241,6 @@ function prepareBuiltinConnectorManifest(
   for (const name of connectorSlugs) {
     if (
       selection.kind === "empty" ||
-      selection.selection.toolSlugs?.has(name) ||
       !selection.selection.serverFirewalls.has(name)
     ) {
       continue;

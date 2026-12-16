@@ -21,6 +21,7 @@ import {
   connectorCatalogRuntimeColumns,
   connectorCatalogSkillSourceVersionId,
   runCatalogEntrySchema,
+  nullableHttpFirewallSchema,
 } from "./connector-catalog-columns";
 import { connectorCatalogCurrentWhere } from "./connector-catalog-slug-source.service";
 import { customConnectorDefinitionSelection } from "./custom-connector-definition-selection";
@@ -190,9 +191,7 @@ const emptySections = Object.freeze({
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
     .as("catalog_skillSourceVersionId"),
   catalog_firewall: sql`NULL::jsonb`
-    .mapWith(
-      zodDriverValueDecoder(runCatalogEntrySchema.shape.firewall.nullable()),
-    )
+    .mapWith(zodDriverValueDecoder(nullableHttpFirewallSchema))
     .as("catalog_firewall"),
   account_authMethod: sql`NULL::text`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))

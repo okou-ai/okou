@@ -934,9 +934,8 @@ function allowedStoredConnectorRows(
         automaticAuthType: row.automaticAuthType,
         runtimeMethod: access.runtimeMethod,
         isMcp:
-          snapshot.toolSlugs?.has(row.connectorSlug) === true ||
-          getConnectorRuntimeConnector(snapshot, row.connectorSlug)
-            ?.catalogConnector.mcp !== undefined,
+          getConnectorRuntimeConnector(snapshot, row.connectorSlug)?.isMcp ===
+          true,
         needsReconnect: row.needsReconnect,
         tokenExpiresAt: row.tokenExpiresAt,
       },

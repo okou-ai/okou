@@ -30,7 +30,7 @@ import {
 import {
   connectorCatalogCompatibilityColumns,
   connectorCatalogRuntimeColumns,
-  runCatalogEntrySchema,
+  nullableHttpFirewallSchema,
   materializeConnectorCatalogCompatibilityRow,
   materializeConnectorCatalogRuntimeRow,
   type ConnectorCatalogResolutionConnector,
@@ -198,9 +198,7 @@ export function connectorRuntimeAuthSelectionReadPlan(args: {
           ),
         firewall:
           sql`CASE WHEN ${firewallEntry} THEN ${connectorCatalogRuntimeColumns.firewall} END`.mapWith(
-            zodDriverValueDecoder(
-              runCatalogEntrySchema.shape.firewall.nullable(),
-            ),
+            zodDriverValueDecoder(nullableHttpFirewallSchema),
           ),
       },
     },

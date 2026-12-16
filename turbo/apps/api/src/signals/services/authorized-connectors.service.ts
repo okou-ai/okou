@@ -136,9 +136,7 @@ function authorizedConnectorsFromBundles({
       return {
         kind: "builtin",
         connectorSlug,
-        isMcp:
-          catalog.toolSlugs?.has(connectorSlug) === true ||
-          connector.catalogConnector.mcp !== undefined,
+        isMcp: connector.isMcp,
         skill:
           connector.skillSourceVersionId === null
             ? null

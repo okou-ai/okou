@@ -11,7 +11,13 @@ import {
 import type { ConnectorCatalogPermissionSummary } from "@okouai/connectors/connector-catalog/entry-columns";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { asc, eq, sql } from "drizzle-orm";
-import { object, string } from "zod";
+import {
+  discriminatedUnion,
+  literal,
+  object,
+  string,
+  type infer as Infer,
+} from "zod";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
@@ -23,12 +29,17 @@ const entry = connectorCatalogEntries;
 
 const { slug, authMethods, label, firewall, mcp } =
   connectorCatalogArtifactConnectorSchema.shape;
+// Runs need the policy kind, never a tool inventory or the API's server map.
+const runFirewall = discriminatedUnion("kind", [
+  ...firewall.options,
+  object({ kind: literal("mcp-tools") }).strict(),
+]);
 export const runCatalogEntrySchema = object({
   slug,
   authMethods,
   mcp: mcp.unwrap().nullable(),
   label,
-  firewall,
+  firewall: runFirewall,
   skillSourceVersionId: string().nullable(),
 });
 
@@ -41,6 +52,7 @@ const serviceMcp = sql`case
     case when ${entry.mcp} ? 'endpoint' then ${entry.mcp}
          else jsonb_path_query_first(${entry.mcp}, '$.servers.*') end
   end`.mapWith(zodDriverValueDecoder(runCatalogEntrySchema.shape.mcp));
+export const nullableHttpFirewallSchema = firewall.nullable();
 const httpFirewall = sql`case when ${toolPolicyCondition}
   then '{"kind":"none"}'::jsonb else ${entry.firewall} end`.mapWith(
   zodDriverValueDecoder(firewall),
@@ -92,7 +104,10 @@ export const connectorCatalogRuntimeColumns = Object.freeze({
 export const connectorCatalogExecutionColumns = Object.freeze({
   ...connectorCatalogCompatibilityColumns,
   label: entry.label,
-  firewall: httpFirewall,
+  firewall: sql`case when ${toolPolicyCondition}
+    then '{"kind":"mcp-tools"}'::jsonb else ${entry.firewall} end`.mapWith(
+    zodDriverValueDecoder(runFirewall),
+  ),
   skillSourceVersionId,
 });
 
@@ -123,10 +138,11 @@ export type ConnectorCatalogResolutionConnector = Omit<
   "skill"
 > & { readonly skillSourceVersionId: string | null };
 
-export type ConnectorCatalogExecutionConnector = Pick<
-  ConnectorCatalogResolutionConnector,
-  "slug" | "label" | "authMethods" | "mcp" | "skillSourceVersionId" | "firewall"
->;
+export type ConnectorCatalogExecutionConnector = Omit<
+  Infer<typeof runCatalogEntrySchema>,
+  "mcp"
+> &
+  Pick<ConnectorCatalogResolutionConnector, "mcp">;
 
 // Catalog-wide diagnostics and change detection do not consume display copy or skills.
 const catalogRuntimeColumns = Object.freeze({

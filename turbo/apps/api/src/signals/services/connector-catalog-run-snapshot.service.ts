@@ -17,7 +17,6 @@ import { promisify } from "node:util";
 import { gzip, gunzip } from "node:zlib";
 import {
   array,
-  boolean,
   literal,
   object,
   string,
@@ -41,7 +40,6 @@ import {
   connectorCatalogSkillPublicationColumns,
   hasPreparedConnectorCatalogSkill,
 } from "./connector-catalog-columns";
-import { toolPolicyCondition } from "./connector-tool-route";
 import { connectorCatalogSource } from "./connector-catalog-source";
 
 const MAX_ENTRIES = 320;
@@ -56,7 +54,6 @@ const decompress = promisify(gunzip);
 
 const { slug } = runCatalogEntrySchema.shape;
 const runCatalogRowSchema = object({
-  usesTools: boolean().optional(),
   entry: runCatalogEntrySchema,
   skillPublication: object({
     bundle: contentBundleSchema.nullable(),
@@ -78,7 +75,7 @@ interface CatalogCapture {
 }
 
 export interface RunCatalogSnapshot extends CatalogCapture {
-  readonly rows: ReadonlyMap<string, Required<RunCatalogRow>>;
+  readonly rows: ReadonlyMap<string, RunCatalogRow>;
   readonly absentSlugs: ReadonlySet<string>;
   readonly coveredSlugs: readonly string[];
 }
@@ -132,7 +129,6 @@ export const publishRunCatalogSnapshot$ = command(
       .with(hotSlugs)
       .select({
         hotSlug: hotSlugs.slug,
-        usesTools: toolPolicyCondition,
         entry: connectorCatalogExecutionColumns,
         bundle: connectorCatalogSkillPublicationColumns.bundle,
         sourceVersionId:
@@ -149,7 +145,7 @@ export const publishRunCatalogSnapshot$ = command(
     signal.throwIfAborted();
     const entries: RunCatalogRow[] = [];
     const absentSlugs: string[] = [];
-    for (const { hotSlug, entry, bundle, sourceVersionId, usesTools } of rows) {
+    for (const { hotSlug, entry, bundle, sourceVersionId } of rows) {
       if (entry === null) {
         const parsed = slug.safeParse(hotSlug);
         if (parsed.success) {
@@ -160,7 +156,6 @@ export const publishRunCatalogSnapshot$ = command(
       // An incomplete bundled Skill can be backfilled at this same hash.
       const row = {
         entry,
-        ...(capture.schemaVersion === 5 ? { usesTools } : {}),
         skillPublication: { bundle, sourceVersionId },
       };
       if (hasPreparedSkill(row)) {
@@ -249,25 +244,21 @@ async function decodeSnapshot(
   ) {
     throw new Error("Invalid Run catalog snapshot coverage");
   }
-  const rows = new Map<string, Required<RunCatalogRow>>();
+  const rows = new Map<string, RunCatalogRow>();
   for (const [index, payload] of decoded.entries.entries()) {
     if (index > 0 && index % DECODE_BATCH_SIZE === 0) {
       // Keep validation of unrelated slugs from monopolizing the event loop.
       await setImmediate(undefined, { signal });
     }
     const row = runCatalogRowSchema.parse(payload);
-    // #56599 removes the v4 exception. A missing v5 discriminator must
-    // invalidate the snapshot before it reaches the shared generation cache.
-    const usesTools = decoded.schemaVersion === 4 ? false : row.usesTools;
     if (
-      usesTools === undefined ||
       rows.has(row.entry.slug) ||
       absentSlugs.has(row.entry.slug) ||
       !hasPreparedSkill(row)
     ) {
       throw new Error("Invalid Run catalog snapshot entry");
     }
-    rows.set(row.entry.slug, { ...row, usesTools });
+    rows.set(row.entry.slug, row);
   }
   return {
     ...capture,

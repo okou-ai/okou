@@ -1403,6 +1403,19 @@ describe("Connector tool catalog promotion", () => {
       schemaVersion: 5,
       catalogDigest: setup.catalogHash,
     });
+    expect(setup.runSnapshot()).toMatchObject({
+      schemaVersion: 5,
+      entries: expect.arrayContaining([
+        {
+          entry: expect.objectContaining({
+            slug: "gmail",
+            mcp: null,
+            firewall: { kind: "mcp-tools" },
+          }),
+          skillPublication: expect.any(Object),
+        },
+      ]),
+    });
     const preview = await accept(
       catalog.permissions({
         headers,

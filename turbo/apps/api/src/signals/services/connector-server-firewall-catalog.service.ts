@@ -26,6 +26,7 @@ import {
 
 import { singleton } from "../../lib/singleton";
 import type { ExternalCatalogIdentity } from "./connector-catalog-view";
+import type { ConnectorCatalogExecutionConnector } from "./connector-catalog-columns";
 
 export const DEFAULT_FIREWALL_SECRET_PLACEHOLDER =
   "c0ffee5afe10ca1c0ffee5afe10ca1c0ffee5afe";
@@ -112,12 +113,14 @@ export interface ConnectorServerFirewallCatalog extends ConnectorServerFirewallS
 
 /** Server firewall facts never need skills, auth methods, or display copy. */
 type ConnectorServerFirewallSource = Pick<
-  ConnectorCatalogArtifactConnector,
+  ConnectorCatalogExecutionConnector,
   "slug" | "label" | "mcp" | "firewall"
 >;
 
 interface AcceptedConnectorServerFirewallEntry {
-  readonly connector: ConnectorServerFirewallSource;
+  readonly connector: ConnectorServerFirewallSource & {
+    readonly firewall: AcceptedGeneratedFirewall;
+  };
   readonly runtimeMethods: () => readonly ConnectorAuthMethodRuntimeConfig[];
   readonly catalogDerivations:
     Map<ConnectorSlug, ConnectorFirewallDerivations> | undefined;
@@ -380,6 +383,12 @@ function acceptedRoutingMetadata(args: {
   };
 }
 
+function hasServerFirewall(
+  connector: ConnectorServerFirewallSource,
+): connector is AcceptedConnectorServerFirewallEntry["connector"] {
+  return connector.firewall.kind === "generated";
+}
+
 function acceptedEntries(args: {
   readonly connectors: readonly ConnectorServerFirewallSource[];
   readonly catalogIdentity: ExternalCatalogIdentity | undefined;
@@ -396,7 +405,7 @@ function acceptedEntries(args: {
     ? firewallDerivationsForCatalog(args.catalogIdentity)
     : undefined;
   for (const connector of args.connectors) {
-    if (connector.firewall.kind === "none") {
+    if (!hasServerFirewall(connector)) {
       continue;
     }
     if (entries.has(connector.slug)) {
@@ -430,7 +439,7 @@ function acceptedEntryFirewall(
   }
   const connector = entry.connector;
   const firewall = connectorCatalogFirewallConfig(connector);
-  if (firewall === null || connector.firewall.kind === "none") {
+  if (firewall === null) {
     throw new Error(
       `Accepted connector server firewall is missing: ${connector.slug}`,
     );

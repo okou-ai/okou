@@ -13,14 +13,7 @@ import {
 } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { performance } from "node:perf_hooks";
-import {
-  array,
-  boolean,
-  number,
-  object,
-  string,
-  unknown as zUnknown,
-} from "zod";
+import { array, number, object, string, unknown as zUnknown } from "zod";
 import { connectors } from "@okouai/db/runtime/connector";
 import {
   connectorCatalog,
@@ -76,7 +69,6 @@ import {
   contextProjectionSchema,
 } from "./context-rowset";
 import { FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF } from "./feishu-custom-connector-permissions";
-import { toolPolicyCondition } from "./connector-tool-route";
 import type { ConnectorMember } from "./member-connector-selection";
 
 export interface ImmutableConnectorCatalogCapture {
@@ -126,7 +118,6 @@ const catalogIdentityDecoder = zodDriverValueDecoder(
 
 export const bootstrapCatalogEntriesSchema = array(
   object({
-    usesTools: boolean(),
     entry: runCatalogEntrySchema,
     skillPublication: contextProjectionSchema(
       connectorCatalogSkillPublicationColumns,
@@ -239,7 +230,6 @@ export function bootstrapConnectorCatalogEntriesColumn(args: {
   const baseQuery = builder
     .select({
       payload: sql`jsonb_build_object(
-        'usesTools', ${toolPolicyCondition},
         'entry', jsonb_build_object(
           'slug', ${connectorCatalogExecutionColumns.slug},
           'label', ${connectorCatalogExecutionColumns.label},
@@ -413,7 +403,6 @@ interface CatalogSkillPublication {
 }
 
 interface CachedRunCatalogEntry {
-  readonly usesTools: boolean;
   readonly execution: ConnectorCatalogExecutionConnector;
   readonly runtimeConnector: ConnectorRuntimeConnector<ConnectorRuntimeCatalogDetail>;
   readonly skillPublication: CatalogSkillPublication | null;
@@ -531,7 +520,6 @@ export interface RunConnectorCatalogCapture {
 }
 
 interface FetchedRunCatalogRow {
-  readonly usesTools: boolean;
   readonly entry: Parameters<typeof materializeConnectorCatalogExecutionRow>[0];
   readonly skillPublication: CatalogSkillPublication;
 }
@@ -572,17 +560,14 @@ function populateGenerationCacheFromRows(args: {
 }): void {
   const { generation, missingSlugs, fetchedRows, capability, resolvedBySlug } =
     args;
-  const materializedRows = fetchedRows.map(
-    ({ entry, skillPublication, usesTools }) => {
-      const execution = materializeConnectorCatalogExecutionRow(entry);
-      return {
-        execution,
-        usesTools,
-        skillPublication:
-          skillPublication.sourceVersionId !== null ? skillPublication : null,
-      };
-    },
-  );
+  const materializedRows = fetchedRows.map(({ entry, skillPublication }) => {
+    const execution = materializeConnectorCatalogExecutionRow(entry);
+    return {
+      execution,
+      skillPublication:
+        skillPublication.sourceVersionId !== null ? skillPublication : null,
+    };
+  });
   const fetchedSlugs = new Set<ConnectorSlug>(
     materializedRows.map(({ execution }) => {
       return execution.slug;
@@ -601,9 +586,8 @@ function populateGenerationCacheFromRows(args: {
       return `${method.connectorSlug}\0${method.authMethodId}`;
     }),
   );
-  for (const { execution, skillPublication, usesTools } of materializedRows) {
+  for (const { execution, skillPublication } of materializedRows) {
     const cachedEntry: CachedRunCatalogEntry = {
-      usesTools,
       execution,
       runtimeConnector: runtimeConnector(
         execution,
@@ -652,16 +636,12 @@ function assembleRunCatalogSelection(args: {
     ConnectorRuntimeConnector<ConnectorRuntimeCatalogDetail>
   >();
   const skillPublications = new Map<string, CatalogSkillPublication>();
-  const toolSlugs = new Set<string>();
   for (const slug of args.slugs) {
     const resolved = args.resolvedBySlug.get(slug);
     if (resolved === undefined) {
       continue;
     }
     entries.push(resolved.execution);
-    if (resolved.usesTools) {
-      toolSlugs.add(slug);
-    }
     if (runtimeSlugSet.has(slug)) {
       prematerializedRuntimeConnectors.set(slug, resolved.runtimeConnector);
       // Metadata-only entries supply runtime metadata without exposing a
@@ -690,7 +670,6 @@ function assembleRunCatalogSelection(args: {
     catalog: {
       ...selection,
       catalogIdentity,
-      ...(toolSlugs.size ? { toolSlugs } : {}),
     },
     skillPublications,
   };
