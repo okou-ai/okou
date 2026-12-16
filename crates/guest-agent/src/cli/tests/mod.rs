@@ -6,8 +6,6 @@ use super::{
     with_carried_failure_reason, write_pi_launch_payload_file,
 };
 use crate::active_input::ActiveInputRuntime;
-use crate::paths;
-use crate::session_metadata::SessionHistoryLaunchSource;
 use crate::{constants, env};
 use api_contracts::generated::types::runners::runs::CodexRuntimeConfig;
 use guest_contracts::diagnostics::{FailureDetailSource, FailureReason};
@@ -28,7 +26,7 @@ fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestCon
         sandbox_id: String::new(),
         prompt: "prompt".to_string(),
         append_system_prompt: String::new(),
-        native_continuation: None,
+        continue_session: true,
         resume_session_id: String::new(),
         api_start_time: String::new(),
         debug_run: false,
@@ -94,7 +92,7 @@ pub(super) fn runtime_for_command_test<'a>(
         prompt: Cow::Borrowed(prompt),
         resume_session_id: Cow::Borrowed(""),
         append_system_prompt: Cow::Borrowed(append_system_prompt),
-        native_continuation: None,
+        continue_session: true,
         disallowed_tools: Cow::Borrowed(""),
         use_mock_claude: false,
         mock_claude_path: Cow::Borrowed(""),
@@ -121,24 +119,8 @@ pub(super) fn runtime_for_command_test<'a>(
             Duration::from_secs(constants::POST_RESULT_TOTAL_CAP_SECS),
             Duration::from_secs(constants::POST_RESULT_SIGKILL_GRACE_SECS),
         ),
-        session_id_file: Cow::Borrowed("/tmp/session-id"),
         activity_snapshot_file: Cow::Borrowed("/tmp/run-activity-snapshot.json"),
         debug_run: false,
-        session_history_launch_source: match framework {
-            env::Framework::ClaudeCode => SessionHistoryLaunchSource::ClaudeCode {
-                config_dir: Some("/tmp/home/.claude".to_string()),
-                working_dir: paths::CANONICAL_WORKING_DIR.to_string(),
-            },
-            env::Framework::Codex => SessionHistoryLaunchSource::Codex {
-                sessions_dir: Some("/tmp/codex-home/sessions".to_string()),
-            },
-            env::Framework::Pi => SessionHistoryLaunchSource::Pi,
-            env::Framework::Antigravity => SessionHistoryLaunchSource::Antigravity {
-                conversations_dir: Some(
-                    "/tmp/home/.gemini/antigravity-cli/conversations".to_string(),
-                ),
-            },
-        },
         claude_append_system_prompt_file: Cow::Borrowed("/tmp/claude-append-system-prompt"),
         voice: None,
         pi_session_id: Cow::Borrowed(""),
@@ -512,11 +494,6 @@ fn codex_home_is_independent_of_child_home() {
 
     assert_eq!(runtime.home_dir, "/tmp/home");
     assert_eq!(runtime.codex_home(), "/tmp/codex-home");
-    let SessionHistoryLaunchSource::Codex { sessions_dir } = &runtime.session_history_launch_source
-    else {
-        panic!("expected Codex session-history source");
-    };
-    assert_eq!(sessions_dir.as_deref(), Some("/tmp/codex-home/sessions"));
 }
 
 #[tokio::test]

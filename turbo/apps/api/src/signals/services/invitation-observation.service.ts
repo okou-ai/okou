@@ -66,7 +66,8 @@ const enqueueInvitationObservers$ = command(
               .where(
                 and(
                   eq(backgroundJobs.kind, kind),
-                  eq(backgroundJobs.handlerVersion, 1),
+                  // Keep the version literal so generic plans can use the partial index.
+                  eq(backgroundJobs.handlerVersion, sql`1`),
                   eq(backgroundJobs.userId, getStartedClaims.actorUserId),
                   eq(backgroundJobs.orgId, getStartedClaims.orgId),
                   sql`${backgroundJobs.input}->>'claimId' = ${getStartedClaims.id}::text`,

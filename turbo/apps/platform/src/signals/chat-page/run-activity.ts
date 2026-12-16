@@ -1,88 +1,150 @@
+import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import type { ArtifactCatalogViewSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
-import { command, computed, state } from "ccstate";
-import type { createLiveDiagnostics } from "../agent-context.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
+import { featureSwitches$ } from "../external/feature-switch.ts";
+import { createLiveDiagnostics } from "../agent-context.ts";
+import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
+import { connectorCatalogItemBySlug } from "../external/connectors.ts";
+import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
-import { onRef } from "../utils.ts";
-import { createActiveRunSubscription } from "./active-run-subscription.ts";
-import type { ChatEventSignals } from "./chat-event-signals.ts";
+import { waitForBrowserPaint } from "../utils.ts";
 import type { createThreadActivitySummarySignals } from "./thread-activity-summary.ts";
+import type { ChatEventSignals } from "./chat-event-signals.ts";
 
 // Preserve the 900px transcript and composer, with a 320px rail and
 // 32px clearance on each side. Measure the pane, not the browser window.
 const MIN_WIDTH = 1604;
 
+export function createRunActivitySync(
+  chatEvents: Pick<ChatEventSignals, "liveRunId$" | "activeRunId$">,
+  activity: ReturnType<typeof createThreadActivitySummarySignals>,
+) {
+  const diagnostics = createLiveDiagnostics(chatEvents.liveRunId$);
+  // null outside the lifetime of a thread with the feature enabled.
+  const wide$ = state<boolean | null>(null);
+  const activityRunId$ = computed((get) => {
+    return get(wide$) ? get(chatEvents.activeRunId$) : null;
+  });
+  const syncRun$ = command(({ get, set }, includesTail: boolean) => {
+    const runId = get(activityRunId$);
+    set(activity.observe$, runId);
+    set(diagnostics.syncRows$, runId, includesTail);
+  });
+  return { diagnostics, wide$, syncRun$ };
+}
+
+function createActivityConnectors(
+  panel$: Computed<Promise<LiveRunDiagnostics["panel"]>>,
+) {
+  // Keep one lookup per observed slug for the lifetime of this Run.
+  const builtins = new Map<
+    string,
+    ReturnType<typeof connectorCatalogItemBySlug>
+  >();
+  return computed(async (get) => {
+    const ids = (await get(panel$))?.connectors ?? [];
+    const targets = [...new Set(ids)].map(async (id) => {
+      if (id.startsWith("custom:")) {
+        const customId = id.slice("custom:".length);
+        const item = (await get(customConnectors$)).find((candidate) => {
+          return candidate.id === customId;
+        });
+        return (
+          item && {
+            id,
+            customId,
+            label: item.displayName,
+            iconDataUrl: item.iconDataUrl,
+          }
+        );
+      }
+      const slug = connectorSlugSchema.safeParse(id);
+      if (!slug.success) {
+        return;
+      }
+      const item$ = builtins.get(id) ?? connectorCatalogItemBySlug(slug.data);
+      builtins.set(id, item$);
+      const item = await get(item$);
+      return item && { id, label: item.label, icon: item.icon };
+    });
+    return (await Promise.all(targets)).filter((item) => {
+      return item !== null && item !== undefined;
+    });
+  });
+}
+
 export function createRunActivity(
-  events: Pick<ChatEventSignals, "activeRunId$" | "chatEvents$">,
+  events: Pick<ChatEventSignals, "chatEvents$">,
   {
     diagnostics,
     resourceCatalog,
+    containerEl$,
+    wide$,
+    syncVisibleRows$,
   }: {
     diagnostics: ReturnType<typeof createLiveDiagnostics>;
     resourceCatalog: ArtifactCatalogViewSignals;
+    containerEl$: Computed<HTMLElement | null>;
+    wide$: State<boolean | null>;
+    syncVisibleRows$: Command<void, []>;
   },
-  activity: ReturnType<typeof createThreadActivitySummarySignals>,
 ) {
-  const mounted$ = state<{ host: HTMLElement; reconcile: () => void } | null>(
-    null,
-  );
-  const wide$ = state(false);
-  const eligible$ = computed((get) => {
-    return get(wide$) ? get(events.activeRunId$) : null;
+  const syncLayout$ = command(({ get, set }) => {
+    const previous = get(wide$);
+    if (previous === null) {
+      return;
+    }
+    const width = get(containerEl$)?.clientWidth ?? 0;
+    const wide = !document.hidden && width >= MIN_WIDTH;
+    if (wide !== previous) {
+      set(wide$, wide);
+      set(syncVisibleRows$);
+    }
   });
-  const start$ = command(({ set }, runId: string, signal: AbortSignal) => {
-    set(activity.observe$, runId, signal);
-    set(diagnostics.pin$, runId);
+  const setup$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const flags = await get(featureSwitches$);
+    signal.throwIfAborted();
+    if (!flags[FeatureSwitchKey.ChatRunActivity]) {
+      return;
+    }
+    set(wide$, false);
     signal.addEventListener(
       "abort",
       () => {
-        set(diagnostics.pin$, null);
+        set(wide$, null);
       },
       { once: true },
     );
-  });
-  const subscription = createActiveRunSubscription(
-    events.chatEvents$,
-    eligible$,
-    start$,
-  );
-  const syncLayout$ = command(({ get, set }) => {
-    const mounted = get(mounted$);
-    if (!mounted) {
-      return;
-    }
-    const { host, reconcile } = mounted;
-    set(wide$, host.clientWidth >= MIN_WIDTH && !host.ownerDocument.hidden);
-    reconcile();
-  });
-  const mount$ = onRef(
-    command(({ set }, host: HTMLElement, signal: AbortSignal) => {
-      const reconcile = set(subscription.subscribe$, signal);
-      set(mounted$, { host, reconcile });
-      const update = () => {
+    document.addEventListener(
+      "visibilitychange",
+      () => {
         set(syncLayout$);
-      };
-      host.ownerDocument.addEventListener("visibilitychange", update, {
-        signal,
-      });
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(mounted$, null);
-          set(wide$, false);
-        },
-        { once: true },
-      );
-      update();
-    }),
-  );
+      },
+      { signal },
+    );
+    if (!get(containerEl$)) {
+      await waitForBrowserPaint(signal);
+      signal.throwIfAborted();
+    }
+    set(syncLayout$);
+  });
   const current$ = computed((get) => {
-    const runId = get(subscription.runId$);
+    const runId = get(diagnostics.activityRunId$);
     if (!runId) {
       return null;
     }
     const panel$ = computed(async (get) => {
       return (await get(diagnostics.frame$))?.panel;
     });
+    const connectors$ = createActivityConnectors(panel$);
     const devices$ = computed(async (get) => {
       const ids = (await get(panel$))?.connections;
       if (!ids?.length) {
@@ -115,7 +177,14 @@ export function createRunActivity(
         );
       });
     });
-    return { runId, panel$, devices$, files$, frame$: diagnostics.frame$ };
+    return {
+      runId,
+      panel$,
+      connectors$,
+      devices$,
+      files$,
+      frame$: diagnostics.frame$,
+    };
   });
-  return { mount$, syncLayout$, current$ };
+  return { setup$, syncLayout$, current$ };
 }

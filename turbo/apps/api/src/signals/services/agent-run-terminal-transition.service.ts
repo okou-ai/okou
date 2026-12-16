@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { RunnerCancellationMode } from "@okouai/api-contracts/contracts/runners";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
 import {
@@ -26,6 +27,7 @@ import {
 } from "drizzle-orm";
 import {
   nullableDriverValueDecoder,
+  pgInt8ToSafeIntegerDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
 import { notFound, runNotCancellable } from "../../lib/error";
@@ -37,6 +39,11 @@ import {
   type RunCompletionSnapshot,
 } from "./run-context-snapshot.service";
 import type { TerminalRunCallbackSnapshot } from "./chat-run-state-read.service";
+import {
+  canonicalChatEventInputQueries,
+  canonicalChatEventInsertSql,
+} from "./chat-event-append.service";
+import { RUN_CANCELLED_MESSAGE } from "./run-error-format.service";
 
 export interface CancelRunResult {
   readonly apiStartTime: number;
@@ -70,7 +77,7 @@ type LockedCancellationRun = ActiveTerminalRun &
 
 /** Build only result values; this helper has no capabilities. */
 function cancellationResult(
-  run: LockedCancellationRun & { readonly status: string },
+  run: CommittedCancellationRow,
   apiStartTime: number,
   runnerCancellationMode: RunnerCancellationMode | null,
   runnerCancellationChanged: boolean,
@@ -102,6 +109,7 @@ function cancellationResult(
       lastEventSequence: null,
       autonomyBudget: run.autonomyBudget,
       completedAt: new Date(apiStartTime),
+      cancellationEvent: run.cancellationEvent,
     },
   };
 }
@@ -133,15 +141,6 @@ const activeTerminalRunFields = {
   userId: activeAgentRuns.userId,
   chatThreadId: activeAgentRuns.chatThreadId,
   status: activeAgentRuns.status,
-  // The native session this Run published to its Thread, if it initialized
-  // one. Single-table selections render columns unqualified, so the outer row
-  // is named explicitly.
-  sessionId:
-    sql`(SELECT thread.framework_session_id FROM ${chatThreads} AS thread
-    WHERE thread.id = ${activeAgentRuns}.chat_thread_id
-      AND thread.framework_session_run_id = ${activeAgentRuns}.run_id)`
-      .mapWith(nullableDriverValueDecoder(pgTextDecoder))
-      .as("thread_native_session_id"),
   framework: sql`${activeAgentRuns.launchSnapshot}->>'framework'`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
     .as("launch_framework"),
@@ -185,7 +184,6 @@ function runCompletionMetadata(
     orgId: run.orgId,
     chatThreadId: run.chatThreadId,
     failureReason,
-    sessionId: run.sessionId,
     framework: run.framework,
     triggerSource: run.triggerSource,
     modelProvider: run.modelProvider,
@@ -248,7 +246,7 @@ const cancellationLockedRows = alias(
 function cancellationTerminalRunsSql(mode: RunnerCancellationMode): SQL {
   // A Run without recovery state cannot honor a soft request.
   return sql`SELECT run_id AS id, org_id, user_id, model_provider_id,
-      started_at,
+      started_at, chat_thread_id, trigger_source,
       CASE WHEN cancellation_recovery_completed IS NULL THEN 'hard'
         ELSE ${mode} END AS runner_cancellation_mode
     FROM cancellation_locked_run
@@ -416,6 +414,7 @@ const buildTerminalCleanupCtes$ = command(
 
 type CommittedCancellationRow = LockedCancellationRun & {
   readonly status: string;
+  readonly cancellationEvent: TerminalRunCallbackSnapshot["cancellationEvent"];
   readonly upgradedRunId: string | null;
   readonly releasedOrgId: string | null;
 };
@@ -471,6 +470,23 @@ export const commitRunCancellation$ = command(
     const terminal = writeDb
       .$with("cancellation_terminal_runs", {})
       .as(cancellationTerminalRunsSql(args.runnerCancellationMode));
+    // A Runner can release its slot as soon as it sees cancellation. Commit
+    // the marker here so every subsequent pick sees the interrupted turn.
+    const marker = { id: randomUUID(), createdAt: nowDate() };
+    const event = canonicalChatEventInputQueries({
+      event: {
+        ...marker,
+        runId: args.runId,
+        userId: args.userId,
+        orgId: args.orgId,
+        eventType: "run.cancelled",
+        payload: { content: RUN_CANCELLED_MESSAGE },
+      },
+      thread: sql`SELECT t.id FROM cancellation_terminal_runs AS r
+        JOIN ${chatThreads} AS t ON t.id = r.chat_thread_id
+          AND t.user_id = r.user_id AND t.org_id = r.org_id
+        WHERE r.trigger_source IS NOT NULL`,
+    });
     const hardUpgrade = writeDb.$with("cancellation_hard_upgrade").as(
       writeDb
         .update(activeAgentRuns)
@@ -500,9 +516,23 @@ export const commitRunCancellation$ = command(
       retainStartedMode: "column",
     });
     const [row] = await writeDb
-      .with(locked, terminal, hardUpgrade, ...ctes)
+      .with(
+        locked,
+        terminal,
+        writeDb.$with("input", {}).as(event.input),
+        writeDb.$with("counts", {}).as(event.counts),
+        writeDb.$with("reserved", {}).as(event.reserved),
+        writeDb
+          .$with("cancellation_event", {})
+          .as(canonicalChatEventInsertSql("run-lifecycle")),
+        hardUpgrade,
+        ...ctes,
+      )
       .select({
         ...locked._.selectedFields,
+        cancellationSeqId: sql`(SELECT seq_id FROM cancellation_event)`.mapWith(
+          nullableDriverValueDecoder(pgInt8ToSafeIntegerDecoder),
+        ),
         upgradedRunId: hardUpgrade.runId,
         releasedOrgId: released.orgId,
       })
@@ -510,7 +540,15 @@ export const commitRunCancellation$ = command(
       .leftJoin(hardUpgrade, eq(hardUpgrade.runId, locked.runId))
       .leftJoin(released, eq(released.runId, locked.runId));
     signal.throwIfAborted();
-    const run = row && withLaunchStatus(row);
+    const run =
+      row &&
+      withLaunchStatus({
+        ...row,
+        cancellationEvent:
+          row.cancellationSeqId === null
+            ? undefined
+            : { ...marker, seqId: row.cancellationSeqId },
+      });
     if (run && isActiveStatus(run.status)) {
       recordCommittedRunTransition(
         runCompletionMetadata(run, null),

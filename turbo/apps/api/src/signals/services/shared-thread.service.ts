@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import { privateArtifactRecords$ } from "./private-artifact-storage.service";
 import {
   formatWorkflowRecap,
@@ -585,7 +586,7 @@ export const createSharedThread$ = command(
 
     const title = measureSharedThreadPhase(
       { shareId, phase: "title" },
-      generateSharedThreadTitle(messages, signal),
+      generateSharedThreadTitle(await get(openRouterKey$), messages, signal),
     );
     // Join every started branch even when preparation fails or the request is
     // cancelled; no copy may outlive rollback and write into a revoked share.

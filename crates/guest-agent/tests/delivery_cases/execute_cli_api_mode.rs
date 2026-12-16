@@ -201,8 +201,6 @@ async fn api_mode_execute_cli_child() -> Result<(), Box<dyn std::error::Error>> 
         Some(1),
         "API mode should acknowledge the init and result events"
     );
-    let captured_session_id = std::fs::read_to_string(runtime.paths.session_id_file())?;
-    assert_eq!(captured_session_id, SESSION_ID);
     println!("{CHILD_COMPLETE}");
 
     Ok(())

@@ -105,6 +105,9 @@ pub struct ExecutionContext {
     pub environment: Option<HashMap<String, String>>,
     /// Trusted API-authored agent environment.
     pub platform_environment: HashMap<String, String>,
+    /// Missing on publications from the preceding API.
+    #[serde(default)]
+    pub continue_session: Option<bool>,
     /// Native-only continuation from the intended Thread's retained home.
     #[serde(default)]
     pub native_continuation: Option<guest_contracts::env::NativeContinuation>,
@@ -1725,24 +1728,6 @@ impl ExecutionContext {
 
     pub fn reuse_key(&self) -> Option<&str> {
         self.reuse_key.as_deref()
-    }
-
-    /// Extract the framework-native session id.
-    ///
-    /// Prefers native continuation identity, then `pi_session_id`, then the
-    /// standalone local resume id.
-    /// Pi session ids are preassigned, including on first runs without a
-    /// retained history, so `Some` does not imply a continued session.
-    ///
-    /// Returns `None` only when neither source supplies an id. In that case,
-    /// the executor reads the CLI-generated session id from the guest filesystem
-    /// post-execution (see `read_guest_cli_agent_session_id`).
-    pub fn cli_agent_session_id(&self) -> Option<&str> {
-        self.native_continuation
-            .as_ref()
-            .and_then(|native| native.session_id.as_deref())
-            .or(self.pi_session_id.as_deref())
-            .or(self.local_resume_session_id.as_deref())
     }
 }
 

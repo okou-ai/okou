@@ -22,5 +22,6 @@ export const REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS: readonly AuditAction[] =
     ...NODE_AUDIT_ACTIONS,
     "connection.accessed",
     "device.access_changed",
+    "device.access_limit_changed",
     "connection.access_changed",
   ]);

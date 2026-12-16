@@ -1,5 +1,7 @@
 import {
-  reverificationDenied$,
+  checkReverification$,
+  verificationDecision$,
+  recordVerification$,
   verificationRequired,
 } from "../auth/reverification";
 import {
@@ -77,6 +79,7 @@ import {
   remoteDeviceStatementTime,
   type RemoteDeviceOwner,
 } from "../services/remote-device-access";
+import { computerAccessPolicy$ } from "../services/computer-access-limit";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 
 function deviceAudit(
@@ -158,6 +161,16 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
+  const policy = devices.some((device) => {
+    return device.services;
+  })
+    ? await get(computerAccessPolicy$)
+    : undefined;
+  const durations =
+    policy && (policy.enabled || policy.hours !== null)
+      ? policy.durations
+      : undefined;
+  signal.throwIfAborted();
   // Installed iOS only displays Off, Always or a single deadline. A partial
   // grant must not look like Always or offer a device-wide approval (#56083).
   const ios = get(request$).header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_IOS;
@@ -168,7 +181,15 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     : devices;
   return {
     status: 200 as const,
-    body: { devices: visible.map(directoryItem) },
+    body: {
+      devices: visible.map((device) => {
+        return directoryItem(
+          device.services && durations
+            ? { ...device, accessDurations: durations }
+            : device,
+        );
+      }),
+    },
   };
 });
 
@@ -310,9 +331,12 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const restrictAudience =
-    body.data.scope !== "private" &&
-    (await get(reverificationDenied$)) !== null;
+  const decision =
+    body.data.scope === "private" ? null : await get(verificationDecision$);
+  const restrictAudience = decision === false;
+  if (decision === true) {
+    await set(recordVerification$, "deviceSharing", true);
+  }
   signal.throwIfAborted();
   const outcome = await set(
     shareConnection$,
@@ -323,6 +347,9 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (outcome === "verificationRequired") {
+    // A stale session can still reduce the audience. Only log actual denials.
+    await set(recordVerification$, "deviceSharing", false);
+    signal.throwIfAborted();
     return verificationRequired;
   }
   if (outcome === "missing") {
@@ -399,10 +426,26 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   if (body.data.action === "allow" || body.data.action === "approve") {
-    const denied = await get(reverificationDenied$);
+    const denied = await set(checkReverification$, "serviceAccess");
     signal.throwIfAborted();
     if (denied) {
       return denied;
+    }
+  }
+  if (body.data.action === "allow") {
+    const { expiresIn } = body.data;
+    const { durations, hours } = await get(computerAccessPolicy$);
+    signal.throwIfAborted();
+    if (expiresIn === "2h" ? hours === 1 : !durations.includes(expiresIn)) {
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            code: "COMPUTER_ACCESS_LIMIT",
+            message: "Choose a shorter computer access duration",
+          },
+        },
+      };
     }
   }
   const result = await set(
@@ -478,7 +521,7 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   if (body.data.mode !== "denied") {
-    const denied = await get(reverificationDenied$);
+    const denied = await set(checkReverification$, "deviceAccess");
     signal.throwIfAborted();
     if (denied) {
       return denied;
@@ -811,6 +854,9 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.approveConnection,
-    handler: authRoute({ ...ownerAuth, reverify: true }, approve$),
+    handler: authRoute(
+      { ...ownerAuth, reverify: "connectionApproval" },
+      approve$,
+    ),
   },
 ];

@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { revokeStaleProactiveInputs$ } from "./proactive-queued-input.service";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -34,7 +35,7 @@ import { recordApiOperationTimings } from "../external/sandbox-op-log";
 import { nowDate, monotonicNow } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { canonicalChatEventAppendCtes } from "./chat-event-append.service";
-import { chatThreadEventInsertSql } from "./chat-thread-event.service";
+
 import { createUserMessageDocument } from "./chat-user-message.service";
 import {
   platformScheduleOwnerActiveSince$,
@@ -122,34 +123,27 @@ const proactiveThread$ = command(
     if (row.chatThreadId) {
       if (visibleThread) {
         // An older installation can still have a visible conversation. Keep its history and publish the visibility change.
-        const changed = db
-          .update(chatThreads)
-          .set({ hidden: true, updatedAt: nowDate() })
-          .where(
-            and(
-              eq(chatThreads.id, visibleThread.id),
-              eq(chatThreads.orgId, row.orgId),
-              eq(chatThreads.userId, row.userId),
-              eq(chatThreads.hidden, false),
-              sql`EXISTS (SELECT 1 FROM proactive_schedules WHERE ${observedSlot(row, anchor)} AND chat_thread_id=${visibleThread.id}::uuid)`,
-            ),
-          )
-          .returning({ id: chatThreads.id });
-        await db.execute(
-          chatThreadEventInsertSql(
+        const mutation = chatThreadMutation({
+          kind: "update",
+          name: "changed",
+          set: { hidden: true, updatedAt: nowDate() },
+          where: sql`${and(
+            eq(chatThreads.id, visibleThread.id),
+            eq(chatThreads.orgId, row.orgId),
+            eq(chatThreads.userId, row.userId),
+            eq(chatThreads.hidden, false),
+            sql`EXISTS (SELECT 1 FROM proactive_schedules WHERE ${observedSlot(row, anchor)} AND chat_thread_id=${visibleThread.id}::uuid)`,
+          )}`,
+          events: [
             {
               kind: "sort_touched",
               hidden: true,
-              orgId: row.orgId,
-              userId: row.userId,
-              chatThreadId: visibleThread.id,
-              createdAt: visibleThread.lastMessageAt,
+              createdAt: sql`t.last_message_at`,
             },
-            {
-              cte: sql`changed AS (${changed.getSQL()})`,
-              gate: sql`EXISTS (SELECT 1 FROM changed)`,
-            },
-          ),
+          ],
+        });
+        await db.execute(
+          sql`WITH ${mutation.sql} SELECT id FROM thread_published`,
         );
         signal.throwIfAborted();
       }
@@ -163,28 +157,23 @@ const proactiveThread$ = command(
         and(observedSlot(row, anchor), isNull(proactiveSchedules.chatThreadId)),
       )
       .returning({ id: proactiveSchedules.chatThreadId });
+    const mutation = chatThreadMutation({
+      kind: "insert",
+      name: "created_thread",
+      values: {
+        id: sql`bound.chat_thread_id`,
+        orgId: row.orgId,
+        userId: row.userId,
+        title: titles[row.task],
+        hidden: true,
+      },
+      source: sql`FROM bound`,
+      events: [{ kind: "created", hidden: true, createdAt: nowDate() }],
+    });
     const result = parseRawRows(
       insertedId,
       await db.execute(
-        chatThreadEventInsertSql(
-          {
-            kind: "created",
-            hidden: true,
-            orgId: row.orgId,
-            userId: row.userId,
-            chatThreadId: threadId,
-            title: titles[row.task],
-            selectedModel: "auto",
-            modelSettings: {},
-            createdAt: nowDate(),
-          },
-          {
-            cte: sql`bound AS (${binding.getSQL()}), created_thread AS (
-      INSERT INTO chat_threads (id,org_id,user_id,title,hidden) SELECT chat_thread_id,${row.orgId},${row.userId},${titles[row.task]},true FROM bound RETURNING id)`,
-            gate: sql`EXISTS (SELECT 1 FROM created_thread)`,
-            result: sql`SELECT id FROM created_thread`,
-          },
-        ),
+        sql`WITH bound AS (${binding.getSQL()}), ${mutation.sql} SELECT id FROM created_thread`,
       ),
     );
     signal.throwIfAborted();

@@ -84,19 +84,17 @@ def validate(directory):
                 or original["seed_history_bytes"] != len(SEED)):
             raise ValueError("continuation changed the complete original input")
         expected_exit = 1 if case.startswith("ContinuationNonzero-") else 0
-        for proof, verified in ((original, expected_exit == 0), (continued, True)):
+        for proof in (original, continued):
             if (proof.get("original_home_sha256") != home_hash
                     or type(proof.get("original_home_bytes")) is not int
                     or proof["original_home_bytes"] != report.HISTORY_PAYLOAD_BYTES
-                    or proof.get("final_identity_verified") is not verified
+                    or proof.get("history_read") is not True
                     or any(proof.get(k) is not True for k in (
                         "full_original_prefix_verified",
                         "preparation_observed_by_native_process"))):
-                raise ValueError("native original bytes/preparation/final identity incomplete")
+                raise ValueError("native original bytes/preparation incomplete")
         if original.get("original_full_lease_witness") is not True:
             raise ValueError("native original lease custody missing")
-        if original.get("reusable_identity_withheld_after_nonzero") is not (expected_exit != 0):
-            raise ValueError("nonzero native execution did not withhold reusable identity")
         size = original.get("original_history_bytes")
         final_size = continued.get("continued_history_bytes")
         if (type(size) is not int or size <= len(SEED)
@@ -109,9 +107,8 @@ def validate(directory):
         if (type(original.get("exit_code")) is not int or original["exit_code"] != expected_exit
                 or type(continued.get("exit_code")) is not int or continued["exit_code"] != 0
                 or continued.get("home_cache_hit") is not True
-                or continued.get("history_proof_bound") is not True
                 or saved != {"required_cleanup_joined": True, "complete_continued_bytes_restored": True,
-                             "verified_final_identity_preserved": True}):
+                             "saved_home_restored": True}):
             raise ValueError("native continuation/required saving did not positively complete")
         available, age, cost = [condition.get(k) for k in ("available_bytes", "age_ns", "read_duration_ns")]
         can_fit = case.startswith(("ContinuationReplacement-", "ContinuationRestore-", "ContinuationAged-"))

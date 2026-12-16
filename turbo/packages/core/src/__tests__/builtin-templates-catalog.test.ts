@@ -2,7 +2,10 @@ import { builtinTemplatesResponseSchema } from "@okouai/api-contracts/contracts/
 import { describe, expect, it } from "vitest";
 import { buildBuiltinTemplatesResponse } from "../builtin-templates-catalog";
 import { DOCUMENT_TEMPLATE_ITEMS } from "../document-template-items";
-import { ILLUSTRATION_TEMPLATE_ITEMS } from "../illustration-template-items";
+import {
+  ILLUSTRATION_TEMPLATE_ITEMS,
+  POSTER_TEMPLATE_ITEMS,
+} from "../illustration-template-items";
 import { officialStaticTemplatePreview } from "../official-static-template-preview";
 import { isOfficialTemplatePreviewUrl } from "../official-template-preview";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "../presentation-template-items";
@@ -21,6 +24,7 @@ describe("builtin templates catalog", () => {
     expect(parsed.illustrations).toHaveLength(
       ILLUSTRATION_TEMPLATE_ITEMS.length,
     );
+    expect(parsed.posters).toHaveLength(POSTER_TEMPLATE_ITEMS.length);
     expect(parsed.websites).toHaveLength(WEBSITE_TEMPLATE_ITEMS.length);
     expect(parsed.workflows).toHaveLength(WORKFLOW_TEMPLATE_ITEMS.length);
     expect(payload.documents[0]).not.toHaveProperty("source");
@@ -48,6 +52,20 @@ describe("builtin templates catalog", () => {
     ).toBe(true);
   });
 
+  it("preserves the original presentation cover for previously sent Ambient links", () => {
+    const url = new URL(
+      "https://static.vm0.io/vm0/artifact-templates/presentation/d50ccbf7-4245-5213-81a2-9bdd708ba85d/ambient-tide.html",
+    );
+    expect(officialStaticTemplatePreview(url)).toMatchObject({
+      artifactKind: "presentation-html",
+      previewImageUrl:
+        "https://static.vm0.io/vm0/artifact-templates/presentation/cd3eacb0-807b-5d98-a1b4-2f249117cd4f/ambient-tide.png",
+    });
+    expect(
+      officialStaticTemplatePreview(new URL("other.html", url)),
+    ).toBeNull();
+  });
+
   it("keeps official preview allowlist synchronized with presentation and illustration catalogs", () => {
     for (const item of PRESENTATION_TEMPLATE_PICKER_ITEMS) {
       expect(isOfficialTemplatePreviewUrl(item.embedUrl), item.slug).toBe(true);
@@ -58,7 +76,10 @@ describe("builtin templates catalog", () => {
         previewImageUrl: item.previewImage,
       });
     }
-    for (const item of ILLUSTRATION_TEMPLATE_ITEMS) {
+    for (const item of [
+      ...ILLUSTRATION_TEMPLATE_ITEMS,
+      ...POSTER_TEMPLATE_ITEMS,
+    ]) {
       for (const url of item.previewImages) {
         expect(isOfficialTemplatePreviewUrl(url), item.slug).toBe(true);
       }

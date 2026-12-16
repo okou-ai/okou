@@ -554,6 +554,40 @@ test("wallet-action-card-002 Authorization alone leaves the conversation untouch
   });
   expect(location.pathname).toBe("/chats/" + ATTACHMENT_THREAD_ID);
 });
+test("wallet authorization continues once when a newer notification arrives during a pending read", async () => {
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let phase: "initial" | "checking" | "authorized" = "initial";
+  context.mocks.api(walletUserContract.connectStatus, async ({ respond }) => {
+    if (phase === "authorized") {
+      return respond(200, { status: "authorized", authorizationId });
+    }
+    if (phase === "checking") {
+      started.resolve();
+      await release.promise;
+    }
+    return respond(200, { status: "pending" });
+  });
+  await readConversation(authorization);
+  click(await findFastControl("link", "Authorize Link wallet"));
+  await screen.findByText("Waiting for authorization");
+  await watching();
+  phase = "checking";
+  change("org_default");
+  await started.promise;
+  phase = "authorized";
+  change("org_default");
+  try {
+    await findFastControl("button", "Continue");
+  } finally {
+    release.resolve();
+  }
+  await expect(findFastControl("button", "Authorized")).resolves.toBeDisabled();
+  await waitFor(() => {
+    return expect(screen.getAllByText(continuation)).toHaveLength(1);
+  });
+});
+
 test("wallet-action-card-001 An authorization notification after subscription attachment continues the owning chat once", async () => {
   const remote = wallet();
   const joining = context.mocks.ably.deferSubscribeOnChannel(

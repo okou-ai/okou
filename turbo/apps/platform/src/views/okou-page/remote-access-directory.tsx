@@ -1,14 +1,6 @@
 import { computersEnabled$ } from "../../signals/computers.ts";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-  buttonVariants,
-  cn,
-} from "@okouai/ui";
-import { BookOpen } from "lucide-react";
-import { publicSiteUrl } from "../../lib/public-site-url.ts";
+import { RemoteGuideButton } from "./remote-guide-button.tsx";
+import { cn } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -19,53 +11,27 @@ import {
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
 import { RemoteControlPanel } from "./connectors-remote-panels.tsx";
 
-function RemoteGuideButton() {
-  const { t, i18n } = useTranslation();
-  const label = t(($) => {
-    return $.remoteAccessGuide.bannerTitle;
-  });
-  return (
-    <TooltipProvider delay={200}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <a
-              href={publicSiteUrl(
-                i18n.resolvedLanguage ?? i18n.language,
-                "docs/connectors/remote-access",
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={label}
-              className={cn(
-                buttonVariants({ variant: "outline", size: "icon" }),
-                "shrink-0 text-muted-foreground hover:text-foreground",
-              )}
-            />
-          }
-        >
-          <BookOpen size={15} aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent>
-          <p className="text-xs">{label}</p>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
-
-export function ResourceControls() {
+export function ResourceControls({
+  computers = false,
+}: {
+  readonly computers?: boolean;
+}) {
   const { t } = useTranslation();
   const search = useGet(connectorsSearch$);
   const setSearch = useSet(setConnectorsSearch$);
 
   return (
-    <div className="flex min-w-0 flex-1 basis-72 items-center justify-end gap-2">
-      <RemoteGuideButton />
-      <div className="min-w-0 max-w-64 flex-1">
+    <div
+      className={cn(
+        "flex min-w-0 flex-1 basis-72 items-center gap-2",
+        computers ? "max-w-sm" : "justify-end",
+      )}
+    >
+      {!computers && <RemoteGuideButton />}
+      <div className={cn("min-w-0 flex-1", !computers && "max-w-64")}>
         <ConnectorDirectorySearch
           label={t(($) => {
-            return $.remoteDevices.find;
+            return computers ? $.computers.search : $.remoteDevices.find;
           })}
           value={search}
           onChange={setSearch}

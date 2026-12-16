@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { telegramChatThreadRoutes } from "@okouai/db/schema/telegram-chat-thread-route";
 import { and, eq, sql } from "drizzle-orm";
@@ -10,7 +11,6 @@ import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import {
   createEnsureIntegrationChatThreadRoute,
   integrationChatThreadValues,
-  integrationThreadCreatedEventSql,
   type IntegrationChatThreadCreation,
 } from "./integration-chat-thread-publication";
 import {
@@ -254,19 +254,13 @@ export const createTelegramChatThread$ = command(
     );
     const thread = integrationChatThreadValues(args, randomUUID(), defaults);
     const db = set(writeDb$);
-    const insert = db
-      .insert(chatThreads)
-      .values(thread)
-      .returning({ id: chatThreads.id });
-    // Use RETURNING: another CTE cannot read this inserted base row in the
-    // statement snapshot. Creation, sequence reservation and publication commit
-    // together.
-    await db.execute(
-      integrationThreadCreatedEventSql(args.orgId, thread, {
-        cte: sql`inserted_thread AS (${insert.getSQL()})`,
-        gate: sql`EXISTS (SELECT 1 FROM inserted_thread)`,
-      }),
-    );
+    const mutation = chatThreadMutation({
+      kind: "insert",
+      name: "inserted_thread",
+      values: thread,
+      events: [{ kind: "created" }],
+    });
+    await db.execute(sql`WITH ${mutation.sql} SELECT id FROM thread_published`);
     signal.throwIfAborted();
     return { chatThreadId: thread.id };
   },

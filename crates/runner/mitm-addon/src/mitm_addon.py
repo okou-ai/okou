@@ -73,6 +73,7 @@ import model_websocket_usage
 import platform_api
 import platform_http_transport
 import public_destination_body_admission
+import registry
 import registry_control
 import request_authority
 import request_body_admission
@@ -1429,6 +1430,8 @@ async def _try_firewall_request_stream_from_headers(
                 flow.request.stream = upload
             if allow.name == managed_openrouter.OWNER:
                 managed_openrouter.enable_routing_log(flow)
+            # A streaming upload may receive an upstream response before request EOF.
+            _observe_connector(flow, sandbox_info, allow.name)
     except asyncio.CancelledError, Exception:
         _release_terminal_flow_state(flow, release_tracking=True)
         restore_request_state()
@@ -1663,6 +1666,13 @@ def _release_early_request_preparation(flow: http.HTTPFlow) -> None:
     _release_request_probe_state(flow)
 
 
+def _observe_connector(flow: http.HTTPFlow, sandbox: dict, name: str) -> None:
+    if isinstance(sandbox, registry.RegistrySandboxInfo) and sandbox.get("runDiagnostics"):
+        connector = sandbox.connector_ids.get(name)
+        if connector is not None:
+            run_usage.observe_connector(flow_metadata.run_id(flow.metadata), connector)
+
+
 async def request(flow: http.HTTPFlow) -> None:
     """Dispatch a request-phase classification and apply its outcome.
 
@@ -1785,6 +1795,7 @@ async def request(flow: http.HTTPFlow) -> None:
                 terminal_usage.release_tracked_flow(flow)
                 return
             if flow.metadata.get(_FIREWALL_AUTH_APPLIED_IN_REQUESTHEADERS):
+                _observe_connector(flow, sandbox_info, allow.name)
                 return
             if _firewall_allow_injects_ordinary_upstream_credentials(
                 allow
@@ -1849,6 +1860,10 @@ async def request(flow: http.HTTPFlow) -> None:
                 )
                 if allow.name == managed_openrouter.OWNER:
                     managed_openrouter.enable_routing_log(flow)
+                if flow.response is None and flow.error is None:
+                    _observe_connector(flow, sandbox_info, allow.name)
+            elif auth_result is FirewallAuthHandlingResult.INLINE_PROVIDER_RESPONSE:
+                _observe_connector(flow, sandbox_info, allow.name)
             return
 
         if classification.kind == "allow":

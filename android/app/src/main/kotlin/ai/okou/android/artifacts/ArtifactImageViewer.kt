@@ -389,7 +389,12 @@ internal fun ImageViewerToolbar(
     onOpenInBrowser: (() -> Unit)? = null,
 ) {
     val actionsFocus = remember { FocusRequester() }
-    val hasActions = onOpenInBrowser != null || onSave != null || onSource != null || links != null
+    val hasActions =
+        onOpenInBrowser != null ||
+            onShare != null ||
+            onSave != null ||
+            onSource != null ||
+            links != null
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
     LaunchedWhenInteractive(restoreSourceFocus, hasActions) {
@@ -483,7 +488,7 @@ internal fun ImageViewerToolbar(
                     add(
                         WorkspaceMenuItem(
                             stringResource(R.string.artifact_view_source),
-                            R.drawable.ic_chevron_right,
+                            R.drawable.ic_arrow_forward,
                             onClick = onSource,
                         ),
                     )

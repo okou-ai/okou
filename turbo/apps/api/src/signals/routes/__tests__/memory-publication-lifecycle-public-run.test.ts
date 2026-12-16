@@ -344,7 +344,23 @@ test(
         versionId: prepared.versionId,
         fileCount: 1,
       });
-      await owner.completePublication(first, prepared.versionId);
+      await owner.webhooks.requestAgentComplete(
+        {
+          runId: first.run.runId,
+          exitCode: 0,
+          completion: {
+            storageOutputs: [
+              {
+                name: "memory",
+                version: prepared.versionId,
+                missingRootPolicy: first.memory.missingRootPolicy,
+              },
+            ],
+          },
+        },
+        first.headers,
+        [200],
+      );
       await flushWaitUntilForTest();
 
       const onboarded = await owner.bdd.completeOnboarding(owner.actor);

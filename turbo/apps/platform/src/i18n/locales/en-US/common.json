@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Background only",
       "fullPreview": "{{title}} website full preview",
       "htmlPreview": "{{title}} HTML preview",
       "importDeck": "Import your own deck",
@@ -510,6 +511,7 @@
       "previousSlide": "Preview previous slide",
       "selectStyle": "Select style {{style}}",
       "selectTemplate": "Select template {{title}}",
+      "showContent": "Show content",
       "singleAccent": "Single-accent",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} slide preview",
@@ -566,6 +568,7 @@
       "accountReconnectRequired": "Reconnect required",
       "accountRenamed": "Account renamed",
       "accountSelected": "Account selected",
+      "computerLimitChanged": "Computer access limit changed",
       "connectionAccessChanged": "Connection access updated",
       "connectionAccessed": "Connection accessed",
       "connectionCreated": "Connection added",
@@ -590,11 +593,16 @@
       "permissionChanged": "Permission updated",
       "requestCompleted": "Connector request completed",
       "sessionEnded": "Remote session ended",
-      "sessionStarted": "Remote session started"
+      "sessionStarted": "Remote session started",
+      "verificationChecked": "Identity check"
     },
     "actors": {
       "system": "System",
       "user": "You"
+    },
+    "compactTabs": {
+      "all": "All",
+      "devices": "Devices"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -602,12 +610,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "No active permissions",
+      "error": "Couldn’t load permissions",
+      "noActions": "No actions allowed without approval"
+    },
     "dates": {
       "today": "Today, {{date}}",
       "yesterday": "Yesterday, {{date}}"
     },
     "deletedMarker": "Deleted",
-    "description": "Connector permissions, accounts and devices you've given access to. Only your activity in this workspace is shown.",
+    "description": "Your identity checks, connector permissions, accounts and device access in this workspace.",
     "detail": {
       "access": "Access",
       "accessAllowed": "Allowed",
@@ -652,7 +665,9 @@
       "permissionGranted": "Permission granted",
       "permissionsGranted": "{{total}} permissions granted",
       "requestBlocked": "Connector request blocked",
-      "requestFailed": "Connector request failed"
+      "requestFailed": "Connector request failed",
+      "verificationRequired": "Verification required",
+      "verified": "Identity check passed"
     },
     "fallbacks": {
       "connector": "Connector",
@@ -696,6 +711,7 @@
     "tabs": {
       "all": "All activity",
       "connectors": "Connectors",
+      "permissions": "Current permissions",
       "remoteDevices": "Remote devices"
     },
     "timeRanges": {
@@ -704,12 +720,27 @@
       "last30Days": "Last 30 days",
       "last7Days": "Last 7 days"
     },
-    "title": "Access history",
+    "title": "Audit Logs",
     "upgrade": {
       "action": "Upgrade to Team",
       "description": "Your plan shows only the 3 most recent events.",
       "memberHint": "Ask a workspace admin to upgrade to Team.",
-      "title": "See your full access history"
+      "title": "See all audit logs"
+    },
+    "verification": {
+      "accountAccess": "Account access",
+      "bankingGrant": "Banking authorization",
+      "cliApproval": "CLI device approval",
+      "connectionApproval": "Connection approval",
+      "connectorAuthorization": "Connector authorization",
+      "connectorPermissions": "Connector permissions",
+      "deviceAccess": "Device access",
+      "deviceSharing": "Device sharing",
+      "disableVerification": "Disable identity verification",
+      "oauthConsent": "OAuth consent page",
+      "remoteDesktop": "Remote desktop",
+      "serviceAccess": "Device service access",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -1079,7 +1110,8 @@
     },
     "sidebar": {
       "description": "More credits & cloud computers",
-      "getPlan": "Get {{plan}}"
+      "getPlan": "Get {{plan}}",
+      "topUpFrom": "Top up from {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Auto-recharge updated",
@@ -2406,6 +2438,9 @@
       "unsupported": "Manual reset is not supported; usage recovers naturally."
     },
     "taskChips": {
+      "colorPlay": "Color Play",
+      "inMotion": "In Motion",
+      "motionBadge": "Motion",
       "presentationTemplates": "Presentation templates",
       "removeTask": "Remove {{task}}",
       "shelf": {
@@ -2415,6 +2450,7 @@
         "previousPage": "Previous page",
         "website": "Website templates"
       },
+      "signatureStyles": "Signature Styles",
       "tasks": {
         "document": "Document",
         "image": "Image",
@@ -2603,6 +2639,7 @@
     "templates": {
       "categories": {
         "illustration": "Illustration",
+        "poster": "Poster",
         "presentation": "Presentation",
         "video": "Video",
         "website": "Website",
@@ -2842,11 +2879,14 @@
     }
   },
   "computers": {
-    "active": "My active Okou Computers",
+    "active": "My active chats",
     "busy": "All Okou Computers are busy",
     "buy": "Increase active limit · {{price}}/month",
+    "capacityDescription": "Okou Computers can browse the web and run code in the cloud. Only running tasks use a computer. When a task finishes, the computer is automatically freed up.",
+    "cloud": "Okou computers",
     "connect": "Connect computer",
-    "empty": "No active Okou Computers",
+    "description": "Okou can work in the cloud or use the apps and files on a computer you connect.",
+    "empty": "No active chats. Start a new chat to give Okou a task.",
     "fullAdmin": "Ask a workspace admin to upgrade.",
     "fullRemove": "You can connect up to {{limit}} computers. Remove one before connecting another.",
     "fullTitle": "Computer limit reached",
@@ -2856,6 +2896,9 @@
     "manage": "Manage active limit",
     "members": "View usage",
     "mine": "My Computers",
+    "myHint": "Start a chat on a connected computer to work with local apps and files.",
+    "myTitle": "My computers",
+    "noChats": "No matching chats",
     "noneShared": "No computers shared with you",
     "okou": "Okou Computers",
     "one": "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
@@ -2865,12 +2908,20 @@
     "quantity_one": "{{count}} Okou Computer",
     "quantity_other": "{{count}} Okou Computers",
     "queued": "Your task is queued and will start automatically when one is available.",
+    "reconnect": "Check that the computer is awake, connected to the internet and running Okou.",
+    "registered": "{{used}} of {{limit}} registered",
+    "rule": "Each task uses one cloud computer until it finishes.",
+    "scopeHint": "Only recent active chats appear here. Other tasks may still use a computer.",
+    "search": "Search chats and computers",
     "team": "Team Computers",
+    "teamHint": "Use computers shared with you, within the access granted by their owners.",
+    "teamTitle": "Team computers",
     "title": "Computers",
     "usage": "{{active}} / {{limit}} active in workspace",
     "view": "View computers",
+    "waitHint": "All cloud computers are busy. New tasks start automatically when a computer is free.",
     "waiting": "Waiting for an Okou Computer",
-    "you": "You"
+    "working": "Working for you"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} access",
@@ -3221,7 +3272,6 @@
       "edit": {
         "title": "Edit custom connector"
       },
-      "emptyMember": "Your org hasn't registered any custom connectors yet.",
       "icon": {
         "errors": {
           "dimensions": "Choose an image between 32 and 4096 px on each side.",
@@ -5126,6 +5176,8 @@
     "allowOneHour": "Allow for 1 hour",
     "alwaysAllowed": "Always allowed",
     "approval": "Remote device access",
+    "approvalReason": "Reason for access",
+    "approvalReasonFull": "Full text",
     "approvalTitle": "Allow access to {{device}}?",
     "approved": "Device access granted",
     "ask": "Ask every time",
@@ -5939,7 +5991,12 @@
         "sectionTitle": "Profile"
       },
       "security": {
+        "computerDays": "{{days}} days",
+        "computerDescription": "Applies to all computers, including shared ones. Shorter limits also shorten existing access.",
+        "computerLimit": "Maximum computer access duration",
         "description": "Members must verify their identity again after 10 minutes before granting access or opening a terminal or remote desktop.",
+        "limitFailed": "Couldn’t save the computer access limit.",
+        "noLimit": "No limit",
         "sectionTitle": "Security",
         "title": "Require verification for sensitive actions",
         "upgrade": "Upgrade to Team",

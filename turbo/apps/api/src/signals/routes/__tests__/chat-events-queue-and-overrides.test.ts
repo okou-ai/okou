@@ -315,10 +315,7 @@ async function runNativeCodexSubscriptionScenario(args: {
     expect(execution2.environment).toMatchObject({ OPENAI_MODEL: args.model });
     expect(execution2.piModelConfig).toBeUndefined();
     expect(execution2.piSessionId).toBeUndefined();
-    expect(execution2.nativeContinuation).toMatchObject({
-      sessionId: codexSessionId,
-      generationRunId: run1.runId,
-    });
+    expect(execution2.continueSession).toBeTruthy();
     expect(execution2.platformEnvironment.OKOU_CODEX_SERVICE_TIER).toBe(
       args.serviceTier,
     );
@@ -606,10 +603,7 @@ describe("chat-events-model-overrides", () => {
       const execution2 = await owner.executionInput(run2.runId);
       expect(execution2.cliAgentType).toBe("claude-code");
       expect(execution2.environment?.ANTHROPIC_MODEL).toBe("claude-sonnet-5-5");
-      expect(execution2.nativeContinuation).toMatchObject({
-        sessionId: opusSessionId,
-        generationRunId: run1.runId,
-      });
+      expect(execution2.continueSession).toBeTruthy();
       expect(execution2.prompt).not.toContain(priorAnswer);
       expect(execution2.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         run1.threadId,
@@ -649,10 +643,7 @@ describe("chat-events-model-overrides", () => {
       });
       const execution3 = await owner.executionInput(run3.runId);
       expect(execution3.environment?.ANTHROPIC_MODEL).toBe("claude-sonnet-5-5");
-      expect(execution3.nativeContinuation).toMatchObject({
-        sessionId: sonnetSessionId,
-        generationRunId: run2.runId,
-      });
+      expect(execution3.continueSession).toBeTruthy();
     },
   );
 });

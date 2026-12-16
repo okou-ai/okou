@@ -212,9 +212,9 @@ Connector usage and parser state
 --------------------------------
 - ``X_NDJSON_STATE``: ``dict`` owned by the X connector NDJSON parser. Written
   when a streaming X response parser is registered and read by X billing.
-- ``X_JSON_STATE``: ``dict`` owned by the X connector JSON parser. Written by
-  connector parser finalization before normal response billing, then read by X
-  billing instead of the capped stream-buffer fallback.
+- ``X_JSON_STATE``: ``dict`` published by X response parser finalization before
+  billing. Contains the JSON inspection result or an explicit inspection failure.
+  Without parser state, X billing treats response counts as unavailable.
 """
 
 from typing import Final

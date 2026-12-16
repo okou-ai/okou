@@ -55,6 +55,8 @@ public enum ServiceAccessOption: String, CaseIterable, Sendable {
   case hour = "1h"
   case day = "24h"
   case week = "7d"
+  case twoWeeks = "14d"
+  case thirtyDays = "30d"
   case always
   case deny
 
@@ -64,6 +66,8 @@ public enum ServiceAccessOption: String, CaseIterable, Sendable {
     case .hour: return "Allow for 1 hour"
     case .day: return "Allow for 24 hours"
     case .week: return "Allow for 7 days"
+    case .twoWeeks: return "Allow for 14 days"
+    case .thirtyDays: return "Allow for 30 days"
     case .always: return "Always allow"
     case .deny: return "Block access"
     }
@@ -122,6 +126,7 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   public let accessExpiresAt: Date?
   public let ownerAccess: Bool
   public let services: [ServicePolicy]?
+  public let serviceOptions: [ServiceAccessOption]
 
   public init(
     deviceId: String,
@@ -129,10 +134,16 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
     accessAllowed: Bool,
     accessExpiresAt: Date?,
     ownerAccess: Bool = false,
-    services: [ServicePolicy]? = nil
+    services: [ServicePolicy]? = nil,
+    accessDurations: [String]? = nil
   ) {
     self.ownerAccess = ownerAccess
     self.services = services
+    serviceOptions = ServiceAccessOption.allCases.filter { option in
+      if option == .ask || option == .deny { return true }
+      // Older APIs accept only the original menu durations.
+      return accessDurations?.contains(option.rawValue) ?? (option != .twoWeeks && option != .thirtyDays)
+    }
     self.deviceId = deviceId
     self.displayName = displayName
     self.accessAllowed = accessAllowed
@@ -172,7 +183,8 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
       accessAllowed: device.accessAllowed,
       accessExpiresAt: device.accessExpiresAt.flatMap(Self.parseISO8601),
       ownerAccess: device.ownerAccess == true,
-      services: services
+      services: services,
+      accessDurations: device.accessDurations
     )
   }
 

@@ -130,19 +130,6 @@ def _parse_x_json_response_fields(extracted: JsonExtractionResult) -> dict:
     return result
 
 
-def parse_json_response_fields_from_body(body: bytes) -> dict | None:
-    """Extract billing-relevant fields from one complete X JSON body."""
-    extractor = _create_x_json_selective_extractor()
-    extractor.feed(body)
-    extracted = extractor.finish()
-    if not extracted.complete or () not in extracted.object_present:
-        return None
-    result = _parse_x_json_response_fields(extracted)
-    result["resource_identities"] = inspect_identities(body)
-    result["observed_at"] = utc_millisecond_timestamp()
-    return result
-
-
 class _NdjsonState(TypedDict):
     """Accumulated parser state for an X NDJSON stream.
 

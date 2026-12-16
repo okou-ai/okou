@@ -173,6 +173,19 @@ impl Dir {
         .map_err(Into::into)
     }
 
+    /// Resolve the link itself relative to a pinned, no-follow parent.
+    pub(crate) fn ensure_symlink(&self, name: &OsStr, target: &Path) -> io::Result<()> {
+        let path = proc_fd_path(&self.0).join(name);
+        match std::os::unix::fs::symlink(target, &path) {
+            Err(e)
+                if e.kind() == io::ErrorKind::AlreadyExists && fs::read_link(path)? == target =>
+            {
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
     pub(crate) fn rename_child(&self, from: &OsStr, to: &OsStr) -> io::Result<()> {
         let from = child_name_c_string(from)?;
         let to = child_name_c_string(to)?;

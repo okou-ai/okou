@@ -23,15 +23,6 @@
 //! JSON shapes, stable argument spellings, and exit-code constants linked from
 //! this section.
 //!
-//! ## `verify-home-cache-history`
-//!
-//! A fixed typed helper consumes bounded JSON stdin and returns a hit/miss report.
-//! It verifies a generation/digest-bound surviving proof, the current request,
-//! current launch source, and no-follow live raw/zstd bytes. No body is exported.
-//! Missing, corrupt, or stale evidence produces a miss. Cancellation aborts the
-//! verification. Unexpected arguments or invalid stdin return
-//! [status 2](guest_contracts::home_cache_history::HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST).
-//!
 //! ## `prepare-for-reuse`
 //!
 //! ### Invocation and stdin
@@ -148,17 +139,13 @@ mod failure_patterns;
 mod filesystem;
 pub mod finalization;
 pub mod heartbeat;
-pub mod home_cache_history;
 pub mod http;
 pub mod metrics;
-mod native_continuation;
 mod nofollow_fs;
 pub mod paths;
 mod provider_failure;
 pub mod reuse_preparation;
 pub mod run_context;
-pub mod session_history;
-mod session_history_identity;
 pub mod session_metadata;
 mod steered_inputs;
 pub mod telemetry;

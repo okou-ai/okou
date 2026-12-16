@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.56](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.55...guest-storage-apply-v0.33.56) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.33.55](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.54...guest-storage-apply-v0.33.55) (2026-12-16)
 
 ## [0.33.54](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.53...guest-storage-apply-v0.33.54) (2026-12-15)

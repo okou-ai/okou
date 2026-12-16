@@ -18,7 +18,7 @@ from tests.model_provider_websocket_helpers import (
 )
 from tests.repeated_bytes_helpers import repeat_marker
 from tests.usage_helpers import assert_usage_event_rows
-from tests.websocket_cooperative_helpers import costly_message, deliver
+from tests.websocket_cooperative_helpers import costly_message, deliver, run_steps
 
 
 @pytest.mark.parametrize("side", ["client", "created", "terminal"])
@@ -173,7 +173,7 @@ async def test_empty_message_invalidates_prewarm_correlation(
 def test_client_total_work_budget_remains_exact(extra_space):
     # Six structural/scalar work units plus one unit per leading space.
     body = b" " * (65_530 + extra_space) + b'{"type":"response.create"}'
-    observation = usage.inspect_openai_responses_client_event_json(body)
+    observation = run_steps(usage.inspect_openai_responses_client_event_steps(body))
     assert observation.request_kind == ("unknown" if extra_space else "create")
     assert observation.work_limit_exceeded is bool(extra_space)
 
@@ -206,7 +206,7 @@ def test_client_duplicate_consistency_survives_feed_boundaries(duplicate):
         b"\\u4e2d",
         10_000,
     )
-    observation = usage.inspect_openai_responses_client_event_json(body)
+    observation = run_steps(usage.inspect_openai_responses_client_event_steps(body))
     assert observation.request_kind == "unknown"
     assert observation.is_prewarm is False
     assert observation.work_limit_exceeded is False
@@ -222,7 +222,9 @@ def test_server_lifecycle_id_consistency_survives_feed_boundaries(second_id):
         10_000,
     )
     event = usage.inspect_openai_responses_event_json(body)
-    inspection = usage.inspect_openai_responses_server_event(event, include_lifecycle=True)
+    inspection = run_steps(
+        usage.inspect_openai_responses_server_event_steps(event, include_lifecycle=True)
+    )
     assert inspection.lifecycle is not None
     assert inspection.lifecycle.is_valid is (second_id == "first")
     assert inspection.usage is None

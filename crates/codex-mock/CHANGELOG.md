@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.26](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.25...codex-mock-v0.13.26) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.13.25](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.24...codex-mock-v0.13.25) (2026-12-16)
 
 ## [0.13.24](https://github.com/okou-ai/okou/compare/codex-mock-v0.13.23...codex-mock-v0.13.24) (2026-12-15)

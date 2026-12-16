@@ -3,14 +3,12 @@ import { Readable } from "node:stream";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import {
   elementAnimation,
   encryptedPresentationFixture,
@@ -41,16 +39,13 @@ function api() {
   return setupApp({ context, routes });
 }
 
-async function owner(enabled = true) {
+function owner() {
   installSharedThreadStorage(context);
   const actor = {
     userId: `user_${randomUUID()}`,
-    orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
+    orgId: `org_${randomUUID()}`,
   };
   mocks.clerk.session(actor.userId, actor.orgId);
-  await updateFeatureSwitchesForUser(context, actor, {
-    [FeatureSwitchKey.PresentationDeliveryActions]: enabled,
-  });
   return actor;
 }
 
@@ -100,7 +95,7 @@ const emptyInspection = Object.freeze({
 
 describe("owned PPTX inspection through by-url", () => {
   it("inspects only referenced slides and ignores unrelated links and duplicate shape IDs without timing", async () => {
-    await owner();
+    owner();
     const duplicateShape =
       '<s:sp><s:nvSpPr><s:cNvPr id="6" name="Shape"/><s:cNvSpPr/><s:nvPr/></s:nvSpPr><s:spPr/></s:sp>';
     const file = await upload(
@@ -130,7 +125,7 @@ describe("owned PPTX inspection through by-url", () => {
   ])(
     "finds notes and $name element effects with changed XML prefixes",
     async ({ timing }) => {
-      await owner();
+      owner();
       const file = await upload(
         presentationFixture([
           { notes: notePlaceholder("body", noteText), timing },
@@ -146,7 +141,7 @@ describe("owned PPTX inspection through by-url", () => {
   );
 
   it("finds notes beyond a note-free cover without treating transitions as element animations", async () => {
-    await owner();
+    owner();
     const file = await upload(
       presentationFixture([
         { transition: true },
@@ -160,7 +155,7 @@ describe("owned PPTX inspection through by-url", () => {
   });
 
   it("stops before later slide XML once both kinds of content are found", async () => {
-    await owner();
+    owner();
     const file = await upload(
       presentationFixture(
         [
@@ -180,7 +175,7 @@ describe("owned PPTX inspection through by-url", () => {
   });
 
   it("keeps looking for animation after finding notes without reading later notes", async () => {
-    await owner();
+    owner();
     const file = await upload(
       presentationFixture(
         [
@@ -205,7 +200,7 @@ describe("owned PPTX inspection through by-url", () => {
   });
 
   it("keeps looking for notes after finding animation without reading later slide XML", async () => {
-    await owner();
+    owner();
     const file = await upload(
       presentationFixture(
         [
@@ -222,7 +217,7 @@ describe("owned PPTX inspection through by-url", () => {
   });
 
   it("excludes notes chrome, whitespace and automatic slide/date fields", async () => {
-    await owner();
+    owner();
     const chrome = ["sldImg", "sldNum", "dt", "hdr", "ftr"]
       .map((type) => {
         return notePlaceholder(type, noteText);
@@ -241,7 +236,7 @@ describe("owned PPTX inspection through by-url", () => {
   });
 
   it("does not count empty timing, media, triggers, build lists or an isolated visibility initialization", async () => {
-    await owner();
+    owner();
     const file = await upload(
       presentationFixture([
         { timing: "<s:timing/>" },
@@ -278,7 +273,7 @@ describe("owned PPTX inspection through by-url", () => {
   ])(
     "keeps $name PPTX uploads readable with unknown inspection",
     async ({ bytes }) => {
-      await owner();
+      owner();
       const file = await upload(bytes());
       await expect(detail(file.url)).resolves.toMatchObject({
         filename: "deck.pptx",
@@ -289,7 +284,7 @@ describe("owned PPTX inspection through by-url", () => {
   );
 
   it("preserves unknown for DTDs, alternate content and unresolved inspection relationships", async () => {
-    await owner();
+    owner();
     const invalid = [
       presentationFixture([{}], {
         "ppt/slides/slide90.xml":
@@ -314,7 +309,7 @@ describe("owned PPTX inspection through by-url", () => {
   });
 
   it("treats a bounded storage size rejection as unknown rather than blocking the artifact", async () => {
-    await owner();
+    owner();
     const file = await upload(presentationFixture([{}]));
     const send = context.mocks.s3.send.getMockImplementation()!;
     context.mocks.s3.send.mockImplementation(async (command) => {
@@ -332,8 +327,8 @@ describe("owned PPTX inspection through by-url", () => {
     expect((await detail(file.url)).presentationInspection).toBeNull();
   });
 
-  it("gates inspection by the actor and file type while retaining real storage failures and ownership", async () => {
-    const actor = await owner(false);
+  it("inspects only owned PPTX files and reports storage failures", async () => {
+    const actor = owner();
     const file = await upload(presentationFixture([{}]));
     const pdf = await upload(Buffer.from("existing PDF fixture"), "report.pdf");
     const send = context.mocks.s3.send.getMockImplementation()!;
@@ -348,10 +343,6 @@ describe("owned PPTX inspection through by-url", () => {
         });
       }
       return await send(command);
-    });
-    expect((await detail(file.url)).presentationInspection).toBeUndefined();
-    await updateFeatureSwitchesForUser(context, actor, {
-      [FeatureSwitchKey.PresentationDeliveryActions]: true,
     });
     expect((await detail(pdf.url)).presentationInspection).toBeUndefined();
     await accept(
@@ -372,7 +363,7 @@ describe("owned PPTX inspection through by-url", () => {
   });
 
   it("inspects an owned legacy public upload using the public storage bucket", async () => {
-    const actor = await owner();
+    const actor = owner();
     const bytes = presentationFixture([
       { notes: notePlaceholder("body", noteText), timing: elementAnimation },
     ]);

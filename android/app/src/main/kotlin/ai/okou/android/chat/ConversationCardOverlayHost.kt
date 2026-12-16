@@ -80,7 +80,7 @@ internal fun ConversationCardOverlayHost(
             }
             is Permissions -> PermissionReview(cards, target)
             is Reset -> ResetConfirmation(cards, target)
-            is RecoveryReset -> Unit
+            is RecoveryReset -> RecoveryResetConfirmation(cards, target)
         }
     }
 }
@@ -98,6 +98,7 @@ private fun PermissionReview(cards: ConversationActionCards, target: Permissions
         onConfirm = { duration ->
             if (cards.activeOverlay === target) model.confirmPolicy(target.id, entry, duration)
         },
+        onSelectDuration = { duration -> model.selectDuration(target.id, duration) },
     )
 }
 
@@ -121,6 +122,44 @@ private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
                 account.label() == label,
     ) {
         Text(stringResource(R.string.recovery_reset_confirmation, label))
+    }
+}
+
+@Composable
+private fun RecoveryResetConfirmation(cards: ConversationActionCards, target: RecoveryReset) {
+    val recovery = cards.recovery ?: return
+    val composer = cards.composer ?: return
+    val composerTarget = target.target ?: return
+    val selection = target.selection ?: return
+    val failureId = target.failureId ?: return
+    val accountId = target.accountId ?: return
+    val read by recovery.uiState.collectAsStateWithLifecycle()
+    val input by composer.uiState.collectAsStateWithLifecycle()
+    if (!recoveryResetEligible(read, input, composerTarget, selection, accountId)) return
+    val chatState = cards.chats?.uiState?.collectAsStateWithLifecycle()?.value
+    val savingModel =
+        composerTarget.threadId?.let { id ->
+            chatState?.conversationModelEdits?.get(id)?.pending?.any { it.isModelSwitch }
+        } == true
+    val entry = input.entry(composerTarget)
+    val busy = input.journal == null || composerTarget.key in input.busy
+    OkouConfirmationDialog(
+        title = stringResource(R.string.recovery_reset_title),
+        confirm = stringResource(R.string.recovery_reset),
+        onDismiss = { cards.closeOverlay(target) },
+        onConfirm = {
+            if (cards.closeOverlay(target)) {
+                composer.confirmRecoveryReset(composerTarget, failureId, accountId)
+            }
+        },
+        confirmEnabled = !busy && !savingModel && entry.pending == null,
+    ) {
+        Text(
+            stringResource(
+                R.string.recovery_reset_confirmation,
+                target.accountLabel ?: accountId,
+            ),
+        )
     }
 }
 

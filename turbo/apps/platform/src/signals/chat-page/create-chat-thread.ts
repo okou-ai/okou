@@ -1,5 +1,4 @@
-import { createRunActivity } from "./run-activity.ts";
-import { createLiveDiagnostics } from "../agent-context.ts";
+import { createRunActivity, createRunActivitySync } from "./run-activity.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { startsWithWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
@@ -101,10 +100,7 @@ import {
   type ComposerSubmission,
   type ComposerSubmissionAction,
 } from "../okou-page/composer-signals.ts";
-import {
-  createComposerConnectorSignals,
-  type ComposerConnectorSignals,
-} from "../okou-page/connectors.ts";
+import { createComposerConnectorSignals } from "../okou-page/connectors.ts";
 import { isServiceTierAvailableForSelection } from "../okou-page/model-default-selection.ts";
 import { createPersonalModelProviderAuthSignals } from "../okou-page/personal-model-provider-auth.ts";
 import { reloadMountedComposerWorkflows$ } from "../okou-page/tiptap-workflow-composer.ts";
@@ -181,6 +177,10 @@ import { compareCreatedAt } from "./compare-created-at.ts";
 import { createBrowserAuthorizationCardSignalsRegistry } from "./browser-authorization-block.ts";
 import { createConnectorAccountActionCardSignalsRegistry } from "./connector-account-action-block.ts";
 import { createRemoteDeviceApprovalRegistry } from "./remote-device-approval-block.ts";
+import {
+  createThreadConnectorSignals,
+  type ThreadConnectorSignals,
+} from "./thread-connector-signals.ts";
 import { createConnectorCardSignalsRegistry } from "./connector-action-block.ts";
 import { createWalletCardSignalsRegistry } from "./wallet-action-block.ts";
 import {
@@ -809,6 +809,7 @@ interface EventTreeRegistries {
     typeof createSubscriptionResetCardSignalsRegistry
   >;
   readonly artifactCardSignals: ArtifactCardSignalsRegistry;
+  readonly threadConnectors: ThreadConnectorSignals;
   readonly connectorCardSignals: ReturnType<
     typeof createConnectorCardSignalsRegistry
   >;
@@ -1277,7 +1278,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       }
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
-      set(registries.connectorCardSignals.subscribe$, signal);
+      set(registries.threadConnectors.subscribe$, signal);
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
@@ -1372,13 +1373,11 @@ function createCardInputReceipts(
 function createPagedEventResources({
   chatActionContext,
   chatEvents,
-  connector,
   onBrowserPageInput$,
   driveAccountRevision$,
 }: {
   readonly chatActionContext: ChatActionContext;
   readonly chatEvents: ChatEventSignals;
-  readonly connector: ComposerConnectorSignals;
   readonly driveAccountRevision$: Computed<string>;
   readonly onBrowserPageInput$: Command<void, []>;
 }) {
@@ -1404,9 +1403,16 @@ function createPagedEventResources({
   const subscriptionResetCardSignals =
     createSubscriptionResetCardSignalsRegistry();
   const receipts$ = createCardInputReceipts(chatEvents.chatEvents$);
-  const connectorCardSignals = createConnectorCardSignalsRegistry(receipts$);
+  const threadConnectors = createThreadConnectorSignals();
+  const connectorCardSignals = createConnectorCardSignalsRegistry(
+    threadConnectors,
+    receipts$,
+  );
   const connectorAccountActionCardSignals =
-    createConnectorAccountActionCardSignalsRegistry(connector, receipts$);
+    createConnectorAccountActionCardSignalsRegistry(
+      threadConnectors,
+      receipts$,
+    );
   const permissionCardSignals = createPermissionCardSignalsRegistry(receipts$);
   const permissionBatchCardSignals =
     createPermissionBatchCardSignalsRegistry(receipts$);
@@ -1427,6 +1433,7 @@ function createPagedEventResources({
       chatActionContext,
       subscriptionResetCardSignals,
       artifactCardSignals,
+      threadConnectors,
       connectorCardSignals,
       connectorAccountActionCardSignals,
       remoteDeviceApprovalSignals: createRemoteDeviceApprovalRegistry(),
@@ -1775,9 +1782,9 @@ interface ChatThreadMessagePipelineOptions {
   onBrowserPageInput$: Command<void, []>;
   chatActionContext: ChatActionContext;
   chatEvents: ChatEventSignals;
-  connector: ComposerConnectorSignals;
   driveAccountRevision$: Computed<string>;
-  thinkingSummaries$: Computed<Promise<ThinkingSummaries | null>>;
+  activity: ThreadActivitySummarySignals;
+  containerEl$: Computed<HTMLElement | null>;
 }
 
 function createRefreshArtifactPreviewsCommand(
@@ -1808,9 +1815,9 @@ function createRefreshArtifactPreviewsCommand(
 function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
-  connector,
   driveAccountRevision$,
-  thinkingSummaries$,
+  activity,
+  containerEl$,
   onBrowserPageInput$,
 }: ChatThreadMessagePipelineOptions) {
   const { threadId } = chatActionContext;
@@ -1820,7 +1827,6 @@ function createChatThreadMessagePipeline({
     driveAccountRevision$,
     chatActionContext,
     chatEvents,
-    connector,
     onBrowserPageInput$,
   });
   const usage = createChatRunUsageSignals(
@@ -1832,7 +1838,7 @@ function createChatThreadMessagePipeline({
     thinkingSources: {
       serverRunState$: chatEvents.serverRunState$,
       hasOptimisticUserMessage$: chatEvents.hasOptimisticUserMessage$,
-      thinkingSummaries$,
+      thinkingSummaries$: activity.thinkingSummaries$,
     },
     eventRenderResources$: resources.eventRenderResources$,
   });
@@ -1840,9 +1846,9 @@ function createChatThreadMessagePipeline({
   const initialEventsReadyView$ = computed((get): boolean => {
     return get(initialEventsReady$);
   });
-  const diagnostics = createLiveDiagnostics(projections.liveRunId$);
+  const run = createRunActivitySync(chatEvents, activity);
   const renderWindow = createChatRenderWindow({
-    closeStaleDiagnostics$: diagnostics.closeIfStale$,
+    syncRun$: run.syncRun$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
     eventRenderResources$: resources.eventRenderResources$,
@@ -1899,10 +1905,6 @@ function createChatThreadMessagePipeline({
       return Promise.resolve(get(projections.allSemanticChatGroups$));
     }),
   });
-  const loadEarlierGroupsAfterScroll$ = createLoadEarlierGroupsAfterScroll(
-    scroll,
-    renderWindow.loadMoreRenderedChatGroups$,
-  );
   return {
     scroll,
     sidebar: effects.sidebar,
@@ -1917,7 +1919,13 @@ function createChatThreadMessagePipeline({
       effects.sidebar,
     ),
     ...lifecycle,
-    diagnostics,
+    diagnostics: run.diagnostics,
+    runActivity: createRunActivity(chatEvents, {
+      ...run,
+      resourceCatalog: effects.resourceCatalog,
+      containerEl$,
+      syncVisibleRows$: renderWindow.syncVisibleRows$,
+    }),
     initialEventsReady$: initialEventsReadyView$,
     ...assistantErrorRecovery,
     ...projections,
@@ -1925,7 +1933,10 @@ function createChatThreadMessagePipeline({
     visibleRunUsageSignals$: usage.visibleRunUsageSignals$,
     reloadUsage$: usage.reloadUsage$,
     ...renderWindow,
-    loadEarlierGroupsAfterScroll$,
+    loadEarlierGroupsAfterScroll$: createLoadEarlierGroupsAfterScroll(
+      scroll,
+      renderWindow.loadMoreRenderedChatGroups$,
+    ),
   };
 }
 
@@ -2004,6 +2015,7 @@ interface RunTrackingDeps {
     | "setup$"
     | "catchUp$"
     | "diagnostics"
+    | "runActivity"
     | "subscribeBrowserSessions$"
     | "sidebar"
     | "refreshArtifactPreviews$"
@@ -2137,7 +2149,7 @@ function scrollTargetStartIndex(
 }
 
 interface ChatRenderWindowOptions {
-  readonly closeStaleDiagnostics$: Command<void, [boolean]>;
+  readonly syncRun$: Command<void, [boolean]>;
   readonly allSemanticChatGroups$: Computed<ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
   readonly eventRenderResources$: Computed<ChatEventRenderResources>;
@@ -2270,7 +2282,7 @@ function createEnsureVisibleEventTrees({
 }
 
 function createChatRenderWindow({
-  closeStaleDiagnostics$,
+  syncRun$,
   allSemanticChatGroups$,
   threadScrollPosition$,
   eventRenderResources$,
@@ -2327,6 +2339,7 @@ function createChatRenderWindow({
     );
   });
   const { visibleRows$, syncVisibleRows$ } = createChatThreadRows({
+    syncRun$,
     includesTail$,
     hasLaterReply$: transcriptWindow.hasLaterReply$,
     renderedGroups$: renderedVisibleChatGroups$,
@@ -2336,10 +2349,7 @@ function createChatRenderWindow({
   const transcriptPages = createTranscriptPages(
     transcriptWindow,
     visibleRows$,
-    command(({ get, set }) => {
-      set(syncVisibleRows$);
-      set(closeStaleDiagnostics$, get(includesTail$));
-    }),
+    syncVisibleRows$,
     threadScrollPosition$,
   );
 
@@ -2406,6 +2416,7 @@ function createChatRenderWindow({
   return {
     transcriptPages,
     visibleRows$,
+    syncVisibleRows$,
     ensureVisibleEventTrees$,
     preloadPreviousRenderWindowForEvent$,
     loadMoreRenderedChatGroups$,
@@ -2467,6 +2478,11 @@ function createRunTracking({
         set(messages.diagnostics.close$);
       },
       { once: true },
+    );
+    detach(
+      set(messages.runActivity.setup$, signal),
+      Reason.Daemon,
+      "Track the thread activity layout",
     );
     set(messages.sidebar.artifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
@@ -3005,23 +3021,19 @@ export function createChatPanelSignals(
       "take over the cloud browser from page input",
     );
   });
-  const messagePipeline = createChatThreadMessagePipeline({
+  const messages = createChatThreadMessagePipeline({
     chatActionContext: { threadId },
     chatEvents,
-    connector: composer.connector,
     driveAccountRevision$,
-    thinkingSummaries$: activity.thinkingSummaries$,
+    activity,
+    containerEl$: container.containerEl$,
     onBrowserPageInput$: onPageInput$,
   });
   const browserPresence = createBrowserPresenceSignals({
-    latestRunId$: messagePipeline.latestRunId$,
-    liveRunId$: messagePipeline.liveRunId$,
+    latestRunId$: messages.latestRunId$,
+    liveRunId$: messages.liveRunId$,
     sendEvent$: chatEvents.sendEvent$,
   });
-  const messages: MessageListSignals = {
-    ...messagePipeline,
-    runActivity: createRunActivity(chatEvents, messagePipeline, activity),
-  };
   const threadOwned = {
     headerAutomations: createHeaderAutomationSignals(
       threadId,
@@ -3038,13 +3050,13 @@ export function createChatPanelSignals(
   const sharing = createChatThreadSharingSignals(
     threadId,
     messages.scroll,
-    messagePipeline.allSemanticChatGroups$,
+    messages.allSemanticChatGroups$,
     feedback.close$,
   );
   const locator = createChatConversationLocatorSignals({
     threadId,
     scrollContainer$: messages.scroll.scrollContainer$,
-    allSemanticChatGroups$: messagePipeline.allSemanticChatGroups$,
+    allSemanticChatGroups$: messages.allSemanticChatGroups$,
     scrollToEvent$: messages.scroll.scrollToEvent$,
   });
   const runTracking = createRunTracking({
@@ -3054,7 +3066,7 @@ export function createChatPanelSignals(
     subscribeSessionOutput$: sessionOutput.subscribe$,
     automationSignals: threadOwned,
   });
-  const relations = createChatRelationSignals(threadId, messagePipeline);
+  const relations = createChatRelationSignals(threadId, messages);
   return {
     threadId,
     threadMeta$,
@@ -3077,14 +3089,14 @@ export function createChatPanelSignals(
     locator,
     mail: createChatPanelMailSignals(
       threadId,
-      messagePipeline.mailDraftCardSignals,
-      messagePipeline.latestRunFinishCreatedAt$,
+      messages.mailDraftCardSignals,
+      messages.latestRunFinishCreatedAt$,
       messages.sidebar,
     ),
-    mailDraftBatch: messagePipeline.mailDraftBatch,
+    mailDraftBatch: messages.mailDraftBatch,
     resources: createChatResourceSignals(
-      messagePipeline.resourceCatalog,
-      messagePipeline.initialEventsReady$,
+      messages.resourceCatalog,
+      messages.initialEventsReady$,
       relations,
       messages.sidebar,
     ),

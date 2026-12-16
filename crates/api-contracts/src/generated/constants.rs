@@ -266,11 +266,17 @@ pub mod runners {
         /// Rust and TypeScript components use this shared contract value when building runner commands and paths.
         pub const CANONICAL_WORKING_DIR: &str = "/home/user/workspace";
 
+        /// Canonical member Memory mount for this Guest framework.
+        pub const MEMBER_MEMORY_DIR: &str = "/home/user/.agents/memory";
+
         /// Canonical Pi agent directory containing instructions, skills and native state.
         pub const PI_AGENT_DIR: &str = "/home/user/.pi/agent";
 
         /// Canonical directory for Okou-managed Pi Skills inside runner guests.
         pub const PI_SKILLS_ROOT: &str = "/home/user/.pi/agent/skills";
+
+        /// Canonical member Memory mount for this Guest framework.
+        pub const USER_PROFILE_PATH: &str = "notes/user-profile.md";
     }
 }
 

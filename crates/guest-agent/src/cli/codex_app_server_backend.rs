@@ -293,12 +293,11 @@ async fn run_codex_app_server(
     );
     let mut output_timing = CodexOutputTiming::default();
     let mut message_preview = CodexMessagePreview::new(session_output);
-    let resume_thread_id = resume_thread_id_from_runtime(runtime)?;
-    let can_replay_historical_usage = resume_thread_id.is_some();
-    let mut notification_state = CodexNotificationState {
-        allow_historical_usage: can_replay_historical_usage,
-        ..CodexNotificationState::default()
-    };
+
+    // Local submissions may still explicitly request a thread. Reject malformed
+    // input before starting a child, independently of API-led continuation.
+    let local_thread_id = resume_thread_id_from_runtime(runtime)?;
+    let mut notification_state = CodexNotificationState::default();
     let mut active_turn = None;
     let mut inputs = super::codex_voice::CodexInputs::new(runtime, workload_containment);
     let mut client = CodexAppServerClient::spawn(codex_app_server_config(
@@ -318,6 +317,26 @@ async fn run_codex_app_server(
     let run = async {
         let startup = async {
             client.initialize().await?;
+            let resume_thread_id = if runtime.continue_session {
+                let listed = client
+                    .request_value(
+                        "thread/list",
+                        json!({
+                            "cwd": paths::CANONICAL_WORKING_DIR, "sortKey": "updated_at",
+                            "sortDirection": "desc", "limit": 1
+                        }),
+                    )
+                    .await?;
+                listed
+                    .get("data")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| AgentError::Execution("thread/list omitted data".into()))?
+                    .first()
+                    .map(|entry| non_empty_string_at(entry, "/id", "thread/list omitted thread id"))
+                    .transpose()?
+            } else {
+                local_thread_id
+            };
             let (thread_response, native_resumed) =
                 start_or_resume_thread(&mut client, resume_thread_id.as_deref(), runtime).await?;
             let thread_identity = thread_identity_from_response(&thread_response)?;
@@ -408,7 +427,6 @@ async fn run_codex_app_server(
         .and_then(live_progress::LiveProgress::new);
         let mut active_input_open = true;
         let mut turn_started_observed = false;
-        notification_state.allow_historical_usage = can_replay_historical_usage;
 
         #[cfg(feature = "test-support")]
         if let Some(gate) = codex_turn_start_gate {
@@ -642,16 +660,14 @@ async fn start_or_resume_thread(
             match resumed {
                 Ok(thread) => Ok((thread, true)),
                 Err(CodexAppServerError::Rpc { method, error, .. })
-                    if runtime.native_continuation.is_some()
+                    if runtime.continue_session
                         && method == "thread/resume"
                         && error.code == -32602
                         && (error.message.starts_with("no rollout found for thread id")
                             || error.message.starts_with("thread not found")) =>
                 {
-                    let mut fresh = runtime.clone();
-                    fresh.enable_native_recovery();
                     client
-                        .request_value("thread/start", thread_params(&fresh))
+                        .request_value("thread/start", thread_params(runtime))
                         .await
                         .map(|thread| (thread, false))
                 }

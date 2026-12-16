@@ -89,6 +89,8 @@ struct DiagnosticsUsage {
 
 #[derive(Serialize)]
 struct DiagnosticsSnapshot {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    connectors: Vec<String>,
     #[serde(rename = "liveRates", skip_serializing_if = "Option::is_none")]
     live_rates: Option<Box<LiveRates>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -129,11 +131,13 @@ impl Run {
             }
             context.clone()
         };
+        let mut connectors = Vec::new();
         let mut live_rates = None;
         let usage = match self.mitm.snapshot().await {
             Ok(RunUsageObservation::Available(sample)) => {
                 if params.live {
                     live_rates = sample.live_rates;
+                    connectors = sample.connectors;
                 }
                 (sample.observed_responses > 0).then_some(DiagnosticsUsage {
                     input: sample.totals.input,
@@ -148,6 +152,7 @@ impl Run {
             _ => None,
         };
         serde_json::to_value(DiagnosticsSnapshot {
+            connectors,
             live_rates,
             context: current,
             usage,

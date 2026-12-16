@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.132.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.0...guest-agent-v0.132.1) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.132.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.131.1...guest-agent-v0.132.0) (2026-12-16)
 
 

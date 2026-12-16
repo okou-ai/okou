@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Nur Hintergrund",
       "fullPreview": "Vollständige Vorschau der Website {{title}}",
       "htmlPreview": "{{title}} HTML-Vorschau",
       "importDeck": "Eigenes Deck importieren",
@@ -510,6 +511,7 @@
       "previousSlide": "Vorschau der vorherigen Folie",
       "selectStyle": "Stil auswählen {{style}}",
       "selectTemplate": "Wählen Sie die Vorlage {{title}} aus.",
+      "showContent": "Inhalt zeigen",
       "singleAccent": "Einzelakzent",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} Folienvorschau",
@@ -566,6 +568,7 @@
       "accountReconnectRequired": "Erneute Verbindung erforderlich",
       "accountRenamed": "Konto umbenannt",
       "accountSelected": "Konto ausgewählt",
+      "computerLimitChanged": "Zugriffsdauer für Computer geändert",
       "connectionAccessChanged": "Verbindungszugriff aktualisiert",
       "connectionAccessed": "Auf Verbindung zugegriffen",
       "connectionCreated": "Verbindung hinzugefügt",
@@ -590,11 +593,16 @@
       "permissionChanged": "Berechtigung aktualisiert",
       "requestCompleted": "Konnektor-Anfrage abgeschlossen",
       "sessionEnded": "Remote-Sitzung beendet",
-      "sessionStarted": "Remote-Sitzung gestartet"
+      "sessionStarted": "Remote-Sitzung gestartet",
+      "verificationChecked": "Identitätsprüfung"
     },
     "actors": {
       "system": "System",
       "user": "Sie"
+    },
+    "compactTabs": {
+      "all": "Alle",
+      "devices": "Geräte"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -602,12 +610,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "Keine aktiven Berechtigungen",
+      "error": "Berechtigungen konnten nicht geladen werden",
+      "noActions": "Keine Aktionen ohne Genehmigung erlaubt"
+    },
     "dates": {
       "today": "Heute, {{date}}",
       "yesterday": "Gestern, {{date}}"
     },
     "deletedMarker": "Gelöscht",
-    "description": "Konnektor-Berechtigungen, Konten und Geräte, denen du Zugriff gewährt hast. Es wird nur Ihre Aktivität in diesem Arbeitsbereich angezeigt.",
+    "description": "Deine Identitätsprüfungen, Connector-Berechtigungen, Konten und Gerätezugriffe in diesem Arbeitsbereich.",
     "detail": {
       "access": "Zugriff",
       "accessAllowed": "Zugelassen",
@@ -652,7 +665,9 @@
       "permissionGranted": "Berechtigung erteilt",
       "permissionsGranted": "{{total}} Berechtigungen erteilt",
       "requestBlocked": "Konnektor-Anfrage blockiert",
-      "requestFailed": "Konnektor-Anfrage fehlgeschlagen"
+      "requestFailed": "Konnektor-Anfrage fehlgeschlagen",
+      "verificationRequired": "Bestätigung erforderlich",
+      "verified": "Identität bestätigt"
     },
     "fallbacks": {
       "connector": "Konnektor",
@@ -696,6 +711,7 @@
     "tabs": {
       "all": "Alle Aktivitäten",
       "connectors": "Konnektoren",
+      "permissions": "Aktuelle Berechtigungen",
       "remoteDevices": "Remote-Geräte"
     },
     "timeRanges": {
@@ -704,12 +720,27 @@
       "last30Days": "Letzte 30 Tage",
       "last7Days": "Letzte 7 Tage"
     },
-    "title": "Zugriffsverlauf",
+    "title": "Auditprotokolle",
     "upgrade": {
       "action": "Auf Team upgraden",
       "description": "Dein Tarif zeigt nur die letzten 3 Ereignisse.",
       "memberHint": "Bitte einen Workspace-Admin um ein Upgrade auf Team.",
-      "title": "Vollständigen Zugriffsverlauf ansehen"
+      "title": "Alle Auditprotokolle anzeigen"
+    },
+    "verification": {
+      "accountAccess": "Kontozugriff",
+      "bankingGrant": "Bankautorisierung",
+      "cliApproval": "CLI-Gerätefreigabe",
+      "connectionApproval": "Verbindungsfreigabe",
+      "connectorAuthorization": "Connector-Autorisierung",
+      "connectorPermissions": "Connector-Berechtigungen",
+      "deviceAccess": "Gerätezugriff",
+      "deviceSharing": "Gerätefreigabe",
+      "disableVerification": "Identitätsprüfung deaktivieren",
+      "oauthConsent": "OAuth-Zustimmungsseite",
+      "remoteDesktop": "Remotedesktop",
+      "serviceAccess": "Gerätedienstzugriff",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -1079,7 +1110,8 @@
     },
     "sidebar": {
       "description": "Mehr Credits und Cloud-Computer",
-      "getPlan": "Holen Sie sich {{plan}}"
+      "getPlan": "Holen Sie sich {{plan}}",
+      "topUpFrom": "Ab {{amount}} aufladen"
     },
     "toasts": {
       "autoRechargeUpdated": "Automatisches Aufladen aktualisiert",
@@ -2406,6 +2438,9 @@
       "unsupported": "Manuelles Zurücksetzen wird nicht unterstützt; die Nutzung erholt sich automatisch."
     },
     "taskChips": {
+      "colorPlay": "Farbenspiel",
+      "inMotion": "In Bewegung",
+      "motionBadge": "Animiert",
       "presentationTemplates": "Präsentationsvorlagen",
       "removeTask": "{{task}} entfernen",
       "shelf": {
@@ -2415,6 +2450,7 @@
         "previousPage": "Vorherige Seite",
         "website": "Website-Vorlagen"
       },
+      "signatureStyles": "Stilauswahl",
       "tasks": {
         "document": "Dokument",
         "image": "Bild",
@@ -2603,6 +2639,7 @@
     "templates": {
       "categories": {
         "illustration": "Illustration",
+        "poster": "Plakat",
         "presentation": "Präsentation",
         "video": "Video",
         "website": "Webseite",
@@ -2842,11 +2879,14 @@
     }
   },
   "computers": {
-    "active": "Meine aktiven Okou-Computer",
+    "active": "Meine aktiven Chats",
     "busy": "Alle Okou-Computer sind belegt",
     "buy": "Limit erhöhen · {{price}}/Monat",
+    "capacityDescription": "Okou Computer können in der Cloud im Web surfen und Code ausführen. Nur laufende Aufgaben belegen einen Computer. Sobald eine Aufgabe abgeschlossen ist, wird der Computer automatisch freigegeben.",
+    "cloud": "Okou-Computer",
     "connect": "Computer verbinden",
-    "empty": "Keine aktiven Okou-Computer",
+    "description": "Okou kann in der Cloud arbeiten oder Apps und Dateien auf einem verbundenen Computer nutzen.",
+    "empty": "Keine aktiven Chats. Starte einen Chat und gib Okou eine Aufgabe.",
     "fullAdmin": "Bitte einen Admin des Arbeitsbereichs um ein Upgrade.",
     "fullRemove": "Du kannst bis zu {{limit}} Computer verbinden. Entferne zuerst einen, um einen weiteren zu verbinden.",
     "fullTitle": "Computerlimit erreicht",
@@ -2856,6 +2896,9 @@
     "manage": "Limit verwalten",
     "members": "Nutzung anzeigen",
     "mine": "Meine Computer",
+    "myHint": "Starte einen Chat auf einem verbundenen Computer, um lokale Apps und Dateien zu nutzen.",
+    "myTitle": "Meine Computer",
+    "noChats": "Keine passenden Chats",
     "noneShared": "Keine Computer für dich freigegeben",
     "okou": "Okou-Computer",
     "one": "Jede aktive Aufgabe benötigt einen Okou-Computer. Abgeschlossene Aufgaben zählen nicht zum Limit.",
@@ -2865,12 +2908,20 @@
     "quantity_one": "{{count}} Okou-Computer",
     "quantity_other": "{{count}} Okou-Computer",
     "queued": "Deine Aufgabe wartet und startet automatisch, sobald ein Computer frei ist.",
+    "reconnect": "Prüfe, ob der Computer wach und online ist und Okou ausgeführt wird.",
+    "registered": "{{used}} von {{limit}} registriert",
+    "rule": "Jede Aufgabe nutzt bis zum Abschluss einen Cloud-Computer.",
+    "scopeHint": "Hier siehst du nur kürzlich aktive Chats. Auch andere Aufgaben können Computer belegen.",
+    "search": "Chats und Computer suchen",
     "team": "Teamcomputer",
+    "teamHint": "Nutze freigegebene Computer im Rahmen der erteilten Berechtigungen.",
+    "teamTitle": "Teamcomputer",
     "title": "Computer",
     "usage": "{{active}} / {{limit}} im Arbeitsbereich aktiv",
     "view": "Computer anzeigen",
+    "waitHint": "Alle Cloud-Computer sind belegt. Neue Aufgaben starten automatisch, sobald ein Computer frei ist.",
     "waiting": "Warten auf einen Okou-Computer",
-    "you": "Du"
+    "working": "Für dich im Einsatz"
   },
   "connectorChatAccess": {
     "accountAccess": "Zugriff für {{account}}",
@@ -3223,7 +3274,6 @@
       "edit": {
         "title": "Benutzerdefinierte Integration bearbeiten"
       },
-      "emptyMember": "Ihre Organisation hat noch keine benutzerdefinierten Integrationen registriert.",
       "icon": {
         "errors": {
           "dimensions": "Jede Bildseite muss zwischen 32 und 4096 px groß sein.",
@@ -5128,6 +5178,8 @@
     "allowOneHour": "Für 1 Stunde erlauben",
     "alwaysAllowed": "Immer erlaubt",
     "approval": "Zugriff auf ein Remote-Gerät",
+    "approvalReason": "Grund für den Zugriff",
+    "approvalReasonFull": "Volltext",
     "approvalTitle": "Zugriff auf {{device}} erlauben?",
     "approved": "Gerätezugriff gewährt",
     "ask": "Jedes Mal fragen",
@@ -5941,7 +5993,12 @@
         "sectionTitle": "Profil"
       },
       "security": {
+        "computerDays": "{{days}} Tage",
+        "computerDescription": "Gilt für alle Computer, auch für gemeinsam genutzte. Eine kürzere Frist begrenzt auch bestehende Zugriffe.",
+        "computerLimit": "Maximale Zugriffsdauer für Computer",
         "description": "Nach 10 Minuten müssen Mitglieder ihre Identität erneut bestätigen, bevor sie Zugriff gewähren oder ein Terminal oder einen Remotedesktop öffnen.",
+        "limitFailed": "Die Zugriffsdauer konnte nicht gespeichert werden.",
+        "noLimit": "Unbegrenzt",
         "sectionTitle": "Sicherheit",
         "title": "Identität bei sensiblen Aktionen prüfen",
         "upgrade": "Auf Team upgraden",

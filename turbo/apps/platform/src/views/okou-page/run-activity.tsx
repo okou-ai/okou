@@ -1,5 +1,6 @@
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { useCatalogAttachmentLink } from "./attachment-link.ts";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { useGet, useLoadable, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -12,46 +13,69 @@ import {
   Files,
   ListChecks,
 } from "lucide-react";
-import { Badge, Button, cn } from "@okouai/ui";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import {
+  Button,
+  buttonVariants,
+  cn,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  TooltipProvider,
+} from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { Subagents } from "./agent-context.tsx";
 
 type Props = { readonly thread: ChatPanelSignals };
 
 export function RunActivity({ thread }: Props) {
-  const flags = useLoadable(featureSwitches$);
-  if (
-    flags.state !== "hasData" ||
-    !flags.data[FeatureSwitchKey.ChatRunActivity]
-  ) {
-    return null;
-  }
-  return <ActivityHost thread={thread} />;
-}
-
-function ActivityHost({ thread }: Props) {
-  const mount = useSet(thread.runActivity.mount$);
   const run = useGet(thread.runActivity.current$);
-  return (
-    <div ref={mount} className="pointer-events-none absolute inset-0">
-      {run && <ActivityPanel key={run.runId} thread={thread} run={run} />}
-    </div>
-  );
+  return run ? (
+    <ActivityPanel key={run.runId} thread={thread} run={run} />
+  ) : null;
 }
 
 type Activity = NonNullable<
   ReturnType<ChatPanelSignals["runActivity"]["current$"]["read"]>
 >;
+type ActivityConnector = Awaited<
+  ReturnType<Activity["connectors$"]["read"]>
+>[number];
+
+function ConnectorLogo({ connector }: { connector: ActivityConnector }) {
+  const { label } = connector;
+  return (
+    <li>
+      <Tooltip>
+        <TooltipTrigger
+          render={<span role="img" aria-label={label} />}
+          className="flex size-7 items-center justify-center overflow-hidden rounded-full border border-surface-border bg-background"
+        >
+          {connector.customId ? (
+            <CustomConnectorIcon
+              id={connector.customId}
+              displayName={label}
+              iconDataUrl={connector.iconDataUrl}
+              size={connector.iconDataUrl ? 18 : 28}
+            />
+          ) : (
+            <ConnectorIcon icon={connector.icon} size={18} />
+          )}
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    </li>
+  );
+}
+
 function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
   const { t } = useTranslation();
   const { tasks, agents, devices, files, connectors, truncated } =
     useActivity(run);
-  const open = useSet(openThreadCatalogArtifact$);
-  const signal = useGet(pageSignal$);
   if (!(
     tasks.length ||
     agents.length ||
@@ -81,15 +105,15 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
                 return $.agentContext.activity.connectors;
               })}
             </h3>
-            <ul className="flex flex-wrap gap-1.5">
-              {connectors.map((name) => {
-                return (
-                  <Badge render={<li />} key={name} className="text-xs">
-                    {name}
-                  </Badge>
-                );
-              })}
-            </ul>
+            <TooltipProvider>
+              <ul className="flex flex-wrap gap-1.5">
+                {connectors.map((connector) => {
+                  return (
+                    <ConnectorLogo key={connector.id} connector={connector} />
+                  );
+                })}
+              </ul>
+            </TooltipProvider>
           </section>
         )}
         {devices.length > 0 && (
@@ -117,26 +141,53 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
                 return $.agentContext.activity.artifacts;
               })}
             </h3>
-            {files.map(({ id, title }) => {
+            {files.map((artifact) => {
               return (
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  key={id}
-                  className="w-full justify-start px-0 text-left"
-                  onClick={() => {
-                    detach(open(thread, id, signal), Reason.DomCallback);
-                  }}
-                >
-                  <span className="truncate">{title}</span>
-                </Button>
+                <ActivityFile
+                  key={artifact.id}
+                  thread={thread}
+                  artifact={artifact}
+                />
               );
             })}
           </section>
         )}
       </div>
     </aside>
+  );
+}
+
+function ActivityFile({
+  artifact,
+  thread,
+}: Props & { readonly artifact: ArtifactSummary }) {
+  const open = useSet(openThreadCatalogArtifact$);
+  const signal = useGet(pageSignal$);
+  const link = useCatalogAttachmentLink(artifact);
+  const label = <span className="truncate">{artifact.title}</span>;
+  const className = "w-full justify-start px-0 text-left";
+  return link ? (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={link.onClick}
+      className={buttonVariants({ variant: "link", size: "sm", className })}
+    >
+      {label}
+    </a>
+  ) : (
+    <Button
+      type="button"
+      variant="link"
+      size="sm"
+      className={className}
+      onClick={() => {
+        detach(open(thread, artifact.id, signal), Reason.DomCallback);
+      }}
+    >
+      {label}
+    </Button>
   );
 }
 
@@ -228,7 +279,8 @@ function useActivity(run: Activity) {
       })
     : (panel?.tasks ?? []);
   const agents = snapshot?.subagents ?? [];
-  const connectors = panel?.connectors ?? [];
+  const resources = useLastLoadable(run.connectors$);
+  const connectors = resources.state === "hasData" ? resources.data : [];
   return {
     tasks,
     agents,

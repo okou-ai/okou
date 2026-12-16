@@ -1,8 +1,9 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { randomUUID } from "node:crypto";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
+
 import { command, type Command } from "ccstate";
-import { getTableColumns, sql, type SQL, type WithSubquery } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { ZodType } from "zod";
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -12,10 +13,6 @@ import {
   resolveDefaultModelFirstPin$,
   type DefaultModelFirstPin,
 } from "./model-selection.service";
-import {
-  chatThreadEventInsertSql,
-  chatThreadServiceTierFromCodex,
-} from "./chat-thread-event.service";
 
 export interface IntegrationChatThreadCreation {
   readonly orgId: string;
@@ -48,27 +45,6 @@ export function integrationChatThreadValues(
   };
 }
 
-export function integrationThreadCreatedEventSql(
-  orgId: string,
-  thread: ReturnType<typeof integrationChatThreadValues>,
-  source?: Parameters<typeof chatThreadEventInsertSql>[1],
-) {
-  return chatThreadEventInsertSql(
-    {
-      kind: "created",
-      orgId,
-      userId: thread.userId,
-      chatThreadId: thread.id,
-      title: thread.title,
-      selectedModel: thread.selectedModel,
-      modelSettings: thread.modelSettings,
-      serviceTier: chatThreadServiceTierFromCodex(thread.codexServiceTier),
-      createdAt: thread.createdAt,
-    },
-    source,
-  );
-}
-
 type IntegrationChatThreadValues = ReturnType<
   typeof integrationChatThreadValues
 >;
@@ -85,33 +61,6 @@ export function requiredRouteRow<TRow>(
 }
 
 /**
- * `INSERT INTO chat_threads … SELECT … FROM <inserted route CTE>`: the thread
- * row exists only when the same statement's `ON CONFLICT DO NOTHING` route
- * insert won. The route's thread FK is checked at statement end, so a losing
- * creator never writes a speculative thread that must be deleted again.
- */
-export function integrationChatThreadInsertFromRouteSql(
-  thread: IntegrationChatThreadValues,
-  insertedRoute: WithSubquery | SQL,
-): SQL {
-  const columns = getTableColumns(chatThreads);
-  const entries = (
-    Object.keys(thread) as (keyof IntegrationChatThreadValues)[]
-  ).map((key) => {
-    return { column: columns[key], value: thread[key] };
-  });
-  const names = entries.map(({ column }) => {
-    return sql.identifier(column.name);
-  });
-  // Parameter types are inferred from the INSERT target columns.
-  const values = entries.map(({ column, value }) => {
-    return sql.param(value, column);
-  });
-  return sql`INSERT INTO ${chatThreads} (${sql.join(names, sql`, `)})
-    SELECT ${sql.join(values, sql`, `)} FROM ${insertedRoute}`;
-}
-
-/**
  * Commit a winning route insert, its `chat_threads` row, and its `created`
  * thread event in one statement. The thread's `RETURNING` gates event
  * publication because the base-table snapshot cannot see the new thread row.
@@ -125,16 +74,16 @@ export function integrationRouteAndThreadCreationSql(args: {
   readonly resultSql: SQL;
 }): SQL {
   const routeCte = sql.identifier(args.routeCteName);
-  const threadCte = sql.identifier(args.threadCteName);
-  const insertedThread = sql`${integrationChatThreadInsertFromRouteSql(
-    args.thread,
-    sql`${routeCte}`,
-  )} RETURNING ${chatThreads.id}`;
-  return integrationThreadCreatedEventSql(args.orgId, args.thread, {
-    cte: sql`${routeCte} AS (${args.routeInsertSql}), ${threadCte} AS (${insertedThread})`,
-    gate: sql`EXISTS (SELECT 1 FROM ${threadCte})`,
-    result: args.resultSql,
+  const mutation = chatThreadMutation({
+    kind: "insert",
+    name: args.threadCteName,
+    // AgentPhone, email and WeChat gate resultSql on this event receipt.
+    eventName: "inserted",
+    values: args.thread,
+    source: sql`FROM ${routeCte}`,
+    events: [{ kind: "created" }],
   });
+  return sql`WITH ${routeCte} AS (${args.routeInsertSql}), ${mutation.sql} ${args.resultSql}`;
 }
 
 /**

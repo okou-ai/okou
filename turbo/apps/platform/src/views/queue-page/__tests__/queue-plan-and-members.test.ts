@@ -1,6 +1,7 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
 import {
+  billingConcurrencyCheckoutContract,
   billingUsagePackCheckoutContract,
   billingUsagePackManagementContract,
   billingUsagePackMigrationContract,
@@ -316,29 +317,97 @@ test("The queue drawer receives the active organization's capacity update on its
   );
 });
 
-test("An admin can review a full workspace limit from Computers without a queued task", async () => {
+test("Computers opens the add-on form directly and reviews the selected quantity", async () => {
   installQueuePageFixture(context, {
-    billing: billingStatus({}),
-    queue: queueResponse({
-      tier: "team",
-      active: 10,
-      limit: 10,
-      available: 0,
-      memberUsage: [],
+    billing: billingStatus({
+      concurrencyUnitAmountCents: 10_000,
+      concurrencyPurchaseReviewAvailable: true,
     }),
+    queue: queueResponse(plan("team", 10, 4)),
+  });
+  context.mocks.api(
+    billingConcurrencyCheckoutContract.preview,
+    ({ body, respond }) => {
+      return respond(200, {
+        currentQuantity: 0,
+        targetQuantity: body.quantity,
+        immediateAmountCents: 5000,
+        nextRecurringAmountCents: body.quantity * 10_000,
+        currency: "usd",
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  const add = await findFastControl("button", "Add cloud computers");
+  click(add);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Add cloud computers",
+  });
+  expect(new URLSearchParams(location.search).has("queue")).toBeFalsy();
+  expect(dialog).toHaveAccessibleDescription(/automatically freed up/);
+  click(
+    await findFastControl("button", "Increase cloud computer count", dialog),
+  );
+  await expect(
+    findFastControl("button", "Increase active limit · $200/month", dialog),
+  ).resolves.toBeEnabled();
+  click(await findFastControl("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  click(add);
+  const reopened = await screen.findByRole("dialog", {
+    name: "Add cloud computers",
+  });
+  await expect(
+    within(reopened).findByRole("textbox", { name: "Quantity" }),
+  ).resolves.toHaveValue("1");
+  click(
+    await findFastControl("button", "Increase cloud computer count", reopened),
+  );
+  click(
+    await findFastControl(
+      "button",
+      "Increase active limit · $200/month",
+      reopened,
+    ),
+  );
+  const review = await screen.findByRole("dialog", {
+    name: "Review cloud computer purchase",
+  });
+  await expect(within(review).findByText(/\$200/)).resolves.toBeVisible();
+});
+
+test("Computers offers a plan upgrade for a full Pro workspace", async () => {
+  const queue = plan("pro", 3);
+  installQueuePageFixture(context, {
+    billing: bill(queue),
+    queue: queueResponse(queue),
   });
   await setupPage({
     context,
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  click(await findFastControl("button", "Increase active limit"));
-  const drawer = await screen.findByRole("dialog", { name: "Okou Computers" });
+  await screen.findByText(
+    /New tasks start automatically when a computer is free/,
+  );
+  click(await findFastControl("button", "Add cloud computers"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Add cloud computers",
+  });
   await expect(
-    findFastControl("button", "Increase active limit", drawer),
-  ).resolves.toBeVisible();
-  expect(within(drawer).queryByText(/Your task is queued/)).toBeNull();
+    findFastControl("button", "Upgrade to Team", dialog),
+  ).resolves.toBeEnabled();
+  expect(
+    within(dialog).queryByRole("textbox", { name: "Quantity" }),
+  ).toBeNull();
 });
+
 test("A workspace member can see the limit on Computers without billing controls", async () => {
   installQueuePageFixture(context, {
     role: "member",
@@ -357,6 +426,8 @@ test("A workspace member can see the limit on Computers without billing controls
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   await screen.findByText("0 / 10 active in workspace");
-  await screen.findByText("No active Okou Computers");
-  expect(screen.queryByText("Increase active limit")).toBeNull();
+  await screen.findByText(
+    "No active chats. Start a new chat to give Okou a task.",
+  );
+  expect(screen.queryByText("Add cloud computers")).toBeNull();
 });

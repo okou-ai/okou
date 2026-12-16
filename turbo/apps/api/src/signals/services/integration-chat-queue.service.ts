@@ -1,3 +1,8 @@
+import {
+  threadModelReplacementWritePlan,
+  resolveEnqueuedChatInputModel$,
+  type ThreadModelReplacement,
+} from "./chat-input-model.service";
 import { writeDb$ } from "../external/db";
 import { chatEmailContext } from "@okouai/db/schema/email-integration";
 import { chatAgentphoneContext } from "@okouai/db/schema/chat-agentphone-context";
@@ -10,11 +15,10 @@ import { discordChatIngress } from "@okouai/db/schema/discord-chat-ingress";
 import { feishuChatIngress } from "@okouai/db/schema/feishu-chat-ingress";
 import { slackChatIngress } from "@okouai/db/schema/slack-chat-ingress";
 import { command, type Command } from "ccstate";
-import { randomUUID } from "node:crypto";
+
 import {
   eq,
   and,
-  exists,
   getTableColumns,
   lt,
   lte,
@@ -22,16 +26,8 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import {
-  QueryBuilder,
-  type AnyPgColumn,
-  type PgTable,
-} from "drizzle-orm/pg-core";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import {
-  chatThreadEvents,
-  chatThreadEventSequences,
-} from "@okouai/db/schema/chat-thread-event";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
+
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
@@ -47,16 +43,11 @@ import {
 import { touchNativeChatThread$ } from "./native-chat-event-write.service";
 import { prepareChatEvent } from "./chat-event.service";
 import {
-  resolveEnqueuedChatInputModel$,
-  type ThreadModelReplacement,
-} from "./chat-input-model.service";
-import {
   canonicalChatEventAppendCtes,
   chatEventAppendResultSchema,
 } from "./chat-event-append.service";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { queuedChatThreadEnqueuePlan } from "./queued-chat-thread.service";
-import { chatThreadServiceTierFromCodex } from "./chat-thread-event.service";
 
 type IntegrationIngressReceipt =
   | {
@@ -165,50 +156,11 @@ export function integrationModelReplacementSql(
   if (!replacement) {
     return sql`model_events AS (SELECT id FROM inserted WHERE false)`;
   }
-  const tierChanged =
-    replacement.codexServiceTier !== replacement.replacedCodexServiceTier;
-  const count = tierChanged ? 2 : 1;
-  const modelId = randomUUID();
-  const tierId = randomUUID();
-  const tier = chatThreadServiceTierFromCodex(replacement.codexServiceTier);
-  const tierSet = tierChanged
-    ? sql`, codex_service_tier = ${sql.param(replacement.codexServiceTier, chatThreads.codexServiceTier)}`
-    : sql.empty();
-  const changed = sql`UPDATE ${chatThreads}
-    SET selected_model = ${sql.param(replacement.selectedModel, chatThreads.selectedModel)}${tierSet},
-      updated_at = ${sql.param(updatedAt, chatThreads.updatedAt)}
-    WHERE ${and(
-      eq(chatThreads.id, replacement.chatThreadId),
-      eq(chatThreads.userId, replacement.userId),
-      eq(chatThreads.selectedModel, replacement.replacedModel),
-      exists(new QueryBuilder().select().from(sql`inserted`)),
-      extraCondition,
-    )}
-    RETURNING id`;
-  return sql`model_changed AS (${changed}),
-    model_reserved AS (
-      INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
-      SELECT ${replacement.userId}, ${replacement.orgId}, ${count} FROM model_changed
-      ON CONFLICT (user_id, org_id) DO UPDATE
-        SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + ${count}
-      RETURNING last_seq_id
-    ), model_events AS (
-      INSERT INTO ${chatThreadEvents}
-        (id, user_id, org_id, seq_id, chat_thread_id, kind,
-         selected_model, service_tier, created_at)
-      SELECT CASE WHEN event.ordinal = 0 THEN ${modelId}::uuid ELSE ${tierId}::uuid END,
-        ${replacement.userId}, ${replacement.orgId},
-        model_reserved.last_seq_id - ${count} + 1 + event.ordinal,
-        ${replacement.chatThreadId}::uuid,
-        CASE WHEN event.ordinal = 0 THEN 'model_selection_updated'::chat_thread_event_kind
-          ELSE 'service_tier_updated'::chat_thread_event_kind END,
-        CASE WHEN event.ordinal = 0 THEN ${replacement.selectedModel} ELSE NULL END,
-        CASE WHEN event.ordinal = 1 THEN ${tier} ELSE NULL END,
-        ${sql.param(updatedAt, chatThreadEvents.createdAt)}
-      FROM model_reserved CROSS JOIN (VALUES (0), (1)) AS event(ordinal)
-      WHERE event.ordinal < ${count}
-      ON CONFLICT (id) DO NOTHING RETURNING id
-    )`;
+  return threadModelReplacementWritePlan(
+    replacement,
+    updatedAt,
+    extraCondition,
+  );
 }
 
 /**

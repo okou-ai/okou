@@ -17,6 +17,10 @@ import {
 import { orgCache } from "@okouai/db/schema/org-cache";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
+import {
+  teamComputerLimit,
+  type ComputerPolicy,
+} from "./computer-access-limit";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
@@ -198,15 +202,16 @@ function orgResponse(
   identity: OrgIdentity,
   role: OrgRole,
   meta:
-    | {
+    | (ComputerPolicy & {
         readonly tier: string;
         readonly requireReverification: boolean;
         readonly computerLimit: number | null;
         readonly reverificationAllowed: boolean | null;
-      }
+      })
     | undefined,
 ): OrgResponse {
   const tier = meta?.tier ?? "limited-free-1";
+  const computerAccessLimit = teamComputerLimit(meta);
   return {
     id,
     name: identity.name,
@@ -216,6 +221,7 @@ function orgResponse(
       meta?.computerLimit ??
         ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit,
     ),
+    ...(computerAccessLimit ? { computerAccessLimit } : {}),
     ...(meta?.reverificationAllowed
       ? { requireReverification: meta.requireReverification }
       : {}),
@@ -234,7 +240,10 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
         createdBy: orgCache.createdBy,
         computerLimit: orgPlanEntitlements.computerLimit,
         reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
+        planKey: orgPlanEntitlements.planKey,
+        planStatus: orgPlanEntitlements.status,
         meta: {
+          computerAccessHours: orgMetadata.computerAccessHours,
           tier: orgMetadata.tier,
           requireReverification: orgMetadata.requireReverification,
           onboardingComplete: orgMetadata.onboardingComplete,
@@ -257,6 +266,8 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
               row.meta
                 ? {
                     ...row.meta,
+                    planKey: row.planKey,
+                    planStatus: row.planStatus,
                     computerLimit: row.computerLimit,
                     reverificationAllowed: row.reverificationAllowed,
                   }
@@ -287,6 +298,9 @@ export const orgDetail$ = command(
         .limit(1),
       db
         .select({
+          computerAccessHours: orgMetadata.computerAccessHours,
+          planKey: orgPlanEntitlements.planKey,
+          planStatus: orgPlanEntitlements.status,
           tier: orgMetadata.tier,
           computerLimit: orgPlanEntitlements.computerLimit,
           reverificationAllowed: orgPlanEntitlements.reverificationAllowed,

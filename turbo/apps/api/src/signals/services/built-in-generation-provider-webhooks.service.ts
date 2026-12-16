@@ -47,7 +47,7 @@ export function falBuiltInGenerationWebhookUrl(args: {
 }): string {
   const baseUrl = new URL(
     `/api/webhooks/built-in-generations/fal/${args.generationId}`,
-    apiBackendUrl(),
+    env("FAL_WEBHOOK_BASE_URL") ?? apiBackendUrl(),
   );
   baseUrl.searchParams.set(
     "token",

@@ -7,6 +7,16 @@ import { settleIncludingAbort } from "../utils";
 
 const L = logger("ConnectorClientInvalidation");
 
+/** A member's saved accounts changed. No account details belong in the notice. */
+export function publishCustomConnectorChanged(
+  userId: string,
+  customConnectorId: string,
+) {
+  return publishUserSignal([userId], "connector:changed", {
+    customConnectorId,
+  } satisfies ConnectorChangedPayload);
+}
+
 export interface CapturedConnectorClientInvalidationAbort {
   readonly reason: unknown;
 }

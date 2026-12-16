@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "アバター",
+      "backgroundOnly": "背景のみ",
       "fullPreview": "{{title}} Web サイトの完全なプレビュー",
       "htmlPreview": "{{title}} HTML プレビュー",
       "importDeck": "自分のデッキをインポート",
@@ -509,6 +510,7 @@
       "previousSlide": "前のスライドをプレビューする",
       "selectStyle": "スタイル {{style}} を選択してください",
       "selectTemplate": "テンプレート {{title}} を選択します",
+      "showContent": "内容を表示",
       "singleAccent": "シングルアクセント",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} スライド プレビュー",
@@ -565,6 +567,7 @@
       "accountReconnectRequired": "再接続が必要です",
       "accountRenamed": "アカウント名を変更しました",
       "accountSelected": "アカウントを選択しました",
+      "computerLimitChanged": "パソコンへのアクセス期間の上限を変更しました",
       "connectionAccessChanged": "接続アクセスを更新しました",
       "connectionAccessed": "接続にアクセスしました",
       "connectionCreated": "接続を追加しました",
@@ -589,11 +592,16 @@
       "permissionChanged": "権限を更新しました",
       "requestCompleted": "コネクターリクエストが完了しました",
       "sessionEnded": "リモートセッションを終了しました",
-      "sessionStarted": "リモートセッションを開始しました"
+      "sessionStarted": "リモートセッションを開始しました",
+      "verificationChecked": "本人確認"
     },
     "actors": {
       "system": "システム",
       "user": "あなた"
+    },
+    "compactTabs": {
+      "all": "すべて",
+      "devices": "デバイス"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -601,12 +609,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "有効な権限はありません",
+      "error": "権限を読み込めませんでした",
+      "noActions": "承認なしで実行できる操作はありません"
+    },
     "dates": {
       "today": "今日、{{date}}",
       "yesterday": "昨日、{{date}}"
     },
     "deletedMarker": "削除済み",
-    "description": "アクセスを許可したコネクターの権限、アカウント、デバイスです。このワークスペース内のあなたのアクティビティのみ表示されます。",
+    "description": "このワークスペースでの本人確認、コネクタの権限、アカウント、デバイスへのアクセスの記録です。",
     "detail": {
       "access": "アクセス",
       "accessAllowed": "許可",
@@ -651,7 +664,9 @@
       "permissionGranted": "権限を付与",
       "permissionsGranted": "{{total}} 件の権限を付与",
       "requestBlocked": "コネクターリクエストがブロックされました",
-      "requestFailed": "コネクターリクエストに失敗しました"
+      "requestFailed": "コネクターリクエストに失敗しました",
+      "verificationRequired": "本人確認が必要です",
+      "verified": "本人確認済み"
     },
     "fallbacks": {
       "connector": "コネクター",
@@ -695,6 +710,7 @@
     "tabs": {
       "all": "すべてのアクティビティ",
       "connectors": "コネクター",
+      "permissions": "現在の権限",
       "remoteDevices": "リモートデバイス"
     },
     "timeRanges": {
@@ -703,12 +719,27 @@
       "last30Days": "過去 30 日間",
       "last7Days": "過去 7 日間"
     },
-    "title": "アクセス許可の履歴",
+    "title": "監査ログ",
     "upgrade": {
       "action": "Team にアップグレード",
       "description": "現在のプランでは直近の 3 件のみ表示されます。",
       "memberHint": "ワークスペース管理者に Team へのアップグレードを依頼してください。",
-      "title": "アクセス許可の履歴をすべて表示"
+      "title": "すべての監査ログを表示"
+    },
+    "verification": {
+      "accountAccess": "アカウントへのアクセス",
+      "bankingGrant": "銀行取引の承認",
+      "cliApproval": "CLI デバイスの承認",
+      "connectionApproval": "接続の承認",
+      "connectorAuthorization": "コネクタの認可",
+      "connectorPermissions": "コネクタの権限",
+      "deviceAccess": "デバイスへのアクセス",
+      "deviceSharing": "デバイスの共有",
+      "disableVerification": "本人確認の無効化",
+      "oauthConsent": "OAuth 同意画面",
+      "remoteDesktop": "リモートデスクトップ",
+      "serviceAccess": "デバイスサービスへのアクセス",
+      "terminal": "ターミナル"
     }
   },
   "auth": {
@@ -1075,7 +1106,8 @@
     },
     "sidebar": {
       "description": "クレジットとクラウドコンピューターを増やす",
-      "getPlan": "{{plan}} を取得"
+      "getPlan": "{{plan}} を取得",
+      "topUpFrom": "{{amount}} からチャージ"
     },
     "toasts": {
       "autoRechargeUpdated": "オートリチャージが更新されました",
@@ -2383,6 +2415,9 @@
       "unsupported": "手動リセットには対応していません。使用量は自動的に回復します。"
     },
     "taskChips": {
+      "colorPlay": "カラーアレンジ",
+      "inMotion": "光の動き",
+      "motionBadge": "モーション",
       "presentationTemplates": "プレゼンテンプレート",
       "removeTask": "{{task}}を削除",
       "shelf": {
@@ -2392,6 +2427,7 @@
         "previousPage": "前のページ",
         "website": "ウェブサイトテンプレート"
       },
+      "signatureStyles": "厳選スタイル",
       "tasks": {
         "document": "ドキュメント",
         "image": "画像",
@@ -2580,6 +2616,7 @@
     "templates": {
       "categories": {
         "illustration": "イラストレーション",
+        "poster": "ポスター",
         "presentation": "プレゼンテーション",
         "video": "ビデオ",
         "website": "ウェブサイト",
@@ -2819,11 +2856,14 @@
     }
   },
   "computers": {
-    "active": "使用中の Okou コンピューター",
+    "active": "実行中のチャット",
     "busy": "すべての Okou コンピューターが使用中です",
     "buy": "同時使用の上限を増やす · {{price}}/月",
+    "capacityDescription": "Okou コンピューターはクラウドでウェブの閲覧やコードの実行ができます。コンピューターを使うのは実行中のタスクだけです。タスクが完了すると、コンピューターは自動的に解放されます。",
+    "cloud": "Okou のクラウドコンピュータ",
     "connect": "コンピューターを接続",
-    "empty": "使用中の Okou コンピューターはありません",
+    "description": "Okou はクラウドで作業するほか、接続したコンピュータのアプリやファイルも使えます。",
+    "empty": "実行中のチャットはありません。新しいチャットで Okou に仕事を依頼しましょう。",
     "fullAdmin": "ワークスペースの管理者にアップグレードを依頼してください。",
     "fullRemove": "接続できるパソコンは 1 人あたり {{limit}} 台までです。新しいパソコンを接続するには、先に 1 台削除してください。",
     "fullTitle": "接続できるパソコンの上限に達しました",
@@ -2833,6 +2873,9 @@
     "manage": "同時使用の上限を管理",
     "members": "使用状況を見る",
     "mine": "自分のコンピューター",
+    "myHint": "接続したコンピュータでチャットを始めると、ローカルのアプリやファイルを使えます。",
+    "myTitle": "自分のコンピュータ",
+    "noChats": "該当するチャットはありません",
     "noneShared": "共有されたコンピューターはありません",
     "okou": "Okou コンピューター",
     "one": "実行中のタスクごとに Okou コンピューターが 1 台必要です。終了したタスクは上限にカウントされません。",
@@ -2841,12 +2884,20 @@
     "purchase": "ワークスペースで同時に実行できるタスクを増やします。月ごとの請求です。",
     "quantity_other": "{{count}} Okou コンピューター",
     "queued": "タスクは待機中です。空きができると自動で開始します。",
+    "reconnect": "コンピュータのスリープを解除し、インターネット接続と Okou の起動を確認してください。",
+    "registered": "{{limit}} 台中 {{used}} 台を登録済み",
+    "rule": "各タスクは完了までクラウドコンピュータを 1 台使います。",
+    "scopeHint": "最近の実行中のチャットのみ表示されます。他のタスクがコンピュータを使用している場合もあります。",
+    "search": "チャットとコンピュータを検索",
     "team": "チームのコンピューター",
+    "teamHint": "所有者が許可した範囲で共有コンピュータを使えます。",
+    "teamTitle": "チームのコンピュータ",
     "title": "コンピューター",
     "usage": "ワークスペースで {{active}} / {{limit}} 台を使用中",
     "view": "コンピューターを見る",
+    "waitHint": "すべて使用中です。空きができると新しいタスクが自動的に始まります。",
     "waiting": "Okou コンピューターの空きを待っています",
-    "you": "自分"
+    "working": "自分が使用中"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} のアクセス",
@@ -3197,7 +3248,6 @@
       "edit": {
         "title": "カスタムコネクタの編集"
       },
-      "emptyMember": "組織はまだカスタム コネクタを登録していません。",
       "icon": {
         "errors": {
           "dimensions": "各辺が 32～4096 px の画像を選択してください。",
@@ -5097,6 +5147,8 @@
     "allowOneHour": "1 時間許可",
     "alwaysAllowed": "常に許可",
     "approval": "リモートデバイスへのアクセス",
+    "approvalReason": "アクセスの理由",
+    "approvalReasonFull": "全文",
     "approvalTitle": "{{device}} へのアクセスを許可しますか？",
     "approved": "デバイスへのアクセスを許可しました",
     "ask": "毎回確認する",
@@ -5909,7 +5961,12 @@
         "sectionTitle": "プロフィール"
       },
       "security": {
+        "computerDays": "{{days}} 日間",
+        "computerDescription": "共有パソコンを含むすべてのパソコンに適用されます。上限を短くすると、既存の許可の残り時間も制限されます。",
+        "computerLimit": "パソコンへのアクセス許可の最長期間",
         "description": "前回の認証から10分経過すると、アクセスの許可やターミナル、リモートデスクトップの起動前に再認証が必要になります。",
+        "limitFailed": "アクセス期間の上限を保存できませんでした。",
+        "noLimit": "無制限",
         "sectionTitle": "セキュリティ",
         "title": "重要な操作で再認証を求める",
         "upgrade": "Team にアップグレード",

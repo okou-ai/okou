@@ -206,7 +206,7 @@ internal class LocalFileViewerTest {
                 // Removing the staged attachment releases ExoPlayer and shows unavailable.
                 compose.runOnIdle { attachmentsState.value = emptyList() }
                 compose.waitUntilExactlyOneExists(
-                    hasText(compose.activity.getString(R.string.artifact_preview_unavailable)),
+                    hasText(compose.activity.getString(R.string.inline_video_unavailable)),
                     5_000,
                 )
                 compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 0 } }
@@ -608,6 +608,7 @@ internal class LocalFileViewerTest {
 
         val moreActions = compose.activity.getString(R.string.artifact_more_actions)
         val pdfUnavailable = compose.activity.getString(R.string.artifact_pdf_unavailable)
+        val videoUnavailable = compose.activity.getString(R.string.inline_video_unavailable)
         val previewUnavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
 
         // PDF: loading suppresses unavailable error and hides export actions, then renders ready.
@@ -624,14 +625,14 @@ internal class LocalFileViewerTest {
             fileState.value = LocalFileState.Loading
         }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_video_controls"), 5_000)
-        compose.onNodeWithText(previewUnavailable).assertDoesNotExist()
+        compose.onNodeWithText(videoUnavailable).assertDoesNotExist()
         compose.onNodeWithContentDescription("Play").assertDoesNotExist()
         compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
         compose.runOnIdle { fileState.value = LocalFileState.Ready(videoFile) }
         compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 5_000)
         compose.onNodeWithContentDescription(moreActions).assertIsDisplayed()
         compose.runOnIdle { fileState.value = LocalFileState.Ready(missingVideoFile) }
-        compose.waitUntilExactlyOneExists(hasText(previewUnavailable), 5_000)
+        compose.waitUntilExactlyOneExists(hasText(videoUnavailable), 5_000)
         compose.onNodeWithContentDescription("Play").assertDoesNotExist()
         compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
 

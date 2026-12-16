@@ -4873,6 +4873,41 @@
       "when": 1797407580112,
       "tag": "1774_connector_catalog_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 1775,
+      "version": "7",
+      "when": 1797408834793,
+      "tag": "1775_chat_events_autovacuum",
+      "breakpoints": true
+    },
+    {
+      "idx": 1776,
+      "version": "7",
+      "when": 1797410093021,
+      "tag": "1776_audit_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 1777,
+      "version": "7",
+      "when": 1797413294366,
+      "tag": "1777_invitation_observer_lookup",
+      "breakpoints": true
+    },
+    {
+      "idx": 1778,
+      "version": "7",
+      "when": 1797414924477,
+      "tag": "1778_computer_access_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 1779,
+      "version": "7",
+      "when": 1797416592542,
+      "tag": "1779_strict_thread_deletion_event",
+      "breakpoints": true
     }
   ]
 }

@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Latar saja",
       "fullPreview": "pratinjau penuh website {{title}}",
       "htmlPreview": "pratinjau HTML {{title}}",
       "importDeck": "Impor dek Anda sendiri",
@@ -509,6 +510,7 @@
       "previousSlide": "Pratinjau slide sebelumnya",
       "selectStyle": "Pilih gaya {{style}}",
       "selectTemplate": "Pilih template {{title}}",
+      "showContent": "Tampilkan konten",
       "singleAccent": "Satu aksen",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "pratinjau slide {{title}}",
@@ -565,6 +567,7 @@
       "accountReconnectRequired": "Perlu hubungkan ulang",
       "accountRenamed": "Nama akun diubah",
       "accountSelected": "Akun dipilih",
+      "computerLimitChanged": "Batas akses komputer diubah",
       "connectionAccessChanged": "Akses koneksi diperbarui",
       "connectionAccessed": "Koneksi diakses",
       "connectionCreated": "Koneksi ditambahkan",
@@ -589,11 +592,16 @@
       "permissionChanged": "Izin diperbarui",
       "requestCompleted": "Permintaan konektor selesai",
       "sessionEnded": "Sesi jarak jauh berakhir",
-      "sessionStarted": "Sesi jarak jauh dimulai"
+      "sessionStarted": "Sesi jarak jauh dimulai",
+      "verificationChecked": "Pemeriksaan identitas"
     },
     "actors": {
       "system": "Sistem",
       "user": "Anda"
+    },
+    "compactTabs": {
+      "all": "Semua",
+      "devices": "Perangkat"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -601,12 +609,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "Tidak ada izin aktif",
+      "error": "Gagal memuat izin",
+      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan"
+    },
     "dates": {
       "today": "Hari ini, {{date}}",
       "yesterday": "Kemarin, {{date}}"
     },
     "deletedMarker": "Dihapus",
-    "description": "Izin konektor, akun, dan perangkat yang telah kamu beri akses. Hanya aktivitas Anda di ruang kerja ini yang ditampilkan.",
+    "description": "Pemeriksaan identitas, izin konektor, akun, dan akses perangkat Anda di ruang kerja ini.",
     "detail": {
       "access": "Akses",
       "accessAllowed": "Diizinkan",
@@ -651,7 +664,9 @@
       "permissionGranted": "Izin diberikan",
       "permissionsGranted": "{{total}} izin diberikan",
       "requestBlocked": "Permintaan konektor diblokir",
-      "requestFailed": "Permintaan konektor gagal"
+      "requestFailed": "Permintaan konektor gagal",
+      "verificationRequired": "Verifikasi diperlukan",
+      "verified": "Identitas terverifikasi"
     },
     "fallbacks": {
       "connector": "Konektor",
@@ -695,6 +710,7 @@
     "tabs": {
       "all": "Semua aktivitas",
       "connectors": "Konektor",
+      "permissions": "Izin saat ini",
       "remoteDevices": "Perangkat jarak jauh"
     },
     "timeRanges": {
@@ -703,12 +719,27 @@
       "last30Days": "30 hari terakhir",
       "last7Days": "7 hari terakhir"
     },
-    "title": "Riwayat akses",
+    "title": "Log audit",
     "upgrade": {
       "action": "Tingkatkan ke Team",
       "description": "Paket Anda hanya menampilkan 3 peristiwa terbaru.",
       "memberHint": "Minta admin ruang kerja untuk meningkatkan paket ke Team.",
-      "title": "Lihat riwayat akses lengkap"
+      "title": "Lihat semua log audit"
+    },
+    "verification": {
+      "accountAccess": "Akses akun",
+      "bankingGrant": "Otorisasi perbankan",
+      "cliApproval": "Persetujuan perangkat CLI",
+      "connectionApproval": "Persetujuan koneksi",
+      "connectorAuthorization": "Otorisasi konektor",
+      "connectorPermissions": "Izin konektor",
+      "deviceAccess": "Akses perangkat",
+      "deviceSharing": "Berbagi perangkat",
+      "disableVerification": "Nonaktifkan verifikasi identitas",
+      "oauthConsent": "Halaman persetujuan OAuth",
+      "remoteDesktop": "Desktop jarak jauh",
+      "serviceAccess": "Akses layanan perangkat",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -1075,7 +1106,8 @@
     },
     "sidebar": {
       "description": "Lebih banyak kredit dan komputer cloud",
-      "getPlan": "Dapatkan {{plan}}"
+      "getPlan": "Dapatkan {{plan}}",
+      "topUpFrom": "Isi saldo mulai {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Isi ulang otomatis diperbarui",
@@ -2383,6 +2415,9 @@
       "unsupported": "Reset manual tidak didukung; penggunaan akan pulih secara otomatis."
     },
     "taskChips": {
+      "colorPlay": "Permainan Warna",
+      "inMotion": "Dalam Gerak",
+      "motionBadge": "Animasi",
       "presentationTemplates": "Template presentasi",
       "removeTask": "Hapus {{task}}",
       "shelf": {
@@ -2392,6 +2427,7 @@
         "previousPage": "Halaman sebelumnya",
         "website": "Templat situs web"
       },
+      "signatureStyles": "Gaya Pilihan",
       "tasks": {
         "document": "Dokumen",
         "image": "Gambar",
@@ -2580,6 +2616,7 @@
     "templates": {
       "categories": {
         "illustration": "Ilustrasi",
+        "poster": "Poster",
         "presentation": "Presentasi",
         "video": "Video",
         "website": "Situs web",
@@ -2819,11 +2856,14 @@
     }
   },
   "computers": {
-    "active": "Komputer Okou saya yang aktif",
+    "active": "Obrolan aktif saya",
     "busy": "Semua komputer Okou sedang digunakan",
     "buy": "Naikkan batas aktif · {{price}}/bulan",
+    "capacityDescription": "Komputer Okou dapat menjelajahi web dan menjalankan kode di cloud. Hanya tugas yang sedang berjalan yang memakai komputer. Saat tugas selesai, komputer otomatis tersedia kembali.",
+    "cloud": "Komputer Okou",
     "connect": "Hubungkan komputer",
-    "empty": "Tidak ada komputer Okou aktif",
+    "description": "Okou bisa bekerja di cloud atau menggunakan aplikasi dan file di komputer yang Anda hubungkan.",
+    "empty": "Tidak ada obrolan aktif. Mulai obrolan untuk memberi Okou tugas.",
     "fullAdmin": "Minta admin ruang kerja untuk meningkatkan paket.",
     "fullRemove": "Anda dapat menghubungkan hingga {{limit}} komputer. Hapus satu komputer sebelum menghubungkan yang baru.",
     "fullTitle": "Batas komputer tercapai",
@@ -2833,6 +2873,9 @@
     "manage": "Kelola batas aktif",
     "members": "Lihat penggunaan",
     "mine": "Komputer saya",
+    "myHint": "Mulai obrolan di komputer terhubung untuk menggunakan aplikasi dan file lokal.",
+    "myTitle": "Komputer saya",
+    "noChats": "Tidak ada obrolan yang cocok",
     "noneShared": "Belum ada komputer yang dibagikan kepada Anda",
     "okou": "Komputer Okou",
     "one": "Setiap tugas aktif memerlukan satu Komputer Okou. Tugas yang sudah selesai tidak dihitung dalam batas ini.",
@@ -2841,12 +2884,20 @@
     "purchase": "Jalankan lebih banyak tugas sekaligus di ruang kerja ini. Ditagih bulanan.",
     "quantity_other": "{{count}} Komputer Okou",
     "queued": "Tugas Anda dalam antrean dan akan dimulai otomatis saat ada komputer yang tersedia.",
+    "reconnect": "Pastikan komputer aktif, terhubung ke internet, dan menjalankan Okou.",
+    "registered": "{{used}} dari {{limit}} terdaftar",
+    "rule": "Setiap tugas menggunakan satu komputer cloud hingga selesai.",
+    "scopeHint": "Hanya obrolan aktif terbaru yang ditampilkan. Tugas lain mungkin masih menggunakan komputer.",
+    "search": "Cari obrolan dan komputer",
     "team": "Komputer tim",
+    "teamHint": "Gunakan komputer yang dibagikan kepada Anda sesuai izin pemiliknya.",
+    "teamTitle": "Komputer tim",
     "title": "Komputer",
     "usage": "{{active}} / {{limit}} aktif di ruang kerja",
     "view": "Lihat komputer",
+    "waitHint": "Semua komputer cloud sedang sibuk. Tugas baru dimulai otomatis saat ada komputer yang tersedia.",
     "waiting": "Menunggu komputer Okou",
-    "you": "Anda"
+    "working": "Bekerja untuk Anda"
   },
   "connectorChatAccess": {
     "accountAccess": "Akses {{account}}",
@@ -3197,7 +3248,6 @@
       "edit": {
         "title": "Edit konektor kustom"
       },
-      "emptyMember": "Org Anda belum mendaftarkan konektor kustom apa pun.",
       "icon": {
         "errors": {
           "dimensions": "Setiap sisi gambar harus berukuran 32 hingga 4096 px.",
@@ -5097,6 +5147,8 @@
     "allowOneHour": "Izinkan selama 1 jam",
     "alwaysAllowed": "Selalu diizinkan",
     "approval": "Akses perangkat jarak jauh",
+    "approvalReason": "Alasan akses",
+    "approvalReasonFull": "Selengkapnya",
     "approvalTitle": "Izinkan akses ke {{device}}?",
     "approved": "Akses perangkat diberikan",
     "ask": "Selalu tanyakan",
@@ -5909,7 +5961,12 @@
         "sectionTitle": "Profil"
       },
       "security": {
+        "computerDays": "{{days}} hari",
+        "computerDescription": "Berlaku untuk semua komputer, termasuk komputer bersama. Batas yang lebih singkat juga membatasi sisa waktu akses yang sudah diberikan.",
+        "computerLimit": "Durasi maksimum akses komputer",
         "description": "Setelah 10 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
+        "limitFailed": "Gagal menyimpan batas akses komputer.",
+        "noLimit": "Tanpa batas",
         "sectionTitle": "Keamanan",
         "title": "Verifikasi untuk tindakan sensitif",
         "upgrade": "Tingkatkan ke Team",

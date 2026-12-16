@@ -249,7 +249,8 @@ raise "promotion must verify artifact" unless fetch.fetch("run").include?("verif
 raise "promotion must fetch and verify canonical symbols" unless fetch.fetch("run").include?("okou-dsyms.tar.gz") && fetch.fetch("run").include?("debug_symbols.py")
 sign = steps.find { |step| step["id"] == "desktop-artifacts" }
 raise "promotion must sign the downloaded app without rebuild" unless sign.fetch("run").include?("--app") && sign.fetch("run").include?("--package --notarize")
-raise "notary credentials must be provided together" unless sign.fetch("env").keys.sort == %w[OKOU_DESKTOP_NOTARIZE_API_ISSUER OKOU_DESKTOP_NOTARIZE_API_KEY_ID OKOU_DESKTOP_NOTARIZE_API_KEY_PATH]
+raise "profile must come from the production signing step" unless sign.fetch("env").fetch("MACOS_PROVISIONING_PROFILE_BASE64") == '${{ secrets.MACOS_PROVISIONING_PROFILE_BASE64 }}'
+raise "signing inputs must be provided together" unless sign.fetch("env").keys.sort == %w[MACOS_PROVISIONING_PROFILE_BASE64 OKOU_DESKTOP_NOTARIZE_API_ISSUER OKOU_DESKTOP_NOTARIZE_API_KEY_ID OKOU_DESKTOP_NOTARIZE_API_KEY_PATH]
 verify = steps.find { |step| step["name"] == "Verify signed and notarized macOS artifacts" }.fetch("run")
 raise "installation must test mounted app" unless verify.include?('"$mount/Okou.app" --verify-only')
 symbols = steps.find { |step| step["name"] == "Verify published Desktop UUIDs and upload dSYMs to Sentry" }

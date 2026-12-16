@@ -40,20 +40,23 @@ internal fun CodexResetCard(
             busy = refreshing || entry.phase == Phase.Applying,
             enabled = canReset,
         )
+    val accountStatus = account?.let { item ->
+        val resetCredits = item.subscriptionResetCredits
+        when {
+            !item.isCodex -> R.string.conversation_reset_unsupported
+            item.needsReconnect -> R.string.conversation_reset_reconnect
+            item.subscriptionResetSupported != true -> R.string.conversation_reset_unsupported
+            resetCredits == null -> R.string.conversation_reset_credits_unknown
+            resetCredits <= 0 -> R.string.conversation_reset_no_credit
+            else -> null
+        }
+    }
     val status =
         when (entry.phase) {
-            Phase.Ready -> {
-                val resetCredits = account?.subscriptionResetCredits
-                when {
-                    account?.isCodex != true -> R.string.conversation_reset_unsupported
-                    account.needsReconnect -> R.string.conversation_reset_reconnect
-                    account.subscriptionResetSupported != true ->
-                        R.string.conversation_reset_unsupported
-                    resetCredits == null -> R.string.conversation_reset_credits_unknown
-                    resetCredits <= 0 -> R.string.conversation_reset_no_credit
-                    else -> null
-                }
-            }
+            Phase.Ready ->
+                accountStatus
+                    ?: if (account == null) R.string.conversation_reset_unsupported else null
+            Phase.Reading -> accountStatus
             Phase.ReadFailed -> R.string.recovery_read_failed
             Phase.Applying -> R.string.recovery_checking_reset
             Phase.RetryApply -> R.string.recovery_reset_unknown
@@ -67,7 +70,7 @@ internal fun CodexResetCard(
                     ResetSubscriptionResultOutcome.NOCREDIT -> R.string.recovery_no_credit
                     null -> null
                 }
-            else -> null
+            Phase.Unavailable -> null
         }
     ConversationActionCard(
         R.string.conversation_reset_title,
@@ -90,6 +93,9 @@ internal fun CodexResetCard(
         }
         val action =
             when {
+                entry.phase == Phase.Applying ->
+                    if (entry.retryingApply) R.string.recovery_reset_retry
+                    else R.string.recovery_reset_title
                 canReset ||
                     (refreshing || entry.phase == Phase.ReadFailed) &&
                         account?.canReset() == true -> R.string.recovery_reset_title

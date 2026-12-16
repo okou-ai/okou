@@ -11,7 +11,7 @@ import {
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
-  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+  MEMBER_MEMORY_DIR,
   runnersSteerContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { slackEventsContract } from "@okouai/api-contracts/contracts/slack-events";
@@ -267,7 +267,9 @@ describe("Antigravity execution", () => {
         expect(execution.cliAgentType).toBe("antigravity");
         expect(execution.piModelConfig).toBeUndefined();
         const systemPrompt = execution.appendSystemPrompt ?? "";
-        expect(systemPrompt).toContain(CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH);
+        expect(systemPrompt).toContain(
+          `Consult ${MEMBER_MEMORY_DIR}/notes/user-profile.md`,
+        );
         expect(systemPrompt).toContain("# Antigravity Runtime Overrides");
         expect(systemPrompt).toContain("<appDataDir>/brain/");
         expect(systemPrompt).toContain("ArtifactMetadata");

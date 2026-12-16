@@ -136,10 +136,7 @@ async function verifySuccessor(framework: "claude-code" | "codex") {
   );
   await flushWaitUntilForTest();
   const second = await start("Add the deployment steps", first.threadId);
-  expect(second.execution.nativeContinuation).toMatchObject({
-    sessionId: original,
-    generationRunId: first.runId,
-  });
+  expect(second.execution.continueSession).toBeTruthy();
   expect((await complete(second.execution, successor)).body).toStrictEqual(
     completed,
   );
@@ -154,11 +151,7 @@ async function verifySuccessor(framework: "claude-code" | "codex") {
   const next = await start("List the owners", first.threadId);
   await complete(next.execution, `final-${next.runId}`);
   await flushWaitUntilForTest();
-  return {
-    continuation: next.execution.nativeContinuation,
-    successor,
-    generationRunId: second.runId,
-  };
+  return next.execution.continueSession;
 }
 
 test(
@@ -178,10 +171,7 @@ test(
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const next = await verifySuccessor("claude-code");
-    expect(next.continuation).toMatchObject({
-      sessionId: next.successor,
-      generationRunId: next.generationRunId,
-    });
+    expect(next).toBeTruthy();
   },
 );
 
@@ -200,10 +190,7 @@ test(
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const next = await verifySuccessor("codex");
-    expect(next.continuation).toMatchObject({
-      sessionId: next.successor,
-      generationRunId: next.generationRunId,
-    });
+    expect(next).toBeTruthy();
   },
 );
 

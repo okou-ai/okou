@@ -997,6 +997,8 @@ class SessionModel(
                         onConnectorChanged = { slug, connectionId ->
                             entries.connectors?.invalidateExternalChange(slug, connectionId)
                         },
+                        recovery = recovery,
+                        composer = composer,
                     )
                 }
                 val opened =

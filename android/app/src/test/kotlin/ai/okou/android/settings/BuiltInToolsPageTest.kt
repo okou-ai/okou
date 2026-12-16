@@ -205,7 +205,7 @@ class BuiltInToolsPageTest {
         val bounds = picker.assertIsNotEnabled().getUnclippedBoundsInRoot()
 
         generation.assertIsOff().performClick().assertIsOn()
-        compose.waitUntil { toggleStarted.isCompleted }
+        compose.waitUntil { compose.runOnIdle { toggleStarted.isCompleted } }
         assertEquals(bounds, picker.assertIsEnabled().getUnclippedBoundsInRoot())
         compose
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
@@ -216,7 +216,7 @@ class BuiltInToolsPageTest {
         compose.runOnIdle { assertEquals(listOf("gpt-image-2.5-sunburst"), imageChanges) }
 
         compose.runOnIdle { acknowledge.complete(Unit) }
-        compose.waitUntil { model.state.value.savingTools.isEmpty() }
+        compose.waitUntil { compose.runOnIdle { model.state.value.savingTools.isEmpty() } }
         generation.assertIsOn()
         assertEquals(bounds, picker.assertIsEnabled().getUnclippedBoundsInRoot())
     }
@@ -259,7 +259,7 @@ class BuiltInToolsPageTest {
         assertEquals(before, row.assertIsEnabled().getUnclippedBoundsInRoot())
 
         compose.runOnIdle { reject.complete(Unit) }
-        compose.waitUntil { model.state.value.pendingImage == null }
+        compose.waitUntil { compose.runOnIdle { model.state.value.pendingImage == null } }
         pending.assertDoesNotExist()
         compose.onNodeWithText(confirmed).assertIsDisplayed()
         assertEquals(before, row.getUnclippedBoundsInRoot())

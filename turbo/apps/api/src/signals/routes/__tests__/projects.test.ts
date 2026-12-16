@@ -464,6 +464,21 @@ describe("private Projects", () => {
       ).events({ headers, query: {} }),
       [200],
     );
+    const detached = threadEvents.body.events.filter((event) => {
+      return event.kind === "project_updated" && event.projectId === null;
+    });
+    expect(
+      detached.map((event) => {
+        return event.chatThreadId;
+      }),
+    ).toStrictEqual([first.id, second.id].sort());
+    expect(
+      new Set(
+        detached.map((event) => {
+          return event.id;
+        }),
+      ).size,
+    ).toBe(2);
     for (const thread of [first, second]) {
       const events = threadEvents.body.events.filter((event) => {
         return event.chatThreadId === thread.id;

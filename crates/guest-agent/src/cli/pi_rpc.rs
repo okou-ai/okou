@@ -567,15 +567,8 @@ impl PiRpcProjection {
             && response.get("success").and_then(Value::as_bool) == Some(true)
             && !self.emitted_session_init
         {
-            let session_id = response
-                .pointer("/data/sessionId")
-                .and_then(Value::as_str)
-                .ok_or_else(|| {
-                    protocol_error("Pi RPC get_state response omitted the session id")
-                })?;
-            if session_id != self.session_id {
-                return Err(protocol_error("Pi RPC reported an unexpected session id"));
-            }
+            // The projection keeps the legacy API correlation ID independent
+            // of the SDK's private session identifier.
             let session_file = response
                 .pointer("/data/sessionFile")
                 .and_then(Value::as_str)
@@ -586,7 +579,7 @@ impl PiRpcProjection {
             Some(json!({
                 "type": "system",
                 "subtype": "init",
-                "session_id": session_id,
+                "session_id": self.session_id,
                 "session_file": session_file,
             }))
         } else {

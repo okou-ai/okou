@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.FollowupState
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.RemoteDeviceRequest
@@ -75,7 +76,8 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             actions.continueAccess(request)
             runCurrent()
 
-            assertEquals(Status.Continued, actions.currentState(request).status)
+            assertEquals(Status.Allowed, actions.currentState(request).status)
+            assertEquals(FollowupState.Sent, actions.currentState(request).followup)
             assertEquals(listOf(request.deviceId), backend.grants)
             assertEquals(listOf(request.actionId, request.actionId), backend.sends)
         }

@@ -623,3 +623,42 @@ runner_e2e_wait_for_firewall_transition() {
     echo "Last network telemetry: ${last_logs}" >&2
     return 1
 }
+
+# The mock persists the input before running the shell command. Read the
+# native rollout containing this turn, even if Home has other sessions.
+runner_e2e_codex_session_probe() {
+    local marker="$1"
+    printf "python3 - '%s' <<'PY'\n" "$marker"
+    cat <<'SCRIPT'
+import json, os, pathlib, sys
+home = pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex")
+marker = sys.argv[1]
+matches = []
+for path in (home / "sessions").rglob("*.jsonl"):
+    with path.open() as stream:
+        header = json.loads(next(stream))
+        if any(marker in line for line in stream):
+            matches.append(header["payload"]["id"])
+session, = matches
+print(f"{marker}={session}")
+PY
+SCRIPT
+}
+
+runner_e2e_codex_session_from_output() {
+    local response
+    response="$(_wait_for_runner_chat_completion "$1" "$2" 30)" || return 1
+    runner_e2e_read_codex_session "$response" "$3"
+}
+
+runner_e2e_read_codex_session() {
+    local line
+    while IFS= read -r line; do
+        if [[ "$line" =~ ^$2=([0-9a-f-]{36})$ ]]; then
+            printf '%s\n' "${BASH_REMATCH[1]}"
+            return 0
+        fi
+    done <<<"$1"
+    echo "# Missing Codex session for $2" >&2
+    return 1
+}

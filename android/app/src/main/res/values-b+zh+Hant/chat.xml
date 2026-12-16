@@ -86,6 +86,7 @@
     <string name="chat_rename_save_failed">未能儲存，修改已保留。</string>
     <string name="chat_rename_required">請輸入名稱。</string>
     <string name="inline_image_loading">正在載入圖片</string>
+    <string name="inline_image_loading_short">載入中</string>
     <string name="inline_image_no_thumbnail">無縮圖</string>
     <string name="inline_image_unavailable">圖片無法使用</string>
     <string name="inline_video_loading">正在載入影片</string>

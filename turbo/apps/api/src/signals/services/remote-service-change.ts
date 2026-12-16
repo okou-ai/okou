@@ -36,8 +36,8 @@ import {
   remoteServiceGroup,
   remoteServiceSchema,
 } from "@okouai/api-contracts/validators/remote-device-approval";
-
-const hours = { "1h": 1, "2h": 2, "24h": 24, "7d": 168, always: null } as const;
+import { computerAccessHours } from "@okouai/api-contracts/validators/computer-access";
+import { computerGrantAllowed } from "./computer-access-limit";
 
 // Installed iOS sends a connection ID with no service. This target is
 // internal to approval and cannot be selected through service settings.
@@ -95,7 +95,7 @@ function servicePolicyChange(
   const duration = approval
     ? 1
     : change.action === "allow"
-      ? hours[change.expiresIn]
+      ? computerAccessHours[change.expiresIn]
       : null;
   const timestamp = remoteDeviceStatementTime();
   const expiry =
@@ -161,6 +161,7 @@ function servicePolicyChange(
     timestamp,
     expiry,
     ownedThread,
+    withinLimit: computerGrantAllowed(owner.orgId, action, duration),
     revoked,
     batch,
     selected,
@@ -275,7 +276,7 @@ export const changeRemoteService$ = command(
          FROM ${hosts} JOIN ${shares} ON ${recipientAccess(owner)}
          WHERE ${eq(hosts.id, deviceId)}
          AND ${eq(hosts.connectionGeneration, host.generation)} AND ${policy.ownedThread}
-         AND ${policy.memberMayApprove}
+         AND ${policy.memberMayApprove} AND ${policy.withinLimit}
          FOR SHARE OF ${shares}
        ), changed AS (
           INSERT INTO ${memberGrants} (connection_id,user_id,service,action,expires_at)
@@ -306,7 +307,7 @@ export const changeRemoteService$ = command(
         AND (NOT ${approval} OR ((${batch} OR NOT access_allowed OR access_expires_at <= ${timestamp}) AND ${policy.mayApprove}))
         AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_CAPABILITY}::text)
         AND ${eq(hosts.connectionGeneration, host.generation)}
-        AND ${policy.ownedThread}
+        AND ${policy.ownedThread} AND ${policy.withinLimit}
       FOR UPDATE
     ), saved AS (
       UPDATE ${hosts} SET access_allowed=false, access_expires_at=NULL

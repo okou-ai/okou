@@ -243,6 +243,59 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
     });
   });
 
+  it("keeps a thread and its stream intact when create or delete reuses an event ID", async () => {
+    const member = createBddApi(context).user();
+    const eventId = randomUUID();
+    const { id } = await createThread(member, { eventId, title: "Keep me" });
+    await accept(threads(member).create({ headers, body: { eventId } }), [400]);
+    const remove = (identity: string) => {
+      return app(member)(chatThreadByIdContract).delete({
+        headers,
+        params: { id },
+        query: { eventId: identity },
+      });
+    };
+    await accept(remove(eventId), [400]);
+    await expect(metadata(member, id)).resolves.toMatchObject({
+      title: "Keep me",
+    });
+    const deleted = randomUUID();
+    await accept(remove(deleted), [204]);
+    await expect(events(member)).resolves.toMatchObject({
+      events: [
+        { kind: "created", id: eventId, seqId: 1 },
+        { kind: "deleted", chatThreadId: id, id: deleted, seqId: 2 },
+      ],
+    });
+  });
+
+  it("settles a retried rename without reverting a later edit or accepting a different payload", async () => {
+    const member = createBddApi(context).user();
+    const { id } = await createThread(member);
+    const first = randomUUID();
+    const rename = (eventId: string, title: string) => {
+      return app(member)(chatThreadRenameContract).rename({
+        headers,
+        params: { id },
+        body: { title, eventId },
+      });
+    };
+    await accept(rename(first, "Original"), [204]);
+    await accept(rename(randomUUID(), "Later"), [204]);
+    await accept(rename(first, "Original"), [204]);
+    await accept(rename(first, "Collision"), [400]);
+    await expect(metadata(member, id)).resolves.toMatchObject({
+      title: "Later",
+    });
+    await expect(events(member)).resolves.toMatchObject({
+      events: [
+        { kind: "created", seqId: 1 },
+        { kind: "renamed", seqId: 2, title: "Original" },
+        { kind: "renamed", seqId: 3, title: "Later" },
+      ],
+    });
+  });
+
   it("chat-threads.bdd-006 preserves member threads across sidebar event replay", async () => {
     const member = createBddApi(context).user();
     const ids: string[] = [];

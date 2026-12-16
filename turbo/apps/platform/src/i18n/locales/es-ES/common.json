@@ -497,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Solo fondo",
       "fullPreview": "Vista previa completa del sitio web {{title}}",
       "htmlPreview": "Vista previa HTML de {{title}}",
       "importDeck": "Importa tu propia presentación",
@@ -514,6 +515,7 @@
       "previousSlide": "Vista previa de la diapositiva anterior",
       "selectStyle": "Selecciona el estilo {{style}}",
       "selectTemplate": "Seleccionar plantilla {{title}}",
+      "showContent": "Mostrar contenido",
       "singleAccent": "Acento único",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "Vista previa de las diapositivas de {{title}}",
@@ -570,6 +572,7 @@
       "accountReconnectRequired": "Reconexión requerida",
       "accountRenamed": "Cuenta renombrada",
       "accountSelected": "Cuenta seleccionada",
+      "computerLimitChanged": "Límite de acceso a ordenadores modificado",
       "connectionAccessChanged": "Acceso de la conexión actualizado",
       "connectionAccessed": "Conexión accedida",
       "connectionCreated": "Conexión añadida",
@@ -594,11 +597,16 @@
       "permissionChanged": "Permiso actualizado",
       "requestCompleted": "Solicitud de conector completada",
       "sessionEnded": "Sesión remota finalizada",
-      "sessionStarted": "Sesión remota iniciada"
+      "sessionStarted": "Sesión remota iniciada",
+      "verificationChecked": "Verificación de identidad"
     },
     "actors": {
       "system": "Sistema",
       "user": "Tú"
+    },
+    "compactTabs": {
+      "all": "Todo",
+      "devices": "Dispositivos"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -606,12 +614,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "No hay permisos activos",
+      "error": "No se pudieron cargar los permisos",
+      "noActions": "No se permiten acciones sin aprobación"
+    },
     "dates": {
       "today": "Hoy, {{date}}",
       "yesterday": "Ayer, {{date}}"
     },
     "deletedMarker": "Eliminado",
-    "description": "Permisos de conectores, cuentas y dispositivos a los que has dado acceso. Solo se muestra tu actividad en este espacio de trabajo.",
+    "description": "Tus verificaciones de identidad, permisos de conectores, cuentas y accesos a dispositivos en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",
       "accessAllowed": "Permitido",
@@ -656,7 +669,9 @@
       "permissionGranted": "Permiso concedido",
       "permissionsGranted": "{{total}} permisos concedidos",
       "requestBlocked": "Solicitud de conector bloqueada",
-      "requestFailed": "Error en la solicitud de conector"
+      "requestFailed": "Error en la solicitud de conector",
+      "verificationRequired": "Se requiere verificación",
+      "verified": "Identidad verificada"
     },
     "fallbacks": {
       "connector": "Conector",
@@ -700,6 +715,7 @@
     "tabs": {
       "all": "Toda la actividad",
       "connectors": "Conectores",
+      "permissions": "Permisos actuales",
       "remoteDevices": "Dispositivos remotos"
     },
     "timeRanges": {
@@ -708,12 +724,27 @@
       "last30Days": "Últimos 30 días",
       "last7Days": "Últimos 7 días"
     },
-    "title": "Historial de accesos",
+    "title": "Registros de auditoría",
     "upgrade": {
       "action": "Mejorar a Team",
       "description": "Tu plan solo muestra los 3 eventos más recientes.",
       "memberHint": "Pide a un administrador del espacio de trabajo que cambie al plan Team.",
-      "title": "Ver el historial de accesos completo"
+      "title": "Ver todos los registros de auditoría"
+    },
+    "verification": {
+      "accountAccess": "Acceso a la cuenta",
+      "bankingGrant": "Autorización bancaria",
+      "cliApproval": "Aprobación de dispositivo CLI",
+      "connectionApproval": "Aprobación de conexión",
+      "connectorAuthorization": "Autorización del conector",
+      "connectorPermissions": "Permisos del conector",
+      "deviceAccess": "Acceso al dispositivo",
+      "deviceSharing": "Uso compartido del dispositivo",
+      "disableVerification": "Desactivar la verificación de identidad",
+      "oauthConsent": "Página de consentimiento OAuth",
+      "remoteDesktop": "Escritorio remoto",
+      "serviceAccess": "Acceso a servicios del dispositivo",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -1090,7 +1121,8 @@
     },
     "sidebar": {
       "description": "Más créditos y ordenadores en la nube",
-      "getPlan": "Obtener {{plan}}"
+      "getPlan": "Obtener {{plan}}",
+      "topUpFrom": "Recargar desde {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Recarga automática actualizada",
@@ -2450,6 +2482,9 @@
       "unsupported": "No se admite el restablecimiento manual; el uso se recupera automáticamente."
     },
     "taskChips": {
+      "colorPlay": "Juego de colores",
+      "inMotion": "En movimiento",
+      "motionBadge": "En movimiento",
       "presentationTemplates": "Plantillas de presentación",
       "removeTask": "Quitar {{task}}",
       "shelf": {
@@ -2459,6 +2494,7 @@
         "previousPage": "Página anterior",
         "website": "Plantillas de sitio web"
       },
+      "signatureStyles": "Estilos de autor",
       "tasks": {
         "document": "Documento",
         "image": "Imagen",
@@ -2647,6 +2683,7 @@
     "templates": {
       "categories": {
         "illustration": "Ilustración",
+        "poster": "Póster",
         "presentation": "Presentación",
         "video": "Vídeo",
         "website": "Sitio web",
@@ -2886,11 +2923,14 @@
     }
   },
   "computers": {
-    "active": "Mis ordenadores Okou activos",
+    "active": "Mis chats activos",
     "busy": "Todos los ordenadores Okou están ocupados",
     "buy": "Aumentar límite · {{price}}/mes",
+    "capacityDescription": "Los ordenadores de Okou pueden navegar por internet y ejecutar código en la nube. Solo las tareas en curso ocupan un ordenador. Al terminar la tarea, el ordenador queda libre automáticamente.",
+    "cloud": "Ordenadores de Okou",
     "connect": "Conectar ordenador",
-    "empty": "No hay ordenadores Okou activos",
+    "description": "Okou puede trabajar en la nube o usar las aplicaciones y archivos de un ordenador conectado.",
+    "empty": "No hay chats activos. Inicia un chat para darle una tarea a Okou.",
     "fullAdmin": "Pide a un administrador del espacio de trabajo que cambie el plan.",
     "fullRemove": "Puedes conectar hasta {{limit}} ordenadores. Elimina uno antes de conectar otro.",
     "fullTitle": "Has alcanzado el límite de ordenadores",
@@ -2900,6 +2940,9 @@
     "manage": "Gestionar límite",
     "members": "Ver uso",
     "mine": "Mis ordenadores",
+    "myHint": "Inicia un chat en un ordenador conectado para usar aplicaciones y archivos locales.",
+    "myTitle": "Mis ordenadores",
+    "noChats": "No hay chats que coincidan",
     "noneShared": "No han compartido ordenadores contigo",
     "okou": "Ordenadores Okou",
     "one": "Cada tarea activa requiere un ordenador Okou. Las tareas finalizadas no cuentan para el límite.",
@@ -2910,12 +2953,20 @@
     "quantity_many": "{{count}} Ordenadores Okou",
     "quantity_other": "{{count}} Ordenadores Okou",
     "queued": "La tarea está en cola y empezará automáticamente cuando haya un ordenador disponible.",
+    "reconnect": "Comprueba que el ordenador esté activo, conectado a internet y con Okou en ejecución.",
+    "registered": "{{used}} de {{limit}} registrados",
+    "rule": "Cada tarea usa un ordenador en la nube hasta que termina.",
+    "scopeHint": "Solo se muestran los chats activos recientes. Otras tareas pueden seguir usando un ordenador.",
+    "search": "Buscar chats y ordenadores",
     "team": "Ordenadores del equipo",
+    "teamHint": "Usa los ordenadores compartidos contigo según los permisos del propietario.",
+    "teamTitle": "Ordenadores del equipo",
     "title": "Ordenadores",
     "usage": "{{active}} / {{limit}} activos en el espacio de trabajo",
     "view": "Ver ordenadores",
+    "waitHint": "Todos los ordenadores en la nube están ocupados. Las tareas nuevas empiezan automáticamente cuando se libera uno.",
     "waiting": "Esperando un ordenador Okou",
-    "you": "Tú"
+    "working": "Trabajando para ti"
   },
   "connectorChatAccess": {
     "accountAccess": "Acceso de {{account}}",
@@ -3271,7 +3322,6 @@
       "edit": {
         "title": "Editar conector personalizado"
       },
-      "emptyMember": "Tu organización aún no ha registrado ningún conector personalizado.",
       "icon": {
         "errors": {
           "dimensions": "Cada lado debe medir entre 32 y 4096 px.",
@@ -5188,6 +5238,8 @@
     "allowOneHour": "Permitir durante 1 hora",
     "alwaysAllowed": "Siempre permitido",
     "approval": "Acceso a un dispositivo remoto",
+    "approvalReason": "Motivo del acceso",
+    "approvalReasonFull": "Ver todo",
     "approvalTitle": "¿Permitir el acceso a {{device}}?",
     "approved": "Acceso al dispositivo concedido",
     "ask": "Preguntar siempre",
@@ -6005,7 +6057,12 @@
         "sectionTitle": "Perfil"
       },
       "security": {
+        "computerDays": "{{days}} días",
+        "computerDescription": "Se aplica a todos los ordenadores, incluidos los compartidos. Reducir el límite también acorta los accesos vigentes.",
+        "computerLimit": "Duración máxima del acceso a ordenadores",
         "description": "Tras 10 minutos, los miembros deben volver a verificar su identidad antes de conceder acceso o abrir un terminal o escritorio remoto.",
+        "limitFailed": "No se ha podido guardar el límite de acceso.",
+        "noLimit": "Sin límite",
         "sectionTitle": "Seguridad",
         "title": "Verificación para acciones sensibles",
         "upgrade": "Mejorar a Team",

@@ -556,7 +556,6 @@ async fn execute_job_reuse_with_session_context() {
     // First turn: execute with resume_session
     let mut ctx = minimal_context();
     ctx.local_resume_session_id = Some("test-session-abc".into());
-    assert_eq!(ctx.cli_agent_session_id(), Some("test-session-abc"));
 
     let cancel = tokio_util::sync::CancellationToken::new();
     let (outcome, _telemetry) = execute_job(

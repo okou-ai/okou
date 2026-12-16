@@ -131,6 +131,26 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "f23a7edd4705fcf7b8086da55553a601194bcd857be15de7072128ff916a03ad",
   "color-system:warm-sand":
     "e9ea329a25491e347cb3c1156735201a4ff7f8a299dd8990b024d31854b49050",
+  // Poster packages from okou-ai/okou-skills@3cb6341.
+  "image-style:swiss-modernism-poster":
+    "fa4261ce0de945767e4f699f6d249a1d2fe0f99aa8e10ca561e72d51600fd9c8",
+  "image-style:bauhaus-poster":
+    "1f2f7cbcd671ec74d4df0f31184d7e9fed377a57057b3c61e5254036c5301cd0",
+  "image-style:brutalist-design-poster":
+    "99c1458755e7da1fd6fa33946e7ef27b258fdc4084837f82691dd4008c46d64a",
+  "image-style:risograph-poster":
+    "0d7c8efa88c1fea0a2afc405ceff1a3d6462babb11f026d877af328b22d61295",
+  "image-style:art-deco-poster":
+    "ac1db9de9fc0851a7b9b890a253ee07d5fa50fd41e260db818fdecc4d99d0fa4",
+  "image-style:mid-century-modern-poster":
+    "459488a6782530f1264d4faf6d4789079c30c547646ae80adc800e33c1ac5853",
+  // Poster packages from okou-ai/okou-skills@d0bde37.
+  "image-style:punk-collage-poster":
+    "e2d5a3f6937aed80af55e743498ed8a405ad2ab050d6e6949a8db76bba973b40",
+  "image-style:pop-art-poster":
+    "95998c6ab6fb823905189d00114e01239390be26e95e47b5b9ce80b00452002d",
+  "image-style:japanese-minimalism-poster":
+    "0cb1994718cf8edf71a120aef87063d2f6647265a8238ade4da9f76da3a7a52f",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",

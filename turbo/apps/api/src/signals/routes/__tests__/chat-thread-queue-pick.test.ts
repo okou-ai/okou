@@ -716,10 +716,7 @@ describe("chat-thread-queue-pick", () => {
       envActor.trackRun(headRunId);
       const headExec = await envActor.runExecution(headRunId);
       expect(headExec.execution.prompt).toBe(firstPrompt);
-      expect(headExec.execution.nativeContinuation).toMatchObject({
-        sessionId: seedSessionId,
-        generationRunId: seed.runId,
-      });
+      expect(headExec.execution.continueSession).toBeTruthy();
 
       const headSessionId = `native-session-head-${randomUUID().slice(0, 8)}`;
       await envActor.completeRunOk(
@@ -746,10 +743,7 @@ describe("chat-thread-queue-pick", () => {
 
       const secondExec = await envActor.runExecution(secondRunId);
       expect(secondExec.execution.prompt).toBe(secondPrompt);
-      expect(secondExec.execution.nativeContinuation).toMatchObject({
-        sessionId: headSessionId,
-        generationRunId: headRunId,
-      });
+      expect(secondExec.execution.continueSession).toBeTruthy();
     },
   );
 

@@ -152,16 +152,12 @@ test("artifact-action-telemetry-002 opening Word is silent and saving the binary
   await waitFor(() => {
     return expect(panel).not.toBeInTheDocument();
   });
-  click(await findAction("button", "Download " + bin.filename));
-  await waitFor(() => {
-    return expect(browser.downloads).toStrictEqual([
-      {
-        url: new URL("?download=1", bin.url).href,
-        filename: bin.filename,
-        blob: null,
-      },
-    ]);
-  });
+  const link = await findAction("link", "Download " + bin.filename);
+  expect(link).toHaveAttribute(
+    "href",
+    "https://api.okou.ai/api/web/file-download?file_id=" + bin.id,
+  );
+  click(link);
   expect(events()).toStrictEqual([
     { action: "download", artifact_type: "other", surface: "attachment_chip" },
   ]);

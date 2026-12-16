@@ -3,7 +3,7 @@ use tracing::{Level, instrument::WithSubscriber};
 use tracing_subscriber::prelude::*;
 use tracing_test_support::CapturedEvents;
 
-mod blocked_cancellation;
+mod cancellation;
 
 fn make_message(name: Option<&str>, data: serde_json::Value) -> ably_subscriber::Message {
     ably_subscriber::Message {
@@ -107,80 +107,6 @@ async fn quick_reconnect_clears_error_deadline_but_persistent_disconnect_reaches
     assert!(tokio::time::Instant::now() < deadline);
     tokio::time::advance(Duration::from_millis(1)).await;
     assert!(tokio::time::Instant::now() >= deadline);
-}
-
-#[tokio::test]
-async fn cooperative_cancel_notification_uses_cooperative_signal() {
-    let run_id: RunId = "00000000-0000-0000-0000-000000000002".parse().unwrap();
-    let tokens = RunCancellationRegistry::new();
-    let registration = tokens.register(run_id).await.unwrap();
-    let token = registration.token();
-    let signals = registration.handle().signals();
-
-    let msg = make_message(
-        Some("cancel"),
-        serde_json::json!({ "runId": run_id, "mode": "cooperative" }),
-    );
-
-    handle_ably_message(&msg, &tokens).await;
-
-    assert!(token.is_cancelled());
-    assert!(signals.cooperative_user().is_cancelled());
-    assert!(!signals.hard().is_cancelled());
-}
-
-#[tokio::test]
-async fn hard_cancel_notification_uses_hard_signal() {
-    let run_id: RunId = "00000000-0000-0000-0000-000000000002".parse().unwrap();
-    let tokens = RunCancellationRegistry::new();
-    let registration = tokens.register(run_id).await.unwrap();
-    let signals = registration.handle().signals();
-
-    let msg = make_message(
-        Some("cancel"),
-        serde_json::json!({ "runId": run_id, "mode": "hard" }),
-    );
-
-    handle_ably_message(&msg, &tokens).await;
-
-    assert!(signals.any().is_cancelled());
-    assert!(signals.hard().is_cancelled());
-    assert!(!signals.cooperative_user().is_cancelled());
-}
-
-#[tokio::test]
-async fn legacy_cancel_notification_defaults_to_hard_signal() {
-    let run_id: RunId = "00000000-0000-0000-0000-000000000002".parse().unwrap();
-    let tokens = RunCancellationRegistry::new();
-    let registration = tokens.register(run_id).await.unwrap();
-    let signals = registration.handle().signals();
-
-    let msg = make_message(Some("cancel"), serde_json::json!({ "runId": run_id }));
-
-    handle_ably_message(&msg, &tokens).await;
-
-    assert!(signals.any().is_cancelled());
-    assert!(signals.hard().is_cancelled());
-    assert!(!signals.cooperative_user().is_cancelled());
-}
-
-#[tokio::test]
-async fn unknown_cancel_notification_mode_defaults_to_hard_signal() {
-    let run_id: RunId = "00000000-0000-0000-0000-000000000002".parse().unwrap();
-    let tokens = RunCancellationRegistry::new();
-    let registration = tokens.register(run_id).await.unwrap();
-    let signals = registration.handle().signals();
-
-    let msg = make_message(
-        Some("cancel"),
-        serde_json::json!({ "runId": run_id, "mode": "future-mode" }),
-    );
-
-    handle_ably_message(&msg, &tokens).await;
-
-    assert!(signals.any().is_cancelled());
-    assert!(signals.hard().is_cancelled());
-    assert!(!signals.cooperative_user().is_cancelled());
 }
 
 #[tokio::test]

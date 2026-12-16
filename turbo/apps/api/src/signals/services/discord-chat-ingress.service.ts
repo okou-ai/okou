@@ -1,13 +1,11 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { writeDb$ } from "../external/db";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import { createHash, randomUUID } from "node:crypto";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { explicitModelSettings } from "@okouai/core/auto-run-model";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import {
-  chatThreadEventSequences,
-  chatThreadEvents,
-} from "@okouai/db/schema/chat-thread-event";
+import { chatThreadEvents } from "@okouai/db/schema/chat-thread-event";
 import {
   discordChatIngress,
   type DiscordChatIngressStatus,
@@ -93,36 +91,29 @@ export function discordIngressFailureSql(args: {
     eq(chatThreads.userId, route.userId),
     chatThreadOrganizationCondition(route.orgId),
   );
+  const mutation = chatThreadMutation({
+    kind: "update",
+    name: "failure_touched",
+    set: {
+      lastMessageAt: sql`GREATEST(${chatThreads.lastMessageAt}, ${event.createdAt.toISOString()}::timestamp)`,
+    },
+    where: sql`${touchCondition}`,
+    // A published failure requires an authorized touch. Missing ownership rolls back the claim.
+    requiredBy: exists(sql`(SELECT 1 FROM inserted)`),
+    events: [
+      {
+        kind: "sort_touched",
+        eventId: event.id,
+        createdAt: sql`date_trunc('milliseconds',t.last_message_at)`,
+      },
+    ],
+  });
   return sql`WITH failure_claim AS (${claim}),
     ${canonicalChatEventAppendCtes(
       [event],
       "id",
       exists(sql`(SELECT 1 FROM failure_claim)`),
-    )}, failure_touched AS (
-      UPDATE ${chatThreads}
-      SET last_message_at = GREATEST(${chatThreads.lastMessageAt}, ${event.createdAt.toISOString()}::timestamp)
-      WHERE ${touchCondition}
-      RETURNING id, user_id, last_message_at
-    ), failure_sort_reserved AS (
-      -- A published error requires the authorized touch identity. Its missing
-      -- scalar fails the existing user_id NOT NULL constraint, rolling back
-      -- the claim and event just as the previous sort precondition did.
-      INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
-      SELECT (SELECT user_id FROM failure_touched), ${route.orgId}, 1
-      WHERE ${exists(sql`(SELECT 1 FROM inserted)`)}
-      ON CONFLICT (user_id, org_id) DO UPDATE
-      SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + 1
-      RETURNING user_id, org_id, last_seq_id
-    ), failure_sort_inserted AS (
-      INSERT INTO ${chatThreadEvents}
-        (id, user_id, org_id, seq_id, chat_thread_id, kind, created_at)
-      SELECT ${event.id}::uuid, reserved.user_id, reserved.org_id,
-        reserved.last_seq_id, touched.id, 'sort_touched',
-        date_trunc('milliseconds', touched.last_message_at)
-      FROM failure_sort_reserved AS reserved CROSS JOIN failure_touched AS touched
-      ON CONFLICT (id) DO NOTHING
-      RETURNING id
-    )
+    )}, ${mutation.sql}
     SELECT ${exists(sql`(SELECT 1 FROM failure_claim)`)} AS claimed,
       ${exists(sql`(SELECT 1 FROM inserted)`)} AS inserted`;
 }
@@ -296,9 +287,26 @@ function canonicalRouteCreationInput(
 // Only actual route RETURNING can publish a thread, sequence and created event.
 function canonicalRouteCreationWrites(): SQL {
   const r = discordChatThreadRoutes;
-  const t = chatThreads;
-  const q = chatThreadEventSequences;
-  const e = chatThreadEvents;
+  const mutation = chatThreadMutation({
+    kind: "insert",
+    name: "inserted_thread",
+    eventName: "created_event",
+    values: {
+      id: sql`inserted_route.chat_thread_id`,
+      userId: sql`inserted_route.user_id`,
+      orgId: sql`creation_input.org_id`,
+      selectedModel: sql`creation_input.selected_model`,
+      codexServiceTier: sql`creation_input.codex_service_tier`,
+      modelSettings: sql`creation_input.model_settings`,
+      title: null,
+      lastReadAt: sql`creation_input.current_time`,
+      lastMessageAt: sql`creation_input.current_time`,
+      createdAt: sql`creation_input.current_time`,
+      updatedAt: sql`creation_input.current_time`,
+    },
+    source: sql`FROM inserted_route CROSS JOIN creation_input`,
+    events: [{ kind: "created" }],
+  });
   return sql`, candidate AS MATERIALIZED (
     SELECT gen_random_uuid() AS thread_id
     FROM claim
@@ -311,40 +319,7 @@ function canonicalRouteCreationWrites(): SQL {
     ON CONFLICT (connection_id, channel_id, session_key, user_id) DO NOTHING
     RETURNING id, connection_id, channel_id, session_key, user_id, chat_thread_id,
       destination_channel_id, created_at
-  ), inserted_thread AS (
-    INSERT INTO ${t} (
-      id, user_id, org_id, selected_model, codex_service_tier, model_settings,
-      title, last_read_at, last_message_at, created_at, updated_at
-    )
-    SELECT inserted_route.chat_thread_id, inserted_route.user_id, creation_input.org_id,
-      creation_input.selected_model, creation_input.codex_service_tier, creation_input.model_settings,
-      NULL, creation_input.current_time,
-      creation_input.current_time, creation_input.current_time, creation_input.current_time
-    FROM inserted_route CROSS JOIN creation_input
-    RETURNING id, user_id, title, selected_model, codex_service_tier,
-      model_settings, created_at
-  ), reserved AS (
-    INSERT INTO ${q} (user_id, org_id, last_seq_id)
-    SELECT inserted_thread.user_id, creation_input.org_id, 1
-    FROM inserted_thread CROSS JOIN creation_input
-    ON CONFLICT (user_id, org_id) DO UPDATE
-    SET last_seq_id = ${q.lastSeqId} + 1
-    RETURNING last_seq_id
-  ), created_event AS (
-    INSERT INTO ${e} (
-      user_id, org_id, seq_id, chat_thread_id, kind,
-      title, pin_order, muted, selected_model, model_settings, model_settings_patch,
-      service_tier, created_at
-    )
-    SELECT inserted_thread.user_id, creation_input.org_id, reserved.last_seq_id,
-      inserted_thread.id, 'created'::chat_thread_event_kind, inserted_thread.title, NULL, NULL, inserted_thread.selected_model,
-      inserted_thread.model_settings, NULL,
-      CASE WHEN ${eq(sql`inserted_thread.codex_service_tier`, sql`'fast'`)} THEN 'priority' ELSE NULL END,
-      inserted_thread.created_at
-    FROM inserted_thread CROSS JOIN reserved CROSS JOIN creation_input
-    ON CONFLICT (id) DO NOTHING
-    RETURNING id
-  )`;
+  ), ${mutation.sql}`;
 }
 
 // Pure SQL preparation from ordinary values, never a handle-taking helper.
@@ -384,7 +359,7 @@ function canonicalRouteStatement(
       (SELECT ${count()} FROM candidate) AS candidate_n,
       (SELECT ${count()} FROM inserted_route) AS inserted_route_n,
       (SELECT ${count()} FROM inserted_thread) AS inserted_thread_n,
-      (SELECT ${count()} FROM reserved) AS reserved_n,
+      (SELECT ${count()} FROM thread_reserved) AS reserved_n,
       (SELECT ${count()} FROM created_event) AS created_event_n`
     : sql.empty();
   const noEffectiveOutcome = initial ? sql`'conflict'` : sql`'winner_missing'`;

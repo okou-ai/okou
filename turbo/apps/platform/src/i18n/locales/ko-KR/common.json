@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "아바타",
+      "backgroundOnly": "배경만 보기",
       "fullPreview": "{{title}} 웹사이트 전체 미리보기",
       "htmlPreview": "{{title}} HTML 미리보기",
       "importDeck": "내 덱 가져오기",
@@ -509,6 +510,7 @@
       "previousSlide": "이전 슬라이드 미리보기",
       "selectStyle": "스타일 선택 {{style}}",
       "selectTemplate": "템플릿 선택 {{title}}",
+      "showContent": "내용 표시",
       "singleAccent": "단일 악센트",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} 슬라이드 미리보기",
@@ -565,6 +567,7 @@
       "accountReconnectRequired": "다시 연결 필요",
       "accountRenamed": "계정 이름 변경됨",
       "accountSelected": "계정 선택됨",
+      "computerLimitChanged": "컴퓨터 접근 기간 한도 변경됨",
       "connectionAccessChanged": "연결 액세스 업데이트됨",
       "connectionAccessed": "연결 액세스됨",
       "connectionCreated": "연결 추가됨",
@@ -589,11 +592,16 @@
       "permissionChanged": "권한 업데이트됨",
       "requestCompleted": "커넥터 요청 완료",
       "sessionEnded": "원격 세션 종료됨",
-      "sessionStarted": "원격 세션 시작됨"
+      "sessionStarted": "원격 세션 시작됨",
+      "verificationChecked": "본인 인증"
     },
     "actors": {
       "system": "시스템",
       "user": "나"
+    },
+    "compactTabs": {
+      "all": "전체",
+      "devices": "기기"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -601,12 +609,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "활성 권한이 없습니다",
+      "error": "권한을 불러올 수 없습니다",
+      "noActions": "승인 없이 허용되는 작업이 없습니다"
+    },
     "dates": {
       "today": "오늘, {{date}}",
       "yesterday": "어제, {{date}}"
     },
     "deletedMarker": "삭제됨",
-    "description": "접근을 허용한 커넥터 권한, 계정, 기기입니다. 이 워크스페이스에서의 내 활동만 표시됩니다.",
+    "description": "이 워크스페이스에서의 본인 인증, 커넥터 권한, 계정 및 기기 접근 기록입니다.",
     "detail": {
       "access": "액세스",
       "accessAllowed": "허용됨",
@@ -651,7 +664,9 @@
       "permissionGranted": "권한 부여됨",
       "permissionsGranted": "권한 {{total}}개 부여됨",
       "requestBlocked": "커넥터 요청 차단됨",
-      "requestFailed": "커넥터 요청 실패"
+      "requestFailed": "커넥터 요청 실패",
+      "verificationRequired": "인증 필요",
+      "verified": "본인 인증 완료"
     },
     "fallbacks": {
       "connector": "커넥터",
@@ -695,6 +710,7 @@
     "tabs": {
       "all": "전체 활동",
       "connectors": "커넥터",
+      "permissions": "현재 권한",
       "remoteDevices": "원격 기기"
     },
     "timeRanges": {
@@ -703,12 +719,27 @@
       "last30Days": "지난 30일",
       "last7Days": "지난 7일"
     },
-    "title": "접근 권한 기록",
+    "title": "감사 로그",
     "upgrade": {
       "action": "Team으로 업그레이드",
       "description": "현재 요금제에서는 최근 이벤트 3개만 표시됩니다.",
       "memberHint": "워크스페이스 관리자에게 Team으로 업그레이드해 달라고 요청하세요.",
-      "title": "전체 접근 권한 기록 보기"
+      "title": "모든 감사 로그 보기"
+    },
+    "verification": {
+      "accountAccess": "계정 접근",
+      "bankingGrant": "뱅킹 승인",
+      "cliApproval": "CLI 기기 승인",
+      "connectionApproval": "연결 승인",
+      "connectorAuthorization": "커넥터 승인",
+      "connectorPermissions": "커넥터 권한",
+      "deviceAccess": "기기 접근",
+      "deviceSharing": "기기 공유",
+      "disableVerification": "본인 인증 끄기",
+      "oauthConsent": "OAuth 동의 화면",
+      "remoteDesktop": "원격 데스크톱",
+      "serviceAccess": "기기 서비스 접근",
+      "terminal": "터미널"
     }
   },
   "auth": {
@@ -1075,7 +1106,8 @@
     },
     "sidebar": {
       "description": "더 많은 크레딧과 클라우드 컴퓨터",
-      "getPlan": "{{plan}} 받기"
+      "getPlan": "{{plan}} 받기",
+      "topUpFrom": "{{amount}}부터 충전"
     },
     "toasts": {
       "autoRechargeUpdated": "자동 충전이 업데이트되었습니다",
@@ -2383,6 +2415,9 @@
       "unsupported": "수동 초기화는 지원되지 않으며 사용량은 자동으로 복구됩니다."
     },
     "taskChips": {
+      "colorPlay": "컬러 플레이",
+      "inMotion": "움직이는 빛",
+      "motionBadge": "모션",
       "presentationTemplates": "프레젠테이션 템플릿",
       "removeTask": "{{task}} 제거",
       "shelf": {
@@ -2392,6 +2427,7 @@
         "previousPage": "이전 페이지",
         "website": "웹사이트 템플릿"
       },
+      "signatureStyles": "엄선한 스타일",
       "tasks": {
         "document": "문서",
         "image": "이미지",
@@ -2580,6 +2616,7 @@
     "templates": {
       "categories": {
         "illustration": "일러스트",
+        "poster": "포스터",
         "presentation": "프레젠테이션",
         "video": "비디오",
         "website": "웹사이트",
@@ -2819,11 +2856,14 @@
     }
   },
   "computers": {
-    "active": "사용 중인 내 Okou 컴퓨터",
+    "active": "내 활성 채팅",
     "busy": "모든 Okou 컴퓨터가 사용 중입니다",
     "buy": "동시 사용 한도 늘리기 · {{price}}/월",
+    "capacityDescription": "Okou 컴퓨터는 클라우드에서 웹을 탐색하고 코드를 실행할 수 있습니다. 실행 중인 작업만 컴퓨터를 사용합니다. 작업이 끝나면 컴퓨터가 자동으로 반환됩니다.",
+    "cloud": "Okou 클라우드 컴퓨터",
     "connect": "컴퓨터 연결",
-    "empty": "사용 중인 Okou 컴퓨터가 없습니다",
+    "description": "Okou는 클라우드에서 작업하거나 연결한 컴퓨터의 앱과 파일을 사용할 수 있습니다.",
+    "empty": "활성 채팅이 없습니다. 새 채팅에서 Okou에 작업을 맡겨 보세요.",
     "fullAdmin": "워크스페이스 관리자에게 업그레이드를 요청하세요.",
     "fullRemove": "최대 {{limit}}대까지 연결할 수 있습니다. 새 컴퓨터를 연결하려면 먼저 한 대를 삭제하세요.",
     "fullTitle": "컴퓨터 연결 한도에 도달했습니다",
@@ -2833,6 +2873,9 @@
     "manage": "동시 사용 한도 관리",
     "members": "사용량 보기",
     "mine": "내 컴퓨터",
+    "myHint": "연결된 컴퓨터에서 채팅을 시작해 로컬 앱과 파일을 사용하세요.",
+    "myTitle": "내 컴퓨터",
+    "noChats": "일치하는 채팅 없음",
     "noneShared": "공유받은 컴퓨터가 없습니다",
     "okou": "Okou 컴퓨터",
     "one": "실행 중인 작업마다 Okou 컴퓨터 한 대가 필요합니다. 완료된 작업은 한도에 포함되지 않습니다.",
@@ -2841,12 +2884,20 @@
     "purchase": "워크스페이스에서 동시에 실행할 수 있는 작업을 늘립니다. 매월 청구됩니다.",
     "quantity_other": "{{count}} Okou 컴퓨터",
     "queued": "작업이 대기 중이며 컴퓨터가 비면 자동으로 시작됩니다.",
+    "reconnect": "컴퓨터가 깨어 있고 인터넷에 연결되어 있으며 Okou가 실행 중인지 확인하세요.",
+    "registered": "{{limit}}대 중 {{used}}대 등록",
+    "rule": "각 작업은 완료될 때까지 클라우드 컴퓨터 한 대를 사용합니다.",
+    "scopeHint": "최근 활성 채팅만 표시됩니다. 다른 작업이 컴퓨터를 사용하고 있을 수 있습니다.",
+    "search": "채팅 및 컴퓨터 검색",
     "team": "팀 컴퓨터",
+    "teamHint": "소유자가 허용한 범위에서 공유받은 컴퓨터를 사용하세요.",
+    "teamTitle": "팀 컴퓨터",
     "title": "컴퓨터",
     "usage": "워크스페이스에서 {{active}} / {{limit}}대 사용 중",
     "view": "컴퓨터 보기",
+    "waitHint": "모든 클라우드 컴퓨터가 사용 중입니다. 여유가 생기면 새 작업이 자동으로 시작됩니다.",
     "waiting": "Okou 컴퓨터 대기 중",
-    "you": "나"
+    "working": "내 작업에 사용 중"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 접근",
@@ -3197,7 +3248,6 @@
       "edit": {
         "title": "커스텀 커넥터 편집"
       },
-      "emptyMember": "조직에 등록된 커스텀 커넥터가 없습니다.",
       "icon": {
         "errors": {
           "dimensions": "각 변이 32~4096 px인 이미지를 선택하세요.",
@@ -5097,6 +5147,8 @@
     "allowOneHour": "1시간 동안 허용",
     "alwaysAllowed": "항상 허용",
     "approval": "원격 기기 액세스",
+    "approvalReason": "접근 사유",
+    "approvalReasonFull": "전체 보기",
     "approvalTitle": "{{device}}에 대한 액세스를 허용할까요?",
     "approved": "기기 액세스가 허용되었습니다",
     "ask": "매번 묻기",
@@ -5909,7 +5961,12 @@
         "sectionTitle": "프로필"
       },
       "security": {
+        "computerDays": "{{days}}일",
+        "computerDescription": "공유 컴퓨터를 포함한 모든 컴퓨터에 적용됩니다. 한도를 줄이면 기존 허용 기간도 단축됩니다.",
+        "computerLimit": "컴퓨터 접근 허용 최대 기간",
         "description": "마지막 인증 후 10분이 지나면 액세스를 허용하거나 터미널 또는 원격 데스크톱을 열기 전에 다시 인증해야 합니다.",
+        "limitFailed": "컴퓨터 접근 기간 한도를 저장하지 못했습니다.",
+        "noLimit": "제한 없음",
         "sectionTitle": "보안",
         "title": "민감한 작업 시 재인증 요구",
         "upgrade": "Team으로 업그레이드",

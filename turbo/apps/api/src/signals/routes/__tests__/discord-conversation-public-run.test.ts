@@ -1015,7 +1015,13 @@ test(
     });
     expect(prior).toMatchObject({ selectedModel: "claude-fable-5-1" });
     expect(threadIdOf(next)).toBe(threadId);
-    expect(next.prompt).toBe("Check the rollback steps too");
+    expect(next).toMatchObject({ continueSession: false });
+    expect(next.prompt.split("\n\n")).toStrictEqual([
+      expect.stringContaining(
+        "okou chat messages --output-dir /tmp/okou-chat-history",
+      ),
+      "Check the rollback steps too",
+    ]);
     expect(executionEnvironment(next)).toMatchObject({
       OPENAI_MODEL: "gpt-6-astra",
       OKOU_CODEX_SERVICE_TIER: "fast",
@@ -1103,7 +1109,13 @@ test(
     await flushWaitUntilForTest();
 
     expect(threadIdOf(next)).toBe(threadId);
-    expect(next.prompt).toBe("Check the rollback steps too");
+    expect(next).toMatchObject({ continueSession: false });
+    expect(next.prompt.split("\n\n")).toStrictEqual([
+      expect.stringContaining(
+        "okou chat messages --output-dir /tmp/okou-chat-history",
+      ),
+      "Check the rollback steps too",
+    ]);
     expect(next.cliAgentType).toBe("codex");
     expect(executionEnvironment(next)).toMatchObject({
       OPENAI_MODEL: "gpt-6-astra",

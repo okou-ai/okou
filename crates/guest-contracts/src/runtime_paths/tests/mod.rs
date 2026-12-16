@@ -17,9 +17,7 @@ fn canonical_paths_are_not_under_tmp() {
         run_dir.join("finalization-error")
     );
     let files = [
-        session_id_file(&run_dir),
         finalization_error_file(&run_dir),
-        final_session_history_identity_file(&run_dir),
         failure_diagnostic_file(&run_dir),
         system_log_file(&run_dir),
         metrics_log_file(&run_dir),
