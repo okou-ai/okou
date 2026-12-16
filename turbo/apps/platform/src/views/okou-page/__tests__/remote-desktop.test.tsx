@@ -313,7 +313,7 @@ function arrangeDesktop(
   };
 }
 
-test("a paired desktop acknowledges frames and takes keyboard focus only on explicit control", async () => {
+test("a paired desktop keeps the browser cursor visible and takes keyboard focus only on explicit control", async () => {
   context.mocks.browser.secureContext();
   const { ready } = arrangeDesktop();
   await setupPage({
@@ -325,6 +325,7 @@ test("a paired desktop acknowledges frames and takes keyboard focus only on expl
     await ready
   )();
   const display = screen.getByRole("application");
+  expect(display).toHaveStyle({ cursor: "default" });
   expect(display).not.toHaveFocus();
   click(control);
   expect(control).toHaveAttribute("aria-pressed", "false");
