@@ -56,7 +56,9 @@ export const backgroundJobs = pgTable(
           sql`(${table.input}->>'invitationId')`,
         )
         .where(
-          sql`${table.kind} = 'marketing-invitation-authority-observation'`,
+          sql`${table.handlerVersion} = 1
+            AND ${table.input}->>'claimId' IS NOT NULL
+            AND ${table.input}->>'invitationId' IS NOT NULL`,
         ),
       check(
         "background_jobs_status_check",

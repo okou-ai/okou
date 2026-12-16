@@ -1,5 +1,5 @@
 {
-  "id": "fecf027a-4a34-42c7-918b-596807989e3a",
+  "id": "40e379e1-644a-47a6-ad1f-a51f7fb3050b",
   "prevId": "e53231e2-3fbd-400c-8d1f-40465023276b",
   "version": "7",
   "dialect": "postgresql",
@@ -2998,7 +2998,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"background_jobs\".\"kind\" = 'marketing-invitation-authority-observation'",
+          "where": "\"background_jobs\".\"handler_version\" = 1\n            AND \"background_jobs\".\"input\"->>'claimId' IS NOT NULL\n            AND \"background_jobs\".\"input\"->>'invitationId' IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
