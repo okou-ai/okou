@@ -2,6 +2,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { and, eq } from "drizzle-orm";
+import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { writeDb$ } from "../external/db";
 import { recentlyVerified$ } from "../auth/clerk-session";
@@ -227,8 +228,13 @@ const setReverification$ = command(
     const changed = await set(writeDb$)
       .update(orgMetadata)
       .set({ requireReverification: body.data.enabled })
+      .from(orgPlanEntitlements)
       .where(
-        and(eq(orgMetadata.orgId, auth.orgId), eq(orgMetadata.tier, "team")),
+        and(
+          eq(orgMetadata.orgId, auth.orgId),
+          eq(orgPlanEntitlements.orgId, orgMetadata.orgId),
+          eq(orgPlanEntitlements.reverificationAllowed, true),
+        ),
       );
     signal.throwIfAborted();
     if (!changed.rowCount) {

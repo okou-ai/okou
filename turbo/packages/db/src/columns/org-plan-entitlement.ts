@@ -30,6 +30,10 @@ export function orgPlanEntitlementColumns() {
     workflowWebhookTriggerAllowed: boolean("workflow_webhook_trigger_allowed")
       .notNull()
       .default(false),
+    computerLimit: integer("computer_limit").notNull().default(1),
+    reverificationAllowed: boolean("reverification_allowed")
+      .notNull()
+      .default(false),
     // Applies only while this workspace is Free, including after a downgrade.
     freeMemberLimit: integer("free_member_limit").notNull().default(3),
     // Preserve any pre-existing Clerk limit when releasing the Free policy.

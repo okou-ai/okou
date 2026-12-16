@@ -329,8 +329,12 @@ test.each(["limited-free-1", "pro"])(
   },
 );
 
-test("a Team admin can enable verification for the workspace", async () => {
-  context.mocks.data.org({ ...workspace, tier: "team" });
+test("an entitled admin can enable verification independently of the tier label", async () => {
+  context.mocks.data.org({
+    ...workspace,
+    tier: "pro",
+    requireReverification: false,
+  });
   await visitGeneral(context);
   const name = "Require verification for sensitive actions";
   click(await screen.findByRole("switch", { name }));

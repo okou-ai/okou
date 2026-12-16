@@ -99,6 +99,7 @@ import {
   closeRemoteDeviceRename$,
   deleteRemoteDevice$,
   finishRemoteDeviceRenameClose$,
+  computerAllowance$,
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
   mountRemoteHostStatus$,
@@ -1659,6 +1660,7 @@ export function ComputerGroups({
   readonly children: (device: RemoteDeviceDirectoryItem) => ReactNode;
   readonly add?: boolean;
 }) {
+  const allowance = useLastResolved(computerAllowance$);
   const { t } = useTranslation();
   return (
     <div className="grid min-w-0 gap-6">
@@ -1678,7 +1680,9 @@ export function ComputerGroups({
                 })}
               </h2>
               <span className="text-xs text-muted-foreground">
-                {group.length}
+                {!shared && allowance
+                  ? `${allowance.used}/${allowance.limit}`
+                  : group.length}
               </span>
               {add && !shared && <AddNodeDialog />}
             </div>

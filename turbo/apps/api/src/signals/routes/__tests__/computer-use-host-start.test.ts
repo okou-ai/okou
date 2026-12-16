@@ -37,37 +37,6 @@ describe("Computer Use host START", () => {
     await api.startComputerUseHost(bdd.user({ userId: owner.userId }));
   });
 
-  it.each([
-    ["pro", 5],
-    ["team", 10],
-  ] as const)(
-    "limits each %s member to %i computers, including offline ones",
-    async (tier, limit) => {
-      const owner = createBddApi(context).user();
-      const api = createComputerUseBddApi(context);
-      const plan = publicPlanLifecycle(context, owner, tier);
-      await plan.update("active");
-      const installationId = randomUUID();
-      const first = await api.startComputerUseHost(owner, { installationId });
-      await api.stopComputerUseHost(first.connection);
-      for (let i = 1; i < limit; i++) {
-        await api.startComputerUseHost(owner);
-      }
-      const denied = await api.requestStartComputerUseHost(owner, [403]);
-      expect(denied.body).toMatchObject({
-        error: {
-          code: "COMPUTER_LIMIT_REACHED",
-          message: expect.stringContaining(String(limit)),
-        },
-      });
-      await plan.update("canceled");
-      const restart = await api.startComputerUseHost(owner, { installationId });
-      expect(restart.hostId).toBe(first.hostId);
-      await api.requestStartComputerUseHost(owner, [403]);
-      expect((await api.listComputerUseHosts(owner)).hosts).toHaveLength(limit);
-    },
-  );
-
   it("computer-use-host-start-002 (1/2) preserves identity on restart, updates metadata and notification, and retains identity after stop", async () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);

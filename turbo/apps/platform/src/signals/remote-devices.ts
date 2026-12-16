@@ -1,3 +1,4 @@
+import { org$ } from "./org.ts";
 import { reverify$ } from "./reverification.ts";
 import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
 import { delay } from "signal-timers";
@@ -234,6 +235,32 @@ export const remoteDeviceDirectory$ = computed(async (get) => {
     [200],
   );
   return body.devices.map(readDirectoryItem);
+});
+
+// Use the unfiltered directory. Search results, phone connections and
+// computers shared with this member do not determine their allowance.
+export const computerAllowance$ = computed(async (get) => {
+  const [org, devices] = await Promise.all([
+    get(org$),
+    get(remoteDeviceDirectory$),
+  ]);
+  if (org?.computerLimit === undefined) {
+    return null;
+  }
+  const used = devices.filter((device) => {
+    return (
+      !device.sharedWithMe &&
+      device.connections.some((connection) => {
+        return connection.kind === "desktop";
+      })
+    );
+  }).length;
+  return {
+    used,
+    limit: org.computerLimit,
+    upgrade: org.computerUpgrade,
+    admin: org.role === "admin",
+  };
 });
 
 // Share a single presence read across simultaneous directory and chat pickers.

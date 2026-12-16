@@ -1,3 +1,8 @@
+import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
+import { computerAllowance$ } from "../../signals/remote-devices.ts";
+import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import { LinuxInstall } from "./linux-install.tsx";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
@@ -14,6 +19,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogHeader,
+  DialogFooter,
   DialogTitle,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
@@ -147,8 +153,109 @@ function SetupProgress({ currentStep }: { readonly currentStep: number }) {
   );
 }
 
+function ComputerLimitNotice({
+  limit,
+  admin,
+  upgrade: next,
+}: {
+  readonly limit: number;
+  readonly admin: boolean;
+  readonly upgrade: OrgResponse["computerUpgrade"];
+}) {
+  const { t } = useTranslation();
+  const openPlans = useSet(openSettingsBillingPlansDialog$);
+  const pageSignal = useGet(pageSignal$);
+  const upgrade = next && admin;
+  const plan =
+    next?.tier === "pro"
+      ? t(($) => {
+          return $.billing.plans.pro.name;
+        })
+      : t(($) => {
+          return $.billing.plans.team.name;
+        });
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => {
+            return $.computers.fullTitle;
+          })}
+        </DialogTitle>
+        <DialogDescription>
+          {next
+            ? t(
+                ($) => {
+                  return $.computers.fullUpgrade;
+                },
+                {
+                  limit,
+                  plan,
+                  next: next.limit,
+                },
+              )
+            : t(
+                ($) => {
+                  return $.computers.fullRemove;
+                },
+                { limit },
+              )}
+          {next && !admin && (
+            <span className="mt-2 block">
+              {t(($) => {
+                return $.computers.fullAdmin;
+              })}
+            </span>
+          )}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <DialogClose
+          render={<Button variant={upgrade ? "outline" : "default"} />}
+        >
+          {upgrade
+            ? t(($) => {
+                return $.remoteDevices.cancel;
+              })
+            : t(($) => {
+                return $.actions.close;
+              })}
+        </DialogClose>
+        {upgrade && (
+          <DialogClose
+            render={<Button />}
+            onClick={() => {
+              detach(
+                openPlans("computer_limit", pageSignal),
+                Reason.DomCallback,
+              );
+            }}
+          >
+            {t(
+              ($) => {
+                return $.billing.plans.upgradeTo;
+              },
+              { plan },
+            )}
+          </DialogClose>
+        )}
+      </DialogFooter>
+    </>
+  );
+}
+
 function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
   const { t } = useTranslation();
+  const allowance = useLastResolved(computerAllowance$);
+  if (allowance && allowance.used >= allowance.limit) {
+    return (
+      <ComputerLimitNotice
+        limit={allowance.limit}
+        upgrade={allowance.upgrade}
+        admin={allowance.admin}
+      />
+    );
+  }
   return (
     <>
       <DialogHeader>

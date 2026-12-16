@@ -1,3 +1,4 @@
+import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { sharedConnection } from "./remote-audience";
 import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
@@ -537,7 +538,7 @@ const registerInstallation$ = command(
       db
         .select({
           maxHosts:
-            sql`CASE ${orgPlanEntitlements.planKey} WHEN 'team' THEN 10 WHEN 'pro' THEN 5 ELSE 1 END`
+            sql`COALESCE(${orgPlanEntitlements.computerLimit}, ${ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit}::int)`
               .mapWith(pgIntegerDecoder)
               .as("max_hosts"),
         })

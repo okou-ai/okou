@@ -1,5 +1,6 @@
 import {
   boolean,
+  number,
   object,
   string,
   enum as zEnum,
@@ -27,6 +28,12 @@ export const orgResponseSchema = object({
   id: string(),
   name: string(),
   tier: string().optional(),
+  computerLimit: number().int().nonnegative().optional(),
+  computerUpgrade: object({
+    tier: zEnum(["pro", "team"]),
+    limit: number().int().positive(),
+  }).optional(),
+  // Omitted when this organization cannot manage reverification.
   requireReverification: boolean().optional(),
   role: orgRoleSchema.optional(),
   createdBy: string().optional(),

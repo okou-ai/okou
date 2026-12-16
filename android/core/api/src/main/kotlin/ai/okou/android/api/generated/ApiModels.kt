@@ -19235,6 +19235,18 @@ data class ReverificationStatus(
 )
 
 @Serializable
+enum class OrganizationComputerUpgradeTier {
+    @SerialName("pro") PRO,
+    @SerialName("team") TEAM,
+}
+
+@Serializable
+data class OrganizationComputerUpgrade(
+    val `tier`: OrganizationComputerUpgradeTier,
+    val `limit`: Long,
+)
+
+@Serializable
 enum class OrganizationRole {
     @SerialName("admin") ADMIN,
     @SerialName("member") MEMBER,
@@ -19245,6 +19257,8 @@ data class Organization(
     val `id`: String,
     val `name`: String,
     val `tier`: String? = null,
+    val `computerLimit`: Long? = null,
+    val `computerUpgrade`: OrganizationComputerUpgrade? = null,
     val `requireReverification`: Boolean? = null,
     val `role`: OrganizationRole? = null,
     val `createdBy`: String? = null,
