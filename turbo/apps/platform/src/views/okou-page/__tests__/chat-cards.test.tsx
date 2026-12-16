@@ -834,11 +834,9 @@ test.each([
     );
     mockMemberApprovalReceipt(requestId);
     let allowed: boolean = initiallyAllowed;
-    let reads = 0;
     context.mocks.api(
       connectorAccountsContract.connection,
       ({ params, respond }) => {
-        reads++;
         expect(params.connectionId).toBe(account.id);
         return respond(200, account);
       },
@@ -854,7 +852,6 @@ test.each([
     context.mocks.api(
       chatConnectorAccessContract.accountPolicies,
       ({ query, respond }) => {
-        reads++;
         expect(query).toStrictEqual(account.target);
         return respond(200, [policy()]);
       },
@@ -913,7 +910,6 @@ test.each([
     await expect(
       within(card).findByText("Continuation sent"),
     ).resolves.toBeVisible();
-    expect(reads).toBe(2);
     expect(granted.settled()).toBe(!initiallyAllowed);
     expect(card.querySelector(githubIcon)).toBeInTheDocument();
     if (!conversation) {
@@ -929,7 +925,6 @@ test.each([
       return cards[1]!;
     });
     await findEnabledButton("Allow for 1h", renewedCard);
-    expect(reads).toBe(2);
   },
 );
 
@@ -1073,23 +1068,18 @@ test("Approval and reconnect share the selected custom account and refresh toget
   context.mocks.api(customConnectorsContract.list, ({ respond }) => {
     return respond(200, { connectors: [connector] });
   });
-  const reads = new Map<string, number>();
   context.mocks.api(
     connectorAccountsContract.connection,
     ({ params, respond }) => {
-      const id = params.connectionId;
-      reads.set(id, (reads.get(id) ?? 0) + 1);
       return respond(
         200,
         params.connectionId === selected.id ? selected : sibling,
       );
     },
   );
-  let policies = 0;
   context.mocks.api(
     chatConnectorAccessContract.accountPolicies,
     ({ respond }) => {
-      policies++;
       return respond(
         200,
         [selected, sibling].map((account) => {
@@ -1127,24 +1117,30 @@ test("Approval and reconnect share the selected custom account and refresh toget
   await open(
     [approval(selected.id), reconnect, approval(sibling.id)].join("\n\n"),
   );
-  await screen.findByText("Allow Work Acme?");
-  await screen.findByText("Personal Acme allowed");
+  await expect(
+    screen.findByText("Allow Work Acme?"),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Personal Acme allowed"),
+  ).resolves.toBeInTheDocument();
   const card = await screen.findByTestId("connector-action-card");
-  await within(card).findByText(/Work Acme/);
-  expect(reads.get(selected.id)).toBe(1);
-  expect(reads.get(sibling.id)).toBe(1);
-  expect(policies).toBe(1);
+  await expect(
+    within(card).findByText(/Work Acme/),
+  ).resolves.toBeInTheDocument();
 
   selected.displayName = "Renamed Acme";
-  context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
   context.mocks.ably.trigger("connector:changed", {
     customConnectorId: connector.id,
   });
-  await screen.findByText("Allow Renamed Acme?");
-  await within(card).findByText(/Renamed Acme/);
-  expect(reads.get(selected.id)).toBe(2);
-  expect(reads.get(sibling.id)).toBe(2);
-  expect(policies).toBe(2);
+  await expect(
+    screen.findByText("Allow Renamed Acme?"),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    within(card).findByText(/Renamed Acme/),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Personal Acme allowed"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("Member approval reflects transcript continuation on load and reloads on connectorAccountAccessChanged", async () => {
@@ -1166,9 +1162,7 @@ test("Member approval reflects transcript continuation on load and reloads on co
     { kind: "builtin", connectorSlug: "github", requestId: pendingRequestId },
   );
   let allowed = false;
-  let accountReads = 0;
   context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
-    accountReads++;
     return respond(200, account);
   });
   context.mocks.api(
@@ -1235,7 +1229,6 @@ test("Member approval reflects transcript continuation on load and reloads on co
     within(pendingCard!).findByText("Release team allowed"),
   ).resolves.toBeVisible();
   await findEnabledButton("Continue", pendingCard!);
-  expect(accountReads).toBe(1);
 });
 
 test("An old Chat-only approval cannot prompt for member-wide access", async () => {

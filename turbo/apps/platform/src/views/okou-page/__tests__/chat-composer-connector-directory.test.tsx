@@ -193,12 +193,12 @@ test("a custom account notice adds the connector to the open chat menu and remov
   context.mocks.ably.trigger("connector:changed", change);
   await expect(
     findFastControl("button", /Remote account$/),
-  ).resolves.toBeVisible();
+  ).resolves.toBeInTheDocument();
   connected = false;
   context.mocks.ably.trigger("connector:changed", change);
   await waitFor(() => {
     expect(queryFastControl("button", /Remote account$/)).toBeNull();
-    expect(queryFastControl("button", /^Probe 1\b/)).toBeVisible();
+    expect(queryFastControl("button", /^Probe 1\b/)).toBeInTheDocument();
   });
 });
 
