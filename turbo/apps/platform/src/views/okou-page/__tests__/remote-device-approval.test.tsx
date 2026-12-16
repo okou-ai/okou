@@ -493,6 +493,38 @@ test("the visible directory refreshes when a Desktop installation pairs", async 
   await screen.findByText("Studio Mac");
 });
 
+test.each([
+  "missing scope",
+  "duplicate scope",
+  "two device keys",
+  "legacy operation on a scoped key",
+])("rejects an ambiguous computer link with %s", async (scenario) => {
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [],
+  });
+  const url = new URL(authorizationLink(crypto.randomUUID()));
+  if (scenario !== "two device keys") {
+    url.searchParams.delete("remoteConnectionApproval");
+  }
+  url.searchParams.set("remoteServiceApproval", deviceId);
+  if (scenario !== "missing scope") {
+    url.searchParams.set(
+      "remoteService",
+      scenario === "legacy operation on a scoped key" ? "exec" : "control",
+    );
+  }
+  if (scenario === "duplicate scope") {
+    url.searchParams.append("remoteService", "network");
+  }
+  await setupPage({ context, path: url.pathname + url.search });
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(
+    "This permission link is invalid or unavailable.",
+  );
+  expect(queryFastControl("button", "Allow for 1 hour", dialog)).toBeNull();
+});
+
 test("the exact approval link opens an owner confirmation without a transcript card", async () => {
   installMessageExperienceChat({
     threadId: context.resourceId,
@@ -1025,13 +1057,19 @@ test.each([
   "desktop",
   "resources",
   "forward",
+  "control",
+  "network",
 ] as const)("a chat requests the displayed scope for %s", async (mode) => {
   const unifiedAccess = mode === "legacy";
   const batchAccess = mode === "batch" || mode === "exec";
-  const network = mode === "forward";
+  const network = mode === "forward" || mode === "network";
   const link = new URL(
     authorizationLink("a0000000-0000-4000-8000-000000000004"),
   );
+  if (mode === "control" || mode === "network") {
+    link.searchParams.delete("remoteConnectionApproval");
+    link.searchParams.set("remoteServiceApproval", deviceId);
+  }
   if (mode !== "legacy" && mode !== "batch") {
     link.searchParams.set("remoteService", mode);
   }
@@ -1857,7 +1895,9 @@ test("an explicit link can stop persistent forwarding while the Mac is offline",
     },
   );
   const link = new URL(authorizationLink(crypto.randomUUID()));
-  link.searchParams.set("remoteService", "forward");
+  link.searchParams.delete("remoteConnectionApproval");
+  link.searchParams.set("remoteServiceApproval", deviceId);
+  link.searchParams.set("remoteService", "network");
   await setupPage({
     context,
     path: link.pathname + link.search,

@@ -1,6 +1,7 @@
 import type {
   RemoteDeviceDirectoryItem,
   RemoteDeviceWireItem,
+  RemoteServicePolicy,
 } from "../contracts/remote-devices";
 import { object, string, uuid, enum as zEnum, type infer as Infer } from "zod";
 
@@ -13,9 +14,57 @@ export const remoteServiceSchema = zEnum([
 ]);
 export type RemoteService = Infer<typeof remoteServiceSchema>;
 
-// Keep the originating service in links so older clients can still read them.
-export function remoteServiceGroup(service: RemoteService) {
-  return service === "forward" ? "forward" : "control";
+export const computerServiceSchema = zEnum(["control", "network"]);
+export type ComputerService = Infer<typeof computerServiceSchema>;
+
+// The API still persists individual grants during the compatibility window.
+export type ApprovalService = RemoteService | ComputerService;
+
+export function remoteServiceGroup(service: ApprovalService) {
+  return service === "forward" || service === "network" ? "forward" : "control";
+}
+
+export function currentServiceAction(
+  policy: RemoteServicePolicy,
+  time: number,
+) {
+  return policy.expiresAt && Date.parse(policy.expiresAt) <= time
+    ? "ask"
+    : policy.action;
+}
+
+// An existing subset is visible for revocation but cannot authorize the whole
+// service. Keep denials distinct from requests that can be approved in chat.
+export function computerServicePolicy(
+  policies: readonly RemoteServicePolicy[],
+  service: ComputerService,
+  time: number,
+) {
+  const items = policies.filter((item) => {
+    return remoteServiceGroup(item.service) === remoteServiceGroup(service);
+  });
+  if (!items.length) return undefined;
+  const active = items.filter((item) => {
+    return currentServiceAction(item, time) === "allow";
+  });
+  if (active.length !== items.length) {
+    const denied = items.some((item) => {
+      return currentServiceAction(item, time) === "deny";
+    });
+    return {
+      service,
+      action: denied ? "deny" : "ask",
+      partial: active.length > 0,
+      expiresAt: null,
+    } as const;
+  }
+  const expiresAt = active.reduce<string | null>((earliest, item) => {
+    return item.expiresAt &&
+      (!earliest || Date.parse(item.expiresAt) < Date.parse(earliest))
+      ? item.expiresAt
+      : earliest;
+  }, null);
+  return { service, action: "allow", partial: false, expiresAt } as const;
 }
 
 // Service-less Mac links predate groups. Only the legacy API requires
@@ -25,7 +74,7 @@ export function remoteApprovalScope(
     RemoteDeviceDirectoryItem,
     "services" | "unifiedAccess" | "batchAccess"
   >,
-  service: RemoteService | undefined,
+  service: ApprovalService | undefined,
 ) {
   const { services, unifiedAccess, batchAccess } = device;
   if (!services?.length) return undefined;
@@ -34,7 +83,9 @@ export function remoteApprovalScope(
   }
   if (
     service
-      ? !services.some((item) => {
+      ? service !== "control" &&
+        service !== "network" &&
+        !services.some((item) => {
           return item.service === service;
         })
       : !batchAccess
@@ -51,10 +102,38 @@ export function remoteApprovalScope(
 
 export const remoteDeviceApprovalSchema = object({
   deviceId: uuid(),
-  service: remoteServiceSchema.optional(),
+  service: remoteServiceSchema.or(computerServiceSchema).optional(),
   actionId: uuid(),
   reason: string().trim().min(1).max(500),
 });
+
+// Older iOS readers ignore remoteService and submit a device-wide approval.
+// A scoped request must never be recognized by that parser.
+export const scopedApprovalKey = "remoteServiceApproval";
+export const deviceApprovalKey = "remoteConnectionApproval";
+
+export function parseApprovalParams(params: URLSearchParams) {
+  const scoped = params.has(scopedApprovalKey);
+  const key = scoped ? scopedApprovalKey : deviceApprovalKey;
+  const service = params.get("remoteService") ?? undefined;
+  if (
+    (scoped && params.has(deviceApprovalKey)) ||
+    params.getAll(key).length !== 1 ||
+    params.getAll("remoteService").length > 1 ||
+    (scoped
+      ? !computerServiceSchema.safeParse(service).success
+      : service !== undefined &&
+        !remoteServiceSchema.safeParse(service).success)
+  )
+    return undefined;
+  const parsed = remoteDeviceApprovalSchema.safeParse({
+    deviceId: params.get(key)?.toLowerCase(),
+    actionId: params.get("actionId")?.toLowerCase(),
+    reason: params.get("reason"),
+    service,
+  });
+  return parsed.data;
+}
 
 export function readDirectoryItem({
   resourcePolicy,
