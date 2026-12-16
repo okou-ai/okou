@@ -37,7 +37,10 @@ internal class ConversationHtmlViewport(
 
     suspend fun prepare(): Boolean {
         awaitIdleFrame()
-        return started.await()
+        if (!started.await()) return false
+        // Startup can finish mid-fling. Defer parsing and managed image requests as well.
+        if (list.isScrollInProgress) awaitIdleFrame()
+        return true
     }
 
     // Permit one new mount or size change per frame. A fling can start while a card is loading.

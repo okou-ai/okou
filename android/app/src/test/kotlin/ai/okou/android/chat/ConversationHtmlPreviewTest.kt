@@ -3,21 +3,28 @@ package ai.okou.android.chat
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layoutBounds
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -100,6 +107,54 @@ class ConversationHtmlPreviewTest {
         compose.runOnIdle { startup.complete(true) }
         compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
         compose.onAllNodesWithTag("conversation_html_preview").assertCountEquals(1)
+    }
+
+    @Test
+    fun restoringHeightRequiresTheSameWidthAndContentAndStartupFailureShowsSource() {
+        val initial = "<p>Original</p>"
+        val source = mutableStateOf(initial)
+        val width = mutableStateOf(200.dp)
+        val startup = CompletableDeferred<Boolean>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                val density = LocalDensity.current
+                val viewport = remember {
+                    ConversationHtmlViewport(LazyListState()) { startup }
+                        .also { viewport ->
+                            with(density) {
+                                viewport.heights.put(
+                                    HtmlSizeKey("reply", initial.hashCode(), 200.dp.roundToPx()),
+                                    128.dp.roundToPx(),
+                                )
+                            }
+                        }
+                }
+                CompositionLocalProvider(LocalHtmlViewport provides viewport) {
+                    Box(Modifier.width(width.value).layoutBounds(viewport.bounds)) {
+                        ConversationHtmlPreview(
+                            ConversationCodeSource("html-preview", source.value, closed = true),
+                            "reply",
+                            null,
+                            Modifier,
+                        ) {
+                            Text(source.value)
+                        }
+                    }
+                }
+            }
+        }
+        val slot = compose.onNodeWithTag("conversation_html_placeholder")
+        slot.assertHeightIsEqualTo(128.dp)
+        compose.runOnIdle { width.value = 160.dp }
+        slot.assertHeightIsEqualTo(96.dp)
+        compose.runOnIdle { width.value = 200.dp }
+        slot.assertHeightIsEqualTo(128.dp)
+        compose.runOnIdle { source.value = "<p>Updated</p>" }
+        slot.assertHeightIsEqualTo(96.dp)
+        compose.runOnIdle { startup.complete(false) }
+        compose.onNodeWithText("<p>Updated</p>").assertIsDisplayed()
+        slot.assertDoesNotExist()
+        compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()
     }
 
     @Test

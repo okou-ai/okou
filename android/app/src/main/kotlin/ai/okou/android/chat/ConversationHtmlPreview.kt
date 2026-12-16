@@ -138,7 +138,7 @@ private fun HtmlSlot(
     fallback: @Composable () -> Unit,
 ) {
     DisposableEffect(card) { onDispose { viewport?.forget(card) } }
-    val resumed = rememberDestinationResumed()
+    val resumed = card.visible && rememberDestinationResumed()
     val beforeResize by rememberUpdatedState(LocalBeforeRichContentResize.current)
     val page = card.page
     var failed by remember { mutableStateOf(false) }
@@ -146,7 +146,7 @@ private fun HtmlSlot(
         fallback()
         return
     }
-    if (card.visible && resumed && page == null) {
+    if (resumed && page == null) {
         LaunchedEffect(card) {
             val prepared =
                 if (viewport?.prepare() == false) null else prepareHtmlPage(source, ink, artifacts)
@@ -172,7 +172,7 @@ private fun HtmlSlot(
         if (page != null && !page.failed) StaticChatDocument(page)
         if (page?.shown != true) HtmlPlaceholder(Modifier.matchParentSize())
     }
-    if (page == null || !card.visible || !resumed) return
+    if (page == null || !resumed) return
     val measured = page.measured
     if (page.failed) {
         LaunchedEffect(page) {
@@ -183,7 +183,7 @@ private fun HtmlSlot(
     } else if (page.drawable && measured > 0 && (!page.shown || measured != card.height)) {
         LaunchedEffect(page, measured) {
             viewport?.awaitIdleFrame()
-            if (card.page !== page || !card.visible || measured != page.measured)
+            if (card.page !== page || !card.visible || page.failed || measured != page.measured)
                 return@LaunchedEffect
             if (measured != card.height && card.keepTop()) beforeResize?.invoke()
             card.height = measured
@@ -294,14 +294,17 @@ private fun StaticChatDocument(page: HtmlPage) {
 
                             override fun onPageFinished(view: WebView, url: String) {
                                 if (page.failed) return
+                                if (view.contentHeight > MaxPreviewHeight) {
+                                    page.failed = true
+                                    return
+                                }
                                 view.postVisualStateCallback(
                                     0,
                                     object : WebView.VisualStateCallback() {
                                         override fun onComplete(requestId: Long) {
-                                            if (page.failed) return
-                                            if (view.contentHeight > MaxPreviewHeight)
-                                                page.failed = true
-                                            else page.drawable = true
+                                            // This page may already have left composition.
+                                            // Never access the released WebView here.
+                                            page.drawable = true
                                         }
                                     },
                                 )
@@ -310,10 +313,7 @@ private fun StaticChatDocument(page: HtmlPage) {
                     loadDataWithBaseURL(null, page.html, "text/html", "UTF-8", null)
                 }
             },
-            onRelease = {
-                it.webViewClient = WebViewClient()
-                it.destroy()
-            },
+            onRelease = { it.destroy() },
         )
     }
 }

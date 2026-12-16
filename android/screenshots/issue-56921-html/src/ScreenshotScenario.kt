@@ -14,6 +14,7 @@ import ai.okou.android.testAuthenticationState
 import android.app.UiModeManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.view.ViewTreeObserver
 import android.webkit.WebView
 import androidx.core.view.allViews
 import androidx.lifecycle.ViewModelProvider
@@ -56,6 +57,10 @@ class ScreenshotScenario {
         val failures = mutableListOf<Throwable>()
         var scenario: ActivityScenario<MainActivity>? = null
         var job: Job? = null
+        var observer: ViewTreeObserver.OnPreDrawListener? = null
+        val seen = mutableSetOf<Int>()
+        var peak = 0
+        var drawn = 0
         val name = if (dark) "dark" else "light"
         fun await(predicate: () -> Boolean) {
             check(
@@ -84,8 +89,9 @@ class ScreenshotScenario {
             fixture.historyReply =
                 (1..12).joinToString("\n\n") { n ->
                     val height = 145 + n % 3 * 45
+                    val color = if (n <= 8) "#273678" else "#145764"
                     "**Preview $n**\n\n```html-preview\n" +
-                        """<div style="border-radius:32px;background:#145764;color:white;padding:24px;height:${height}px"><b>Quarterly volume · $n</b><br><svg viewBox="0 0 300 64"><path d="M0 42 L66 22 L150 41 L220 14 L300 8" stroke="#74e1c4" stroke-width="4" fill="none"/></svg></div>""" +
+                        """<div style="border-radius:32px;background:$color;color:white;padding:24px;height:${height}px"><b>Quarterly volume · $n</b><br><svg viewBox="0 0 300 64"><path d="M0 42 L66 22 L150 41 L220 14 L300 8" stroke="#74e1c4" stroke-width="4" fill="none"/></svg></div>""" +
                         "\n```"
                 }
             app.chatService = fixture.service
@@ -93,38 +99,77 @@ class ScreenshotScenario {
             scenario = ActivityScenario.launch(MainActivity::class.java)
             device.awaitChatList(app)
             val nav = ScreenshotNavigation(instrumentation)
+            scenario.onActivity { host ->
+                val root = host.window.decorView
+                val listener = ViewTreeObserver.OnPreDrawListener {
+                    var count = 0
+                    for (view in root.allViews) if (view is WebView) {
+                        seen.add(System.identityHashCode(view))
+                        count++
+                    }
+                    peak = maxOf(peak, count)
+                    drawn++
+                    true
+                }
+                observer = listener
+                root.viewTreeObserver.addOnPreDrawListener(listener)
+            }
             nav.await(By.pkg(app.packageName).text("Personal chat")).click()
-            fun captureCards(file: String) {
+            fun captureCards(file: String, older: Boolean = false) {
+                var samples = 0
+                var white = 0
                 await {
                     val screen = takeScreenshot()
                     try {
+                        samples++
+                        if (
+                            (1..9).all { i ->
+                                (1..9).all { j ->
+                                    screen.getPixel(
+                                        screen.width * i / 10,
+                                        screen.height * j / 10,
+                                    ) == Color.WHITE
+                                }
+                            }
+                        )
+                            white++
                         (0 until screen.height step 8).count { y ->
                             val pixel = screen.getPixel(screen.width / 2, y)
-                            Color.red(pixel) in 17..23 &&
-                                Color.green(pixel) in 84..90 &&
-                                Color.blue(pixel) in 97..103
+                            if (older)
+                                Color.red(pixel) in 36..42 &&
+                                    Color.green(pixel) in 51..57 &&
+                                    Color.blue(pixel) in 117..123
+                            else
+                                Color.red(pixel) in 17..23 &&
+                                    Color.green(pixel) in 84..90 &&
+                                    Color.blue(pixel) in 97..103
                         } > 35
                     } finally {
                         screen.recycle()
                     }
                 }
+                var counts = ""
                 scenario.onActivity { host ->
                     val views = host.window.decorView.allViews.filterIsInstance<WebView>().toList()
-                    android.util.Log.i(
-                        "HtmlCards",
-                        "$file attached=${views.size} heights=${views.map { it.height }}",
-                    )
-                    check(views.size in 1..9)
+                    counts =
+                        "$file attached=${views.size} peak=$peak seen=${seen.size} draws=$drawn sampled=$samples white=$white heights=${views.map { it.height }}"
+                    check(views.size in 1..9 && peak < 12)
+                }
+                TestStorage().openOutputFile("$file-counts.txt").use {
+                    it.write(counts.toByteArray())
                 }
                 ScreenshotCapture.capture(file)
             }
             captureCards("$name.png")
             if (!dark) {
-                nav.await(By.pkg(app.packageName).scrollable(true)) {
+                fun transcript() =
+                    nav.await(By.pkg(app.packageName).scrollable(true)) {
                         it.visibleBounds.height() > device.displayHeight / 3
                     }
-                    .scroll(Direction.UP, 0.95f)
-                captureCards("scrolled.png")
+                transcript().fling(Direction.UP, 10000)
+                captureCards("scrolled.png", older = true)
+                transcript().fling(Direction.DOWN, 14000)
+                captureCards("returned.png")
             }
         } catch (error: Throwable) {
             failures += error
@@ -140,9 +185,14 @@ class ScreenshotScenario {
             for (cleanup in
                 listOf<() -> Unit>(
                     {
-                        scenario?.onActivity {
+                        scenario?.onActivity { activity ->
+                            observer?.let {
+                                activity.window.decorView.viewTreeObserver.removeOnPreDrawListener(
+                                    it,
+                                )
+                            }
                             job =
-                                ViewModelProvider(it)[SessionModel::class.java]
+                                ViewModelProvider(activity)[SessionModel::class.java]
                                     .uiState
                                     .value
                                     .ready
