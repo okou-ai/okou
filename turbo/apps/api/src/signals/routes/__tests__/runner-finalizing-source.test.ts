@@ -1336,6 +1336,107 @@ describe("Blank Runner TLS pre-warming", () => {
     ).resolves.toBe("running");
   });
 
+  it("aligns equal-headroom Blank dispatch on a new thread with the pre-warmed origin", async () => {
+    const workspace = await setupRunnerWorkspace();
+    const runners = await Promise.all([
+      workspace.registry.registerRunner(),
+      workspace.registry.registerRunner(),
+      workspace.registry.registerRunner(),
+      workspace.registry.registerRunner(),
+    ]);
+    const hostnameByRunnerId = new Map(
+      runners.map((runner) => {
+        return [runner.runnerId, runner.hostname];
+      }),
+    );
+
+    for (let trial = 0; trial < 2; trial++) {
+      const warmedOrigins: string[] = [];
+      let preFlushWarmCount = 0;
+      const launched = await withRecordedWarmup(
+        (origin) => {
+          warmedOrigins.push(origin);
+          return { origin, state: "connecting" };
+        },
+        () => {
+          return workspace.launchChatRun({
+            prompt: `Brand-new equal-headroom thread ${trial}`,
+            model: CLAUDE_MODEL,
+            onSent: () => {
+              preFlushWarmCount = warmedOrigins.length;
+            },
+          });
+        },
+      );
+
+      const dispatchedHostname = hostnameByRunnerId.get(
+        launched.dispatch.envelope.runnerId,
+      );
+      expect(dispatchedHostname).toBeDefined();
+      expect(preFlushWarmCount).toBeGreaterThanOrEqual(1);
+      expect(warmedOrigins.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(warmedOrigins)).toStrictEqual(
+        new Set([`https://${dispatchedHostname}`]),
+      );
+      await expect(
+        workspace.readRunStatus(launched.threadId, launched.runId),
+      ).resolves.toBe("running");
+    }
+  });
+
+  it("pre-warms the healthy predecessor host before publication instead of a higher-headroom Blank host", async () => {
+    const fixture = await setupTerminalPredecessor("completed", true);
+    mockNow(fixture.clock + 2500);
+
+    await Promise.all([
+      fixture.registry.sendHeartbeat(fixture.runnerA, {
+        snapshotSequence: 2,
+        heldSandboxStates: [
+          {
+            reuseKey: fixture.reuseKey,
+            lastCompletedAt: fixture.completedAtIso,
+            reusableSandbox: {
+              profile: DEFAULT_PROFILE,
+              sourceRunId: fixture.predecessor.runId,
+            },
+          },
+        ],
+      }),
+      fixture.registry.registerRunner({
+        heartbeatGeneration: 2,
+        ...LARGE_RUNNER_CAPACITY,
+      }),
+    ]);
+
+    const warmedOrigins: string[] = [];
+    let preFlushWarmCount = 0;
+    const next = await withRecordedWarmup(
+      (origin) => {
+        warmedOrigins.push(origin);
+        return { origin, state: "connecting" };
+      },
+      () => {
+        return fixture.launchChatRun({
+          threadId: fixture.predecessor.threadId,
+          prompt: "Continue on healthy predecessor without Blank warming",
+          onSent: () => {
+            preFlushWarmCount = warmedOrigins.length;
+          },
+        });
+      },
+    );
+
+    expect(preFlushWarmCount).toBeGreaterThanOrEqual(1);
+    expect(warmedOrigins.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(warmedOrigins)).toStrictEqual(
+      new Set([`https://${fixture.runnerA.hostname}`]),
+    );
+    expect(next.dispatch.envelope.runnerId).toBe(fixture.runnerA.runnerId);
+    await expect(
+      fixture.readRunStatus(next.threadId, next.runId),
+    ).resolves.toBe("running");
+  });
+
   it("isolates warmOrigin errors and skipped_cap without breaking Blank dispatch", async () => {
     const workspace = await setupRunnerWorkspace();
     await Promise.all([
