@@ -1,3 +1,8 @@
+import type { CatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
+import {
+  serviceServers,
+  mcpEndpointFirewallBase,
+} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { isDeepStrictEqual } from "node:util";
 import { command } from "ccstate";
 import { eq, sql } from "drizzle-orm";
@@ -24,6 +29,39 @@ import { connectorCatalogSource } from "./connector-catalog-source";
 import { prepareImmutableCatalogEntries$ } from "./connector-catalog-immutable.service";
 import { prepareConnectorCatalogSkillBundles$ } from "./connector-catalog-skill-bundles.service";
 import { publishRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
+
+type ServiceEntry = Pick<CatalogEntry, "firewall"> & {
+  mcp?: CatalogEntry["mcp"] | null;
+};
+
+function serviceRoute(entry: ServiceEntry, endpoint: string) {
+  const network =
+    entry.firewall.kind === "mcp" ? entry.firewall.http : entry.firewall;
+  if (!network || network.kind === "none") {
+    return undefined;
+  }
+  const base = mcpEndpointFirewallBase(endpoint);
+  return network.config.apis.find((api) => {
+    return api.base === base;
+  });
+}
+
+// Keep existing resource URLs (including queries) and credential templates
+// intact when the candidate adds more routes to an existing account.
+function retainsServices(old: ServiceEntry, candidate: ServiceEntry) {
+  const current = serviceServers(candidate.mcp);
+  return serviceServers(old.mcp).every(({ endpoint }) => {
+    return (
+      current.some((target) => {
+        return target.endpoint === endpoint;
+      }) &&
+      isDeepStrictEqual(
+        serviceRoute(old, endpoint),
+        serviceRoute(candidate, endpoint),
+      )
+    );
+  });
+}
 
 // Prepare immutable entries, Skills and the Run snapshot before publishing a pointer.
 const prepareCatalog$ = command(
@@ -77,12 +115,11 @@ const prepareCatalog$ = command(
       }
       if (
         !isDeepStrictEqual(old.authMethods, connector.authMethods) ||
-        !isDeepStrictEqual(old.mcp, connector.mcp ?? null)
+        !retainsServices(old, connector)
       ) {
         return null;
       }
-      // Only a per-tool policy can replace an existing HTTP policy and Skill.
-      if (connector.firewall.kind === "mcp") {
+      if (connector.firewall.kind === "mcp" || connector.mcp) {
         continue;
       }
       const priorFirewall =

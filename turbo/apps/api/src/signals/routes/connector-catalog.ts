@@ -119,7 +119,11 @@ function withPersonalTools<
 
 const memberDisplayCatalog$ = command(async ({ get, set }) => {
   const snapshot = await set(loadAcceptedDisplayConnectorCatalogSnapshot$);
-  if (snapshot.identity.schemaVersion !== 5) {
+  if (
+    !snapshot.artifact.connectors.some(({ permissionSummary }) => {
+      return permissionSummary.hasToolPolicy;
+    })
+  ) {
     return snapshot;
   }
   const { orgId, userId } = get(organizationAuthContext$);
@@ -329,7 +333,7 @@ const getConnectorCatalogInner$ = command(
           connectorSlug: params.connectorSlug,
           featureStates,
         });
-        if (!item || catalog.identity.schemaVersion !== 5) {
+        if (!item || !catalog.connectors[0]?.permissionSummary.hasToolPolicy) {
           return item;
         }
         const { orgId, userId } = get(organizationAuthContext$);

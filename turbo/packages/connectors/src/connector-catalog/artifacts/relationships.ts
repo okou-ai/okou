@@ -29,7 +29,12 @@ import {
   AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME,
   automaticMcpRuntimeFirewallAuthKind,
 } from "./mcp-auth";
-import { mcpEndpointFirewallBase } from "./mcp-endpoint";
+import {
+  mcpEndpointFirewallBase,
+  serviceServers,
+  onlyServiceRoutes,
+  serviceResource,
+} from "./mcp-endpoint";
 
 const MODEL_PROVIDER_FIREWALL_PREFIX = "model-provider:";
 
@@ -155,7 +160,6 @@ function validateConnectorSemantics(artifact: CatalogValidationView): void {
       category: connector.category,
       generation: connector.generation,
       tags: connector.tags,
-      ...(connector.mcp === undefined ? {} : { mcp: connector.mcp }),
       authMethods: connector.authMethods.map((method) => {
         return {
           id: method.id,
@@ -172,6 +176,7 @@ function validateConnectorSemantics(artifact: CatalogValidationView): void {
     });
     validateConnectorSourceSemantics({
       connectorSlug: connector.slug,
+      hasMcp: connector.mcp !== undefined || connector.firewall.kind === "mcp",
       source,
     });
 
@@ -379,68 +384,122 @@ export function deriveConnectorCatalogFirewallRouting(
   };
 }
 
-function validateGenericMcpFirewall(
-  firewall: HttpFirewall,
+function validateServiceRoute(
   api: FirewallConfig["apis"][number],
-  allowAutomaticAuth: boolean,
-): void {
-  const authKind = automaticMcpRuntimeFirewallAuthKind(api.auth);
-  const authIsAllowed =
-    authKind === "none" || (allowAutomaticAuth && authKind === "oauth");
+  generic: boolean,
+  automatic: boolean,
+) {
+  const kind = automaticMcpRuntimeFirewallAuthKind(api.auth);
   if (
-    !authIsAllowed ||
-    (api.permissions?.length ?? 0) !== 0 ||
-    Object.keys(firewall.config.placeholders ?? {}).length !== 0 ||
-    firewall.categories !== null ||
-    firewall.defaultAllowed !== null ||
-    firewall.defaultUnknownPolicy !== "allow"
+    api.auth.base !== undefined ||
+    api.hostPolicy !== undefined ||
+    (generic &&
+      ((kind !== "none" && !(automatic && kind === "oauth")) ||
+        (api.permissions?.length ?? 0) > 0))
   ) {
     throw new ConnectorCatalogRelationshipError(
       "mcp-firewall-contract",
-      "MCP firewall auth must be empty or use the Automatic runtime OAuth bearer token with service-level transport access",
+      "Invalid MCP service authentication or endpoint",
     );
   }
 }
 
-function validateMcpFirewall(connector: CatalogValidationConnector): void {
-  if (connector.mcp === undefined) {
-    return;
-  }
-  const api =
-    "config" in connector.firewall
-      ? connector.firewall.config.apis[0]
-      : undefined;
+function validateServiceDefaults(
+  http: HttpFirewall,
+  count: number,
+  generic: boolean,
+) {
   if (
-    !("config" in connector.firewall) ||
-    connector.firewall.config.apis.length !== 1 ||
-    api === undefined ||
-    api.base !== mcpEndpointFirewallBase(connector.mcp.endpoint) ||
-    api.auth.base !== undefined ||
-    api.hostPolicy !== undefined
+    http.config.apis.length !== count ||
+    (generic &&
+      (Object.keys(http.config.placeholders ?? {}).length !== 0 ||
+        http.categories !== null ||
+        http.defaultAllowed !== null ||
+        http.defaultUnknownPolicy !== "allow"))
   ) {
     throw new ConnectorCatalogRelationshipError(
       "mcp-firewall-contract",
-      "MCP firewall must target exactly its fixed endpoint",
+      "Invalid MCP service defaults",
     );
   }
-  const hasAutomaticAuth = connector.authMethods.some((method) => {
+}
+
+function validateMcpFirewall(
+  connector: CatalogValidationConnector,
+  http: HttpFirewall | undefined,
+): void {
+  if (!connector.mcp) return;
+  const services = serviceServers(connector.mcp);
+  const automatic = connector.authMethods.some((method) => {
     return method.grant.kind === "automatic";
   });
-  const hasNoAuth = connector.authMethods.some((method) => {
-    return method.grant.kind === "none";
+  const generic =
+    automatic ||
+    connector.authMethods.some((method) => {
+      return method.grant.kind === "none";
+    });
+  if (!http) {
+    throw new ConnectorCatalogRelationshipError(
+      "mcp-firewall-contract",
+      "Missing service network routes",
+    );
+  }
+  if (onlyServiceRoutes(connector.mcp)) {
+    validateServiceDefaults(http, services.length, generic);
+  }
+  // A service endpoint has one query-free network route. Resolve all
+  // endpoints in one pass, including in large mixed catalogs.
+  const bases = new Set(
+    services.map(({ endpoint }) => {
+      return mcpEndpointFirewallBase(endpoint);
+    }),
+  );
+  const routes = http.config.apis.filter((api) => {
+    return bases.has(api.base);
   });
-  if (hasAutomaticAuth || hasNoAuth) {
-    validateGenericMcpFirewall(connector.firewall, api, hasAutomaticAuth);
+  if (
+    routes.length !== services.length ||
+    bases.size !== services.length ||
+    new Set(
+      routes.map(({ base }) => {
+        return base;
+      }),
+    ).size !== bases.size
+  ) {
+    throw new ConnectorCatalogRelationshipError(
+      "mcp-firewall-contract",
+      "MCP service needs a unique fixed network route",
+    );
+  }
+  for (const api of routes) {
+    validateServiceRoute(api, generic, automatic);
+  }
+  if (
+    automatic &&
+    (!serviceResource(connector.mcp) ||
+      http.config.apis.some((api) => {
+        return (
+          !bases.has(api.base) &&
+          firewallTemplateReferences(api.auth).secrets.has(
+            AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME,
+          )
+        );
+      }))
+  ) {
+    throw new ConnectorCatalogRelationshipError(
+      "mcp-firewall-contract",
+      "Automatic OAuth requires one identifiable MCP resource for the account",
+    );
   }
 }
 
 function validateFirewallSemantics(artifact: CatalogValidationView): void {
   for (const connector of artifact.connectors) {
-    validateMcpFirewall(connector);
     const http =
       connector.firewall.kind === "mcp"
         ? connector.firewall.http
         : connector.firewall;
+    validateMcpFirewall(connector, http?.kind === "none" ? undefined : http);
     if (!http || http.kind === "none") {
       continue;
     }

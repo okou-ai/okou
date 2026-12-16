@@ -1,3 +1,7 @@
+import {
+  serviceResource,
+  onlyServiceRoutes,
+} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { BuiltinConnectorSearchItem } from "@okouai/api-contracts/contracts/connectors";
 import {
@@ -24,13 +28,11 @@ import { command } from "ccstate";
 
 import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
-import type {
-  ConnectorCatalogArtifactConnector,
-  ConnectorCatalogAuthMethod,
-} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { ConnectorCatalogAuthMethod } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   compactConnectorCatalogDefaultPolicy,
   connectorCatalogPermissionSummary,
+  type CatalogEntry,
   type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import { withToolPermissions } from "./connector-tool-policy";
@@ -76,18 +78,17 @@ export type AcceptedConnectorCatalogSnapshot = ConnectorCatalogRuntimeView;
  * immutable entries; catalog-wide reads build it from the accepted snapshot.
  */
 type CompatibleCatalogConnector = Pick<
-  ConnectorCatalogArtifactConnector,
+  CatalogEntry,
   "slug" | "authMethods" | "mcp"
 >;
 
 type CatalogPermissionConnector = Pick<
-  ConnectorCatalogArtifactConnector,
+  CatalogEntry,
   "slug" | "authMethods" | "mcp" | "label" | "icon"
 > & { readonly firewall: CatalogFirewall };
 
 export interface ConnectorCatalogSlugSource<
-  Connector extends CompatibleCatalogConnector =
-    ConnectorCatalogArtifactConnector,
+  Connector extends CompatibleCatalogConnector = CatalogEntry,
 > {
   readonly connectors: readonly Connector[];
   readonly filteredMethodKeys: ReadonlySet<string>;
@@ -443,7 +444,7 @@ function effectiveConnectors<
 }
 
 export function iconForCatalog(
-  connector: Pick<ConnectorCatalogArtifactConnector, "icon">,
+  connector: Pick<CatalogEntry, "icon">,
 ): PublicConnectorCatalogIcon {
   const key = connector.icon.key;
   if (!isConnectorCatalogIconKey(key)) {
@@ -516,6 +517,8 @@ function connectorCatalogItem(
     popularityIndex,
     effective.connector.slug,
   );
+  const { hasToolPolicy: _hasToolPolicy, ...permissionSummary } =
+    effective.connector.permissionSummary;
   return {
     slug: effective.connector.slug,
     label: effective.connector.label,
@@ -525,11 +528,9 @@ function connectorCatalogItem(
     ...(rank === Number.MAX_SAFE_INTEGER ? {} : { popularityRank: rank }),
     generation: [...effective.connector.generation],
     tags: [...effective.connector.tags],
-    ...(effective.connector.mcp === undefined
-      ? {}
-      : { mcp: { ...effective.connector.mcp } }),
+    mcp: serviceResource(effective.connector.mcp),
     authMethods: effective.authMethods.map(authMethodSummaryForCatalog),
-    permissionSummary: effective.connector.permissionSummary,
+    permissionSummary,
   };
 }
 
@@ -910,7 +911,11 @@ export function publicConnectorCatalogPermissionDetailFromSource(
   const entry = effective.find((connector) => {
     return connector.connector.slug === args.connectorSlug;
   });
-  if (!entry || entry.connector.mcp !== undefined) {
+  if (
+    !entry ||
+    (onlyServiceRoutes(entry.connector.mcp) &&
+      entry.connector.firewall.kind !== "mcp")
+  ) {
     return null;
   }
   const identity = {
@@ -923,7 +928,13 @@ export function publicConnectorCatalogPermissionDetailFromSource(
     return null;
   }
   if (firewall.kind === "mcp") {
-    return withToolPermissions(identity, firewall, args.grantsByName);
+    return withToolPermissions(
+      identity,
+      onlyServiceRoutes(entry.connector.mcp)
+        ? { ...firewall, http: undefined }
+        : firewall,
+      args.grantsByName,
+    );
   }
   const permissions = deriveConnectorCatalogFirewallPermissions(
     firewall.config.apis,

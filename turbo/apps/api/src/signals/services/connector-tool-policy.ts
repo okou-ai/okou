@@ -3,8 +3,10 @@ import { command } from "ccstate";
 import { eq, ne, and, count, sql } from "drizzle-orm";
 import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
-import { eligiblePresets } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
-import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/v5";
+import {
+  eligiblePresets,
+  type ToolPolicy,
+} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import type { PublicConnectorCatalogPermissionDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import { db$ } from "../external/db";
 import {
@@ -13,24 +15,10 @@ import {
   type ToolView,
 } from "./connector-tool-route";
 
-// A personal grant records a previously verified name. Only a single server
-// can resolve that name locally when the catalog has no preset for it.
-export function knownToolServer(
-  policy: ToolPolicy,
-  name: string,
-  grant?: StoredToolRule | null,
-) {
-  const preset = Object.hasOwn(policy.permissions, name)
-    ? policy.permissions[name]
+export function presetServers(policy: ToolPolicy, name: string) {
+  return Object.hasOwn(policy.permissions, name)
+    ? policy.permissions[name]?.servers
     : undefined;
-  if (preset?.server) {
-    return preset.server;
-  }
-  if (!grant) {
-    return undefined;
-  }
-  const servers = Object.keys(policy.servers);
-  return servers.length === 1 ? servers[0] : undefined;
 }
 
 export type StoredToolRule = Pick<
@@ -43,11 +31,8 @@ export function effectiveToolRule(
   rule: StoredToolRule | null | undefined,
   at: Date,
 ) {
-  const preset = knownToolServer(view.policy, name);
-  if (
-    !Object.hasOwn(view.policy.servers, server) ||
-    (preset && preset !== server)
-  ) {
+  const preset = presetServers(view.policy, name)?.includes(server);
+  if (!Object.hasOwn(view.policy.servers, server)) {
     return "unavailable";
   }
   if (rule && (!rule.expiresAt || rule.expiresAt > at)) {

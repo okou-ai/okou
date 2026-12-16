@@ -31,10 +31,12 @@ import {
   validateElicitationContent,
   type McpElicitationResult,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
-import { toolNameSchema } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import { mcpElicitations as forms } from "@okouai/db/schema/mcp-elicitation";
 import { userPermissionGrantExpiresInSchema } from "@okouai/api-contracts/validators/user-permission-grants";
-import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import {
+  productAllowsTool,
+  toolNameSchema,
+} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { publishConnectorPermissionChanges$ } from "./connector-permissions.service";
 import { connectorPermissionMutationSql } from "./connector-permissions-sql";
@@ -92,6 +94,7 @@ type ToolForm = Infer<typeof toolFormSchema>;
 export function permissionPrompt(
   slug: string,
   name: string,
+  server: string,
   account: string,
   input: PendingToolCall["arguments"],
 ) {
@@ -106,7 +109,9 @@ export function permissionPrompt(
         slug +
         " to use " +
         name +
-        " across your accounts and chats? This request uses " +
+        " across your accounts and chats? This applies to all routes with this name. This request uses server " +
+        server +
+        " with " +
         account +
         ".\n" +
         JSON.stringify(input).slice(0, 1200),

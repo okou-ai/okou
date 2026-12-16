@@ -1,3 +1,8 @@
+import {
+  serviceServers,
+  serviceResource,
+} from "../connector-catalog/artifacts/mcp-endpoint";
+import { matchFirewallRequestDecision } from "../firewall-rule-matcher";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
@@ -125,7 +130,9 @@ describe("Catalog v5", () => {
       return e.firewall.kind === "http" && e.mcp !== undefined;
     });
     if (!direct) throw new Error("Missing service connector");
-    expect(direct.mcp?.endpoint).toBe("https://mcp.plaud.ai/mcp");
+    expect(serviceServers(direct.mcp)[0]?.endpoint).toBe(
+      "https://mcp.plaud.ai/mcp",
+    );
     expect(() => {
       return validateCatalogV5Candidate({
         pointer,
@@ -161,8 +168,8 @@ describe("Catalog v5", () => {
       },
     });
     expect(stored.mcp).toStrictEqual({
-      transport: "streamable-http",
-      endpoint,
+      servers: [{ id: "primary", transport: "streamable-http", endpoint }],
+      hasHttp: false,
     });
     expect(stored.firewall).toMatchObject({
       kind: "http",
@@ -179,6 +186,49 @@ describe("Catalog v5", () => {
     });
     expect(stored.skill.kind).toBe("bundled");
     expect(stored.permissionSummary.hasPermissions).toBe(false);
+  });
+
+  it("keeps automatic OAuth bound to its authenticated server alongside public routes", () => {
+    const entry = catalog().connectors.find((c) => {
+      return c.slug === "plaud-mcp";
+    });
+    const authenticated = {
+      id: "notes",
+      transport: "streamable-http",
+      endpoint: "https://mcp.plaud.ai/mcp?region=eu",
+      auth: {
+        headers: { Authorization: "Bearer ${{ secrets.MCP_ACCESS_TOKEN }}" },
+      },
+      permissions: "service",
+    };
+    const other = {
+      ...authenticated,
+      id: "help",
+      endpoint: "https://mcp.plaud.ai/help",
+      auth: {},
+    };
+    const firewall = {
+      servers: [other, authenticated],
+      apis: [{ base: "https://docs.plaud.ai", auth: {}, permissions: [] }],
+      categories: null,
+      defaultAllowed: null,
+      defaultUnknownPolicy: "deny",
+      billable: false,
+    };
+    const stored = prepare({ ...entry, firewall });
+    expect(serviceResource(stored.mcp ?? undefined)?.endpoint).toBe(
+      authenticated.endpoint,
+    );
+    expect(serviceServers(stored.mcp)).toHaveLength(2);
+    expect(() => {
+      return prepare({
+        ...entry,
+        firewall: {
+          ...firewall,
+          servers: [authenticated, { ...other, auth: authenticated.auth }],
+        },
+      });
+    }).toThrow("relationship-mismatch");
   });
 
   it("accepts an unauthenticated service only with explicit service access", () => {
@@ -200,7 +250,7 @@ describe("Catalog v5", () => {
         },
       ],
     };
-    expect(prepare(publicService).mcp?.endpoint).toBe(
+    expect(serviceServers(prepare(publicService).mcp)[0]?.endpoint).toBe(
       "https://mcp.plaud.ai/mcp",
     );
     const server = {
@@ -231,14 +281,15 @@ describe("Catalog v5", () => {
         slides: { endpoint: "https://slidesmcp.googleapis.com/mcp/v1" },
       },
       permissions: {
-        read_doc: { server: "docs", defaultPolicy: "allow" },
-        update_slides: { server: "slides", defaultPolicy: "deny" },
+        read_doc: { servers: ["docs"], defaultPolicy: "allow" },
+        update_slides: { servers: ["slides"], defaultPolicy: "deny" },
       },
     });
     fixture.firewall.servers.reverse();
     expect(prepare(fixture)).toStrictEqual(stored);
     expect(stored.authMethods).toStrictEqual(fixture.authMethods);
     expect(stored.permissionSummary).toStrictEqual({
+      hasToolPolicy: true,
       hasPermissions: true,
       permissionCount: 2,
       hasCategories: false,
@@ -270,9 +321,9 @@ describe("Catalog v5", () => {
     expect(stored.permissionSummary.permissionCount).toBe(3);
     expect(stored.firewall).toMatchObject({
       permissions: {
-        read_doc: { defaultPolicy: "allow", server: "docs" },
+        read_doc: { defaultPolicy: "allow", servers: ["docs"] },
         archive: { defaultPolicy: "deny" },
-        update_slides: { defaultPolicy: "deny", server: "slides" },
+        update_slides: { defaultPolicy: "deny", servers: ["slides"] },
       },
     });
     const projected = projectRunnerConnectorFirewall({
@@ -402,7 +453,94 @@ describe("Catalog v5", () => {
     }).toThrow("public-leakage");
   });
 
-  it("rejects ambiguous routes, missing policies and multiple direct service routes", () => {
+  it("routes multiple HTTP APIs, direct services and same-name tools on one account", () => {
+    const entry = toolEntry();
+    const docs = toolServer("docs", "read_doc", "allow");
+    const slides = toolServer("slides", "read_doc", "allow");
+    const files = {
+      ...toolServer("files", "unused", "deny"),
+      permissions: "service",
+    };
+    const tasks = {
+      ...toolServer("tasks", "unused", "deny"),
+      permissions: "service",
+    };
+    const firewall = {
+      servers: [files, slides, tasks, docs],
+      apis: ["https://api.ahrefs.com", "https://api2.ahrefs.com"].map(
+        (base) => {
+          return {
+            base,
+            auth: docs.auth,
+            permissions: [{ name: "read_doc", rules: ["GET /docs"] }],
+          };
+        },
+      ),
+      billable: false,
+      categories: null,
+      defaultAllowed: ["read_doc"],
+      defaultUnknownPolicy: "deny",
+    };
+    const stored = prepare({ ...entry, firewall });
+    expect(stored.permissionSummary.permissionCount).toBe(1);
+    expect(stored.firewall).toMatchObject({
+      permissions: {
+        read_doc: { defaultPolicy: "allow", servers: ["docs", "slides"] },
+      },
+    });
+    expect(
+      serviceServers(stored.mcp).map(({ id }) => {
+        return id;
+      }),
+    ).toStrictEqual(["files", "tasks"]);
+    const projected = projectRunnerConnectorFirewall({
+      ...stored,
+      slug: entry.slug,
+    });
+    expect(
+      projected?.apis.map(({ base }) => {
+        return base;
+      }),
+    ).toStrictEqual([
+      ...firewall.apis.map(({ base }) => {
+        return base;
+      }),
+      files.endpoint,
+      tasks.endpoint,
+    ]);
+    const policies = {
+      [entry.slug]: {
+        allow: ["read_doc"],
+        deny: [],
+        ask: [],
+        unknownPolicy: "deny",
+      },
+    };
+    for (const { endpoint } of [files, tasks]) {
+      expect(
+        matchFirewallRequestDecision([projected], "POST", endpoint, policies)
+          .kind,
+      ).toBe("allow");
+    }
+    expect(
+      matchFirewallRequestDecision(
+        [projected],
+        "POST",
+        "https://api.ahrefs.com/unknown",
+        policies,
+      ).kind,
+    ).toBe("block");
+    firewall.servers.reverse();
+    expect(prepare({ ...entry, firewall })).toStrictEqual(stored);
+    const serviceOnly = prepare({
+      ...entry,
+      firewall: { servers: [tasks, files] },
+    });
+    expect(serviceServers(serviceOnly.mcp)).toHaveLength(2);
+    expect(serviceOnly.permissionSummary.hasPermissions).toBe(false);
+  });
+
+  it("rejects duplicate server identities, conflicting defaults and missing policies", () => {
     const entry = toolEntry();
     const docs = toolServer("docs", "read_doc", "allow");
     const slides = toolServer("slides", "update_slides", "deny");
@@ -412,10 +550,9 @@ describe("Catalog v5", () => {
       [],
       [docs, { ...slides, id: docs.id }],
       [docs, { ...slides, endpoint: docs.endpoint }],
-      [docs, { ...slides, permissions }],
-      [direct, slides],
-      [slides, direct],
-      [direct, { ...slides, permissions: "service" }],
+      [docs, toolServer("slides", "read_doc", "deny")],
+      [direct, { ...slides, id: docs.id }],
+      [slides, { ...direct, endpoint: slides.endpoint }],
       [{ ...docs, id: undefined }],
       [{ ...docs, id: "constructor" }],
       [{ ...docs, endpoint: "http://docs.example.com" }],

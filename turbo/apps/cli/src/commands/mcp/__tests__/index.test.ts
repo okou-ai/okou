@@ -344,6 +344,96 @@ describe("okou mcp command", () => {
     },
   );
 
+  it("routes a shared tool name to the selected server on a mixed connector", async () => {
+    const { account, bodies } = stubAccountTool(() => {
+      return HttpResponse.json({ kind: "completed", result: { content: [] } });
+    });
+    const target = { kind: "builtin" as const, connectorSlug: account.slug };
+    const direct = runMcpConnector({ ...account, target, server: "documents" });
+    server.use(
+      http.get("http://localhost:3000/api/mcp-connectors", () => {
+        return HttpResponse.json({
+          connectors: [
+            direct,
+            {
+              ...direct,
+              server: "notes",
+              endpoint: "https://mcp.example.test/notes",
+            },
+          ],
+          toolConnectors: [
+            {
+              ...direct,
+              server: undefined,
+              endpoint: undefined,
+              transport: "okou",
+            },
+          ],
+        });
+      }),
+    );
+    const seen = stubMcpServer({
+      era: "modern",
+      pages: [[{ name: "search", inputSchema: { type: "object" } }]],
+    });
+    const call = [
+      "node",
+      "okou",
+      "call",
+      "gmail",
+      "search",
+      "--input",
+      "{}",
+      "--json",
+    ];
+    await mcpCommand.parseAsync(call);
+    expect(outputText(consoleLog)).toContain("--server");
+    expect(seen).toHaveLength(0);
+    expect(bodies).toHaveLength(0);
+    await mcpCommand.parseAsync([...call, "--server", "documents"]);
+    expect(
+      seen.map(({ method }) => {
+        return method;
+      }),
+    ).toContain("tools/call");
+    expect(bodies).toHaveLength(0);
+    await mcpCommand.parseAsync([...call, "--server", "mail"]);
+    expect(bodies).toStrictEqual([
+      {
+        ...account,
+        action: "call",
+        toolName: "search",
+        arguments: {},
+        server: "mail",
+      },
+    ]);
+  });
+
+  it("keeps server IDs on same-name tools and forwards the list filter", async () => {
+    const tools = ["messages", "drafts"].map((serverId) => {
+      return {
+        name: "search",
+        server: serverId,
+        permission: "allowed",
+        inputSchema: { type: "object" },
+      };
+    });
+    const { account, bodies } = stubAccountTool(() => {
+      return HttpResponse.json({ kind: "list", tools });
+    });
+    const list = ["node", "okou", "list-tools", "gmail", "--json"];
+    await mcpCommand.parseAsync(list);
+    expect(JSON.parse(outputText(consoleLog))).toStrictEqual({
+      connectorSlug: "gmail",
+      tools,
+    });
+    await mcpCommand.parseAsync([...list, "--server", "drafts"]);
+    expect(bodies).toStrictEqual([
+      { ...account, action: "list" },
+      { ...account, action: "list", server: "drafts" },
+    ]);
+  });
+
   it("preserves a mediated tool error in the standard JSON error envelope", async () => {
     const result = {
       content: [{ type: "text", text: "Rejected" }],

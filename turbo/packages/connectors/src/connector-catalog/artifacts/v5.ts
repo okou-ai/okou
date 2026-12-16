@@ -5,7 +5,6 @@ import {
   record,
   string,
   union,
-  enum as zEnum,
   type infer as Infer,
 } from "zod";
 import {
@@ -15,73 +14,47 @@ import {
   validSkillStorage,
   connectorCatalogArtifactSchema,
   type ConnectorCatalogArtifact,
-  type ConnectorCatalogArtifactConnector,
 } from "./artifacts";
 import {
-  connectorMcpSchema,
   connectorSourceSchema,
   validateConnectorProtocolSemantics,
 } from "./source";
 
 import { attempt } from "../safe";
+import { automaticMcpRuntimeFirewallAuthKind } from "./mcp-auth";
 import { firewallAuthSchema } from "./firewall";
 import { deriveConnectorCatalogFirewallPermissions } from "./relationships";
-import { mcpEndpointFirewallBase } from "./mcp-endpoint";
-import { productAllowsTool } from "./tool-policy";
+import {
+  catalogMcpSchema,
+  namedServerSchema,
+  mcpEndpointFirewallBase,
+} from "./mcp-endpoint";
+import {
+  productAllowsTool,
+  toolNameSchema,
+  toolAuthorization,
+  toolPresetSchema,
+  type ToolPolicy,
+} from "./tool-policy";
 
 export const CATALOG_V5 = 5;
 export const CATALOG_V5_ACTIVE_KEY = "connectors/v5/active.json";
 
-const serverId = string()
-  .regex(/^[a-z][a-z0-9_-]{0,63}$/u)
-  .refine((id) => {
-    return !Object.hasOwn(Object.prototype, id);
-  });
-export const toolNameSchema = string()
-  .regex(/^[A-Za-z0-9_.-]{1,128}$/u)
-  .refine((name) => {
-    return (
-      name !== "all" &&
-      name !== "__unknown__" &&
-      !Object.hasOwn(Object.prototype, name)
-    );
-  });
-
-const preset = object({
-  defaultPolicy: zEnum(["allow", "deny"]),
-  description: string().min(1).max(2048).optional(),
-  category: string().min(1).max(128).optional(),
-}).strict();
-
 const toolPermissions = object({
   defaultUnknownPolicy: literal("deny"),
-  tools: record(toolNameSchema, preset).refine((tools) => {
+  tools: record(toolNameSchema, toolPresetSchema).refine((tools) => {
     return Object.keys(tools).length > 0;
   }),
 }).strict();
 
-// The API may inject only the selected account's access token. Compile the
-// declared Authorization scheme and runtime alias without reading any secret.
-function toolAuthorization(template: string) {
-  const match =
-    /^([A-Za-z][A-Za-z0-9._~-]*) \$\{\{ *secrets\.([A-Z][A-Z0-9_]*) *\}\}$/u.exec(
-      template,
-    );
-  const scheme = match?.[1];
-  const environmentName = match?.[2];
-  return scheme && environmentName ? { scheme, environmentName } : null;
-}
-
-const server = connectorMcpSchema.extend({ id: serverId });
-const serviceServer = server.extend({
-  // The v4 firewall description is optional and may differ from the label.
+const serviceServer = namedServerSchema.extend({
   description: httpFirewallSchema.shape.config.shape.description,
   auth: firewallAuthSchema.refine((auth) => {
     return auth.base === undefined;
   }),
   permissions: literal("service"),
 });
-const toolServer = server.extend({
+const toolServer = namedServerSchema.extend({
   auth: object({
     headers: object({ Authorization: string() }).strict(),
   }).strict(),
@@ -113,7 +86,7 @@ function validProtocol({ firewall, authMethods }: Protocol): boolean {
   const checked = attempt(() => {
     return validateConnectorProtocolSemantics({
       authMethods,
-      mcp: firewall.servers?.[0],
+      hasMcp: firewall.servers !== undefined,
     });
   });
   return !("error" in checked);
@@ -150,7 +123,7 @@ function httpPresets(firewall: Infer<typeof http>) {
   return deriveConnectorCatalogFirewallPermissions(firewall.apis).map(
     ({ name, description }) => {
       const category = firewall.categories?.byPermission[name];
-      const permission: Infer<typeof preset> = {
+      const permission: Infer<typeof toolPresetSchema> = {
         defaultPolicy: !allowed || allowed.has(name) ? "allow" : "deny",
         ...(description ? { description } : {}),
         ...(category ? { category } : {}),
@@ -165,17 +138,13 @@ function validFirewall({ firewall, authMethods }: Protocol): boolean {
   const defaults = new Map("apis" in firewall ? httpPresets(firewall) : []);
   const ids = new Set<string>();
   const endpoints = new Set<string>();
-  const tools = new Set<string>();
   for (const target of firewall.servers) {
-    // A service-level server uses the existing single-resource OAuth transport.
-    if (target.permissions === "service") {
-      return firewall.servers.length === 1 && !("apis" in firewall);
-    }
     if (ids.has(target.id) || endpoints.has(target.endpoint)) {
       return false;
     }
     ids.add(target.id);
     endpoints.add(target.endpoint);
+    if (target.permissions === "service") continue;
     const auth = toolAuthorization(target.auth.headers.Authorization);
     if (
       !auth ||
@@ -187,12 +156,9 @@ function validFirewall({ firewall, authMethods }: Protocol): boolean {
     }
     for (const [name, tool] of Object.entries(target.permissions.tools)) {
       const existing = defaults.get(name);
-      if (
-        tools.has(name) ||
-        (existing && existing.defaultPolicy !== tool.defaultPolicy)
-      )
+      if (existing && existing.defaultPolicy !== tool.defaultPolicy)
         return false;
-      tools.add(name);
+      defaults.set(name, tool);
     }
   }
   return true;
@@ -232,23 +198,8 @@ export const catalogV5Schema = object({
 
 export type CatalogV5Connector = Infer<typeof connectorArtifactV5Schema>;
 
-// Only prepared entries contain lookup tables. The published catalog has
-// exactly one declaration for each server, credential binding and tool.
-export interface ToolPolicy {
-  kind: "mcp";
-  servers: Record<
-    string,
-    Infer<typeof connectorMcpSchema> & {
-      auth: NonNullable<ReturnType<typeof toolAuthorization>>;
-    }
-  >;
-  http?: Infer<typeof httpFirewallSchema>;
-  // One preset per permission name. Only MCP tools have a server binding.
-  permissions: Record<string, Infer<typeof preset> & { server?: string }>;
-}
-
 type PreparedConnector = Omit<CatalogV5Connector, "firewall"> & {
-  mcp?: ConnectorCatalogArtifactConnector["mcp"];
+  mcp?: Infer<typeof catalogMcpSchema>;
   firewall:
     | Infer<typeof noFirewallSchema>
     | Infer<typeof httpFirewallSchema>
@@ -281,13 +232,60 @@ function prepareHttp(
   };
 }
 
+type Service = Infer<typeof serviceServer>;
+
+function prepareNetwork(firewall: Protocol["firewall"], services: Service[]) {
+  // Only the network matcher strips queries from the service URLs.
+  const routes = services.map(({ endpoint, auth }) => {
+    return { base: mcpEndpointFirewallBase(endpoint), auth, permissions: [] };
+  });
+  if ("apis" in firewall) {
+    return prepareHttp({ ...firewall, apis: [...firewall.apis, ...routes] });
+  }
+  if (!services.length) return undefined;
+  const description =
+    services.length === 1 ? services[0]?.description : undefined;
+  return {
+    kind: "http" as const,
+    billable: false,
+    config: { ...(description ? { description } : {}), apis: routes },
+    categories: null,
+    defaultAllowed: null,
+    defaultUnknownPolicy: "allow" as const,
+  };
+}
+
+function prepareServices(services: Service[], hasHttp: boolean) {
+  if (!services.length) return undefined;
+  const oauth = services.filter(({ auth }) => {
+    return automaticMcpRuntimeFirewallAuthKind(auth) === "oauth";
+  });
+  return {
+    servers: services.map(({ id, endpoint, transport }) => {
+      return { id, endpoint, transport };
+    }),
+    hasHttp,
+    ...(services.length > 1 && oauth.length === 1 && oauth[0]
+      ? { oauthServer: oauth[0].id }
+      : {}),
+  };
+}
+
 function prepareConnector({
   firewall,
   ...entry
 }: CatalogV5Connector): PreparedConnector {
-  const http = "apis" in firewall ? prepareHttp(firewall) : undefined;
-  if (!firewall.servers) {
-    return { ...entry, firewall: http ?? { kind: "none" } };
+  const targets = [...(firewall.servers ?? [])].sort((a, b) => {
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  const services = targets.filter((target): target is Service => {
+    return target.permissions === "service";
+  });
+  const mcp = prepareServices(services, "apis" in firewall);
+  const network = prepareNetwork(firewall, services);
+  const connector = { ...entry, ...(mcp ? { mcp } : {}) };
+  if (targets.length === services.length) {
+    return { ...connector, firewall: network ?? { kind: "none" } };
   }
   const policy: ToolPolicy = {
     kind: "mcp",
@@ -295,37 +293,11 @@ function prepareConnector({
     permissions: Object.fromEntries(
       "apis" in firewall ? httpPresets(firewall) : [],
     ),
-    ...(http ? { http } : {}),
+    ...(network ? { http: network } : {}),
   };
-  for (const target of firewall.servers) {
+  for (const target of targets) {
+    if (target.permissions === "service") continue;
     const { endpoint, transport, id } = target;
-    if (target.permissions === "service") {
-      // Keep the full OAuth resource, including its query. Only the network
-      // matcher uses a query-free base. No tool server gets this projection.
-      return {
-        ...entry,
-        mcp: { endpoint, transport },
-        firewall: {
-          kind: "http",
-          billable: false,
-          config: {
-            ...(target.description === undefined
-              ? {}
-              : { description: target.description }),
-            apis: [
-              {
-                base: mcpEndpointFirewallBase(endpoint),
-                auth: target.auth,
-                permissions: [],
-              },
-            ],
-          },
-          categories: null,
-          defaultAllowed: null,
-          defaultUnknownPolicy: "allow",
-        },
-      };
-    }
     const auth = toolAuthorization(target.auth.headers.Authorization);
     if (!auth) throw new Error("Invalid MCP access-token template");
     policy.servers[id] = { endpoint, transport, auth };
@@ -337,11 +309,11 @@ function prepareConnector({
       policy.permissions[name] = {
         ...policy.permissions[name],
         ...tool,
-        server: id,
+        servers: [...(policy.permissions[name]?.servers ?? []), id],
       };
     }
   }
-  return { ...entry, firewall: policy };
+  return { ...connector, firewall: policy };
 }
 
 export function prepareCatalogV5(artifact: Infer<typeof catalogV5Schema>) {

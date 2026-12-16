@@ -6,10 +6,8 @@ import {
   type ConnectorAuthProviderMethodContract,
   type ConnectorAuthProviderRegistrationCapability,
 } from "../auth-providers/connector-auth";
-import type {
-  ConnectorCatalogArtifactConnector,
-  ConnectorCatalogAuthMethod,
-} from "./artifacts/artifacts";
+import type { CatalogEntry } from "./entry-columns";
+import type { ConnectorCatalogAuthMethod } from "./artifacts/artifacts";
 import type { ConnectorCatalogCompatibilityReason } from "./contracts";
 
 const COMPATIBILITY_REASON_ORDER = [
@@ -21,7 +19,7 @@ const COMPATIBILITY_REASON_ORDER = [
   "missing-platform-configuration",
 ] as const satisfies readonly ConnectorCatalogCompatibilityReason[];
 
-const EXECUTABLE_CAPABILITY_EVALUATOR_VERSION = 5;
+const EXECUTABLE_CAPABILITY_EVALUATOR_VERSION = 6;
 
 export interface ExecutableCapabilityState {
   readonly digest: string;
@@ -213,16 +211,12 @@ function hasUnapprovedConfigurationIdentity(
 }
 
 function evaluateMethod(args: {
-  readonly unsupportedProtocol: boolean;
   readonly method: ConnectorCatalogAuthMethod;
   readonly registration:
     ConnectorAuthProviderRegistrationCapability | undefined;
   readonly configuredNames: ReadonlySet<string>;
 }): ConnectorCatalogCompatibilityReason[] {
   const reasons = new Set<ConnectorCatalogCompatibilityReason>();
-  if (args.unsupportedProtocol) {
-    reasons.add("unsupported-protocol");
-  }
   addProviderReasons(reasons, args.method, args.registration);
 
   if (!hasExecutableAuthShape(args.method)) {
@@ -252,12 +246,9 @@ function evaluateMethod(args: {
 }
 
 export function evaluateConnectorCatalogCompatibility(args: {
-  // Only identity, auth methods and MCP presence affect compatibility.
+  // All routes on a connector share its registered account methods.
   readonly artifact: {
-    readonly connectors: readonly Pick<
-      ConnectorCatalogArtifactConnector,
-      "slug" | "authMethods" | "mcp"
-    >[];
+    readonly connectors: readonly Pick<CatalogEntry, "slug" | "authMethods">[];
   };
   readonly capability: ExecutableCapabilityState;
 }) {
@@ -272,16 +263,6 @@ export function evaluateConnectorCatalogCompatibility(args: {
   const filtered = args.artifact.connectors.flatMap((connector) => {
     return connector.authMethods.flatMap((method) => {
       const reasons = evaluateMethod({
-        unsupportedProtocol:
-          connector.mcp !== undefined &&
-          !(
-            method.revoke.kind === "none" &&
-            ((method.grant.kind === "none" && method.access.kind === "none") ||
-              (method.grant.kind === "manual" &&
-                method.access.kind === "static") ||
-              (method.grant.kind === "automatic" &&
-                method.access.kind === "automatic"))
-          ),
         method,
         registration: registrations.get(
           registrationKey(connector.slug, method.id),

@@ -1,3 +1,4 @@
+import { onlyServiceRoutes } from "./artifacts/mcp-endpoint";
 import type { HttpFirewall } from "./artifacts/artifacts";
 import { deriveConnectorCatalogFirewallPermissions } from "./artifacts/relationships";
 import type { CatalogValidationConnector } from "./artifacts/v5";
@@ -8,6 +9,7 @@ export type CatalogEntry = CatalogValidationConnector;
 export type CatalogFirewall = CatalogEntry["firewall"];
 
 export interface ConnectorCatalogPermissionSummary {
+  readonly hasToolPolicy?: true;
   readonly hasPermissions: boolean;
   readonly permissionCount: number;
   readonly hasCategories: boolean;
@@ -68,6 +70,7 @@ export function connectorCatalogPermissionSummary({
   if (firewall.kind === "mcp") {
     const presets = eligiblePresets(slug, firewall);
     return {
+      hasToolPolicy: true,
       hasPermissions: presets.length > 0,
       permissionCount: presets.length,
       hasCategories: presets.some(([, tool]) => {
@@ -78,7 +81,7 @@ export function connectorCatalogPermissionSummary({
       }),
     };
   }
-  if (mcp !== undefined || firewall.kind === "none") {
+  if (onlyServiceRoutes(mcp) || firewall.kind === "none") {
     return {
       hasPermissions: false,
       permissionCount: 0,

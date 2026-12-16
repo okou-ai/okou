@@ -17,7 +17,7 @@ import {
   resourceUnavailable,
 } from "../../lib/error";
 import {
-  knownToolServer,
+  presetServers,
   effectiveToolRule,
   toolRulesWhere,
   type StoredToolRule,
@@ -51,6 +51,9 @@ function ok(body: ToolResult) {
 const unavailable = notFound(
   "Tool or selected account is unavailable for this Run",
 );
+const ambiguous = conflict(
+  "Multiple MCP servers offer this tool. Specify --server <id> to select one.",
+);
 const stale = conflict(
   "Tool access changed or the confirmation is unavailable. Check the outcome before any new call.",
 );
@@ -63,7 +66,7 @@ const failed = providerUnavailable(
 
 function describeTools(
   slug: string,
-  tools: Map<string, DiscoveredTool>,
+  tools: DiscoveredTool[],
   view: ToolView,
   rules: readonly StoredToolRule[],
 ) {
@@ -75,7 +78,7 @@ function describeTools(
   );
   return ok({
     kind: "list",
-    tools: [...tools.values()].flatMap(({ tool, server }) => {
+    tools: tools.flatMap(({ tool, server }) => {
       const rule = effectiveToolRule(
         view,
         { name: tool.name, server },
@@ -88,6 +91,7 @@ function describeTools(
       return [
         {
           name: tool.name,
+          server,
           description: tool.description,
           inputSchema: json().parse(tool.inputSchema),
           permission:
@@ -108,11 +112,58 @@ interface ToolContext {
   accountLabel: string;
 }
 
+function requestedView(
+  view: ToolView,
+  request: ToolRequest,
+): ToolView | undefined {
+  if (request.action === "resume" || request.server === undefined) {
+    return view;
+  }
+  const { server } = request;
+  const target = Object.hasOwn(view.policy.servers, server)
+    ? view.policy.servers[server]
+    : undefined;
+  if (!target) {
+    return undefined;
+  }
+  return { ...view, policy: { ...view.policy, servers: { [server]: target } } };
+}
+
+function resumedDecision(previous: ToolContinuation | null, view: ToolView) {
+  if (
+    !previous ||
+    previous.state.binding !== view.binding ||
+    previous.state.catalogHash !== view.catalogHash
+  ) {
+    return stale;
+  }
+  return refused(previous.answer) ? ok({ kind: "refused" }) : undefined;
+}
+
+function resolveServer(
+  view: ToolView,
+  name: string,
+  requested: string | undefined,
+  grant: StoredToolRule | null,
+) {
+  const declared = presetServers(view.policy, name);
+  if (requested) {
+    // A name on another server does not establish that this server has it.
+    return declared?.includes(requested) ? requested : undefined;
+  }
+  if (declared) {
+    return declared.length > 1 ? ambiguous : declared[0];
+  }
+  // A verified personal name can be resolved locally only on a single server.
+  const routes = Object.keys(view.policy.servers);
+  return grant && routes.length === 1 ? routes[0] : undefined;
+}
+
 function resolveCall(
   { owner, view, previous }: ToolContext,
   request: ToolRequest,
   grant: StoredToolRule | null,
-): ToolCall | typeof unavailable | null {
+): ToolCall | typeof unavailable | typeof ambiguous | null {
   if (request.action === "list") {
     return null;
   }
@@ -127,13 +178,22 @@ function resolveCall(
   ) {
     return unavailable;
   }
+  const server =
+    previous?.state.server ??
+    resolveServer(
+      view,
+      toolName,
+      request.action === "call" ? request.server : undefined,
+      grant,
+    );
+  if (typeof server === "object") {
+    return server;
+  }
   return {
     slug,
     connectionId,
     toolName,
-    // A continuation already has a verified server in the encrypted request.
-    server:
-      previous?.state.server ?? knownToolServer(view.policy, toolName, grant),
+    server,
     arguments: input,
     binding: view.binding,
     catalogHash: view.catalogHash,
@@ -160,7 +220,13 @@ const requestPermission$ = command(
         chat,
         {
           ...invocation,
-          prompt: permissionPrompt(slug, toolName, accountLabel, input),
+          prompt: permissionPrompt(
+            slug,
+            toolName,
+            invocation.server,
+            accountLabel,
+            input,
+          ),
         },
         signal,
       ),
@@ -202,6 +268,9 @@ const executeTool$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (selected === "ambiguous") {
+      return ambiguous;
+    }
     if (!selected) {
       return unavailable;
     }
@@ -255,7 +324,7 @@ const executeTool$ = command(
             ...outcome,
             payload: {
               ...outcome.payload,
-              toolContext: [slug, toolName, accountLabel].join(" · "),
+              toolContext: [slug, toolName, server, accountLabel].join(" · "),
             },
           },
         },
@@ -296,7 +365,11 @@ export const runConnectorTool$ = command(
     if (!run) {
       return unavailable;
     }
-    const { view, grant, chatThreadId } = run;
+    const { grant, chatThreadId } = run;
+    const view = requestedView(run.view, request);
+    if (!view) {
+      return unavailable;
+    }
     const chat = chatThreadId ? { orgId, userId, chatThreadId } : null;
     const previous =
       request.action === "resume" && chat
@@ -304,18 +377,9 @@ export const runConnectorTool$ = command(
         : null;
     signal.throwIfAborted();
     if (request.action === "resume") {
-      if (!previous) {
-        return stale;
-      }
-      const { state, answer } = previous;
-      if (
-        state.binding !== view.binding ||
-        state.catalogHash !== view.catalogHash
-      ) {
-        return stale;
-      }
-      if (refused(answer)) {
-        return ok({ kind: "refused" });
+      const decision = resumedDecision(previous, view);
+      if (decision) {
+        return decision;
       }
     }
     const context = {

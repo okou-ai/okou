@@ -164,20 +164,26 @@ function notionProvider() {
               ttlMs: 0,
               cacheScope: "private",
               tools: [
-                {
-                  name:
-                    params.service === "comments"
-                      ? "read_comment"
-                      : "read_page",
-                  inputSchema: { type: "object" },
-                },
+                ...(params.service === "comments"
+                  ? [{ name: "read_comment", inputSchema: { type: "object" } }]
+                  : []),
+                { name: "read_page", inputSchema: { type: "object" } },
+                { name: "find", inputSchema: { type: "object" } },
               ],
             });
           }
           case "tools/call": {
             return reply({
               resultType: "complete",
-              content: [{ type: "text", text: message.params?.name }],
+              content: [
+                {
+                  type: "text",
+                  text:
+                    params.service === "comments"
+                      ? "comments"
+                      : message.params?.name,
+                },
+              ],
             });
           }
           default: {

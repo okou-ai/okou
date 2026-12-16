@@ -2579,6 +2579,26 @@ function hasMissingFirewallVariables(args: {
   });
 }
 
+function matchesBuiltinMcpService(
+  snapshot: ConnectorRuntimeAuthSelection,
+  body: FirewallAuthBody,
+): boolean {
+  const match = body.matchedFirewall;
+  if (!match?.connectorSlug) {
+    return false;
+  }
+  if (!match.base) {
+    return snapshot.serverFirewalls.isMcp(match.connectorSlug);
+  }
+  return (
+    snapshot.connectors
+      .get(match.connectorSlug)
+      ?.services.some(({ endpoint }) => {
+        return mcpEndpointFirewallBase(endpoint) === match.base;
+      }) ?? false
+  );
+}
+
 /** MCP aliases are local to the explicitly matched account, never global Run
  * secret owners. A caller-owned alias or another connector's alias must not
  * override this account's proxy credentials. */
@@ -2594,8 +2614,7 @@ function bindMatchedBuiltinMcpSecrets(args: {
   const connectorSlug = args.body.matchedFirewall?.connectorSlug;
   if (
     connectorSlug === undefined ||
-    !args.connectorCatalogSnapshot.connectors.get(connectorSlug)
-      ?.catalogConnector.mcp
+    !matchesBuiltinMcpService(args.connectorCatalogSnapshot, args.body)
   ) {
     return args.body;
   }
@@ -2674,8 +2693,7 @@ const prepareFirewallConnectorBindings$ = command(
     }
     if (
       matchedConnectorSlug !== undefined &&
-      args.connectorCatalogSnapshot.connectors.get(matchedConnectorSlug)
-        ?.catalogConnector.mcp !== undefined
+      matchesBuiltinMcpService(args.connectorCatalogSnapshot, args.body)
     ) {
       const matchedAccess = connectorAccessBySlug.get(matchedConnectorSlug);
       if (
@@ -3842,12 +3860,7 @@ function requestedAutomaticMcpCatalogAuth(args: {
   if (connectorSlug === undefined || matchedBase === undefined) {
     return null;
   }
-  const mcpEndpoint =
-    args.snapshot.connectors.get(connectorSlug)?.catalogConnector.mcp?.endpoint;
-  if (
-    mcpEndpoint === undefined ||
-    matchedBase !== mcpEndpointFirewallBase(mcpEndpoint)
-  ) {
+  if (!matchesBuiltinMcpService(args.snapshot, args.body)) {
     return null;
   }
   const currentCatalogApi = args.snapshot.serverFirewalls
@@ -3934,8 +3947,7 @@ const prepareNonCustomFirewallAuth$ = command(
     // the lease before reading the account so slow resolution cannot extend it.
     const builtinMcpExpiresAt =
       connectorSlug !== undefined &&
-      connectorCatalogSnapshot.connectors.get(connectorSlug)?.catalogConnector
-        .mcp !== undefined
+      matchesBuiltinMcpService(connectorCatalogSnapshot, args.body)
         ? currentSecond() + BUILTIN_MCP_AUTH_LEASE_SECONDS
         : null;
     if (

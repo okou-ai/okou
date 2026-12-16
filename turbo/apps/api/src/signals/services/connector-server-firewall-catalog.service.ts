@@ -1,3 +1,4 @@
+import { onlyServiceRoutes } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { isDeepStrictEqual } from "node:util";
 
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
@@ -566,7 +567,7 @@ export function createAcceptedConnectorServerFirewallCatalogFromConnectors(args:
       return entries.has(connectorSlug);
     },
     isMcp: (connectorSlug) => {
-      return entries.get(connectorSlug)?.connector.mcp !== undefined;
+      return onlyServiceRoutes(entries.get(connectorSlug)?.connector.mcp);
     },
     getRuntimeFirewall: (connectorSlug) => {
       const entry = entries.get(connectorSlug);

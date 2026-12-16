@@ -37,7 +37,9 @@ import { mcpElicitationPayloadSchema } from "../validators/mcp-elicitation";
 import { connectorSlugSchema } from "./connector-identity";
 const c = initContract();
 
+const serverId = string().regex(/^[a-z][a-z0-9_-]{0,63}$/u);
 export const mcpConnectorSchema = object({
+  server: serverId.optional(),
   ...connectorAccountFieldMetadataSchema.shape,
   target: connectorAccountTargetSchema,
   connectionId: uuid(),
@@ -54,16 +56,21 @@ export type McpConnector = zInfer<typeof mcpConnectorSchema>;
 // A mediated tool descriptor has no Runner-accessible endpoint. Older
 // clients ignore this collection and continue using service-level MCP.
 const toolConnectorSchema = mcpConnectorSchema
-  .omit({ endpoint: true })
+  .omit({ endpoint: true, server: true })
   .extend({ transport: literal("okou") });
 export type ToolConnector = zInfer<typeof toolConnectorSchema>;
 const account = { slug: connectorSlugSchema, connectionId: uuid() };
 const toolName = string().min(1).max(128);
 export const toolRequestSchema = discriminatedUnion("action", [
-  strictObject({ ...account, action: literal("list") }),
+  strictObject({
+    ...account,
+    action: literal("list"),
+    server: serverId.optional(),
+  }),
   strictObject({
     ...account,
     action: literal("call"),
+    server: serverId.optional(),
     toolName,
     // Reserve half of the encrypted invocation for provider state, the
     // confirmation schema and account binding before dispatching a call.
@@ -116,6 +123,7 @@ export const toolResultSchema = discriminatedUnion("kind", [
     tools: array(
       object({
         name: toolName,
+        server: serverId,
         description: string().optional(),
         inputSchema: json(),
         permission: zEnum(["allowed", "requestable"]),

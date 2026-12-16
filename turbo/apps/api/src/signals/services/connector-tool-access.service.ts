@@ -1,3 +1,4 @@
+import { servingCatalogCondition } from "./catalog-generation";
 import { command, computed, type Computed } from "ccstate";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { ToolConnector } from "@okouai/api-contracts/contracts/mcp-connectors";
@@ -83,7 +84,7 @@ export function runToolConnectors(scope$: Computed<Promise<Run>>) {
           inArray(connectors.id, accounts),
         ),
       )
-      .where(eq(connectorCatalog.schemaVersion, 5));
+      .where(servingCatalogCondition());
     return rows.flatMap(({ slug, id, name }): ToolConnector[] => {
       return ids[slug] === id
         ? [
@@ -165,9 +166,7 @@ export const runningToolAccount$ = command(
           ? sql`false`
           : and(toolRulesWhere(owner), eq(grants.permission, name)),
       )
-      .where(
-        and(eq(connectorCatalog.schemaVersion, 5), selectedAccount(owner)),
-      );
+      .where(and(servingCatalogCondition(), selectedAccount(owner)));
     if (row?.firewall.kind !== "mcp" || !row.binding) {
       return null;
     }
@@ -215,7 +214,7 @@ export const currentToolDecision$ = command(
       )
       .where(
         and(
-          eq(connectorCatalog.schemaVersion, 5),
+          servingCatalogCondition(),
           eq(connectorCatalog.hash, view.catalogHash),
           sql`${currentBinding(owner)}=${view.binding}`,
           sql`${connectors.updatedAt}::text=${stateRevision}`,

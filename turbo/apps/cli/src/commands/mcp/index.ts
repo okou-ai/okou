@@ -52,7 +52,11 @@ import {
   resolveMcpToolInput,
   readMcpInputFile,
 } from "./input";
-import { listRunMcpConnectors, resolveRunMcpConnector } from "./run-connectors";
+import {
+  listRunMcpConnectors,
+  resolveRunMcpConnector,
+  resolveRunMcpConnectors,
+} from "./run-connectors";
 
 const CHAT_THREAD_ID_SCHEMA = uuid();
 const MAX_SCHEMA_FILE_BYTES = 64 * 1024;
@@ -61,7 +65,11 @@ interface JsonOptions {
   readonly json?: boolean;
 }
 
-interface CallOptions extends JsonOptions {
+interface ServerOptions extends JsonOptions {
+  readonly server?: string;
+}
+
+interface CallOptions extends ServerOptions {
   readonly input?: string;
   readonly inputFile?: string;
   readonly elicitationId?: string;
@@ -338,7 +346,10 @@ async function emitPendingElicitation(args: {
     handleError(saved, "Unable to save the pending MCP form");
   }
 
-  const resumeCommand = `okou mcp call ${shellQuoteArg(args.connector.slug)} ${shellQuoteArg(args.toolName)} --elicitation-id ${requestId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>']`;
+  const selector = args.connector.server
+    ? " --server " + shellQuoteArg(args.connector.server)
+    : "";
+  const resumeCommand = `okou mcp call ${shellQuoteArg(args.connector.slug)} ${shellQuoteArg(args.toolName)}${selector} --elicitation-id ${requestId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>']`;
   const nextStep =
     "Return actionUrl verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn. When the user responds, run resumeCommand with their chosen action and content.";
 
@@ -452,6 +463,9 @@ async function callAccountTool(
     options.elicitationContent !== undefined
   )
     throw new Error("Only the signed-in member can answer this confirmation");
+  if (options.elicitationId && options.server !== undefined) {
+    throw new Error("A saved confirmation already identifies its MCP server");
+  }
   const account = {
     slug: connector.slug,
     connectionId: connector.connectionId,
@@ -467,6 +481,7 @@ async function callAccountTool(
       : toolRequestSchema.parse({
           ...account,
           action: "call",
+          server: options.server,
           arguments: await resolveMcpToolInput(options),
         });
   const result = await runAccountTool(request, options.timeout);
@@ -513,6 +528,7 @@ const listCommand = new Command()
           connectionId: connector.connectionId,
           displayName: connector.displayName,
           transport: connector.transport,
+          server: connector.transport === "okou" ? undefined : connector.server,
           endpoint:
             connector.transport === "okou" ? undefined : connector.endpoint,
           runtimeAvailable: connector.runtimeAvailable,
@@ -561,6 +577,7 @@ const listCommand = new Command()
             status.padEnd(statusWidth),
             connector.transport,
             connector.endpoint ?? "Okou API",
+            ...(connector.server ? ["--server " + connector.server] : []),
           ].join("  "),
         );
       }
@@ -574,51 +591,61 @@ const listToolsCommand = new Command()
     "<selector>",
     "MCP connector slug, custom UUID, or unique display name; builtin: and custom: prefixes accepted",
   )
+  .option("--server <id>", "List tools on one MCP server")
   .option("--json", "Print compact JSON")
   .action(
-    withErrorHandler(async (connectorSlug: string, options: JsonOptions) => {
-      const connector = await resolveRunMcpConnector(connectorSlug);
-      if (connector.transport === "okou") {
-        const response = await runAccountTool(
-          {
-            action: "list",
-            slug: connector.slug,
-            connectionId: connector.connectionId,
-          },
-          DEFAULT_TIMEOUT_SECONDS,
-        );
-        if (response.kind !== "list")
-          throw new Error("Unexpected MCP tool list response");
+    withErrorHandler(async (connectorSlug: string, options: ServerOptions) => {
+      const routes = await resolveRunMcpConnectors(
+        connectorSlug,
+        options.server,
+      );
+      const tools = [];
+      for (const route of routes) {
+        if (route.transport === "okou") {
+          const response = await runAccountTool(
+            {
+              action: "list",
+              slug: route.slug,
+              connectionId: route.connectionId,
+              server: options.server,
+            },
+            DEFAULT_TIMEOUT_SECONDS,
+          );
+          if (response.kind !== "list")
+            throw new Error("Unexpected MCP tool list response");
+          tools.push(...response.tools);
+        } else {
+          const result = await listMcpTools(route, DEFAULT_TIMEOUT_SECONDS);
+          printCleanupWarning(result.cleanupWarning);
+          for (const tool of result.value)
+            tools.push({ ...tool, server: route.server });
+        }
+      }
+      const slug = routes[0]?.slug;
+      if (
+        options.json ||
+        routes.some((route) => {
+          return route.transport === "okou";
+        })
+      ) {
         console.log(
           JSON.stringify(
-            { connectorSlug: connector.slug, tools: response.tools },
+            { connectorSlug: slug, tools },
             null,
             options.json ? undefined : 2,
           ),
         );
         return;
       }
-      const result = await listMcpTools(connector, DEFAULT_TIMEOUT_SECONDS);
-      printCleanupWarning(result.cleanupWarning);
-
-      if (options.json) {
-        console.log(
-          JSON.stringify({
-            connectorSlug: connector.slug,
-            tools: result.value,
-          }),
-        );
+      if (tools.length === 0) {
+        console.log(chalk.dim(`MCP connector "${slug}" exposes no tools`));
         return;
       }
-      if (result.value.length === 0) {
+      for (const tool of tools) {
+        const selector = tool.server ? " --server " + tool.server : "";
         console.log(
-          chalk.dim(`MCP connector "${connector.slug}" exposes no tools`),
+          chalk.cyan(`Tool: ${JSON.stringify(tool.name)}${selector}`),
         );
-        return;
-      }
-
-      for (const tool of result.value) {
-        console.log(chalk.cyan(`Tool: ${JSON.stringify(tool.name)}`));
         if (tool.description !== undefined) {
           console.log(`  Description: ${JSON.stringify(tool.description)}`);
         }
@@ -655,6 +682,7 @@ const callCommand = new Command()
     "MCP connector slug, custom UUID, or unique display name; builtin: and custom: prefixes accepted",
   )
   .argument("<tool-name>", "Exact MCP tool name")
+  .option("--server <id>", "Select the MCP server by its catalog ID")
   .addOption(inputOption)
   .addOption(inputFileOption)
   .addOption(elicitationIdOption)
@@ -678,7 +706,10 @@ const callCommand = new Command()
       async (connectorSlug: string, toolName: string, options: CallOptions) => {
         let clientFailureCode = "connector_resolution_failed";
         try {
-          const connector = await resolveRunMcpConnector(connectorSlug);
+          const connector = await resolveRunMcpConnector(
+            connectorSlug,
+            options,
+          );
           clientFailureCode = "invalid_input";
           if (connector.transport === "okou") {
             await callAccountTool(connector, toolName, options);
@@ -825,6 +856,7 @@ Examples:
 Notes:
   - Select by full slug, custom UUID, builtin:<selector>, custom:<selector>, or an exact unique display name
   - Run MCP commands inside a Run with an allowed account in this Chat
+  - Use --server <id> from list-tools to select a server when names overlap
   - Runner applies endpoint policy and injects credentials for direct MCP connections
   - For Okou-managed tools the API checks permissions and calls the provider. Resume a signed-in user's decision with --elicitation-id alone
   - Successful call JSON is the raw MCP result; failed --json calls use a stable error envelope

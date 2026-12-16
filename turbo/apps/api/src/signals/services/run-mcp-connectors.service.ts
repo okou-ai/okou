@@ -104,14 +104,13 @@ function builtinMcpConnectors(
     // as if it had never been authorized.
     return admitted.flatMap((row): McpRuntimeConnector[] => {
       const connector = getConnectorRuntimeConnector(snapshot, row.slug);
-      const mcp = connector?.catalogConnector.mcp;
       const runtimeMethod = connector?.methods.get(row.authMethod);
       // Filter expected unavailable capabilities before resolving credentials.
       // Neither a current default nor another available method can replace this
       // exact account admitted to the Run.
       if (
         connector === undefined ||
-        mcp === undefined ||
+        !connector.services.length ||
         runtimeMethod?.executable !== true ||
         !builtinConnectorCredentialStorageIsCompatible({
           runtimeMethod,
@@ -129,17 +128,18 @@ function builtinMcpConnectors(
           tokenExpiresAt: row.tokenExpiresAt,
           now: nowDate(),
         }) === "available";
-      return [
-        {
+      return connector.services.map((mcp): McpRuntimeConnector => {
+        return {
           target: { kind: "builtin", connectorSlug: row.slug },
+          ...(mcp.id ? { server: mcp.id } : {}),
           connectionId: row.id,
           slug: row.slug,
           displayName: connector.catalogConnector.label,
           transport: mcp.transport,
           endpoint: mcp.endpoint,
           runtimeAvailable,
-        },
-      ];
+        };
+      });
     });
   });
 }

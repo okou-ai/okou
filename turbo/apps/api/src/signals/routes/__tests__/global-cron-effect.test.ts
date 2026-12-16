@@ -1672,6 +1672,18 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected a v5-only tool connector");
     }
     const account = { slug: notion.slug, connectionId: notion.connectionId };
+    const direct = await accept(api.list({ headers: agent }), [200]);
+    expect(direct.body.connectors).toStrictEqual(
+      expect.arrayContaining(
+        ["notes", "tasks"].map((id) => {
+          return expect.objectContaining({
+            ...account,
+            server: id,
+            endpoint: "https://mcp.notion.com/" + id,
+          });
+        }),
+      ),
+    );
     const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
     );
@@ -1736,6 +1748,12 @@ describe("Connector tool catalog promotion", () => {
       tools: expect.arrayContaining([
         expect.objectContaining({
           name: "read_page",
+          server: "pages",
+          permission: "requestable",
+        }),
+        expect.objectContaining({
+          name: "read_page",
+          server: "comments",
           permission: "requestable",
         }),
         expect.objectContaining({
@@ -1759,12 +1777,22 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
-    const readPage = {
+    const ambiguous = {
       ...account,
       action: "call" as const,
       toolName: "read_page",
       arguments: {},
     };
+    await accept(api.tools({ headers: agent, body: ambiguous }), [409]);
+    await accept(
+      api.tools({ headers: agent, body: { ...ambiguous, toolName: "find" } }),
+      [409],
+    );
+    await accept(
+      api.tools({ headers: agent, body: { ...ambiguous, server: "missing" } }),
+      [404],
+    );
+    const readPage = { ...ambiguous, server: "pages" };
     const pending = await accept(
       api.tools({ headers: agent, body: readPage }),
       [200],
@@ -1813,14 +1841,67 @@ describe("Connector tool catalog promotion", () => {
     expect(auth.body).toMatchObject({
       headers: { Authorization: "Bearer notion-access-token" },
     });
-    // The catalog pins read_page to the pages server. A comments outage is unrelated.
+    // Each direct transport resolves the selected account without relying
+    // on a global environment alias supplied by the HTTP client.
+    for (const [index, id] of ["notes", "tasks"].entries()) {
+      const directAuth = await createFirewallApi(context).requestFirewallAuth(
+        { authorization: "Bearer " + run.execution.firewallToken },
+        {
+          authHeaders: {
+            Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
+          },
+          matchedFirewall: {
+            name: notion.slug,
+            connectorSlug: notion.slug,
+            sourceId: notion.connectionId,
+            apiId: "api-" + (index + 2),
+            base: "https://mcp.notion.com/" + id,
+            routingVariables: {},
+          },
+        },
+        [200],
+      );
+      expect(directAuth.body).toMatchObject({
+        headers: { Authorization: "Bearer notion-access-token" },
+      });
+    }
+    const otherRoute = await accept(
+      api.tools({ headers: agent, body: { ...readPage, server: "comments" } }),
+      [200],
+    );
+    expect(otherRoute.body).toMatchObject({
+      kind: "completed",
+      result: { content: [{ text: "comments" }] },
+    });
+    // Resuming on pages does not consult comments, even after granting the shared name.
     server.use(
       http.post("https://mcp.notion.com/comments", () => {
         return new HttpResponse(null, { status: 503 });
       }),
     );
+    const onlyPages = await accept(
+      api.tools({
+        headers: agent,
+        body: { ...account, action: "list", server: "pages" },
+      }),
+      [200],
+    );
+    expect(onlyPages.body).toMatchObject({
+      tools: [
+        { name: "read_page", server: "pages", permission: "allowed" },
+        { name: "find", server: "pages", permission: "requestable" },
+      ],
+    });
     const page = await accept(
-      api.tools({ headers: agent, body: readPage }),
+      api.tools({
+        headers: agent,
+        body: {
+          ...account,
+          action: "resume",
+          toolName: "read_page",
+          requestId: pending.body.requestId,
+        },
+      }),
       [200],
     );
     expect(page.body).toMatchObject({

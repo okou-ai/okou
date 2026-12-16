@@ -157,6 +157,13 @@ function catalogs() {
           defaultUnknownPolicy: "deny",
           apis: [
             {
+              base: "https://files.notion.com",
+              auth: tokenAuth("NOTION_TOKEN"),
+              permissions: [
+                { name: "read_content", rules: ["GET /files/{id}"] },
+              ],
+            },
+            {
               base: "https://api.notion.com",
               auth: tokenAuth("NOTION_TOKEN"),
               permissions: [
@@ -166,6 +173,15 @@ function catalogs() {
             },
           ],
           servers: [
+            ...["tasks", "notes"].map((id) => {
+              return {
+                id,
+                transport: "streamable-http",
+                endpoint: "https://mcp.notion.com/" + id,
+                auth: tokenAuth("NOTION_TOKEN"),
+                permissions: "service",
+              };
+            }),
             {
               id: "comments",
               transport: "streamable-http",
@@ -173,7 +189,10 @@ function catalogs() {
               auth: tokenAuth("NOTION_TOKEN", "Token"),
               permissions: {
                 defaultUnknownPolicy: "deny",
-                tools: { read_comment: { defaultPolicy: "allow" } },
+                tools: {
+                  read_comment: { defaultPolicy: "allow" },
+                  read_page: { defaultPolicy: "deny" },
+                },
               },
             },
             {

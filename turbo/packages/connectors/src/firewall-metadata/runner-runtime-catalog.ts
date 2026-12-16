@@ -1,3 +1,8 @@
+import {
+  mcpEndpointFirewallBase,
+  serviceServers,
+  onlyServiceRoutes,
+} from "../connector-catalog/artifacts/mcp-endpoint";
 import { createHash } from "node:crypto";
 import type { CatalogValidationConnector } from "../connector-catalog/artifacts/v5";
 import { connectorCatalogFirewallConfig } from "../connector-catalog/artifacts/relationships";
@@ -84,6 +89,26 @@ export function projectRunnerConnectorFirewall(
     return projected;
   }
 
+  // The HTTP unknown-endpoint policy must not deny a declared service.
+  // Compile its exact Streamable HTTP methods only in the Runner projection,
+  // outside the editable permission index and stored grants.
+  if (!onlyServiceRoutes(connector.mcp)) {
+    const bases = new Set(
+      serviceServers(connector.mcp).map(({ endpoint }) => {
+        return mcpEndpointFirewallBase(endpoint);
+      }),
+    );
+    for (const api of projected.apis) {
+      if (bases.has(api.base)) {
+        api.permissions = [
+          {
+            name: "service:" + api.base,
+            rules: ["POST /", "GET /", "DELETE /"],
+          },
+        ];
+      }
+    }
+  }
   const placeholders = { ...projected.placeholders };
   for (const name of extractSecretNamesFromApis(firewall.apis)) {
     placeholders[name] ??= connectorCredentialPlaceholder(connector.slug, name);

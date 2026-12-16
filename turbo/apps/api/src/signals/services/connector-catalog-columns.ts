@@ -1,3 +1,4 @@
+import { catalogMcpSchema } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { toolPolicyCondition } from "./connector-tool-route";
 import { servingCatalogCondition } from "./catalog-generation";
 import {
@@ -8,9 +9,11 @@ import {
   catalogHttpFirewallSchema,
   httpFirewallSchema,
   connectorCatalogArtifactConnectorSchema,
-  type ConnectorCatalogArtifactConnector,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import type { ConnectorCatalogPermissionSummary } from "@okouai/connectors/connector-catalog/entry-columns";
+import type {
+  CatalogEntry,
+  ConnectorCatalogPermissionSummary,
+} from "@okouai/connectors/connector-catalog/entry-columns";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { asc, eq, sql } from "drizzle-orm";
 import {
@@ -29,7 +32,7 @@ import {
 // Narrow projections share the required column contract with the writer.
 const entry = connectorCatalogEntries;
 
-const { slug, authMethods, label, mcp } =
+const { slug, authMethods, label } =
   connectorCatalogArtifactConnectorSchema.shape;
 // Runs need the policy kind, never a tool inventory or the API's server map.
 const runFirewall = discriminatedUnion("kind", [
@@ -40,7 +43,7 @@ const runFirewall = discriminatedUnion("kind", [
 export const runCatalogEntrySchema = object({
   slug,
   authMethods,
-  mcp: mcp.unwrap().nullable(),
+  mcp: catalogMcpSchema.nullable(),
   label,
   firewall: runFirewall,
   skillSourceVersionId: string().nullable(),
@@ -55,7 +58,7 @@ const httpFirewall = sql`case when ${toolPolicyCondition}
 export const connectorCatalogCompatibilityColumns = Object.freeze({
   slug: entry.slug,
   authMethods: entry.authMethods,
-  // v4 and prepared v5 both expose only a direct service endpoint here.
+  // Only direct service descriptors are visible to the Runner.
   mcp: entry.mcp,
 });
 
@@ -130,7 +133,7 @@ export function hasPreparedConnectorCatalogSkill(
 }
 
 export type ConnectorCatalogResolutionConnector = Omit<
-  ConnectorCatalogArtifactConnector,
+  CatalogEntry,
   "skill" | "firewall"
 > & {
   readonly skillSourceVersionId: string | null;
@@ -171,7 +174,7 @@ export function acceptedCatalogEntriesReadPlan(catalogDigest: string) {
 }
 
 type CompatibilityConnector = Pick<
-  ConnectorCatalogArtifactConnector,
+  CatalogEntry,
   "slug" | "authMethods" | "mcp"
 >;
 
@@ -181,12 +184,12 @@ export type ConnectorCatalogRuntimeConnector = Pick<
 >;
 
 export type ConnectorCatalogSearchConnector = Pick<
-  ConnectorCatalogArtifactConnector,
+  CatalogEntry,
   "slug" | "authMethods" | "mcp" | "label" | "description"
 >;
 
 export type ConnectorCatalogDisplayConnector = Pick<
-  ConnectorCatalogArtifactConnector,
+  CatalogEntry,
   | "slug"
   | "label"
   | "description"

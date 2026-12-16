@@ -218,7 +218,10 @@ export function validSkillStorage(
 export const connectorCatalogArtifactConnectorSchema =
   artifactConnectorFields.superRefine((connector, context) => {
     try {
-      validateConnectorProtocolSemantics(connector);
+      validateConnectorProtocolSemantics({
+        authMethods: connector.authMethods,
+        hasMcp: connector.mcp !== undefined,
+      });
     } catch {
       context.addIssue({
         code: "custom",

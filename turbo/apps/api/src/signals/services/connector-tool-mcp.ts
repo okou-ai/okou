@@ -7,7 +7,7 @@ import {
   type JSONObject,
 } from "@modelcontextprotocol/client";
 import { json } from "zod";
-import { toolNameSchema } from "@okouai/connectors/connector-catalog/artifacts/v5";
+import { toolNameSchema } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
   mcpElicitationPayloadSchema,
   type McpElicitationResult,
@@ -107,8 +107,9 @@ export async function discoverConnectorTools(
   clients: Client[],
   signal: AbortSignal,
 ) {
-  const discovered = new Map<string, DiscoveredTool>();
+  const discovered: DiscoveredTool[] = [];
   for (const [server, target] of Object.entries(view.policy.servers)) {
+    const names = new Set<string>();
     const client = await connectToolServer(target, token, clients, signal);
     const cursors = new Set<string>();
     let cursor: string | undefined;
@@ -122,10 +123,11 @@ export async function discoverConnectorTools(
       );
       for (const tool of page.tools) {
         const name = toolNameSchema.parse(tool.name);
-        if (discovered.has(name) || discovered.size >= 2000) {
+        if (names.has(name) || discovered.length >= 2000) {
           throw new Error("Ambiguous MCP tool inventory");
         }
-        discovered.set(name, {
+        names.add(name);
+        discovered.push({
           tool,
           server,
           client,
@@ -153,7 +155,10 @@ export async function selectConnectorTool(
   if (server === undefined) {
     // Verify a new personal tool or disambiguate a name across servers.
     const tools = await discoverConnectorTools(view, token, clients, signal);
-    return tools.get(toolName);
+    const matches = tools.filter(({ tool }) => {
+      return tool.name === toolName;
+    });
+    return matches.length > 1 ? "ambiguous" : matches[0];
   }
   const target = view.policy.servers[server];
   if (!target) {

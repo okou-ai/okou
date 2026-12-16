@@ -572,8 +572,12 @@ function validateAuthMethodSemantics(args: {
 export function validateConnectorSourceSemantics(args: {
   readonly connectorSlug: string;
   readonly source: ConnectorSource;
+  readonly hasMcp?: boolean;
 }): void {
-  validateConnectorProtocolSemantics(args.source);
+  validateConnectorProtocolSemantics({
+    authMethods: args.source.authMethods,
+    hasMcp: args.hasMcp ?? args.source.mcp !== undefined,
+  });
   assertUnique({
     values: args.source.authMethods.map((authMethod) => {
       return authMethod.id;
@@ -644,7 +648,7 @@ function validateAutomaticTokenStorage(
 
 /** Protocol declarations are explicit; slug suffixes have no consumer meaning. */
 export function validateConnectorProtocolSemantics(args: {
-  readonly mcp?: ConnectorSource["mcp"];
+  readonly hasMcp: boolean;
   readonly authMethods: readonly ConnectorProtocolAuthMethod[];
 }): void {
   for (const method of args.authMethods) {
@@ -660,7 +664,7 @@ export function validateConnectorProtocolSemantics(args: {
       continue;
     }
     if (
-      args.mcp === undefined ||
+      !args.hasMcp ||
       method.client !== undefined ||
       method.revoke.kind !== "none" ||
       method.access.kind !== method.grant.kind

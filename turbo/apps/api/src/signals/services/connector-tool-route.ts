@@ -1,4 +1,5 @@
-import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/v5";
+import { servingCatalogCondition } from "./catalog-generation";
+import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import {
   connectorCatalog,
   connectorCatalogEntries as entries,
@@ -48,6 +49,6 @@ export function runnerCredentialsAllowed(slug: string): SQL {
     select 1 from ${connectorCatalog}
     join ${entries} on ${entries.hash} = ${connectorCatalog.hash}
     where ${entries.slug} = ${slug} and not ${httpPolicyCondition}
-      and ${connectorCatalog.schemaVersion} = 5
+      and ${servingCatalogCondition()}
   )`;
 }
