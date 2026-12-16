@@ -7,6 +7,7 @@ import {
   computerDirectoryPath$,
   computersEnabled$,
 } from "../../signals/computers.ts";
+import { ComputerVersion } from "./computer-version.tsx";
 import { NodeActions } from "./remote-node-actions.tsx";
 import { dashboardConnection$ } from "../../signals/remote-node.ts";
 import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
@@ -1449,6 +1450,30 @@ function DeviceChatButton({
   ) : null;
 }
 
+function ComputerIdentityWithVersion({
+  children,
+  device,
+  sidebar,
+  host,
+}: {
+  readonly children: ReactNode;
+  readonly device: RemoteDeviceDirectoryItem;
+  readonly sidebar: boolean | undefined;
+  readonly host: ReturnType<typeof useDeviceHost>;
+}) {
+  if (!sidebar || !device.software) {
+    return children;
+  }
+  return (
+    <div className="flex min-w-0 flex-1 flex-col items-stretch @lg:flex-row @lg:items-center">
+      {children}
+      <div className="flex max-w-full flex-wrap items-center gap-1 pb-2 pl-13 @lg:pb-0 @lg:pl-2">
+        <ComputerVersion device={device} online={host?.status === "online"} />
+      </div>
+    </div>
+  );
+}
+
 function DeviceCardContent({
   device,
   row,
@@ -1480,22 +1505,28 @@ function DeviceCardContent({
   params.set("sidebar", "1");
   return (
     <>
-      {sidebar && host?.status === "offline" ? (
-        <OfflineNode name={device.displayName} lastSeen={host.lastSeenAt}>
-          {identity}
-        </OfflineNode>
-      ) : sidebar && paired?.kind === "desktop" ? (
-        <Link
-          pathname={directoryPath}
-          options={{ searchParams: params }}
-          aria-current={paired.id === selected ? "true" : undefined}
-          className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          {identity}
-        </Link>
-      ) : (
-        identity
-      )}
+      <ComputerIdentityWithVersion
+        device={device}
+        sidebar={sidebar}
+        host={host}
+      >
+        {sidebar && host?.status === "offline" ? (
+          <OfflineNode name={device.displayName} lastSeen={host.lastSeenAt}>
+            {identity}
+          </OfflineNode>
+        ) : sidebar && paired?.kind === "desktop" ? (
+          <Link
+            pathname={directoryPath}
+            options={{ searchParams: params }}
+            aria-current={paired.id === selected ? "true" : undefined}
+            className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {identity}
+          </Link>
+        ) : (
+          identity
+        )}
+      </ComputerIdentityWithVersion>
       <div
         className={cn(
           "flex items-center justify-end gap-1",

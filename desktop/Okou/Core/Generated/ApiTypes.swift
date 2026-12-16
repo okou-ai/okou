@@ -355,6 +355,36 @@ public struct EnabledFeatureSwitches: Codable, Equatable, Sendable {
 /// `GET /api/remote-devices/directory` success body.
 public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
   public struct DevicesElement: Codable, Equatable, Sendable {
+    public struct Software: Codable, Equatable, Sendable {
+      /// Known wire values are constants; unknown values decode with their raw string.
+      public struct Product: RawRepresentable, Codable, Hashable, Sendable {
+        public let rawValue: String
+
+        public init(rawValue: String) {
+          self.rawValue = rawValue
+        }
+
+        public static let desktop = Self(rawValue: "desktop")
+        public static let node = Self(rawValue: "node")
+
+        /// Every value the contract declared when this file was generated.
+        public static let knownValues: [Product] = [
+          .desktop,
+          .node,
+        ]
+      }
+
+      public let product: Product
+      public let version: String
+      public let supportsRemoteUpdate: Bool
+
+      public init(product: Product, version: String, supportsRemoteUpdate: Bool) {
+        self.product = product
+        self.version = version
+        self.supportsRemoteUpdate = supportsRemoteUpdate
+      }
+    }
+
     public struct ConnectionsElement: Codable, Equatable, Sendable {
       /// Known wire values are constants; unknown values decode with their raw string.
       public struct Kind: RawRepresentable, Codable, Hashable, Sendable {
@@ -620,6 +650,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let displayName: String
     public let accessAllowed: Bool
     public let accessExpiresAt: String?
+    public let software: Software?
     public let connections: [ConnectionsElement]
     public let sharing: Sharing?
     public let sharedWithMe: Bool?
@@ -637,6 +668,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       displayName: String,
       accessAllowed: Bool,
       accessExpiresAt: String?,
+      software: Software? = nil,
       connections: [ConnectionsElement],
       sharing: Sharing? = nil,
       sharedWithMe: Bool? = nil,
@@ -653,6 +685,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.displayName = displayName
       self.accessAllowed = accessAllowed
       self.accessExpiresAt = accessExpiresAt
+      self.software = software
       self.connections = connections
       self.sharing = sharing
       self.sharedWithMe = sharedWithMe
@@ -671,6 +704,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case displayName = "displayName"
       case accessAllowed = "accessAllowed"
       case accessExpiresAt = "accessExpiresAt"
+      case software = "software"
       case connections = "connections"
       case sharing = "sharing"
       case sharedWithMe = "sharedWithMe"
@@ -697,6 +731,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
             debugDescription: "accessExpiresAt is required"))
       }
       accessExpiresAt = try container.decodeIfPresent(String.self, forKey: .accessExpiresAt)
+      software = try container.decodeIfPresent(Software.self, forKey: .software)
       connections = try container.decode([ConnectionsElement].self, forKey: .connections)
       sharing = try container.decodeIfPresent(Sharing.self, forKey: .sharing)
       sharedWithMe = try container.decodeIfPresent(Bool.self, forKey: .sharedWithMe)
@@ -717,6 +752,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encode(displayName, forKey: .displayName)
       try container.encode(accessAllowed, forKey: .accessAllowed)
       try container.encode(accessExpiresAt, forKey: .accessExpiresAt)
+      try container.encodeIfPresent(software, forKey: .software)
       try container.encode(connections, forKey: .connections)
       try container.encodeIfPresent(sharing, forKey: .sharing)
       try container.encodeIfPresent(sharedWithMe, forKey: .sharedWithMe)

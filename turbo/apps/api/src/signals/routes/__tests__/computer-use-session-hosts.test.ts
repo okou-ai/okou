@@ -826,6 +826,7 @@ describe("Native Computer Use session authentication", () => {
           supportedCapabilities: [
             "node.tunnel.v2",
             "node.team.v1",
+            "node.update.v1",
             "node.resources.v1",
             "node.webrtc.v1",
             "node.webrtc.managed.v1",
@@ -1495,6 +1496,11 @@ describe("Native Computer Use session authentication", () => {
     signInDesktop(recipient);
     await expect(list()).resolves.toMatchObject({
       sharedWithMe: true,
+      software: {
+        product: "node",
+        version: "1.12.0",
+        supportsRemoteUpdate: false,
+      },
       ownerAccess: true,
       supportsResources: true,
       accessAllowed: false,
@@ -1508,6 +1514,10 @@ describe("Native Computer Use session authentication", () => {
         { service: "fs", action: "ask", expiresAt: null },
       ]),
     });
+    await accept(
+      devices.update({ headers, params, body: { currentVersion: "1.12.0" } }),
+      [404],
+    );
     await accept(
       devices.rename({ headers, params, body: { displayName: "Hijacked" } }),
       [404],

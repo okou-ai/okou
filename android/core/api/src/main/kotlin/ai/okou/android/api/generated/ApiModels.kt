@@ -18810,6 +18810,19 @@ object InputStatusSerializer : KSerializer<InputStatus> {
 }
 
 @Serializable
+enum class RemoteDeviceDirectoryDevicesItemSoftwareProduct {
+    @SerialName("desktop") DESKTOP,
+    @SerialName("node") NODE,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemSoftware(
+    val `product`: RemoteDeviceDirectoryDevicesItemSoftwareProduct,
+    val `version`: String,
+    val `supportsRemoteUpdate`: Boolean,
+)
+
+@Serializable
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
     @SerialName("ios") IOS,
@@ -18979,6 +18992,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `displayName`: String,
     val `accessAllowed`: Boolean,
     val `accessExpiresAt`: String?,
+    val `software`: RemoteDeviceDirectoryDevicesItemSoftware? = null,
     val `connections`: List<RemoteDeviceDirectoryDevicesItemConnectionsItem>,
     val `sharing`: RemoteDeviceDirectoryDevicesItemSharing? = null,
     val `sharedWithMe`: Boolean? = null,
