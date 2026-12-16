@@ -606,6 +606,11 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "Aucune autorisation active",
+      "error": "Impossible de charger les autorisations",
+      "noActions": "Aucune action autorisée sans approbation"
+    },
     "dates": {
       "today": "Aujourd’hui, {{date}}",
       "yesterday": "Hier, {{date}}"
@@ -700,6 +705,7 @@
     "tabs": {
       "all": "Toute l’activité",
       "connectors": "Connecteurs",
+      "permissions": "Autorisations actuelles",
       "remoteDevices": "Appareils distants"
     },
     "timeRanges": {

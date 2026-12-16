@@ -601,6 +601,11 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "有効な権限はありません",
+      "error": "権限を読み込めませんでした",
+      "noActions": "承認なしで実行できる操作はありません"
+    },
     "dates": {
       "today": "今日、{{date}}",
       "yesterday": "昨日、{{date}}"
@@ -695,6 +700,7 @@
     "tabs": {
       "all": "すべてのアクティビティ",
       "connectors": "コネクター",
+      "permissions": "現在の権限",
       "remoteDevices": "リモートデバイス"
     },
     "timeRanges": {

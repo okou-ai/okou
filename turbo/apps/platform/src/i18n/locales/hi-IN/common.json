@@ -602,6 +602,11 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "कोई सक्रिय अनुमति नहीं है",
+      "error": "अनुमतियाँ लोड नहीं हो सकीं",
+      "noActions": "बिना मंज़ूरी के किसी भी कार्रवाई की अनुमति नहीं है"
+    },
     "dates": {
       "today": "आज, {{date}}",
       "yesterday": "कल, {{date}}"
@@ -696,6 +701,7 @@
     "tabs": {
       "all": "सभी गतिविधियाँ",
       "connectors": "कनेक्टर्स",
+      "permissions": "मौजूदा अनुमतियाँ",
       "remoteDevices": "रिमोट डिवाइस"
     },
     "timeRanges": {

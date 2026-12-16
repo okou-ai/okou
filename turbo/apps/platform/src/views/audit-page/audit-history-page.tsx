@@ -35,6 +35,7 @@ import {
   mountAuditHistory$,
   retryAuditPage$,
   setAuditRunFilter$,
+  showAuditPermissions$,
   type AuditPageData,
 } from "../../signals/audit-page/audit-page-signals.ts";
 import {
@@ -54,6 +55,7 @@ import {
 } from "../okou-page/platform-assets.ts";
 import { runAuditCommand } from "./audit-shared.tsx";
 import { AuditResourceView } from "./audit-resource-view.tsx";
+import { AuditPermissions } from "./audit-permissions.tsx";
 import { AuditToolbar } from "./audit-toolbar.tsx";
 
 const SKELETON_ROWS = [0, 1, 2, 3, 4, 5] as const;
@@ -369,6 +371,7 @@ function AuditHistoryBody({
 export function AuditHistorySection() {
   const pageSignal = useGet(pageSignal$);
   const mount = useSet(mountAuditHistory$);
+  const permissions = useGet(showAuditPermissions$);
   const filters = useGet(auditFilters$);
   const observedResources = useGet(auditObservedResources$);
   const devicesLoadable = useLastLoadable(remoteDeviceDirectory$);
@@ -400,25 +403,29 @@ export function AuditHistorySection() {
   return (
     <div ref={mount} className="flex flex-col gap-6">
       <AuditToolbar filters={filters} resourceOptions={resourceOptions} />
-      <div aria-busy={isLoading}>
-        <AuditHistoryBody
-          pageData={pageData}
-          appended={appended}
-          preview={preview}
-          isError={isError}
-          filtered={hasActiveAuditFilters(filters)}
-          formatters={formatters}
-          onFilterByRun={(runId) => {
-            runAuditCommand(setRunFilter(runId, pageSignal));
-          }}
-          onRetry={() => {
-            runAuditCommand(retry(pageSignal));
-          }}
-          onClearFilters={() => {
-            runAuditCommand(clearFilters(pageSignal));
-          }}
-        />
-      </div>
+      {permissions ? (
+        <AuditPermissions formatters={formatters} />
+      ) : (
+        <div aria-busy={isLoading}>
+          <AuditHistoryBody
+            pageData={pageData}
+            appended={appended}
+            preview={preview}
+            isError={isError}
+            filtered={hasActiveAuditFilters(filters)}
+            formatters={formatters}
+            onFilterByRun={(runId) => {
+              runAuditCommand(setRunFilter(runId, pageSignal));
+            }}
+            onRetry={() => {
+              runAuditCommand(retry(pageSignal));
+            }}
+            onClearFilters={() => {
+              runAuditCommand(clearFilters(pageSignal));
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

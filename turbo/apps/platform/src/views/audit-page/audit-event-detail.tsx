@@ -65,7 +65,7 @@ function useCloseSettingsOnNavigate() {
   };
 }
 
-function ExpiryText({
+export function ExpiryText({
   expiresAt,
   formatters,
 }: {

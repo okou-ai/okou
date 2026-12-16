@@ -601,6 +601,11 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "활성 권한이 없습니다",
+      "error": "권한을 불러올 수 없습니다",
+      "noActions": "승인 없이 허용되는 작업이 없습니다"
+    },
     "dates": {
       "today": "오늘, {{date}}",
       "yesterday": "어제, {{date}}"
@@ -695,6 +700,7 @@
     "tabs": {
       "all": "전체 활동",
       "connectors": "커넥터",
+      "permissions": "현재 권한",
       "remoteDevices": "원격 기기"
     },
     "timeRanges": {
