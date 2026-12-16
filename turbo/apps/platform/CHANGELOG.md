@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1304.1](https://github.com/okou-ai/okou/compare/app-v0.1304.0...app-v0.1304.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **app:** rename newTemplate switch and fix HTML preview themes and inline images ([#56917](https://github.com/okou-ai/okou/issues/56917)) ([a164229](https://github.com/okou-ai/okou/commit/a1642296467f9a139fd0b824d727a38cc6c3fa1a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.978.1
+    * @okouai/ui bumped to 1.30.11
+
 ## [0.1304.0](https://github.com/okou-ai/okou/compare/app-v0.1303.0...app-v0.1304.0) (2026-12-16)
 
 

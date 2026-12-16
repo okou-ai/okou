@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.26](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.25...runner-lifecycle-v0.20.26) (2026-12-16)
+
+
+### Performance Improvements
+
+* **runner:** prioritize cold large home images under disk pressure ([#56879](https://github.com/okou-ai/okou/issues/56879)) ([d3cd48e](https://github.com/okou-ai/okou/commit/d3cd48ebfbdc4f68d38e95f0b7762715fe901125))
+
 ## [0.20.25](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.24...runner-lifecycle-v0.20.25) (2026-12-16)
 
 ## [0.20.24](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.23...runner-lifecycle-v0.20.24) (2026-12-16)
