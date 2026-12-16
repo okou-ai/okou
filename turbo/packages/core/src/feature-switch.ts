@@ -61,6 +61,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Browse posters, illustrations and custom image templates by category in the composer. Requires composerTrayCategories.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.WebsiteMotionPreviews]: {
     maintainer: "bingjie@okou.ai",
