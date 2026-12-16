@@ -1,4 +1,9 @@
 import { RemoteGuideButton } from "./remote-guide-button.tsx";
+import {
+  ComputerSectionHeader,
+  computerRowRadius,
+  computerSectionClassName,
+} from "./computer-section.tsx";
 import { auditEventsEnabled$ } from "../../signals/audit-page/audit-enabled.ts";
 import { encodeResourceKey } from "../../signals/audit-page/audit-page-model.ts";
 import { openAuditHistory$ } from "../../signals/audit-page/audit-page-signals.ts";
@@ -756,7 +761,10 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
         </RemoteDialogFooter>
       </DialogContent>
       {policy.error && (
-        <p role="alert" className="px-4 pb-2 text-xs text-destructive">
+        <p
+          role="alert"
+          className="col-span-full px-4 pb-2 text-xs text-destructive"
+        >
           {policy.error}
         </p>
       )}
@@ -1450,7 +1458,7 @@ function DirectoryIdentity({
     return online ? $.remoteDevices.online : $.remoteDevices.offline;
   });
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-2">
+    <span className="flex min-w-0 flex-1 items-center gap-3 py-3">
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-nested-fill text-muted-foreground">
         <Icon size={20} aria-hidden />
       </span>
@@ -1488,7 +1496,8 @@ function DirectoryIdentity({
                 aria-hidden
                 className={cn(
                   "size-1.5 rounded-full",
-                  online ? "bg-brand-text" : "bg-muted-foreground/60",
+                  // The product's live/online dot (see `useNodeSignal`).
+                  online ? "bg-emerald-500" : "bg-muted-foreground/60",
                 )}
               />
               {status}
@@ -1645,75 +1654,118 @@ function DirectoryActions({
   readonly offline: boolean;
   readonly keywords: string;
 }) {
+  if (sidebar) {
+    return (
+      <ComputerRowActions
+        device={device}
+        row={row}
+        showMenu={showMenu}
+        paired={paired}
+        directoryPath={directoryPath}
+        offline={offline}
+        keywords={keywords}
+      />
+    );
+  }
   return (
-    <div
-      className={cn(
-        "flex items-center justify-end gap-1",
-        sidebar && "w-full flex-wrap pb-2 @xl:w-auto @xl:pb-0",
-        !sidebar && "min-h-11 border-t border-border/50 py-1.5 pr-2 pl-5",
-      )}
-    >
+    <div className="flex min-h-11 items-center justify-end gap-1 border-t border-border/50 py-1.5 pr-2 pl-5">
       <DeviceChatButton device={device} />
-      {sidebar && (
-        <div className="grid grid-cols-2 gap-1 @xl:w-17">
-          {paired?.kind === "desktop" && !offline && (
-            <NodeActions device={device} connection={paired} time={row.time}>
-              {(tab, Icon, label) => {
-                return (
-                  <TooltipProvider key={tab} delay={200}>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <Link
-                            pathname={directoryPath}
-                            options={{
-                              searchParams: new URLSearchParams({
-                                ...directoryParams,
-                                ...(keywords ? { keywords } : {}),
-                                [tab]: paired.id,
-                                sidebar: "1",
-                              }),
-                            }}
-                            aria-label={label}
-                            className={buttonVariants({
-                              variant: "quiet",
-                              size: "icon-sm",
-                              className:
-                                tab === "desktop"
-                                  ? "col-start-2"
-                                  : "col-start-1",
-                            })}
-                          >
-                            <Icon size={16} aria-hidden />
-                          </Link>
-                        }
-                      />
-                      <TooltipContent>{label}</TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                );
-              }}
-            </NodeActions>
-          )}
-        </div>
-      )}
-      {sidebar ? (
-        <div className="flex items-center justify-center @xl:w-8">
-          {device.services && (
-            <ServicePermissionButton device={device} summary={row.summary} />
-          )}
-        </div>
-      ) : device.services ? (
+      {device.services ? (
         <ServicePermissionButton device={device} summary={row.summary} />
       ) : (
         <DevicePolicySummary device={device} row={row} />
       )}
-      {showMenu ? (
-        <DeviceMenuTrigger device={device} />
-      ) : (
-        sidebar && <span aria-hidden className="hidden @xl:block @xl:w-8" />
-      )}
+      {showMenu && <DeviceMenuTrigger device={device} />}
     </div>
+  );
+}
+
+/**
+ * Grid cells of a Computers row (see `DeviceEntry`). Below `@xl` the actions
+ * take a second line that starts under the name, in reading order and with no
+ * reserved holes, while the menu stays on the name's line. From `@xl` the
+ * actions join the name's line and keep fixed slots, so each one stays in its
+ * own column down the list.
+ */
+function ComputerRowActions({
+  device,
+  row,
+  showMenu,
+  paired,
+  directoryPath,
+  offline,
+  keywords,
+}: DeviceOptionsProps & {
+  readonly showMenu: boolean;
+  readonly paired: RemoteDeviceConnection | undefined;
+  readonly directoryPath: "/computers" | "/connectors";
+  readonly offline: boolean;
+  readonly keywords: string;
+}) {
+  const desktop = paired?.kind === "desktop";
+  return (
+    <>
+      {(desktop || device.services) && (
+        // 40px of inset puts the New chat glyph (12px into the button) on the
+        // name's 52px column: the 40px tile plus its 12px gap.
+        <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-10 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0">
+          <DeviceChatButton device={device} />
+          <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:grid-cols-2 @xl:empty:grid">
+            {desktop && !offline && (
+              <NodeActions device={device} connection={paired} time={row.time}>
+                {(tab, Icon, label) => {
+                  return (
+                    <TooltipProvider key={tab} delay={200}>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Link
+                              pathname={directoryPath}
+                              options={{
+                                searchParams: new URLSearchParams({
+                                  ...directoryParams,
+                                  ...(keywords ? { keywords } : {}),
+                                  [tab]: paired.id,
+                                  sidebar: "1",
+                                }),
+                              }}
+                              aria-label={label}
+                              className={buttonVariants({
+                                variant: "quiet",
+                                size: "icon-sm",
+                                className:
+                                  tab === "desktop"
+                                    ? "@xl:col-start-2"
+                                    : "@xl:col-start-1",
+                              })}
+                            >
+                              <Icon size={16} aria-hidden />
+                            </Link>
+                          }
+                        />
+                        <TooltipContent>{label}</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  );
+                }}
+              </NodeActions>
+            )}
+          </div>
+          {device.services ? (
+            <ServicePermissionButton
+              device={device}
+              summary={row.summary}
+              size="icon-sm"
+            />
+          ) : (
+            <span aria-hidden className="hidden @xl:block @xl:w-8" />
+          )}
+        </div>
+      )}
+      <div className="col-start-2 row-start-1 flex @xl:col-start-3 @xl:w-8">
+        {showMenu && <DeviceMenuTrigger device={device} />}
+      </div>
+    </>
   );
 }
 
@@ -1773,7 +1825,12 @@ function DeviceEntry({
     <div
       className={
         sidebar
-          ? "flex min-w-0 flex-wrap items-center gap-x-3 rounded-xl pr-2 text-foreground transition-colors hover:bg-state-hover has-[a[aria-current=true]]:bg-state-selected"
+          ? cn(
+              // Bleeds 8px past the section inset so the tile and name sit on
+              // the heading's line and the hover fill keeps an even margin.
+              "-mx-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 px-2 text-foreground transition-colors hover:bg-state-hover has-[a[aria-current=true]]:bg-state-selected @xl:grid-cols-[minmax(0,1fr)_auto_auto]",
+              computerRowRadius,
+            )
           : surfaceVariants({ className: "flex min-w-0 flex-col" })
       }
     >
@@ -1834,68 +1891,81 @@ export function ComputerGroups({
         const group = devices.filter((device) => {
           return Boolean(device.sharedWithMe) === shared;
         });
-        return (
-          <section
-            key={shared ? "team" : "mine"}
-            className="grid min-w-0 gap-2"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <h2
-                className={cn("font-semibold", add ? "text-base" : "text-sm")}
-              >
-                {t(($) => {
-                  return add
-                    ? shared
-                      ? $.computers.teamTitle
-                      : $.computers.myTitle
-                    : shared
-                      ? $.computers.team
-                      : $.computers.mine;
+        const list = group.length ? (
+          <div className={cn("min-w-0", !add && "divide-y divide-divider/50")}>
+            {group.map(children)}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {t(($) => {
+              return searching
+                ? $.remoteDevices.noMatches
+                : shared
+                  ? $.computers.noneShared
+                  : $.remoteDevices.empty;
+            })}
+          </p>
+        );
+        if (add) {
+          return (
+            <section
+              key={shared ? "team" : "mine"}
+              className={computerSectionClassName}
+            >
+              <ComputerSectionHeader
+                title={t(($) => {
+                  return shared ? $.computers.teamTitle : $.computers.myTitle;
                 })}
-              </h2>
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {!shared && allowance && !searching
-                  ? add
+                count={
+                  !shared && allowance && !searching
                     ? t(
                         ($) => {
                           return $.computers.registered;
                         },
                         { used: allowance.used, limit: allowance.limit },
                       )
-                    : `${allowance.used}/${allowance.limit}`
+                    : group.length
+                }
+                description={
+                  searching
+                    ? undefined
+                    : t(($) => {
+                        return shared
+                          ? $.computers.teamHint
+                          : $.computers.myHint;
+                      })
+                }
+                actions={
+                  !shared && (
+                    <>
+                      <RemoteGuideButton variant="neutral" />
+                      <AddNodeDialog />
+                    </>
+                  )
+                }
+              />
+              {list}
+            </section>
+          );
+        }
+        return (
+          <section
+            key={shared ? "team" : "mine"}
+            className="grid min-w-0 gap-2"
+          >
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold">
+                {t(($) => {
+                  return shared ? $.computers.team : $.computers.mine;
+                })}
+              </h2>
+              <span className="text-xs text-muted-foreground">
+                {!shared && allowance
+                  ? `${allowance.used}/${allowance.limit}`
                   : group.length}
               </span>
-              {add && !shared && (
-                <div className="ml-auto flex items-center gap-2">
-                  <RemoteGuideButton />
-                  <AddNodeDialog />
-                </div>
-              )}
             </div>
-            {add && !searching && (
-              <p className="text-sm text-muted-foreground">
-                {t(($) => {
-                  return shared ? $.computers.teamHint : $.computers.myHint;
-                })}
-              </p>
-            )}
-            {group.length ? (
-              <div
-                className={cn("min-w-0", !add && "divide-y divide-divider/50")}
-              >
-                {group.map(children)}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {t(($) => {
-                  return searching
-                    ? $.remoteDevices.noMatches
-                    : shared
-                      ? $.computers.noneShared
-                      : $.remoteDevices.empty;
-                })}
-              </p>
-            )}
+            {list}
           </section>
         );
       })}
@@ -1936,7 +2006,9 @@ export function RemoteDeviceDirectory() {
       {expiry}
       <RemoteSharingDialog />
       {loading ? (
-        <Skeleton className="h-28 w-full" />
+        <Skeleton
+          className={cn("w-full", computers ? "h-40 rounded-surface" : "h-28")}
+        />
       ) : load.state === "hasError" ? (
         <RemoteDeviceLoadError />
       ) : computers && visible && (visible.length || !term) ? (

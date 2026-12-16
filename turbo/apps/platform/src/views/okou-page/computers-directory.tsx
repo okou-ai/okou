@@ -6,15 +6,8 @@ import {
   useLastResolved,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpRight, ChevronDown, Monitor, Plus, Clock3 } from "lucide-react";
-import {
-  Button,
-  RunningIndicator,
-  Skeleton,
-  buttonVariants,
-  cn,
-  surfaceVariants,
-} from "@okouai/ui";
+import { ArrowUpRight, ChevronDown, Plus, Clock3 } from "lucide-react";
+import { Button, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import type { QueueResponse } from "@okouai/api-contracts/contracts/runs";
 import { user$ } from "../../signals/auth.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
@@ -26,8 +19,13 @@ import {
   reloadQueueData$,
 } from "../../signals/queue-page/queue-signals.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
-import { OkouLogomark } from "../components/okou-logomark.tsx";
+import { ChatThreadStateIndicator } from "./sidebar-shared.tsx";
 import { Link } from "../router/link.tsx";
+import {
+  ComputerSectionHeader,
+  computerRowRadius,
+  computerSectionClassName,
+} from "./computer-section.tsx";
 import {
   RemoteAccessDirectory,
   ResourceControls,
@@ -117,6 +115,43 @@ function MemberUsage({ usage }: { readonly usage: Usage }) {
   );
 }
 
+function UsageStat({
+  value,
+  label,
+  dot,
+  emphasis = false,
+}: {
+  readonly value: number;
+  readonly label: string;
+  readonly dot: string;
+  readonly emphasis?: boolean;
+}) {
+  // Every stat shares one type scale and starts at the top of its cell, so the
+  // three numbers sit on one baseline even when a label wraps.
+  return (
+    <div className="grid min-w-0 content-start gap-1">
+      <span
+        key={value}
+        className="text-2xl leading-8 font-semibold tabular-nums motion-safe:animate-thinking-in"
+      >
+        {value}
+      </span>
+      <span
+        className={cn(
+          "flex min-w-0 items-start gap-1.5 text-sm",
+          !emphasis && "text-muted-foreground",
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn("mt-1.5 size-2 shrink-0 rounded-full", dot)}
+        />
+        {label}
+      </span>
+    </div>
+  );
+}
+
 function CapacityUsage({ usage }: { readonly usage: Usage }) {
   const { t } = useTranslation();
   const user = useLastResolved(user$);
@@ -127,89 +162,39 @@ function CapacityUsage({ usage }: { readonly usage: Usage }) {
   const { active, available } = usage;
   const full = available === 0;
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-3">
       <div
-        className="flex flex-wrap items-center gap-x-6 gap-y-3 pb-2"
+        className="grid grid-cols-3 gap-x-4 gap-y-3 pb-1"
         role="status"
         aria-atomic="true"
       >
         {user && (
           <>
-            <div className="flex min-w-0 basis-full items-center gap-3 @lg:basis-auto @lg:flex-1">
-              <span
-                aria-hidden
-                className="relative grid size-14 shrink-0 place-items-center rounded-2xl bg-brand-subtle"
-              >
-                <Monitor
-                  className="size-10 text-foreground"
-                  strokeWidth={1.4}
-                />
-                {mine > 0 ? (
-                  <span className="absolute top-5 flex h-3 items-center gap-0.5 text-brand-text">
-                    {["0ms", "150ms", "300ms"].map((delay) => {
-                      return (
-                        <span
-                          key={delay}
-                          style={{ animationDelay: delay }}
-                          className="size-1 rounded-full bg-current motion-safe:animate-working-dot"
-                        />
-                      );
-                    })}
-                  </span>
-                ) : (
-                  <OkouLogomark className="absolute top-4 size-4 text-primary" />
-                )}
-              </span>
-              <div>
-                <span
-                  key={mine}
-                  className="block text-2xl font-semibold tabular-nums motion-safe:animate-thinking-in"
-                >
-                  {mine}
-                </span>
-                <span className="flex items-center gap-1.5 text-sm">
-                  <span className="size-2 shrink-0 rounded-full bg-primary" />
-                  {t(($) => {
-                    return $.computers.working;
-                  })}
-                </span>
-              </div>
-            </div>
-            <div className="@lg:basis-1/4">
-              <span className="block text-xl font-medium tabular-nums">
-                {Math.max(0, active - mine)}
-              </span>
-              <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <span
-                  className={cn(
-                    "size-2 shrink-0 rounded-full",
-                    full ? "bg-foreground/75" : "bg-muted-foreground/60",
-                  )}
-                />
-                {t(($) => {
-                  return $.computers.others;
-                })}
-              </span>
-            </div>
+            <UsageStat
+              emphasis
+              value={mine}
+              dot="bg-primary"
+              label={t(($) => {
+                return $.computers.working;
+              })}
+            />
+            <UsageStat
+              value={Math.max(0, active - mine)}
+              dot={full ? "bg-foreground/75" : "bg-muted-foreground/60"}
+              label={t(($) => {
+                return $.computers.others;
+              })}
+            />
           </>
         )}
         {available >= 0 && (
-          <div className="min-w-0 @lg:basis-1/4">
-            <span
-              key={available}
-              className={cn(
-                "block text-xl font-medium tabular-nums motion-safe:animate-thinking-in",
-                full && "text-brand-text",
-              )}
-            >
-              {available}
-            </span>
-            <span className="text-sm text-muted-foreground">
-              {t(($) => {
-                return $.queue.status.availableNow;
-              })}
-            </span>
-          </div>
+          <UsageStat
+            value={available}
+            dot="border border-muted-foreground/40 bg-muted"
+            label={t(($) => {
+              return $.queue.status.availableNow;
+            })}
+          />
         )}
       </div>
       <ActivityBar usage={usage} mine={mine} />
@@ -250,9 +235,6 @@ function ActiveChats({ usage }: { readonly usage: Usage | undefined }) {
   return (
     <div className="grid min-w-0 gap-2 border-t border-divider pt-4">
       <h3 className="flex items-center gap-2 text-sm font-medium">
-        {chats?.length ? (
-          <RunningIndicator className="text-brand-text motion-reduce:hidden" />
-        ) : null}
         {t(($) => {
           return $.computers.active;
         })}
@@ -277,15 +259,21 @@ function ActiveChats({ usage }: { readonly usage: Usage | undefined }) {
               })}
             </p>
           )}
-          {matches.map((item) => {
+          {matches.map((item, index) => {
             return (
               <Link
                 key={item.id}
                 pathname="/chats/:threadId"
                 options={{ pathParams: { threadId: item.id } }}
-                className="group -mx-2 flex min-w-0 items-center gap-3 rounded-xl px-2 py-2 hover:bg-state-hover focus-visible:bg-state-hover motion-safe:animate-thinking-in"
+                className={cn(
+                  "group -mx-2 flex min-w-0 items-center gap-3 px-2 py-2 transition-colors hover:bg-state-hover focus-visible:bg-state-hover motion-safe:animate-thinking-in",
+                  computerRowRadius,
+                )}
               >
-                <OkouLogomark className="size-4 shrink-0 text-primary" />
+                {/* The same breathing glyph the chat list shows for this chat. */}
+                <span className="flex size-4 shrink-0 items-center justify-center">
+                  <ChatThreadStateIndicator state="running" rowIndex={index} />
+                </span>
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">
                   {item.title || untitled}
                 </span>
@@ -317,41 +305,34 @@ function CloudComputers() {
   const open = useSet(openQueueDrawer$);
   const usage = load.state === "hasData" ? load.data.concurrency : undefined;
   return (
-    <section
-      className={surfaceVariants({
-        className: "@container grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-5",
-      })}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0 flex-1 basis-64">
-          <h2 className="text-base font-semibold">
-            {t(($) => {
-              return $.computers.cloud;
-            })}
-          </h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            {t(($) => {
-              return $.computers.rule;
-            })}
-          </p>
-        </div>
-        {admin && load.state !== "hasError" && usage?.limit !== 0 && (
-          <Button
-            variant="neutral"
-            disabled={!usage}
-            className={!usage ? "invisible" : undefined}
-            size="sm"
-            onClick={() => {
-              open();
-            }}
-          >
-            <Plus />
-            {t(($) => {
-              return $.queue.purchase.title;
-            })}
-          </Button>
-        )}
-      </div>
+    <section className={computerSectionClassName}>
+      <ComputerSectionHeader
+        title={t(($) => {
+          return $.computers.cloud;
+        })}
+        description={t(($) => {
+          return $.computers.rule;
+        })}
+        actions={
+          admin &&
+          load.state !== "hasError" &&
+          usage?.limit !== 0 && (
+            <Button
+              variant="neutral"
+              disabled={!usage}
+              className={!usage ? "invisible" : undefined}
+              onClick={() => {
+                open();
+              }}
+            >
+              <Plus />
+              {t(($) => {
+                return $.queue.purchase.title;
+              })}
+            </Button>
+          )
+        }
+      />
       {load.state === "hasError" ? (
         <div role="alert">
           {t(($) => {
@@ -400,9 +381,11 @@ export function ComputersDirectory() {
           <ResourceControls computers />
           <Link
             pathname="/"
+            // The page's dark primary, as on Access history: foreground fill
+            // with its own hover and pressed tokens. Square while icon-only.
             className={cn(
-              buttonVariants({ variant: "neutral" }),
-              "shrink-0 border-transparent bg-foreground px-2 text-background hover:bg-foreground/85 @md:px-4",
+              buttonVariants(),
+              "w-9 shrink-0 bg-foreground px-0 text-background hover:bg-foreground-hover active:bg-foreground-pressed @md:w-auto @md:px-4",
             )}
           >
             <Plus aria-hidden />

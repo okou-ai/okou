@@ -10,7 +10,12 @@ import { BookOpen } from "lucide-react";
 import { publicSiteUrl } from "../../lib/public-site-url.ts";
 import { useTranslation } from "react-i18next";
 
-export function RemoteGuideButton() {
+export function RemoteGuideButton({
+  variant = "outline",
+}: {
+  // Outline beside a search field; neutral beside a neutral button.
+  readonly variant?: "outline" | "neutral";
+}) {
   const { t, i18n } = useTranslation();
   const label = t(($) => {
     return $.remoteAccessGuide.bannerTitle;
@@ -29,13 +34,13 @@ export function RemoteGuideButton() {
               rel="noopener noreferrer"
               aria-label={label}
               className={cn(
-                buttonVariants({ variant: "outline", size: "icon" }),
+                buttonVariants({ variant, size: "icon" }),
                 "shrink-0 text-muted-foreground hover:text-foreground",
               )}
             />
           }
         >
-          <BookOpen size={15} aria-hidden />
+          <BookOpen size={16} aria-hidden />
         </TooltipTrigger>
         <TooltipContent>
           <p className="text-xs">{label}</p>

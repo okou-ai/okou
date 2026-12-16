@@ -220,7 +220,12 @@ export function ServiceMenu({
 export function ServicePermissionButton({
   device,
   summary,
-}: DeviceProps & { readonly summary: string }) {
+  size = "icon-xs",
+}: DeviceProps & {
+  readonly summary: string;
+  // Computers rows match their 32px siblings; the composer keeps 28px.
+  readonly size?: "icon-xs" | "icon-sm";
+}) {
   const { t } = useTranslation();
   return (
     <TooltipProvider delay={200}>
@@ -232,7 +237,7 @@ export function ServicePermissionButton({
               render={
                 <Button
                   variant="quiet"
-                  size="icon-xs"
+                  size={size}
                   aria-label={t(
                     ($) => {
                       return $.connectors.card.managePermissionsFor;
@@ -241,7 +246,10 @@ export function ServicePermissionButton({
                   )}
                   aria-description={summary}
                 >
-                  <SlidersHorizontal size={15} aria-hidden />
+                  <SlidersHorizontal
+                    size={size === "icon-sm" ? 16 : 15}
+                    aria-hidden
+                  />
                 </Button>
               }
             />
