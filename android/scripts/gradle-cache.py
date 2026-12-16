@@ -11,9 +11,10 @@ corrupt, incompatible or aging (>=7d) seed. Publish takes that GRADLE_INPUTS
 value on main shard 0 and signals published=true only after upload. Both
 commands log safe numeric phase timings without URLs, keys or credentials.
 Configuration errors fail the step. Cache misses and transport failures leave
-Gradle free to resolve dependencies online. Android validation also restores
-an independent Build Cache. publish-build emits its SHA-256 for the main
-gate, which saves the trusted pointers only after all checks succeed.
+Gradle free to resolve dependencies online. Android validation restores a
+separate build-v1 snapshot per GITHUB_JOB. On main pushes, unsharded jobs
+and SHARD_INDEX=0 publish their own cold task stores with publish-build.
+The gate saves all four SHA-256 pointers only after validation succeeds.
 """
 
 from contextlib import contextmanager
@@ -37,7 +38,12 @@ MODULES = Path("caches/modules-2")
 DISTS = Path("wrapper/dists")
 BUILD_CACHE = Path("caches/build-cache-1")
 BUILD_KEYS = HOME / "android-build"
-BUILD_JOBS = {"build": "debug", "build-test": "debug", "instrumentation": "debug", "release-smoke": "release"}
+BUILD_JOBS = {
+    "build": "debug",
+    "build-test": "unit-test",
+    "instrumentation": "android-test",
+    "release-smoke": "release",
+}
 BUILD_ENTRY = re.compile(r"[a-f0-9]{32}")
 MAX_BUILD_ARCHIVE = 256 * 1024**2
 MAX_ARCHIVE = 1024**3
@@ -230,7 +236,11 @@ def is_writer():
 
 
 def build_writer():
-    return main_push() and os.getenv("GITHUB_JOB") in ("build", "release-smoke")
+    job = os.getenv("GITHUB_JOB")
+    return main_push() and (
+        job in ("build", "release-smoke")
+        or (job in ("build-test", "instrumentation") and os.getenv("SHARD_INDEX") == "0")
+    )
 
 
 def download(archive, expected, metrics, variant=None):
