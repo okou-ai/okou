@@ -53,7 +53,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 
@@ -535,11 +534,9 @@ internal fun rememberArtifactExportControls(
                     scope.launch {
                         val outcome =
                             try {
-                                shareArtifactOriginal(context, model, id, file)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                ArtifactSaveResult.Failed
+                                executeExportShare {
+                                    shareArtifactOriginal(context, model, id, file)
+                                }
                             } finally {
                                 sharing = false
                             }

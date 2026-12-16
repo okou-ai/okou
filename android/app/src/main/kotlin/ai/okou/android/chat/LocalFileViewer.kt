@@ -1,11 +1,15 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.ArtifactReadingPreviewFrame
 import ai.okou.android.artifacts.ArtifactReadingPreviewHeader
 import ai.okou.android.artifacts.ArtifactSaveResult
-import ai.okou.android.artifacts.AudioArtifactPreview
+import ai.okou.android.artifacts.ArtifactTextPreviewBody
+import ai.okou.android.artifacts.AudioMediaPreview
 import ai.okou.android.artifacts.AudioPreviewHeight
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
@@ -26,20 +30,18 @@ import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.shareOriginalFile
+import ai.okou.android.openMailLink
+import ai.okou.android.openWebLink
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.state.rememberArtifactMediaOpened
-import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -170,9 +172,13 @@ internal fun ChatDraftPreviewViewer(
         }
     val startIndex = (visit.target as? ChatDraftPreviewTarget.Images)?.start ?: 0
     val scopeTitle =
-        if (visit.target is ChatDraftPreviewTarget.Images) {
-            stringResource(R.string.artifact_scope_unsent_images)
-        } else null
+        stringResource(
+            if (visit.target is ChatDraftPreviewTarget.Images) {
+                R.string.artifact_scope_unsent_images
+            } else {
+                R.string.chat_attachments
+            },
+        )
     LocalFileViewer(
         items = items,
         startIndex = startIndex,
@@ -270,11 +276,14 @@ internal fun LocalFileViewer(
 
     val wide = listPaneWidth != null
     val wideDetail = wide && !expandedState.value
+    var pdfPagingLocked by
+        remember(selectedItem.accessKey, selectedItem.kind) { mutableStateOf(false) }
     ImageViewerGroup(
         pager = pager,
         wide = wide,
         back = onBack,
         activeUnavailable = activeUnavailable,
+        lockPaging = selectedItem.kind == LocalFilePreviewKind.Pdf && pdfPagingLocked,
         overlayStart = listPaneWidth ?: 0.dp,
         activeKey = selectedItem.accessKey,
         expandedState = expandedState,
@@ -375,6 +384,9 @@ internal fun LocalFileViewer(
                         animationScale = animationScale,
                         pagingFocus = pagePagingFocus,
                         chrome = pageChrome,
+                        onLockPagingChanged = { locked ->
+                            if (index == selectedIndex) pdfPagingLocked = locked
+                        },
                     )
                 LocalFilePreviewKind.Video ->
                     VideoViewerPage(
@@ -394,6 +406,8 @@ internal fun LocalFileViewer(
                         mediaType = pageMediaType,
                         size = item.size,
                         file = pageFile,
+                        active = index == selectedIndex,
+                        paging = pager.isScrollInProgress,
                         wideDetail = wideDetail,
                         saveResult = pageSaveResult,
                         shareSnackbar = pageSnackbar,
@@ -406,10 +420,12 @@ internal fun LocalFileViewer(
                         mediaType = pageMediaType,
                         size = item.size,
                         file = pageFile,
+                        active = index == selectedIndex,
                         wideDetail = wideDetail,
                         saveResult = pageSaveResult,
                         shareSnackbar = pageSnackbar,
                         sharing = pageSharing,
+                        onFeedback = export::reportFeedback,
                         modifier = pageModifier,
                     )
             }
@@ -437,18 +453,16 @@ private fun LocalAudioPreviewPage(
     mediaType: String,
     size: Long?,
     file: LocalFileState,
+    active: Boolean,
+    paging: Boolean,
     wideDetail: Boolean,
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
     modifier: Modifier,
 ) {
-    val opened = rememberArtifactMediaOpened()
-    val position = rememberArtifactMediaPosition()
-    var playbackFailed by remember(file) { mutableStateOf(false) }
-    val readyFile = (file as? LocalFileState.Ready)?.file
     val loading = file is LocalFileState.Loading
-    val showUnavailable = file is LocalFileState.Unavailable || playbackFailed
+    val ready = file is LocalFileState.Ready
     val showLoading = rememberPreparationSkeleton(loading)
     ArtifactReadingPreviewFrame(
         header =
@@ -463,23 +477,30 @@ private fun LocalAudioPreviewPage(
         shareSnackbar = shareSnackbar,
         modifier = modifier,
     ) {
-        Box(Modifier.fillMaxWidth().testTag("artifact_preview_surface")) {
-            when {
-                loading ->
+        val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
+        when {
+            loading ->
+                Box(surface) {
                     if (showLoading) {
-                        PreviewLoading(Modifier.fillMaxWidth().height(AudioPreviewHeight))
+                        PreviewLoading(
+                            Modifier.fillMaxWidth().height(AudioPreviewHeight),
+                            announce = active && LocalDestinationInteractive.current,
+                        )
                     }
-                showUnavailable || readyFile == null ->
+                }
+            !ready ->
+                Box(surface) {
                     PreviewStatus(R.string.artifact_preview_unavailable, ratio = false)
-                else ->
-                    AudioArtifactPreview(
-                        source = ViewerMediaSource.Local(file),
-                        active = true,
-                        playerOpened = opened,
-                        playbackPosition = position,
-                        onPlaybackFailure = { playbackFailed = true },
-                    )
-            }
+                }
+            else ->
+                AudioMediaPreview(
+                    source = ViewerMediaSource.Local(file),
+                    active = active,
+                    paging = paging,
+                    problem = null,
+                    mediaState = null,
+                    modifier = surface,
+                )
         }
     }
 }
@@ -528,18 +549,76 @@ private fun readBoundedLocalText(file: File): LocalTextRead {
 }
 
 @Composable
+private fun rememberLocalMarkdownActions(
+    active: Boolean,
+    onFeedback: (CopyFeedbackNotice) -> Unit,
+): ArtifactDocumentActions {
+    val context = LocalContext.current
+    val latestInteractive by rememberUpdatedState(active && LocalDestinationInteractive.current)
+    val latestFeedback by rememberUpdatedState(onFeedback)
+    fun reportError(@StringRes message: Int) {
+        latestFeedback(CopyFeedbackNotice(message, isError = true))
+    }
+    return remember(context) {
+        ArtifactDocumentActions(
+            media =
+                ChatArtifactActions(
+                    open = { _, _ ->
+                        if (latestInteractive) reportError(R.string.artifact_link_unavailable)
+                    },
+                    restoreKey = null,
+                    restored = {},
+                    canOpenInlineMedia = false,
+                ),
+            links =
+                ConversationLinkActions(
+                    open = { link, _ ->
+                        if (!latestInteractive) return@ConversationLinkActions
+                        when (link) {
+                            is ConversationLink.Web ->
+                                if (!openWebLink(context, link.url)) {
+                                    reportError(R.string.browser_unavailable)
+                                }
+                            is ConversationLink.Mail ->
+                                if (!openMailLink(context, link.uri)) {
+                                    reportError(R.string.mail_app_unavailable)
+                                }
+                            is ConversationLink.Chat,
+                            is ConversationLink.Workflow ->
+                                reportError(R.string.conversation_link_unavailable)
+                        }
+                    },
+                    restoreKey = null,
+                    restored = {},
+                ),
+            code =
+                ConversationCodeActions(
+                    open = null,
+                    returning = null,
+                    restored = {},
+                    feedback = { if (latestInteractive) latestFeedback(it) },
+                    mermaid = null,
+                ),
+        )
+    }
+}
+
+@Composable
 private fun LocalDocumentPreviewPage(
     filename: String,
     mediaType: String,
     size: Long?,
     file: LocalFileState,
+    active: Boolean,
     wideDetail: Boolean,
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
+    onFeedback: (CopyFeedbackNotice) -> Unit,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
+    val interactiveActive = active && LocalDestinationInteractive.current
     var loadState by
         remember(file) {
             mutableStateOf<LocalDocumentLoadState>(
@@ -577,6 +656,10 @@ private fun LocalDocumentPreviewPage(
         }
     }
     val showLoading = rememberPreparationSkeleton(loadState == LocalDocumentLoadState.Loading)
+    val markdownActions =
+        if ((loadState as? LocalDocumentLoadState.Ready)?.markdown != null) {
+            rememberLocalMarkdownActions(active = active, onFeedback = onFeedback)
+        } else null
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
@@ -593,15 +676,13 @@ private fun LocalDocumentPreviewPage(
         val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
         when (val state = loadState) {
             is LocalDocumentLoadState.Ready ->
-                SelectionContainer(surface) {
-                    val style = MaterialTheme.typography.bodyLarge
-                    val markup = state.markdown
-                    if (markup != null) {
-                        markup.Content(style, actions = null)
-                    } else {
-                        Text(state.text, Modifier.fillMaxWidth(), style = style)
-                    }
-                }
+                ArtifactTextPreviewBody(
+                    text = state.text,
+                    markdown = state.markdown,
+                    interactiveActive = interactiveActive,
+                    documentActions = markdownActions,
+                    modifier = surface,
+                )
             LocalDocumentLoadState.Unavailable ->
                 Box(surface) { PreviewStatus(R.string.artifact_preview_unavailable) }
             LocalDocumentLoadState.Unsupported ->
@@ -609,7 +690,10 @@ private fun LocalDocumentPreviewPage(
             LocalDocumentLoadState.Loading ->
                 if (showLoading) {
                     Box(surface) {
-                        PreviewLoading(Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio))
+                        PreviewLoading(
+                            Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio),
+                            announce = interactiveActive,
+                        )
                     }
                 }
         }
