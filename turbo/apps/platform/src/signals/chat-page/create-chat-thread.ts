@@ -101,10 +101,7 @@ import {
   type ComposerSubmission,
   type ComposerSubmissionAction,
 } from "../okou-page/composer-signals.ts";
-import {
-  createComposerConnectorSignals,
-  type ComposerConnectorSignals,
-} from "../okou-page/connectors.ts";
+import { createComposerConnectorSignals } from "../okou-page/connectors.ts";
 import { isServiceTierAvailableForSelection } from "../okou-page/model-default-selection.ts";
 import { createPersonalModelProviderAuthSignals } from "../okou-page/personal-model-provider-auth.ts";
 import { reloadMountedComposerWorkflows$ } from "../okou-page/tiptap-workflow-composer.ts";
@@ -181,6 +178,10 @@ import { compareCreatedAt } from "./compare-created-at.ts";
 import { createBrowserAuthorizationCardSignalsRegistry } from "./browser-authorization-block.ts";
 import { createConnectorAccountActionCardSignalsRegistry } from "./connector-account-action-block.ts";
 import { createRemoteDeviceApprovalRegistry } from "./remote-device-approval-block.ts";
+import {
+  createThreadConnectorSignals,
+  type ThreadConnectorSignals,
+} from "./thread-connector-signals.ts";
 import { createConnectorCardSignalsRegistry } from "./connector-action-block.ts";
 import { createWalletCardSignalsRegistry } from "./wallet-action-block.ts";
 import {
@@ -809,6 +810,7 @@ interface EventTreeRegistries {
     typeof createSubscriptionResetCardSignalsRegistry
   >;
   readonly artifactCardSignals: ArtifactCardSignalsRegistry;
+  readonly threadConnectors: ThreadConnectorSignals;
   readonly connectorCardSignals: ReturnType<
     typeof createConnectorCardSignalsRegistry
   >;
@@ -1277,7 +1279,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       }
       // Only prepared cards have registered signals. Start their subscriptions
       // under the panel owner, including re-entry with already cached trees.
-      set(registries.connectorCardSignals.subscribe$, signal);
+      set(registries.threadConnectors.subscribe$, signal);
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
@@ -1372,13 +1374,11 @@ function createCardInputReceipts(
 function createPagedEventResources({
   chatActionContext,
   chatEvents,
-  connector,
   onBrowserPageInput$,
   driveAccountRevision$,
 }: {
   readonly chatActionContext: ChatActionContext;
   readonly chatEvents: ChatEventSignals;
-  readonly connector: ComposerConnectorSignals;
   readonly driveAccountRevision$: Computed<string>;
   readonly onBrowserPageInput$: Command<void, []>;
 }) {
@@ -1404,9 +1404,16 @@ function createPagedEventResources({
   const subscriptionResetCardSignals =
     createSubscriptionResetCardSignalsRegistry();
   const receipts$ = createCardInputReceipts(chatEvents.chatEvents$);
-  const connectorCardSignals = createConnectorCardSignalsRegistry(receipts$);
+  const threadConnectors = createThreadConnectorSignals();
+  const connectorCardSignals = createConnectorCardSignalsRegistry(
+    threadConnectors,
+    receipts$,
+  );
   const connectorAccountActionCardSignals =
-    createConnectorAccountActionCardSignalsRegistry(connector, receipts$);
+    createConnectorAccountActionCardSignalsRegistry(
+      threadConnectors,
+      receipts$,
+    );
   const permissionCardSignals = createPermissionCardSignalsRegistry(receipts$);
   const permissionBatchCardSignals =
     createPermissionBatchCardSignalsRegistry(receipts$);
@@ -1427,6 +1434,7 @@ function createPagedEventResources({
       chatActionContext,
       subscriptionResetCardSignals,
       artifactCardSignals,
+      threadConnectors,
       connectorCardSignals,
       connectorAccountActionCardSignals,
       remoteDeviceApprovalSignals: createRemoteDeviceApprovalRegistry(),
@@ -1775,7 +1783,6 @@ interface ChatThreadMessagePipelineOptions {
   onBrowserPageInput$: Command<void, []>;
   chatActionContext: ChatActionContext;
   chatEvents: ChatEventSignals;
-  connector: ComposerConnectorSignals;
   driveAccountRevision$: Computed<string>;
   thinkingSummaries$: Computed<Promise<ThinkingSummaries | null>>;
 }
@@ -1808,7 +1815,6 @@ function createRefreshArtifactPreviewsCommand(
 function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
-  connector,
   driveAccountRevision$,
   thinkingSummaries$,
   onBrowserPageInput$,
@@ -1820,7 +1826,6 @@ function createChatThreadMessagePipeline({
     driveAccountRevision$,
     chatActionContext,
     chatEvents,
-    connector,
     onBrowserPageInput$,
   });
   const usage = createChatRunUsageSignals(
@@ -3008,7 +3013,6 @@ export function createChatPanelSignals(
   const messagePipeline = createChatThreadMessagePipeline({
     chatActionContext: { threadId },
     chatEvents,
-    connector: composer.connector,
     driveAccountRevision$,
     thinkingSummaries$: activity.thinkingSummaries$,
     onBrowserPageInput$: onPageInput$,
