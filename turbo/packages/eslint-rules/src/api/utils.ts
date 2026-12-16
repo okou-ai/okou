@@ -8,6 +8,8 @@ export interface RuleDocs {
 
 export const createRule = ESLintUtils.RuleCreator<RuleDocs>((name) => {
   switch (name) {
+    case "no-direct-chat-thread-write":
+      return "https://github.com/okou-ai/okou/blob/main/docs/api/database.md#chat-thread-writes";
     case "no-db-transaction":
       return "https://github.com/okou-ai/okou/blob/main/docs/api/database.md#transaction-lint";
     case "no-database-trigger":

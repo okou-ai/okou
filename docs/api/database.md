@@ -338,6 +338,19 @@ The rule is lexical. Dynamically assembled names, standalone SQL, and files
 outside lint scope remain subject to the same policy in review. A lint pass is
 not proof that the final database has no executable advisory acquisition.
 
+## Chat Thread Writes
+
+Use `chatThreadMutation()` from `@okouai/db/operations/chat-thread-mutation`
+for every application write to `chat_threads`, including writes inside CTEs.
+List changes must publish events from the affected rows in the same statement.
+Use the runtime variant only for read markers, terminal timestamps and session
+state. The delete variant calls the database function that finishes foreign key
+actions before reserving the event sequence. Keep that call inside the helper.
+
+`api/no-direct-chat-thread-write` checks Drizzle targets, SQL templates and
+standalone SQL in the API and DB packages. Review computed table names and
+cross-module SQL builders explicitly when the target depends on runtime data.
+
 ## Transaction Lint
 
 The [transaction policy](#transaction-boundaries) prohibits new explicit non-billing application transactions. Billing is not a directory-level exemption: the transaction must directly protect necessary financial correctness and demonstrate why a simple atomic SQL statement is insufficient.

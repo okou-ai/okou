@@ -155,10 +155,7 @@ import {
   pendingLaunchEmptyQueueDeleteSql,
   pendingLaunchMorningBriefBindingSql,
 } from "./pending-launch-claim-plan";
-import {
-  pendingLaunchInsertSql,
-  pendingLaunchUpdateSql,
-} from "./pending-launch-sql";
+import { pendingLaunchInsertSql } from "./pending-launch-sql";
 
 import { agentphoneDeliveryFromContext } from "./agentphone-queued-launch-context.service";
 
@@ -3629,23 +3626,22 @@ function pendingAtomicLaunchPlan(
   // Active owner -> Thread preserves the existing terminal lock order.
   const startedThreadCte =
     args.commit.initialOwner !== null
-      ? sql`, launch_started_thread AS (${pendingLaunchUpdateSql(
-          chatThreads,
-          {
+      ? sql`, launch_started_thread AS (${chatThreadMutation({
+          kind: "runtime",
+          set: {
             framework: null,
             frameworkSessionId: null,
             frameworkSessionRunId: context.rowsArgs.identity.runId,
           },
-          and(
+          where: sql`${and(
             eq(chatThreads.id, sql`(SELECT chat_thread_id FROM launch_active)`),
             eq(chatThreads.userId, args.commit.createArgs.userId),
             chatThreadOrganizationCondition(args.commit.createArgs.orgId),
             launchThreadContinuationCondition(
               args.commit.createArgs.threadContinuation,
             ),
-          ),
-          ["id"],
-        )})`
+          )}`,
+        })})`
       : sql.empty();
   const startedThreadGuard =
     args.commit.initialOwner !== null
