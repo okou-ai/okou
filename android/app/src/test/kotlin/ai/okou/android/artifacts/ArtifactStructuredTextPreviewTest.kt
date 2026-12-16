@@ -14,6 +14,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -192,6 +193,47 @@ class ArtifactStructuredTextPreviewTest {
             )
             .performClick()
         compose.waitUntil(5_000) { clipboard() == structured.formatted }
+    }
+
+    @Test
+    fun jsonCardReplacesDisplayedTextImmediatelyWhenDocumentUpdatesInPlace() {
+        val firstRaw = """{"version":1,"name":"first"}"""
+        val secondRaw = """{"version":2,"name":"second"}"""
+        val first =
+            checkNotNull(
+                parseArtifactStructuredText(ArtifactDocumentFormat.Json, firstRaw)
+                    as? ArtifactStructuredText.FormattedJson,
+            )
+        val second =
+            checkNotNull(
+                parseArtifactStructuredText(ArtifactDocumentFormat.Json, secondRaw)
+                    as? ArtifactStructuredText.FormattedJson,
+            )
+        val activeStructured = mutableStateOf<ArtifactStructuredText>(first)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ArtifactTextPreviewBody(
+                    text = firstRaw,
+                    markdown = null,
+                    interactiveActive = true,
+                    documentActions = null,
+                    structured = activeStructured.value,
+                )
+            }
+        }
+        compose.onNodeWithText("\"name\": \"first\"", substring = true).assertIsDisplayed()
+        compose.runOnIdle { activeStructured.value = second }
+        compose.onNodeWithText("\"name\": \"second\"", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("\"name\": \"first\"", substring = true).assertDoesNotExist()
+        val updatedNode = compose.onNodeWithText("\"name\": \"second\"", substring = true)
+        compose.waitUntil(5_000) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            updatedNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
+            val spans = layouts.singleOrNull()?.layoutInput?.text?.spanStyles.orEmpty()
+            spans.map { it.item.color }.distinct().size >= 3
+        }
     }
 
     @Test

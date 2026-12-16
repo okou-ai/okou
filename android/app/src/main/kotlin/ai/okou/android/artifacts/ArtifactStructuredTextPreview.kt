@@ -177,6 +177,8 @@ private fun ArtifactJsonPreview(
                     codeHighlight(json.formatted, "json", colors, background)
                 }
         }
+    val displayText =
+        if (highlighted.text == json.formatted) highlighted else AnnotatedString(json.formatted)
     Surface(
         modifier = modifier.fillMaxWidth().testTag("artifact_json_preview"),
         shape = MaterialTheme.shapes.medium,
@@ -200,7 +202,7 @@ private fun ArtifactJsonPreview(
                         .testTag("artifact_json_source"),
                 ) {
                     Text(
-                        text = highlighted,
+                        text = displayText,
                         softWrap = false,
                         style =
                             MaterialTheme.typography.bodyMedium.copy(
