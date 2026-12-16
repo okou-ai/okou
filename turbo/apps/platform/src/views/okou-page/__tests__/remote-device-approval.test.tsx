@@ -2039,11 +2039,12 @@ test("Computers separates workspace capacity from personal chats and opens a dev
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  await screen.findByText("3 / 10 active in workspace");
   const usageSummary = (await screen.findByText("Working for you")).closest(
     '[role="status"]',
   );
   expect(usageSummary).toHaveTextContent(/2\s*Working for you/);
+  expect(usageSummary).toHaveTextContent(/1\s*Other members/);
+  expect(usageSummary).toHaveTextContent(/7\s*Available now/);
   await expect(findFastControl("link", "New chat")).resolves.toHaveAttribute(
     "href",
     "/",
@@ -2059,10 +2060,6 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   expect(
     screen.getByText(/Only recent active chats appear here/),
   ).toBeVisible();
-  const usage = await findFastControl("button", "View usage");
-  await click(usage);
-  expect(usage).toHaveAttribute("aria-expanded", "true");
-  await expect(screen.findByText("Jules")).resolves.toBeVisible();
   const search = screen.getByRole("textbox", {
     name: "Search chats and computers",
   });
