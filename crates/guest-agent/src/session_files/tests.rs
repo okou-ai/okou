@@ -1,0 +1,248 @@
+use super::*;
+use crate::env::Framework;
+use crate::events::capture_session;
+use crate::session_metadata::SessionMetadataStore;
+use rusqlite::Connection;
+use std::fs;
+use std::os::unix::fs::symlink;
+
+const ID: &str = "cf2018b1-3f81-43fe-911f-0599b57bfec9";
+const CODEX: &str =
+    ".codex/sessions/2026/12/14/rollout-2026-12-14T10-00-00-cf2018b13f8143fe911f0599b57bfec9.jsonl";
+const ROLLOUT: &[u8] =
+    br#"{"type":"session_meta","payload":{"id":"cf2018b1-3f81-43fe-911f-0599b57bfec9"}}
+{"type":"response_item","payload":{"type":"message","id":null,"content":[{"text":"hello"}]}}
+"#;
+const CLAUDE: &str = ".claude/projects/-home-user-workspace/current.jsonl";
+const PI: &str = ".pi/agent/sessions/--home-user-workspace--/active.jsonl";
+const DB: &str = ".gemini/antigravity-cli/conversations/cf2018b1-3f81-43fe-911f-0599b57bfec9.db";
+
+fn write(home: &TempDir, path: &str, bytes: &[u8]) -> PathBuf {
+    let file = home.path().join(path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, bytes).unwrap();
+    file
+}
+
+fn check_copy(home: &TempDir, source: &SessionSource, path: &str, expected: &[u8]) {
+    let destination = tempfile::tempdir().unwrap();
+    let file = home.path().join(path);
+    let modified = file.metadata().unwrap().modified().unwrap();
+    let copy = source.copy_to(home.path(), destination.path()).unwrap();
+    assert_eq!(copy.relative_path, Path::new(path));
+    assert_eq!(copy.bytes, expected.len() as u64);
+    assert_eq!(copy.sha256, <[u8; 32]>::from(Sha256::digest(expected)));
+    let staged = copy.home.path().join(path);
+    assert_eq!(staged.metadata().unwrap().modified().unwrap(), modified);
+    assert_eq!(copy.home.path().metadata().unwrap().mode() & 0o077, 0);
+    assert_eq!(fs::read(&staged).unwrap(), expected);
+    assert_eq!(fs::read(&file).unwrap(), expected);
+    assert_ne!(
+        staged.metadata().unwrap().ino(),
+        file.metadata().unwrap().ino()
+    );
+    assert_eq!(staged.parent().unwrap().read_dir().unwrap().count(), 1);
+    drop(copy);
+    assert_eq!(destination.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn observed_id_selects_raw_or_zstd_rollout_without_an_identity_file() {
+    let metadata = SessionMetadataStore::default();
+    for id in [ID, "8b1866dc-afc8-46b6-a718-a897379857f7"] {
+        capture_session(
+            &metadata,
+            Framework::Codex,
+            &serde_json::json!({"type":"thread.started","thread_id":id}),
+        );
+    }
+    let source = metadata.captured().unwrap().source().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let raw = write(&home, CODEX, ROLLOUT);
+    write(
+        &home,
+        ".codex/sessions/2026/12/14/newer.jsonl",
+        b"unrelated",
+    );
+    check_copy(&home, source, CODEX, ROLLOUT);
+    let zstd = zstd::stream::encode_all(ROLLOUT, 1).unwrap();
+    let compressed = format!("{CODEX}.zst");
+    write(&home, &compressed, &zstd);
+    let out = tempfile::tempdir().unwrap();
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    fs::remove_file(raw).unwrap();
+    check_copy(&home, source, &compressed, &zstd);
+    write(&home, &compressed, &zstd[..zstd.len() - 1]);
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn claude_and_pi_use_the_observed_project_file_and_native_id() {
+    let home = tempfile::tempdir().unwrap();
+    let claude = SessionSource::ClaudeCode("current".into());
+    let history = br#"{"type":"file-history-snapshot"}
+{"type":"user","sessionId":"current","message":{"content":"prompt"}}"#;
+    write(&home, CLAUDE, history);
+    check_copy(&home, &claude, CLAUDE, history);
+
+    let metadata = SessionMetadataStore::default();
+    metadata.capture_pi("correlation", "native", &format!("/home/user/{PI}"));
+    metadata.capture(Framework::Pi, "correlation".into());
+    let source = metadata.captured().unwrap().source().unwrap();
+    let history = br#"{"type":"session","id":"native","version":3}
+{"type":"message","id":"entry","parentId":null,"message":{"role":"user","content":"hello"}}"#;
+    write(&home, PI, history);
+    write(&home, &PI.replace("active", "newer"), b"unrelated");
+    check_copy(&home, source, PI, history);
+    let out = tempfile::tempdir().unwrap();
+    write(&home, PI, br#"{"type":"session","id":"correlation"}"#);
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+}
+
+#[test]
+fn malformed_or_unrelated_history_never_returns_a_partial_copy() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let claude = SessionSource::ClaudeCode("current".into());
+    for bad in [
+        "",
+        "{}",
+        "[]",
+        r#"{"sessionId":"other"}"#,
+        "{\"sessionId\":\"current\"}\n{\"sessionId\":\"other\"}",
+        "{\"sessionId\":\"current\"}\n{\"unfinished\":",
+        "{\"sessionId\":\"current\"}{}",
+    ] {
+        write(&home, CLAUDE, bad.as_bytes());
+        assert!(claude.copy_to(home.path(), out.path()).is_err(), "{bad}");
+    }
+    write(
+        &home,
+        CODEX,
+        br#"{"type":"session_meta","payload":{"id":"wrong"}}"#,
+    );
+    assert!(
+        SessionSource::Codex(ID.into())
+            .copy_to(home.path(), out.path())
+            .is_err()
+    );
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn limits_metadata_allocations_without_a_record_size_cutoff() {
+    let source = SessionSource::ClaudeCode("current".into());
+    let long = "x".repeat(256 * 1024);
+    let valid = format!(r#"{{"sessionId":"current","content":"{long}"}}"#);
+    assert!(jsonl::validate(valid.as_bytes(), &source).is_ok());
+    let key = format!(r#"{{"sessionId":"current","{long}":true}}"#);
+    assert!(jsonl::validate(key.as_bytes(), &source).is_err());
+    let id = format!(r#"{{"sessionId":"{long}"}}"#);
+    let mut input = id.as_bytes();
+    assert!(jsonl::validate(&mut input, &source).is_err());
+    assert!(input.len() > long.len() / 2);
+}
+
+#[test]
+fn rejects_unsafe_sources_and_changed_files() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let file = write(&home, CLAUDE, br#"{"sessionId":"current"}"#);
+    let source = SessionSource::ClaudeCode("current".into());
+    // Staging requires a real directory. A failed attempt leaves the source alone.
+    assert!(source.copy_to(home.path(), &file).is_err());
+    assert_eq!(fs::read(&file).unwrap(), br#"{"sessionId":"current"}"#);
+    let pinned = SourceFiles::open(home.path(), &source).unwrap();
+    let other = home.path().join("other");
+    fs::rename(&file, &other).unwrap();
+    fs::copy(&other, &file).unwrap();
+    assert!(pinned.recheck(home.path(), &source).is_err());
+    fs::remove_file(&file).unwrap();
+    fs::hard_link(&other, &file).unwrap();
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    fs::remove_file(&file).unwrap();
+    symlink(&other, &file).unwrap();
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    fs::remove_dir(&file).unwrap();
+    fs::copy(&other, &file).unwrap();
+    let alias = tempfile::tempdir().unwrap();
+    symlink(home.path().join(".claude"), alias.path().join(".claude")).unwrap();
+    assert!(source.copy_to(alias.path(), out.path()).is_err());
+    for bad in [
+        SessionSource::ClaudeCode("../current".into()),
+        SessionSource::Pi {
+            id: "native".into(),
+            file: other,
+        },
+        SessionSource::Codex("invalid".into()),
+        SessionSource::Antigravity("invalid".into()),
+    ] {
+        assert!(bad.copy_to(home.path(), out.path()).is_err());
+    }
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn wal_only_commits_survive_without_modifying_the_original() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let path = write(&home, DB, &[]);
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+        CREATE TABLE messages(text TEXT); INSERT INTO messages VALUES ('committed');",
+    )
+    .unwrap();
+    let wal = sidecar(&path, "-wal");
+    let db_bytes = fs::read(&path).unwrap();
+    let wal_bytes = fs::read(&wal).unwrap();
+    assert!(wal_bytes.len() > 32);
+    let metadata = SessionMetadataStore::default();
+    capture_session(
+        &metadata,
+        Framework::Antigravity,
+        &serde_json::json!({"type":"system","subtype":"init","session_id":ID}),
+    );
+    let source = metadata.captured().unwrap().source().unwrap();
+    let copy = source.copy_to(home.path(), out.path()).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), db_bytes);
+    assert_eq!(fs::read(&wal).unwrap(), wal_bytes);
+    let snapshot = copy.home.path().join(DB);
+    assert_eq!(snapshot.parent().unwrap().read_dir().unwrap().count(), 1);
+    let restored = Connection::open(&snapshot).unwrap();
+    let value: String = restored
+        .query_row("SELECT text FROM messages", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(value, "committed");
+    let pinned = SourceFiles::open(home.path(), source).unwrap();
+    // A restarted WAL may reuse a larger file from a previous checkpoint.
+    db.execute_batch("PRAGMA wal_checkpoint(RESTART)").unwrap();
+    db.execute("INSERT INTO messages VALUES ('later')", [])
+        .unwrap();
+    assert!(pinned.recheck(home.path(), source).is_err());
+    assert_eq!(wal.metadata().unwrap().len(), wal_bytes.len() as u64);
+    let restarted = source.copy_to(home.path(), out.path()).unwrap();
+    let second = Connection::open(restarted.home.path().join(DB)).unwrap();
+    let count: i64 = second
+        .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 2);
+    drop(db);
+    assert!(source.copy_to(home.path(), out.path()).is_ok());
+    let journal = write(&home, &format!("{DB}-journal"), b"pending");
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    fs::remove_file(journal).unwrap();
+    write(
+        &home,
+        &format!("{DB}-wal"),
+        &wal_bytes[..wal_bytes.len() - 1],
+    );
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    fs::remove_file(&wal).unwrap();
+    write(&home, DB, b"not sqlite");
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+}

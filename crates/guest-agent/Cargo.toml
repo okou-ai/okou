@@ -53,8 +53,13 @@ path = "tests/integration.rs"
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["fs"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rusqlite = { workspace = true, features = ["bundled"] }
+struson.workspace = true
+zstd.workspace = true
+
 [target.'cfg(unix)'.dev-dependencies]
-nix = { workspace = true, features = ["resource"] }
+nix = { workspace = true, features = ["inotify", "resource"] }
 
 [lints]
 workspace = true

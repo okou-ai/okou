@@ -146,6 +146,8 @@ pub mod paths;
 mod provider_failure;
 pub mod reuse_preparation;
 pub mod run_context;
+#[cfg(target_os = "linux")]
+pub mod session_files;
 pub mod session_metadata;
 mod steered_inputs;
 pub mod telemetry;
