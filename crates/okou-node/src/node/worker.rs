@@ -146,10 +146,7 @@ impl Worker {
         }))
     }
 
-    pub(crate) async fn replacement(
-        &self,
-        candidate: impl Future<Output = Arc<Self>>,
-    ) -> Option<Arc<Self>> {
+    pub(crate) async fn while_alive<T>(&self, candidate: impl Future<Output = T>) -> Option<T> {
         tokio::select! {
             _ = self.mux.closed() => None,
             worker = candidate => Some(worker),
@@ -383,7 +380,7 @@ mod tests {
         assert!(
             timeout(
                 std::time::Duration::from_secs(2),
-                worker.replacement(stalled)
+                worker.while_alive::<()>(stalled)
             )
             .await
             .unwrap()

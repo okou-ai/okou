@@ -202,12 +202,12 @@ pub async fn run_node_service(
     }
 
     let updates = service.map(|exe| {
-        let host = node.clone();
+        let config = options.config_path.clone();
         let stop = runtime_cancel.clone();
         tokio::spawn(async move {
             tokio::select! {
                 _ = stop.cancelled() => {}
-                result = crate::update::supervise(exe, host) => if let Err(error) = result {
+                result = crate::update::supervise(exe, config) => if let Err(error) = result {
                     tracing::warn!(%error, "Node updates unavailable");
                 }
             }
