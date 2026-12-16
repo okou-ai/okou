@@ -183,10 +183,11 @@ Keep diagnostics to sizes and approved structural metadata, never saved content.
 ## Multi-Module Localized Resources
 
 Keep each translatable string present across all 12 supported `values*` locale directories in
-its owning module (`:core:ui` for shared UI chrome, `:app` or the owning `:feature:*` module
-for feature copy) with zero duplicate keys across modules. Run `:core:ui:lintDebug` /
-`:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s `LocalizedResourcesTest` to verify
-merged 12-locale resolution.
+its owning module (`:core:ui` for shared UI chrome, `:core:push` for push notification copy,
+`:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
+modules. Run `:core:ui:lintDebug` / `:core:push:lintDebug` / `:app:lintDebug`
+(`warningsAsErrors = true`) and `:app`'s `LocalizedResourcesTest` to verify merged 12-locale
+resolution.
 
 ## First Display With Pending API Requests
 
