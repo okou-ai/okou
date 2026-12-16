@@ -1,3 +1,4 @@
+import { createThreadConnectorSignals } from "./chat-page/thread-connector-signals.ts";
 import { parseTrustedPlatformLink } from "./chat-page/trusted-platform-url.ts";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
 import { command } from "ccstate";
@@ -65,8 +66,13 @@ const loadApprovalCard$ = command(
     }
     const account = parseConnectorAccountActionUrl(link, context);
     if (account.status === "valid") {
-      const signals = createConnectorAccountActionSignals(account.descriptor);
-      set(signals.subscribe$, signal);
+      const shared = createThreadConnectorSignals();
+      const signals = createConnectorAccountActionSignals(
+        account.descriptor,
+        shared,
+      );
+      set(shared.subscribe$, signal);
+      set(shared.subscribeAccess$, signal);
       return createElement(ConnectorAccountActionCard, { signals });
     }
     return null;

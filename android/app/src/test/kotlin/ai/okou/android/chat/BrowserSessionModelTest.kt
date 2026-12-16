@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -386,6 +387,59 @@ class BrowserSessionModelTest {
             }
         } finally {
             gate.countDown()
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun observeIsolatesSiblingThreadUpdates() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val other = "55555555-5555-4555-8555-555555555555"
+        try {
+            MockWebServer().use { server ->
+                server.start()
+                server.enqueue(MockResponse().setBody(browserSessionWire(name = "First browser")))
+                server.enqueue(
+                    MockResponse()
+                        .setBody(browserSessionWire(threadId = other, name = "Other browser")),
+                )
+                server.enqueue(
+                    MockResponse()
+                        .setBody(browserSessionWire(threadId = other, name = "Updated other")),
+                )
+                val api =
+                    ApiClient(
+                        server.url("/"),
+                        WorkspaceTokenProvider { "token" },
+                        version = "0.1.0",
+                        allowLoopbackCleartext = true,
+                    )
+                api.use {
+                    val changes = MutableSharedFlow<ChatChanges>()
+                    val model = createModel(store, BrowserSessionService(api), changes)
+                    model.activate(CHAT_PERSONAL)
+                    model.state.first { it[CHAT_PERSONAL]?.summary?.name == "First browser" }
+                    val emissions = mutableListOf<BrowserSessionModel.Entry>()
+                    val collector = launch {
+                        model.observe(CHAT_PERSONAL).collect { emissions += it }
+                    }
+                    runCurrent()
+                    assertEquals(1, emissions.size)
+
+                    model.activate(other)
+                    model.state.first { it[other]?.summary?.name == "Other browser" }
+                    changes.emit(ChatChanges(browserSessionThreads = setOf(other)))
+                    model.state.first { it[other]?.summary?.name == "Updated other" }
+                    runCurrent()
+
+                    assertEquals(1, emissions.size)
+                    collector.cancel()
+                    store.clear()
+                }
+            }
+        } finally {
             store.clear()
             Dispatchers.resetMain()
         }

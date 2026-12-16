@@ -185,6 +185,8 @@
     <string name="banking_review">Seleziona conti</string>
     <string name="banking_manage">Gestisci</string>
     <string name="banking_write_failed">Impossibile aggiornare l’accesso. La selezione è conservata.</string>
+    <string name="banking_connect_start_failed">Impossibile avviare la connessione bancaria. Riprova.</string>
+    <string name="banking_revoke_failed">Impossibile revocare l’accesso bancario. Riprova.</string>
     <string name="banking_read_failed">Impossibile caricare l’accesso bancario.</string>
     <string name="banking_pending">In attesa della connessione bancaria…</string>
     <string name="banking_connect_failed">Connessione bancaria non riuscita. Ricollega la banca.</string>

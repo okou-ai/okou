@@ -183,6 +183,8 @@
     <string name="banking_review">選擇帳戶</string>
     <string name="banking_manage">管理</string>
     <string name="banking_write_failed">無法更新存取權限。已保留你的選擇。</string>
+    <string name="banking_connect_start_failed">無法開始銀行連接。請重試。</string>
+    <string name="banking_revoke_failed">無法撤銷銀行存取權限。請重試。</string>
     <string name="banking_read_failed">無法載入銀行存取權限。</string>
     <string name="banking_pending">正在等待銀行連接…</string>
     <string name="banking_connect_failed">銀行連接失敗。請重新連接以繼續。</string>

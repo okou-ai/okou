@@ -7,9 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
@@ -41,10 +39,7 @@ internal fun ElicitationActionCard(
     val form = schema.fields.isNotEmpty()
     val choice = schema.inlineChoice
     val opensSheet = form && choice == null
-    var answer by
-        remember(request) {
-            mutableStateOf(if (choice == null) emptyMap() else initialElicitationDraft(schema))
-        }
+    val answer = state.inlineDraft
     ConversationActionCard(
         R.string.elicitation_title,
         modifier,
@@ -64,9 +59,7 @@ internal fun ElicitationActionCard(
                     required = true,
                     enabled = entry.canSend,
                     issue = null,
-                    change = { value ->
-                        answer = if (value == null) emptyMap() else mapOf(choice.key to value)
-                    },
+                    change = { value -> model.selectInlineChoice(request, value) },
                     toggleOption = { _, _ -> },
                 )
             }
@@ -74,7 +67,7 @@ internal fun ElicitationActionCard(
                 Button(
                     onClick = {
                         if (opensSheet) focus.open(ConversationCardOverlay.Form(request))
-                        else model.submit(request, answer)
+                        else model.submit(request)
                     },
                     modifier = Modifier.focusRequester(focus.requester),
                     enabled = entry.canSend && (choice == null || answer.isNotEmpty()),

@@ -2604,6 +2604,7 @@
     "templates": {
       "categories": {
         "illustration": "Illustration",
+        "poster": "Poster",
         "presentation": "Presentation",
         "video": "Video",
         "website": "Website",
@@ -2843,11 +2844,13 @@
     }
   },
   "computers": {
-    "active": "My active Okou Computers",
+    "active": "My active chats",
     "busy": "All Okou Computers are busy",
     "buy": "Increase active limit · {{price}}/month",
+    "cloud": "Okou computers",
     "connect": "Connect computer",
-    "empty": "No active Okou Computers",
+    "description": "Okou can work in the cloud or use the apps and files on a computer you connect.",
+    "empty": "No active chats. Start a new chat to give Okou a task.",
     "fullAdmin": "Ask a workspace admin to upgrade.",
     "fullRemove": "You can connect up to {{limit}} computers. Remove one before connecting another.",
     "fullTitle": "Computer limit reached",
@@ -2857,6 +2860,9 @@
     "manage": "Manage active limit",
     "members": "View usage",
     "mine": "My Computers",
+    "myHint": "Start a chat on a connected computer to work with local apps and files.",
+    "myTitle": "My computers",
+    "noChats": "No matching chats",
     "noneShared": "No computers shared with you",
     "okou": "Okou Computers",
     "one": "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
@@ -2866,12 +2872,20 @@
     "quantity_one": "{{count}} Okou Computer",
     "quantity_other": "{{count}} Okou Computers",
     "queued": "Your task is queued and will start automatically when one is available.",
+    "reconnect": "Check that the computer is awake, connected to the internet and running Okou.",
+    "registered": "{{used}} of {{limit}} registered",
+    "rule": "Each task uses one cloud computer until it finishes.",
+    "scopeHint": "Only recent active chats appear here. Other tasks may still use a computer.",
+    "search": "Search chats and computers",
     "team": "Team Computers",
+    "teamHint": "Use computers shared with you, within the access granted by their owners.",
+    "teamTitle": "Team computers",
     "title": "Computers",
     "usage": "{{active}} / {{limit}} active in workspace",
     "view": "View computers",
+    "waitHint": "All cloud computers are busy. New tasks start automatically when a computer is free.",
     "waiting": "Waiting for an Okou Computer",
-    "you": "You"
+    "working": "Working for you"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} access",

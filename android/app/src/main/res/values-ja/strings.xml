@@ -183,6 +183,8 @@
     <string name="banking_review">口座を選択</string>
     <string name="banking_manage">管理</string>
     <string name="banking_write_failed">アクセスを更新できませんでした。選択は保持されています。</string>
+    <string name="banking_connect_start_failed">銀行接続を開始できませんでした。もう一度お試しください。</string>
+    <string name="banking_revoke_failed">銀行アクセスを取り消せませんでした。もう一度お試しください。</string>
     <string name="banking_read_failed">銀行アクセスを読み込めませんでした。</string>
     <string name="banking_pending">銀行接続を待機中…</string>
     <string name="banking_connect_failed">銀行接続に失敗しました。再接続してください。</string>

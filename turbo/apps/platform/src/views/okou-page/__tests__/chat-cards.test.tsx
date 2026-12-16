@@ -678,9 +678,9 @@ test("A rejected follow-up keeps the same connector card and skips reconnect", a
 test("chat-cards-025 an account removed after rendering cannot open a reconnect dialog", async () => {
   const service = reconnectAccount();
   await open(origin + reconnectRequest(workId));
-  const button = await reconnectCard();
+  await reconnectCard();
   service.remove();
-  click(button);
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
   await screen.findByTestId("unavailable-action-card");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(window.location.pathname).toBe(RUN_PATH);
@@ -995,8 +995,12 @@ test.each([
   await setupPage({ context, host: "app.okou.ai", path });
   const card = await screen.findByTestId("connector-account-action-card");
   const confirm = await findEnabledButton(scenario.button, card);
-  allowed = false;
-  click(confirm);
+  if (allowed) {
+    allowed = false;
+    context.mocks.ably.trigger("connectorAccountAccessChanged");
+  } else {
+    click(confirm);
+  }
   await expect(within(card).findByText(scenario.result)).resolves.toBeVisible();
   expect(writes).toStrictEqual([]);
 });
@@ -1049,6 +1053,94 @@ test("A late receipt resolves a failed member continuation and keeps the reconne
   ).toBeNull();
   expect(within(card).getByText(/Reconnect required/)).toBeInTheDocument();
   expect(queryButton("Continue", card)).toBeNull();
+});
+
+test("Approval and reconnect share the selected custom account and refresh together on rename", async () => {
+  const connector = customConnector({ slug: "_acme", displayName: "Acme" });
+  const selected = customConnectorAccount(connector.id, {
+    displayName: "Work Acme",
+    isDefault: false,
+    connectionStatus: "reconnect-required",
+  });
+  const sibling = customConnectorAccount(connector.id, {
+    displayName: "Personal Acme",
+  });
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [connector] });
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      return respond(
+        200,
+        params.connectionId === selected.id ? selected : sibling,
+      );
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      return respond(
+        200,
+        [selected, sibling].map((account) => {
+          const allowed = account.id === sibling.id;
+          return {
+            connectionId: account.id,
+            enabled: allowed,
+            allowed,
+            expiresAt: null,
+          };
+        }),
+      );
+    },
+  );
+  const approval = (id: string) => {
+    return (
+      origin +
+      approvalPath(
+        `/connectors/accounts/${id}/member-approval`,
+        "Resume export",
+        {
+          kind: "custom",
+          customConnectorId: connector.id,
+          requestId: crypto.randomUUID(),
+        },
+      )
+    );
+  };
+  const reconnect =
+    origin +
+    approvalPath(
+      `/connectors/custom:${connector.id}/reconnect/${selected.id.toUpperCase()}`,
+      "Reconnect Acme",
+    );
+  await open(
+    [approval(selected.id), reconnect, approval(sibling.id)].join("\n\n"),
+  );
+  await expect(
+    screen.findByText("Allow Work Acme?"),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Personal Acme allowed"),
+  ).resolves.toBeInTheDocument();
+  const card = await screen.findByTestId("connector-action-card");
+  await expect(
+    within(card).findByText(/Work Acme/),
+  ).resolves.toBeInTheDocument();
+
+  selected.displayName = "Renamed Acme";
+  context.mocks.ably.trigger("connector:changed", {
+    customConnectorId: connector.id,
+  });
+  await expect(
+    screen.findByText("Allow Renamed Acme?"),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    within(card).findByText(/Renamed Acme/),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Personal Acme allowed"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("Member approval reflects transcript continuation on load and reloads on connectorAccountAccessChanged", async () => {

@@ -45,13 +45,11 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         if (cardState.directoryFailed) {
             ActionStatusNote(R.string.conversation_action_check_failed)
         } else {
-            status.followupState()?.let {
-                followupStatusCopy(
-                    it,
-                    sendingRes = R.string.conversation_action_access_sending_followup,
-                    failedRes = R.string.conversation_action_access_followup_failed,
-                )
-            }
+            followupStatusCopy(
+                cardState.followup,
+                sendingRes = R.string.conversation_action_access_sending_followup,
+                failedRes = R.string.conversation_action_access_followup_failed,
+            )
                 ?: when (status) {
                     Status.ApprovalFailed ->
                         ActionStatusNote(R.string.chat_remote_approval_failed, error = true)
@@ -92,7 +90,9 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         ConversationActionText(request.reason)
         note?.let { ConversationActionNote(it) }
 
-        if ((status.canRequestGrant && !initialLoad) || status == Status.Approving) {
+        if (
+            (status.canRequestGrant && cardState.hasLoadedDirectory) || status == Status.Approving
+        ) {
             ConversationActionButtons {
                 Button(onClick = { model.allow(request) }, enabled = cardState.canAllow) {
                     Text(stringResource(R.string.conversation_action_allow_hour))
@@ -105,9 +105,9 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 }
             }
         } else if (
-            (status == Status.Allowed ||
-                status == Status.FollowupFailed ||
-                status == Status.Continuing) && request.callbackPrompt != null
+            status == Status.Allowed &&
+                !cardState.followup.isReceipt &&
+                request.callbackPrompt != null
         ) {
             ConversationActionButtons {
                 Button(
@@ -120,16 +120,6 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         }
     }
 }
-
-private fun Status.followupState(): FollowupState? =
-    when (this) {
-        Status.Continuing -> FollowupState.Sending
-        Status.FollowupFailed -> FollowupState.Failed
-        Status.Continued -> FollowupState.Sent
-        Status.FollowupRejected -> FollowupState.Rejected
-        Status.FollowupRevoked -> FollowupState.Revoked
-        else -> null
-    }
 
 @StringRes
 private fun RemoteDeviceService.labelRes(): Int =

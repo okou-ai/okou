@@ -518,6 +518,18 @@ const ILLUSTRATION_STYLES: readonly IllustrationStyle[] = [
 const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
   Record<string, string>
 > = {
+  "swiss-modernism-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/15316df4-6ccd-4369-9705-579a374c8d28/template-card-illustration-swiss-modernism-poster-512.jpg",
+  "bauhaus-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/d12998a7-4bbd-479b-8cf3-602ca668f57e/template-card-illustration-bauhaus-poster-512.jpg",
+  "brutalist-design-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/01f2935a-bfc2-4aa6-898b-720c9033cc75/template-card-illustration-brutalist-design-poster-512.jpg",
+  "risograph-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/78310d30-b4c4-4732-8a5a-0c251c17b7a2/template-card-illustration-risograph-poster-512.jpg",
+  "art-deco-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/cfcff588-d28e-48cd-949f-ced1e1e35a1d/template-card-illustration-art-deco-poster-512.jpg",
+  "mid-century-modern-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/8cba3432-a55e-41aa-af3d-43d970c4978b/template-card-illustration-mid-century-modern-poster-512.jpg",
   "emboss-deboss":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b64dc676-337a-4b38-9f13-fba4290e33dd/template-card-illustration-emboss-deboss-512.jpg",
   "ink-storefront":
@@ -617,17 +629,58 @@ function illustrationTemplateCardPreviewImage(
 }
 
 export const ILLUSTRATION_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
-  ILLUSTRATION_STYLES.map((style) => {
-    return {
-      slug: style.slug,
-      title: style.title,
-      illustrationStyleId: `image-style:${style.slug}`,
-      previewImage: illustrationPreviewImage(style),
-      cardPreviewImage: illustrationTemplateCardPreviewImage(style),
-      previewImages: style.refs.map((ref) => {
-        return illustrationAssetUrl(`refs/${style.slug}/${ref}`);
-      }),
-      width: style.width,
-      height: style.height,
-    };
+  ILLUSTRATION_STYLES.map(illustrationTemplateItem);
+
+export const POSTER_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] = [
+  posterTemplate(
+    "swiss-modernism-poster",
+    "Swiss Modernism",
+    "ref-alpine-express.png",
+  ),
+  posterTemplate("bauhaus-poster", "Bauhaus", "ref-full-sail.png"),
+  posterTemplate(
+    "brutalist-design-poster",
+    "Brutalism",
+    "ref-defy-gravity.png",
+  ),
+  posterTemplate("risograph-poster", "Risograph", "ref-lost-in-sound.png"),
+  posterTemplate("art-deco-poster", "Art Deco", "ref-ocean-queen.png"),
+  posterTemplate(
+    "mid-century-modern-poster",
+    "Mid-Century Modern",
+    "ref-the-good-life.png",
+  ),
+];
+
+function posterTemplate(
+  slug: string,
+  title: string,
+  image: string,
+): IllustrationTemplateItem {
+  return illustrationTemplateItem({
+    slug,
+    title,
+    image,
+    cover: `refs/${slug}/${image}`,
+    width: 1440,
+    height: 1920,
+    refs: [image],
   });
+}
+
+function illustrationTemplateItem(
+  style: IllustrationStyle,
+): IllustrationTemplateItem {
+  return {
+    slug: style.slug,
+    title: style.title,
+    illustrationStyleId: `image-style:${style.slug}`,
+    previewImage: illustrationPreviewImage(style),
+    cardPreviewImage: illustrationTemplateCardPreviewImage(style),
+    previewImages: style.refs.map((ref) => {
+      return illustrationAssetUrl(`refs/${style.slug}/${ref}`);
+    }),
+    width: style.width,
+    height: style.height,
+  };
+}

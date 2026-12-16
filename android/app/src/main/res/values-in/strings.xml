@@ -183,6 +183,8 @@
     <string name="banking_review">Pilih rekening</string>
     <string name="banking_manage">Kelola</string>
     <string name="banking_write_failed">Akses tidak dapat diperbarui. Pilihan Anda tetap tersimpan.</string>
+    <string name="banking_connect_start_failed">Tidak dapat memulai koneksi bank. Coba lagi.</string>
+    <string name="banking_revoke_failed">Tidak dapat mencabut akses perbankan. Coba lagi.</string>
     <string name="banking_read_failed">Akses bank tidak dapat dimuat.</string>
     <string name="banking_pending">Menunggu koneksi bank…</string>
     <string name="banking_connect_failed">Koneksi bank gagal. Hubungkan kembali.</string>

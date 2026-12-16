@@ -1,3 +1,4 @@
+import { createThreadConnectorSignals } from "../chat-page/thread-connector-signals.ts";
 import { command, computed, state } from "ccstate";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -52,6 +53,10 @@ export const initializeDirectedConnectAccounts$ = command(
       set(directedConnectAccounts.clearTarget$);
     });
     if (get(directedConnectAccountTarget$).kind !== "default") {
+      const custom = get(directedCustomReconnect$);
+      if (custom) {
+        set(custom.subscribe$, signal);
+      }
       return;
     }
     const builtinSlug = get(directedConnectSlug$);
@@ -159,13 +164,18 @@ export const directedCustomReconnect$ = computed((get) => {
   if (!customConnectorId || target.kind !== "exact") {
     return null;
   }
-  return createCustomReconnectConnectorSignals({
-    kind: "custom-reconnect",
-    customConnectorId,
-    connectionId: target.connectionId.toLowerCase(),
-    originalUrl: `${get(pathname$)}?${get(searchParams$)}`,
-    ...get(routeChatActionCallback$),
-  });
+  const shared = createThreadConnectorSignals();
+  const signals = createCustomReconnectConnectorSignals(
+    {
+      kind: "custom-reconnect",
+      customConnectorId,
+      connectionId: target.connectionId.toLowerCase(),
+      originalUrl: `${get(pathname$)}?${get(searchParams$)}`,
+      ...get(routeChatActionCallback$),
+    },
+    shared,
+  );
+  return { ...signals, subscribe$: shared.subscribe$ };
 });
 
 export const directedConnectExactAccount$ = computed(

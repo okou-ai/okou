@@ -2581,6 +2581,7 @@
     "templates": {
       "categories": {
         "illustration": "일러스트",
+        "poster": "포스터",
         "presentation": "프레젠테이션",
         "video": "비디오",
         "website": "웹사이트",
@@ -2820,11 +2821,13 @@
     }
   },
   "computers": {
-    "active": "사용 중인 내 Okou 컴퓨터",
+    "active": "내 활성 채팅",
     "busy": "모든 Okou 컴퓨터가 사용 중입니다",
     "buy": "동시 사용 한도 늘리기 · {{price}}/월",
+    "cloud": "Okou 클라우드 컴퓨터",
     "connect": "컴퓨터 연결",
-    "empty": "사용 중인 Okou 컴퓨터가 없습니다",
+    "description": "Okou는 클라우드에서 작업하거나 연결한 컴퓨터의 앱과 파일을 사용할 수 있습니다.",
+    "empty": "활성 채팅이 없습니다. 새 채팅에서 Okou에 작업을 맡겨 보세요.",
     "fullAdmin": "워크스페이스 관리자에게 업그레이드를 요청하세요.",
     "fullRemove": "최대 {{limit}}대까지 연결할 수 있습니다. 새 컴퓨터를 연결하려면 먼저 한 대를 삭제하세요.",
     "fullTitle": "컴퓨터 연결 한도에 도달했습니다",
@@ -2834,6 +2837,9 @@
     "manage": "동시 사용 한도 관리",
     "members": "사용량 보기",
     "mine": "내 컴퓨터",
+    "myHint": "연결된 컴퓨터에서 채팅을 시작해 로컬 앱과 파일을 사용하세요.",
+    "myTitle": "내 컴퓨터",
+    "noChats": "일치하는 채팅 없음",
     "noneShared": "공유받은 컴퓨터가 없습니다",
     "okou": "Okou 컴퓨터",
     "one": "실행 중인 작업마다 Okou 컴퓨터 한 대가 필요합니다. 완료된 작업은 한도에 포함되지 않습니다.",
@@ -2842,12 +2848,20 @@
     "purchase": "워크스페이스에서 동시에 실행할 수 있는 작업을 늘립니다. 매월 청구됩니다.",
     "quantity_other": "{{count}} Okou 컴퓨터",
     "queued": "작업이 대기 중이며 컴퓨터가 비면 자동으로 시작됩니다.",
+    "reconnect": "컴퓨터가 깨어 있고 인터넷에 연결되어 있으며 Okou가 실행 중인지 확인하세요.",
+    "registered": "{{limit}}대 중 {{used}}대 등록",
+    "rule": "각 작업은 완료될 때까지 클라우드 컴퓨터 한 대를 사용합니다.",
+    "scopeHint": "최근 활성 채팅만 표시됩니다. 다른 작업이 컴퓨터를 사용하고 있을 수 있습니다.",
+    "search": "채팅 및 컴퓨터 검색",
     "team": "팀 컴퓨터",
+    "teamHint": "소유자가 허용한 범위에서 공유받은 컴퓨터를 사용하세요.",
+    "teamTitle": "팀 컴퓨터",
     "title": "컴퓨터",
     "usage": "워크스페이스에서 {{active}} / {{limit}}대 사용 중",
     "view": "컴퓨터 보기",
+    "waitHint": "모든 클라우드 컴퓨터가 사용 중입니다. 여유가 생기면 새 작업이 자동으로 시작됩니다.",
     "waiting": "Okou 컴퓨터 대기 중",
-    "you": "나"
+    "working": "내 작업에 사용 중"
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} 접근",

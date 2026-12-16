@@ -344,6 +344,42 @@ class ConversationHandoffCardTest {
         }
     }
 
+    @Test
+    fun failedRefreshPreservesReceivedAuthorizationStatusAndFollowupError() {
+        ChatListApiFixture().use { fixture ->
+            val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
+            val reads = AtomicInteger()
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun sendInput(request: SendRequestVariant1): Nothing =
+                        throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+                }
+            fixture.commandResponse = { request ->
+                if (request.path != "/api/wallet/connect/status") null
+                else if (reads.incrementAndGet() == 1) {
+                    jsonResponse("""{"status":"authorized","authorizationId":"$authorizationId"}""")
+                } else {
+                    MockResponse().setResponseCode(400)
+                }
+            }
+            render(fixture, "[Authorize Link Wallet]($url)", composer)
+            waitFor("Authorized")
+            tap("Continue")
+            val failed = "Couldn’t send the follow-up."
+            waitFor(failed)
+            compose.onNodeWithText("Continue").assertIsEnabled()
+
+            val scenario = compose.activityRule.scenario
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.waitUntil(timeoutMillis = 10_000) { reads.get() >= 2 }
+            compose.waitForIdle()
+            compose.onNodeWithText(failed).assertIsDisplayed()
+            compose.onNodeWithText("Continue").assertIsEnabled()
+            compose.onNodeWithText("Couldn’t check authorization.").assertDoesNotExist()
+        }
+    }
+
     private fun assertStatusColor(text: String, expected: Color) {
         compose.onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
     }

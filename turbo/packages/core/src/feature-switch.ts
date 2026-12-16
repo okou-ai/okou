@@ -56,6 +56,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show type tabs when opening Create or Workflow as a whole and group document templates by category.",
     enabled: true,
   },
+  [FeatureSwitchKey.ComposerImageCategories]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Browse posters, illustrations and custom image templates by category in the composer. Requires composerTrayCategories.",
+    enabled: false,
+  },
   [FeatureSwitchKey.WebsiteMotionPreviews]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -68,6 +74,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Browse website examples by purpose and search them in the composer tray. Requires composerTrayCategories.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.Computers]: {
     maintainer: "ethan@okou.ai",
@@ -124,12 +131,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Check emails sent through Gmail for bounced recipients.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PresentationDeliveryActions]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Show follow-up actions on delivered PowerPoint presentations.",
-    enabled: true,
   },
   [FeatureSwitchKey.NewTemplate]: {
     maintainer: "bingjie@okou.ai",
