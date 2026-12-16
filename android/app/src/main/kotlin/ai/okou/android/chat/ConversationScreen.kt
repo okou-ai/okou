@@ -83,7 +83,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -203,8 +202,12 @@ internal fun ConversationRoute(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
         CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-            val state by
-                remember(model, threadId) { model.observe(threadId) }.collectAsStateWithLifecycle()
+            // Activity and rows must advance together when history claims a waiting input.
+            val state =
+                controls?.history
+                    ?: key(model, threadId) {
+                        remember { model.observe(threadId) }.collectAsStateWithLifecycle().value
+                    }
             val mailModel =
                 LocalConversationActionCards.current?.mailDrafts.takeIf { historyAvailable }
             var mailReview by
@@ -231,10 +234,12 @@ internal fun ConversationRoute(
             val missing = historyAvailable && state.phase == HistoryPhase.Missing
             val transcript = state.transcript.takeIf { thread != null && !missing }
             val presentation =
-                controls?.presentation
-                    ?: rememberConversationContent(transcript, output, threadId, localMessages)
-            val content = presentation.messages.takeUnless { missing }.orEmpty()
-            val queue = presentation.queue.takeUnless { missing }.orEmpty()
+                if (missing) null
+                else
+                    controls?.presentation
+                        ?: rememberConversationContent(transcript, output, threadId, localMessages)
+            val content = presentation?.messages.orEmpty()
+            val queue = presentation?.queue.orEmpty()
             val hasContent = transcript != null || content.isNotEmpty() || queue.isNotEmpty()
             val firstReadFailed = !hasContent && thread != null && state.initialReadFailed
             val waitingForHistory = historyAvailable && !hasContent && !firstReadFailed && !missing
@@ -254,7 +259,7 @@ internal fun ConversationRoute(
                 when {
                     transcript?.execution == HistoryExecution.Running && activeRun != null ->
                         HistoryExecution.Running
-                    presentation.waitingToStart -> HistoryExecution.Queued
+                    presentation?.waitingToStart == true -> HistoryExecution.Queued
                     else -> null
                 }
             val activeMessage =
@@ -272,7 +277,6 @@ internal fun ConversationRoute(
             val replying = activeMessage?.message?.isOutputReply() == true
             val animateCurrentTurn =
                 interactive &&
-                    !missing &&
                     (execution == HistoryExecution.Queued ||
                         execution == HistoryExecution.Running && controls?.canStop != false)
             val animatedReplyId =
@@ -293,9 +297,7 @@ internal fun ConversationRoute(
                     HistoryExecution.Queued -> R.string.conversation_run_queued
                     else -> null
                 }
-            val summarizeRun = activeRun.takeIf {
-                execution == HistoryExecution.Running && !missing
-            }
+            val summarizeRun = activeRun.takeIf { execution == HistoryExecution.Running }
             LaunchedWhenInteractive(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
             val activityText =
                 visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
@@ -313,7 +315,7 @@ internal fun ConversationRoute(
             val nextModelNotice = nextModelChange?.let {
                 conversationModelNoticeLabel(it, modelOptions, preview = true)
             }
-            val completion = presentation.completion.takeIf { !missing && activity == null }
+            val completion = presentation?.completion?.takeIf { activity == null }
             // Request a follow-up only where it can be inserted, and show it only for the current
             // key.
             val followupKey =
@@ -741,8 +743,7 @@ internal fun ConversationRoute(
                 if (onNotificationRunUnavailable != null && linkTarget != null) {
                     // Share selection and deferred layout can omit rows from the conversation
                     // history.
-                    val timelineHistory = if (controls == null) state else controls.confirmed
-                    val latestTimelineHistory = rememberUpdatedState(timelineHistory)
+                    val latestTimelineHistory = rememberUpdatedState(state)
                     val latestMissing = rememberUpdatedState(missing)
                     val latestReadingTarget = rememberUpdatedState(readingTarget)
                     val latestTargetMessageId = rememberUpdatedState(targetMessageId)
@@ -757,7 +758,7 @@ internal fun ConversationRoute(
                             when {
                                 latestMissing.value -> true
                                 latestReadingTarget.value !== linkTarget -> null
-                                history?.generation == confirmed.generation &&
+                                history.generation == confirmed.generation &&
                                     (history.confirmation?.revision ?: 0L) >= confirmed.revision &&
                                     history.phase == HistoryPhase.Ready &&
                                     history.source == ChatListSource.Network ->
@@ -1074,16 +1075,12 @@ internal fun ConversationRoute(
                 val reducedMotion = rememberReducedMotion()
                 val motion =
                     if (settledForMotion) {
-                        // Use the read that produced the displayed rows, even when the route and
-                        // its
-                        // parent collect the history flow in different frames.
-                        val presentedHistory = if (controls == null) state else controls.confirmed
                         key(visit) {
                             rememberConversationMotion(
                                 ConversationMotionFrame(
                                     visibleTimeline,
-                                    presentedHistory?.transcript,
-                                    presentedHistory?.liveHistoryAfter,
+                                    transcript,
+                                    state.liveHistoryAfter,
                                     output,
                                     previewId,
                                     followupKey,
@@ -1104,7 +1101,9 @@ internal fun ConversationRoute(
                     }
                 }
                 val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
-                val avatarViewport = remember { LayoutBoundsHolder() }
+                val avatarPlayback =
+                    if (animateCurrentTurn && !reducedMotion) rememberReplyAvatarPlayback()
+                    else null
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
                 Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     BoxWithConstraints(
@@ -1124,8 +1123,8 @@ internal fun ConversationRoute(
                                     .focusRequester(timelineFocus)
                                     .focusable()
                                     .then(
-                                        if (animateCurrentTurn)
-                                            Modifier.layoutBounds(avatarViewport)
+                                        if (avatarPlayback != null)
+                                            Modifier.layoutBounds(avatarPlayback.viewport)
                                         else Modifier,
                                     )
                                     .then(
@@ -1269,10 +1268,9 @@ internal fun ConversationRoute(
                                             ) {
                                                 if (entry.showHeader) {
                                                     ConversationReplyHeader(
-                                                        animateAvatarIn =
-                                                            avatarViewport.takeIf {
-                                                                animateCurrentTurn &&
-                                                                    entry.runId == activeRun
+                                                        avatarPlayback =
+                                                            avatarPlayback.takeIf {
+                                                                entry.runId == activeRun
                                                             },
                                                     )
                                                 }
@@ -1459,8 +1457,8 @@ internal fun ConversationRoute(
                                                             links = links,
                                                             code = code,
                                                             actionContext = rowActionContext,
-                                                            animateAvatarIn =
-                                                                avatarViewport.takeIf {
+                                                            avatarPlayback =
+                                                                avatarPlayback.takeIf {
                                                                     entry.message.id ==
                                                                         animatedReplyId
                                                                 },

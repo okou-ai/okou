@@ -10,8 +10,10 @@ the subtitle uses default `labelMedium` (12/16sp, weight 500).
 Keep each to one visible line with full accessible names. Untitled chats and
 New Chat both use `New chat` (localized `composer_new`) so promoting a new chat
 before its generated title arrives does not flash alternate placeholder copy.
-Keep the top app bar and composer chrome mounted across `NewChat -> Chat`
-promotion using the conversation's stable slot key. When the active
+Keep the top app bar, transcript and composer mounted across `NewChat -> Chat`
+promotion. When the list confirms the same thread, keep the first bubble,
+reply identity and reading position visible without another loading frame.
+When the active
 conversation's title changes in place (first generated title, manual rename, or
 synced rename), run the [200ms subtle vertical shared-axis title crossfade](../shared/components.md#in-place-motion)
 while keeping only the active title in heading semantics; switching chats,
@@ -400,8 +402,9 @@ Recoverable read errors follow ongoing retry while the scope is needed.
 Above the first loaded message request one earlier batch if available,
 keeping the current message and viewport offset through the prepend.
 The [shared history bar](../shared/state-and-feedback.md#refresh-priority)
-appears below the app bar and reserves no transcript height. Confirmed
-access loss uses the appropriate access state.
+appears below the app bar and reserves no transcript height. On confirmed
+access loss, replace the transcript and any waiting header with the access
+message, even if an accepted input is still waiting for history.
 
 Follow new content when already at the end before it arrives. Keep the
 anchor and focus while the user can scroll down, is selecting, or is
@@ -514,7 +517,8 @@ Use a 48dp-minimum identity row. Place the 32 × 32dp Okou avatar with
 8dp gap and a 14/20sp name. Align the reply's left edge with the avatar
 and leave 4dp below the identity row. In queued, processing and replying
 states start the 8s brand daydream `AnimatedVectorDrawable` before the
-first paragraph. Keep crop, collar and background fixed. Use a normal
+first paragraph. Keep the same animation running as the first reply
+replaces the waiting or working header. Keep crop, collar and background fixed. Use a normal
 front-facing static vector for historical normal replies and completion.
 Use front-facing crossed eyes for failure and a surprised
 expression for stopped. At reduced motion use the matching static state.
@@ -532,7 +536,9 @@ Use `Waiting to start` below an accepted manual message when it is
 waiting for a run. If the input status reports that a run claimed it before
 conversation history catches up, keep the same Okou header and waiting row
 until history can show the run's activity or outcome. When the run is active,
-switch the activity in place. During an active run, show the running activity and
+switch the activity in place. Use the same history snapshot for the
+messages and activity so the header never disappears between waiting and
+working. During an active run, show the running activity and
 Stop below the latest steer while it awaits delivery. Keep the preceding
 reply and work summary above the steer. If the run stops before claiming
 it, keep the message in place and use `Waiting to start` until it is
