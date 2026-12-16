@@ -2,12 +2,18 @@ import { sharedConnection } from "./remote-audience";
 import { remoteMemberGrants } from "@okouai/db/schema/remote-sharing";
 import { verifyClerkComputerUseMembership } from "../external/clerk";
 import { command } from "ccstate";
-import { and, eq, exists, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
+import type {
+  ComputerService,
+  RemoteService,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import type { RemoteServicePolicy } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
-import { remoteServiceGrants as grants } from "@okouai/db/schema/remote-service-grant";
+import {
+  remoteComputerServices as access,
+  remoteServiceGrants as grants,
+} from "@okouai/db/schema/remote-service-grant";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
@@ -86,19 +92,81 @@ export function servicePolicies(
   });
 }
 
+type DeadlineRequest = RemoteDeviceOwner & {
+  targetHostId: string;
+  runId?: string;
+  services: readonly RemoteService[];
+  service?: ComputerService;
+};
+const groupDeadline$ = command(
+  async (
+    { get },
+    params: DeadlineRequest,
+    service: ComputerService,
+    generation: number,
+    signal: AbortSignal,
+  ) => {
+    const [grant] = await get(db$)
+      .select({ ownerId: hosts.userId, accessExpiresAt: access.expiresAt })
+      .from(hosts)
+      .innerJoin(
+        access,
+        and(
+          eq(access.connectionId, hosts.id),
+          eq(access.userId, params.userId),
+          eq(access.service, service),
+          eq(access.action, "allow"),
+        ),
+      )
+      .where(
+        and(
+          eq(hosts.id, params.targetHostId),
+          eq(hosts.orgId, params.orgId),
+          isNull(hosts.revokedAt),
+          eq(hosts.connectionGeneration, generation),
+          or(eq(hosts.userId, params.userId), sharedConnection(params)),
+          params.runId
+            ? remoteDeviceRunActive(params, params.runId)
+            : undefined,
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!grant) {
+      return undefined;
+    }
+    if (grant.ownerId !== params.userId) {
+      if (
+        params.services.includes("resources") ||
+        params.services.includes("desktop") ||
+        !(await verifyClerkComputerUseMembership(params, signal))
+      ) {
+        return undefined;
+      }
+      signal.throwIfAborted();
+    }
+    return { accessExpiresAt: grant.accessExpiresAt };
+  },
+);
+
 // Bind every requested service to the same owner, live registration and Run
 // at ticket issuance. A relay alone carries no service capability.
 export const serviceDeadline$ = command(
   async (
-    { get },
-    params: RemoteDeviceOwner & {
-      targetHostId: string;
-      runId?: string;
-      services: readonly RemoteService[];
-    },
+    { get, set },
+    params: DeadlineRequest,
     generation: number,
     signal: AbortSignal,
   ) => {
+    if (params.service) {
+      return await set(
+        groupDeadline$,
+        params,
+        params.service,
+        generation,
+        signal,
+      );
+    }
     const rows = await get(db$)
       .select({
         accessAllowed: hosts.accessAllowed,

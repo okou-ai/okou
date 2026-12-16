@@ -92,6 +92,7 @@ const directoryDevice = device.extend({
   desktopUpdateRequired: literal(true).optional(),
   unifiedAccess: boolean().optional(),
   batchAccess: boolean().optional(),
+  serviceSessions: boolean().optional(),
   services: array(servicePolicy).optional(),
   software: object({
     product: zEnum(["desktop", "node"]),

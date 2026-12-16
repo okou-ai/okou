@@ -1,3 +1,4 @@
+import { pairBrowserStream$ } from "./pair-browser-stream.ts";
 import type {
   ClipboardOperation,
   ClipboardAction,
@@ -96,22 +97,33 @@ function desktopMount(
           update("denied");
           return;
         }
-        using rtc = prepareTrickle(get(rtcSignaling$), signal);
+        const [pair] = await Promise.allSettled([
+          set(pairBrowserStream$, connectionId, "desktop", signal),
+        ]);
+        signal.throwIfAborted();
+        if (pair.status === "rejected") {
+          update("connectionFailed");
+          return;
+        }
+        using rtc = pair.value
+          ? undefined
+          : prepareTrickle(get(rtcSignaling$), signal);
         const [response] = await Promise.allSettled([
-          accept(
-            get(apiClient$)(nodeTunnelContract).openDesktop({
-              query: {
-                rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
-                screen: "native",
-                rtcSession: rtc?.session,
-              },
-              body: { connectionId },
-              fetchOptions: { signal },
-            }),
-            [200, 400, 403, 404, 409, 503],
-            signal,
-            { showErrorToast: false },
-          ),
+          pair.value ??
+            accept(
+              get(apiClient$)(nodeTunnelContract).openDesktop({
+                query: {
+                  rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+                  screen: "native",
+                  rtcSession: rtc?.session,
+                },
+                body: { connectionId },
+                fetchOptions: { signal },
+              }),
+              [200, 400, 403, 404, 409, 503],
+              signal,
+              { showErrorToast: false },
+            ),
         ]);
         signal.throwIfAborted();
         if (response.status === "rejected") {
@@ -129,7 +141,10 @@ function desktopMount(
           }
           return;
         }
-        const expiresAt = issued.body.authorization.ticketExp * 1000;
+        const expiresAt =
+          "paired" in issued.body
+            ? now() + issued.body.lifetimeMs
+            : issued.body.authorization.ticketExp * 1000;
         const lifetime = set(resetSession$, signal);
         const preference = get(preference$);
         await runDesktopClient(

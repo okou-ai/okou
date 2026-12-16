@@ -15,6 +15,20 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
+export const NODE_SERVICE_CAPABILITY = "node.service.v1";
+
+// Keep target-specific v2 for hosts without the full capability set. Retire
+// that path after host adoption, Web/client floors, runner drain and removal
+// of old serving and rollback API targets (Release 2).
+export function supportsServiceSessions(capabilities: readonly string[] = []) {
+  return (
+    capabilities.includes(NODE_TUNNEL_CAPABILITY) &&
+    capabilities.includes(NODE_SERVICE_CAPABILITY) &&
+    capabilities.includes(NODE_RENDEZVOUS_CAPABILITY) &&
+    capabilities.includes(NODE_RESOURCES_CAPABILITY)
+  );
+}
+
 /** Capability a Desktop/Node host advertises when it runs the resident node tunnel. */
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
@@ -48,6 +62,7 @@ export const nodeTunnelServicesSchema = array(nodeTunnelServiceSchema)
 const pipeTokenSchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
 
 const nodeTunnelTicketSchema = object({
+  service: zEnum(["control", "network"]).optional(),
   ticket: string().min(1),
   ticketExp: number().int().positive(),
   nodeId: string(),
@@ -67,6 +82,7 @@ const nodeTunnelPipeGrantSchema = object({
   exp: number().int().positive(),
   clientSig: pipeTokenSchema,
   rtcSocket: string().min(1).optional(),
+  directOnly: literal(true).optional(),
   webRtcToken: string().min(1).optional(),
   rtcChannels: object({
     offer: string().min(1),
@@ -224,6 +240,7 @@ export const nodeTunnelContract = initContract().router({
     method: "POST",
     path: "/api/node-tunnel/tickets",
     query: object({
+      service: zEnum(["control", "network"]).optional(),
       wake: literal("resources").optional(),
       rtcSocket: literal("1").optional(),
       rtcSession: uuid().optional(),
@@ -246,6 +263,22 @@ export const nodeTunnelContract = initContract().router({
     },
     summary:
       "Issue a short-lived node ticket scoped to services on one Desktop or Node host",
+  },
+  pairStream: {
+    method: "POST",
+    path: "/api/node-tunnel/pair-stream",
+    headers: authHeadersSchema,
+    body: object({
+      connectionId: uuid(),
+      sessionId: uuid(),
+      operation: zEnum(["terminal", "desktop"]),
+    }).strict(),
+    responses: {
+      200: object({ pairId: uuid(), pairingKey: pipeTokenSchema }),
+      ...sandboxErrors,
+      503: apiErrorSchema,
+    },
+    summary: "Pair one interactive stream on a live browser Control session",
   },
   openTerminal: {
     method: "POST",
@@ -293,6 +326,7 @@ export const nodeTunnelContract = initContract().router({
     method: "POST",
     path: "/api/node-tunnel/pipes",
     query: object({
+      service: zEnum(["control", "network"]).optional(),
       rtcSocket: literal("1").optional(),
       rtcSession: uuid().optional(),
     }),

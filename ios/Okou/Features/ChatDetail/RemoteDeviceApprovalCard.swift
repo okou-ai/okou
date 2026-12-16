@@ -182,7 +182,7 @@ private struct RemoteDeviceApprovalCardContent: View {
           }
           OkouApprovalDetailRow(
             title: "Access scope",
-            value: String(localized: "1 hour · All connections on this device"))
+            value: accessScope)
         }
         Section {
           Text(verbatim: store.action.reason)
@@ -236,9 +236,19 @@ private struct RemoteDeviceApprovalCardContent: View {
     }
   }
 
+  private var accessScope: String {
+    if store.action.service == .network {
+      return String(localized: "Forward TCP ports for 1 hour")
+    }
+    if store.action.service == .control || device?.services != nil {
+      return String(localized: "Control this computer for 1 hour")
+    }
+    return String(localized: "1 hour · All connections on this device")
+  }
+
   private var device: ChatRemoteDevice? {
     guard case .hasData(let devices) = directory else { return nil }
-    return devices.first { $0.id == store.action.deviceID }
+    return devices.first { $0.id == store.action.deviceID && $0.permitsRequest(store.action) }
   }
 
   private func decisionButtons(working: Bool) -> some View {

@@ -3,6 +3,7 @@ import {
   connectorAccountEffectiveLabel,
   connectorAccountTargetKey,
 } from "@okouai/api-contracts/validators/connector-accounts";
+import { currentServiceAction } from "@okouai/api-contracts/validators/remote-device-approval";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-contracts";
 import { Button, Skeleton, surfaceVariants } from "@okouai/ui";
 import { useGet, useLoadable, useSet } from "ccstate-react";
@@ -18,7 +19,6 @@ import {
 } from "../../signals/audit-page/audit-permissions.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 import {
-  currentServiceAction,
   deviceAccessAllowed,
   remoteDeviceDirectory$,
   composerRemoteDeviceClock$,

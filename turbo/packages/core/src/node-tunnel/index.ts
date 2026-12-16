@@ -26,6 +26,7 @@ export interface NodeTunnelPipeGrant {
   readonly exp: number;
   readonly clientSig: string;
   readonly rtcSocket?: string;
+  readonly directOnly?: true;
   readonly webRtcToken?: string;
   readonly rtcChannels?: RtcChannels;
 }
@@ -200,14 +201,21 @@ export async function openWokenRelayTunnel(options: {
   const total = options.windowsMs.length;
   for (const [index, windowMs] of options.windowsMs.entries()) {
     if (index > 0) options.onRewake?.(index + 1, total);
-    const grant = await options.requestPipe(options.signal);
+    let grant = await options.requestPipe(options.signal);
     options.signal.throwIfAborted();
     // A fresh wake grants a new Pipe, but is still the same connection attempt.
     // Spend the direct budget once and preserve every relay pairing window.
     if (index === 0) {
       const direct = await tryDirect({ ...options, grant });
       if (direct) return direct;
+      if (grant.directOnly) {
+        // No host socket was opened for this offer. Recheck access once
+        // before the first relay dial, without replaying application bytes.
+        grant = await options.requestPipe(options.signal);
+        options.signal.throwIfAborted();
+      }
     }
+    if (grant.directOnly) throw new Error("Expected a relay wake");
     const elapsed = new AbortController();
     const settled = new AbortController();
     const signal = AbortSignal.any([options.signal, elapsed.signal]);

@@ -1,7 +1,7 @@
 import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
 import { nodeTunnelServicesSchema } from "@okouai/api-contracts/contracts/node-tunnel";
 import { delegateNodePipe } from "../lib/api/domains/node-tunnel";
-import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
+
 import { REMOTE_GUIDE } from "./remote-guide";
 import { randomUUID } from "node:crypto";
 import { isIPv6, type Server } from "node:net";
@@ -9,8 +9,12 @@ import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-de
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   readDirectoryItem,
+  computerServicePolicy,
+  computerServiceSchema,
   remoteApprovalScope,
   remoteDeviceApprovalSchema,
+  deviceApprovalKey,
+  type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { Command, InvalidArgumentError } from "commander";
 import { uuid } from "zod";
@@ -23,7 +27,11 @@ import {
   DEFAULT_TRANSFER_MAX_BYTES,
 } from "../lib/remote/job";
 import { getPlatformOrigin } from "../lib/platform-url";
-import { runRemoteDaemonProcess } from "../lib/remote/daemon";
+import {
+  runRemoteDaemonProcess,
+  requestDaemon,
+  resourceSnapshot,
+} from "../lib/remote/daemon";
 import { contextService, acpContextService } from "../lib/remote/agent-context";
 import { publishSandbox } from "../lib/remote/sandbox-node";
 import {
@@ -69,7 +77,6 @@ async function readDirectory(inspect?: string) {
       accessExpiresAt,
       services,
       unifiedAccess,
-      batchAccess,
       managed,
       sharedWithMe,
       sharing,
@@ -78,6 +85,7 @@ async function readDirectory(inspect?: string) {
     } = readDirectoryItem(item);
     return {
       id,
+      serviceSessions: item.serviceSessions,
       kind: connection.kind,
       displayName: connection.displayName,
       lastSeenAt: connection.lastSeenAt,
@@ -89,7 +97,6 @@ async function readDirectory(inspect?: string) {
       accessAllowed,
       accessExpiresAt,
       services,
-      ...(batchAccess ? { batchAccess } : {}),
       ...(unifiedAccess ? { unifiedAccess } : {}),
       ...(managed ? { managed } : {}),
       ...(sharedWithMe ? { sharedWithMe } : {}),
@@ -122,12 +129,104 @@ async function resolveConnection(
   );
 }
 
-function displayAccess(device: ResolvedConnection) {
-  if (device.unifiedAccess && device.services?.[0]) {
-    return device.accessExpiresAt ?? device.services[0].action;
+function approvalService(
+  device: ResolvedConnection,
+  requested: ApprovalService | undefined,
+) {
+  if (device.kind !== "desktop") {
+    if (requested)
+      throw new Error("This connection does not support service approvals.");
+    return undefined;
   }
-  if (device.services) {
-    return device.services
+  if (!device.services || device.unifiedAccess) {
+    throw new Error(
+      "This computer requires device-wide approval. Update before requesting separate Control or Network access.",
+    );
+  }
+  const scope = remoteApprovalScope(device, requested ?? "control");
+  if (
+    !scope ||
+    scope.services.some((item) => {
+      return item.action === "deny";
+    })
+  ) {
+    throw new Error(
+      "The requested access is unavailable or denied. Check okou remote show.",
+    );
+  }
+  return scope.target === "forward" ? "network" : "control";
+}
+
+interface Delegation {
+  readonly connectionId: string;
+  readonly services?: string[];
+  readonly service?: string;
+  readonly operations?: string[];
+}
+
+function delegatedScopes({ service, operations, services }: Delegation) {
+  if (services && (service !== undefined || operations)) {
+    throw new Error(
+      "Choose --service with --operations or use --services alone.",
+    );
+  }
+  if (
+    !services &&
+    (!computerServiceSchema.safeParse(service).success || !operations)
+  ) {
+    throw new Error(
+      "Choose --service control --operations fs or --service network --operations tcp.",
+    );
+  }
+  const requested =
+    services ??
+    operations?.map((op) => {
+      return op === "tcp" ? op : "svc:" + op;
+    });
+  const parsed = nodeTunnelServicesSchema.safeParse(requested);
+  if (!parsed.success)
+    throw new Error(
+      "Specify unique operations from exec, fs, resources, meta or tcp.",
+    );
+  const network = service === "network" || services?.includes("tcp") === true;
+  if (
+    parsed.data.some((target) => {
+      return (target === "tcp") !== network;
+    })
+  ) {
+    throw new Error(
+      "Delegate Control and Network separately. Only Network supports tcp.",
+    );
+  }
+  return parsed.data;
+}
+
+function describePermissions(device: ResolvedConnection) {
+  const {
+    services,
+    accessAllowed,
+    accessExpiresAt,
+    unifiedAccess,
+    ...identity
+  } = device;
+  if (!services || unifiedAccess)
+    return { ...identity, accessAllowed, accessExpiresAt };
+  const time = Date.now();
+  return {
+    ...identity,
+    services: computerServiceSchema.options.flatMap((service) => {
+      const policy = computerServicePolicy(services, service, time);
+      if (!policy) return [];
+      return [{ service, action: policy.action, expiresAt: policy.expiresAt }];
+    }),
+  };
+}
+
+function displayAccess(device: ResolvedConnection) {
+  const current = describePermissions(device);
+  if ("services" in current) {
+    if (!current.services.length) return "Unavailable";
+    return current.services
       .map(({ service, action, expiresAt }) => {
         return service + "=" + (expiresAt ?? action);
       })
@@ -142,6 +241,15 @@ function displayAccess(device: ResolvedConnection) {
   return device.accessExpiresAt
     ? "Allowed until " + device.accessExpiresAt
     : "Always";
+}
+
+function daemonService(connection: ResolvedConnection) {
+  if (!connection.serviceSessions) return {};
+  return {
+    service: connection.sharedWithMe
+      ? ("shared-control" as const)
+      : ("control" as const),
+  };
 }
 
 function describeConnection(device: ResolvedConnection) {
@@ -165,23 +273,41 @@ function describeConnection(device: ResolvedConnection) {
 
 function assertDeviceAccess(
   resolved: ResolvedConnection,
-  service: "exec" | "fs" | "forward" | "resources",
+  service: "exec" | "transfer" | "forward" | "resources",
 ): void {
   if (resolved.services) {
-    const policy = resolved.services.find((item) => {
-      return item.service === service;
-    });
+    const required = service === "forward" ? "network" : "control";
+    const needed =
+      service === "transfer"
+        ? resolved.managed
+          ? ["exec", "fs"]
+          : ["exec"]
+        : [service];
+    const available = new Set<string>(
+      resolved.services.map((item) => {
+        return item.service;
+      }),
+    );
+    if (
+      needed.some((name) => {
+        return !available.has(name);
+      })
+    ) {
+      throw new Error(`${service} is unavailable on ${resolved.displayName}.`);
+    }
+    const policy = computerServicePolicy(
+      resolved.services,
+      required,
+      Date.now(),
+    );
     if (!policy || policy.action === "deny") {
       throw new Error(
-        `${service} is unavailable or denied on ${resolved.displayName}.`,
+        `${required} access is denied on ${resolved.displayName}. Respect this decision.`,
       );
     }
-    if (
-      policy.action !== "allow" ||
-      (policy.expiresAt && Date.parse(policy.expiresAt) <= Date.now())
-    ) {
+    if (policy.action !== "allow") {
       throw new Error(
-        `Request access with \`okou remote request-access ${resolved.id}${resolved.unifiedAccess ? "" : " --service " + service} --reason "<purpose>" --callback-prompt "<next step>"\`.`,
+        `Request access with \`okou remote request-access ${resolved.id}${required === "network" ? " --service network" : ""} --reason "<purpose>" --callback-prompt "<next step>"\`.`,
       );
     }
     return;
@@ -194,6 +320,10 @@ function assertDeviceAccess(
     resolved.accessExpiresAt !== null &&
     Date.parse(resolved.accessExpiresAt) <= Date.now();
   if (!resolved.accessAllowed || expired) {
+    if (resolved.kind === "desktop")
+      throw new Error(
+        "Update this computer before requesting separate Control or Network access.",
+      );
     throw new Error(
       `Device "${resolved.displayName}" (${resolved.id}) requires approval. Request access with \`okou remote request-access ${resolved.id} --reason "<purpose>" --callback-prompt "<next step>"\`.`,
     );
@@ -330,7 +460,11 @@ export function createRemoteCommand(): Command {
       withErrorHandler(async (options: { readonly json?: boolean }) => {
         const { connections } = await readDirectory("all");
         if (options.json) {
-          console.log(JSON.stringify({ connections }));
+          console.log(
+            JSON.stringify({
+              connections: connections.map(describePermissions),
+            }),
+          );
           return;
         }
         if (!connections.length) {
@@ -343,7 +477,7 @@ export function createRemoteCommand(): Command {
           console.log(`${device.kind}: ${describeConnection(device)}`);
         }
         console.log(
-          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. For batchAccess Macs the default is Control. Request Network separately with --service forward. For unifiedAccess omit --service. For per-service connections add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe. Use okou remote resources with --service resources approval for a machine snapshot.",
+          "Use --connection-id for exec, upload, download, resources and pipe. Request Control with okou remote request-access <id>. For TCP forwarding only, add --service network. Respect deny.",
         );
       }),
     );
@@ -373,37 +507,29 @@ export function createRemoteCommand(): Command {
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "resources");
           assertCapability("computer-use:shell:write", "Remote resources");
-          const tunnel = await openCliTunnel({
-            connectionId: resolved.id,
-            services: ["svc:resources"],
-          });
-          try {
-            const response = await nodeTunnelFetch(
-              tunnel.session,
-              "svc:resources",
-              {
-                method: "GET",
-                path: "/v1/resources",
-                ticket: tunnel.ticket(),
+          const snapshot = async () => {
+            if (resolved.serviceSessions)
+              return requestDaemon(resolved.id, {
+                type: "resources",
                 reason: options.reason,
-                ...tunnel.thread,
-                signal: AbortSignal.timeout(15_000),
-              },
-            );
-            if (response.status !== 200)
-              throw new Error(
-                "Node resources unavailable (HTTP " + response.status + ").",
-              );
-            console.log(
-              JSON.stringify(
-                await response.json(),
-                null,
-                options.json ? undefined : 2,
-              ),
-            );
-          } finally {
-            tunnel.close("Resource snapshot complete");
-          }
+              });
+            const tunnel = await openCliTunnel({
+              connectionId: resolved.id,
+              services: ["svc:resources"],
+            });
+            try {
+              return await resourceSnapshot(tunnel, options.reason);
+            } finally {
+              tunnel.close("Resource snapshot complete");
+            }
+          };
+          console.log(
+            JSON.stringify(
+              await snapshot(),
+              null,
+              options.json ? undefined : 2,
+            ),
+          );
         },
       ),
     );
@@ -425,7 +551,7 @@ export function createRemoteCommand(): Command {
         if (!connection) throw new Error("Connection unavailable in this Run");
         console.log(
           options.json
-            ? JSON.stringify(connection)
+            ? JSON.stringify(describePermissions(connection))
             : describeConnection(connection),
         );
       }),
@@ -477,7 +603,7 @@ export function createRemoteCommand(): Command {
     )
     .option(
       "--service <service>",
-      "Control covers exec, fs, resources and desktop where supported. Use forward for Network (TCP port forwarding).",
+      "control (default) for computer access or network for TCP forwarding only.",
     )
     .requiredOption(
       "--reason <reason>",
@@ -514,46 +640,13 @@ export function createRemoteCommand(): Command {
               "Remote Device is unavailable in this Run. Select an exact ID from okou remote list --json.",
             );
           }
-          if (device.services) {
-            if (
-              !device.unifiedAccess &&
-              !device.batchAccess &&
-              !action.service
-            ) {
-              throw new Error(
-                "Choose --service exec, fs, forward, resources or desktop. Check supported services with okou remote show.",
-              );
-            }
-            const scope = remoteApprovalScope(
-              device,
-              device.unifiedAccess ? undefined : action.service,
-            );
-            if (
-              !scope ||
-              scope.services.some((item) => {
-                return item.action === "deny";
-              })
-            ) {
-              throw new Error(
-                "This permission group is unavailable or includes a denied service. Review the computer permissions.",
-              );
-            }
-          } else if (action.service) {
-            throw new Error(
-              "This connection does not support per-service approvals.",
-            );
-          }
+          const service = approvalService(device, action.service);
           const url = new URL(
             `/chats/${chatThreadId}`,
             await getPlatformOrigin(),
           );
-          url.searchParams.set("remoteConnectionApproval", device.id);
-          const service = device.unifiedAccess
-            ? undefined
-            : (action.service ?? (device.batchAccess ? "exec" : undefined));
-          if (service) {
-            url.searchParams.set("remoteService", service);
-          }
+          url.searchParams.set(deviceApprovalKey, device.id);
+          if (service) url.searchParams.set("remoteService", service);
           url.searchParams.set("reason", action.reason);
           url.searchParams.set("actionId", action.actionId);
           const authorizationUrl = finalizeActionUrl(
@@ -574,7 +667,7 @@ export function createRemoteCommand(): Command {
             return;
           }
           console.log(
-            `Review one hour of ${service === "forward" ? "Network" : service ? "Control" : "device"} access to ${device.displayName}:`,
+            `Review one hour of ${service === "network" ? "Network" : service ? "Control" : "device"} access to ${device.displayName}:`,
           );
           console.log(authorizationUrl);
           console.log(
@@ -678,6 +771,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             assertCapability("computer-use:shell:write", "Desktop remote exec");
             const outcome = await runDesktopRemoteExec({
               connectionId: resolved.id,
+              ...daemonService(resolved),
               command: resolvedCommand,
               cwd: options.cwd,
               reason: options.reason,
@@ -723,8 +817,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
           },
         ) => {
           const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved, "exec");
-          if (resolved.managed) assertDeviceAccess(resolved, "fs");
+          assertDeviceAccess(resolved, "transfer");
           if (resolved.kind === "desktop") {
             assertCapability(
               "computer-use:shell:write",
@@ -732,6 +825,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             );
             await runDesktopRemoteRsync({
               connectionId: resolved.id,
+              ...daemonService(resolved),
               direction: "upload",
               sourcePath: localPath,
               destinationPath: remotePath,
@@ -774,8 +868,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
           },
         ) => {
           const resolved = await resolveConnection(options.connectionId);
-          assertDeviceAccess(resolved, "exec");
-          if (resolved.managed) assertDeviceAccess(resolved, "fs");
+          assertDeviceAccess(resolved, "transfer");
           if (resolved.kind === "desktop") {
             assertCapability(
               "computer-use:shell:write",
@@ -783,6 +876,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             );
             await runDesktopRemoteRsync({
               connectionId: resolved.id,
+              ...daemonService(resolved),
               direction: "download",
               sourcePath: remotePath,
               destinationPath: localPath,
@@ -804,30 +898,25 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       "Issue a short-lived JWT for okou-node pipe. Pipe stdout directly to the client over a trusted channel.",
     )
     .requiredOption("--connection-id <id>", "Target node connection ID")
-    .requiredOption(
-      "--services <scopes...>",
-      "Exact services: tcp, svc:meta, svc:fs, svc:exec, svc:resources",
+    .option("--service <service>", "control or network")
+    .option(
+      "--operations <names...>",
+      "Limit control to exec, fs, resources or meta. Network supports tcp only.",
     )
+    .option("--services <scopes...>", "Legacy exact scopes within one service")
     .action(
-      withErrorHandler(
-        async (options: { connectionId: string; services: string[] }) => {
-          if (process.stdout.isTTY)
-            throw new Error(
-              "Pipe stdout to okou-node pipe. Do not display the ticket.",
-            );
-          assertCapability("computer-use:shell:write", "Node delegation");
-          const services = nodeTunnelServicesSchema.safeParse(options.services);
-          if (!services.success)
-            throw new Error(
-              "Specify unique services from tcp, svc:meta, svc:fs, svc:exec, svc:resources",
-            );
-          const ticket = await delegateNodePipe({
-            connectionId: uuid().parse(options.connectionId),
-            services: services.data,
-          });
-          process.stdout.write(ticket + "\n");
-        },
-      ),
+      withErrorHandler(async (options: Delegation) => {
+        if (process.stdout.isTTY)
+          throw new Error(
+            "Pipe stdout to okou-node pipe. Do not display the ticket.",
+          );
+        assertCapability("computer-use:shell:write", "Node delegation");
+        const ticket = await delegateNodePipe({
+          connectionId: uuid().parse(options.connectionId),
+          services: delegatedScopes(options),
+        });
+        process.stdout.write(ticket + "\n");
+      }),
     );
 
   remote
@@ -923,6 +1012,18 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             );
           }
           assertCapability("computer-use:shell:write", "Desktop remote pipe");
+          if (resolved.serviceSessions) {
+            await requestDaemon(
+              resolved.id,
+              { type: "forward", port, address, reason: options.reason },
+              () => {
+                log(
+                  `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
+                );
+              },
+            );
+            return;
+          }
           const tunnel = await openCliTunnel({
             connectionId: resolved.id,
             services: ["tcp"],
@@ -1097,9 +1198,10 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       "Internal detached relay daemon for a remote Desktop connection",
     )
     .argument("<connection-id>", "Desktop connection ID")
+    .argument("[service]", "Service session")
     .action(
-      withErrorHandler(async (connectionId: string) => {
-        await runRemoteDaemonProcess(connectionId);
+      withErrorHandler(async (connectionId: string, service?: string) => {
+        await runRemoteDaemonProcess(connectionId, service);
       }),
     );
 

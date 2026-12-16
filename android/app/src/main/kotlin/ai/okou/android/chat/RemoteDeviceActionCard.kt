@@ -124,6 +124,8 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
 @StringRes
 private fun RemoteDeviceService.labelRes(): Int =
     when (this) {
+        RemoteDeviceService.CONTROL -> R.string.chat_remote_service_control
+        RemoteDeviceService.NETWORK -> R.string.chat_remote_service_forward
         RemoteDeviceService.EXEC -> R.string.chat_remote_service_exec
         RemoteDeviceService.FS -> R.string.chat_remote_service_fs
         RemoteDeviceService.FORWARD -> R.string.chat_remote_service_forward
