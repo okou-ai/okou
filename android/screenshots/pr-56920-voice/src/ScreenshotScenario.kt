@@ -352,6 +352,17 @@ class ScreenshotScenario {
                     nav.await(editText)
                     keyboard(false)
                     checkSend()
+                    if (mode == "compact") {
+                        denied.set(true)
+                        nav.await(overview).click()
+                        nav.await(desc(R.string.voice_text)) { it.isEnabled }.click()
+                        nav.await(label(R.string.voice_quota))
+                        keyboard(true)
+                        nav.await(desc(R.string.voice_dismiss))
+                        check(composer.uiState.value.attachments(target).size == 7)
+                        checkSend()
+                        snap("compact-quota")
+                    }
                     if (mode == "mixed") {
                         sendButton().click()
                         await { fixture.inputs.isNotEmpty() }
