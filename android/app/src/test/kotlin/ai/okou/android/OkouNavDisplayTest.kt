@@ -628,7 +628,7 @@ internal class OkouNavDisplayTest {
                     when (step) {
                         2 -> listOf(1, 2)
                         1 -> listOf(0, 1)
-                        else -> listOf(0)
+                        else -> listOf(-1, 0)
                     }
                 Box(Modifier.size(300.dp, 240.dp).background(Color.White).testTag("non-prefix")) {
                     OkouNavDisplay(
@@ -724,10 +724,36 @@ internal class OkouNavDisplayTest {
                 edge.red > 0.75f && edge.blue < 0.1f,
             )
             assertEquals(Color.Blue, center)
+            // Interrupting mid-exit with a between-frame non-prefix pop ([0, 1] -> [-1, 0]) must
+            // not reuse the prior drag's seeked state for the unseeked target scene.
+            compose.runOnIdle {
+                backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                backInput.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f),
+                )
+                backInput.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("non-prefix-page-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeByFrame()
+            val chainedMidExitEdge = samplePixel(0.02f)
+            val chainedMidExitCenter = samplePixel(0.5f)
+            assertTrue(
+                "Expected exiting red page to remain visible at edge, saw $chainedMidExitEdge",
+                chainedMidExitEdge.red > 0.7f && chainedMidExitEdge.green < 0.5f,
+            )
+            assertTrue(
+                "Expected unseeked green target not to occlude center mid-exit, " +
+                    "saw $chainedMidExitCenter",
+                chainedMidExitCenter.green < 0.5f,
+            )
             compose.mainClock.advanceTimeBy(300)
-            compose.onNodeWithTag("non-prefix-page-1").assertIsDisplayed()
+            compose.onNodeWithTag("non-prefix-page-0").assertIsDisplayed()
+            compose.onNodeWithTag("non-prefix-page-1", useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithTag("non-prefix-page-2", useUnmergedTree = true).assertDoesNotExist()
-            assertEquals(Color.Red, samplePixel(0.5f))
+            assertEquals(Color.Green, samplePixel(0.5f))
         } finally {
             compose.mainClock.autoAdvance = true
         }
