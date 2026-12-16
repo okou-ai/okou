@@ -1079,7 +1079,8 @@
     },
     "sidebar": {
       "description": "More credits & cloud computers",
-      "getPlan": "Get {{plan}}"
+      "getPlan": "Get {{plan}}",
+      "topUpFrom": "Top up from {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Auto-recharge updated",
