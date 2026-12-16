@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.1](https://github.com/okou-ai/okou/compare/okou-node-v1.23.0...okou-node-v1.23.1) (2026-12-16)
+
+
+### Refactoring
+
+* remove legacy node feature gates and jpeg from remote desktop ([#56818](https://github.com/okou-ai/okou/issues/56818)) ([2487e93](https://github.com/okou-ai/okou/commit/2487e93db40aec2b96072d41fe7f50600038a29b))
+
 ## [1.23.0](https://github.com/okou-ai/okou/compare/okou-node-v1.22.0...okou-node-v1.23.0) (2026-12-15)
 
 
