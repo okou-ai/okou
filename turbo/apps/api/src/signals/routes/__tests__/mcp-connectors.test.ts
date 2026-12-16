@@ -458,21 +458,26 @@ describe("MCP form continuations", () => {
       const envSetup = prepareMcpRunEnv();
       const { actor } = envSetup;
       const endpoint = "https://continuation-mcp.example.test/mcp";
-      const connector = await connectors.createCustomConnector(
-        actor,
-        manualMcpBody({ displayName: "Continuation MCP", endpoint }),
-      );
-      const account = await connectors.setCustomConnectorValues(
-        actor,
-        connector.id,
-        [{ key: "secret", kind: "secret", value: "mcp-test-secret" }],
-        { intent: "add", displayName: "Original account" },
-      );
+      async function connectMcp() {
+        const connector = await connectors.createCustomConnector(
+          actor,
+          manualMcpBody({ displayName: "Continuation MCP", endpoint }),
+        );
+        return connectors.setCustomConnectorValues(
+          actor,
+          connector.id,
+          [{ key: "secret", kind: "secret", value: "mcp-test-secret" }],
+          { intent: "add", displayName: "Original account" },
+        );
+      }
 
-      const first = await envSetup.startRun();
+      const [first, account] = await Promise.all([
+        envSetup.startRun(),
+        connectMcp(),
+      ]);
       const requestId = randomUUID();
       const binding = {
-        connectorTarget: { kind: "custom", customConnectorId: connector.id },
+        connectorTarget: { kind: "custom", customConnectorId: account.id },
         endpoint,
         connectionId: account.connectionId,
         protocolEra: "modern",
@@ -502,49 +507,51 @@ describe("MCP form continuations", () => {
           );
         }),
       );
-      await envSetup.cancelAndAcknowledge(first);
+      const [other] = await Promise.all([
+        envSetup.startRun(),
+        envSetup.cancelAndAcknowledge(first),
+      ]);
 
       const body = {
         requestId,
         binding,
         answer: { action: "accept", content: { approved: true } },
       } as const;
-      const other = await envSetup.startRun();
-      await accept(
-        mcpApi.consumeElicitation({
-          headers: bearerHeaders(other.okouToken),
-          body,
-        }),
-        [404],
-      );
-      await envSetup.cancelAndAcknowledge(other);
-
       const second = await envSetup.startRun({ threadId: first.threadId });
       const headers = bearerHeaders(second.okouToken);
-      await accept(
-        mcpApi.consumeElicitation({
-          headers,
-          body: {
-            ...body,
-            binding: { ...binding, connectionId: randomUUID() },
-          },
-        }),
-        [404],
-      );
-      await accept(
-        mcpApi.consumeElicitation({
-          headers,
-          body: { ...body, binding: { ...binding, protocolEra: "legacy" } },
-        }),
-        [409],
-      );
-      await accept(
-        mcpApi.consumeElicitation({
-          headers,
-          body: { ...body, answer: { action: "accept", content: {} } },
-        }),
-        [400],
-      );
+      await Promise.all([
+        accept(
+          mcpApi.consumeElicitation({
+            headers: bearerHeaders(other.okouToken),
+            body,
+          }),
+          [404],
+        ),
+        accept(
+          mcpApi.consumeElicitation({
+            headers,
+            body: {
+              ...body,
+              binding: { ...binding, connectionId: randomUUID() },
+            },
+          }),
+          [404],
+        ),
+        accept(
+          mcpApi.consumeElicitation({
+            headers,
+            body: { ...body, binding: { ...binding, protocolEra: "legacy" } },
+          }),
+          [409],
+        ),
+        accept(
+          mcpApi.consumeElicitation({
+            headers,
+            body: { ...body, answer: { action: "accept", content: {} } },
+          }),
+          [400],
+        ),
+      ]);
       const results = await Promise.all([
         mcpApi.consumeElicitation({ headers, body }),
         mcpApi.consumeElicitation({ headers, body }),
