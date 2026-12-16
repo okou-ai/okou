@@ -123,10 +123,21 @@ export const customConnectorSkillMarkdownSchema = string().refine(
 export const customConnectorMcpTransportSchema = literal("streamable-http");
 
 /**
- * Custom connector response — safe to return to any org member.
+ * Custom connector response for authorized members.
  * Never includes any secret material.
  */
+export const customConnectorAccessModeSchema = zEnum([
+  "private",
+  "viewer",
+  "editor",
+]);
 const customConnectorResponseBaseSchema = object({
+  // A saved policy remains protected even when the sharing controls are off.
+  definitionReadOnly: literal(true).optional(),
+  access: object({
+    mode: customConnectorAccessModeSchema,
+    owner: boolean(),
+  }).optional(),
   id: uuid(),
   slug: string(),
   displayName: string(),

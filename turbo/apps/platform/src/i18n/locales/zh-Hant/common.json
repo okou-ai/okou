@@ -3201,6 +3201,16 @@
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "更多選項",
+      "sharing": {
+        "edit": "也可編輯連接器設定",
+        "failed": "無法儲存權限，請再試一次。",
+        "help": "僅分享連接器設定，每位成員需自行連接帳號。",
+        "owner": "只有建立者可以變更分享權限或刪除此連接器。",
+        "revoke": "其他成員將失去存取權限，相關工作流程可能無法執行。",
+        "saved": "權限已更新",
+        "title": "分享 {{connector}}",
+        "view": "檢視設定並連接自己的帳號"
+      },
       "toasts": {
         "connected": "已連線",
         "connectorMissing": "此自訂連接器已無法使用。",

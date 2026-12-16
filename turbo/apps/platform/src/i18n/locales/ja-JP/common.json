@@ -3201,6 +3201,16 @@
       "mcpStreamableHttp": "MCP · Streamable HTTP",
       "mcpType": "MCP",
       "moreOptions": "その他のオプション",
+      "sharing": {
+        "edit": "コネクタの設定も編集可能",
+        "failed": "保存できませんでした。もう一度お試しください。",
+        "help": "設定のみ共有します。各メンバーが自分のアカウントを接続します。",
+        "owner": "アクセス権の変更と削除は作成者のみ可能です。",
+        "revoke": "他のメンバーはアクセスできなくなり、ワークフローが停止する場合があります。",
+        "saved": "アクセス権を更新しました",
+        "title": "{{connector}} を共有",
+        "view": "設定を確認し、アカウントを接続"
+      },
       "toasts": {
         "connected": "接続済み",
         "connectorMissing": "このカスタムコネクタは利用できなくなりました。",

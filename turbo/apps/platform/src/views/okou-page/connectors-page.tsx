@@ -1,3 +1,4 @@
+import { canCreateCustomConnector$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { ComputersDirectory } from "./computers-directory.tsx";
 import { NotFoundPage } from "../not-found-page.tsx";
@@ -363,7 +364,7 @@ function DirectoryControls() {
   const categoryFilter = useGet(connectorsCategoryFilter$);
   const setCategoryFilter = useSet(setConnectorsCategoryFilter$);
   const catalog = useLastLoadable(connectorCatalogDiscovery$);
-  const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
+  const canCreate = useLastResolved(canCreateCustomConnector$);
   const categoryCounts = discoveryCategoryCounts(catalog);
   const categories = categoryFilterSections(
     connectorCategoryLabels(Object.keys(categoryCounts ?? {})),
@@ -396,7 +397,7 @@ function DirectoryControls() {
           onChange={setSearch}
         />
         {scope === "connected" ? null : scope === "custom" ? (
-          isAdmin ? (
+          canCreate ? (
             <NewCustomConnectorButton />
           ) : null
         ) : (

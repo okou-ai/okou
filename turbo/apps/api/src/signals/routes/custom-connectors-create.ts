@@ -1,3 +1,4 @@
+import { customConnectorSharing } from "../services/custom-connector-access";
 import { command } from "ccstate";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 
@@ -22,7 +23,9 @@ const adminRequired = Object.freeze({
 
 const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  if (auth.orgRole !== "admin") {
+  const sharing = await get(customConnectorSharing(auth));
+  signal.throwIfAborted();
+  if (!sharing && auth.orgRole !== "admin") {
     return adminRequired;
   }
 
@@ -33,7 +36,12 @@ const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const result = await set(
     createCustomConnector$,
-    { orgId: auth.orgId, userId: auth.userId, input: bodyResult.data },
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      privateByDefault: sharing,
+      input: bodyResult.data,
+    },
     signal,
   );
 
@@ -43,9 +51,10 @@ const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   return {
     status: 201 as const,
-    body: serialiseCustomConnector({
-      row: result,
-    }),
+    body: {
+      ...serialiseCustomConnector({ row: result }),
+      ...(sharing ? { access: { mode: "private" as const, owner: true } } : {}),
+    },
   };
 });
 

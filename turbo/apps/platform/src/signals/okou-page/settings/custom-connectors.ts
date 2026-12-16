@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../external/feature-switch.ts";
 import { reverify$ } from "../../reverification.ts";
 import { command, computed, state } from "ccstate";
 import {
@@ -51,6 +53,23 @@ import { isOrgAdmin$ } from "../../org.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
 
 const internalReload$ = state(0);
+export const canCreateCustomConnector$ = computed(async (get) => {
+  return (
+    (await get(isOrgAdmin$)) ||
+    (await get(featureSwitches$))[FeatureSwitchKey.CustomConnectorSharing]
+  );
+});
+export function canEditCustomConnector(
+  connector: CustomConnectorResponse,
+  admin: boolean,
+) {
+  if (connector.definitionReadOnly) {
+    return false;
+  }
+  return connector.access
+    ? connector.access.owner || connector.access.mode === "editor"
+    : admin && !isIntegrationManagedCustomConnector(connector);
+}
 
 export type CustomConnectorAuthMethodType =
   "none" | "api" | "automatic" | "oauth2";
@@ -478,9 +497,57 @@ type DialogState =
   | { kind: "none" }
   | { kind: "create" }
   | { kind: "edit"; connector: CustomConnectorResponse }
+  | { kind: "share"; connector: CustomConnectorResponse; mode: AccessMode }
   | { kind: "delete"; connector: CustomConnectorResponse };
 
+type AccessMode = NonNullable<CustomConnectorResponse["access"]>["mode"];
 const internalDialog$ = state<DialogState>({ kind: "none" });
+export const openCustomConnectorShare$ = command(
+  ({ set }, connector: CustomConnectorResponse) => {
+    if (connector.access) {
+      set(internalDialog$, {
+        kind: "share",
+        connector,
+        mode: connector.access.mode,
+      });
+    }
+  },
+);
+export const changeCustomConnectorAccess$ = command(
+  ({ get, set }, mode: AccessMode) => {
+    const dialog = get(internalDialog$);
+    if (dialog.kind === "share" && dialog.connector.access?.owner) {
+      set(internalDialog$, { ...dialog, mode });
+    }
+  },
+);
+export const saveCustomConnectorAccess$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const dialog = get(internalDialog$);
+    if (
+      dialog.kind !== "share" ||
+      !dialog.connector.access?.owner ||
+      dialog.connector.access.mode === dialog.mode
+    ) {
+      return;
+    }
+    await accept(
+      get(apiClient$)(customConnectorByIdContract).share({
+        params: { id: dialog.connector.id },
+        body: { mode: dialog.mode },
+        fetchOptions: { signal },
+      }),
+      [204],
+    );
+    signal.throwIfAborted();
+    set(finishCustomConnectorMutation$, {
+      dialog,
+      toastMessage: i18n.t(($) => {
+        return $.connectors.custom.sharing.saved;
+      }),
+    });
+  },
+);
 const internalEditConfirmation$ = state<{
   readonly connector: CustomConnectorResponse;
   readonly body: UpdateCustomConnectorBody;
@@ -562,7 +629,7 @@ export const openLinkedCustomConnector$ = command(
     const dialog = get(internalDialog$);
     const admin = await get(isOrgAdmin$);
     signal.throwIfAborted();
-    if (!admin) {
+    if (!admin && !(await get(canCreateCustomConnector$))) {
       return;
     }
     const connectors = await get(customConnectors$);
@@ -576,7 +643,7 @@ export const openLinkedCustomConnector$ = command(
     const connector = connectors.find((item) => {
       return item.id === id;
     });
-    if (connector) {
+    if (connector && canEditCustomConnector(connector, admin)) {
       set(openCustomConnectorEditDialog$, connector);
     } else {
       toast.error(

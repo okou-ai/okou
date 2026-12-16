@@ -1,0 +1,100 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  customConnectorByIdContract,
+  customConnectorsContract,
+} from "@okouai/api-contracts/contracts/custom-connectors";
+import { screen, waitFor, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  click,
+  setupPage,
+  queryAllByRoleFast,
+} from "../../../__tests__/page-helper.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  customConnector,
+  mockCustomConnectorStory,
+} from "./connector-page-test-helpers.ts";
+
+const context = testContext();
+const path = "/connectors?scope=custom";
+const featureSwitches = Object.freeze({
+  [FeatureSwitchKey.CustomConnectorSharing]: true,
+});
+test("members can create and only Save commits a change from the access badge", async () => {
+  let access = {
+    mode: "editor" as "viewer" | "editor" | "private",
+    owner: true,
+  };
+  const changes: string[] = [];
+  mockCustomConnectorStory(context);
+  context.mocks.data.org({
+    id: "org_default",
+    name: "Default Org",
+    role: "member",
+  });
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [{ ...customConnector(), access }] });
+  });
+  context.mocks.api(customConnectorByIdContract.share, ({ body, respond }) => {
+    changes.push(body.mode);
+    access = { ...access, mode: body.mode };
+    return respond(204);
+  });
+  await setupPage({ context, path, featureSwitches });
+  click(await findFastControl("button", "Can edit"));
+  const dialog = await screen.findByRole("dialog");
+  click(within(dialog).getByRole("combobox", { name: "Access" }));
+  click(screen.getByRole("option", { name: "Only me" }));
+  click(await findFastControl("button", "Cancel", dialog));
+  await waitFor(() => {
+    return expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  expect(changes).toStrictEqual([]);
+  await expect(
+    findFastControl("button", "New custom connector"),
+  ).resolves.toBeInTheDocument();
+  click(await findFastControl("button", "More options"));
+  click(await findFastControl("menuitem", "Share"));
+  const reopened = await screen.findByRole("dialog");
+  click(within(reopened).getByRole("combobox", { name: "Access" }));
+  click(screen.getByRole("option", { name: "Only me" }));
+  click(await findFastControl("button", "Save", reopened));
+  await findFastControl("button", "Only me");
+  expect(changes).toStrictEqual(["private"]);
+});
+test("shared editors can edit but cannot delete or change access", async () => {
+  mockCustomConnectorStory(context, [
+    {
+      connector: {
+        ...customConnector(),
+        access: { owner: false, mode: "editor" },
+      },
+    },
+  ]);
+  await setupPage({ context, path, featureSwitches });
+  click(await findFastControl("button", "More options"));
+  await findFastControl("menuitem", "Edit");
+  expect(queryAllByRoleFast("menuitem")).toHaveLength(1);
+});
+
+test("viewers open read-only sharing details without a management menu", async () => {
+  mockCustomConnectorStory(context, [
+    {
+      connector: {
+        ...customConnector(),
+        access: { owner: false, mode: "viewer" },
+      },
+    },
+  ]);
+  await setupPage({ context, path, featureSwitches });
+  const badge = await findFastControl("button", "Can view");
+  expect(screen.queryByLabelText("More options")).toBeNull();
+  click(badge);
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByRole("combobox", { name: "Access" }),
+  ).toBeDisabled();
+  expect(within(dialog).queryByText("Save")).toBeNull();
+});
