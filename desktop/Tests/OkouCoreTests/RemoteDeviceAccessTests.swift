@@ -170,6 +170,20 @@ final class RemoteDeviceAccessTests: XCTestCase {
       .object(["service": .string("mac"), "action": .string("allow"), "expiresIn": .string("7d")]))
   }
 
+  func testTeamLimitFiltersTheComputerMenuWithoutRemovingRevocation() throws {
+    let json = """
+      {"devices":[{"id":"mac","displayName":"Mac","accessAllowed":false,"accessExpiresAt":null,
+      "accessDurations":["1h","24h","7d","14d"],
+      "connections":[{"id":"mac","kind":"desktop","displayName":"Mac","lastSeenAt":null,"sshDependencyIds":[]}],
+      "services":[{"service":"exec","action":"ask","expiresAt":null}]}]}
+      """
+    let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: Data(json.utf8))
+    let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, hostId: "mac"))
+    XCTAssertEqual(state.serviceOptions, [.ask, .hour, .day, .week, .twoWeeks, .deny])
+    XCTAssertEqual(ServiceAccessOption.twoWeeks.requestBody(for: .control),
+      .object(["service": .string("control"), "action": .string("allow"), "expiresIn": .string("14d")]))
+  }
+
   func testBatchAccessKeepsIndividualDeadlinesAndDenials() throws {
     let json = """
       {"devices":[{"id":"mac","displayName":"Mac","accessAllowed":true,"accessExpiresAt":null,

@@ -28,6 +28,16 @@ export const orgContract: ClientDescriptor<typeof OriginalOrgContract> = {
       403: true,
     },
   },
+  setComputerAccessLimit: {
+    method: "PUT",
+    path: "/api/org/computer-access-limit",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+    },
+  },
   setReverification: {
     method: "PUT",
     path: "/api/org/reverification",

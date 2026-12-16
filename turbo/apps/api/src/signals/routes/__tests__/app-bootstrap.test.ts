@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { appBootstrapContract } from "@okouai/api-contracts/contracts/app-bootstrap";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
@@ -16,7 +19,12 @@ import { createRouteMocks } from "./helpers/route-test";
 const context = testContext();
 const app = setupApp({
   context,
-  routes: [...appBootstrapRoutes, ...orgReadRoutes, ...userPreferencesRoutes],
+  routes: [
+    ...featureSwitchesRoutes,
+    ...appBootstrapRoutes,
+    ...orgReadRoutes,
+    ...userPreferencesRoutes,
+  ],
 });
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
@@ -78,7 +86,7 @@ test("delivers onboarding before the org cache fills and keeps uninitialized pre
   });
 });
 
-test("bootstrap reflects the Team workspace reverification policy after an admin enables it", async () => {
+test("bootstrap reflects the Team security settings saved by an admin", async () => {
   const actor = {
     userId: `user_${randomUUID()}`,
     orgId: `org_${randomUUID()}`,
@@ -94,7 +102,20 @@ test("bootstrap reflects the Team workspace reverification policy after an admin
   expect(before.body).toMatchObject({
     tier: "team",
     requireReverification: false,
+    computerAccessLimit: "always",
   });
+  const change = () => {
+    return org.setComputerAccessLimit({ headers, body: { limit: "30d" } });
+  };
+  await accept(change(), [403]);
+  await accept(
+    app(featureSwitchesContract).update({
+      headers,
+      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
+    }),
+    [200],
+  );
+  await accept(change(), [204]);
   await accept(
     org.setReverification({ headers, body: { enabled: true } }),
     [200],
@@ -105,6 +126,7 @@ test("bootstrap reflects the Team workspace reverification policy after an admin
   );
   expect(response.body.org).toStrictEqual({
     ...before.body,
+    computerAccessLimit: "30d",
     requireReverification: true,
   });
 });

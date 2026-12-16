@@ -129,6 +129,7 @@ function successfulChanges() {
         "account.disconnected",
         "account.default_changed",
         ...NODE_AUDIT_ACTIONS,
+        "device.access_limit_changed",
       ]),
       and(
         eq(auditEvents.actorType, "user"),

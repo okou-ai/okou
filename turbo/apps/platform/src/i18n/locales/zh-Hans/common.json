@@ -565,6 +565,7 @@
       "accountReconnectRequired": "需要重新连接",
       "accountRenamed": "已重命名账号",
       "accountSelected": "已切换对话账号",
+      "computerLimitChanged": "已更改电脑授权时间上限",
       "connectionAccessChanged": "已更新连接访问权限",
       "connectionAccessed": "已解析连接访问",
       "connectionCreated": "已添加连接",
@@ -5924,7 +5925,12 @@
         "sectionTitle": "基本信息"
       },
       "security": {
+        "computerDays": "{{days}} 天",
+        "computerDescription": "适用于工作区内的所有电脑，包括共享电脑。缩短上限后，现有授权的剩余时间也会受限。",
+        "computerLimit": "电脑最长授权时间",
         "description": "授权、打开终端或远程桌面时，若距上次验证已满 10 分钟，成员需要重新验证身份。",
+        "limitFailed": "无法保存电脑授权时间上限。",
+        "noLimit": "不限制",
         "sectionTitle": "安全",
         "title": "敏感操作二次验证",
         "upgrade": "升级到 Team",

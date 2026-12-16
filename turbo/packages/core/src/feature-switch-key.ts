@@ -19,6 +19,7 @@ export enum FeatureSwitchKey {
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",
+  ComputerAccessLimit = "computerAccessLimit",
   CustomConnectorSharing = "customConnectorSharing",
   DocuSignConnector = "docusignConnector",
   PayPalConnector = "payPalConnector",

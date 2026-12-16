@@ -73,7 +73,12 @@ function useAuditEventPresentation(event: AuditEvent) {
   const snapshot = event.details.displayName?.trim() || null;
   if (event.type === "remote_device") {
     return {
-      title: deviceLabel(event, snapshot || resource.primary),
+      title:
+        event.action === "device.access_limit_changed"
+          ? t(($) => {
+              return $.settings.workspace.security.computerLimit;
+            })
+          : deviceLabel(event, snapshot || resource.primary),
       heading,
       resource,
       context: null,

@@ -49,6 +49,10 @@ export const apiOrgHandlers = [
     const enabled = mockOrg.requireReverification === true;
     return respond(200, { enabled, required: enabled });
   }),
+  mockApi(orgContract.setComputerAccessLimit, ({ body, respond }) => {
+    setMockOrg({ computerAccessLimit: body.limit });
+    return respond(204);
+  }),
   mockApi(orgContract.setReverification, ({ body, respond }) => {
     setMockOrg({ requireReverification: body.enabled });
     return respond(200, body);

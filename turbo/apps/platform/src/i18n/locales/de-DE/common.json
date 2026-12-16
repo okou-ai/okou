@@ -566,6 +566,7 @@
       "accountReconnectRequired": "Erneute Verbindung erforderlich",
       "accountRenamed": "Konto umbenannt",
       "accountSelected": "Konto ausgewählt",
+      "computerLimitChanged": "Zugriffsdauer für Computer geändert",
       "connectionAccessChanged": "Verbindungszugriff aktualisiert",
       "connectionAccessed": "Auf Verbindung zugegriffen",
       "connectionCreated": "Verbindung hinzugefügt",
@@ -5956,7 +5957,12 @@
         "sectionTitle": "Profil"
       },
       "security": {
+        "computerDays": "{{days}} Tage",
+        "computerDescription": "Gilt für alle Computer, auch für gemeinsam genutzte. Eine kürzere Frist begrenzt auch bestehende Zugriffe.",
+        "computerLimit": "Maximale Zugriffsdauer für Computer",
         "description": "Nach 10 Minuten müssen Mitglieder ihre Identität erneut bestätigen, bevor sie Zugriff gewähren oder ein Terminal oder einen Remotedesktop öffnen.",
+        "limitFailed": "Die Zugriffsdauer konnte nicht gespeichert werden.",
+        "noLimit": "Unbegrenzt",
         "sectionTitle": "Sicherheit",
         "title": "Identität bei sensiblen Aktionen prüfen",
         "upgrade": "Auf Team upgraden",

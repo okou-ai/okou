@@ -570,6 +570,7 @@
       "accountReconnectRequired": "Reconexão necessária",
       "accountRenamed": "Conta renomeada",
       "accountSelected": "Conta selecionada",
+      "computerLimitChanged": "Limite de acesso a computadores alterado",
       "connectionAccessChanged": "Acesso da conexão atualizado",
       "connectionAccessed": "Conexão acessada",
       "connectionCreated": "Conexão adicionada",
@@ -6020,7 +6021,12 @@
         "sectionTitle": "Perfil"
       },
       "security": {
+        "computerDays": "{{days}} dias",
+        "computerDescription": "Vale para todos os computadores, inclusive os compartilhados. Reduzir o limite também encurta os acessos em vigor.",
+        "computerLimit": "Duração máxima do acesso a computadores",
         "description": "Após 10 minutos, os membros precisam confirmar a identidade novamente antes de conceder acesso ou abrir um terminal ou uma área de trabalho remota.",
+        "limitFailed": "Não foi possível salvar o limite de acesso.",
+        "noLimit": "Sem limite",
         "sectionTitle": "Segurança",
         "title": "Verificação para ações sensíveis",
         "upgrade": "Fazer upgrade para o Team",
