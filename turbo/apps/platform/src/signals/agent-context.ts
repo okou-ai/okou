@@ -196,7 +196,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           await readContext(
             response.body,
             signal,
-            flags[FeatureSwitchKey.AgentLiveProgress],
+            flags[FeatureSwitchKey.ChatRunActivity],
             activity,
             (value) => {
               if (!signal.aborted && get(target$) === runId) {

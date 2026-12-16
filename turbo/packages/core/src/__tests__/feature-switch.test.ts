@@ -43,6 +43,8 @@ describe("isFeatureEnabled", () => {
   );
   it.each([
     FeatureSwitchKey.Computers,
+    FeatureSwitchKey.ChatRunActivity,
+    FeatureSwitchKey.PiDelegation,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.ToolsSettingsCards,

@@ -1208,7 +1208,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-021 asks the runner for live progress only while the feature is enabled",
+    "run-lifecycle-runner-context.bdd-021 asks the runner for live progress only while chat run activity is enabled",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -1218,20 +1218,18 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         model: CLAUDE_MODEL,
       });
       expect(
-        firstRun.execution.featureFlags?.[FeatureSwitchKey.AgentLiveProgress],
+        firstRun.execution.featureFlags?.agentLiveProgress,
       ).toBeUndefined();
 
       await setFeatureSwitches(setup.actor, {
-        [FeatureSwitchKey.AgentLiveProgress]: true,
+        [FeatureSwitchKey.ChatRunActivity]: true,
       });
 
       const secondRun = await setup.launchChatRun(setup.actor, {
         prompt: "Plan the release checklist again",
         model: CLAUDE_MODEL,
       });
-      expect(
-        secondRun.execution.featureFlags?.[FeatureSwitchKey.AgentLiveProgress],
-      ).toBeTruthy();
+      expect(secondRun.execution.featureFlags?.agentLiveProgress).toBeTruthy();
     },
   );
 

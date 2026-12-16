@@ -3265,15 +3265,10 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.SandboxSubscriptionUsage,
         args.featureSwitchContext,
       ),
-      [FeatureSwitchKey.AgentLiveProgress]:
-        isFeatureEnabled(
-          FeatureSwitchKey.AgentLiveProgress,
-          args.featureSwitchContext,
-        ) ||
-        isFeatureEnabled(
-          FeatureSwitchKey.ChatRunActivity,
-          args.featureSwitchContext,
-        ),
+      agentLiveProgress: isFeatureEnabled(
+        FeatureSwitchKey.ChatRunActivity,
+        args.featureSwitchContext,
+      ),
     },
   };
   return {

@@ -44,12 +44,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.ComposerImageToggle]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Turn image generation on or off from the composer image model picker.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ComposerImageCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -83,18 +77,14 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Show live tasks and resources beside active conversations on wide screens.",
+      "Show live plans and subagent progress in the thinking popover, plus tasks and resources beside wide chats.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.AgentLiveProgress]: {
-    maintainer: "ethan@okou.ai",
-    description: "Receive live subagent and plan snapshots in Run diagnostics.",
-    enabled: false,
   },
   [FeatureSwitchKey.RunEstimate]: {
     maintainer: "bingjie@okou.ai",

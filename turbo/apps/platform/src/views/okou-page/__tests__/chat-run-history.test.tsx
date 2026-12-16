@@ -761,7 +761,7 @@ async function openProgress(enabled: boolean) {
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.AgentLiveProgress]: enabled },
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: enabled },
   });
   const pane = transcript(await screen.findByText("Reading code"));
   await userEvent
