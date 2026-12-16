@@ -13,13 +13,14 @@ import {
   billingUsagePackCatalogContract,
   billingUsagePackCheckoutContract,
 } from "@okouai/api-contracts/contracts/billing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { mockEnv } from "../../../lib/env";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { billingCheckoutRoutes } from "../billing-checkout";
 import { billingStatusRoutes } from "../billing-status";
 import { createRouteMocks } from "./helpers/route-test";
@@ -1705,8 +1706,16 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
       has_more: false,
     });
     const subscriptionId = `sub_${randomUUID().slice(0, 8)}`;
+    const createStarted = createDeferredPromise<void>(context.signal);
+    const releaseCreate = createDeferredPromise<void>(context.signal);
+    const release = () => {
+      if (!releaseCreate.settled()) {
+        releaseCreate.resolve();
+      }
+    };
+    onTestFinished(release);
     context.mocks.stripe.subscriptions.create.mockImplementation(
-      (params: unknown) => {
+      async (params: unknown) => {
         const { metadata } = params as { metadata: Record<string, string> };
         const paidInvoice = {
           id: `in_${subscriptionId}`,
@@ -1790,11 +1799,15 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
             ],
           },
         };
+        if (!createStarted.settled()) {
+          createStarted.resolve();
+        }
+        await releaseCreate.promise;
         listedSubscriptions.push(createdSubscription);
         context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
           createdSubscription,
         );
-        return Promise.resolve(createdSubscription);
+        return createdSubscription;
       },
     );
 
@@ -1825,28 +1838,55 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
     const proToken = previewTokenOf(proPreview.body);
     const teamToken = previewTokenOf(teamPreview.body);
 
-    const [firstConfirm, secondConfirm] = await Promise.all([
-      accept(
+    const invalidError = {
+      message: "Usage pack purchase preview is no longer valid",
+      code: "CONFLICT",
+    };
+    const firstConfirmPromise = accept(
+      checkout.confirm({ headers, body: { previewToken: proToken } }),
+      [200],
+    );
+    const firstStage = await settleIncludingAbort(() => {
+      return Promise.race([
+        createStarted.promise.then(() => {
+          return "created" as const;
+        }),
+        firstConfirmPromise.then(() => {
+          return "completed" as const;
+        }),
+      ]);
+    });
+    if (!firstStage.ok) {
+      release();
+      await settleIncludingAbort(firstConfirmPromise);
+      throw firstStage.error;
+    }
+    expect(firstStage.value).toBe("created");
+
+    const secondConfirmResult = await settleIncludingAbort(() => {
+      return accept(
         checkout.confirm({ headers, body: { previewToken: proToken } }),
-        [200, 409],
-      ),
-      accept(
-        checkout.confirm({ headers, body: { previewToken: proToken } }),
-        [200, 409],
-      ),
-    ]);
-    expect([firstConfirm.status, secondConfirm.status].sort()).toStrictEqual([
-      200, 409,
-    ]);
+        [409],
+      );
+    });
+    release();
+    const firstConfirmResult = await settleIncludingAbort(firstConfirmPromise);
+    if (!secondConfirmResult.ok) {
+      throw secondConfirmResult.error;
+    }
+    if (!firstConfirmResult.ok) {
+      throw firstConfirmResult.error;
+    }
+    expect(firstConfirmResult.value.body).toStrictEqual({
+      status: "completed",
+      hostedInvoiceUrl: null,
+    });
+    expect(secondConfirmResult.value.body.error).toStrictEqual(invalidError);
 
     const rejectedTeam = await accept(
       checkout.confirm({ headers, body: { previewToken: teamToken } }),
       [409],
     );
-    const invalidError = {
-      message: "Usage pack purchase preview is no longer valid",
-      code: "CONFLICT",
-    };
     expect(rejectedTeam.body.error).toStrictEqual(invalidError);
 
     listedSubscriptions.push({
