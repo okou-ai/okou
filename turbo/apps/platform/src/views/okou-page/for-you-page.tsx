@@ -1,8 +1,9 @@
+import type { Computed } from "ccstate";
 import type { CSSProperties, ReactNode } from "react";
 import {
   useGet,
-  useLoadableState,
   useLastResolved,
+  useLastLoadable,
   useLoadable,
   useSet,
 } from "ccstate-react";
@@ -22,12 +23,13 @@ import { Skeleton } from "@okouai/ui/components/ui/skeleton";
 import { useTranslation } from "react-i18next";
 import {
   type AgentSuggestionEntry,
-  forYouListRequest$,
+  suggestionSession$,
   reloadSuggestionSession$,
 } from "../../signals/okou-page/agent-suggestion-session.ts";
 import {
   type ForYouDeck,
-  forYouDeck$,
+  forYouPreview$,
+  forYouList$,
   markForYouCardHandledOnRef$,
   settleForYouCardOnRef$,
 } from "../../signals/okou-page/for-you.ts";
@@ -83,7 +85,9 @@ function SuggestionSendStatus({
   ) : null;
 }
 
-function isCreditReminder(card: ForYouDeck["cards"][number] | undefined) {
+function isCreditReminder(
+  card: ForYouDeck["cards"][number] | ForYouDeck["settled"][number] | undefined,
+) {
   return (
     card?.kind === "event" &&
     card.entry.item.content.eventType === "purchased-credit-expiry"
@@ -119,6 +123,7 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
         return (
           <Card
             key={entry.item.id}
+            data-item-id={entry.item.id}
             data-slot="suggestion-stack-card"
             ref={active ? settleCard : outcome ? markHandled : undefined}
             inert={!active}
@@ -428,10 +433,38 @@ function ForYouHeader({
   );
 }
 
-export function ForYouPage() {
+function useForYouDeck(initialDeck$: Computed<ForYouDeck>) {
+  const session = useGet(suggestionSession$);
+  const page = useGet(session.page$);
+  const preview = useLastResolved(forYouPreview$);
+  const list = useLastLoadable(forYouList$);
+  // Keep the previous deck while Ably refreshes its summary. A resolved
+  // list wins over a late preview from the same delivery.
+  const complete =
+    list.state === "hasData" && list.data.session === session
+      ? list.data
+      : undefined;
+  const first = preview?.session === session ? preview : undefined;
+  const deck = useGet(
+    complete && (complete.page === page || first?.page !== page)
+      ? complete.deck$
+      : (first?.deck$ ?? initialDeck$),
+  );
+  const retry = useLoadable(page.request$);
+  const refreshed = useGet(page.refreshed$);
+  const failed =
+    retry.state === "hasError" ||
+    (retry.state === "hasData" && list.state === "hasError" && !refreshed);
+  return { deck, failed };
+}
+
+export function ForYouPage({
+  initialDeck$,
+}: {
+  readonly initialDeck$: Computed<ForYouDeck>;
+}) {
   const { t } = useTranslation();
-  const deck = useGet(forYouDeck$);
-  const listState = useLoadableState(forYouListRequest$);
+  const { deck, failed } = useForYouDeck(initialDeck$);
   const remaining = deck.remainingIds;
   const handled = deck.settled.length;
   const total =
@@ -458,7 +491,7 @@ export function ForYouPage() {
             )}
             <ForYouStack deck={deck} />
           </>
-        ) : listState !== "hasError" ? (
+        ) : !failed ? (
           <div
             role="status"
             aria-label={t(($) => {
@@ -469,7 +502,7 @@ export function ForYouPage() {
             <Skeleton className="col-start-1 row-start-1 size-full rounded-surface" />
           </div>
         ) : null}
-        {listState === "hasError" && (
+        {failed && (
           <div
             role="alert"
             className="m-auto flex flex-col items-center gap-4 rounded-surface bg-card p-6"
@@ -492,7 +525,7 @@ export function ForYouPage() {
           </div>
         )}
         <div className="relative mx-auto w-full max-w-160 shrink-0 space-y-3">
-          <SuggestionSaveErrors />
+          <SuggestionSaveErrors entries={deck.suggestions} />
           {deck.settled.map((card) => {
             return card.kind === "suggestion" &&
               card.outcome?.type === "sent" ? (

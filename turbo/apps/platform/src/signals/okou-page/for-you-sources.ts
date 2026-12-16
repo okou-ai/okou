@@ -1,6 +1,6 @@
 import { pageVersion$ } from "../page-signal.ts";
 import type { SuggestionImpression } from "../../lib/posthog.ts";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import { feedContract } from "@okouai/api-contracts/client/feed";
 import type { FeedSources } from "@okouai/api-contracts/contracts/feed";
 import { discardApiBootstrapResponse } from "../api-client-base.ts";
@@ -38,6 +38,11 @@ export const forYouSummary$ = computed(async (get) => {
     ...result.body,
     firstItem: result.body.firstCreditExpiryReminder ?? result.body.firstItem,
   };
+});
+
+// Marking a card read only changes the badge. Deliveries change the deck.
+export const forYouFeedVersion$ = computed((get) => {
+  return get(get(sourceState$).version$);
 });
 
 export const reloadForYouSources$ = command(({ get, set }) => {
@@ -98,11 +103,19 @@ export const activeSuggestionImpression$ = computed((get) => {
   return state<SuggestionImpression | null>(null);
 });
 
-export function createForYouReadRef(id: string) {
+export function createForYouReadRef(
+  id: string,
+  show$?: Command<SuggestionImpression, []>,
+) {
   return onRef(
     command(
       async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
         signal.throwIfAborted();
+        if (show$) {
+          set(show$);
+        } else {
+          set(get(activeSuggestionImpression$), null);
+        }
         if (document.hidden) {
           const visible = createDeferredPromise<void>(signal);
           const onVisibilityChange = () => {

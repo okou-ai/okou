@@ -7,10 +7,8 @@ import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
 import { resetProjectUi$ } from "../projects/project-ui.ts";
 import { updatePage$ } from "../react-router.ts";
-import { detach, Reason } from "../utils.ts";
 import { setupForYouPageKeyboardShortcuts$ } from "./chat-keyboard.ts";
-import { enterSuggestionSession$ } from "./agent-suggestion-session.ts";
-import { setupForYouCards$ } from "./for-you.ts";
+import { setupForYouCards$, initialForYouDeck$ } from "./for-you.ts";
 
 export const setupForYouPage$ = command(
   async ({ set }, signal: AbortSignal) => {
@@ -18,8 +16,9 @@ export const setupForYouPage$ = command(
     set(setupForYouCards$, signal);
     set(setupForYouPageKeyboardShortcuts$, signal);
     set(resetProjectUi$);
-    const loading = set(enterSuggestionSession$, signal);
-    set(updatePage$, createElement(ForYouPage), "chat");
+    const initialDeck$ = await set(initialForYouDeck$, signal);
+    signal.throwIfAborted();
+    set(updatePage$, createElement(ForYouPage, { initialDeck$ }), "chat");
     set(
       updateDocumentTitle$,
       i18n.t(($) => {
@@ -27,8 +26,5 @@ export const setupForYouPage$ = command(
       }),
     );
     await set(hideAppSkeleton$, signal);
-    // The page's loadable owns loading, failure and retry instead of blocking
-    // the workspace shell on the suggestion request.
-    detach(loading, Reason.Daemon, "for you suggestions");
   },
 );
