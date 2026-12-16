@@ -1257,8 +1257,8 @@ class ArtifactDocumentOverlayTest {
                     )
                 }
                 waitOnMain {
-                    model.observePreview(fixture.image.id).value?.content
-                        is ArtifactContent.OriginalImage
+                    val content = model.observePreview(fixture.image.id).value?.content
+                    content is ArtifactContent.OriginalImage
                 }
                 val overlayContent =
                     checkNotNull(

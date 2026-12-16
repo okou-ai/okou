@@ -300,8 +300,7 @@ class MailDraftConcurrencyTest {
         onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) },
         changes: Flow<ChatChanges> = emptyFlow(),
     ): MailDraftModel {
-        val featureSwitches =
-            WorkspaceFeatureSwitches(switches).also { store.put("switches", it) }
+        val featureSwitches = WorkspaceFeatureSwitches(switches).also { store.put("switches", it) }
         val cards =
             ConversationActionCards.forTesting(changes) { scope ->
                 ConversationActionCardStores(

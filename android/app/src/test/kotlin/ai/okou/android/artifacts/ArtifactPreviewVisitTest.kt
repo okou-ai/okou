@@ -406,15 +406,14 @@ class ArtifactPreviewVisitTest {
         }
     }
 
-    private fun createModel(api: ChatListApiFixture): ArtifactCatalogModel =
-        compose.runOnUiThread {
-            ViewModelProvider(
-                compose.activity,
-                viewModelFactory {
-                    initializer { ArtifactCatalogModel(api.service.artifacts, sessionFailure = {}) }
-                },
-            )[ArtifactCatalogModel::class.java]
-        }
+    private fun createModel(api: ChatListApiFixture): ArtifactCatalogModel = compose.runOnUiThread {
+        ViewModelProvider(
+            compose.activity,
+            viewModelFactory {
+                initializer { ArtifactCatalogModel(api.service.artifacts, sessionFailure = {}) }
+            },
+        )[ArtifactCatalogModel::class.java]
+    }
 
     private fun setLinkPreview(
         model: ArtifactCatalogModel,

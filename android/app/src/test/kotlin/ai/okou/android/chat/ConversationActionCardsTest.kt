@@ -656,8 +656,9 @@ class ConversationActionCardsTest {
             return model
         }
 
-        fun trackScope(coroutineScope: CoroutineScope): CoroutineScope =
-            coroutineScope.also { extraScopes += it }
+        fun trackScope(coroutineScope: CoroutineScope): CoroutineScope = coroutineScope.also {
+            extraScopes += it
+        }
 
         suspend fun close() {
             extraScopes.forEach { it.cancel() }
