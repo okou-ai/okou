@@ -143,7 +143,6 @@ def report_model_provider_usage(
     run_id: str,
     *,
     transport: _ModelUsageTransport | None = None,
-    accepted_source_keys: set[str] | None = None,
 ) -> bool:
     """Buffer billable token usage for model-provider responses if available.
 
@@ -165,8 +164,7 @@ def report_model_provider_usage(
     admit zero events even when this function returns ``True``.
 
     Terminal hooks supply ``transport`` to log each source against the keys
-    admitted by this call. The optional ``accepted_source_keys`` set collects
-    newly admitted source keys independently of the reporting-path result.
+    admitted by this call.
 
     Terminal reporting classifies each source independently. Providers with a
     long-context threshold (the registry's API-captured
@@ -213,8 +211,6 @@ def report_model_provider_usage(
         context.proxy_log_path,
         accepted_source_keys=admitted,
     )
-    if accepted_source_keys is not None:
-        accepted_source_keys.update(admitted)
     if transport is not None:
         for group in groups:
             _log_model_provider_usage_source(

@@ -10,11 +10,10 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { server } from "../../../mocks/server";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import {
   deleteOrgMembership$,
   seedOrgMembership$,
@@ -40,12 +39,11 @@ async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
 
 /** Title model fixture that records every shared-title request it answers. */
 function titleModel(text: string) {
-  mockGoogleText();
-  const requests: ReturnType<typeof vertexTextRequest>[] = [];
+  const requests: ReturnType<typeof openRouterTextRequest>[] = [];
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
-      requests.push(vertexTextRequest(await request.json(), request.url));
-      return vertexTextResponse(text);
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      requests.push(openRouterTextRequest(await request.json()));
+      return openRouterTextResponse(text);
     }),
   );
   return requests;

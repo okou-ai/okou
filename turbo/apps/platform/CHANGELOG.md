@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1308.0](https://github.com/okou-ai/okou/compare/app-v0.1307.0...app-v0.1308.0) (2026-12-16)
+
+
+### Features
+
+* roll out custom connector sharing to all workspaces ([#57069](https://github.com/okou-ai/okou/issues/57069)) ([45fcecb](https://github.com/okou-ai/okou/commit/45fcecb05c1c8885ac43d91bced600a01a290f4b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.57.0
+    * @okouai/core bumped to 8.982.0
+    * @okouai/ui bumped to 1.31.2
+
 ## [0.1307.0](https://github.com/okou-ai/okou/compare/app-v0.1306.0...app-v0.1307.0) (2026-12-16)
 
 

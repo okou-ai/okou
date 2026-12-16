@@ -16,9 +16,9 @@ import { logger } from "../../lib/log";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { now } from "../../lib/time";
 import {
-  gcpLlmTransportReason,
-  type GcpLlmTransportReason,
-} from "./gcp-llm-transport";
+  providerTransportReason,
+  type ProviderTransportReason,
+} from "./provider-transport";
 import {
   onRejection,
   readBoundedResponseText,
@@ -28,7 +28,7 @@ import {
   startUntrackedBestEffortCleanup,
 } from "../utils";
 
-const L = logger("GcpLlmAuth");
+const L = logger("GcpFcmAuth");
 const STS_URL = "https://sts.us-west1.rep.googleapis.com/v1/token";
 const MTLS_STS_URL = "https://sts.mtls.googleapis.com/v1/token";
 const CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
@@ -51,9 +51,7 @@ const serviceAccountSchema = string().regex(
 const certificateChainSchema = array(string().regex(/^[A-Za-z0-9+/]+={0,2}$/u))
   .min(1)
   .max(5);
-export type GcpWorkloadIdentityConfiguration = zInfer<
-  typeof baseConfigurationSchema
-> & {
+type Configuration = zInfer<typeof baseConfigurationSchema> & {
   readonly serviceAccount: string;
 } & (
     | { readonly identity: "oidc" }
@@ -62,20 +60,12 @@ export type GcpWorkloadIdentityConfiguration = zInfer<
         readonly certificateChain: readonly string[];
       }
   );
-type Configuration = GcpWorkloadIdentityConfiguration;
 
 const fixedBaseConfiguration = envSingleton(() => {
   const result = baseConfigurationSchema.safeParse({
     project: optionalEnv("GCP_LLM_PROJECT_ID"),
     provider: optionalEnv("GCP_LLM_WORKLOAD_IDENTITY_PROVIDER"),
   });
-  return result.success ? result.data : undefined;
-});
-
-const fixedLlmServiceAccount = envSingleton(() => {
-  const result = serviceAccountSchema.safeParse(
-    optionalEnv("GCP_LLM_SERVICE_ACCOUNT_EMAIL"),
-  );
   return result.success ? result.data : undefined;
 });
 
@@ -117,30 +107,25 @@ function resolveConfiguration(
   };
 }
 
-/** Decode fixed env lazily; request identity and bindings retain their owner. */
-export function gcpLlmConfiguration(): Configuration | undefined {
-  return resolveConfiguration(fixedLlmServiceAccount());
-}
-
 /** Decode fixed FCM service-account env lazily against the shared WIF pool. */
 export function gcpFcmConfiguration(): Configuration | undefined {
   return resolveConfiguration(fixedFcmServiceAccount());
 }
 
-export class GcpLlmAuthError extends Error {
+class GcpFcmAuthError extends Error {
   constructor(
     readonly stage: "oidc" | "mtls" | "sts" | "impersonation",
     readonly status: number,
     readonly temporary = false,
     readonly reason:
-      | GcpLlmTransportReason
+      | ProviderTransportReason
       | "http"
       | "invalid_response"
       | "missing_identity" = "invalid_response",
     readonly retryAfterMs?: number,
   ) {
-    super("Google Cloud LLM authentication failed");
-    this.name = "GcpLlmAuthError";
+    super("Google Cloud FCM authentication failed");
+    this.name = "GcpFcmAuthError";
   }
 }
 
@@ -183,9 +168,9 @@ async function readTokenResponse(
 ): Promise<unknown> {
   const rejectTransport = (error: unknown) => {
     signal.throwIfAborted();
-    const reason = gcpLlmTransportReason(error);
+    const reason = providerTransportReason(error);
     if (reason) {
-      throw new GcpLlmAuthError(stage, 503, true, reason);
+      throw new GcpFcmAuthError(stage, 503, true, reason);
     }
   };
   const response = await onRejection(accept(pending, [200]), (error) => {
@@ -194,7 +179,7 @@ async function readTokenResponse(
       if (error.response.body) {
         startUntrackedBestEffortCleanup(error.response.body.cancel());
       }
-      throw new GcpLlmAuthError(
+      throw new GcpFcmAuthError(
         stage,
         error.status,
         error.status === 429 || error.status >= 500,
@@ -211,7 +196,7 @@ async function readTokenResponse(
   );
   signal.throwIfAborted();
   if (body.kind !== "text") {
-    throw new GcpLlmAuthError(stage, 502);
+    throw new GcpFcmAuthError(stage, 502);
   }
   return safeJsonParse(body.text);
 }
@@ -237,7 +222,7 @@ async function tokenResponse(
     // A locally rejected response can also have status 502. Retry only actual
     // transient HTTP/transport failures, never validation or identity errors.
     const retryable =
-      error instanceof GcpLlmAuthError &&
+      error instanceof GcpFcmAuthError &&
       (error.reason === "network" ||
         error.reason === "upstream_timeout" ||
         (error.reason === "http" &&
@@ -261,7 +246,7 @@ function stsRequest(
   if (configuration.identity === "mtls") {
     const binding = currentRequestRuntime()?.gcpMtls;
     if (!binding) {
-      throw new GcpLlmAuthError("mtls", 503, false, "missing_identity");
+      throw new GcpFcmAuthError("mtls", 503, false, "missing_identity");
     }
     return () => {
       return binding.fetch(MTLS_STS_URL, {
@@ -282,7 +267,7 @@ function stsRequest(
   // Read the current request context without the SDK's local CLI refresh path.
   const subjectToken = safeSync(getVercelOidcTokenSync);
   if (!("ok" in subjectToken) || !subjectToken.ok) {
-    throw new GcpLlmAuthError("oidc", 401, false, "missing_identity");
+    throw new GcpFcmAuthError("oidc", 401, false, "missing_identity");
   }
   return () => {
     return fetch(STS_URL, {
@@ -311,7 +296,7 @@ async function exchange(
     await tokenResponse(stsRequest(configuration, signal), "sts", signal),
   );
   if (!sts.success) {
-    throw new GcpLlmAuthError("sts", 502);
+    throw new GcpFcmAuthError("sts", 502);
   }
   const response = () => {
     return fetch(
@@ -331,7 +316,7 @@ async function exchange(
     await tokenResponse(response, "impersonation", signal),
   );
   if (!token.success) {
-    throw new GcpLlmAuthError("impersonation", 502);
+    throw new GcpFcmAuthError("impersonation", 502);
   }
   const expiresAt = Date.parse(token.data.expireTime);
   const receivedAt = now();
@@ -341,7 +326,7 @@ async function exchange(
     expiresAt <= receivedAt ||
     expiresAt > maxLocalExpiry + CLOCK_SKEW_MS
   ) {
-    throw new GcpLlmAuthError("impersonation", 502);
+    throw new GcpFcmAuthError("impersonation", 502);
   }
   // Google's absolute timestamp uses its clock. Accept bounded clock skew,
   // but do not let it extend local reuse beyond the requested token lifetime.
@@ -358,7 +343,7 @@ async function refreshCredential(
 ): Promise<Credential> {
   return await onRejection(exchange(configuration, scope, signal), (error) => {
     signal.throwIfAborted();
-    if (error instanceof GcpLlmAuthError) {
+    if (error instanceof GcpFcmAuthError) {
       L.warn("Google Cloud authentication rejected", {
         stage: error.stage,
         status: error.status,
@@ -386,12 +371,4 @@ export async function gcpAccessToken(
   signal.throwIfAborted();
   cache.set(cacheKey, credential);
   return credential.accessToken;
-}
-
-/** Reuse completed cloud-platform tokens for Google LLM operations. */
-export async function gcpLlmAccessToken(
-  configuration: Configuration,
-  signal: AbortSignal,
-): Promise<string> {
-  return await gcpAccessToken(configuration, CLOUD_PLATFORM_SCOPE, signal);
 }

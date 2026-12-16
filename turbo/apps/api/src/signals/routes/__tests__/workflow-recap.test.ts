@@ -3,11 +3,10 @@ import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-th
 import { server } from "../../../mocks/server";
 import { sharedThreadRoutes } from "../shared-threads";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { randomUUID } from "node:crypto";
 import {
   workflowsCollectionContract,
@@ -158,10 +157,9 @@ test("workflow-recap-001 saves both views in a single message regardless of the 
     outputs: [],
     mermaid: "flowchart TD\n  A[Changed privately]",
   };
-  mockGoogleText();
   server.use(
-    http.post(VERTEX_TEXT_URL, () => {
-      return vertexTextResponse(JSON.stringify(manual));
+    http.post(OPENROUTER_URL, () => {
+      return openRouterTextResponse(JSON.stringify(manual));
     }),
   );
   const changed = await accept(
@@ -223,13 +221,12 @@ test("workflow-recap-002 refreshes from saved files and instructions only for au
     [FeatureSwitchKey.WorkflowRecap]: true,
   });
   const files = [{ path: "step.md", content: "Ask for approval" }];
-  mockGoogleText();
   const inputs: unknown[] = [];
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
-      const { contents } = vertexTextRequest(await request.json(), request.url);
-      inputs.push(JSON.parse(contents[0]!.parts[0]!.text));
-      return vertexTextResponse(
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      const { messages } = openRouterTextRequest(await request.json());
+      inputs.push(JSON.parse(messages[1]!.content));
+      return openRouterTextResponse(
         JSON.stringify(inputs.length === 1 ? revised : recap),
       );
     }),
@@ -279,8 +276,8 @@ test("workflow-recap-002 refreshes from saved files and instructions only for au
   expect(copy.body.instruction).toBe("Review");
 
   server.use(
-    http.post(VERTEX_TEXT_URL, () => {
-      return vertexTextResponse("Invalid response");
+    http.post(OPENROUTER_URL, () => {
+      return openRouterTextResponse("Invalid response");
     }),
   );
   await accept(details.update({ headers, params, body: { files: [] } }), [200]);
@@ -307,12 +304,11 @@ test("workflow-recap-003 discards generation that races a private edit", async (
   const params = { workflowId: created.body.id };
   const started = createDeferredPromise<void>(context.signal);
   const finish = createDeferredPromise<void>(context.signal);
-  mockGoogleText();
   server.use(
-    http.post(VERTEX_TEXT_URL, async () => {
+    http.post(OPENROUTER_URL, async () => {
       started.resolve();
       await finish.promise;
-      return vertexTextResponse(JSON.stringify(revised));
+      return openRouterTextResponse(JSON.stringify(revised));
     }),
   );
   const pending = details.update({
@@ -352,13 +348,12 @@ test("workflow-recap-004 leaves legacy workflows untouched until a content edit,
     [201],
   );
   const params = { workflowId: created.body.id };
-  mockGoogleText();
   const inputs: unknown[] = [];
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
-      const { contents } = vertexTextRequest(await request.json(), request.url);
-      inputs.push(JSON.parse(contents[0]!.parts[0]!.text));
-      return vertexTextResponse(JSON.stringify(revised));
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      const { messages } = openRouterTextRequest(await request.json());
+      inputs.push(JSON.parse(messages[1]!.content));
+      return openRouterTextResponse(JSON.stringify(revised));
     }),
   );
   const before = await accept(details.get({ params, headers }), [200]);
