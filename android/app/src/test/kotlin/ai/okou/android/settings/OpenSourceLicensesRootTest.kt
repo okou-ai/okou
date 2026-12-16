@@ -93,9 +93,11 @@ class OpenSourceLicensesRootTest {
                 ViewModelProvider(compose.activity)[SessionModel::class.java]
             }
             compose.waitUntil(10_000) {
-                val state = session.uiState.value
-                state.stage == SessionStage.Unavailable &&
-                    state.opening is OpeningWorkspace.CheckingAccess
+                compose.runOnIdle {
+                    val state = session.uiState.value
+                    state.stage == SessionStage.Unavailable &&
+                        state.opening is OpeningWorkspace.CheckingAccess
+                }
             }
             assertNull(PackagedOpenSourceLicenses.cached)
             compose.onNodeWithContentDescription("Settings").performClick()
@@ -174,7 +176,9 @@ class OpenSourceLicensesRootTest {
             app.preferencesResponse.complete(Unit)
             ViewModelProvider(compose.activity)[SessionModel::class.java]
         }
-        compose.waitUntil(10_000) { session.uiState.value.stage == SessionStage.Ready }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { session.uiState.value.stage == SessionStage.Ready }
+        }
         compose.onNodeWithContentDescription("Settings").performClick()
         val pageTitle = "Open source licenses"
         compose.onNodeWithText(pageTitle).performScrollTo().performClick()
@@ -210,7 +214,9 @@ class OpenSourceLicensesRootTest {
             app.preferencesResponse.complete(Unit)
             ViewModelProvider(compose.activity)[SessionModel::class.java]
         }
-        compose.waitUntil(10_000) { session.uiState.value.stage == SessionStage.Ready }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { session.uiState.value.stage == SessionStage.Ready }
+        }
         compose.onNodeWithContentDescription("Settings").performClick()
         compose
             .onNodeWithText(compose.activity.getString(R.string.settings_open_source_licenses))

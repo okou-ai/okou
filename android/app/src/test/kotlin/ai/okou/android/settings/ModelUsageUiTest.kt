@@ -175,7 +175,7 @@ class ModelUsageUiTest {
                 val losAngeles = hasText("Los Angeles", substring = true)
                 compose.onNode(losAngeles and isSelectable()).performClick()
                 compose.onNode(row and losAngeles).assertIsDisplayed()
-                compose.waitUntil(10_000) { started.isCompleted }
+                compose.waitUntil(10_000) { compose.runOnIdle { started.isCompleted } }
             }
             assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
         } finally {
