@@ -1,5 +1,5 @@
 import { useGet, useLastResolved, useSet } from "ccstate-react";
-import { Check, Trophy } from "lucide-react";
+import { Check } from "lucide-react";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
@@ -9,6 +9,7 @@ import {
   guideBadge$,
   setGuideOpen$,
 } from "../../signals/okou-page/embedded-guide.ts";
+import trophy from "./guide-trophy.svg";
 
 export function EmbeddedGuide() {
   const session = useGet(authenticatedSessionKey$);
@@ -31,19 +32,18 @@ export function EmbeddedGuide() {
           <Button
             variant="quiet"
             size="icon"
-            iconSize="lg"
             highlightWhenOpen
             className="relative size-11 shrink-0 flex-col gap-0.5 p-0"
           />
         }
       >
-        <Trophy aria-hidden="true" />
+        <img src={trophy} alt="" className="size-[30px] shrink-0" />
         {badge?.complete ? (
-          <span className="absolute right-1 top-1 flex size-3.5 items-center justify-center rounded-full bg-primary text-primary-foreground [&_svg]:size-2.5">
+          <span className="absolute right-0 bottom-1 flex size-3.5 items-center justify-center rounded-full bg-primary text-primary-foreground [&_svg]:size-2.5">
             <Check aria-hidden="true" />
           </span>
         ) : (
-          <span className="text-xs leading-none tabular-nums">
+          <span className="text-[11px] leading-3 tabular-nums">
             {badge?.text}
           </span>
         )}
