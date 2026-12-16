@@ -3,10 +3,12 @@ use super::*;
 use ably_subscriber::protocol::{AblyMessage, ProtocolMessage, action, decode_msg, encode_msg};
 use futures_util::SinkExt;
 use httpmock::prelude::*;
+use serde_json::json;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_util::task::AbortOnDropHandle;
+use tracing_test_support::capture_current_thread_events;
 
 use crate::http::{HttpClient, HttpClientConfig};
 
@@ -148,28 +150,27 @@ impl ConnectedSupervisor {
         }
     }
 
-    async fn cancel_then_input(&self, run_id: RunId, input_run_id: RunId) {
-        // Observe control progress after a transfer-blocked cancellation.
+    async fn cancel_then_input(&self, data: serde_json::Value) {
+        // The next message witnesses dispatch, even if delivery is still blocked.
+        let input_run_id = RunId::new_v4();
         let mut input = self.input_notifications.subscribe(input_run_id);
         self.messages
             .send(vec![
                 AblyMessage {
                     name: Some("cancel".into()),
-                    data: Some(serde_json::json!({ "runId": run_id, "mode": "hard" })),
+                    data: Some(data),
                     ..Default::default()
                 },
                 AblyMessage {
                     name: Some("active-input".into()),
-                    data: Some(serde_json::json!({
-                        "runId": input_run_id,
-                    })),
+                    data: Some(json!({ "runId": input_run_id })),
                     ..Default::default()
                 },
             ])
             .unwrap();
         tokio::time::timeout(BOUND, input.wait())
             .await
-            .expect("active input must progress while cancellation is blocked");
+            .expect("active input must progress after a cancel notification");
     }
 
     async fn shutdown(&mut self) {
@@ -195,16 +196,97 @@ impl Drop for ConnectedSupervisor {
 }
 
 #[tokio::test]
+async fn cancel_mode_selects_only_the_requested_signal_and_defaults_to_hard() {
+    let tokens = RunCancellationRegistry::new();
+    let mut connected = ConnectedSupervisor::start(tokens.clone()).await;
+
+    for (mode, cooperative) in [
+        (Some("cooperative"), true),
+        (Some("hard"), false),
+        (None, false),
+        (Some("future-mode"), false),
+    ] {
+        let run_id = RunId::new_v4();
+        let registration = tokens.register(run_id).await.unwrap();
+        let signals = registration.handle().signals();
+        let mut data = json!({ "runId": run_id });
+        if let Some(mode) = mode {
+            data["mode"] = json!(mode);
+        }
+        connected.cancel_then_input(data).await;
+        tokio::time::timeout(BOUND, signals.any().cancelled())
+            .await
+            .expect("cancel notification should reach the registered run");
+        assert_eq!(
+            signals.cooperative_user().is_cancelled(),
+            cooperative,
+            "{mode:?}"
+        );
+        assert_eq!(signals.hard().is_cancelled(), !cooperative, "{mode:?}");
+        assert!(registration.unregister().await);
+    }
+    connected.shutdown().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn invalid_cancel_run_id_warns_once_and_allows_unrelated_input() {
+    let tokens = RunCancellationRegistry::new();
+    let registration = tokens.register(RunId::new_v4()).await.unwrap();
+    let mut connected = ConnectedSupervisor::start(tokens).await;
+
+    let (_, events) = capture_current_thread_events(
+        connected.cancel_then_input(json!({ "runId": "invalid-run-id", "mode": "hard" })),
+    )
+    .await;
+    connected.shutdown().await;
+
+    assert!(!registration.is_cancelled());
+    assert!(registration.unregister().await);
+    let warnings = events.iter().filter(|event| {
+        event.level == Level::WARN
+            && event.fields.get("message").map(String::as_str) == Some("ably: invalid cancel runId")
+    });
+    assert_eq!(warnings.count(), 1);
+}
+
+#[tokio::test]
+async fn unregistered_cancel_does_not_affect_another_run_or_a_later_registration() {
+    let tokens = RunCancellationRegistry::new();
+    let other = tokens.register(RunId::new_v4()).await.unwrap();
+    let mut connected = ConnectedSupervisor::start(tokens.clone()).await;
+    let run_id = RunId::new_v4();
+
+    connected
+        .cancel_then_input(json!({ "runId": run_id, "mode": "hard" }))
+        .await;
+    let registration = tokens.register(run_id).await.unwrap();
+    let signals = registration.handle().signals();
+    connected
+        .cancel_then_input(json!({ "runId": run_id, "mode": "cooperative" }))
+        .await;
+    tokio::time::timeout(BOUND, signals.cooperative_user().cancelled())
+        .await
+        .expect("the later registration should receive its own cancellation");
+    connected.shutdown().await;
+
+    assert!(!signals.hard().is_cancelled());
+    assert!(!other.is_cancelled());
+    assert!(registration.unregister().await);
+    assert!(other.unregister().await);
+}
+
+#[tokio::test]
 async fn supervisor_shutdown_drops_transfer_blocked_cancel_after_unrelated_progress() {
-    let run_id: RunId = "00000000-0000-0000-0000-000000000002".parse().unwrap();
-    let input_run_id: RunId = "00000000-0000-0000-0000-000000000001".parse().unwrap();
+    let run_id = RunId::new_v4();
     let tokens = RunCancellationRegistry::new();
     let registration = tokens.register(run_id).await.unwrap();
     let signals = registration.handle().signals();
     let transfer_guard = registration.handle().transfer_guard().await;
     let mut connected = ConnectedSupervisor::start(tokens).await;
 
-    connected.cancel_then_input(run_id, input_run_id).await;
+    connected
+        .cancel_then_input(json!({ "runId": run_id, "mode": "hard" }))
+        .await;
     assert!(!signals.any().is_cancelled());
     connected.shutdown().await;
 
@@ -215,15 +297,16 @@ async fn supervisor_shutdown_drops_transfer_blocked_cancel_after_unrelated_progr
 
 #[tokio::test]
 async fn queued_cancel_preserves_registration_and_allows_unrelated_notification() {
-    let run_id: RunId = "00000000-0000-0000-0000-000000000002".parse().unwrap();
-    let input_run_id: RunId = "00000000-0000-0000-0000-000000000001".parse().unwrap();
+    let run_id = RunId::new_v4();
     let tokens = RunCancellationRegistry::new();
     let registration = tokens.register(run_id).await.unwrap();
     let signals = registration.handle().signals();
     let transfer_guard = registration.handle().transfer_guard().await;
     let mut connected = ConnectedSupervisor::start(tokens.clone()).await;
 
-    connected.cancel_then_input(run_id, input_run_id).await;
+    connected
+        .cancel_then_input(json!({ "runId": run_id, "mode": "hard" }))
+        .await;
     assert!(registration.unregister().await);
     let replacement = tokens.register(run_id).await.unwrap();
     assert!(!signals.any().is_cancelled());
