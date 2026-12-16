@@ -1,3 +1,5 @@
+import { http, HttpResponse } from "msw";
+import { server } from "../../../../mocks/server";
 import { command, state } from "ccstate";
 
 import { getApiTestMocks } from "../../../../__tests__/mocks";
@@ -76,6 +78,10 @@ function emailAddressFilter(args: unknown): readonly string[] | null {
 
 function installMembershipMocks(memberships: readonly MockMembership[]): void {
   const mocks = getApiTestMocks();
+  if (mocks.clerk.directoryHttp("memberships")) {
+    installDirectoryHttp(memberships);
+    return;
+  }
   mocks.clerk.users.getOrganizationMembershipList.mockImplementation(
     (args: unknown) => {
       const userId =
@@ -139,6 +145,76 @@ function installMembershipMocks(memberships: readonly MockMembership[]): void {
         maxAllowedMemberships: 3,
       });
     },
+  );
+}
+
+function installDirectoryHttp(memberships: readonly MockMembership[]) {
+  const base = "https://api.clerk.com/v1";
+  function organization(member: MockMembership) {
+    return {
+      object: "organization",
+      id: member.orgId,
+      name: member.name,
+      slug: member.slug,
+      created_by: member.userId,
+      created_at: Date.parse("2026-01-01T00:00:00Z"),
+      max_allowed_memberships: 3,
+    };
+  }
+  function page(entries: readonly MockMembership[]) {
+    const data = entries.map((member) => {
+      return {
+        object: "organization_membership",
+        id: member.membershipId,
+        role: clerkRole(member.role),
+        created_at: Date.parse("2026-01-01T00:00:00Z"),
+        organization: organization(member),
+        public_user_data: {
+          user_id: member.userId,
+          identifier: member.emailAddresses[0] ?? member.userId,
+        },
+      };
+    });
+    return HttpResponse.json({ data, total_count: data.length });
+  }
+  server.use(
+    http.get(`${base}/users/:userId/organization_memberships`, ({ params }) => {
+      return page(
+        memberships.filter((entry) => {
+          return entry.userId === params.userId;
+        }),
+      );
+    }),
+    http.get(
+      `${base}/organizations/:orgId/memberships`,
+      ({ params, request }) => {
+        const query = new URL(request.url).searchParams;
+        const ids = query.getAll("user_id");
+        const emails = query.getAll("email_address").map((email) => {
+          return email.toLowerCase();
+        });
+        return page(
+          memberships.filter((entry) => {
+            return (
+              entry.orgId === params.orgId &&
+              (!ids.length || ids.includes(entry.userId)) &&
+              (!emails.length ||
+                entry.emailAddresses.some((email) => {
+                  return emails.includes(email.toLowerCase());
+                }))
+            );
+          }),
+        );
+      },
+    ),
+    http.get(`${base}/organizations/:orgId`, ({ params }) => {
+      const member = memberships.find((entry) => {
+        return entry.orgId === params.orgId;
+      });
+      return member
+        ? HttpResponse.json(organization(member))
+        : new HttpResponse(null, { status: 404 });
+    }),
   );
 }
 

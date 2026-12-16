@@ -6,7 +6,7 @@ import {
 } from "node:crypto";
 import { createStore } from "ccstate";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { boolean, object, optional, string } from "zod";
 import { feishuBrowserConnectContract } from "@okouai/api-contracts/contracts/feishu-browser-connect";
 import {
@@ -34,6 +34,7 @@ import { feishuConnectRoutes } from "../feishu-connect";
 import { feishuEventsRoutes } from "../feishu-events";
 import { feishuOauthRoutes } from "../feishu-oauth";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { useClerkMembershipHttp } from "./helpers/clerk-http";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
@@ -41,6 +42,8 @@ import { createRouteMocks } from "./helpers/route-test";
 const context = testContext();
 const SESSION = Object.freeze({ authorization: "Bearer clerk-session" });
 const APP_URL = "https://app.okou.ai";
+
+beforeEach(useClerkMembershipHttp);
 
 type Platform = "feishu" | "lark";
 

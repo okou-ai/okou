@@ -27,7 +27,8 @@ import {
 } from "@okouai/api-contracts/contracts/feishu-oauth";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { useClerkMembershipHttp } from "./helpers/clerk-http";
+import { beforeEach, describe, expect, it } from "vitest";
 import { boolean, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -47,6 +48,8 @@ import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const memberships = createStore();
+
+beforeEach(useClerkMembershipHttp);
 
 const FEISHU_API = "https://open.feishu.cn";
 

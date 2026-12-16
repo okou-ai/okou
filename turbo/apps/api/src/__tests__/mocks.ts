@@ -39,6 +39,8 @@ import {
   browserExtensionReply,
 } from "./browser-extension";
 
+type ClerkHttpEndpoint =
+  "memberships" | "organization" | "users" | "invitations" | "roles";
 type AsyncMock = Mock<(...args: unknown[]) => Promise<unknown>>;
 type AblyBatchPublish = (
   spec: BatchPublishSpec,
@@ -168,6 +170,7 @@ export interface ApiTestMocks {
     readonly createTokenRequest: AsyncMock;
   };
   readonly clerk: {
+    readonly directoryHttp: Mock<(endpoint: ClerkHttpEndpoint) => boolean>;
     readonly sessions: { readonly getSession: AsyncMock };
     readonly authenticateRequest: AsyncMock;
     readonly verifyWebhook: AsyncMock;
@@ -403,6 +406,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   };
 
   const clerk = {
+    directoryHttp: vi.fn<(endpoint: ClerkHttpEndpoint) => boolean>(),
     sessions: { getSession: vi.fn<(...args: unknown[]) => Promise<unknown>>() },
     authenticateRequest: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     verifyWebhook: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1152,8 +1156,80 @@ vi.mock("@clerk/backend", async (importOriginal) => {
   const original = await importOriginal<typeof import("@clerk/backend")>();
   return {
     verifyToken: original.verifyToken,
-    createClerkClient: () => {
-      return apiTestMocks.clerk;
+    createClerkClient: (
+      options: Parameters<typeof original.createClerkClient>[0],
+    ) => {
+      const mocks = apiTestMocks.clerk;
+      const sdk = original.createClerkClient(options);
+      // The application binds SDK methods once. Select the transport at call time
+      // so later cases and teardown see the reset registry.
+      function directory<Args extends unknown[]>(
+        fallback: AsyncMock,
+        real: (...args: Args) => Promise<unknown>,
+        endpoint: ClerkHttpEndpoint,
+      ) {
+        return (...args: Args) => {
+          return mocks.directoryHttp(endpoint)
+            ? real(...args)
+            : fallback(...args);
+        };
+      }
+      const orgs = sdk.organizations;
+      const users = sdk.users;
+      return {
+        ...mocks,
+        users: {
+          ...mocks.users,
+          getOrganizationMembershipList: directory(
+            mocks.users.getOrganizationMembershipList,
+            users.getOrganizationMembershipList.bind(users),
+            "memberships",
+          ),
+          getUserList: directory(
+            mocks.users.getUserList,
+            users.getUserList.bind(users),
+            "users",
+          ),
+        },
+        organizations: {
+          ...mocks.organizations,
+          getOrganization: directory(
+            mocks.organizations.getOrganization,
+            orgs.getOrganization.bind(orgs),
+            "organization",
+          ),
+          getOrganizationMembershipList: directory(
+            mocks.organizations.getOrganizationMembershipList,
+            orgs.getOrganizationMembershipList.bind(orgs),
+            "memberships",
+          ),
+          updateOrganizationMembership: directory(
+            mocks.organizations.updateOrganizationMembership,
+            orgs.updateOrganizationMembership.bind(orgs),
+            "roles",
+          ),
+          deleteOrganizationMembership: directory(
+            mocks.organizations.deleteOrganizationMembership,
+            orgs.deleteOrganizationMembership.bind(orgs),
+            "roles",
+          ),
+          updateOrganization: directory(
+            mocks.organizations.updateOrganization,
+            orgs.updateOrganization.bind(orgs),
+            "organization",
+          ),
+          revokeOrganizationInvitation: directory(
+            mocks.organizations.revokeOrganizationInvitation,
+            orgs.revokeOrganizationInvitation.bind(orgs),
+            "invitations",
+          ),
+          createOrganizationInvitation: directory(
+            mocks.organizations.createOrganizationInvitation,
+            orgs.createOrganizationInvitation.bind(orgs),
+            "invitations",
+          ),
+        },
+      };
     },
   };
 });
@@ -1699,6 +1775,7 @@ export function resetApiTestMocks(): void {
   apiTestMocks.console.warn.mockReset();
   apiTestMocks.browserUseCdp.connect.mockReset();
   apiTestMocks.browserUseCdp.command.mockReset();
+  apiTestMocks.clerk.directoryHttp.mockReset();
   apiTestMocks.clerk.sessions.getSession.mockReset();
   apiTestMocks.clerk.authenticateRequest.mockReset();
   apiTestMocks.clerk.verifyWebhook.mockReset();
