@@ -5,11 +5,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -174,7 +177,13 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
     @Test
     fun revokedSourceThreadFailsClosedWithoutPreviewingHiddenUnderlay() {
-        val events = app.fixture.rowEventTail()
+        val readbackStarted = CountDownLatch(1)
+        val releaseReadback = CountDownLatch(1)
+        val events =
+            app.fixture.rowEventTail {
+                readbackStarted.countDown()
+                check(releaseReadback.await(10, TimeUnit.SECONDS))
+            }
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
             if (
@@ -202,23 +211,33 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
         compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
         awaitText("Peer transcript")
-        compose.runOnIdle {
-            assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
-        }
-        waitUntilMainIdle(10_000) {
-            ready.chats.uiState.value.threads.none { it.id == CHAT_PERSONAL && it.hidden != true }
+        val conversation = compose.onNodeWithTag("conversation")
+        try {
+            compose.runOnIdle {
+                assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
+            }
+            // The row is hidden optimistically. Commit Back during the confirmation read.
+            waitUntilMainIdle("Delete readback started", 10_000) { readbackStarted.count == 0L }
+
+            val bounds = conversation.assertIsDisplayed().getUnclippedBoundsInRoot()
+            val source =
+                compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
+            val back = PredictiveBackGesture(compose)
+            back.start()
+            assertEquals(bounds, conversation.getUnclippedBoundsInRoot())
+            source.assertDoesNotExist()
+            back.commit()
+            source.assertDoesNotExist()
+        } finally {
+            releaseReadback.countDown()
         }
 
-        val conversation = compose.onNodeWithTag("conversation").assertIsDisplayed()
-        val bounds = conversation.getUnclippedBoundsInRoot()
-        val back = PredictiveBackGesture(compose)
-        back.start()
-        assertEquals(bounds, conversation.getUnclippedBoundsInRoot())
-        compose
-            .onNodeWithText("Project update", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
-        back.commit()
-        compose.onNodeWithTag("chat_list").assertIsDisplayed()
+        // The missing-source fallback can return to the list once the readback completes.
+        val list = compose.onNodeWithTag("chat_list")
+        waitUntilMainIdle("Chat list displayed after Back", 10_000) { list.isDisplayed() }
+        list.assertIsDisplayed()
+        conversation.assertDoesNotExist()
+        compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertDoesNotExist()
     }
 
     @Test
