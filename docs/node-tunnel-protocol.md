@@ -788,8 +788,8 @@ Both directions use newline-delimited UTF-8 JSON after the initial byte.
 
 ### Connect two active Sandboxes
 
-With `sandboxPeerPipes` enabled, two active Runs of the same user in the
-same organization can connect directly by Run ID through the relay.
+Two active Runs of the same user in the same organization can connect
+directly by Run ID through the relay.
 
 1. In Run A, start a TCP service on `127.0.0.1:3000`. Keep
    `okou remote publish --port 3000 --json` running. Its output identifies

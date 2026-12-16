@@ -1,4 +1,3 @@
-import { sandboxPeerPipesEnabled$ } from "../services/remote-service-feature";
 import { sandboxNodeSources } from "../services/run-execution-defaults";
 import { command } from "ccstate";
 import {
@@ -214,12 +213,10 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (
     auth.tokenType !== "agent" ||
     !auth.runId ||
-    auth.runId.toLowerCase() === runId ||
-    !(await get(sandboxPeerPipesEnabled$))
+    auth.runId.toLowerCase() === runId
   ) {
     return unavailable();
   }
-  signal.throwIfAborted();
   const db = set(writeDb$);
   const instant = now();
   // One conditional write authorizes both live Runs and consumes the pending relay.
@@ -299,15 +296,9 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const runId = body.data.runId.toLowerCase();
   const peer = auth.tokenType === "agent";
-  if (
-    peer &&
-    (!auth.runId ||
-      auth.runId.toLowerCase() === runId ||
-      !(await get(sandboxPeerPipesEnabled$)))
-  ) {
+  if (peer && (!auth.runId || auth.runId.toLowerCase() === runId)) {
     return unavailable();
   }
-  signal.throwIfAborted();
   const db = set(writeDb$);
   const instant = now();
   const input = alias(chatEvents, "queued_input");

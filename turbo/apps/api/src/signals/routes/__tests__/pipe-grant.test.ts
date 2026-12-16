@@ -172,14 +172,6 @@ describe("Node tunnel grants", () => {
       [403],
     );
     await accept(claim(a, b), [200]);
-    await updateFeatureSwitchesForUser(context, identity, {
-      [FeatureSwitchKey.SandboxPeerPipes]: false,
-    });
-    await accept(agent(b, a), [404]);
-    await accept(claim(b, a), [404]);
-    await updateFeatureSwitchesForUser(context, identity, {
-      [FeatureSwitchKey.SandboxPeerPipes]: true,
-    });
     const opened = await accept(claim(b, uppercaseA), [200]);
     expect(opened.body.authorization.nodeId).toBe(
       `sandbox:${a.runId}:${first.body.nodeId}`,

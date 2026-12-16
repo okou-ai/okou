@@ -76,12 +76,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.SandboxPeerPipes]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Connect to published TCP ports and agent services between your active Sandbox Runs.",
-    enabled: true,
-  },
   [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",
     description:
