@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import android.content.Context
 import android.util.AndroidRuntimeException
 import android.util.LruCache
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 val LocalHtmlViewport = compositionLocalOf<ConversationHtmlViewport?> { null }
+val LocalMarkdownHtmlPreview = compositionLocalOf<MarkdownHtmlPreviewHost?> { null }
 
 // Height hints never identify a live page or retain HTML, images or an Activity.
 data class HtmlSizeKey(val block: String, val sourceHash: Int, val width: Int)
@@ -64,20 +65,35 @@ class HtmlCard(initialHeight: Int) {
     }
 }
 
-/** One reverse timeline. The individual AndroidViews still own and destroy their WebViews. */
-class ConversationHtmlViewport(
-    private val list: LazyListState,
+class MarkdownHtmlPreviewHost(
+    val heights: LruCache<HtmlSizeKey, Int> = LruCache(128),
     start: () -> CompletableDeferred<Boolean>,
 ) {
+    private val started by lazy(LazyThreadSafetyMode.NONE, start)
+
+    fun start(): CompletableDeferred<Boolean> = started
+}
+
+/** One scrollable HTML preview host. Each AndroidView still owns and destroys its own WebView. */
+class ConversationHtmlViewport(
+    private val isScrolling: () -> Boolean,
+    val heights: LruCache<HtmlSizeKey, Int> = LruCache(128),
+    start: () -> CompletableDeferred<Boolean>,
+) {
+    constructor(
+        scrollable: ScrollableState,
+        heights: LruCache<HtmlSizeKey, Int> = LruCache(128),
+        start: () -> CompletableDeferred<Boolean>,
+    ) : this(scrollable::isScrollInProgress, heights, start)
+
     val bounds = LayoutBoundsHolder()
-    val heights = LruCache<HtmlSizeKey, Int>(128)
     val startup: Deferred<Boolean> by lazy(LazyThreadSafetyMode.NONE, start)
     private val mounts = Mutex()
     private val resizes = Mutex()
     private val recent = ArrayDeque<HtmlCard>()
 
     suspend fun awaitIdle() {
-        if (list.isScrollInProgress) snapshotFlow { list.isScrollInProgress }.first { !it }
+        if (isScrolling()) snapshotFlow { isScrolling() }.first { !it }
     }
 
     // A finished page need not wait for sibling WebViews to mount. Keep one mount and one
@@ -90,7 +106,7 @@ class ConversationHtmlViewport(
         do {
             awaitIdle()
             withFrameNanos {}
-        } while (list.isScrollInProgress)
+        } while (isScrolling())
     }
 
     fun forget(card: HtmlCard) {
