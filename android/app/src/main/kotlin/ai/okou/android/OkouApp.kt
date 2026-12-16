@@ -26,6 +26,8 @@ import ai.okou.android.chat.ChatCameraCapture
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
+import ai.okou.android.chat.ChatDraftPreviewViewer
+import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
@@ -38,6 +40,7 @@ import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCardOverlayHost
 import ai.okou.android.chat.ConversationCodeReading
+import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationContentMaxWidth
 import ai.okou.android.chat.ConversationFailureCard
 import ai.okou.android.chat.ConversationFind
@@ -763,8 +766,23 @@ internal fun OkouApp(
     val showChatArtifactPane =
         workspaceActive && (inlineArtifactLink != null || resourcesId != null)
     if (chatArtifacts != null && !showChatArtifactPane) {
-        LaunchedEffect(chatArtifacts) { chatArtifacts.previewStore.clearSaveSuccess() }
+        LaunchedEffect(chatArtifacts) { chatArtifacts.previewStore.clearSaveResult() }
     }
+    val draftPreviewVisit =
+        activeWorkspaceDraftPreview(
+            composer = composer,
+            target = target,
+            hasChat = thread != null || selection.awaitingCreatedChat,
+            wide = listWidth != null,
+            forYou = forYou,
+            blocked =
+                hubShowingDirectoryDetail ||
+                    managingChatConnectors ||
+                    resourcesId != null ||
+                    inlineArtifactLink != null ||
+                    showingFind ||
+                    (listWidth == null && workspaceSearchOpen),
+        )
     var conversationFeedbackInOptions by remember(chats, target) { mutableStateOf(false) }
     var connectorSheetVisible by remember(chats, target) { mutableStateOf(false) }
     val savedCodeVisit = rememberConversationCodeVisit()
@@ -786,7 +804,8 @@ internal fun OkouApp(
                 !managingChatConnectors &&
                 resourcesId == null &&
                 !showingFind &&
-                inlineArtifactLink == null
+                inlineArtifactLink == null &&
+                draftPreviewVisit == null
         }
     val codeVisible = workspaceActive && codeVisit != null
     val expandedCode = listWidth != null && codeVisit?.expanded == true
@@ -812,6 +831,7 @@ internal fun OkouApp(
         target == WorkspaceTarget.ForYou &&
             settings == null &&
             inlineArtifactLink == null &&
+            draftPreviewVisit == null &&
             (!searchActive ||
                 (listWidth != null && !hubShowingDirectoryDetail && !managingChatConnectors)) &&
             !showingDirectWorkflow &&
@@ -1099,7 +1119,7 @@ internal fun OkouApp(
         returnToCard: Boolean = false,
         preservePage: Boolean = false,
     ) {
-        composer?.showDraftPreview(null)
+        composer?.closeDraftPreview(restoreFocus = false)
         if (navigation.chatArtifactLink != null) {
             val pageKey = navigation.inlineArtifactPageKey()
             val savedFocus = navigation.chatArtifactFocusKey.takeIf { returnToCard }
@@ -1883,7 +1903,7 @@ internal fun OkouApp(
         restoreSettingsFocus = false
         focus.clearFocus()
         keyboard?.hide()
-        composer?.showDraftPreview(null)
+        composer?.closeDraftPreview(restoreFocus = false)
         composer?.replyFork?.let(composer::closeFork)
         shareEpoch++
         composerOverlayDismiss++
@@ -2384,8 +2404,11 @@ internal fun OkouApp(
                 } == true
             }
         }
-    LaunchedEffect(inlineArtifactLink, conversationMissing, workspaceActive) {
-        if (workspaceActive && inlineArtifactLink != null && conversationMissing) closeResources()
+    LaunchedEffect(inlineArtifactLink, draftPreviewVisit, conversationMissing, workspaceActive) {
+        if (workspaceActive && conversationMissing) {
+            if (inlineArtifactLink != null) closeResources()
+            else if (draftPreviewVisit != null) composer?.closeDraftPreview(restoreFocus = false)
+        }
     }
     val actionableThread = thread.takeUnless { conversationMissing }
     val detailPaneVisible =
@@ -2396,6 +2419,7 @@ internal fun OkouApp(
             !managingChatConnectors &&
             resourcesId == null &&
             inlineArtifactLink == null &&
+            draftPreviewVisit == null &&
             codeVisit == null &&
             !showingFind &&
             (listWidth != null || !searchActive)
@@ -2442,6 +2466,7 @@ internal fun OkouApp(
             findVisit == null &&
             resourcesId == null &&
             inlineArtifactLink == null &&
+            draftPreviewVisit == null &&
             linkReturns.isEmpty() &&
             artifactSource == null &&
             !returnsToForYou &&
@@ -2481,6 +2506,7 @@ internal fun OkouApp(
             (listWidth != null || findVisit == null) &&
             resourcesId == null &&
             inlineArtifactLink == null &&
+            draftPreviewVisit == null &&
             workflowGuards?.let { !it.writing && !it.dirty } != false
     val modelVisible = visibleConversationId != null || (detailPaneVisible && newTarget != null)
     DisposableEffect(defaultModel, modelVisible) {
@@ -3283,22 +3309,20 @@ internal fun OkouApp(
         )
     val mainDetailPage = mainPage(target, newTarget)
     val detailPage =
-        when {
-            activeHubDetailKind != null -> WorkspaceDetailPage.Hub(activeHubDetailKind)
-            paneCodeVisit != null -> WorkspaceDetailPage.FullCode(paneCodeVisit)
-            inlineArtifactStateKey != null && inlineArtifactLink != null && !conversationMissing ->
-                WorkspaceDetailPage.InlineArtifact(
-                    inlineArtifactStateKey,
-                    mainDetailPage.key,
-                    inlineArtifactLink,
-                    inlineArtifactThreadId,
-                    inlineArtifactVisit,
-                    openingInlineImage,
-                )
-            resourcesId != null -> WorkspaceDetailPage.Resources(resourcesId)
-            showingFind -> WorkspaceDetailPage.Find(findVisit)
-            else -> mainDetailPage
-        }
+        resolveWorkspaceDetailPage(
+            activeHubDetailKind = activeHubDetailKind,
+            paneCodeVisit = paneCodeVisit,
+            inlineArtifactStateKey = inlineArtifactStateKey,
+            inlineArtifactLink = inlineArtifactLink,
+            inlineArtifactThreadId = inlineArtifactThreadId,
+            inlineArtifactVisit = inlineArtifactVisit,
+            openingInlineImage = openingInlineImage,
+            draftPreviewVisit = draftPreviewVisit,
+            conversationMissing = conversationMissing,
+            resourcesId = resourcesId,
+            activeFindVisit = findVisit.takeIf { showingFind },
+            mainDetailPage = mainDetailPage,
+        )
     val detailRoute =
         WorkspaceDetailRoute(
             detailPage,
@@ -3413,6 +3437,7 @@ internal fun OkouApp(
                 deduplicateBackStack(baseDetailAncestors + detailRoute, WorkspaceDetailRoute::key)
             is WorkspaceDetailPage.FullCode,
             is WorkspaceDetailPage.InlineArtifact,
+            is WorkspaceDetailPage.DraftPreview,
             is WorkspaceDetailPage.Resources,
             is WorkspaceDetailPage.Find ->
                 deduplicateBackStack(
@@ -3433,6 +3458,9 @@ internal fun OkouApp(
             when (detailPage) {
                 is WorkspaceDetailPage.FullCode -> ::closeCodeReader
                 is WorkspaceDetailPage.InlineArtifact -> ({ closeResources(returnToCard = true) })
+                is WorkspaceDetailPage.DraftPreview -> ({
+                        composer?.closeDraftPreview(restoreFocus = true)
+                    })
                 is WorkspaceDetailPage.Resources -> ({ closeResources(returnToActions = true) })
                 is WorkspaceDetailPage.Find -> if (!searchOwnsFallbackBack) ::back else null
                 is WorkspaceDetailPage.Main ->
@@ -4464,6 +4492,16 @@ internal fun OkouApp(
                             }
                             return@detailPane
                         }
+                        if (page is WorkspaceDetailPage.DraftPreview) {
+                            if (composer == null) return@detailPane
+                            WorkspaceDraftPreviewPage(
+                                composer = composer,
+                                page = page,
+                                wide = listWidth != null,
+                                handleSystemBack = detailBackAction == null,
+                            )
+                            return@detailPane
+                        }
                         if (page is WorkspaceDetailPage.Resources) {
                             if (chatArtifacts == null || chats == null) return@detailPane
                             val resourcesId = page.threadId
@@ -5243,6 +5281,7 @@ internal fun OkouApp(
                                                 dismissedComposerOptions -= composerTarget.key
                                             },
                                             editorKey = Unit,
+                                            hostDraftPreviewInRoute = true,
                                         )
                                     }
                                 }
@@ -5394,3 +5433,93 @@ private data class WorkspaceDetailChromeSnapshot(
     val hasToolbarActions: Boolean,
     val forkSource: ConfirmedChat?,
 )
+
+@Composable
+private fun activeWorkspaceDraftPreview(
+    composer: ChatComposerModel?,
+    target: WorkspaceTarget,
+    hasChat: Boolean,
+    wide: Boolean,
+    forYou: ForYouModel?,
+    blocked: Boolean,
+): ChatDraftPreviewVisit? {
+    if (blocked) return null
+    val visit = composer?.draftPreviewVisit?.takeUnless { it.inModal } ?: return null
+    val matchesTarget =
+        when (target) {
+            is WorkspaceTarget.Chat -> hasChat && visit.targetKey == "thread:${target.id}"
+            is WorkspaceTarget.NewChat ->
+                visit.targetKey == ComposerTarget(projectId = target.projectId).key
+            WorkspaceTarget.List -> wide && visit.targetKey == ComposerTarget().key
+            WorkspaceTarget.ForYou ->
+                forYou
+                    ?.state
+                    ?.collectAsStateWithLifecycle()
+                    ?.value
+                    ?.let { state -> state.direction?.takeIf { it.cardId == state.current?.id } }
+                    ?.let {
+                        visit.targetKey ==
+                            ComposerTarget(threadId = it.chat?.id, suggestionId = it.cardId).key
+                    } == true
+        }
+    if (!matchesTarget) return null
+    val draftKey =
+        composer.uiState.collectAsStateWithLifecycle().value.draftKey(visit.composerTarget)
+    return visit.takeIf { it.draftKey == draftKey }
+}
+
+private fun resolveWorkspaceDetailPage(
+    activeHubDetailKind: HubDetailKind?,
+    paneCodeVisit: ConversationCodeVisit?,
+    inlineArtifactStateKey: String?,
+    inlineArtifactLink: String?,
+    inlineArtifactThreadId: String?,
+    inlineArtifactVisit: ArtifactPreviewVisit?,
+    openingInlineImage: Boolean,
+    draftPreviewVisit: ChatDraftPreviewVisit?,
+    conversationMissing: Boolean,
+    resourcesId: String?,
+    activeFindVisit: ConversationFindVisit?,
+    mainDetailPage: WorkspaceDetailPage.Main,
+): WorkspaceDetailPage =
+    when {
+        activeHubDetailKind != null -> WorkspaceDetailPage.Hub(activeHubDetailKind)
+        paneCodeVisit != null -> WorkspaceDetailPage.FullCode(paneCodeVisit)
+        inlineArtifactStateKey != null && inlineArtifactLink != null && !conversationMissing ->
+            WorkspaceDetailPage.InlineArtifact(
+                inlineArtifactStateKey,
+                mainDetailPage.key,
+                inlineArtifactLink,
+                inlineArtifactThreadId,
+                inlineArtifactVisit,
+                openingInlineImage,
+            )
+        draftPreviewVisit != null && !conversationMissing ->
+            WorkspaceDetailPage.DraftPreview(
+                mainDetailPage.key,
+                draftPreviewVisit.composerTarget,
+                draftPreviewVisit,
+            )
+        resourcesId != null -> WorkspaceDetailPage.Resources(resourcesId)
+        activeFindVisit != null -> WorkspaceDetailPage.Find(activeFindVisit)
+        else -> mainDetailPage
+    }
+
+@Composable
+private fun WorkspaceDraftPreviewPage(
+    composer: ChatComposerModel,
+    page: WorkspaceDetailPage.DraftPreview,
+    wide: Boolean,
+    handleSystemBack: Boolean,
+) {
+    val composerState by composer.uiState.collectAsStateWithLifecycle()
+    ChatDraftPreviewViewer(
+        model = composer,
+        target = page.target,
+        visit = page.visit,
+        attachments = composerState.attachments(page.target).filterNot { it.voice },
+        wide = wide,
+        handleSystemBack = handleSystemBack,
+        onBack = { composer.closeDraftPreview(restoreFocus = true) },
+    )
+}

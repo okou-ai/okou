@@ -324,7 +324,6 @@ internal class StartedLifecycleSideEffectsTest {
                 ImageViewerGroup(
                     pager = pager,
                     wide = false,
-                    back = {},
                     activeUnavailable = true,
                     keepNeighbors = true,
                     toolbar = { _, _ -> },

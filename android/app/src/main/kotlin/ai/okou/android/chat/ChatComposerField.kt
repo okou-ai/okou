@@ -289,6 +289,7 @@ internal fun ChatComposerField(
     onDirectModelOpened: () -> Unit = {},
     openConnectorPermissions: ((String) -> Unit)? = null,
     restoreConnectorPermissionFocus: (() -> Unit)? = null,
+    hostDraftPreviewInRoute: Boolean = false,
 ) {
     val inputState = model.uiState.collectAsStateWithLifecycle()
     val state by
@@ -787,6 +788,7 @@ internal fun ChatComposerField(
             destinationReturn = null
             inputBeforeOptions = null
             uploadedAttachmentReturn = null
+            model.consumeDraftPreviewReturn(target.key, draftKey)
             returnImage = null
             restoreKeyboard = false
             restoreSendFocus = false
@@ -864,6 +866,15 @@ internal fun ChatComposerField(
         model.draftPreviewVisit?.takeIf {
             it.targetKey == target.key && it.draftKey == draftKey
         }
+    LaunchedWhenInteractive(model.draftPreviewReturn, target.key, draftKey, dismissOverlaysToken) {
+        if (dismissOverlaysToken > 0) {
+            model.consumeDraftPreviewReturn(target.key, draftKey)
+            return@LaunchedWhenInteractive
+        }
+        val returning =
+            model.consumeDraftPreviewReturn(target.key, draftKey) ?: return@LaunchedWhenInteractive
+        if (returning.restoreKeyboard) restoreKeyboard = true else returnImage = returning.returnKey
+    }
     LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
         if (returnImage != null && attachments.isEmpty()) {
             attachmentOptionsFocus.requestFocus()
@@ -1035,10 +1046,12 @@ internal fun ChatComposerField(
                                 if (restoreImageKeyboard) keyboard?.hide()
                                 model.showDraftPreview(
                                     ChatDraftPreviewVisit(
-                                        target.key,
-                                        draftKey,
-                                        previewTarget,
-                                        restoreImageKeyboard,
+                                        composerTarget = target,
+                                        targetKey = target.key,
+                                        draftKey = draftKey,
+                                        target = previewTarget,
+                                        restoreKeyboard = restoreImageKeyboard,
+                                        inModal = !hostDraftPreviewInRoute,
                                     ),
                                 )
                             },
@@ -1056,7 +1069,7 @@ internal fun ChatComposerField(
                 LaunchedEffect(dismissOverlaysToken) {
                     if (dismissOverlaysToken > 0) attachmentsOpen?.value = false
                 }
-                val sheetOpen = attachmentsOpen?.value == true
+                val sheetOpen = attachmentsOpen?.value == true && previewVisit == null
                 val inline = !sheetOpen && layout.display == AttachmentDisplay.Inline
                 val summary = !sheetOpen && layout.display == AttachmentDisplay.Summary
                 val rows = if (inline || summary) clips else emptyList()
@@ -1074,7 +1087,7 @@ internal fun ChatComposerField(
                 ) {
                     attachmentsOpen?.value = true
                 }
-                if (attachmentsOpen?.value == true)
+                if (sheetOpen)
                     ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
                         VoiceDrafts(voice?.input, model, clips, editingEnabled) {
                             attachmentsOpen.value = false
@@ -1489,18 +1502,19 @@ internal fun ChatComposerField(
             }
         }
     }
-    if (previewVisit != null) {
-        key(previewVisit) {
-            ChatDraftPreviewViewer(
-                model,
-                target,
-                previewVisit,
-                attachments,
-                listPaneWidth?.dp,
-            ) {
-                model.showDraftPreview(null)
-                if (previewVisit.restoreKeyboard) restoreKeyboard = true
-                else returnImage = previewVisit.target.returnKey
+    if (!hostDraftPreviewInRoute && previewVisit != null) {
+        val closePreview = { model.closeDraftPreview(restoreFocus = true) }
+        ModalLocalFileViewerDialog(onBack = closePreview) {
+            key(previewVisit) {
+                ChatDraftPreviewViewer(
+                    model = model,
+                    target = target,
+                    visit = previewVisit,
+                    attachments = attachments,
+                    wide = false,
+                    handleSystemBack = false,
+                    onBack = closePreview,
+                )
             }
         }
     }

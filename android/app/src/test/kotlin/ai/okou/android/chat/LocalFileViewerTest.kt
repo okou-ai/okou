@@ -3,9 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalWideDetailExpandHost
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.WideDetailExpandHost
 import ai.okou.android.artifacts.FakePdfDocumentHandle
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.LocalPdfDocumentOpener
@@ -39,8 +41,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -48,6 +48,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -466,9 +468,11 @@ internal class LocalFileViewerTest {
                 staged = true,
             )
         val attachmentsState = mutableStateOf(listOf(textAttachment))
+        val expandHost = WideDetailExpandHost()
         withDraftHost(
             attachmentsState,
-            listPaneWidth = 320.dp,
+            wide = true,
+            expandHost = expandHost,
             prepareFiles = { model ->
                 model.attachmentFile(textAttachment.key).apply {
                     parentFile!!.mkdirs()
@@ -478,13 +482,16 @@ internal class LocalFileViewerTest {
         ) { model, _ ->
             compose.onNodeWithContentDescription("wide-note.txt").performClick()
             compose.waitUntilExactlyOneExists(hasText("Wide pane note body"), 5_000)
+            assertFalse(expandHost.expanded)
 
             val expandLabel = compose.activity.getString(R.string.artifact_preview_expand)
             val collapseLabel = compose.activity.getString(R.string.artifact_preview_collapse)
             compose.onNodeWithContentDescription(expandLabel).assertIsDisplayed().performClick()
             compose.waitUntilExactlyOneExists(hasContentDescription(collapseLabel), 5_000)
+            assertTrue(expandHost.expanded)
             compose.onNodeWithContentDescription(collapseLabel).performClick()
             compose.waitUntilExactlyOneExists(hasContentDescription(expandLabel), 5_000)
+            assertFalse(expandHost.expanded)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitForIdle()
             assertNull(model.draftPreviewVisit)
@@ -519,7 +526,7 @@ internal class LocalFileViewerTest {
                                     size = imageFile.length(),
                                     file = LocalFileState.Ready(imageFile),
                                 ),
-                            listPaneWidth = null,
+                            wide = false,
                             onBack = { backCalls++ },
                         )
                     } else {
@@ -533,7 +540,7 @@ internal class LocalFileViewerTest {
                                     size = oversizedFile.length(),
                                     file = LocalFileState.Ready(oversizedFile),
                                 ),
-                            listPaneWidth = null,
+                            wide = false,
                             onBack = { backCalls++ },
                         )
                     }
@@ -599,7 +606,7 @@ internal class LocalFileViewerTest {
                                 size = 64L,
                                 file = fileState.value,
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                     )
                 }
@@ -784,7 +791,7 @@ internal class LocalFileViewerTest {
                                 size = docFile.length(),
                                 file = LocalFileState.Ready(docFile),
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                         canAccess = { remainingAllowed.getAndDecrement() > 0 },
                     )
@@ -849,7 +856,7 @@ internal class LocalFileViewerTest {
                                     file = LocalFileState.Ready(secondFile),
                                 ),
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                         canAccess = { remainingAllowed.getAndDecrement() > 0 },
                     )
@@ -908,7 +915,7 @@ internal class LocalFileViewerTest {
                                 size = docFile.length(),
                                 file = fileState.value,
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                     )
                 }
@@ -1003,7 +1010,7 @@ internal class LocalFileViewerTest {
                                 file = LocalFileState.Ready(mdFile),
                             )
                         }
-                    LocalFileViewer(item = item, listPaneWidth = null, onBack = {})
+                    LocalFileViewer(item = item, wide = false, onBack = {})
                 }
             }
         }
@@ -1077,7 +1084,7 @@ internal class LocalFileViewerTest {
                                 size = mdFile.length(),
                                 file = LocalFileState.Ready(mdFile),
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                     )
                 }
@@ -1146,7 +1153,7 @@ internal class LocalFileViewerTest {
                                     file = LocalFileState.Ready(imageFile),
                                 ),
                             ),
-                        listPaneWidth = null,
+                        wide = false,
                         onBack = {},
                     )
                 }
@@ -1168,6 +1175,54 @@ internal class LocalFileViewerTest {
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
     }
 
+    @Test
+    fun unreadableReadyLocalFileStartsLoadingWithoutFlashingActionsOrReadySurface() {
+        val checkStarted = CountDownLatch(1)
+        val releaseCheck = CountDownLatch(1)
+        val unreadableFile =
+            object : File(temporary.root, "disappeared-note.txt") {
+                override fun isFile(): Boolean {
+                    checkStarted.countDown()
+                    releaseCheck.await(5, TimeUnit.SECONDS)
+                    return false
+                }
+            }
+        val moreActions = compose.activity.getString(R.string.artifact_more_actions)
+        val previewUnavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    OkouTheme {
+                        LocalFileViewer(
+                            item =
+                                LocalFilePreviewItem(
+                                    accessKey = "slow-unreadable",
+                                    kind = LocalFilePreviewKind.Document,
+                                    filename = "disappeared-note.txt",
+                                    contentType = "text/plain",
+                                    size = 32L,
+                                    file = LocalFileState.Ready(unreadableFile),
+                                ),
+                            wide = false,
+                            onBack = {},
+                        )
+                    }
+                }
+            }
+
+            compose.waitUntil(5_000) { checkStarted.count == 0L }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+            compose.onNodeWithText(previewUnavailable).assertDoesNotExist()
+
+            releaseCheck.countDown()
+            compose.waitUntilExactlyOneExists(hasText(previewUnavailable), 5_000)
+            compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+        } finally {
+            releaseCheck.countDown()
+        }
+    }
+
     private fun writeTestPng(target: File) {
         target.parentFile!!.mkdirs()
         val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
@@ -1177,7 +1232,8 @@ internal class LocalFileViewerTest {
 
     private fun withDraftHost(
         attachmentsState: MutableState<List<DraftChatAttachment>>,
-        listPaneWidth: Dp? = null,
+        wide: Boolean = false,
+        expandHost: WideDetailExpandHost? = null,
         prepareFiles: (ChatComposerModel) -> Unit = {},
         block: (ChatComposerModel, MutableList<ChatAttachmentReference>) -> Unit,
     ) {
@@ -1225,7 +1281,10 @@ internal class LocalFileViewerTest {
                 val target = ComposerTarget()
                 prepareFiles(model)
                 compose.setContent {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides true,
+                        LocalWideDetailExpandHost provides expandHost,
+                    ) {
                         OkouTheme {
                             ChatDraftAttachments(
                                 model = model,
@@ -1238,10 +1297,10 @@ internal class LocalFileViewerTest {
                                 openLocalPreview = { previewTarget ->
                                     model.showDraftPreview(
                                         ChatDraftPreviewVisit(
-                                            target.key,
-                                            ServerDraftTarget().key,
-                                            previewTarget,
-                                            false,
+                                            composerTarget = target,
+                                            draftKey = ServerDraftTarget().key,
+                                            target = previewTarget,
+                                            restoreKeyboard = false,
                                         ),
                                     )
                                 },
@@ -1254,7 +1313,7 @@ internal class LocalFileViewerTest {
                                     target = target,
                                     visit = visit,
                                     attachments = attachmentsState.value,
-                                    listPaneWidth = listPaneWidth,
+                                    wide = wide,
                                     onBack = { model.showDraftPreview(null) },
                                 )
                             }

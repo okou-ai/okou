@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -496,18 +497,19 @@ internal fun rememberArtifactExportControls(
         val actionFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
         var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
         var sharing by remember { mutableStateOf(false) }
-        var launchFailed by remember { mutableStateOf(false) }
         val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
         val saveResult = activeSaveResult?.takeIf { it.first == id }
         val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
-        val effectiveSaveResult = if (launchFailed) id to ArtifactSaveResult.Failed else saveResult
+        LaunchedEffect(saveResult) {
+            if (saveResult?.second?.toSaveFailureMessageRes() != null) copyResult = null
+        }
 
         ArtifactExportFeedback(
             snackbar = snackbar,
             failure = actionFailures.firstOrNull(),
             dismissFailure = { actionFailures.remove(it) },
-            saveResult = effectiveSaveResult,
-            dismissSaved = model.previewStore::dismissSaveSuccess,
+            saveResult = saveResult,
+            dismissSaveResult = model.previewStore::dismissSaveResult,
             copyResult = copyResult,
             dismissCopied = { if (copyResult === it) copyResult = null },
         )
@@ -515,8 +517,8 @@ internal fun rememberArtifactExportControls(
         fun reportFailure(@StringRes message: Int) {
             copyResult = null
             model.saveResult.value
-                ?.takeIf { it.first == id && it.second == ArtifactSaveResult.Saved }
-                ?.let(model.previewStore::dismissSaveSuccess)
+                ?.takeIf { it.first == id && it.second != ArtifactSaveResult.Saving }
+                ?.let(model.previewStore::dismissSaveResult)
             actionFailures.add(FeedbackReceipt(message))
         }
 
@@ -528,8 +530,7 @@ internal fun rememberArtifactExportControls(
         val share: (() -> Unit)? = shareableOriginal?.let { file ->
             {
                 if (!isBusyNow()) {
-                    model.previewStore.clearSaveSuccess()
-                    launchFailed = false
+                    model.previewStore.clearSaveResult()
                     sharing = true
                     scope.launch {
                         val outcome =
@@ -549,15 +550,14 @@ internal fun rememberArtifactExportControls(
             enabled = !saving && !sharing && page.pickerArtifactId == null,
             sharing = sharing,
             snackbar = snackbar,
-            result = effectiveSaveResult?.second,
+            result = saveResult?.second,
             save = { file ->
                 if (!isBusyNow()) {
-                    model.previewStore.clearSaveSuccess()
-                    launchFailed = false
+                    model.previewStore.clearSaveResult()
                     page.pickerArtifactId = id
                     if (!launchDocumentPicker(saveLauncher, file.filename, file.contentType)) {
                         page.pickerArtifactId = null
-                        launchFailed = true
+                        reportFailure(R.string.artifact_save_failed)
                     }
                 }
             },
@@ -568,8 +568,7 @@ internal fun rememberArtifactExportControls(
             },
             onBrowserLaunchFailure = { reportFailure(R.string.browser_unavailable) },
             leavePreview = {
-                model.previewStore.clearSaveSuccess()
-                launchFailed = false
+                model.previewStore.clearSaveResult()
                 scope.coroutineContext.cancelChildren()
                 actionFailures.clear()
                 copyResult = null

@@ -341,7 +341,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             if (id != null) selectSameInSlot(slot, id, item, sourceChatId)
             return
         }
-        clearSaveSuccess()
+        clearSaveResult()
         val retainNeighbors = slot.isOverlay || (id != null && previewVisit != null)
         val deactivatedIds = mutableSetOf<String>()
         if (!slot.isOverlay) {
@@ -449,7 +449,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
             return
         }
-        clearSaveSuccess()
+        clearSaveResult()
         cancelAllPreviewJobs()
         val syncedIds =
             linkedSetOf<String>().apply {
@@ -805,10 +805,10 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     fun knownCachedKind(value: String): ArtifactKind? =
         allStatesFor(value).firstNotNullOfOrNull { (it.info?.item ?: it.item)?.kind }
 
-    fun clearSaveSuccess() {
+    fun clearSaveResult() {
         mutableSaveResult.value
-            ?.takeIf { it.second == ArtifactSaveResult.Saved }
-            ?.let(::dismissSaveSuccess)
+            ?.takeIf { it.second != ArtifactSaveResult.Saving }
+            ?.let(::dismissSaveResult)
     }
 
     fun save(id: String, destination: () -> OutputStream) {
@@ -853,14 +853,14 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 withdrawExport(id, saveDenied = true)
             } else {
                 val feedback = result.takeUnless {
-                    it == ArtifactSaveResult.Saved && (!catalog.active || !isSelected(id))
+                    it != ArtifactSaveResult.Saving && (!catalog.active || !isSelected(id))
                 }
                 mutableSaveResult.value = feedback?.let { id to it }
             }
         }
     }
 
-    fun dismissSaveSuccess(receipt: Pair<String, ArtifactSaveResult>) {
+    fun dismissSaveResult(receipt: Pair<String, ArtifactSaveResult>) {
         if (mutableSaveResult.value === receipt) {
             mutableSaveResult.value = null
         }
@@ -1249,7 +1249,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             previews.peekKey(id)?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
             activePreviews[id]?.let { activePreviews[id] = it.copy(state = it.state.withoutSave()) }
         }
-        if (saveDenied) {
+        if (saveDenied && catalog.active && isSelected(id)) {
             mutableSaveResult.value = id to ArtifactSaveResult.Denied
         }
         previewObservers.sync(id)

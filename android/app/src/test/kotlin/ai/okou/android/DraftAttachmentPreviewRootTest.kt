@@ -17,9 +17,11 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -112,6 +114,58 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             }
             compose.waitUntilExactlyOneExists(hasText("File saved"), 10_000)
             assertEquals(contents, written.toString(Charsets.UTF_8.name()))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h600dp")
+    fun widePreviewableDraftAttachmentOpensInDetailPaneWithoutDialogAndKeepsChatListInteractive() {
+        val fileName = "wide-draft.txt"
+        val contents = "Wide route preview body"
+        withStagedDraftFile(fileName, contents) { app, _, _ ->
+            compose.waitUntilExactlyOneExists(hasTestTag("chat_list"), 10_000)
+            compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
+            compose.onNodeWithContentDescription(fileName).performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+
+            assertTrue(
+                "Expected workspace draft preview in detail route rather than Dialog",
+                compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty(),
+            )
+            compose.onNodeWithTag("chat_list").assertIsDisplayed()
+
+            val expandLabel = app.getString(R.string.artifact_preview_expand)
+            val collapseLabel = app.getString(R.string.artifact_preview_collapse)
+            compose.onNodeWithContentDescription(expandLabel).assertIsDisplayed().performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription(collapseLabel), 10_000)
+            compose.onNodeWithTag("chat_list").assertDoesNotExist()
+
+            compose.onNodeWithContentDescription(collapseLabel).performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription(expandLabel), 10_000)
+            compose.onNodeWithTag("chat_list").assertIsDisplayed()
+
+            compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodes(hasTestTag("artifact_preview_title"))
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+            }
+            compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
+
+            // Reopen preview and switch chats directly from the live list pane.
+            compose.onNodeWithContentDescription(fileName).performClick()
+            compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+            compose
+                .onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
+                .performClick()
+            compose.waitUntil(10_000) {
+                compose
+                    .onAllNodes(hasTestTag("artifact_preview_title"))
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+            }
         }
     }
 

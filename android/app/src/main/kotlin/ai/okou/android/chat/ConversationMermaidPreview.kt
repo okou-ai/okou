@@ -202,7 +202,6 @@ internal fun ChatDiagramViewer(
     ImageViewerGroup(
         rememberPagerState { 1 },
         wide,
-        onBack,
         activeUnavailable = false,
         expandedState = rememberImageViewerExpanded(initiallyExpanded),
         toolbar = { expanded, toggle ->

@@ -81,8 +81,36 @@ class ChatComposerModel(
     internal var draftPreviewVisit by mutableStateOf<ChatDraftPreviewVisit?>(null)
         private set
 
+    internal var draftPreviewReturn by mutableStateOf<ChatDraftPreviewReturn?>(null)
+        private set
+
     internal fun showDraftPreview(visit: ChatDraftPreviewVisit?) {
         draftPreviewVisit = visit
+        if (visit != null) draftPreviewReturn = null
+    }
+
+    internal fun closeDraftPreview(restoreFocus: Boolean = false) {
+        val current = draftPreviewVisit
+        draftPreviewVisit = null
+        draftPreviewReturn =
+            if (restoreFocus && current != null) {
+                ChatDraftPreviewReturn(
+                    targetKey = current.targetKey,
+                    draftKey = current.draftKey,
+                    returnKey = current.target.returnKey,
+                    restoreKeyboard = current.restoreKeyboard,
+                )
+            } else null
+    }
+
+    internal fun consumeDraftPreviewReturn(
+        targetKey: String,
+        draftKey: String,
+    ): ChatDraftPreviewReturn? {
+        val pending = draftPreviewReturn ?: return null
+        if (pending.targetKey != targetKey || pending.draftKey != draftKey) return null
+        draftPreviewReturn = null
+        return pending
     }
 
     init {
@@ -131,6 +159,7 @@ class ChatComposerModel(
     internal fun closeFork(target: ComposerTarget) {
         if (replyFork != target) return
         replyFork = null
+        if (draftPreviewVisit?.targetKey == target.key) closeDraftPreview(restoreFocus = false)
         owner.closeFork(target)
     }
 

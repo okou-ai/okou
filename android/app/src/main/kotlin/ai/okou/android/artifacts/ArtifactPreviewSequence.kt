@@ -478,12 +478,10 @@ private fun ArtifactPreviewSequenceContent(
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
         chatReturn?.clearSourceChat(selected)
     }
-    val mediaSource =
-        sourceChat(current).takeIf {
-            fullScreenMedia && !currentUnavailable && effectiveSource != null
-        }
-    val presentationSource = sourceChat(current).takeIf { presentation && effectiveSource != null }
-    val toolbarSource = mediaSource ?: presentationSource
+    fun authorizedSourceChat(preview: ArtifactPreviewState?): ConfirmedChat? =
+        if (effectiveSource == null || preview?.problem == ArtifactProblem.Denied) null
+        else sourceChat(preview)
+    val toolbarSource = if (fullViewport) authorizedSourceChat(current) else null
     val presentationBrowserUrl =
         current?.info?.browserUrl.takeIf { presentation && !currentUnavailable }
     val browserFocus =
@@ -511,7 +509,6 @@ private fun ArtifactPreviewSequenceContent(
             ImageViewerGroup(
                 pager,
                 wide,
-                onBack,
                 activeUnavailable = !image || currentUnavailable,
                 mixedTypes = !visit.imagesOnly,
                 keepNeighbors = visit.hasPaging,
@@ -582,6 +579,7 @@ private fun ArtifactPreviewSequenceContent(
                                     )
                                 }
                             } else null,
+                        onFeedback = export.onLinkCopyFeedback.takeIf { active },
                     )
                 renderPage(index) {
                     Box(modifier) {
@@ -674,9 +672,7 @@ private fun ArtifactPreviewSequenceContent(
                             )
                         } else {
                             val label = preview?.item?.title ?: entry.description
-                            val showSource = !isStandalone || !preview?.problem.isImageUnavailable
-                            val source =
-                                sourceChat(preview).takeIf { effectiveSource != null && showSource }
+                            val source = authorizedSourceChat(preview)
                             val markdown = (preview?.content as? ArtifactContent.Text)?.markdown
                             val actions =
                                 if (markdown != null)

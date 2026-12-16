@@ -607,14 +607,16 @@ internal fun FullCodePage(
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (source != null) {
                     Box(
-                        Modifier.fillMaxSize().padding(16.dp).verticalScroll(state.vertical),
+                        Modifier.fillMaxSize().verticalScroll(state.vertical),
                     ) {
                         val display = remember(source.text) { codeDisplayText(source.text) }
                         CodeText(
                             source.text,
                             source.language,
                             colors.surface,
-                            Modifier.fillMaxWidth().horizontalScroll(state.horizontal),
+                            Modifier.fillMaxWidth()
+                                .horizontalScroll(state.horizontal)
+                                .padding(16.dp),
                             state.vertical,
                             retainedField = state.fieldFor(display),
                             onFocus = { expansionFocused = false },

@@ -487,10 +487,10 @@ class MainActivityShareTest {
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key
                 composer.showDraftPreview(
                     ChatDraftPreviewVisit(
-                        "new:",
-                        "new:",
-                        ChatDraftPreviewTarget.Images(listOf(key), 0),
-                        false,
+                        targetKey = "new:",
+                        draftKey = "new:",
+                        target = ChatDraftPreviewTarget.Images(listOf(key), 0),
+                        restoreKeyboard = false,
                     ),
                 )
             }
