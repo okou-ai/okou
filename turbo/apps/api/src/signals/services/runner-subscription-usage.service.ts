@@ -389,15 +389,67 @@ function freshnessPredicates(
   }
 }
 
+type CacheStripMode = "pending" | "pending_and_retry" | "codex_quota";
+
 function mergeCacheSql(
   patch: ModelProviderSubscriptionUsageCache,
-  clearRetryAfter: boolean,
+  strip: CacheStripMode,
 ): SQL {
   const cache = modelProviderAccounts.subscriptionUsageCache;
-  const stripped = clearRetryAfter
-    ? sql`(coalesce(${cache}, '{}'::jsonb) - ARRAY['pendingRead', 'usageRetryAfterMs']::text[])`
-    : sql`(coalesce(${cache}, '{}'::jsonb) - 'pendingRead')`;
+  let stripped: SQL;
+  switch (strip) {
+    case "pending": {
+      stripped = sql`(coalesce(${cache}, '{}'::jsonb) - 'pendingRead')`;
+      break;
+    }
+    case "pending_and_retry": {
+      stripped = sql`(coalesce(${cache}, '{}'::jsonb) - ARRAY['pendingRead', 'usageRetryAfterMs']::text[])`;
+      break;
+    }
+    case "codex_quota": {
+      stripped = sql`(coalesce(${cache}, '{}'::jsonb) - ARRAY['pendingRead', 'usageRetryAfterMs', 'metadataObservedAtMs']::text[])`;
+      break;
+    }
+  }
   return sql`${stripped} || ${sql.param(patch, cache)}::jsonb`;
+}
+
+function buildCodexCachePatch(args: {
+  readonly nextCache: ModelProviderSubscriptionUsageCache;
+  readonly observedWorkspaceName: string | null | undefined;
+  readonly planType: string | undefined;
+  readonly measuredQuota: boolean;
+  readonly resetPatchFields: Partial<ModelProviderSubscriptionUsageCache>;
+  readonly readId: string;
+}): ModelProviderSubscriptionUsageCache {
+  const {
+    nextCache,
+    observedWorkspaceName,
+    planType,
+    measuredQuota,
+    resetPatchFields,
+    readId,
+  } = args;
+  const hasWorkspaceName =
+    observedWorkspaceName !== null && observedWorkspaceName !== undefined;
+  return {
+    ...(hasWorkspaceName ? { workspaceName: nextCache.workspaceName } : {}),
+    ...(planType !== undefined ? { planType } : {}),
+    ...resetPatchFields,
+    ...(measuredQuota
+      ? { subscriptionUsage: nextCache.subscriptionUsage }
+      : {}),
+    ...(nextCache.subscriptionCredits !== undefined
+      ? { subscriptionCredits: nextCache.subscriptionCredits }
+      : {}),
+    subscriptionResetCredits: nextCache.subscriptionResetCredits,
+    subscriptionResetCreditsNextExpiresAt:
+      nextCache.subscriptionResetCreditsNextExpiresAt,
+    ...(!measuredQuota && nextCache.metadataObservedAtMs !== undefined
+      ? { metadataObservedAtMs: nextCache.metadataObservedAtMs }
+      : {}),
+    lastAttemptId: readId,
+  };
 }
 
 function buildPersistenceSetValues(args: {
@@ -415,7 +467,7 @@ function buildPersistenceSetValues(args: {
       usageRetryAfterMs: usageAuthRetryAfterMs(nowMs),
     };
     return {
-      subscriptionUsageCache: mergeCacheSql(patch, false),
+      subscriptionUsageCache: mergeCacheSql(patch, "pending"),
       ...(parsed.clearTokenExpiresAt ? { tokenExpiresAt: null } : {}),
     };
   }
@@ -449,12 +501,14 @@ function buildPersistenceSetValues(args: {
     case "antigravity_plan": {
       const patch: ModelProviderSubscriptionUsageCache = {
         ...(planType !== undefined ? { planType } : {}),
-        metadataObservedAtMs: parsed.effectiveObservedAtMs,
+        ...(nextCache.metadataObservedAtMs !== undefined
+          ? { metadataObservedAtMs: nextCache.metadataObservedAtMs }
+          : {}),
         lastAttemptId: readId,
       };
       return {
         ...(planType !== undefined ? { planType } : {}),
-        subscriptionUsageCache: mergeCacheSql(patch, false),
+        subscriptionUsageCache: mergeCacheSql(patch, "pending"),
       };
     }
     case "quota_merge": {
@@ -471,39 +525,26 @@ function buildPersistenceSetValues(args: {
       return {
         ...resetColumns,
         ...(measuredQuota ? { subscriptionUsageCachedAt: observedAtDate } : {}),
-        subscriptionUsageCache: mergeCacheSql(patch, true),
+        subscriptionUsageCache: mergeCacheSql(patch, "pending_and_retry"),
       };
     }
     case "codex": {
-      if (measuredQuota) {
-        return {
-          ...(planType !== undefined ? { planType } : {}),
-          ...resetColumns,
-          subscriptionUsageCachedAt: observedAtDate,
-          subscriptionUsageCache: nextCache,
-        };
-      }
-      const patch: ModelProviderSubscriptionUsageCache = {
-        ...(parsed.observed.snapshot.workspaceName !== undefined
-          ? { workspaceName: nextCache.workspaceName }
-          : {}),
-        ...(planType !== undefined ? { planType } : {}),
-        ...resetPatchFields,
-        ...(nextCache.subscriptionCredits !== undefined
-          ? { subscriptionCredits: nextCache.subscriptionCredits }
-          : {}),
-        subscriptionResetCredits: nextCache.subscriptionResetCredits,
-        subscriptionResetCreditsNextExpiresAt:
-          nextCache.subscriptionResetCreditsNextExpiresAt,
-        ...(nextCache.metadataObservedAtMs !== undefined
-          ? { metadataObservedAtMs: nextCache.metadataObservedAtMs }
-          : {}),
-        lastAttemptId: readId,
-      };
+      const patch = buildCodexCachePatch({
+        nextCache,
+        observedWorkspaceName: parsed.observed.snapshot.workspaceName,
+        planType,
+        measuredQuota,
+        resetPatchFields,
+        readId,
+      });
       return {
         ...(planType !== undefined ? { planType } : {}),
         ...resetColumns,
-        subscriptionUsageCache: mergeCacheSql(patch, true),
+        ...(measuredQuota ? { subscriptionUsageCachedAt: observedAtDate } : {}),
+        subscriptionUsageCache: mergeCacheSql(
+          patch,
+          measuredQuota ? "codex_quota" : "pending_and_retry",
+        ),
       };
     }
   }

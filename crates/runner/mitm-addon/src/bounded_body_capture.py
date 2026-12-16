@@ -120,9 +120,10 @@ class BoundedBodyCapture:
         def _observe(chunk: bytes) -> None:
             self.stream_started = True
             if not chunk:
-                if not self.failed and self.decoder is not None:
-                    self.decoder.feed(b"")
-                    if self.decoder.finish_error() is not None or self.failed:
+                active_decoder = self.decoder
+                if not self.failed and active_decoder is not None:
+                    active_decoder.feed(b"")
+                    if self.failed or active_decoder.finish_error() is not None:
                         self.mark_failed()
                     else:
                         self.captured_bytes = bytes(self.buf)
@@ -130,14 +131,13 @@ class BoundedBodyCapture:
                 self.clear_working_buffers()
                 return
 
-            if not self.failed and self.decoder is not None:
+            active_decoder = self.decoder
+            if not self.failed and active_decoder is not None:
                 self.raw_bytes_seen += len(chunk)
                 if self.raw_bytes_seen > self.max_raw_bytes:
                     self.mark_failed()
                 else:
-                    self.decoder.feed(chunk)
-                    if self.failed:
-                        self.clear_working_buffers()
+                    active_decoder.feed(chunk)
 
         return _observe
 

@@ -943,6 +943,36 @@ describe("Unified MITM subscription usage webhook", () => {
         subscriptionResetCreditsNextExpiresAt: futureExpiry,
       });
 
+      // 1b. A subsequent measured Codex quota observation clears stale metadataObservedAtMs
+      //     so visible credits track the fresh subscriptionUsageCachedAt instead of expiring early.
+      const metadataTimestamp = t;
+      t = metadataTimestamp + 120_000;
+      mockNow(t);
+      await expect(
+        publishUsage(execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({
+            baseMs: t,
+            planType: "pro",
+            fiveHourUsed: 40,
+            balance: 19,
+            availableCount: 2,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+      mockNow(metadataTimestamp + FIVE_MINUTES_MS + 1000);
+      await expect(
+        listSubscription(actor, account.providerId),
+      ).resolves.toMatchObject({
+        subscriptionUsage: { fiveHour: { usedPercent: 40 } },
+        subscriptionCredits: { unlimited: false, balance: 19 },
+        subscriptionResetCredits: 2,
+        subscriptionResetCreditsNextExpiresAt: futureExpiry,
+      });
+
       // 2. Credits present with absent resetCredits clears resetCredits and warm expiry.
       t += FIVE_MINUTES_MS + 1000;
       mockNow(t);
