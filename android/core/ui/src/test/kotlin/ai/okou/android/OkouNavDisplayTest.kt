@@ -695,8 +695,8 @@ internal class OkouNavDisplayTest {
                 edge.red > 0.75f && edge.blue < 0.1f,
             )
             assertTrue(
-                "Expected exiting blue page above red underlay, saw $center",
-                center.blue > 0.75f && center.red < 0.25f,
+                "Expected exiting blue page blending above red underlay, saw $center",
+                center.blue > 0.25f && center.red > 0.25f,
             )
             compose.mainClock.advanceTimeBy(300)
             compose.onNodeWithTag("non-prefix-page-1").assertIsDisplayed()
@@ -842,27 +842,37 @@ internal class OkouNavDisplayTest {
             return frame[frame.width / 2, frame.height / 2]
         }
 
-        // During the drag, the dragged page remains fully opaque.
+        // During the edge drag, the dragged page already blends smoothly over the red underlay.
         drag(progress = 0.5f)
-        assertEquals(Color.Blue, centerPixel())
+        val draggedCenter = centerPixel()
+        assertTrue(
+            "Expected dragged page to blend smoothly over red underlay, saw $draggedCenter",
+            draggedCenter.blue in 0.2f..0.85f && draggedCenter.red in 0.15f..0.8f,
+        )
 
-        // On commit, the late-ramping fade blends smoothly toward the red underlay before removal.
+        // On commit, the exit fade continues smoothly from the release opacity before removal.
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle {
                 backInput.backCompleted()
                 Snapshot.sendApplyNotifications()
             }
-            var sawBlend = false
+            var sawFurtherFade = false
             repeat(20) {
                 compose.mainClock.advanceTimeByFrame()
                 compose.waitForIdle()
                 val pixel = centerPixel()
-                if (pixel.blue in 0.05f..0.95f && pixel.red in 0.05f..0.95f) {
-                    sawBlend = true
+                if (
+                    pixel.blue in 0.05f..(draggedCenter.blue - 0.05f) &&
+                        pixel.red in (draggedCenter.red + 0.05f)..0.95f
+                ) {
+                    sawFurtherFade = true
                 }
             }
-            assertTrue("Expected predictive-back commit to fade out smoothly", sawBlend)
+            assertTrue(
+                "Expected predictive-back commit to continue fading smoothly",
+                sawFurtherFade,
+            )
             compose.mainClock.advanceTimeBy(200)
             compose.waitForIdle()
             assertEquals(Color.Red, centerPixel())

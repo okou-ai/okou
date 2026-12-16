@@ -84,13 +84,17 @@ internal class WorkspacePagePredictiveBackTest {
             drag(progress = 0.05f)
             compose.runOnIdle { back.backCompleted() }
             awaitLivePage(0)
-            assertEquals(Color.Blue, pixel(0.5f))
+            val releaseCenter = pixel(0.5f)
+            assertTrue(
+                "Expected exiting blue page on release frame, saw $releaseCenter",
+                releaseCenter.blue > 0.75f,
+            )
 
             compose.mainClock.advanceTimeBy(160)
             val finishing = pixel(0.5f)
             assertTrue(
                 "Expected the release transition to still be visible, saw $finishing",
-                finishing.blue > 0.5f,
+                finishing.blue > 0.15f && finishing.blue < releaseCenter.blue,
             )
 
             compose.mainClock.advanceTimeBy(96)
@@ -105,13 +109,18 @@ internal class WorkspacePagePredictiveBackTest {
         render(allowPop = false)
         navigate(1)
         compose.mainClock.autoAdvance = false
-        drag()
+        drag(progress = 0.55f)
         awaitPixel(0.02f, ::isRed)
         compose.runOnIdle { back.backCompleted() }
         compose.mainClock.advanceTimeByFrame()
         assertRed(pixel(0.02f))
-        drag(edge = NavigationEvent.EDGE_RIGHT)
-        assertRed(pixel(0.98f))
+        drag(edge = NavigationEvent.EDGE_RIGHT, progress = 0.55f)
+        assertRed(pixel(0.94f))
+        val oppositeEdgeCenter = pixel(0.5f)
+        assertTrue(
+            "Expected opposite-edge takeover to keep fade synchronized, saw $oppositeEdgeCenter",
+            oppositeEdgeCenter.blue > 0.35f && oppositeEdgeCenter.red > 0.25f,
+        )
         compose.runOnIdle { back.backCancelled() }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
@@ -164,16 +173,30 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
-    fun rtlUsesTheSuppliedEdgeAndMirrorsTheEdgeFreeGesture() {
+    fun rtlUsesPhysicalSwipeEdgesAndIgnoresEdgeFreeProgress() {
         render(direction = LayoutDirection.Rtl)
         navigate(1)
-        drag(edge = NavigationEvent.EDGE_NONE)
-        assertRed(pixel(0.94f))
+        drag(edge = NavigationEvent.EDGE_NONE, progress = 0.9f)
+        assertEquals(Color.Blue, pixel(0.94f))
         assertEquals(Color.Blue, pixel(0.06f))
         compose.runOnIdle { back.backCancelled() }
-        drag(edge = NavigationEvent.EDGE_LEFT)
+
+        drag(edge = NavigationEvent.EDGE_RIGHT, progress = 0.55f)
+        assertRed(pixel(0.94f))
+        val rightSwipeCenter = pixel(0.06f)
+        assertTrue(
+            "Expected EDGE_RIGHT drag to blend blue over red on left side, saw $rightSwipeCenter",
+            rightSwipeCenter.blue > 0.35f && rightSwipeCenter.red > 0.25f,
+        )
+        compose.runOnIdle { back.backCancelled() }
+
+        drag(edge = NavigationEvent.EDGE_LEFT, progress = 0.55f)
         assertRed(pixel(0.06f))
-        assertEquals(Color.Blue, pixel(0.94f))
+        val leftSwipeCenter = pixel(0.94f)
+        assertTrue(
+            "Expected EDGE_LEFT drag to blend blue over red on right side, saw $leftSwipeCenter",
+            leftSwipeCenter.blue > 0.35f && leftSwipeCenter.red > 0.25f,
+        )
         compose.runOnIdle { back.backCancelled() }
     }
 
@@ -256,6 +279,40 @@ internal class WorkspacePagePredictiveBackTest {
             assertTrue(
                 "Expected unrendered EDGE_NONE release to use standard pop, saw $unrenderedEdge",
                 unrenderedEdge.green > 0.5f || unrenderedEdge.blue > 0.5f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(Color.Red, pixel(0.5f))
+            compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
+
+            // Rendered EDGE_NONE with non-zero progress (e.g. Android 16 3-button Back hold) also
+            // skips predictive drag and runs standard pop on release.
+            compose.mainClock.autoAdvance = true
+            navigate(1)
+            compose.mainClock.autoAdvance = false
+            compose.runOnIdle {
+                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE))
+                back.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE, progress = 0.5f),
+                )
+                Snapshot.sendApplyNotifications()
+            }
+            repeat(3) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.onNodeWithTag("page-0", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Color.Blue, pixel(0.02f))
+
+            compose.runOnIdle {
+                back.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            awaitLivePage(0)
+            compose.mainClock.advanceTimeBy(32)
+            val heldEdgeFree = pixel(0.02f)
+            assertTrue(
+                "Expected held EDGE_NONE release to use standard pop, saw $heldEdgeFree",
+                heldEdgeFree.green > 0.5f || heldEdgeFree.blue > 0.5f,
             )
             compose.mainClock.advanceTimeBy(300)
             assertEquals(Color.Red, pixel(0.5f))

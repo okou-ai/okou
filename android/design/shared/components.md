@@ -588,12 +588,12 @@ and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.m
 Primary page push and pop and secondary destinations that drill down or
 return use official Jetpack Navigation 3 `NavDisplay` `ContentTransform`
 transitions with a 250ms (`Medium1`) horizontal shared-axis motion.
-On push, slide the departing source 8% toward start over 90ms
-(`WorkspacePageExitMillis`) while fading it out with accelerating easing, and
-bring the destination in from 12% toward end over 250ms with standard
-translation easing and 160ms decelerating fade-in after a 90ms delay. Pop
-reverses those directions. Mirror start and end in RTL. An interrupted return
-follows the same visual path from the current progress.
+On push, slide the departing source 30dp toward start over 250ms with standard
+translation easing while fading it out over 90ms (`WorkspacePageExitMillis`)
+with accelerating easing, and bring the destination in from 30dp toward end
+over 250ms with standard translation easing and 160ms decelerating fade-in
+after a 90ms delay. Pop reverses those directions. Mirror start and end in RTL.
+An interrupted return follows the same visual path from the current progress.
 
 Clip secondary motion to its owning pane or full-window destination.
 Keep the departing content visible through its exit and give only the
@@ -603,24 +603,24 @@ triggered during the transition. Conversation Find uses the same 90ms exit and
 the pane during the fade. Window or pane resizing reflows directly in place.
 
 For [predictive Back on a page](layout-and-navigation.md#primary-page-transitions),
-`NavDisplay` drives a `SeekableTransitionState` `predictivePopTransitionSpec`
-over the stationary live `STARTED` source: slide the current page horizontally at
-100% scale by 12% away from the physical swipe edge (or toward the logical end
-when no swipe edge is supplied, mirrored in RTL) with standard easing while
-keeping the dragged page opaque, and fade the exiting page out with accelerating
-easing over the final 75ms of completion so it dissolves smoothly instead of
-vanishing abruptly. Finish the predictive exit transform from the current
-progress on completion. Clip the page and source inside the owning viewport, and
-skip drawing the underlay at zero gesture progress until dragged. Short non-drag
-Back taps (such as 3-button Back without gesture progress) skip predictive seek
-and run the standard 250ms horizontal shared-axis pop instead. When a Back
-gesture starts while a previous page transition is still settling, skip the
-preview drag and complete Back directly on release. On cancel, reverse to the
-original position. Workspace Search uses its fade-through and toolbar geometry
-along the gesture, revealing live Home content. In-conversation Find results
-stay at a fixed horizontal position at 100% scale, fading linearly as the gesture
-progresses, cancelling back to 100% opacity, and finishing from the current
-opacity on release.
+only physical edge swipes (`EDGE_LEFT` / `EDGE_RIGHT`) drive `NavDisplay`'s
+`SeekableTransitionState` predictive-back transition over the stationary live
+`STARTED` source: slide the current page horizontally at 100% scale by 30dp away
+from the physical swipe edge with standard easing while fading it out
+continuously with accelerating easing across the gesture progress. Finish the
+predictive exit transform from the current progress on completion. Clip the
+page and source inside the owning viewport, and skip drawing the underlay at
+zero gesture progress until dragged. Edge-free Back (`EDGE_NONE`, such as
+3-button Back presses with or without gesture progress) never enters predictive
+seek or mounts the underlay and always runs the standard 250ms 30dp horizontal
+shared-axis pop on release. When a Back gesture starts while a previous page
+transition is still settling, skip the preview drag and complete Back directly
+on release. On cancel, reverse position and opacity to the original state.
+Workspace Search uses its fade-through and toolbar geometry along the gesture,
+revealing live Home content. In-conversation Find results stay at a fixed
+horizontal position at 100% scale, fading linearly as the gesture progresses,
+cancelling back to 100% opacity, and finishing from the current opacity on
+release.
 
 ### In-place motion
 
