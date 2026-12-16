@@ -995,7 +995,6 @@
         "everythingInBuiltForTeams": "Semua fitur {{plan}}, dirancang untuk kerja tim",
         "exports": "PDF, Excel, Google Docs dan Sheets",
         "memberManagement": "Peran anggota dan paket penggunaan",
-        "proDetails": "Suara: {{requests}} permintaan, {{minutes}} menit/hari · Dukungan email",
         "projectContext": "Konteks proyek lintas chat",
         "research": "Pencarian orang dan riset",
         "sharedWorkflows": "Workflow tim yang dapat digunakan ulang",

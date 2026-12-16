@@ -1017,21 +1017,16 @@ function planHighlights(
   ];
 }
 
-function planDetails(
-  tier: UsagePackPlanTier,
-  numberFormat: Intl.NumberFormat,
-): string {
-  const limits = {
-    minutes: numberFormat.format(planVoiceMinutes(tier)),
-    requests: numberFormat.format(planVoiceRequests(tier)),
-  };
-  return tier === "pro"
-    ? i18n.t(($) => {
-        return $.billing.plans.highlights.proDetails;
-      }, limits)
-    : i18n.t(($) => {
-        return $.billing.plans.highlights.voiceInput;
-      }, limits);
+function teamVoiceDetails(numberFormat: Intl.NumberFormat): string {
+  return i18n.t(
+    ($) => {
+      return $.billing.plans.highlights.voiceInput;
+    },
+    {
+      minutes: numberFormat.format(planVoiceMinutes("team")),
+      requests: numberFormat.format(planVoiceRequests("team")),
+    },
+  );
 }
 
 function planHighlightsLabel(tier: UsagePackPlanTier): string {
@@ -1052,9 +1047,9 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
   const numberFormat = useGet(numberFormat$);
   const items = [
     ...planHighlights(computers, tier, numberFormat),
-    planDetails(tier, numberFormat),
     ...(tier === "team"
       ? [
+          teamVoiceDetails(numberFormat),
           i18n.t(($) => {
             return $.billing.plans.highlights.teamCompliance;
           }),

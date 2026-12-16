@@ -995,7 +995,6 @@
         "everythingInBuiltForTeams": "包含 {{plan}} 的全部功能，支持团队协作",
         "exports": "PDF、Excel、Google Docs 和 Sheets",
         "memberManagement": "成员角色与用量包",
-        "proDetails": "语音：每天 {{requests}} 次、{{minutes}} 分钟 · 邮件支持",
         "projectContext": "跨对话共享项目上下文",
         "research": "找人和调研",
         "sharedWorkflows": "团队共享工作流",

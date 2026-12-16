@@ -995,7 +995,6 @@
         "everythingInBuiltForTeams": "{{plan}} の全機能に、チームでの活用を",
         "exports": "PDF、Excel、Google Docs、Sheets",
         "memberManagement": "メンバー権限と利用パッケージ",
-        "proDetails": "音声：1日 {{requests}} 回、{{minutes}} 分 · メールサポート",
         "projectContext": "チャット間でプロジェクトの文脈を共有",
         "research": "人物検索とリサーチ",
         "sharedWorkflows": "チームで使える再利用可能なワークフロー",

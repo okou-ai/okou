@@ -1010,7 +1010,6 @@
         "everythingInBuiltForTeams": "Tout {{plan}}, pensé pour le travail en équipe",
         "exports": "PDF, Excel, Google Docs et Sheets",
         "memberManagement": "Rôles et forfaits d’utilisation",
-        "proDetails": "Voix : {{requests}} requêtes, {{minutes}} min/jour · Assistance par e-mail",
         "projectContext": "Contexte du projet entre les chats",
         "research": "Recherche de personnes et d’informations",
         "sharedWorkflows": "Workflows d’équipe réutilisables",

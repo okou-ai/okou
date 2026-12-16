@@ -995,7 +995,6 @@
         "everythingInBuiltForTeams": "{{plan}}의 모든 기능으로 팀과 함께 작업",
         "exports": "PDF, Excel, Google Docs, Sheets",
         "memberManagement": "멤버 역할 및 사용량 패키지",
-        "proDetails": "음성: 하루 {{requests}}회, {{minutes}}분 · 이메일 지원",
         "projectContext": "채팅 간 프로젝트 맥락 공유",
         "research": "인물 검색 및 리서치",
         "sharedWorkflows": "재사용 가능한 팀 워크플로",
