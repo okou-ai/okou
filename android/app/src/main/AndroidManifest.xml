@@ -79,13 +79,6 @@
             android:exported="false"
             android:grantUriPermissions="false"
             tools:replace="android:exported" />
-        <service
-            android:name=".push.OkouFirebaseMessagingService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT" />
-            </intent-filter>
-        </service>
         <!-- AppCompat handles Back on releases before the platform callback was introduced. -->
         <activity
             android:name=".MainActivity"

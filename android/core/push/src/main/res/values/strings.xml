@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="push_channel_chat_runs_name">Chat updates</string>
+    <string name="push_channel_chat_runs_description">Completed and failed agent replies</string>
+</resources>

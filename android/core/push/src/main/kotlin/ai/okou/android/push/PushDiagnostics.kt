@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal enum class PushRegistrationOutcome {
+enum class PushRegistrationOutcome {
     NotRegistered,
     PermissionDenied,
     Unavailable,
@@ -19,14 +19,14 @@ internal enum class PushRegistrationOutcome {
     Failed,
 }
 
-internal data class PushDiagnosticEvent<T>(val timeMillis: Long, val outcome: T)
+data class PushDiagnosticEvent<T>(val timeMillis: Long, val outcome: T)
 
-internal data class PushDiagnosticSnapshot(
+data class PushDiagnosticSnapshot(
     val registration: PushDiagnosticEvent<PushRegistrationOutcome>? = null,
     val receipt: PushDiagnosticEvent<NotificationPostResult>? = null,
 )
 
-internal class PushDiagnostics(
+class PushDiagnostics(
     private val authentication: Authentication,
     scope: CoroutineScope,
     private val nowMillis: () -> Long = System::currentTimeMillis,

@@ -1,7 +1,6 @@
 package ai.okou.android.push
 
-import ai.okou.android.MainActivity
-import ai.okou.android.R
+import ai.okou.android.core.push.R
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -73,9 +72,10 @@ object PushNotificationRenderer {
         context: Context,
         payload: AndroidPushPayload,
         entry: ActiveChatNotification,
+        createLaunchIntent: (Context) -> Intent,
     ): Notification {
         val launchIntent =
-            Intent(context, MainActivity::class.java).apply {
+            createLaunchIntent(context).apply {
                 // PendingIntent identity excludes extras. Keep the full notification tag distinct.
                 data = Uri.fromParts("okou-notification", entry.tag, null)
                 flags =

@@ -54,7 +54,7 @@ internal constructor(
     private val access = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
 
-    internal companion object {
+    companion object {
         private val INSTALLATION_ID = stringPreferencesKey("installation_id")
         private val REVISION = longPreferencesKey("revision")
         private val CONFIRMED = stringPreferencesKey("confirmed_binding")

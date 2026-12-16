@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="push_channel_chat_runs_name">對話更新</string>
+    <string name="push_channel_chat_runs_description">已完成與失敗的智能體回覆</string>
+</resources>

@@ -418,11 +418,11 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` contract/transport,
-`:core:auth` authentication, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, and `:core:ui` design-system/UI-foundation suites) with the configured Android SDK; no emulator is needed:
+`:core:auth` authentication, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:push` Firebase messaging/notification diagnostics, and `:core:ui` design-system/UI-foundation suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-bash scripts/gradle.sh :core:api:test :core:auth:testDebugUnitTest :core:markdown:testDebugUnitTest :core:ui:testDebugUnitTest :app:testDebugUnitTest
+bash scripts/gradle.sh :core:api:test :core:auth:testDebugUnitTest :core:markdown:testDebugUnitTest :core:push:testDebugUnitTest :core:ui:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -577,10 +577,12 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
   `import ai.okou.android.core.ui.R as UiR`. Shared `:core:ui` drawables use the `okou_` prefix
   (`okou_ic_*`, `okou_entry_mark`, `okou_content_empty`, `okou_load_failed`) so flat Android
   resource merging cannot collide with third-party AAR drawables (such as `clerk-android-ui`).
+- Notification tray resources (status-bar icon, accent color, and localized notification channel
+  strings) live in `core/push/src/main/res/` under namespace `ai.okou.android.core.push`.
 - Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the future
   `:feature:*` module), with zero duplicate resource names across modules.
-- Every translatable string in `:core:ui`, `:app`, and future `:feature:*` modules must be
-  provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,
+- Every translatable string in `:core:push`, `:core:ui`, `:app`, and future `:feature:*` modules
+  must be provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,
   `values-de`, `values-es`, `values-fr`, `values-hi`, `values-in`, `values-it`, `values-ja`,
   `values-ko`, `values-pt`). AGP merges every module's resource tables into `:app` (filtering
   third-party locales via `androidResources.localeFilters`), and `:app`'s
@@ -669,7 +671,7 @@ Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
 manifest and reuse the application APK that the tests already package.
 
-The `build` job runs format and policy checks, `:core:api:test`, `:core:auth:testDebugUnitTest`, `:core:markdown:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, and Android lint.
+The `build` job runs format and policy checks, `:core:api:test`, `:core:auth:testDebugUnitTest`, `:core:markdown:testDebugUnitTest`, `:core:push:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, and Android lint.
 CI also runs three `build-test` shards on separate runners with two test JVMs each.
 All three run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
@@ -679,7 +681,7 @@ for case budgets and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with
-`python3 scripts/check-jvm-test-counts.py core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
+`python3 scripts/check-jvm-test-counts.py core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/push/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
 
@@ -1323,7 +1325,7 @@ updates follow the session flow. A connected SDK requests canonical catch-up.
 The pinned `io.ably.pubsub:device` artifact supports the API24/JDK17 baseline and
 keeps its transitive `firebase-messaging` dependency excluded so Ably owns
 foreground realtime only. Background run completion/failure notifications use
-the app's direct `com.google.firebase:firebase-messaging` dependency with
+`:core:push`'s direct `com.google.firebase:firebase-messaging` dependency with
 `FirebaseInitProvider` removed, lazy off-Main `FirebaseApp` initialization on
 Play Services devices, session-bound `/api/android-push-registrations`
 synchronization, and a private `OkouFirebaseMessagingService`. Manifest auditing

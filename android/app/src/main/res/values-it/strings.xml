@@ -143,8 +143,6 @@
         <item quantity="one">Prima dell’invio verrà rimosso %1$d allegato dalla bozza:</item>
         <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
     </plurals>
-    <string name="push_channel_chat_runs_name">Aggiornamenti chat</string>
-    <string name="push_channel_chat_runs_description">Risposte completate e non riuscite</string>
     <string name="conversation_action_unavailable_title">Azione non disponibile</string>
     <string name="conversation_action_unavailable_description">Questa azione non appartiene a questa chat o non è più valida.</string>
     <string name="chat_remote_access">Accesso a un dispositivo remoto</string>

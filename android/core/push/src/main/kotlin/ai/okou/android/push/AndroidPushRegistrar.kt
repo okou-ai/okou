@@ -44,8 +44,7 @@ sealed interface PushRegistrationState {
  * Application-owned coordinator for FCM token registration, OS permission reconciliation, and
  * session-fenced Sign Out teardown.
  */
-class AndroidPushRegistrar
-internal constructor(
+class AndroidPushRegistrar(
     private val authentication: Authentication,
     private val store: AndroidPushStore,
     private val service: AndroidPushService,
@@ -273,7 +272,7 @@ internal constructor(
         return launched
     }
 
-    internal suspend fun syncNow() {
+    suspend fun syncNow() {
         operationMutex.withLock {
             // Read the live auth snapshot after acquiring the mutex so a queued sync cannot act on
             // a session that already signed out or switched accounts.

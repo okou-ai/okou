@@ -5,6 +5,7 @@ import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal data class ActiveChatNotification(
+data class ActiveChatNotification(
     val tag: String,
     val userId: String,
     val threadId: String,
@@ -25,7 +26,7 @@ internal data class ActiveChatNotification(
         userId == session.userId && sessionId == session.sessionId
 }
 
-internal interface NotificationTrayStore {
+interface NotificationTrayStore {
     fun active(): List<ActiveChatNotification>
 
     fun post(payload: AndroidPushPayload, entry: ActiveChatNotification): Boolean
@@ -33,7 +34,10 @@ internal interface NotificationTrayStore {
     fun cancel(entries: Collection<ActiveChatNotification>)
 }
 
-internal class SystemNotificationTrayStore(context: Context) : NotificationTrayStore {
+class SystemNotificationTrayStore(
+    context: Context,
+    private val createLaunchIntent: (Context) -> Intent,
+) : NotificationTrayStore {
     private val appContext = context.applicationContext
 
     private fun manager(): NotificationManager? =
@@ -83,7 +87,8 @@ internal class SystemNotificationTrayStore(context: Context) : NotificationTrayS
         val manager = manager() ?: return false
         if (!PushNotificationRenderer.canPostNotifications(appContext)) return false
         PushNotificationRenderer.ensureChatRunsChannel(appContext)
-        val notification = PushNotificationRenderer.render(appContext, payload, entry)
+        val notification =
+            PushNotificationRenderer.render(appContext, payload, entry, createLaunchIntent)
         return try {
             manager.notify(
                 entry.tag,
@@ -109,10 +114,10 @@ internal class SystemNotificationTrayStore(context: Context) : NotificationTrayS
     }
 }
 
-internal fun notificationTag(userId: String, notificationId: String): String =
+fun notificationTag(userId: String, notificationId: String): String =
     "${userId.length}:$userId:$notificationId"
 
-internal enum class NotificationPostResult {
+enum class NotificationPostResult {
     SessionRejected,
     ForegroundSuppressed,
     Blocked,
@@ -120,7 +125,7 @@ internal enum class NotificationPostResult {
 }
 
 /** Serializes app-owned tray mutations. A network reconciliation never holds this lock. */
-internal class AndroidNotificationTray(
+class AndroidNotificationTray(
     private val authentication: Authentication,
     private val store: NotificationTrayStore,
     private val foreground: PushForegroundTracker,
