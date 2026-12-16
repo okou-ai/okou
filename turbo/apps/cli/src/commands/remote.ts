@@ -643,7 +643,11 @@ export function createRemoteCommand(): Command {
       }),
     );
   remote
-    .command("update")
+    .command("update", {
+      hidden: !decodeSandboxTokenPayload()?.capabilities.includes(
+        "computer-use:update",
+      ),
+    })
     .description(
       "Update an owned Desktop or Node to the latest stable release and verify reconnection. Restarting Node can interrupt active sessions.",
     )
@@ -651,6 +655,7 @@ export function createRemoteCommand(): Command {
     .option("--json", "Print the verified version as JSON")
     .action(
       withErrorHandler(async (id: string, options: { json?: boolean }) => {
+        assertCapability("computer-use:update", "Remote computer updates");
         const result = await updateComputer(id);
         console.log(
           options.json

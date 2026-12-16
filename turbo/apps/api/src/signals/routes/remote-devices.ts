@@ -121,6 +121,12 @@ const runAuth = {
   requiredCapability: "connector:read",
 } as const;
 
+const updateAuth = {
+  ...ownerAuth,
+  accept: ["session", "agent"],
+  requiredCapability: "computer-use:update",
+} as const;
+
 const discoveryCapabilities = [
   ["desktop", "computer-use:write"],
   ["ios", "phone-use:read"],
@@ -221,7 +227,11 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
     readRemoteDeviceDirectory$,
     auth,
     kinds,
-    { active, inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect },
+    {
+      active,
+      inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect,
+      includeSoftware: capabilities.includes(updateAuth.requiredCapability),
+    },
     signal,
   );
   signal.throwIfAborted();
@@ -818,11 +828,11 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.releases,
-    handler: authRoute(manageAuth, computerReleases$),
+    handler: authRoute(updateAuth, computerReleases$),
   },
   {
     route: remoteDevicesContract.update,
-    handler: authRoute(manageAuth, updateComputer$),
+    handler: authRoute(updateAuth, updateComputer$),
   },
   {
     route: remoteDevicesContract.listForRun,

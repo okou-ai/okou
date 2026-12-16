@@ -14,6 +14,7 @@ import { auditEventsRoutes } from "../audit-events";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
@@ -1138,6 +1139,61 @@ describe("Native Computer Use session authentication", () => {
       ["connection.node_added", "Shared Linux"],
     ]);
   });
+
+  it(
+    "keeps computer discovery available when the owner disables agent updates",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { owner, oauthHeaders } = standaloneOwner();
+      const id = await registerShareableNode(oauthHeaders);
+      const chat = await publicChatActor(context, {
+        actor: owner,
+        skipPersonalModel: true,
+      });
+      chat.ownsFeatureSwitches();
+      await updateFeatureSwitchesForUser(context, owner, {
+        [FeatureSwitchKey.RemoteComputerUpdates]: false,
+      });
+      await chat.requestSendEvent(
+        owner,
+        {
+          prompt: "Inspect my node",
+          model: null,
+          clientEventId: randomUUID(),
+        },
+        [201],
+      );
+      const execution = await createRunsApi(context).nextReceivedExecution(
+        chat.runnerGroup,
+      );
+      chat.rememberExecution(execution.runId, execution.sandboxToken);
+      const headers = {
+        authorization: "Bearer " + okouTokenFromExecution(execution),
+      };
+      const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDevicesContract,
+      );
+      signInDesktop(owner);
+      const { body } = await accept(
+        devices.listForRun({ headers, query: { inspect: id } }),
+        [200],
+      );
+      const inspected = body.devices.find((device) => {
+        return device.id === id;
+      });
+      expect(inspected).toMatchObject({ id, accessAllowed: false });
+      expect(inspected?.software).toBeUndefined();
+      await accept(devices.releases({ headers }), [403]);
+      await accept(
+        devices.update({
+          headers,
+          params: { deviceId: id },
+          body: { currentVersion: "1.12.0" },
+        }),
+        [403],
+      );
+    },
+  );
 
   it(
     "inspects and updates an owned Node without granting the Run access",

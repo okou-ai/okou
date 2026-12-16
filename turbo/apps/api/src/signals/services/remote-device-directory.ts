@@ -272,11 +272,13 @@ function directoryDevice(
   {
     runActive,
     includeDetails,
+    includeSoftware,
     saved,
     share,
   }: {
     runActive: SQL | undefined;
     includeDetails: boolean;
+    includeSoftware: boolean;
     saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
     share: typeof remoteShares.$inferSelect | undefined;
   },
@@ -303,7 +305,7 @@ function directoryDevice(
       ? { serviceSessions: true }
       : {}),
     ...(!runActive ? features : {}),
-    ...(includeDetails
+    ...(includeDetails && includeSoftware
       ? softwareFields(
           row.appVersion,
           node,
@@ -350,7 +352,8 @@ export const readRemoteDeviceDirectory$ = command(
     { get, set },
     owner: RemoteDeviceOwner,
     kinds: readonly RemoteDeviceConnectionKind[],
-    run: { active: SQL; inspect?: string } | undefined,
+    run:
+      { active: SQL; inspect?: string; includeSoftware: boolean } | undefined,
     signal: AbortSignal,
   ): Promise<RemoteDeviceDirectoryItem[]> => {
     const { active: runActive, inspect } = run ?? {};
@@ -406,6 +409,7 @@ export const readRemoteDeviceDirectory$ = command(
         const device = directoryDevice(row, lastSeenAt, kind, {
           runActive,
           includeDetails: !run || (requested && kind === "desktop"),
+          includeSoftware: run ? run.includeSoftware : true,
           saved: byHost.get(row.id),
           share: audiences.get(row.id),
         });

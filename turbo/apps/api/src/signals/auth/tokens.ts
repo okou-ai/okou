@@ -52,6 +52,7 @@ const RUN_CONTROL_TOKEN_TTL_SECONDS = 3 * 60 * 60;
 const CONDITIONAL_CAPABILITIES = [
   ["phone-use:read", FeatureSwitchKey.PhoneUse],
   ["phone-use:write", FeatureSwitchKey.PhoneUse],
+  ["computer-use:update", FeatureSwitchKey.RemoteComputerUpdates],
   ["banking:read", FeatureSwitchKey.Banking],
   ["lark:write", FeatureSwitchKey.LarkIntegration],
   ["lark:read", FeatureSwitchKey.LarkOfficialBot],
@@ -228,6 +229,7 @@ function isCapabilityAvailableToAgent(
     options?.nodeAccess === false &&
     (capability === "sandbox-node:publish" ||
       capability === "computer-use:shell:write" ||
+      capability === "computer-use:update" ||
       capability === "computer-use:write")
   ) {
     return false;

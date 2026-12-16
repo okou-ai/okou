@@ -10,6 +10,7 @@ import {
   ensurePrivateDir,
 } from "../../lib/remote/paths";
 import { server } from "../../mocks/server";
+import { capturedRunToken } from "../../test/fixtures/captured-run-token";
 import { createRemoteCommand, remoteCommand } from "../remote";
 
 const chatThreadId = "a0000000-0000-4000-8000-000000000001";
@@ -144,7 +145,6 @@ it("exposes unified exec, upload, download, and pipe subcommands without shell",
     "list",
     "resources",
     "show",
-    "update",
     "rename",
     "delete",
     "request-access",
@@ -633,8 +633,27 @@ it("supports --stdin on remote exec and rejects ambiguous or empty input", async
   expect(process.exitCode).toBe(0);
 });
 
+it("shows the update command only for Runs with the update capability", () => {
+  for (const enabled of [false, true]) {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      capturedRunToken(
+        enabled
+          ? ["computer-use:write", "computer-use:update"]
+          : ["computer-use:write"],
+      ),
+    );
+    expect(
+      createRemoteCommand().helpInformation().includes("update [options]"),
+    ).toBe(enabled);
+  }
+});
+
 it("updates an owned computer without a grant and verifies the online version", async () => {
-  vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+  vi.stubEnv(
+    "OKOU_TOKEN",
+    capturedRunToken(["computer-use:write", "computer-use:update"]),
+  );
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const root = "http://localhost:3000/api";
   const requests: unknown[] = [];
@@ -707,7 +726,10 @@ it.each([
 ])(
   "explains why a computer cannot be updated remotely (%j)",
   async (fields, reason) => {
-    vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      capturedRunToken(["computer-use:write", "computer-use:update"]),
+    );
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
     server.use(
       http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
