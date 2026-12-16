@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.30.0](https://github.com/okou-ai/okou/compare/cli-v11.29.6...cli-v11.30.0) (2026-12-16)
+
+
+### Features
+
+* let members create and share custom connectors ([#56883](https://github.com/okou-ai/okou/issues/56883)) ([6e3d7a4](https://github.com/okou-ai/okou/commit/6e3d7a4fc6629e50444620a95366f9a45bf07377))
+* **presentation:** deliver pptx from selected html-only templates ([#56891](https://github.com/okou-ai/okou/issues/56891)) ([2532014](https://github.com/okou-ai/okou/commit/2532014cb3a1ef1a2e7c34c7850ee8d2952a4068))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.53.0
+    * @okouai/core bumped to 8.977.0
+    * @okouai/pi-agent-runtime bumped to 1.57.7
+
 ## [11.29.6](https://github.com/okou-ai/okou/compare/cli-v11.29.5...cli-v11.29.6) (2026-12-16)
 
 

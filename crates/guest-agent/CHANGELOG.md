@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.131.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.131.0...guest-agent-v0.131.1) (2026-12-16)
+
+
+### Refactoring
+
+* rename the live progress switch for all agents ([#56893](https://github.com/okou-ai/okou/issues/56893)) ([2f03766](https://github.com/okou-ai/okou/commit/2f037668b6b78f1b6ec751ee8ad5049beda3254e))
+
 ## [0.131.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.130.0...guest-agent-v0.131.0) (2026-12-16)
 
 
