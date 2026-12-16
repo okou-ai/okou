@@ -2831,12 +2831,17 @@ class ArtifactCatalogKeyedObservationTest {
                 ChatListApiFixture().use { api ->
                     val personalDetails = AtomicInteger()
                     val deniedDetails = AtomicInteger()
+                    var allCatalogStatus = 200
                     api.commandResponse = { request ->
                         val url = checkNotNull(request.requestUrl)
                         when (url.encodedPath) {
                             "/api/artifacts/catalog" -> {
                                 val threadId = url.queryParameter("chatThreadId")
-                                jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
+                                if (threadId == null && allCatalogStatus != 200) {
+                                    MockResponse().setResponseCode(allCatalogStatus)
+                                } else {
+                                    jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
+                                }
                             }
                             "/api/artifacts/catalog/art-personal" -> {
                                 personalDetails.incrementAndGet()
@@ -3045,6 +3050,82 @@ class ArtifactCatalogKeyedObservationTest {
                         ArtifactProblem.Unavailable,
                         model.observePreview("art-project-err").value?.problem,
                     )
+
+                    // 4. Workspace-hub selection (sourceChatId = null) preserves unavailable-chat
+                    // context across workspace denial, stays fail-closed across pause/resume and
+                    // same-ID re-selection during denial, transitions Denied -> Missing on
+                    // workspace recovery without flipping back, and reloads once the chat returns.
+                    val queryAll = ArtifactQuery(ArtifactFilter.All)
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    model.select(null)
+                    model.query(queryAll, debounce = false)
+                    model.observeCatalog(queryAll).first { it.page != null && it.reading == null }
+                    model.select("art-personal")
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    allCatalogStatus = 403
+                    model.evictDeniedCatalogs()
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    val callsDuringDenial = personalDetails.get()
+
+                    model.pause()
+                    model.resume()
+                    model.observeCatalog(queryAll).first {
+                        it.failedRead == ArtifactCatalogFailure.Denied && it.reading == null
+                    }
+                    model.select("art-personal")
+                    runCurrent()
+                    assertEquals(callsDuringDenial, personalDetails.get())
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+
+                    allCatalogStatus = 200
+                    model.pause()
+                    model.resume()
+                    model.observeCatalog(queryAll).first {
+                        it.page != null && it.reading == null && it.failedRead == null
+                    }
+                    runCurrent()
+                    assertEquals(callsDuringDenial, personalDetails.get())
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    model.select("art-personal")
+                    runCurrent()
+                    assertEquals(callsDuringDenial, personalDetails.get())
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    model.pause()
+                    model.resume()
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+                    assertEquals(callsDuringDenial + 1, personalDetails.get())
                     model.setActive(false)
                 }
             } finally {
