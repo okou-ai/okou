@@ -41,28 +41,25 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         return
     }
     val note =
-        status.followupState()?.let {
-            followupStatusCopy(
-                it,
-                sendingRes = R.string.conversation_action_access_sending_followup,
-                failedRes = R.string.conversation_action_access_followup_failed,
-            )
-        }
-            ?: when (status) {
-                Status.ApprovalFailed ->
-                    ActionStatusNote(R.string.chat_remote_approval_failed, error = true)
-                Status.Approving -> ActionStatusNote(R.string.chat_remote_approving)
-                Status.Allowed ->
-                    ActionStatusNote(
-                        if (cardState.directoryFailed) R.string.conversation_action_check_failed
-                        else R.string.chat_remote_allowed,
-                    )
-                Status.Cancelled -> ActionStatusNote(R.string.conversation_action_cancelled)
-                else ->
-                    if (cardState.directoryFailed) {
-                        ActionStatusNote(R.string.conversation_action_check_failed)
-                    } else null
+        if (cardState.directoryFailed) {
+            ActionStatusNote(R.string.conversation_action_check_failed)
+        } else {
+            status.followupState()?.let {
+                followupStatusCopy(
+                    it,
+                    sendingRes = R.string.conversation_action_access_sending_followup,
+                    failedRes = R.string.conversation_action_access_followup_failed,
+                )
             }
+                ?: when (status) {
+                    Status.ApprovalFailed ->
+                        ActionStatusNote(R.string.chat_remote_approval_failed, error = true)
+                    Status.Approving -> ActionStatusNote(R.string.chat_remote_approving)
+                    Status.Allowed -> ActionStatusNote(R.string.chat_remote_allowed)
+                    Status.Cancelled -> ActionStatusNote(R.string.conversation_action_cancelled)
+                    else -> null
+                }
+        }
 
     ConversationActionCard(
         R.string.chat_remote_access,

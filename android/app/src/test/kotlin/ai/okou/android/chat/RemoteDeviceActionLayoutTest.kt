@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.R
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
@@ -34,6 +35,8 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -1067,5 +1070,100 @@ class RemoteDeviceActionLayoutTest {
             listOf(Triple(deviceId, RemoteDeviceAccessTarget.MAC, threadId)),
             serviceGrants,
         )
+    }
+
+    @Test
+    fun failedDirectoryRefreshAfterFollowupFailureExplainsDisabledContinue() {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var failDirectory = false
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    throw ApiFailure.Http(503, null, null, null)
+                }
+            }
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory(): RemoteDeviceDirectory {
+                    if (failDirectory) throw ApiFailure.IncompatibleResponse()
+                    return RemoteDeviceDirectory(
+                        listOf(
+                            RemoteDeviceDirectoryDevicesItem(
+                                deviceId,
+                                "Desktop",
+                                true,
+                                null,
+                                emptyList(),
+                            ),
+                        ),
+                    )
+                }
+
+                override suspend fun approveRemoteConnection(
+                    threadId: String,
+                    deviceId: String,
+                ): Nothing = error("Existing grant must not re-approve")
+
+                override suspend fun approveRemoteDeviceService(
+                    deviceId: String,
+                    target: RemoteDeviceAccessTarget,
+                    threadId: String,
+                ): Nothing = error("Existing grant must not re-approve")
+            }
+        compose.setContent {
+            val cards = viewModel {
+                ConversationActionCards.forTesting(
+                    changes.map { ChatChanges(remoteDevices = true) },
+                ) { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                service,
+                                composer,
+                                scope,
+                                {},
+                                {},
+                            ),
+                    )
+                }
+            }
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                OkouTheme(dark = false) {
+                    RemoteDeviceApprovalCard(
+                        RemoteDeviceRequest(
+                            threadId,
+                            deviceId,
+                            actionId,
+                            "Check the desktop",
+                            "Continue",
+                        ),
+                    )
+                }
+            }
+        }
+        val checkFailed = compose.activity.getString(R.string.conversation_action_check_failed)
+        val followupFailed =
+            compose.activity.getString(R.string.conversation_action_access_followup_failed)
+        val continueLabel = compose.activity.getString(R.string.conversation_action_continue)
+
+        compose.onNodeWithText(continueLabel).assertIsEnabled().performClick()
+        compose.onNodeWithText(followupFailed).assertIsDisplayed()
+        compose.onNodeWithText(continueLabel).assertIsEnabled()
+
+        compose.runOnIdle {
+            failDirectory = true
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText(checkFailed).assertIsDisplayed()
+        compose.onNodeWithText(followupFailed).assertDoesNotExist()
+        compose.onNodeWithText(continueLabel).assertIsNotEnabled()
+
+        compose.runOnIdle {
+            failDirectory = false
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText(followupFailed).assertIsDisplayed()
+        compose.onNodeWithText(checkFailed).assertDoesNotExist()
+        compose.onNodeWithText(continueLabel).assertIsEnabled()
     }
 }
