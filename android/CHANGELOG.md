@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.154.1](https://github.com/okou-ai/okou/compare/android-v0.154.0...android-v0.154.1) (2026-12-16)
+
+
+### Refactoring
+
+* **android:** extract :core:ui module for shared design system and ui foundations ([#57018](https://github.com/okou-ai/okou/issues/57018)) ([ae8dcc4](https://github.com/okou-ai/okou/commit/ae8dcc4e5f92e422f5a762a7a7406551b690bcce))
+* **android:** fix remaining conversation card design and ccstate violations ([#57000](https://github.com/okou-ai/okou/issues/57000)) ([80215dc](https://github.com/okou-ai/okou/commit/80215dc6a80ed3785fe2606f492eeee444194114))
+
 ## [0.154.0](https://github.com/okou-ai/okou/compare/android-v0.153.2...android-v0.154.0) (2026-12-16)
 
 

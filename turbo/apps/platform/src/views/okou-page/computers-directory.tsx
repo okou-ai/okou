@@ -12,7 +12,7 @@ import type { QueueResponse } from "@okouai/api-contracts/contracts/runs";
 import { user$ } from "../../signals/auth.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
-import { openQueueDrawer$ } from "../../signals/queue-page/queue-drawer-state.ts";
+import { ComputerCapacityDialog } from "../queue-page/queue-drawer.tsx";
 import {
   activeComputerThreads$,
   queueData$,
@@ -302,7 +302,6 @@ function CloudComputers() {
   const load = useLastLoadable(queueData$);
   const refresh = useSet(reloadQueueData$);
   const admin = useLastResolved(isOrgAdmin$);
-  const open = useSet(openQueueDrawer$);
   const usage = load.state === "hasData" ? load.data.concurrency : undefined;
   return (
     <section className={computerSectionClassName}>
@@ -316,21 +315,7 @@ function CloudComputers() {
         actions={
           admin &&
           load.state !== "hasError" &&
-          usage?.limit !== 0 && (
-            <Button
-              variant="neutral"
-              disabled={!usage}
-              className={!usage ? "invisible" : undefined}
-              onClick={() => {
-                open();
-              }}
-            >
-              <Plus />
-              {t(($) => {
-                return $.queue.purchase.title;
-              })}
-            </Button>
-          )
+          usage?.limit !== 0 && <ComputerCapacityDialog usage={usage} />
         }
       />
       {load.state === "hasError" ? (

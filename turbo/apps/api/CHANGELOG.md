@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.59.1](https://github.com/okou-ai/okou/compare/api-v3.59.0...api-v3.59.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* share connector account signals per thread and refresh cards from ably ([#57002](https://github.com/okou-ai/okou/issues/57002)) ([e42e180](https://github.com/okou-ai/okou/commit/e42e180879aa772252009d48ecaa603a823d8190))
+
+
+### Refactoring
+
+* remove chat response feedback feature switch ([#57028](https://github.com/okou-ai/okou/issues/57028)) ([7619b7b](https://github.com/okou-ai/okou/commit/7619b7b7e5e3b318cd1f36c6c57642c84f82a775))
+* remove presentationDeliveryActions feature switch ([#57027](https://github.com/okou-ai/okou/issues/57027)) ([92b5b91](https://github.com/okou-ai/okou/commit/92b5b91bf055d1c6044ec39d68134bb1aa92a1e3))
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.56.0
+    * @okouai/core bumped to 8.981.0
+    * @okouai/db bumped to 3.27.1
+    * @okouai/pi-agent-runtime bumped to 1.57.12
+
 ## [3.59.0](https://github.com/okou-ai/okou/compare/api-v3.58.2...api-v3.59.0) (2026-12-16)
 
 

@@ -89,6 +89,7 @@ function context(event = "pull_request", sameRepo = true) {
     ]),
   );
   needs.prepare.outputs["job-ref"] = event === "push" ? "staging" : "pr-123";
+  needs["settle-ci"] = { outputs: { ready: "true" } };
   return {
     needs,
     vars: {},
@@ -647,6 +648,101 @@ test("API temporary environment cleanup always removes both owned files", () => 
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("PR cleanup requires a successful handoff from trusted close code", () => {
+  const settle = cleanupJobs["settle-ci"];
+  const data = context("pull_request_target");
+  data.startsWith = (value, prefix) => value.startsWith(prefix);
+  assert.equal(evaluate(field(settle, "if"), data), true);
+  assert.match(
+    settle,
+    /ref: \$\{\{ github.event.repository.default_branch \}\}/,
+  );
+  assert.match(settle, /persist-credentials: false/);
+  assert.match(settle, /actions: write/);
+  assert.match(
+    settle,
+    /run: python3 \.github\/scripts\/runner\/settle-pr-ci\.py/,
+  );
+  assert.equal(
+    render(field(settle, "ready", 6), {
+      steps: { settle: { outputs: { ready: "true" } } },
+    }),
+    "true",
+  );
+  for (const name of [
+    "cleanup-runner",
+    "cleanup-api-worker",
+    "cleanup-database",
+    "cleanup-deployments",
+  ]) {
+    const job = cleanupJobs[name];
+    assert.ok(dependencies(job).includes("settle-ci"));
+    assert.doesNotMatch(job, /actions: write/);
+    const condition = field(job, "if");
+    data.needs["settle-ci"].outputs.ready = "";
+    assert.equal(evaluate(condition, data), false, name);
+    data.needs["settle-ci"].outputs.ready = "true";
+    assert.equal(evaluate(condition, data), true, name);
+  }
+  data.github.event.action = "reopened";
+  assert.equal(evaluate(field(settle, "if"), data), false);
+});
+
+test("delayed close removes only previews owned by that PR", async () => {
+  const script = field(cleanupJobs["cleanup-deployments"], "script", 10);
+  const repository = { full_name: "okou-ai/okou", default_branch: "main" };
+  const pull = {
+    number: 42,
+    head: { ref: "fix/foo", repo: repository },
+    state: "closed",
+    created_at: "2026-10-01T00:00:00Z",
+    closed_at: "2026-10-02T00:00:00Z",
+  };
+  const preview = {
+    ref: "refs/heads/fix/foo",
+    environment: "api/preview/fix/foo",
+    created_at: "2026-10-01T12:00:00Z",
+  };
+  const data = [
+    { ...preview, id: 1 },
+    { ...preview, id: 2, environment: "neon/preview/pr-42" },
+    { ...preview, id: 3, environment: "neon/preview/pr-420" },
+    { ...preview, id: 4, environment: "api/preview/fix/foobar" },
+    { ...preview, id: 5, created_at: "2026-10-03T00:00:00Z" },
+    { ...preview, id: 6, environment: "api/production" },
+  ];
+  async function cleanupIds(current, open) {
+    const inactive = [];
+    const deleted = [];
+    const rest = {
+      pulls: {
+        list: async ({ head }) => {
+          assert.equal(head, "okou-ai:fix/foo");
+          return { data: open };
+        },
+        get: async () => ({ data: current }),
+      },
+      repos: {
+        listDeployments: async () => ({ data }),
+        createDeploymentStatus: async (d) => inactive.push(d.deployment_id),
+        deleteDeployment: async (d) => deleted.push(d.deployment_id),
+      },
+    };
+    await runInNewContext(`(async () => {\n${script}\n})()`, {
+      github: { rest },
+      context: {
+        repo: { owner: "okou-ai", repo: "okou" },
+        payload: { repository, pull_request: pull },
+      },
+    });
+    assert.deepEqual(inactive, deleted);
+    return deleted;
+  }
+  assert.deepEqual(await cleanupIds(pull, []), [1, 2]);
+  assert.deepEqual(await cleanupIds(pull, [{ number: 99 }]), [2]);
+  assert.deepEqual(await cleanupIds({ ...pull, state: "open" }, []), []);
 });
 
 test("trusted closed-PR cleanup shares the API preview lock without database credentials", () => {

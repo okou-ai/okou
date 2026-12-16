@@ -1,7 +1,6 @@
 import {
   customConnectorVisibleTo,
   connectorAccess,
-  customConnectorSharing,
 } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import {
@@ -88,13 +87,11 @@ export function createCustomConnectorList(
     createCustomConnectorConnectedConnections(managedOwner$);
   return computed(async (get): Promise<readonly CustomConnectorResponse[]> => {
     const scope = get(scope$);
-    const [definitions, markers, connectedConnections, sharing] =
-      await Promise.all([
-        get(definitions$),
-        get(markers$),
-        get(connectedConnections$),
-        get(customConnectorSharing(scope)),
-      ]);
+    const [definitions, markers, connectedConnections] = await Promise.all([
+      get(definitions$),
+      get(markers$),
+      get(connectedConnections$),
+    ]);
     return definitions.map((definition) => {
       const response = serialiseCustomConnectorWithManagedStatus({
         definition,
@@ -102,7 +99,7 @@ export function createCustomConnectorList(
         connectedConnections,
       });
       return !isIntegrationManagedCustomConnector(definition)
-        ? { ...response, ...connectorAccess(definition, scope.userId, sharing) }
+        ? { ...response, ...connectorAccess(definition, scope.userId) }
         : response;
     });
   });
