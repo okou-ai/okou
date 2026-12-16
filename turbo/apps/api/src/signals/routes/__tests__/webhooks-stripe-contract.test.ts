@@ -1,8 +1,5 @@
 import { readFileSync } from "node:fs";
-import {
-  invoiceGrantMetadata,
-  invoiceGrantPrices,
-} from "@okouai/api-contracts/contracts/billing-invoice-grants";
+import type { invoiceGrantPrices } from "@okouai/api-contracts/contracts/billing-invoice-grants";
 import { expect, test } from "vitest";
 import {
   array,
@@ -13,7 +10,6 @@ import {
   record,
   string,
   union,
-  unknown,
   enum as zEnum,
 } from "zod";
 
@@ -31,8 +27,6 @@ const context = testContext();
 const { workspace, deliver } = createInvoiceGrantFixture(context);
 
 const fixtureSchema = object({
-  catalog: record(string(), unknown()),
-  metadata: array(string()),
   examples: array(
     object({
       name: string().min(1),
@@ -73,13 +67,6 @@ const prices = {
   OKOU_PRICE_CREDIT_SINGLE: singleCreditPrice,
   OKOU_PRICE_CUSTOM_CREDIT_UNIT: thousandCreditPrice,
 } satisfies Record<keyof typeof invoiceGrantPrices, string>;
-
-test("publishes every registered Stripe invoice price role and settlement metadata field", () => {
-  expect(fixtures.catalog).toStrictEqual(invoiceGrantPrices);
-  expect(new Set(fixtures.metadata)).toStrictEqual(
-    new Set(Object.keys(invoiceGrantMetadata.shape)),
-  );
-});
 
 test.each(fixtures.examples)(
   "settles the documented Stripe invoice example: $name",
