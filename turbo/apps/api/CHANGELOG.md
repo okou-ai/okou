@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.58.1](https://github.com/okou-ai/okou/compare/api-v3.58.0...api-v3.58.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* recover unbound stripe workspace customers before provisioning ([#56916](https://github.com/okou-ai/okou/issues/56916)) ([45c8f3b](https://github.com/okou-ai/okou/commit/45c8f3bece023e4d87939b28c1620a3e82e58aff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.978.1
+    * @okouai/db bumped to 3.26.2
+    * @okouai/pi-agent-runtime bumped to 1.57.9
+
 ## [3.58.0](https://github.com/okou-ai/okou/compare/api-v3.57.0...api-v3.58.0) (2026-12-16)
 
 

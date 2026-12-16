@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.153.1](https://github.com/okou-ai/okou/compare/android-v0.153.0...android-v0.153.1) (2026-12-16)
+
+
+### Refactoring
+
+* **android:** align conversation cards with design principles and ccstate rules ([#56914](https://github.com/okou-ai/okou/issues/56914)) ([ae9e734](https://github.com/okou-ai/okou/commit/ae9e73409dfb3e70d4dddffb2205084a53612f3b))
+* **android:** simplify artifact preview store state and recovery paths ([#56843](https://github.com/okou-ai/okou/issues/56843)) ([159f64f](https://github.com/okou-ai/okou/commit/159f64fd04fa5feba17643fc1e721294bf9bf90e))
+* **android:** simplify page and sheet motion transitions ([#56932](https://github.com/okou-ai/okou/issues/56932)) ([e15f169](https://github.com/okou-ai/okou/commit/e15f16970276090d717c5ef698fe0714538e1769))
+
 ## [0.153.0](https://github.com/okou-ai/okou/compare/android-v0.152.1...android-v0.153.0) (2026-12-16)
 
 
