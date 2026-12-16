@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.54.0](https://github.com/okou-ai/okou/compare/api-v3.53.2...api-v3.54.0) (2026-12-16)
+
+
+### Features
+
+* move node presence, wakes and signaling to pipe durable objects ([#56820](https://github.com/okou-ai/okou/issues/56820)) ([ad4793b](https://github.com/okou-ai/okou/commit/ad4793b06a1b48fc3092b90fd1b74d81337d6bf7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.51.0
+    * @okouai/core bumped to 8.975.0
+    * @okouai/db bumped to 3.24.5
+    * @okouai/pi-agent-runtime bumped to 1.57.3
+
 ## [3.53.2](https://github.com/okou-ai/okou/compare/api-v3.53.1...api-v3.53.2) (2026-12-16)
 
 
