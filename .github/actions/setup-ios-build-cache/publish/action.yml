@@ -1,0 +1,36 @@
+name: Publish iOS build cache
+description: Verify an R2 upload before publishing its trusted receipt from main
+
+inputs:
+  name:
+    description: Target and cache kind
+    required: true
+  path:
+    description: Prepared directory
+    required: true
+  key:
+    description: Exact cache identity
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Upload and verify the inactive slot
+      shell: bash
+      env:
+        CACHE_NAME: ${{ inputs.name }}
+        CACHE_PATH: ${{ inputs.path }}
+        CACHE_KEY: ${{ inputs.key }}
+      run: python3 -I ios/scripts/build-cache.py publish
+    - name: Save the verified receipt
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ios-r2-${{ inputs.name }}.json
+        key: ios-r2-v1-${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+    - name: Confirm the receipt was saved
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ios-r2-${{ inputs.name }}.json
+        key: ios-r2-v1-${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+        lookup-only: true
+        fail-on-cache-miss: true
