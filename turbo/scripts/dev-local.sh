@@ -16,6 +16,9 @@ if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--full" ) ]]; then
 fi
 
 caddyfile=packages/proxy/Caddyfile.local
+# Older .env.local files predate the loopback default. Keep private runs off
+# the deployed relay even before the first environment refresh.
+export OKOU_PIPE_RELAY_URL=ws://127.0.0.1:8788
 api=(pnpm -F api exec tsx watch --env-file="$PWD/apps/api/.env.local" src/server.ts)
 if [[ ${1:-} == --full ]]; then
   # Use the same machine-specific hostname as scripts/dev-runner.sh.
