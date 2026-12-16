@@ -1219,14 +1219,64 @@ test("An empty For you stays visible during delivery and shows the first card be
   expect(lists).toBe(1);
 });
 
+test("A badge refresh cannot clear the preview while the first list is pending", async () => {
+  const first = proposal("Check the harbor forecast");
+  const release = context.mocks.deferred<void>();
+  const marked = context.mocks.deferred<void>();
+  let read = false;
+  let lists = 0;
+  context.mocks.api(feedContract.summary, ({ respond }) => {
+    return respond(200, {
+      unreadCount: read ? 0 : 1,
+      hasUnread: !read,
+      firstItem: read ? null : first,
+    });
+  });
+  context.mocks.api(feedContract.markRead, async ({ respond }) => {
+    await marked.promise;
+    read = true;
+    return respond(200, { readAt: nowDate().toISOString() });
+  });
+  context.mocks.api(feedContract.list, async ({ respond }) => {
+    lists++;
+    await release.promise;
+    return respond(200, { items: [] });
+  });
+  try {
+    await openDeck();
+    const row = await findFastControl("link", /For you/);
+    await within(row).findByText("Unread");
+    const card = await activeCard(first);
+    marked.resolve();
+    await waitFor(() => {
+      expect(within(row).queryByText("Unread")).toBeNull();
+    });
+    expect(card).toBeVisible();
+    expect(screen.queryByText("All caught up")).toBeNull();
+  } finally {
+    if (!marked.settled()) {
+      marked.resolve();
+    }
+    release.resolve();
+  }
+  await screen.findByText("All caught up");
+  expect(lists).toBe(1);
+});
+
 test("A pending action stays hidden across a live update only for this visit", async () => {
   const first = proposal("Check the lighthouse", 20);
   const next = proposal("Reserve a ferry");
   const updated = proposal("Prepare the crossing");
   const release = context.mocks.deferred<void>();
+  const refreshing = context.mocks.deferred<void>();
+  const releaseList = context.mocks.deferred<void>();
   let changed = false;
   summary(first);
-  context.mocks.api(feedContract.list, ({ respond }) => {
+  context.mocks.api(feedContract.list, async ({ respond }) => {
+    if (changed && !refreshing.settled()) {
+      refreshing.resolve();
+      await releaseList.promise;
+    }
     return respond(200, { items: changed ? [first, updated] : [first, next] });
   });
   context.mocks.api(feedContract.feedback, async ({ respond }) => {
@@ -1239,7 +1289,15 @@ test("A pending action stays hidden across a live update only for this visit", a
     click(await findFastControl("button", "Done", await activeCard(first)));
     await expect(activeCard(next)).resolves.toBeVisible();
     changed = true;
-    context.mocks.ably.trigger("agentSuggestionsChanged");
+    await act(async () => {
+      context.mocks.ably.trigger("agentSuggestionsChanged");
+      await refreshing.promise;
+    });
+    expect(
+      screen.getByRole("article", { name: next.content.title }),
+    ).toBeVisible();
+    expect(screen.getByText("1 to go")).toBeVisible();
+    releaseList.resolve();
     await expect(activeCard(updated)).resolves.toBeVisible();
     expect(
       screen.queryByRole("article", { name: first.content.title }),
@@ -1250,6 +1308,9 @@ test("A pending action stays hidden across a live update only for this visit", a
     await expect(activeCard(first)).resolves.toBeVisible();
     await screen.findByText("2 to go");
   } finally {
+    if (!releaseList.settled()) {
+      releaseList.resolve();
+    }
     release.resolve();
   }
 });

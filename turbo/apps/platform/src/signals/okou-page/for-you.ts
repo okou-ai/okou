@@ -2,7 +2,11 @@ import { command, computed, state, type Computed } from "ccstate";
 import { searchParams$ } from "../route.ts";
 import { onRef } from "../utils.ts";
 import { getSuggestionExpiresAt } from "@okouai/api-contracts/validators/suggestions";
-import { forYouSummary$, forYouFeedVersion$ } from "./for-you-sources.ts";
+import {
+  forYouSummary$,
+  forYouFeedVersion$,
+  forYouPageSummary$,
+} from "./for-you-sources.ts";
 import { now } from "../../lib/time.ts";
 import {
   suggestionSession$,
@@ -113,11 +117,13 @@ function previewDeck(entry: ForYouEntry | null | undefined) {
 
 // useLastResolved first subscribes after mount. Use the sidebar's resolved
 // summary for that first render without blocking navigation on a network read.
-export const initialForYouDeck$ = command(
+export const snapshotForYouSummary$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const session = get(suggestionSession$);
     const page = get(session.page$);
     const summary = get(forYouSummary$);
+    const snapshot$ = get(forYouPageSummary$);
+    set(snapshot$, summary);
     const [cached] = await Promise.allSettled([
       Promise.race([summary, undefined]),
     ]);
@@ -125,35 +131,41 @@ export const initialForYouDeck$ = command(
     if (
       cached.status === "fulfilled" &&
       cached.value &&
-      get(forYouSummary$) === summary
+      get(snapshot$) === summary
     ) {
       const target = get(searchParams$).get("suggestion");
-      return previewDeck(session.previewFor(cached.value.firstItem, target));
+      set(
+        session.initialPreview$,
+        session.previewFor(cached.value.firstItem, target),
+      );
+      return;
     }
     // A delivery can interrupt navigation. Do not queue a direct list read
     // behind an in-flight refresh or a failed summary.
     if (get(forYouFeedVersion$) > 0 || cached.status === "rejected") {
       set(page.readImmediately$, true);
     }
-    return previewDeck(undefined);
   },
 );
 
+export const initialForYouDeck$ = computed((get) => {
+  return previewDeck(get(get(suggestionSession$).initialPreview$));
+});
+
 export const forYouPreview$ = computed(async (get) => {
   const session = get(suggestionSession$);
-  const page = get(session.page$);
   const target = get(searchParams$).get("suggestion");
-  const { firstItem } = await get(forYouSummary$);
+  const summary = await get(get(forYouPageSummary$));
   return {
     session,
-    page,
-    deck$: previewDeck(session.previewFor(firstItem, target)),
+    deck$: previewDeck(session.previewFor(summary?.firstItem, target)),
   };
 });
 export const forYouList$ = computed(async (get) => {
   const session = get(suggestionSession$);
   const page = get(session.page$);
-  return { session, page, deck$: createDeck(await get(page.list$), true) };
+  const entries = await get(page.list$);
+  return { session, deck$: entries && createDeck(entries, true) };
 });
 
 export type ForYouDeck =

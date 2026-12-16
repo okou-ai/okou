@@ -25,7 +25,7 @@ import { createPlatformEventEntry } from "./platform-feed-events.ts";
 import {
   activeSuggestionImpression$,
   createForYouReadRef,
-  forYouSummary$,
+  forYouPageSummary$,
   forYouFeedVersion$,
 } from "./for-you-sources.ts";
 
@@ -246,15 +246,15 @@ function createFeedPage(
     }
     return cards.map(entryFor);
   }
-  const items$ = computed(() => {
-    return read();
-  });
   const readImmediately$ = state(Boolean(target));
   const list$ = computed(async (get) => {
-    if (!get(readImmediately$) && !(await get(forYouSummary$)).firstItem) {
-      return [];
+    if (
+      !get(readImmediately$) &&
+      !(await get(get(forYouPageSummary$)))?.firstItem
+    ) {
+      return undefined;
     }
-    return get(items$);
+    return read();
   });
   // A failed explicit refresh (e.g. a withdrawn card) leaves the last
   // complete page available to the member while offering Retry.
@@ -275,6 +275,7 @@ function createFeedPage(
 }
 
 function createSuggestionSession() {
+  const initialPreview$ = state<ForYouEntry | null | undefined>(undefined);
   const direction$ = state<SuggestionDirectionSession | null>(null);
   const processedItemIds$ = state<readonly string[]>([]);
   const settled$ = state<readonly SettledSuggestion[]>([]);
@@ -324,6 +325,7 @@ function createSuggestionSession() {
     return createFeedPage(get(apiClient$), entryFor, target);
   });
   return {
+    initialPreview$,
     direction$,
     processedItemIds$,
     settled$,

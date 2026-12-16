@@ -1,4 +1,3 @@
-import type { Computed } from "ccstate";
 import type { CSSProperties, ReactNode } from "react";
 import {
   useGet,
@@ -28,6 +27,7 @@ import {
 } from "../../signals/okou-page/agent-suggestion-session.ts";
 import {
   type ForYouDeck,
+  initialForYouDeck$,
   forYouPreview$,
   forYouList$,
   markForYouCardHandledOnRef$,
@@ -433,23 +433,20 @@ function ForYouHeader({
   );
 }
 
-function useForYouDeck(initialDeck$: Computed<ForYouDeck>) {
+function useForYouDeck() {
   const session = useGet(suggestionSession$);
   const page = useGet(session.page$);
   const preview = useLastResolved(forYouPreview$);
   const list = useLastLoadable(forYouList$);
-  // Keep the previous deck while Ably refreshes its summary. A resolved
-  // list wins over a late preview from the same delivery.
+  // A complete list owns the deck until its replacement resolves. A
+  // delivery can still preview the first card when starting from empty.
+  const initial = useGet(initialForYouDeck$);
   const complete =
     list.state === "hasData" && list.data.session === session
-      ? list.data
+      ? list.data.deck$
       : undefined;
-  const first = preview?.session === session ? preview : undefined;
-  const deck = useGet(
-    complete && (complete.page === page || first?.page !== page)
-      ? complete.deck$
-      : (first?.deck$ ?? initialDeck$),
-  );
+  const first = preview?.session === session ? preview.deck$ : initial;
+  const deck = useGet(complete ?? first);
   const retry = useLoadable(page.request$);
   const refreshed = useGet(page.refreshed$);
   const failed =
@@ -458,13 +455,9 @@ function useForYouDeck(initialDeck$: Computed<ForYouDeck>) {
   return { deck, failed };
 }
 
-export function ForYouPage({
-  initialDeck$,
-}: {
-  readonly initialDeck$: Computed<ForYouDeck>;
-}) {
+export function ForYouPage() {
   const { t } = useTranslation();
-  const { deck, failed } = useForYouDeck(initialDeck$);
+  const { deck, failed } = useForYouDeck();
   const remaining = deck.remainingIds;
   const handled = deck.settled.length;
   const total =

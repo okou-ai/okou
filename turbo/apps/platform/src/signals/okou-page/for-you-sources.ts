@@ -40,6 +40,14 @@ export const forYouSummary$ = computed(async (get) => {
   };
 });
 
+// Capture one summary request per visit or delivery. Reading a card can
+// change the sidebar badge without changing this snapshot.
+export const forYouPageSummary$ = computed((get) => {
+  get(pageVersion$);
+  get(authenticatedSessionKey$);
+  return state<ReturnType<typeof forYouSummary$.read> | undefined>(undefined);
+});
+
 // Marking a card read only changes the badge. Deliveries change the deck.
 export const forYouFeedVersion$ = computed((get) => {
   return get(get(sourceState$).version$);
@@ -58,6 +66,10 @@ export const reloadForYouSources$ = command(({ get, set }) => {
   set(state.summaryVersion$, (version) => {
     return version + 1;
   });
+  const snapshot$ = get(forYouPageSummary$);
+  if (get(snapshot$)) {
+    set(snapshot$, get(forYouSummary$));
+  }
 });
 
 /** Notifications can arrive while the mobile chat list is off screen. */
