@@ -29,14 +29,14 @@ import org.robolectric.annotation.Config
 internal class VoiceInputTest : ChatComposerModelTestFixture() {
     private val wave = encodeVoiceWav(ShortArray(3200), 3200)
 
-    private class Speech(private val transcript: String?) : VoiceService {
+    private class Speech(private val transcript: suspend () -> String? = { null }) : VoiceService {
         override suspend fun resolve(fileId: String): HttpUrl = error("Unexpected playback")
 
         override suspend fun readClip(file: File?, fileId: String?): ByteArray =
             error("Unexpected download")
 
         override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int) =
-            transcript
+            transcript()
     }
 
     @Test
@@ -165,27 +165,62 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
         val text = "before old after"
         model.edit(existing, text)
         val editor = JournalEditor(TextFieldState(text, TextRange(7, 10)))
-        var restores = 0
         val voice =
             VoiceInput(
                 ComposerTextController(editor, model, existing),
                 existing.key,
-                Speech("new"),
+                Speech { "new" },
                 null,
                 record = { VoiceResult(wave, VoiceAction.Text) },
-                onHoldToText = { restores++ },
+                onHoldToText = { error("Inline dictation must leave the keyboard alone") },
             ) {
                 error("Transcript must not send")
             }
-        voice.start(true)
+        voice.start(holding = false)
         advanceUntilIdle()
-        assertEquals(1, restores)
         assertEquals("before new after", editor.text)
         assertEquals(TextRange(10), editor.selection)
         assertEquals(editor.text, model.uiState.value.entry(existing).text)
         assertTrue(model.uiState.value.attachments(existing).isEmpty())
         assertTrue(service.requests.isEmpty())
     }
+
+    @Test
+    fun heldToTextRestoresEditingOnReleaseBeforeTranscriptionFinishes() =
+        check { service, _, create ->
+            val model = create(false, identity)
+            model.open(existing)
+            runCurrent()
+            val editor = JournalEditor(TextFieldState())
+            val release = CompletableDeferred<VoiceResult>()
+            val transcript = CompletableDeferred<String>()
+            var restores = 0
+            val voice =
+                VoiceInput(
+                    ComposerTextController(editor, model, existing),
+                    existing.key,
+                    Speech(transcript::await),
+                    null,
+                    record = { release.await() },
+                    onHoldToText = { restores++ },
+                ) {
+                    error("Transcript must not send")
+                }
+            voice.start(holding = true)
+            runCurrent()
+            assertEquals(0, restores)
+            release.complete(VoiceResult(wave, VoiceAction.Text))
+            runCurrent()
+            assertTrue(voice.converting)
+            assertEquals(1, restores)
+            transcript.complete("Hello")
+            advanceUntilIdle()
+            assertEquals(1, restores)
+            assertEquals("Hello", editor.text)
+            assertEquals(TextRange(5), editor.selection)
+            assertTrue(model.uiState.value.attachments(existing).isEmpty())
+            assertTrue(service.requests.isEmpty())
+        }
 
     @Test
     fun editingDuringConversionKeepsTheClipAndRetryPreservesFilesAndMentions() =
@@ -213,15 +248,8 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
             val editor = JournalEditor(TextFieldState(text, TextRange(0, 3)))
             val result = CompletableDeferred<String>()
             val speech =
-                object : VoiceService by Speech(null) {
+                object : VoiceService by Speech(result::await) {
                     override suspend fun readClip(file: File?, fileId: String?) = wave
-
-                    override suspend fun dictate(
-                        wav: ByteArray,
-                        text: String,
-                        start: Int,
-                        end: Int,
-                    ) = result.await()
                 }
             val voice =
                 VoiceInput(
@@ -264,7 +292,7 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
             VoiceInput(
                 ComposerTextController(JournalEditor(TextFieldState()), model, existing),
                 existing.key,
-                Speech(null),
+                Speech(),
                 null,
                 record = { VoiceResult(wave, VoiceAction.Send) },
                 onHoldToText = { error("Direct send must leave the keyboard closed") },
@@ -300,7 +328,7 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
             VoiceInput(
                 ComposerTextController(JournalEditor(TextFieldState()), model, existing),
                 existing.key,
-                Speech(null),
+                Speech(),
                 null,
                 record = { VoiceResult(wave, VoiceAction.Send) },
             ) {
@@ -390,7 +418,7 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
             VoiceInput(
                 ComposerTextController(JournalEditor(TextFieldState()), model, target),
                 model.uiState.value.draftKey(target),
-                Speech(null),
+                Speech(),
                 null,
                 record = { recording.await() },
             ) {
@@ -421,7 +449,7 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
             VoiceInput(
                 ComposerTextController(editor, model, existing),
                 existing.key,
-                Speech(null),
+                Speech(),
                 null,
                 record = { VoiceResult(wave, VoiceAction.Text) },
                 onHoldToText = { error("Inline conversion must leave keyboard visibility alone") },
@@ -448,7 +476,7 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
         model.open(existing)
         runCurrent()
         val pending = CompletableDeferred<VoiceResult>()
-        val playback = VoicePlayback(Speech(null), model.workspaceStorageKey)
+        val playback = VoicePlayback(Speech(), model.workspaceStorageKey)
         val voice =
             VoiceInput(
                 ComposerTextController(JournalEditor(TextFieldState()), model, existing),
