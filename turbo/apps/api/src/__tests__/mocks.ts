@@ -1765,6 +1765,7 @@ export function resetApiTestMocks(): void {
     data: [],
     has_more: false,
   });
+  apiTestMocks.stripe.promotionCodes.list.mockReset();
   apiTestMocks.stripe.events.list.mockReset();
   apiTestMocks.stripe.events.list.mockResolvedValue({
     data: [],
