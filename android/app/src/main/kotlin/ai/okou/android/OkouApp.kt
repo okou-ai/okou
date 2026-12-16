@@ -3379,21 +3379,14 @@ internal fun OkouApp(
     }
     val mainRoute = detailRoute.copy(page = mainDetailPage)
     val linkAncestorRoutes: List<WorkspaceDetailRoute> =
-        if (linkReturns.isEmpty()) {
-            emptyList()
-        } else {
-            val ancestors = ArrayList<WorkspaceDetailRoute>(linkReturns.size)
-            for (i in linkReturns.lastIndex downTo 0) {
-                val resolvedPage = resolveLinkReturnPage(linkReturns[i]) ?: break
-                // Same-chat anchor jumps keep the same detail key; Back scrolls within this chat
-                // rather than exposing an older destination below it.
-                if (i == linkReturns.lastIndex && resolvedPage.key == mainRoute.key) break
-                val entryDepth = (linkDepth - (linkReturns.size - i)).coerceAtLeast(0)
-                ancestors.add(WorkspaceDetailRoute(resolvedPage, entryDepth, linkGeneration))
-            }
-            ancestors.reverse()
-            ancestors
-        }
+        buildLinkAncestorRoutes(
+            linkReturns = linkReturns,
+            linkDepth = linkDepth,
+            linkGeneration = linkGeneration,
+            currentMainKey = mainRoute.key,
+            resolvePage = ::resolveLinkReturnPage,
+            mainPage = { mainPage(it) },
+        )
     val baseDetailAncestors: List<WorkspaceDetailRoute> =
         if (linkReturns.isNotEmpty()) {
             linkAncestorRoutes

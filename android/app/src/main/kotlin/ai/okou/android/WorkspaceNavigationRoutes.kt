@@ -21,6 +21,7 @@ import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberListedChat
 import ai.okou.android.chat.rowActions
 import ai.okou.android.state.ChatConnectorVisit
+import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowConnectorVisit
 import ai.okou.android.state.WorkflowsMode
@@ -63,6 +64,64 @@ internal fun <T : Any> deduplicateBackStack(
     }
     reversed.reverse()
     return reversed
+}
+
+internal fun buildLinkAncestorRoutes(
+    linkReturns: List<ConversationLinkReturn>,
+    linkDepth: Int,
+    linkGeneration: Int,
+    currentMainKey: Any,
+    resolvePage: (ConversationLinkReturn) -> WorkspaceDetailPage?,
+    mainPage: (WorkspaceTarget) -> WorkspaceDetailPage.Main,
+): List<WorkspaceDetailRoute> {
+    if (linkReturns.isEmpty()) return emptyList()
+    val ancestors = ArrayList<WorkspaceDetailRoute>(linkReturns.size + 2)
+    var reachedRoot = true
+    for (i in linkReturns.lastIndex downTo 0) {
+        val entry = linkReturns[i]
+        val resolvedPage = resolvePage(entry)
+        if (resolvedPage == null) {
+            reachedRoot = false
+            break
+        }
+        // Same-chat anchor jumps keep the same detail key; Back scrolls within this chat
+        // rather than exposing an older destination below it.
+        if (i == linkReturns.lastIndex && resolvedPage.key == currentMainKey) {
+            reachedRoot = false
+            break
+        }
+        val entryDepth = (linkDepth - (linkReturns.size - i)).coerceAtLeast(0)
+        ancestors.add(WorkspaceDetailRoute(resolvedPage, entryDepth, linkGeneration))
+        if (
+            resolvedPage is WorkspaceDetailPage.Resources ||
+                resolvedPage is WorkspaceDetailPage.InlineArtifact
+        ) {
+            ancestors.add(
+                WorkspaceDetailRoute(
+                    mainPage(WorkspaceTarget.Chat(entry.threadId)),
+                    entryDepth,
+                    linkGeneration,
+                ),
+            )
+        }
+    }
+    if (reachedRoot) {
+        val rootEntry = linkReturns.first()
+        val rootOrigin =
+            when {
+                rootEntry.navigation.artifacts?.sourceId != null ->
+                    WorkspaceDetailPage.Hub(HubDetailKind.Artifact)
+                rootEntry.navigation.forYouReturnThread == rootEntry.threadId ->
+                    mainPage(WorkspaceTarget.ForYou)
+                else -> null
+            }
+        if (rootOrigin != null) {
+            val rootDepth = (linkDepth - linkReturns.size).coerceAtLeast(0)
+            ancestors.add(WorkspaceDetailRoute(rootOrigin, rootDepth, linkGeneration))
+        }
+    }
+    ancestors.reverse()
+    return ancestors
 }
 
 internal sealed interface WorkspaceScreen {

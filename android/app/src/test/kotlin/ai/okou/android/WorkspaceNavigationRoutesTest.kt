@@ -2,9 +2,14 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactChatReturn
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
+import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.state.ArtifactsDestination
+import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
+import ai.okou.android.state.WorkspaceNavigation
+import ai.okou.android.state.WorkspaceTarget
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +37,109 @@ internal class WorkspaceNavigationRoutesTest {
         assertEquals(
             WorkspaceDetailPage.Resources("thread-1").key,
             WorkspaceDetailPage.Resources("thread-1", retainedPreviewVisit = null).key,
+        )
+    }
+
+    @Test
+    fun isNavDisplayPopMatchesStrictPrefixSemantics() {
+        assertTrue(isNavDisplayPop(listOf("a", "b"), listOf("a")))
+        assertTrue(isNavDisplayPop(listOf("a", "b", "c"), listOf("a", "b")))
+        assertFalse(isNavDisplayPop(emptyList(), listOf("a")))
+        assertFalse(isNavDisplayPop(listOf("a"), emptyList()))
+        assertFalse(isNavDisplayPop(listOf("a", "b"), listOf("a", "b")))
+        assertFalse(isNavDisplayPop(listOf("a"), listOf("a", "b")))
+        assertFalse(isNavDisplayPop(listOf("b", "a"), listOf("a", "b")))
+        assertFalse(isNavDisplayPop(listOf("a", "b"), listOf("x", "a")))
+    }
+
+    @Test
+    fun buildLinkAncestorRoutesPreservesOwnerChatAndRootContextualOrigins() {
+        val mainPage: (WorkspaceTarget) -> WorkspaceDetailPage.Main = { target ->
+            val key = (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" }
+            WorkspaceDetailPage.Main(target, key)
+        }
+        val source = ConversationLinkSource("key-1", null)
+
+        // Chat A (from HubArtifact) -> Resources(A) -> Chat B keeps [Hub, Chat A, Resources(A)].
+        val resourcesEntry =
+            ConversationLinkReturn(
+                navigation =
+                    WorkspaceNavigation(
+                        target = WorkspaceTarget.Chat("chat-a"),
+                        chatResourcesId = "chat-a",
+                        artifacts = ArtifactsDestination(sourceId = "chat-a"),
+                    ),
+                threadId = "chat-a",
+                source = source,
+                fromPreview = true,
+            )
+        val resourcesAncestors =
+            buildLinkAncestorRoutes(
+                linkReturns = listOf(resourcesEntry),
+                linkDepth = 1,
+                linkGeneration = 0,
+                currentMainKey = "thread:chat-b",
+                resolvePage = { WorkspaceDetailPage.Resources(it.threadId) },
+                mainPage = mainPage,
+            )
+        assertEquals(
+            listOf("hub:Artifact", "thread:chat-a", "chat-resources:chat-a"),
+            resourcesAncestors.map(WorkspaceDetailRoute::key),
+        )
+        assertTrue(
+            isNavDisplayPop(
+                oldKeys = resourcesAncestors.map(WorkspaceDetailRoute::key) + "thread:chat-b",
+                newKeys = listOf("hub:Artifact", "thread:chat-a", "chat-resources:chat-a"),
+            ),
+        )
+
+        // ForYou -> Chat A -> Chat B keeps [ForYou, Chat A] so popping Chat B is a strict prefix.
+        val forYouEntry =
+            ConversationLinkReturn(
+                navigation =
+                    WorkspaceNavigation(
+                        target = WorkspaceTarget.Chat("chat-a"),
+                        forYouReturnThread = "chat-a",
+                    ),
+                threadId = "chat-a",
+                source = source,
+            )
+        val forYouAncestors =
+            buildLinkAncestorRoutes(
+                linkReturns = listOf(forYouEntry),
+                linkDepth = 1,
+                linkGeneration = 0,
+                currentMainKey = "thread:chat-b",
+                resolvePage = { mainPage(WorkspaceTarget.Chat(it.threadId)) },
+                mainPage = mainPage,
+            )
+        assertEquals(
+            listOf(mainPage(WorkspaceTarget.ForYou).key, "thread:chat-a"),
+            forYouAncestors.map(WorkspaceDetailRoute::key),
+        )
+
+        // Same-chat anchor jump and revoked source stop cleanly without exposing root origins.
+        assertEquals(
+            emptyList<WorkspaceDetailRoute>(),
+            buildLinkAncestorRoutes(
+                linkReturns = listOf(forYouEntry),
+                linkDepth = 1,
+                linkGeneration = 0,
+                currentMainKey = "thread:chat-a",
+                resolvePage = { mainPage(WorkspaceTarget.Chat(it.threadId)) },
+                mainPage = mainPage,
+            ),
+        )
+        assertEquals(
+            emptyList<WorkspaceDetailRoute>(),
+            buildLinkAncestorRoutes(
+                linkReturns = listOf(resourcesEntry),
+                linkDepth = 1,
+                linkGeneration = 0,
+                currentMainKey = "thread:chat-b",
+                resolvePage = { null },
+                mainPage = mainPage,
+            ),
         )
     }
 

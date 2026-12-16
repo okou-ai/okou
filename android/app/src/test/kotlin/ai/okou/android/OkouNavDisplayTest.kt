@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
@@ -616,6 +617,120 @@ internal class OkouNavDisplayTest {
         assertEquals(1, outerDuplicateBacks)
         assertEquals(listOf(0, 1), duplicateStack)
         compose.onNodeWithTag("dup-page-1").assertIsDisplayed()
+    }
+
+    @Test
+    fun nonPrefixPopKeepsExitingPageVisibleOnBetweenFrameAndDraggedPredictiveCommits() {
+        var step by mutableIntStateOf(2)
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                val stack =
+                    when (step) {
+                        2 -> listOf(1, 2)
+                        1 -> listOf(0, 1)
+                        else -> listOf(0)
+                    }
+                Box(Modifier.size(300.dp, 240.dp).background(Color.White).testTag("non-prefix")) {
+                    OkouNavDisplay(
+                        backStack = stack,
+                        modifier = Modifier.fillMaxSize(),
+                        onBack = if (step > 0) ({ step = (step - 1).coerceAtLeast(0) }) else null,
+                        transition = { from, to ->
+                            WorkspacePageTransition(
+                                if (to > from) WorkspacePageDirection.Push
+                                else WorkspacePageDirection.Pop,
+                            )
+                        },
+                    ) { page ->
+                        val color =
+                            when (page) {
+                                0 -> Color.Green
+                                1 -> Color.Red
+                                else -> Color.Blue
+                            }
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(color)
+                                .testTag("non-prefix-page-$page"),
+                        ) {
+                            Text("Non-prefix $page")
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
+        compose.onNodeWithTag("non-prefix-page-2").assertIsDisplayed()
+
+        fun samplePixel(xFraction: Float): Color {
+            val frame = compose.onNodeWithTag("non-prefix").captureToImage().toPixelMap()
+            return frame[(frame.width * xFraction).toInt(), frame.height / 2]
+        }
+
+        // Between-frame predictive release on a non-prefix pop ([1, 2] -> [0, 1]) falls back to
+        // standard exit/enter timing so the opaque target does not occlude the exiting page.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                backInput.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f),
+                )
+                backInput.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("non-prefix-page-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeByFrame()
+            val midExitCenter = samplePixel(0.5f)
+            assertTrue(
+                "Expected exiting blue page to remain visible mid-exit, saw $midExitCenter",
+                midExitCenter.blue > 0.7f && midExitCenter.red < 0.5f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("non-prefix-page-1").assertIsDisplayed()
+            compose.onNodeWithTag("non-prefix-page-2", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Color.Red, samplePixel(0.5f))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        // A rendered interactive drag on the same non-prefix pop already placed the target below
+        // the exiting page in NavDisplay zIndices, so release keeps the shrinking page on top.
+        compose.runOnIdle { step = 2 }
+        compose.onNodeWithTag("non-prefix-page-2").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                backInput.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.6f),
+                )
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(64)
+            compose.runOnIdle {
+                backInput.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("non-prefix-page-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            val edge = samplePixel(0.02f)
+            val center = samplePixel(0.5f)
+            assertTrue(
+                "Expected red underlay at edge, saw $edge",
+                edge.red > 0.75f && edge.blue < 0.1f,
+            )
+            assertEquals(Color.Blue, center)
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("non-prefix-page-1").assertIsDisplayed()
+            compose.onNodeWithTag("non-prefix-page-2", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Color.Red, samplePixel(0.5f))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     private fun pageBounds(tag: String) =

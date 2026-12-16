@@ -101,10 +101,17 @@ internal fun <T : Any> NavEntry<T>.okouNavRoute(): T? = metadata[OkouNavRouteMet
 private val LocalOkouSceneLifecycleOwner = compositionLocalOf<LifecycleOwner?> { null }
 private val LocalOkouParentInteractive = compositionLocalOf<() -> Boolean> { { true } }
 
+internal fun isNavDisplayPop(oldKeys: List<Any>, newKeys: List<Any>): Boolean {
+    if (oldKeys.isEmpty() || newKeys.isEmpty()) return false
+    if (oldKeys.first() != newKeys.first() || newKeys.size >= oldKeys.size) return false
+    return newKeys.indices.all { index -> newKeys[index] == oldKeys[index] }
+}
+
 private class OkouNavTransitionTracker<T : Any> {
     var displayEpoch: Int = 0
     var lastSceneKey: OkouSceneKey? = null
     var lastRoute: T? = null
+    var lastEntryKeys: List<Any> = emptyList()
     var lastBackVisitKey: Any? = null
     var wasDragging: Boolean = false
 }
@@ -123,15 +130,16 @@ private class OkouNavLayerState<T : Any>(
     var currentDelegate by mutableStateOf<Scene<T>?>(null, referentialEqualityPolicy())
     var previousSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var previousDelegate by mutableStateOf<Scene<T>?>(null, referentialEqualityPolicy())
-    var settledSceneKey by mutableStateOf<OkouSceneKey?>(null)
+    var settledSceneKey: OkouSceneKey? = null
     var hostLifecycleOwner by mutableStateOf(initialHostLifecycleOwner)
     var dragging by mutableStateOf(false)
     var dragProgress by mutableFloatStateOf(0f)
     var dragReleaseProgress: Float = 0f
     var dragSeeked: Boolean = false
+    var lastSceneChangeWasPop: Boolean = false
     var hadDragProgress by mutableStateOf(false)
     var dragOriginSceneKey by mutableStateOf<OkouSceneKey?>(null)
-    var dragTargetSceneKey by mutableStateOf<OkouSceneKey?>(null)
+    var dragTargetSceneKey: OkouSceneKey? = null
     var swipeEdge by mutableIntStateOf(NavigationEvent.EDGE_NONE)
     var allowPreviewDrag: Boolean = false
     var pauseOnDrag by mutableStateOf(false)
@@ -174,6 +182,7 @@ private class OkouDecoratedScene<T : Any>(
                 layerState.settledSceneKey = sceneKey
                 layerState.hadDragProgress = false
                 layerState.dragSeeked = false
+                layerState.lastSceneChangeWasPop = false
                 layerState.dragReleaseProgress = 0f
                 layerState.dragOriginSceneKey = null
                 layerState.dragTargetSceneKey = null
@@ -187,6 +196,9 @@ private class OkouDecoratedScene<T : Any>(
                 (layerState.hadDragProgress &&
                     layerState.currentSceneKey == layerState.dragOriginSceneKey)
         val isUnderlay = isPrevious && previewActive
+        if (isUnderlay && layerState.dragging) {
+            SideEffect { layerState.dragSeeked = true }
+        }
         val isExiting = !isCurrent && !isUnderlay
         val live = layerState.liveDelegate(sceneKey)
         val renderedDelegate = retainLivePageContent(live != null, live ?: delegate)
@@ -527,8 +539,11 @@ internal fun <T : Any> OkouNavDisplay(
     val animate = enabled && hostInteractive && !reducedMotion
 
     val tracker = remember { OkouNavTransitionTracker<T>() }
+    val currentEntryKeys = sceneState.entries.map(NavEntry<T>::contentKey)
     if (tracker.lastSceneKey == null) {
         layerState.settledSceneKey = currentSceneKey
+    } else if (currentEntryKeys != tracker.lastEntryKeys) {
+        layerState.lastSceneChangeWasPop = isNavDisplayPop(tracker.lastEntryKeys, currentEntryKeys)
     }
     val sceneChanged = tracker.lastSceneKey != null && tracker.lastSceneKey != currentSceneKey
     if (sceneChanged) {
@@ -568,6 +583,7 @@ internal fun <T : Any> OkouNavDisplay(
         layerState.settledSceneKey = currentSceneKey
         layerState.hadDragProgress = false
         layerState.dragSeeked = false
+        layerState.lastSceneChangeWasPop = false
         layerState.dragReleaseProgress = 0f
         layerState.dragOriginSceneKey = null
         layerState.dragTargetSceneKey = null
@@ -581,15 +597,13 @@ internal fun <T : Any> OkouNavDisplay(
         if (layerState.dragProgress > 0f) {
             layerState.dragReleaseProgress = layerState.dragProgress
             layerState.hadDragProgress = true
-            if (navDisplayPrimed) {
-                layerState.dragSeeked = true
-            }
         }
     }
     SideEffect {
         tracker.displayEpoch = displayEpoch
         tracker.lastSceneKey = currentSceneKey
         tracker.lastRoute = currentRoute
+        tracker.lastEntryKeys = currentEntryKeys
         tracker.lastBackVisitKey = backVisitKey
         tracker.wasDragging = backEvent != null
     }
@@ -610,7 +624,9 @@ internal fun <T : Any> OkouNavDisplay(
                 layerState.hadDragProgress &&
                     layerState.dragOriginSceneKey == initialState.rawSceneKey() &&
                     layerState.dragTargetSceneKey == targetState.rawSceneKey()
-            if (commitFromDrag) {
+            // NavDisplay only places the target below the exiting scene when the target was
+            // already seeked into zIndices or the back stack changed by strict prefix pop.
+            if (commitFromDrag && (layerState.dragSeeked || layerState.lastSceneChangeWasPop)) {
                 val durationMillis =
                     if (layerState.dragSeeked) {
                         OkouMotion.Medium1
