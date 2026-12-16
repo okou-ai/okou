@@ -456,6 +456,30 @@ test("names account and computer events by what they changed", async () => {
   expect(access.parentElement).toHaveTextContent(/^Allowed · Until /u);
 });
 
+test("replaces old rows with the activity skeleton while switching tabs", async () => {
+  mockDevices();
+  const gate = context.mocks.deferred<void>();
+  context.mocks.api(auditEventsContract.list, async ({ query, respond }) => {
+    if (query.type === "remote_device") {
+      await gate.promise;
+    }
+    return respond(200, { events: [SAMPLE_EVENTS[0]], nextCursor: null });
+  });
+
+  const dialog = await openAccessHistory();
+  const row = await findControl("button", /^Yuma Mac/u, dialog);
+  click(getControl("radio", "Remote devices", dialog));
+  const skeleton = await within(dialog).findByRole("status", {
+    name: "Loading activity…",
+  });
+  expect(row).not.toBeInTheDocument();
+  expect(getControl("radio", "Connectors", dialog)).toBeEnabled();
+
+  gate.resolve();
+  await findControl("button", /^Yuma Mac/u, dialog);
+  expect(skeleton).not.toBeInTheDocument();
+});
+
 test("offers the events of each resource type and filters by the chosen one", async () => {
   mockDevices();
   const actions: (string | undefined)[] = [];
