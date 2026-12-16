@@ -1,17 +1,10 @@
 import type { AmbientAction } from "../../signals/okou-page/ambient-preview.ts";
-import { Button, IconButton } from "@okouai/ui";
+import { Button } from "@okouai/ui";
 import { DialogHeader, DialogTitle } from "@okouai/ui/components/ui/dialog";
 import { cn } from "@okouai/ui/lib/utils";
 import type { BuiltinPresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import { useGet, useSet } from "ccstate-react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Pause,
-  Play,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, EyeOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import {
@@ -106,7 +99,7 @@ export function AmbientPreview({
           <iframe
             ref={bind}
             src={showcase.url + "#preview"}
-            sandbox="allow-scripts"
+            sandbox="allow-same-origin allow-scripts"
             referrerPolicy="no-referrer"
             title={showcase.title}
             className={cn(
@@ -166,13 +159,6 @@ function AmbientControls({
   const { t } = useTranslation();
   const status = useGet(signals.template.ambient.status$);
   const control = useSet(signals.template.ambient.control$);
-  const pauseLabel = status?.paused
-    ? t(($) => {
-        return $.artifacts.templates.playBackground;
-      })
-    : t(($) => {
-        return $.artifacts.templates.pauseBackground;
-      });
   const backgroundLabel = status?.background
     ? t(($) => {
         return $.artifacts.templates.showContent;
@@ -182,16 +168,6 @@ function AmbientControls({
       });
   return (
     <div className={cn(TEMPLATE_DETAIL_FOOTER, "gap-1 px-3 sm:gap-3 sm:px-6")}>
-      <IconButton
-        aria-label={pauseLabel}
-        showTooltip
-        disabled={!status}
-        onClick={() => {
-          control("pause");
-        }}
-      >
-        {status?.paused ? <Play size={16} /> : <Pause size={16} />}
-      </IconButton>
       <Button
         type="button"
         variant="quiet"
@@ -204,11 +180,6 @@ function AmbientControls({
         {status?.background ? <Eye size={16} /> : <EyeOff size={16} />}
         <span className="hidden sm:inline">{backgroundLabel}</span>
       </Button>
-      <span className="hidden text-sm text-muted-foreground lg:inline">
-        {t(($) => {
-          return $.artifacts.templates.slideGesture;
-        })}
-      </span>
       <Button type="button" size="lg" onClick={onSelect}>
         {t(($) => {
           return $.artifacts.templates.useThisTemplate;

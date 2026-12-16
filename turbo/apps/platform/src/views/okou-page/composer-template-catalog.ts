@@ -41,6 +41,10 @@ export function ambientShowcase(item: BuiltinPresentationTemplateItem) {
   }
   const [slug, title] = story;
   const url = presentationTemplateEmbedUrl(slug);
+  // Scripted previews must stay cross-origin from the application.
+  if (new URL(url).origin === window.location.origin) {
+    return undefined;
+  }
   return { title, url, clip: url.replace(/\.html$/u, ".mp4") };
 }
 

@@ -613,7 +613,7 @@ test("an Ambient preview has one isolated player and accepts status only from th
     "Why Neon Won’t Print",
   );
   expect(modal.querySelectorAll("iframe")).toHaveLength(1);
-  expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  expect(frame).toHaveAttribute("sandbox", "allow-same-origin allow-scripts");
   expect(frame.src).toContain("/in-motion-v1/ambient-prism.html#preview");
   // The page test environment disables remote iframe loading. Give the frame
   // a browsing context before simulating messages from the external deck.
@@ -626,7 +626,11 @@ test("an Ambient preview has one isolated player and accepts status only from th
   };
   fireEvent(
     window,
-    new MessageEvent("message", { origin: "null", source: window, data }),
+    new MessageEvent("message", {
+      origin: "https://static.vm0.io",
+      source: window,
+      data,
+    }),
   );
   expect(getAction("button", "Background only", modal)).toBeDisabled();
   fireEvent(
@@ -637,10 +641,21 @@ test("an Ambient preview has one isolated player and accepts status only from th
       data,
     }),
   );
+  expect(getAction("button", "Background only", modal)).toBeDisabled();
+  fireEvent(
+    window,
+    new MessageEvent("message", {
+      origin: "https://static.vm0.io",
+      source: frame.contentWindow,
+      data,
+    }),
+  );
   await expect(
     findAction("button", "Show content", modal),
   ).resolves.toBeEnabled();
-  expect(getAction("button", "Play background", modal)).toBeEnabled();
+  expect(queryAction("button", "Play background", modal)).toBeNull();
+  expect(queryAction("button", "Pause background", modal)).toBeNull();
+  expect(modal).not.toHaveTextContent("Scroll or swipe to change slides");
   expect(fetches).toBe(0);
   click(getAction("button", "Use this template", modal));
   await waitFor(() => {

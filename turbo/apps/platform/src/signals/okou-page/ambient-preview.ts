@@ -1,11 +1,13 @@
+import { PRESENTATION_EMBED_ASSET_BASE } from "@okouai/core/official-template-preview-urls";
 import { command, computed, state, type Command } from "ccstate";
 import { onDomEventFn, onRef } from "../utils.ts";
+
+const playerOrigin = new URL(PRESENTATION_EMBED_ASSET_BASE).origin;
 
 export type AmbientAction =
   "pause" | "background" | "previous" | "next" | "first" | "last";
 
 interface AmbientState {
-  readonly paused: boolean;
   readonly background: boolean;
   readonly page: number;
 }
@@ -16,8 +18,6 @@ function isAmbientState(value: unknown): value is AmbientState {
     value !== null &&
     "type" in value &&
     value.type === "ambient-state" &&
-    "paused" in value &&
-    typeof value.paused === "boolean" &&
     "background" in value &&
     typeof value.background === "boolean" &&
     "page" in value &&
@@ -43,10 +43,9 @@ export function createAmbientPreview(close$: Command<void, []>) {
       window.addEventListener(
         "message",
         onDomEventFn((event: MessageEvent<unknown>) => {
-          // A sandbox without allow-same-origin has an opaque origin. Bind the
-          // controls to this particular window, never to other sandbox frames.
+          // Only this deck on the dedicated asset origin can drive the dialog.
           if (
-            event.origin !== "null" ||
+            event.origin !== playerOrigin ||
             !frame.contentWindow ||
             event.source !== frame.contentWindow
           ) {
@@ -70,10 +69,9 @@ export function createAmbientPreview(close$: Command<void, []>) {
     }),
   );
   const control$ = command(({ get }, action: AmbientAction) => {
-    // Only non-sensitive commands can target the opaque sandbox.
     get(player$)?.frame.contentWindow?.postMessage(
       { type: "ambient-control", action },
-      "*",
+      playerOrigin,
     );
   });
   return { bind$, status$, control$ };
