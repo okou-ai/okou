@@ -7,8 +7,8 @@ import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
  * and never moves the greeting above it. 240px above the tray's foot is what
  * Find people's two rows of cards take; a catalog taller than that scrolls
  * down inside the window instead of running sideways. Each type opens at its
- * top, so the window is keyed by the type it shows. A tray without a header
- * row gives the window that row's height through `--capability-tray-body`.
+ * top, so the window is keyed by the type it shows. The tray sets
+ * `--capability-tray-body` for its title or tabs.
  *
  * The window runs down through the tray's bottom padding to the tray's foot,
  * which tucks under the composer: a row that does not fit slides under the
@@ -59,11 +59,11 @@ export function CapabilityTrayBody({
         fit && "flex flex-col",
         fit
           ? under === "title"
-            ? "max-h-[var(--capability-tray-body,15.25rem)]"
-            : "max-h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)]"
+            ? "max-h-[var(--capability-tray-body)]"
+            : "max-h-[calc(var(--capability-tray-body)+0.75rem)]"
           : under === "title"
-            ? "h-[var(--capability-tray-body,15.25rem)]"
-            : "h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)]",
+            ? "h-[var(--capability-tray-body)]"
+            : "h-[calc(var(--capability-tray-body)+0.75rem)]",
         className,
       )}
     >

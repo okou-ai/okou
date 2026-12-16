@@ -14,50 +14,37 @@ import {
   createTemplateGalleryHelpers,
   expectInlineTemplate,
   openCreateTab,
-  openTemplateRecommendations,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 
 const context = testContext();
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function setupImagePage(tray = true, image = true) {
+async function setupImagePage(image = true) {
   const chat = mockTemplateChat();
   await setupPage({
     context,
     path: "/",
     featureSwitches: {
-      [FeatureSwitchKey.ComposerTrayCategories]: tray,
       [FeatureSwitchKey.ComposerImageCategories]: image,
     },
   });
   return chat;
 }
 
-test.each([
-  { tray: true, image: false },
-  { tray: false, image: true },
-])(
-  "Image keeps the original styles with tray=$tray and image categories=$image",
-  async ({ tray, image }) => {
-    await setupImagePage(tray, image);
-    const panel = tray
-      ? await openCreateTab("Image")
-      : await openTemplateRecommendations("Image");
-    const picker = within(panel);
-    const style = await picker.findByLabelText("Use template Emboss & Deboss");
-    expect(
-      picker.queryByLabelText("Filter by category"),
-    ).not.toBeInTheDocument();
-    expect(
-      picker.queryByLabelText("Use template Bauhaus"),
-    ).not.toBeInTheDocument();
-    expect(
-      picker.queryByLabelText("Use template Flow Visualization"),
-    ).not.toBeInTheDocument();
-    click(style);
-    await expectInlineTemplate("Emboss & Deboss");
-  },
-);
+test("Image offers plain styles when image categories are off", async () => {
+  await setupImagePage(false);
+  const picker = within(await openCreateTab("Image"));
+  const style = await picker.findByLabelText("Use template Emboss & Deboss");
+  expect(picker.queryByLabelText("Filter by category")).not.toBeInTheDocument();
+  expect(
+    picker.queryByLabelText("Use template Bauhaus"),
+  ).not.toBeInTheDocument();
+  expect(
+    picker.queryByLabelText("Use template Flow Visualization"),
+  ).not.toBeInTheDocument();
+  click(style);
+  await expectInlineTemplate("Emboss & Deboss");
+});
 
 test("Image filters the posters and sends the selected style with the original brief", async () => {
   const chat = await setupImagePage();
