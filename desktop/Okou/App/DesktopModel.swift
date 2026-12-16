@@ -361,9 +361,14 @@ final class DesktopModel: ObservableObject {
         self.didChange?()
       }
       do {
-        _ = try await self.host.updateAccess(option)
+        let identity = self.sessionCoordinator.state.identity
+        _ = try await self.host.updateAccess(option) {
+          try await ClerkSessionSource.reverifyAccess(for: identity)
+        }
         self.accessNow = Date()
         self.scheduleAccessTick()
+      } catch is CancellationError {
+        return
       } catch {
         self.accessError = error.localizedDescription
       }
