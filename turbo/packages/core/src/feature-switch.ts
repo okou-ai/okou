@@ -44,13 +44,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.AuditEvents]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Review your connector and remote device audit history in the current workspace.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ComposerImageToggle]: {
     maintainer: "ethan@okou.ai",
     description:

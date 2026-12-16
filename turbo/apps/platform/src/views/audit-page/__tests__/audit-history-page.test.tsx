@@ -4,7 +4,6 @@ import {
 } from "@okouai/api-contracts/contracts/audit-events";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
@@ -51,10 +50,6 @@ async function findControl(
     return getControl(role, matcher, container);
   });
 }
-
-const AUDIT_ENABLED = Object.freeze({
-  [FeatureSwitchKey.AuditEvents]: true,
-});
 
 const THREAD_DEPLOY = "10000000-0000-4000-8000-000000000001";
 const THREAD_MEETINGS = "10000000-0000-4000-8000-000000000002";
@@ -264,7 +259,7 @@ function mockGithubCatalog() {
 }
 
 async function openAccessHistory(path = "/?settings=access-history") {
-  await setupPage({ context, path, featureSwitches: AUDIT_ENABLED });
+  await setupPage({ context, path });
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   await within(dialog).findByRole("heading", { name: "Access history" });
   return dialog;
@@ -292,7 +287,6 @@ test("opens Access history from the Settings navigation", async () => {
   await setupPage({
     context,
     path: "/?settings=preference",
-    featureSwitches: AUDIT_ENABLED,
   });
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   click(await findControl("button", "Access history", dialog));
@@ -302,25 +296,6 @@ test("opens Access history from the Settings navigation", async () => {
   expect(new URLSearchParams(window.location.search).get("settings")).toBe(
     "access-history",
   );
-});
-
-test("leaves Access history out of Settings when AuditEvents is disabled", async () => {
-  let requested = false;
-  context.mocks.api(auditEventsContract.list, ({ respond }) => {
-    requested = true;
-    return respond(200, { events: [], nextCursor: null });
-  });
-
-  await setupPage({
-    context,
-    path: "/?settings=access-history",
-    featureSwitches: { [FeatureSwitchKey.AuditEvents]: false },
-  });
-
-  const dialog = await screen.findByRole("dialog", { name: "Settings" });
-  await within(dialog).findByRole("heading", { name: "Preference" });
-  expect(hasControl("button", "Access history")).toBeFalsy();
-  expect(requested).toBeFalsy();
 });
 
 test("names the granted permissions and expands their details in place", async () => {

@@ -1,4 +1,3 @@
-import { auditEventsEnabled$ } from "../../signals/audit-page/audit-enabled.ts";
 import { encodeResourceKey } from "../../signals/audit-page/audit-page-model.ts";
 import { openAuditHistory$ } from "../../signals/audit-page/audit-page-signals.ts";
 import { openDeviceChat$ } from "../../signals/okou-page/device-chat.ts";
@@ -607,32 +606,29 @@ function ShareDeviceMenuItem({
 
 function useDeviceHistoryItem(device: RemoteDeviceDirectoryItem) {
   const { t } = useTranslation();
-  const audit = useLastResolved(auditEventsEnabled$);
   const pageSignal = useGet(pageSignal$);
   const openHistory = useSet(openAuditHistory$);
   return (
-    audit && (
-      <DropdownMenuItem
-        onClick={() => {
-          detach(
-            openHistory(
-              {
-                type: "remote_device",
-                resourceKey: encodeResourceKey("remote_device", device.id),
-              },
-              pageSignal,
-            ),
-            Reason.DomCallback,
-            "open device access history",
-          );
-        }}
-      >
-        <History aria-hidden />
-        {t(($) => {
-          return $.auditHistory.title;
-        })}
-      </DropdownMenuItem>
-    )
+    <DropdownMenuItem
+      onClick={() => {
+        detach(
+          openHistory(
+            {
+              type: "remote_device",
+              resourceKey: encodeResourceKey("remote_device", device.id),
+            },
+            pageSignal,
+          ),
+          Reason.DomCallback,
+          "open device access history",
+        );
+      }}
+    >
+      <History aria-hidden />
+      {t(($) => {
+        return $.auditHistory.title;
+      })}
+    </DropdownMenuItem>
   );
 }
 

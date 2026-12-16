@@ -34,15 +34,11 @@ import {
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { db$, type ReadonlyDb } from "../external/db";
-import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
 import type { RouteEntry } from "../route-entry";
 
@@ -226,15 +222,6 @@ function visibleHistory(
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   set(setResHeader$, "Cache-Control", "no-store");
-  const featureContext = await set(
-    loadUserFeatureSwitchContext$,
-    owner.orgId,
-    owner.userId,
-    signal,
-  );
-  if (!isFeatureEnabled(FeatureSwitchKey.AuditEvents, featureContext)) {
-    return resourceUnavailable("Audit history is not available");
-  }
   const query = get(query$);
   const plan = await set(loadOrgPlanCapabilities$, owner.orgId, signal);
   const canPage = plan?.planKey === "team" && plan.status === "active";
