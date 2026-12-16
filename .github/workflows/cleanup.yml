@@ -164,32 +164,34 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const branchName = context.payload.pull_request.head.ref;
-            const sha = context.payload.pull_request.head.sha;
-            const prNumber = context.payload.pull_request.number;
-            const jobRef = `pr-${prNumber}`;
-
-            console.log(`Cleaning up deployments for branch: ${branchName}, sha: ${sha}, job-ref: ${jobRef}`);
-
-            // Get all deployments and filter by branch name
-            const allDeployments = await github.rest.repos.listDeployments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              per_page: 100
+            const pull = context.payload.pull_request;
+            const branch = pull.head.ref;
+            const { data: deployments } = await github.rest.repos.listDeployments({
+              ...context.repo, per_page: 100
             });
+
+            // The branch can be reused while we wait for CI. Keep shared
+            // deployments for scheduled cleanup when another PR is open.
+            const repository = context.payload.repository;
+            let ownsBranch = pull.head.repo?.full_name === repository.full_name &&
+              ![repository.default_branch, 'main', 'staging'].includes(branch);
+            if (ownsBranch) {
+              const { data: open } = await github.rest.pulls.list({
+                ...context.repo, state: 'open', head: `${context.repo.owner}:${branch}`, per_page: 1
+              });
+              ownsBranch = open.length === 0;
+            }
 
             const { data: current } = await github.rest.pulls.get({
-              ...context.repo, pull_number: prNumber
+              ...context.repo, pull_number: pull.number
             });
-            if (current.state !== 'closed' || current.closed_at !== context.payload.pull_request.closed_at) return;
+            if (current.state !== 'closed' || current.closed_at !== pull.closed_at) return;
 
-            // Filter deployments that belong to this PR
-            const branchDeployments = allDeployments.data.filter(deployment => {
-              return deployment.ref === branchName ||
-                     deployment.ref === `refs/heads/${branchName}` ||
-                     deployment.ref === sha ||
-                     deployment.environment?.includes(`preview/${branchName}`) ||
-                     deployment.environment?.includes(`preview/${jobRef}`);
+            const branchDeployments = deployments.filter(deployment => {
+              if (!(pull.created_at <= deployment.created_at && deployment.created_at <= pull.closed_at)) return false;
+              return deployment.environment === `neon/preview/pr-${pull.number}` ||
+                (ownsBranch && deployment.environment === `api/preview/${branch}` &&
+                 deployment.ref === `refs/heads/${branch}`);
             });
 
             console.log(`Found ${branchDeployments.length} deployments to delete`);
