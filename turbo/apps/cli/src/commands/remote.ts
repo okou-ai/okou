@@ -45,7 +45,7 @@ import {
   runDesktopRemoteRsync,
   runRemoteRshBridge,
 } from "../lib/remote/rsync-client";
-import { finalizeActionUrl } from "./connector/action-url";
+import { requireCallbackPrompt } from "./connector/action-url";
 
 async function readDirectory(inspect?: string) {
   const client = initClient(remoteDevicesContract, await getClientConfig());
@@ -648,14 +648,13 @@ export function createRemoteCommand(): Command {
           url.searchParams.set(deviceApprovalKey, device.id);
           if (service) url.searchParams.set("remoteService", service);
           url.searchParams.set("reason", action.reason);
-          url.searchParams.set("actionId", action.actionId);
-          const authorizationUrl = finalizeActionUrl(
-            url,
-            options.callbackPrompt,
-            () => {
-              return chatThreadId;
-            },
+          url.searchParams.set(
+            "callbackPrompt",
+            requireCallbackPrompt(options.callbackPrompt),
           );
+          // End in a UUID so chat autolinking preserves prompt punctuation.
+          url.searchParams.set("actionId", action.actionId);
+          const authorizationUrl = url.toString();
           if (options.json) {
             console.log(
               JSON.stringify({

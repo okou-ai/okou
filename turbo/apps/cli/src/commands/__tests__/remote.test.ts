@@ -77,7 +77,7 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
       "--reason",
       "Check build + test logs",
       "--callback-prompt",
-      "Continue checking logs",
+      "Continue checking logs.",
       "--json",
     ],
     { from: "user" },
@@ -92,8 +92,11 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
     iosConnectionId,
   );
   expect(url.searchParams.get("reason")).toBe("Check build + test logs");
-  expect(url.searchParams.get("callbackPrompt")).toBe("Continue checking logs");
-  expect(url.searchParams.get("threadId")).toBe(chatThreadId);
+  expect(url.searchParams.get("callbackPrompt")).toBe(
+    "Continue checking logs.",
+  );
+  expect(url.searchParams.has("threadId")).toBe(false);
+  expect(url.search).toMatch(/&actionId=[0-9a-f-]{36}$/u);
 });
 
 it.each([[], ["--callback-prompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"]])(
@@ -724,7 +727,7 @@ it.each([true, false])(
       };
       const params = new URL(action.authorizationUrl).searchParams;
       expect(params.get("callbackPrompt")).toBe("Build the app");
-      expect(params.get("threadId")).toBe(chatThreadId);
+      expect(params.has("threadId")).toBe(false);
       expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
       expect(params.get("remoteService")).toBe("control");
     }
