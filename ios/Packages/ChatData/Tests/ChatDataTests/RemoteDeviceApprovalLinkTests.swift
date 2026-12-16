@@ -11,6 +11,18 @@ import Testing
     "\(web)/chats/\(thread)?remoteConnectionApproval=\(device)&reason=Check+build+%2B+test+logs&actionId=\(actionID)&callbackPrompt=Continue+checking+logs&threadId=\(thread)"
   let action = try #require(
     ChatRemoteDeviceApprovalAction.parse(url, webURL: web, threadID: thread))
+  #expect(action.service == nil)
+  for scope in ["control", "network", "forward", "exec"] {
+    let scoped = try #require(
+      ChatRemoteDeviceApprovalAction.parse(
+        url + "&remoteService=" + scope, webURL: web, threadID: thread))
+    #expect(scoped.service == (["network", "forward"].contains(scope) ? .network : .control))
+  }
+  for suffix in ["unknown", "", "control&remoteService=network"] {
+    #expect(
+      ChatRemoteDeviceApprovalAction.parse(
+        url + "&remoteService=" + suffix, webURL: web, threadID: thread) == nil)
+  }
   #expect(action.id.uuidString.lowercased() == actionID)
   #expect(action.threadID.uuidString.lowercased() == thread)
   #expect(action.deviceID.uuidString.lowercased() == device)

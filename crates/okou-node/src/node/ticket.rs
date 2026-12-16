@@ -22,8 +22,15 @@ pub const SCOPE_TERMINAL: &str = "svc:terminal";
 pub const SCOPE_SCREEN: &str = "svc:screen";
 pub const SCOPE_TCP: &str = "tcp";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Service {
+    Control,
+    Network,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
+    pub service: Option<Service>,
     pub owner: bool,
     pub sub: String,
     pub scope: Vec<String>,
@@ -82,6 +89,7 @@ struct Payload {
     aud: String,
     sub: String,
     scope: Vec<String>,
+    operations: Option<Vec<String>>,
     exp: u64,
     access_exp: Option<u64>,
     jti: String,
@@ -173,10 +181,39 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         Some(link) if super::policy::is_relay_link(link) => false,
         Some(_) => return Err(TicketError::Invalid),
     };
+    let (service, scope) = match (payload.scope.as_slice(), payload.operations) {
+        ([name], Some(operations))
+            if name == "svc:control"
+                && !operations.is_empty()
+                && operations.iter().all(|op| match op.as_str() {
+                    SCOPE_EXEC => !payload.owner,
+                    SCOPE_SCREEN | SCOPE_TERMINAL => payload.owner,
+                    SCOPE_META | SCOPE_FS | SCOPE_RESOURCES => true,
+                    _ => false,
+                }) =>
+        {
+            (Some(Service::Control), operations)
+        }
+        ([name], Some(operations))
+            if name == "svc:network" && !payload.owner && operations == [SCOPE_TCP] =>
+        {
+            (Some(Service::Network), operations)
+        }
+        (_, None)
+            if !payload
+                .scope
+                .iter()
+                .any(|s| matches!(s.as_str(), "svc:control" | "svc:network")) =>
+        {
+            (None, payload.scope)
+        }
+        _ => return Err(TicketError::Invalid),
+    };
     Ok(TicketClaims {
+        service,
         owner: payload.owner,
         sub: payload.sub,
-        scope: payload.scope,
+        scope,
         exp: payload.exp,
         access_exp: payload.access_exp,
         jti: payload.jti,

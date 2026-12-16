@@ -1515,6 +1515,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         NodeProcessManager.nodeTunnelCapability,
         "node.webrtc.v1",
         "node.resources.v1",
+        "node.service.v1",
         "node.terminal.v1",
       ]))
     // Tunnel clients compare `welcome.nodeId` with the registered host ID.

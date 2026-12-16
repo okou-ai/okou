@@ -10,7 +10,7 @@ import { captureNodeResourceStartup } from "../lib/posthog.ts";
 import { monotonicNow } from "../lib/time.ts";
 import { locale$ } from "./locale.ts";
 import { apiClient$ } from "./api-client.ts";
-import { openTunnel$ } from "./node-tunnel-transport.ts";
+import { openTunnel$, acquireControl$ } from "./node-tunnel-transport.ts";
 import { onDomEventFn, onRef, resetSignal, setLoop } from "./utils.ts";
 
 const snapshot = object({
@@ -88,55 +88,72 @@ const readResources$ = command(
     // when the browser subsequently reports both connected and completed.
     const started = monotonicNow();
     const stages: Partial<Record<TunnelStage, number>> = {};
-    using rtc = prepareTrickle(get(rtcSignaling$), signal);
-    const issued = await accept(
-      get(apiClient$)(nodeTunnelContract).createTicket({
-        query: {
-          rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
-          wake: "resources",
-          rtcSession: rtc?.session,
-        },
-        body: { connectionId: id, services: ["svc:resources"] },
-        fetchOptions: { signal },
-      }),
-      [200, 400, 403, 404, 409, 503],
-      signal,
-      { showErrorToast: false },
-    );
+    const stageTime = (stage: TunnelStage) => {
+      stages[stage] ??= Math.round(monotonicNow() - started);
+    };
+    const control = await set(acquireControl$, id, stageTime, signal);
     signal.throwIfAborted();
-    if (issued.status !== 200) {
-      return false;
+    async function legacy(connectionId: string) {
+      using rtc = prepareTrickle(get(rtcSignaling$), signal);
+      const issued = await accept(
+        get(apiClient$)(nodeTunnelContract).createTicket({
+          query: {
+            rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+            wake: "resources",
+            rtcSession: rtc?.session,
+          },
+          body: { connectionId, services: ["svc:resources"] },
+          fetchOptions: { signal },
+        }),
+        [200, 400, 403, 404, 409, 503],
+        signal,
+        { showErrorToast: false },
+      );
+      signal.throwIfAborted();
+      if (issued.status !== 200) {
+        return false;
+      }
+      const ticket = issued.body;
+      const opened = await set(
+        openTunnel$,
+        connectionId,
+        ticket,
+        {
+          services: ["svc:resources"],
+          rtc,
+          onStage: stageTime,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!("session" in opened)) {
+        return opened.kind === "timeout" || opened.kind === "transport-error";
+      }
+      return {
+        session: opened.session,
+        ticket: ticket.ticket,
+        bundled: !!ticket.grant,
+        release() {
+          opened.session.close("Resource subscription ended");
+        },
+      };
     }
-    const ticket = issued.body;
-    const opened = await set(
-      openTunnel$,
-      id,
-      ticket,
-      {
-        services: ["svc:resources"],
-        rtc,
-        onStage(stage) {
-          stages[stage] ??= Math.round(monotonicNow() - started);
-        },
-      },
-      signal,
-    );
+    const transport = control
+      ? { ...control, bundled: true }
+      : await legacy(id);
     signal.throwIfAborted();
-    if (!("session" in opened)) {
-      return opened.kind === "timeout" || opened.kind === "transport-error";
+    if (typeof transport === "boolean") {
+      return transport;
     }
     const authenticatedMs = Math.round(monotonicNow() - started);
-    const { session } = opened;
-    const close = () => {
-      session.close("Resource subscription ended");
-    };
+    const { session, ticket, release: close } = transport;
     signal.addEventListener("abort", close, { once: true });
     const consume = async () => {
       signal.throwIfAborted();
       const result = await nodeTunnelFetch(session, "svc:resources", {
         method: "GET",
         path: "/v1/resources",
-        ticket: ticket.ticket,
+        ticket,
         headers: { Accept: "text/event-stream" },
         signal,
       });
@@ -150,7 +167,7 @@ const readResources$ = command(
         if (traffic.length === 0) {
           captureNodeResourceStartup({
             stages,
-            bundled: !!ticket.grant,
+            bundled: transport.bundled,
             authenticatedMs,
             firstDataMs: Math.round(at - started),
           });

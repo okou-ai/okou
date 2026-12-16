@@ -8,6 +8,7 @@ import { nodeRequest } from "./pipe-grant";
 import { revokeRemotePipes$ } from "./remote-pipes";
 import {
   NODE_DELEGATE_CAPABILITY,
+  supportsServiceSessions,
   NODE_RESOURCES_CAPABILITY,
   NODE_WEBRTC_CAPABILITY,
   NODE_RENDEZVOUS_CAPABILITY,
@@ -931,6 +932,7 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
   );
   return {
     ownerId: host.userId,
+    serviceSessions: supportsServiceSessions(host.supportedCapabilities),
     managed,
     rendezvous: host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY),
     trickle: host.supportedCapabilities.includes(NODE_TRICKLE_CAPABILITY),
@@ -993,6 +995,7 @@ const availableCommandHosts$ = command(
 );
 
 interface NodeAccessParams {
+  readonly control?: boolean;
   readonly terminal?: boolean;
   readonly orgId: string;
   readonly userId: string;
@@ -1072,6 +1075,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly managed: boolean;
         readonly webRtc: boolean;
         readonly rendezvous: boolean;
+        readonly serviceSessions: boolean;
         readonly trickle: boolean;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -1099,7 +1103,28 @@ export const resolveGrantedNodeAccess$ = command(
     };
     const device = await set(
       serviceDeadline$,
-      { ...params, runId: params.runId ?? undefined },
+      {
+        ...params,
+        runId: params.runId ?? undefined,
+        ...(params.control
+          ? {
+              services: [
+                ...new Set<RemoteService>([
+                  ...params.services,
+                  "exec",
+                  "fs",
+                  ...(host.userId === params.userId
+                    ? ["resources" as const]
+                    : []),
+                  ...(host.userId === params.userId &&
+                  host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY)
+                    ? ["desktop" as const]
+                    : []),
+                ]),
+              ],
+            }
+          : {}),
+      },
       host.connectionGeneration,
       signal,
     );
@@ -1139,6 +1164,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly ownerSession: boolean;
         readonly webRtc: boolean;
         readonly rendezvous: boolean;
+        readonly serviceSessions: boolean;
         readonly trickle: boolean;
       }
     | { readonly status: "not_found" }

@@ -24,6 +24,7 @@ import {
   hostAvailabilityFields,
 } from "./computer-use.service";
 import {
+  supportsServiceSessions,
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
@@ -143,6 +144,9 @@ const sharedDevices$ = command(
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
+          ...(supportsServiceSessions(host.capabilities)
+            ? { serviceSessions: true }
+            : {}),
           ...(!runActive ? browserFeatures(host.capabilities) : {}),
           managed: true,
           services,
@@ -274,6 +278,9 @@ function directoryDevice(
       : undefined;
   return {
     ...remoteDeviceView(row),
+    ...(supported && supportsServiceSessions(row.capabilities ?? [])
+      ? { serviceSessions: true }
+      : {}),
     ...(!runActive ? features : {}),
     ...(managed ? { managed: true as const } : {}),
     ...(includeSharing && (managed || share)

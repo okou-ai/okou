@@ -26,6 +26,9 @@ import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootSignal$, rootVersion$ } from "./root-signal.ts";
 import { detach, Reason, waitLoopUntil } from "./utils.ts";
 
+import { remoteDeviceDirectory$ } from "./remote-device-directory.ts";
+import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
+
 const TICKET_REFRESH_MARGIN_MS = 30_000;
 // Relay attempts wake the node at 0, 2.5 and 6.5 s and give up after 16 s.
 const RELAY_WAKE_WINDOWS_MS = [2500, 4000, 9500] as const;
@@ -84,6 +87,7 @@ const tunnelCache$ = computed((get) => {
 });
 
 export const invalidateNodeTunnels$ = command(({ get, set }) => {
+  get(controlPool$).close();
   const cache$ = get(tunnelCache$);
   for (const entry of get(cache$).values()) {
     entry.session.close("Remote Devices changed");
@@ -174,6 +178,7 @@ export const openTunnel$ = command(
       readonly grant?: NodeTunnelPipeGrant;
     },
     options: {
+      readonly control?: boolean;
       readonly services?: NodeTunnelService[];
       readonly rtc?: ReturnType<typeof prepareTrickle>;
       readonly onStage?: (stage: TunnelStage) => void;
@@ -199,6 +204,7 @@ export const openTunnel$ = command(
           const pipe = await accept(
             get(apiClient$)(nodeTunnelContract).createPipe({
               query: {
+                service: options.control ? "control" : undefined,
                 rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
                 rtcSession,
               },
@@ -356,6 +362,99 @@ const resolveTunnel$ = command(
   },
 );
 
+const controlPool$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  get(rootVersion$);
+  return createControlPool(now);
+});
+
+export const acquireControl$ = command(
+  async (
+    { get, set },
+    connectionId: string,
+    onStage: ((stage: TunnelStage) => void) | undefined,
+    signal: AbortSignal,
+  ) => {
+    const devices = await get(remoteDeviceDirectory$);
+    signal.throwIfAborted();
+    if (
+      !devices.some((device) => {
+        return (
+          device.serviceSessions &&
+          device.connections.some((connection) => {
+            return connection.id === connectionId;
+          })
+        );
+      })
+    ) {
+      return;
+    }
+    const services: NodeTunnelService[] = [
+      "svc:meta",
+      "svc:fs",
+      "svc:resources",
+    ];
+    const api = get(apiClient$)(nodeTunnelContract);
+    const signaling = get(rtcSignaling$);
+    return await get(controlPool$).acquire(
+      connectionId,
+      signal,
+      async (owner, existing) => {
+        using rtc = existing ? undefined : prepareTrickle(signaling, owner);
+        const issued = await accept(
+          api.createTicket({
+            body: { connectionId, services },
+            query: {
+              service: "control",
+              wake: existing ? undefined : "resources",
+              rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+              rtcSession: rtc?.session,
+            },
+            fetchOptions: { signal: owner },
+          }),
+          [200, 400, 403, 404, 409, 503],
+          owner,
+          { showErrorToast: false },
+        );
+        owner.throwIfAborted();
+        if (issued.status !== 200 || issued.body.service !== "control") {
+          throw new Error("Control ticket refused");
+        }
+        const { ticket, ticketExp, nodeId } = issued.body;
+        if (existing) {
+          if (existing.session.welcome.nodeId !== nodeId) {
+            throw new Error("Control host changed");
+          }
+          await existing.session.reauth(ticket);
+          return { ...existing, ticket, ticketExp };
+        }
+        let direct = true;
+        const opened = await set(
+          openTunnel$,
+          connectionId,
+          issued.body,
+          {
+            control: true,
+            services,
+            rtc,
+            onStage(stage) {
+              if (stage === "relay") {
+                direct = false;
+              }
+              onStage?.(stage);
+            },
+          },
+          owner,
+        );
+        if (!("session" in opened)) {
+          throw new Error("Control session failed");
+        }
+        return { session: opened.session, direct, ticket, ticketExp };
+      },
+    );
+  },
+);
+
 /** Sends one `svc:fs` GET and returns the decoded JSON body. */
 const requestNodeFs$ = command(
   async (
@@ -364,6 +463,33 @@ const requestNodeFs$ = command(
     path: string,
     signal: AbortSignal,
   ): Promise<NodeTunnelOutcome<unknown>> => {
+    const [control] = await Promise.allSettled([
+      set(acquireControl$, connectionId, undefined, signal),
+    ]);
+    signal.throwIfAborted();
+    if (control.status === "rejected") {
+      return { kind: "transport-error" };
+    }
+    if (control.value) {
+      const { session, ticket, release } = control.value;
+      const fetched = await fetchNodeJsonWithin(
+        session,
+        path,
+        ticket,
+        signal,
+      ).finally(release);
+      signal.throwIfAborted();
+      if (fetched === TIMED_OUT) {
+        return { kind: "timeout" };
+      }
+      if (fetched.status === "rejected") {
+        return { kind: "transport-error" };
+      }
+      const { status, body } = fetched.value;
+      return status === 200
+        ? { kind: "ok", value: body }
+        : { kind: "node-error", status, code: errorCode(body) };
+    }
     let allowReuse = true;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const resolved = await set(

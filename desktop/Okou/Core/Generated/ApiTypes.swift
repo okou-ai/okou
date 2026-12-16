@@ -629,6 +629,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let desktopUpdateRequired: Bool?
     public let unifiedAccess: Bool?
     public let batchAccess: Bool?
+    public let serviceSessions: Bool?
     public let services: [ServicesElement]?
     public let resourcePolicy: ResourcePolicy?
 
@@ -646,6 +647,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       desktopUpdateRequired: Bool? = nil,
       unifiedAccess: Bool? = nil,
       batchAccess: Bool? = nil,
+      serviceSessions: Bool? = nil,
       services: [ServicesElement]? = nil,
       resourcePolicy: ResourcePolicy? = nil
     ) {
@@ -662,6 +664,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.desktopUpdateRequired = desktopUpdateRequired
       self.unifiedAccess = unifiedAccess
       self.batchAccess = batchAccess
+      self.serviceSessions = serviceSessions
       self.services = services
       self.resourcePolicy = resourcePolicy
     }
@@ -680,6 +683,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case desktopUpdateRequired = "desktopUpdateRequired"
       case unifiedAccess = "unifiedAccess"
       case batchAccess = "batchAccess"
+      case serviceSessions = "serviceSessions"
       case services = "services"
       case resourcePolicy = "resourcePolicy"
     }
@@ -707,6 +711,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         Bool.self, forKey: .desktopUpdateRequired)
       unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
       batchAccess = try container.decodeIfPresent(Bool.self, forKey: .batchAccess)
+      serviceSessions = try container.decodeIfPresent(Bool.self, forKey: .serviceSessions)
       services = try container.decodeIfPresent([ServicesElement].self, forKey: .services)
       resourcePolicy = try container.decodeIfPresent(ResourcePolicy.self, forKey: .resourcePolicy)
     }
@@ -726,6 +731,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(desktopUpdateRequired, forKey: .desktopUpdateRequired)
       try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
       try container.encodeIfPresent(batchAccess, forKey: .batchAccess)
+      try container.encodeIfPresent(serviceSessions, forKey: .serviceSessions)
       try container.encodeIfPresent(services, forKey: .services)
       try container.encodeIfPresent(resourcePolicy, forKey: .resourcePolicy)
     }

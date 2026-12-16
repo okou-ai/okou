@@ -1243,7 +1243,7 @@ describe("Native Computer Use session authentication", () => {
         { service: "fs", action: "deny", expiresAt: null },
         { service: "forward", action: "allow", expiresAt: null },
       ]),
-      resourcePolicy: { action: "ask", expiresAt: null },
+      resourcePolicy: { action: "allow", expiresAt },
     });
     mockNow(start + 3_600_001);
     await expect(list()).resolves.toMatchObject({

@@ -438,12 +438,15 @@ export function publishComputerUseAccessChangedSafely(
 
 /** Notify an online host immediately when its access or credential is revoked. */
 export function publishComputerUseAccessRevokedSafely(
-  target: ComputerUseHostTarget & { readonly agentsOnly?: boolean },
+  target: ComputerUseHostTarget & {
+    readonly agentsOnly?: boolean;
+    readonly service?: "control" | "network";
+  },
 ): void {
   publishComputerUseHostEventSafely(
     target,
     computerUseAccessRevokedEvent,
-    target.agentsOnly ? "agents" : null,
+    target.agentsOnly ? (target.service ?? "agents") : null,
     "Unable to publish computer-use access revocation",
   );
 }

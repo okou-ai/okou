@@ -725,8 +725,7 @@ it.each([true, false])(
       const params = new URL(action.authorizationUrl).searchParams;
       expect(params.get("callbackPrompt")).toBe("Build the app");
       expect(params.get("threadId")).toBe(chatThreadId);
-      expect(params.get("remoteServiceApproval")).toBe(desktopConnectionId);
-      expect(params.has("remoteConnectionApproval")).toBe(false);
+      expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
       expect(params.get("remoteService")).toBe("control");
     }
   },
@@ -775,8 +774,7 @@ it.each(["network", "forward"])(
     };
     const params = new URL(action.authorizationUrl).searchParams;
     expect(params.get("remoteService")).toBe("network");
-    expect(params.get("remoteServiceApproval")).toBe(desktopConnectionId);
-    expect(params.has("remoteConnectionApproval")).toBe(false);
+    expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
   },
 );
 

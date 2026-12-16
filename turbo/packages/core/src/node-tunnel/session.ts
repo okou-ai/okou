@@ -66,7 +66,10 @@ export interface NodeTunnelSession {
   readonly closed: Promise<string>;
   openStream(
     target: string,
-    options?: NodeActivityLabels & { readonly signal?: AbortSignal },
+    options?: NodeActivityLabels & {
+      readonly signal?: AbortSignal;
+      readonly pairId?: string;
+    },
   ): Promise<NodeTunnelStream>;
   /** Round trip to the node, including both legs of a relay connection. */
   ping(): Promise<number>;
@@ -239,7 +242,10 @@ class TunnelSessionImpl implements NodeTunnelSession {
 
   async openStream(
     target: string,
-    options: NodeActivityLabels & { readonly signal?: AbortSignal } = {},
+    options: NodeActivityLabels & {
+      readonly signal?: AbortSignal;
+      readonly pairId?: string;
+    } = {},
   ): Promise<NodeTunnelStream> {
     options.signal?.throwIfAborted();
 
@@ -269,7 +275,11 @@ class TunnelSessionImpl implements NodeTunnelSession {
     channel.onClose(cleanup);
     try {
       signal?.throwIfAborted();
-      await channel.sendHeader({ target, ...definedLabels(options) });
+      await channel.sendHeader({
+        target,
+        pairId: options.pairId,
+        ...definedLabels(options),
+      });
       const reply = await channel.readHeader();
       if (reply.type === "error") throw controlError(reply);
       if (reply.type !== "opened")

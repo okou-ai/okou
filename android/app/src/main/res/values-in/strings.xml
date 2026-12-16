@@ -149,6 +149,7 @@
     <string name="conversation_action_unavailable_title">Tindakan tidak tersedia</string>
     <string name="conversation_action_unavailable_description">Tindakan ini bukan milik chat ini atau sudah tidak valid.</string>
     <string name="chat_remote_access">Akses perangkat jarak jauh</string>
+    <string name="chat_remote_service_control">Kendalikan komputer ini</string>
     <string name="chat_remote_service_exec">Jalankan perintah</string>
     <string name="chat_remote_service_fs">Akses file</string>
     <string name="chat_remote_service_forward">Teruskan port TCP apa pun yang dapat dijangkau</string>

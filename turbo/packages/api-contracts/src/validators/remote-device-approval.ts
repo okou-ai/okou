@@ -107,27 +107,18 @@ export const remoteDeviceApprovalSchema = object({
   reason: string().trim().min(1).max(500),
 });
 
-// Older iOS readers ignore remoteService and submit a device-wide approval.
-// A scoped request must never be recognized by that parser.
-export const scopedApprovalKey = "remoteServiceApproval";
+// Keep the existing chat action key. Installed iOS clients confirm device access.
 export const deviceApprovalKey = "remoteConnectionApproval";
 
 export function parseApprovalParams(params: URLSearchParams) {
-  const scoped = params.has(scopedApprovalKey);
-  const key = scoped ? scopedApprovalKey : deviceApprovalKey;
-  const service = params.get("remoteService") ?? undefined;
   if (
-    (scoped && params.has(deviceApprovalKey)) ||
-    params.getAll(key).length !== 1 ||
-    params.getAll("remoteService").length > 1 ||
-    (scoped
-      ? !computerServiceSchema.safeParse(service).success
-      : service !== undefined &&
-        !remoteServiceSchema.safeParse(service).success)
+    params.getAll(deviceApprovalKey).length !== 1 ||
+    params.getAll("remoteService").length > 1
   )
     return undefined;
+  const service = params.get("remoteService") ?? undefined;
   const parsed = remoteDeviceApprovalSchema.safeParse({
-    deviceId: params.get(key)?.toLowerCase(),
+    deviceId: params.get(deviceApprovalKey)?.toLowerCase(),
     actionId: params.get("actionId")?.toLowerCase(),
     reason: params.get("reason"),
     service,

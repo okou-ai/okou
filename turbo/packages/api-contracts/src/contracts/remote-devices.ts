@@ -90,6 +90,7 @@ const directoryDevice = device.extend({
   desktopUpdateRequired: literal(true).optional(),
   unifiedAccess: boolean().optional(),
   batchAccess: boolean().optional(),
+  serviceSessions: boolean().optional(),
   services: array(servicePolicy).optional(),
 });
 // Installed directory readers decode a closed set of service names.

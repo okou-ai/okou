@@ -3,7 +3,6 @@ import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devic
 import {
   currentServiceAction,
   parseApprovalParams,
-  scopedApprovalKey,
   deviceApprovalKey,
   remoteApprovalScope,
   type ApprovalService,
@@ -59,11 +58,7 @@ export function parseRemoteDeviceApprovalUrl(
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<RemoteDeviceApprovalDescriptor> {
   const threadId = url.pathname.match(/^\/chats\/([^/]+)$/u)?.[1];
-  if (
-    !threadId ||
-    (!url.searchParams.has(deviceApprovalKey) &&
-      !url.searchParams.has(scopedApprovalKey))
-  ) {
+  if (!threadId || !url.searchParams.has(deviceApprovalKey)) {
     return { status: "unrelated" };
   }
   const parsed = parseApprovalParams(url.searchParams);
@@ -252,10 +247,7 @@ export function createRemoteDeviceApprovalRegistry() {
 export const remoteDeviceApprovalLink$ = computed((get) => {
   const threadId = get(currentLeftThread$)?.threadId;
   const params = get(searchParams$);
-  if (
-    !threadId ||
-    (!params.has(deviceApprovalKey) && !params.has(scopedApprovalKey))
-  ) {
+  if (!threadId || !params.has(deviceApprovalKey)) {
     return null;
   }
   const link = parseTrustedPlatformLink(
@@ -297,7 +289,6 @@ export const closeRemoteDeviceApprovalLink$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));
   for (const key of [
     deviceApprovalKey,
-    scopedApprovalKey,
     "remoteService",
     "reason",
     "actionId",

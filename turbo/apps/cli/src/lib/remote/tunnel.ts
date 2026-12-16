@@ -68,16 +68,24 @@ export async function openSandboxTunnel(
 }
 
 export async function openCliTunnel(options: {
+  readonly service?: "control" | "network";
   readonly connectionId: string;
   readonly services: NodeTunnelService[];
   readonly log?: (message: string) => void;
   /** Window of each relay attempt; `RELAY_WINDOWS_MS` unless given. */
   readonly relayWindowsMs?: readonly number[];
 }): Promise<CliTunnel> {
-  const issued = await createNodeTunnelTicket({
-    connectionId: options.connectionId,
-    services: options.services,
-  });
+  async function authorize() {
+    const body = {
+      connectionId: options.connectionId,
+      services: options.services,
+    };
+    const issued = await createNodeTunnelTicket(body, options.service);
+    if (issued.service !== options.service)
+      throw new Error("Service session negotiation failed");
+    return issued;
+  }
+  const issued = await authorize();
   const ticket = issued.ticket;
   const base = {
     expectedNodeId: issued.nodeId,
@@ -90,10 +98,15 @@ export async function openCliTunnel(options: {
     ticket,
     ...(runId ? { dial: dialGuestRelay(runId) } : {}),
     requestPipe: () => {
-      return createNodeTunnelPipe({
-        connectionId: options.connectionId,
-        ...(issued.managed ? { services: options.services } : {}),
-      });
+      return createNodeTunnelPipe(
+        {
+          connectionId: options.connectionId,
+          ...(issued.managed || options.service
+            ? { services: options.services }
+            : {}),
+        },
+        options.service,
+      );
     },
     windowsMs: options.relayWindowsMs ?? RELAY_WINDOWS_MS,
     // The CLI command owns no cancellation; its process exit ends the open.
@@ -105,17 +118,7 @@ export async function openCliTunnel(options: {
     },
   });
 
-  return manageTunnel(
-    session,
-    issued,
-    () => {
-      return createNodeTunnelTicket({
-        connectionId: options.connectionId,
-        services: options.services,
-      });
-    },
-    options.log,
-  );
+  return manageTunnel(session, issued, authorize, options.log);
 }
 
 function manageTunnel(

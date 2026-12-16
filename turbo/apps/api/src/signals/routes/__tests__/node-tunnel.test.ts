@@ -253,6 +253,111 @@ describe("node tunnel routes", () => {
       [404],
     );
   });
+  it("keeps legacy operations for old clients and pairs private streams without a second wake", async () => {
+    const owner = member();
+    const hosts = createComputerUseBddApi(context);
+    const { connection } = await hosts.startComputerUseHost(owner, {
+      rendezvous: true,
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.resources.v1",
+        "node.service.v1",
+        "node.screen.v2",
+        "node.terminal.v1",
+      ],
+    });
+    const { body: credentials } = await hosts.rendezvous(connection);
+    const connectionId = connection.hostId;
+    const prefix =
+      "/v1/nodes/" + connectionId + "/" + connection.connectionGeneration + "/";
+    const events: unknown[] = [];
+    server.use(
+      http.get("*" + prefix + "presence", () => {
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*" + prefix + "event", async ({ request }) => {
+        const bytes = Buffer.from(await request.text(), "base64url");
+        const decrypt = createDecipheriv(
+          "aes-256-gcm",
+          Buffer.from(credentials.key, "base64url"),
+          bytes.subarray(0, 12),
+          { authTagLength: 16 },
+        );
+        decrypt.setAuthTag(bytes.subarray(-16));
+        events.push(
+          JSON.parse(
+            Buffer.concat([
+              decrypt.update(bytes.subarray(12, -16)),
+              decrypt.final(),
+            ]).toString(),
+          ),
+        );
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const services: NodeTunnelService[] = [
+      "svc:meta",
+      "svc:fs",
+      "svc:resources",
+    ];
+    const body = { connectionId, services };
+    const legacy = await accept(
+      nodeTunnelApi.createTicket({ headers, body }),
+      [200],
+    );
+    expect(decodeSegment(legacy.body.ticket.split(".")[1])).toMatchObject({
+      scope: services,
+    });
+    await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        body,
+        query: { service: "network" },
+      }),
+      [403],
+    );
+    const issued = await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        body,
+        query: { service: "control", wake: "resources" },
+      }),
+      [200],
+    );
+    expect(issued.body.service).toBe("control");
+    expect(decodeSegment(issued.body.ticket.split(".")[1])).toMatchObject({
+      scope: ["svc:control"],
+      operations: [...services, "svc:terminal", "svc:screen"],
+      owner: true,
+    });
+    const sessionId = randomUUID();
+    const pair = await accept(
+      nodeTunnelApi.pairStream({
+        headers,
+        body: { connectionId, sessionId, operation: "terminal" },
+      }),
+      [200],
+    );
+    expect(events).toEqual([
+      expect.objectContaining({ name: "pipeWake" }),
+      expect.objectContaining({
+        name: "pairStream",
+        data: {
+          ticketId:
+            owner.orgId +
+            ":" +
+            owner.userId +
+            ":owner/" +
+            sessionId +
+            "/svc:terminal/" +
+            pair.body.pairId,
+          pairingKey: pair.body.pairingKey,
+        },
+      }),
+    ]);
+  });
+
   it("authenticates a generation, checks socket presence and encrypts its private wake", async () => {
     const owner = member();
     const hosts = createComputerUseBddApi(context);
@@ -391,6 +496,14 @@ describe("node tunnel routes", () => {
           }),
         ],
       }),
+    );
+    await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:fs"] },
+      }),
+      [409],
     );
     const desktop = await accept(
       nodeTunnelApi.openDesktop({

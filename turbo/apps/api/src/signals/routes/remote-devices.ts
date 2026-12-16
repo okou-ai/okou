@@ -1,3 +1,4 @@
+import { supportsServiceSessions } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   reverificationDenied$,
   verificationRequired,
@@ -148,11 +149,12 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   // Installed iOS only displays Off, Always or a single deadline. A partial
   // grant must not look like Always or offer a device-wide approval (#56083).
   const ios = get(request$).header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_IOS;
-  const visible = ios
-    ? devices.filter(({ batchAccess, unifiedAccess }) => {
-        return !batchAccess || unifiedAccess;
-      })
-    : devices;
+  const visible =
+    ios && get(request$).header("X-Okou-Service-Access") !== "1"
+      ? devices.filter(({ batchAccess, unifiedAccess }) => {
+          return !batchAccess || unifiedAccess;
+        })
+      : devices;
   return {
     status: 200 as const,
     body: { devices: visible.map(directoryItem) },
@@ -253,6 +255,7 @@ const notifyDesktopHostsAccessChanged$ = command(
       readonly owner: RemoteDeviceOwner;
       readonly deviceId: string;
       readonly revoked: boolean;
+      readonly services: readonly string[];
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -282,7 +285,18 @@ const notifyDesktopHostsAccessChanged$ = command(
         connectionGeneration: host.connectionGeneration,
       };
       if (input.revoked) {
-        publishComputerUseAccessRevokedSafely({ ...target, agentsOnly: true });
+        const network = input.services.includes("forward");
+        const control = input.services.some((service) => {
+          return service !== "forward";
+        });
+        publishComputerUseAccessRevokedSafely({
+          ...target,
+          agentsOnly: true,
+          ...(supportsServiceSessions(host.supportedCapabilities) &&
+          network !== control
+            ? { service: network ? ("network" as const) : ("control" as const) }
+            : {}),
+        });
       }
       publishComputerUseAccessChangedSafely(target);
     }
@@ -358,6 +372,7 @@ const applyServiceChange$ = command(
         owner,
         deviceId,
         revoked: !changed.managed && changed.revoked,
+        services: changed.services,
       },
       signal,
     );

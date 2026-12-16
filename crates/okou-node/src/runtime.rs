@@ -431,6 +431,7 @@ pub fn supported_capabilities() -> Vec<String> {
         "node.delegate.v1".to_string(),
         "node.terminal.v1".to_string(),
         "node.resources.v1".to_string(),
+        "node.service.v1".to_string(),
     ]
 }
 

@@ -16,9 +16,11 @@ class RemoteDeviceApprovalUrlTest {
     private val context = ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
 
     @Test
-    fun connectionApprovalSupportsAllFiveRemoteServicesAndNormalizesIds() {
+    fun connectionApprovalSupportsScopedAndLegacyServicesAndNormalizesIds() {
         val cases =
             listOf(
+                "control" to RemoteDeviceService.CONTROL,
+                "network" to RemoteDeviceService.NETWORK,
                 "exec" to RemoteDeviceService.EXEC,
                 "fs" to RemoteDeviceService.FS,
                 "forward" to RemoteDeviceService.FORWARD,

@@ -208,14 +208,22 @@ function listenWorker(
   });
 }
 
-interface DesktopOptions {
-  readonly authorization: NodeTunnelTicket;
-  readonly rtc?: PreparedRtc;
-  readonly grant: NodeTunnelPipeGrant;
+type DesktopOptions = (
+  | {
+      readonly authorization: NodeTunnelTicket;
+      readonly rtc?: PreparedRtc;
+      readonly grant: NodeTunnelPipeGrant;
+    }
+  | {
+      readonly paired: Awaited<ReturnType<typeof openBrowserService>> & {
+        close(): void;
+      };
+    }
+) & {
   readonly pairingKey: string;
   readonly resolution: CaptureHeight;
   readonly watching: boolean;
-}
+};
 
 export async function runDesktopClient(
   options: DesktopOptions,
@@ -226,23 +234,27 @@ export async function runDesktopClient(
 ) {
   let failure: DesktopPhase = "connectionFailed";
   async function run() {
-    const { session, stream, direct } = await openBrowserService({
-      ...options,
-      version,
-      target: "svc:screen",
-      signal: lifetime,
-    });
+    const { session, stream, direct } =
+      "paired" in options
+        ? options.paired
+        : await openBrowserService({
+            ...options,
+            version,
+            target: "svc:screen",
+            signal: lifetime,
+          });
+    const close = () => {
+      if ("paired" in options) {
+        options.paired.close();
+      } else {
+        session.close();
+      }
+    };
     if (lifetime.aborted) {
-      session.close();
+      close();
       return;
     }
-    lifetime.addEventListener(
-      "abort",
-      () => {
-        session.close();
-      },
-      { once: true },
-    );
+    lifetime.addEventListener("abort", close, { once: true });
     failure = "nativeUnavailable";
     const secure = await secureDesktopStream(
       stream,
@@ -252,7 +264,9 @@ export async function runDesktopClient(
     const { resolution } = options;
     const { flags, codec, width, height, localCursor } = await negotiate(
       secure,
-      direct,
+      // Grouped sessions carry encoded frames in their encrypted stream.
+      // A dedicated RTP negotiation would create a second peer connection.
+      direct && !("paired" in options),
       resolution,
     );
     lifetime.throwIfAborted();

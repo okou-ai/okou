@@ -61,14 +61,14 @@ function serviceTargets(
   includeResources: boolean,
 ) {
   const batch = service === "all" || service === "mac";
-  // The original Node grant never included resource snapshots or
-  // screen sharing for recipients of a shared connection.
+  // Installed iOS confirms the entire device. Include only operations
+  // available to this recipient, preserving denials and longer grants.
   const legacyNode = service === "ios-connection";
   const control = service === "control";
   const targets = batch
     ? remoteServiceSchema.options
     : legacyNode
-      ? ["exec", "fs", "forward", ...(includeDesktop ? ["desktop"] : [])]
+      ? availableServices(includeDesktop, includeResources)
       : control
         ? availableServices(includeDesktop, includeResources).filter((item) => {
             return remoteServiceGroup(item) === "control";

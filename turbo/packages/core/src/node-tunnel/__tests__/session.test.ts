@@ -1,3 +1,4 @@
+import { createControlPool } from "../control-pool";
 import { describe, expect, it } from "vitest";
 import { openRelayTunnel } from "../index";
 import {
@@ -113,6 +114,80 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   }
   return out;
 }
+
+describe("Control session ownership", () => {
+  it("coalesces simultaneous opens and keeps sibling streams alive when one view closes", async () => {
+    const pool = createControlPool(() => 0);
+    let dials = 0;
+    const open = async () => {
+      dials++;
+      const session = await start(
+        fakeNode((stream) => {
+          return stream.accept();
+        }),
+      );
+      return { session, direct: false, ticket: "ticket", ticketExp: 1000 };
+    };
+    const terminal = new AbortController();
+    const desktop = new AbortController();
+    const resources = new AbortController();
+    const requests = [terminal, desktop, resources].map((owner) => {
+      return pool.acquire(NODE_ID, owner.signal, open);
+    });
+    terminal.abort();
+    await expect(requests[0]).rejects.toMatchObject({ name: "AbortError" });
+    const screen = await requests[1];
+    const stats = await requests[2];
+    if (!screen || !stats) throw new Error("Missing shared session");
+    expect(dials).toBe(1);
+    expect(screen.session).toBe(stats.session);
+    const stream = await screen.session.openStream("svc:fs", {
+      signal: desktop.signal,
+    });
+    desktop.abort();
+    screen.release();
+    await expect(stream.readable.getReader().read()).rejects.toThrow();
+    const sibling = await stats.session.openStream("svc:meta");
+    sibling.reset("cancelled", "Done");
+    stats.release();
+    await stats.session.closed;
+    const next = await pool.acquire(NODE_ID, resources.signal, open);
+    expect(dials).toBe(2);
+    next.release();
+  });
+  it("evicts failed negotiations and coalesces reauthorization without redialing", async () => {
+    let time = 0;
+    const pool = createControlPool(() => time);
+    const { signal } = new AbortController();
+    await expect(
+      pool.acquire(NODE_ID, signal, () => {
+        return Promise.reject(new Error("denied"));
+      }),
+    ).rejects.toThrow("denied");
+    const session = await start(fakeNode());
+    const first = await pool.acquire(NODE_ID, signal, async () => {
+      return { session, direct: true, ticket: "first", ticketExp: 100 };
+    });
+    time = 75000;
+    let refreshes = 0;
+    const refresh = () => {
+      return pool.acquire(NODE_ID, signal, async (_, active) => {
+        if (!active) throw new Error("Unexpected dial");
+        refreshes++;
+        await active.session.reauth("second");
+        return { ...active, ticket: "second", ticketExp: 500 };
+      });
+    };
+    const leases = await Promise.all([refresh(), refresh()]);
+    expect(refreshes).toBe(1);
+    first.release();
+    for (const lease of leases) {
+      expect(lease.ticket).toBe("second");
+      lease.release();
+    }
+    await session.closed;
+  });
+});
 
 describe("remote tunnel routing", () => {
   const grant = {

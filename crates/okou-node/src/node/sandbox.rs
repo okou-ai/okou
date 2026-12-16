@@ -493,6 +493,7 @@ mod tests {
                 write_json(
                     &mut stream,
                     &OpenPayload {
+                        pair_id: None,
                         target,
                         reason: None,
                         thread_id: None,
@@ -519,6 +520,7 @@ mod tests {
 
     fn test_claims(scope: &str, exp: u64) -> TicketClaims {
         TicketClaims {
+            service: None,
             owner: false,
             sub: "org_1:user_1".into(),
             scope: vec![scope.into()],

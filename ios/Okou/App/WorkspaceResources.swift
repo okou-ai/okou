@@ -201,6 +201,7 @@ final class WorkspaceResources {
 final class RemoteDeviceResources {
   enum Mutation: Sendable {
     case policy(ChatRemoteDevices.Policy, UUID)
+    case control(ChatRemoteDevices.Policy?, UUID)
     case rename(UUID, String)
     case delete(UUID)
   }
@@ -252,6 +253,7 @@ final class RemoteDeviceResources {
     let task = Task { @MainActor [service] in
       switch mutation {
       case .policy(let policy, let id): try await service.setPolicy(policy, deviceID: id)
+      case .control(let policy, let id): try await service.setControl(policy, deviceID: id)
       case .rename(let id, let name): try await service.rename(deviceID: id, displayName: name)
       case .delete(let id): try await service.delete(deviceID: id)
       }
@@ -279,7 +281,9 @@ final class RemoteDeviceResources {
 
   func approve(_ action: ChatRemoteDeviceApprovalAction) async throws {
     guard !closed else { throw CancellationError() }
-    try await service.approve(deviceID: action.deviceID, threadID: action.threadID)
+    guard let device = try await graph.get(directory).value.first(where: { $0.id == action.deviceID })
+    else { throw CancellationError() }
+    try await service.approve(action, on: device)
     try Task.checkCancellation()
     refresh()
   }

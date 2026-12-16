@@ -1,7 +1,6 @@
 import { org$ } from "./org.ts";
 import { reverify$ } from "./reverification.ts";
 import {
-  readDirectoryItem,
   computerServicePolicy,
   currentServiceAction,
 } from "@okouai/api-contracts/validators/remote-device-approval";
@@ -27,7 +26,12 @@ import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef, setLoop, onDomEventFn } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
 
-const revision$ = state(0);
+import {
+  remoteDeviceDirectory$,
+  directoryRevision$ as revision$,
+  invalidateRemoteDeviceDirectory$,
+} from "./remote-device-directory.ts";
+export { remoteDeviceDirectory$, invalidateRemoteDeviceDirectory$ };
 // Browsers cannot schedule a single timeout beyond this delay. The open
 // composer schedules the remaining time again if the grant is still active.
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -182,12 +186,6 @@ export const closeDeviceDetails$ = command(({ get, set }) => {
   set(updateSearchParams$, params);
 });
 
-export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
-  set(revision$, (current) => {
-    return current + 1;
-  });
-});
-
 export const subscribeRemoteDevicesChanged$ = command(
   ({ set }, signal: AbortSignal) => {
     set(
@@ -229,19 +227,6 @@ export const mountRemoteDeviceDirectory$ = onRef(
     );
   }),
 );
-
-export const remoteDeviceDirectory$ = computed(async (get) => {
-  const session = get(authenticatedSessionKey$);
-  get(revision$);
-  if (!session) {
-    return [];
-  }
-  const { body } = await accept(
-    get(apiClient$)(remoteDevicesContract).list(),
-    [200],
-  );
-  return body.devices.map(readDirectoryItem);
-});
 
 // Use the unfiltered directory. Search results, phone connections and
 // computers shared with this member do not determine their allowance.

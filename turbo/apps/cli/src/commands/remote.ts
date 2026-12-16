@@ -1,7 +1,7 @@
 import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
 import { nodeTunnelServicesSchema } from "@okouai/api-contracts/contracts/node-tunnel";
 import { delegateNodePipe } from "../lib/api/domains/node-tunnel";
-import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
+
 import { REMOTE_GUIDE } from "./remote-guide";
 import { randomUUID } from "node:crypto";
 import { isIPv6, type Server } from "node:net";
@@ -13,7 +13,6 @@ import {
   computerServiceSchema,
   remoteApprovalScope,
   remoteDeviceApprovalSchema,
-  scopedApprovalKey,
   deviceApprovalKey,
   type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
@@ -28,7 +27,11 @@ import {
   DEFAULT_TRANSFER_MAX_BYTES,
 } from "../lib/remote/job";
 import { getPlatformOrigin } from "../lib/platform-url";
-import { runRemoteDaemonProcess } from "../lib/remote/daemon";
+import {
+  runRemoteDaemonProcess,
+  requestDaemon,
+  resourceSnapshot,
+} from "../lib/remote/daemon";
 import { contextService, acpContextService } from "../lib/remote/agent-context";
 import { publishSandbox } from "../lib/remote/sandbox-node";
 import {
@@ -82,6 +85,7 @@ async function readDirectory(inspect?: string) {
     } = readDirectoryItem(item);
     return {
       id,
+      serviceSessions: item.serviceSessions,
       kind: connection.kind,
       displayName: connection.displayName,
       lastSeenAt: connection.lastSeenAt,
@@ -237,6 +241,15 @@ function displayAccess(device: ResolvedConnection) {
   return device.accessExpiresAt
     ? "Allowed until " + device.accessExpiresAt
     : "Always";
+}
+
+function daemonService(connection: ResolvedConnection) {
+  if (!connection.serviceSessions) return {};
+  return {
+    service: connection.sharedWithMe
+      ? ("shared-control" as const)
+      : ("control" as const),
+  };
 }
 
 function describeConnection(device: ResolvedConnection) {
@@ -494,37 +507,29 @@ export function createRemoteCommand(): Command {
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "resources");
           assertCapability("computer-use:shell:write", "Remote resources");
-          const tunnel = await openCliTunnel({
-            connectionId: resolved.id,
-            services: ["svc:resources"],
-          });
-          try {
-            const response = await nodeTunnelFetch(
-              tunnel.session,
-              "svc:resources",
-              {
-                method: "GET",
-                path: "/v1/resources",
-                ticket: tunnel.ticket(),
+          const snapshot = async () => {
+            if (resolved.serviceSessions)
+              return requestDaemon(resolved.id, {
+                type: "resources",
                 reason: options.reason,
-                ...tunnel.thread,
-                signal: AbortSignal.timeout(15_000),
-              },
-            );
-            if (response.status !== 200)
-              throw new Error(
-                "Node resources unavailable (HTTP " + response.status + ").",
-              );
-            console.log(
-              JSON.stringify(
-                await response.json(),
-                null,
-                options.json ? undefined : 2,
-              ),
-            );
-          } finally {
-            tunnel.close("Resource snapshot complete");
-          }
+              });
+            const tunnel = await openCliTunnel({
+              connectionId: resolved.id,
+              services: ["svc:resources"],
+            });
+            try {
+              return await resourceSnapshot(tunnel, options.reason);
+            } finally {
+              tunnel.close("Resource snapshot complete");
+            }
+          };
+          console.log(
+            JSON.stringify(
+              await snapshot(),
+              null,
+              options.json ? undefined : 2,
+            ),
+          );
         },
       ),
     );
@@ -640,10 +645,7 @@ export function createRemoteCommand(): Command {
             `/chats/${chatThreadId}`,
             await getPlatformOrigin(),
           );
-          url.searchParams.set(
-            service ? scopedApprovalKey : deviceApprovalKey,
-            device.id,
-          );
+          url.searchParams.set(deviceApprovalKey, device.id);
           if (service) url.searchParams.set("remoteService", service);
           url.searchParams.set("reason", action.reason);
           url.searchParams.set("actionId", action.actionId);
@@ -769,6 +771,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             assertCapability("computer-use:shell:write", "Desktop remote exec");
             const outcome = await runDesktopRemoteExec({
               connectionId: resolved.id,
+              ...daemonService(resolved),
               command: resolvedCommand,
               cwd: options.cwd,
               reason: options.reason,
@@ -822,6 +825,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             );
             await runDesktopRemoteRsync({
               connectionId: resolved.id,
+              ...daemonService(resolved),
               direction: "upload",
               sourcePath: localPath,
               destinationPath: remotePath,
@@ -872,6 +876,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             );
             await runDesktopRemoteRsync({
               connectionId: resolved.id,
+              ...daemonService(resolved),
               direction: "download",
               sourcePath: remotePath,
               destinationPath: localPath,
@@ -1007,6 +1012,18 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             );
           }
           assertCapability("computer-use:shell:write", "Desktop remote pipe");
+          if (resolved.serviceSessions) {
+            await requestDaemon(
+              resolved.id,
+              { type: "forward", port, address, reason: options.reason },
+              () => {
+                log(
+                  `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
+                );
+              },
+            );
+            return;
+          }
           const tunnel = await openCliTunnel({
             connectionId: resolved.id,
             services: ["tcp"],
@@ -1181,9 +1198,10 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       "Internal detached relay daemon for a remote Desktop connection",
     )
     .argument("<connection-id>", "Desktop connection ID")
+    .argument("[service]", "Service session")
     .action(
-      withErrorHandler(async (connectionId: string) => {
-        await runRemoteDaemonProcess(connectionId);
+      withErrorHandler(async (connectionId: string, service?: string) => {
+        await runRemoteDaemonProcess(connectionId, service);
       }),
     );
 
