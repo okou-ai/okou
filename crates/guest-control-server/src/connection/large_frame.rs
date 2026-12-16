@@ -12,6 +12,7 @@ use guest_control_proto::{
 };
 
 use crate::error::to_io_error;
+use crate::guest_storage_manifest::SEALED_STORAGE_MIN_BYTES;
 use crate::log::log;
 use crate::sealed_input;
 
@@ -20,14 +21,14 @@ use crate::sealed_input;
 // copy for medium archive staging requests.
 pub(super) const STREAMED_BATCH_MIN_BYTES: usize = 768 * 1024;
 
-// Stream decoded storage inputs from 256 KiB directly into a sealed file.
-// Receiving into the same file avoids copying a complete decoder buffer into
-// worker-owned bytes and then into helper stdin (pipe or sealed file). The
-// whole RPC payload must fit the helper's map limit and stay strictly above
-// the largest valid plain-JSON storage-manifest RPC payload.
-const STREAMED_STORAGE_MIN_BYTES: usize = 256 * 1024;
+// Stream decoded storage inputs from `SEALED_STORAGE_MIN_BYTES` (256 KiB)
+// directly into a sealed file. Receiving into the same file avoids copying a
+// complete decoder buffer into worker-owned bytes and then into helper stdin
+// (pipe or sealed file). The whole RPC payload must fit the helper's map limit
+// and stay strictly above the largest valid plain-JSON storage-manifest RPC
+// payload.
 pub(super) const STREAMED_STORAGE_PAYLOAD_BYTES: RangeInclusive<usize> =
-    STREAMED_STORAGE_MIN_BYTES..=MAX_INPUT_BYTES;
+    SEALED_STORAGE_MIN_BYTES..=MAX_INPUT_BYTES;
 
 // Preserve the dispatcher invariant that every valid plain-JSON storage
 // manifest RPC payload (timeout/after_seq/context lengths + run_id +
@@ -36,7 +37,7 @@ const MAX_PLAIN_JSON_STORAGE_RPC_BYTES: usize = MAX_EXEC_STDIN_BYTES
     + GUEST_STORAGE_MANIFEST_MAX_RUN_ID_BYTES
     + GUEST_STORAGE_MANIFEST_MAX_RUNTIME_DIR_BYTES
     + 64;
-const _: () = assert!(STREAMED_STORAGE_MIN_BYTES > MAX_PLAIN_JSON_STORAGE_RPC_BYTES);
+const _: () = assert!(SEALED_STORAGE_MIN_BYTES > MAX_PLAIN_JSON_STORAGE_RPC_BYTES);
 
 // Preserve an already allocated decoder buffer across the medium frames
 // newly handled by the streaming receiver.

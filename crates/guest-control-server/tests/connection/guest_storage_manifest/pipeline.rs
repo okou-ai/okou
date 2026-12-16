@@ -569,7 +569,7 @@ fn concurrent_0x2b_overlaps_disjoint_batches_and_handles_both_completion_orders(
     let mount_a_str = mount_a.to_str().unwrap();
     let mount_b_str = mount_b.to_str().unwrap();
 
-    // Order A: follow-up (0x2B, >= 1 MiB sealed-memfd) finishes while primary (0x18) is held.
+    // Order A: follow-up (0x2B, >= 256 KiB sealed-memfd) finishes while primary (0x18) is held.
     // Order B: primary (0x18) finishes while follow-up (0x2B) is held.
     let a0_started = dir.path().join("a0.started");
     let a0_release = dir.path().join("a0.release");

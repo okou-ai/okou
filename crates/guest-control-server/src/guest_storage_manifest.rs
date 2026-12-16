@@ -57,7 +57,7 @@ const THREAD_STDERR: &str = "gctl-store-err";
 // critical-path primary batch needs CPU.
 const CONCURRENT_STORAGE_CPU_WEIGHT: u64 = 1;
 #[cfg(target_os = "linux")]
-const SEALED_STORAGE_MIN_BYTES: usize = 256 * 1024;
+pub(crate) const SEALED_STORAGE_MIN_BYTES: usize = 256 * 1024;
 // Bound the copy from owned bytes into the helper's sealed stdin.
 #[cfg(target_os = "linux")]
 const SEALED_STORAGE_MAX_BYTES: usize = 8 * 1024 * 1024;

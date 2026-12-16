@@ -273,7 +273,7 @@ fn decoded_storage_input_256_kib_threshold_switches_between_pipe_and_sealed_stdi
                 path: "small".into(),
                 mode: 0o644,
                 mtime: 1,
-                content: vec![0x2Au8; 128 * 1024],
+                content: vec![0x2Au8; 240 * 1024],
             }],
         )],
     )
@@ -281,16 +281,16 @@ fn decoded_storage_input_256_kib_threshold_switches_between_pipe_and_sealed_stdi
     assert!(below_threshold.len() < 256 * 1024);
     assert_storage_input_transport(&below_threshold, storage_files::STDIN_ARGUMENT, "-p");
 
-    let mid_band = storage_input(2);
-    assert!((256 * 1024..1024 * 1024).contains(&mid_band.len()));
+    let at_threshold = storage_input(1);
+    assert!((256 * 1024..264 * 1024).contains(&at_threshold.len()));
     let checks = format!(
         "[ \"$1\" = '{}' ]; [ -f /proc/self/fd/0 ]; [ \"$(stat -Lc %s /proc/self/fd/0)\" -gt {} ]",
         storage_files::SEALED_STDIN_ARGUMENT,
-        mid_band.len()
+        at_threshold.len()
     );
-    let (_directory, program) = create_program_comparing_stdin(&checks, &mid_band);
+    let (_directory, program) = create_program_comparing_stdin(&checks, &at_threshold);
     let (handle, mut host) = start_guest_connection_with_storage_manifest_program(program);
-    send_request(&mut host, 422, 5_000, "run", "/run", &mid_band);
+    send_request(&mut host, 422, 5_000, "run", "/run", &at_threshold);
     let result = read_result(&mut host, 422);
     assert_eq!(result.termination, ExecTermination::Exited { exit_code: 0 });
     finish_guest_connection(handle, host);
