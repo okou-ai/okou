@@ -2054,6 +2054,12 @@ describe("Antigravity execution", () => {
       await owner.run(async () => {
         await provision();
 
+        await updateFeatureSwitchesForUser(
+          context,
+          { ...actor, orgId },
+          { [FeatureSwitchKey.ChatRunActivity]: false },
+        );
+
         // 1. Flag disabled: antigravity:quota-summary stays denied even though cache is empty.
         const runOff = await fixture.sendChatRun(actor, {
           model: "gemini-4-neon",
