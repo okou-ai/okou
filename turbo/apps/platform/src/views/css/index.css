@@ -49,8 +49,8 @@
 @custom-variant composer-task-inline (@container composer (width >= 358px));
 
 /* The run activity panel sits in the chat pane's right margin. The pane keeps
-   the centered 900px transcript and composer, so it needs room for the 320px
-   panel plus 32px clearance on each side of it. */
+   the centered 900px transcript and composer, so each margin needs room for
+   the 320px panel plus 16px clearance on each side of it. */
 @custom-variant run-activity-wide (@container run-activity (width >= 1604px));
 
 /* A capability card is active while it is hovered or holds focus, and then
