@@ -130,12 +130,14 @@ export const promoteConnectorCatalog$ = command(
     if (!prepared.ok || !prepared.value) {
       return false;
     }
-    // A scheduled v4 sync can advance the baseline while the bundles are prepared.
+    // Hold the matching v4 row through this insert. If a sync is updating it,
+    // PostgreSQL waits and rechecks the hash against the committed row.
     const { rowCount } = await set(writeDb$).execute(sql`
       INSERT INTO ${connectorCatalog} (schema_version, hash, pin_hash, catalog_version)
       SELECT ${CATALOG_V5}, ${request.catalogHash}, ${request.catalogHash}, ${prepared.value}
       FROM ${connectorCatalog}
       WHERE schema_version = 4 AND hash = ${request.baselineHash}
+      FOR SHARE
       ON CONFLICT (schema_version) DO NOTHING
     `);
     signal.throwIfAborted();
