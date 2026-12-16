@@ -13,6 +13,8 @@ import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { hostRoutes } from "../host";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { createStore } from "ccstate";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -254,11 +256,22 @@ async function seedMember(orgId?: string): Promise<ApiTestUser> {
   return user;
 }
 
-function acceptEmails(): void {
-  context.mocks.resend.send.mockResolvedValue({
-    data: { id: `email-${randomUUID()}` },
-    error: null,
-  });
+function acceptEmails() {
+  const emails: unknown[] = [];
+  context.mocks.resend.useRealClient.mockReturnValue(true);
+  server.use(
+    http.post("https://api.resend.com/emails", async ({ request }) => {
+      if (request.headers.get("authorization") !== "Bearer test-resend-key") {
+        return HttpResponse.json(
+          { message: "Invalid API key" },
+          { status: 401 },
+        );
+      }
+      emails.push(await request.json());
+      return HttpResponse.json({ id: randomUUID() });
+    }),
+  );
+  return emails;
 }
 
 async function uploadPrivateFileArtifact(
@@ -550,7 +563,7 @@ describe("Unified artifact access API", () => {
 
   it("claims a private file invitation only after verified-email sign-in and preserves the edited role", async () => {
     const storage = installFileStorage();
-    acceptEmails();
+    const emails = acceptEmails();
     const owner = await seedMember();
     const recipient = bdd.user({ orgId: null });
     const unrelated = await seedMember();
@@ -666,7 +679,7 @@ describe("Unified artifact access API", () => {
       [404],
     );
     await flushWaitUntilForTest();
-    expect(context.mocks.resend.send).toHaveBeenCalledWith(
+    expect(emails).toContainEqual(
       expect.objectContaining({ to: recipient.email }),
     );
   });

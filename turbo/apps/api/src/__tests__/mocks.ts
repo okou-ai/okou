@@ -210,6 +210,7 @@ export interface ApiTestMocks {
     readonly requestConfig: SyncMock;
   };
   readonly resend: {
+    readonly useRealClient: Mock<() => boolean>;
     readonly send: AsyncMock;
   };
   readonly signalTimers: {
@@ -641,6 +642,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       requestConfig: vi.fn<(...args: unknown[]) => void>(),
     },
     resend: {
+      useRealClient: vi.fn<() => boolean>(),
       send: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
     signalTimers: {
@@ -1194,18 +1196,24 @@ vi.mock("web-push", async (importActual) => {
   };
 });
 
-vi.mock("resend", () => {
+vi.mock("resend", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("resend")>();
   return {
-    Resend: vi.fn<(...args: ResendConstructorArguments) => ResendClientMock>(
-      function () {
-        const client: ResendClientMock = {
-          emails: {
-            send: apiTestMocks.resend.send,
-          },
-        };
-        return client;
-      },
-    ),
+    Resend: vi.fn<
+      (
+        ...args: ResendConstructorArguments
+      ) => ResendClientMock | InstanceType<typeof actual.Resend>
+    >(function (...args) {
+      if (apiTestMocks.resend.useRealClient()) {
+        return new actual.Resend(...args);
+      }
+      const client: ResendClientMock = {
+        emails: {
+          send: apiTestMocks.resend.send,
+        },
+      };
+      return client;
+    }),
   };
 });
 
@@ -1735,6 +1743,7 @@ export function resetApiTestMocks(): void {
     },
   );
   apiTestMocks.s3.clientConfig.mockReset();
+  apiTestMocks.resend.useRealClient.mockReset();
   apiTestMocks.resend.send.mockReset();
   apiTestMocks.signalTimers.delay.mockReset();
   apiTestMocks.slack.useRealClient.mockReset();
