@@ -46,12 +46,18 @@ enum ScreenHelper {
       try DesktopClipboard(staging: URL(fileURLWithPath: CommandLine.arguments[2])).run()
       return
     }
-    let content = try await SCShareableContent.excludingDesktopWindows(
-      false, onScreenWindowsOnly: true)
-    guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else {
-      return
-    }
     guard let line = readLine(), let flags = Int(line) else { return }
+    try await DisplayPower().withAwakeDisplay(find: {
+      let content = try await SCShareableContent.excludingDesktopWindows(
+        false, onScreenWindowsOnly: true)
+      return content.displays.first { $0.displayID == CGMainDisplayID() }
+    }) { display in
+      try await capture(display, flags: flags)
+    }
+  }
+
+  @MainActor
+  private static func capture(_ display: SCDisplay, flags: Int) async throws {
     let fast = flags & 4 != 0
     let fps = fast ? 120 : 60
     let bounds = CGDisplayBounds(display.displayID)
