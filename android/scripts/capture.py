@@ -235,18 +235,20 @@ def execute(args):
             except ProcessLookupError:
                 # The recipe group has already exited, so no termination is needed.
                 pass
+            # The recipe shell may exit before the native runner has stopped its separate
+            # Gradle and logcat sessions. Drain the inherited pipe until the runner exits.
             try:
-                process.wait(timeout=10)
+                process.communicate(timeout=10)
             except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
+                # The group is force-stopped below even if the shell has already exited.
+                pass
             finally:
-                # A recipe must not leave background descendants or an open log pipe behind.
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     # No background descendants remain once the group has exited.
                     pass
+                process.wait()
                 process.stdout.close()
         write_json(OUTPUT / "run.json", metadata)
 

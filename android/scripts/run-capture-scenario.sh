@@ -13,7 +13,7 @@ export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android
 : "${OKOU_CAPTURE_RUN_ID:?Invoke the recipe through capture.py run}"
 cd android
 # Configuration cache lets Gradle prepare the managed device alongside APK tasks.
-python3 scripts/run-native-tests.py build/reports/instrumentation/logcat -- \
+python3 scripts/run-native-tests.py "$OKOU_CAPTURE_OUTPUT_DIR/logcat" -- \
   ./gradlew :app:pixel2Api35Setup :app:assembleDebug :app:pixel2Api35DebugAndroidTest \
   --configuration-cache --no-daemon \
   "-Pokou.captureScenarioDir=$scenario_dir" \

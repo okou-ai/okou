@@ -230,22 +230,54 @@ PY
         self.assertEqual("failed", record["status"])
         self.assertIn("device metadata", record["error"])
 
-    def test_cancelling_the_runner_reaps_its_recipe_and_retains_failure_evidence(self):
-        commit = self.commit("echo ready:$BASHPID\nexec python3 -c 'import signal; signal.pause()'\n")
+    def test_cancelling_capture_reaps_native_workers_and_retains_diagnostics(self):
+        # Use the real adapter and native runner, including their separate process sessions.
+        for script in ("run-capture-scenario.sh", "run-native-tests.py"):
+            shutil.copyfile(COMMAND.with_name(script), self.root / "android/scripts" / script)
+        adb = self.root / "sdk/platform-tools/adb"
+        adb.parent.mkdir(parents=True)
+        adb.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+if [[ $1 == devices ]]; then
+    printf 'emulator-5554\\tdevice\\n'
+else
+    echo "device log before cancellation"
+    echo "$$" > reader-pid
+    exec python3 -c 'import signal; signal.alarm(15); signal.pause()'
+fi
+""")
+        adb.chmod(0o755)
+        gradle = self.root / "android/gradlew"
+        gradle.write_text("""#!/usr/bin/env python3
+import os, signal
+signal.alarm(15)
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+with open("reader-pid") as reader:
+    print(os.environ["RECIPE_PID"], os.getpid(), reader.read().strip(), flush=True)
+signal.pause()
+""")
+        gradle.chmod(0o755)
+        commit = self.commit(
+            'export RECIPE_PID=$BASHPID ANDROID_HOME="$PWD/sdk"\n'
+            'mkfifo android/reader-pid\n'
+            'bash android/scripts/run-capture-scenario.sh "$(dirname "$0")" flow.mp4\n')
         process = subprocess.Popen(
             [sys.executable, "android/scripts/capture.py", "run", "--commit", commit,
              "--driver", commit, "--script", "android/capture/pr-fixture/run.sh"],
             cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
-            self.assertTrue(select.select([process.stdout], [], [], 10)[0], "Recipe never started")
-            child = int(process.stdout.readline().strip().split(":")[1])
+            self.assertTrue(select.select([process.stdout], [], [], 10)[0], "Workers never started")
+            recipe_pid, gradle_pid, reader_pid = map(int, process.stdout.readline().split())
             process.send_signal(signal.SIGTERM)
             process.communicate(timeout=10)
             self.assertNotEqual(0, process.returncode)
-            with self.assertRaises(ProcessLookupError):
-                os.kill(child, 0)
-            output = self.root / "android/build/capture/run.json"
-            self.assertEqual("failed", json.loads(output.read_text())["status"])
+            for pid in (recipe_pid, gradle_pid, reader_pid):
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
+            output = self.root / "android/build/capture"
+            self.assertEqual("failed", json.loads((output / "run.json").read_text())["status"])
+            self.assertEqual("device log before cancellation\n",
+                             (output / "logcat/emulator-5554.log").read_text())
         finally:
             if process.poll() is None:
                 process.kill()

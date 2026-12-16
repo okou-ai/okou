@@ -104,8 +104,9 @@ python3 android/scripts/capture.py run \
 ```
 
 The command replaces only its generated `android/build/capture/` output. A failed
-recipe or incomplete bundle returns nonzero. Logs and available native diagnostics
-remain uploadable. Download and unzip the artifact, then open `index.html` locally to
+recipe or incomplete bundle returns nonzero. The artifact includes `recipe.log` and
+available emulator logs under `logcat/`, including on failure.
+Download and unzip the artifact, then open `index.html` locally to
 review stills from `images/` and play clips from `videos/`. The `captures.json`
 manifest lists `images` and `videos`. Each entry has a relative file path and
 device metadata including dimensions and the SHA-256 checksum of the exported bytes.
