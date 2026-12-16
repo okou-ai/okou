@@ -47,6 +47,6 @@ export enum FeatureSwitchKey {
   Computers = "computers",
   PiDelegation = "piDelegation",
   AgentLiveProgress = "agentLiveProgress",
-  FreeRunCreditSteer = "_freeRunCreditSteer",
+  RunCreditSteer = "_runCreditSteer",
   RunEstimate = "runEstimate",
 }

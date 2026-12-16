@@ -81,9 +81,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Receive live subagent and plan snapshots in Run diagnostics.",
     enabled: false,
   },
-  [FeatureSwitchKey.FreeRunCreditSteer]: {
+  [FeatureSwitchKey.RunCreditSteer]: {
     maintainer: "ethan@okou.ai",
-    description: "Ask Free runs to wrap up before they run out of credits.",
+    description: "Ask runs to wrap up before they run out of credits.",
     enabled: false,
   },
   [FeatureSwitchKey.RunEstimate]: {

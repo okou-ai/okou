@@ -1760,10 +1760,7 @@ export function createThreadClaimRunObjects(
       const launchSnapshot = {
         schemaVersion: 5 as const,
         ...(input.creditSteerThreshold !== undefined &&
-        isFeatureEnabled(
-          FeatureSwitchKey.FreeRunCreditSteer,
-          featureSwitchContext,
-        )
+        isFeatureEnabled(FeatureSwitchKey.RunCreditSteer, featureSwitchContext)
           ? { creditSteerThreshold: input.creditSteerThreshold }
           : {}),
         framework: runtime.framework,

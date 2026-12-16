@@ -365,9 +365,7 @@ function createProviderAdmission(
       error: balance ? undefined : insufficientCredits(),
       hasSpendableCredits: available > 0,
       creditSteerThreshold:
-        capabilities?.planKey === "limited-free-1" && available > 1
-          ? Math.min(500, Math.floor(available / 2))
-          : undefined,
+        available > 1 ? Math.min(500, Math.floor(available / 2)) : undefined,
     };
   });
   return providerAdmission$;

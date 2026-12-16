@@ -3309,12 +3309,12 @@ describe("Morning Brief dispatch", () => {
   );
 });
 
-describe("Free run credit budget", () => {
+describe("Run credit budget", () => {
   const context = testContext();
   const fixture = createChatEventsFixture(context);
 
   async function prepare(
-    plan: "Free" | "Pro",
+    plan: "Free" | "Pro" | "Team",
     enabled: boolean,
     settle: () => Promise<void>,
   ) {
@@ -3330,8 +3330,9 @@ describe("Free run credit budget", () => {
     fixture.mockPiObjectStore();
     await fixture.api.configureRunnerGroup();
     let balance = 1000;
-    if (plan === "Pro") {
+    if (plan !== "Free") {
       const entitlement = await fixture.api.grantProEntitlement(actor, {
+        tier: plan === "Team" ? "team" : "pro",
         stripeTransport: "http",
       });
       balance = entitlement.credits;
@@ -3342,7 +3343,7 @@ describe("Free run credit budget", () => {
       context,
       { ...actor, orgId: actor.orgId },
       {
-        [FeatureSwitchKey.FreeRunCreditSteer]: enabled,
+        [FeatureSwitchKey.RunCreditSteer]: enabled,
       },
     );
 
@@ -3385,8 +3386,9 @@ describe("Free run credit budget", () => {
   it.each([
     { plan: "Free", enabled: false },
     { plan: "Pro", enabled: true },
+    { plan: "Team", enabled: true },
   ] as const)(
-    "skips $plan runs with the switch set to $enabled",
+    "checks the 500-credit cap for $plan with the switch set to $enabled",
     async ({ plan, enabled }) => {
       // The settlement cron can charge pending usage in any workspace.
       const cron = (
@@ -3405,7 +3407,9 @@ describe("Free run credit budget", () => {
         );
       });
       const run = await start("Review a report");
-      await expect(run.spend(balance - 400)).resolves.toBeNull();
+      await expect(run.spend(balance - 501)).resolves.toBeNull();
+      const warning = await run.spend(1);
+      expect(warning !== null).toBe(enabled);
     },
   );
 

@@ -1,7 +1,6 @@
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
@@ -154,16 +153,11 @@ export const steerRunsLowOnCredits$ = command(
       .from(activeAgentRuns)
       .innerJoin(chatThreads, eq(chatThreads.id, activeAgentRuns.chatThreadId))
       .innerJoin(orgMetadata, eq(orgMetadata.orgId, activeAgentRuns.orgId))
-      .innerJoin(
-        orgPlanEntitlements,
-        eq(orgPlanEntitlements.orgId, activeAgentRuns.orgId),
-      )
       .where(
         and(
           eq(activeAgentRuns.orgId, args.orgId),
           inArray(activeAgentRuns.runId, [...args.runIds]),
           eq(activeAgentRuns.status, "running"),
-          eq(orgPlanEntitlements.planKey, "limited-free-1"),
           sql`${activeAgentRuns.launchSnapshot} ? 'creditSteerThreshold'`,
           sql`${available} between 1 and (${activeAgentRuns.launchSnapshot}->>'creditSteerThreshold')::integer`,
         ),
