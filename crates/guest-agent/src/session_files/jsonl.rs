@@ -1,11 +1,10 @@
 //! Validate JSONL without buffering a line, a tool result or an entire history.
 
-use super::{SessionSource, invalid};
-use api_contracts::generated::constants::runners::paths::CANONICAL_WORKING_DIR;
+use super::invalid;
 use guest_contracts::codex_thread_id::canonical_codex_thread_id;
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::io::{self, BufRead, Read};
-use std::path::Path;
 use struson::reader::{JsonReader, JsonStreamReader, ReaderSettings, ValueType};
 
 // The parser skips arbitrary values in constant space, but materializes keys
@@ -42,273 +41,27 @@ impl<R: BufRead> Read for Line<'_, R> {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Fields {
-    Claude,
-    Codex,
-    PiHeader,
-    PiEntry,
-    PiLegacy,
+// Keep only the named metadata, independent of the number or size of the
+// other fields. For some fields even the value is unnecessary.
+pub(super) enum Field {
+    Text(String),
+    Number(u64),
+    Kind(ValueType),
+    Payload(Record),
 }
 
-#[derive(Default)]
-pub(super) struct Record {
-    pub(super) kind: Option<String>,
-    pub(super) id: Option<String>,
-    pub(super) version: Option<u32>,
-    // Missing and explicit null have different meanings in Pi.
-    pub(super) parent_id: Option<Option<String>>,
-    codex: Option<CodexMeta>,
-}
+type Record = BTreeMap<&'static str, Field>;
 
-// Codex may skip an unreadable session_meta and take an embedded parent's
-// identity instead. Only retain the fields needed to identify this rollout.
-struct CodexMeta {
-    id: String,
-    cwd: String,
-    forked_from_id: Option<String>,
-    session_id: Option<String>,
-    history_mode: Option<String>,
-}
-
-impl CodexMeta {
-    // Payload can precede type. A payload without the native header shape
-    // is fine for an ordinary item, but cannot establish session identity.
-    fn read(reader: &mut impl JsonReader, allowance: &Cell<usize>) -> io::Result<Option<Self>> {
-        let mut id = None;
-        let mut cwd = None;
-        let mut forked_from_id = None;
-        let mut session_id = None;
-        let mut history_mode = None;
-        let mut timestamp = false;
-        let mut originator = false;
-        let mut cli_version = false;
-        let mut valid = true;
-        reader.begin_object().map_err(|_| invalid())?;
-        while reader.has_next().map_err(|_| invalid())? {
-            allowance.set(METADATA_READ_AHEAD);
-            let key = reader.next_name().map_err(|_| invalid())?;
-            allowance.set(usize::MAX);
-            let field = match key {
-                "id" => &mut id,
-                "cwd" => &mut cwd,
-                "forked_from_id" => &mut forked_from_id,
-                "session_id" => &mut session_id,
-                "history_mode" => &mut history_mode,
-                "timestamp" | "originator" | "cli_version" => {
-                    let seen = match key {
-                        "timestamp" => &mut timestamp,
-                        "originator" => &mut originator,
-                        _ => &mut cli_version,
-                    };
-                    valid &= !*seen && reader.peek().map_err(|_| invalid())? == ValueType::String;
-                    *seen = true;
-                    reader.skip_value().map_err(|_| invalid())?;
-                    continue;
-                }
-                "history_base" => {
-                    // A non-null base requires another file to recover the prefix.
-                    valid &= reader.peek().map_err(|_| invalid())? == ValueType::Null;
-                    reader.skip_value().map_err(|_| invalid())?;
-                    continue;
-                }
-                _ => {
-                    reader.skip_value().map_err(|_| invalid())?;
-                    continue;
-                }
-            };
-            let nullable = key == "forked_from_id";
-            match reader.peek().map_err(|_| invalid())? {
-                ValueType::String if field.is_none() => {
-                    allowance.set(METADATA_READ_AHEAD);
-                    *field = Some(reader.next_string().map_err(|_| invalid())?);
-                    allowance.set(usize::MAX);
-                }
-                ValueType::Null if nullable && field.is_none() => {
-                    reader.next_null().map_err(|_| invalid())?;
-                }
-                _ => {
-                    valid = false;
-                    reader.skip_value().map_err(|_| invalid())?;
-                }
-            }
-        }
-        reader.end_object().map_err(|_| invalid())?;
-        let (Some(id), Some(cwd)) = (id, cwd) else {
-            return Ok(None);
-        };
-        if !valid || !timestamp || !originator || !cli_version {
-            return Ok(None);
-        }
-        Ok(Some(Self {
-            id,
-            cwd,
-            forked_from_id,
-            session_id,
-            history_mode,
-        }))
-    }
-
-    fn check(&self, expected: &str, parent: &mut Option<String>) -> io::Result<()> {
-        // Only the first header owns the rollout. The Guest lists the current
-        // workspace, but the embedded history may come from a different one.
-        if (parent.is_none() && Path::new(&self.cwd) != Path::new(CANONICAL_WORKING_DIR))
-            || !matches!(
-                self.history_mode.as_deref(),
-                None | Some("legacy" | "paginated")
-            )
-        {
-            return Err(invalid());
-        }
-        // session_id is the root thread. Old rollouts omit it.
-        if self
-            .session_id
-            .as_deref()
-            .is_some_and(|id| canonical_codex_thread_id(id).is_none())
-        {
-            return Err(invalid());
-        }
-        let id = canonical_codex_thread_id(&self.id).ok_or_else(invalid)?;
-        let owner = parent
-            .take()
-            .or_else(|| canonical_codex_thread_id(expected));
-        if Some(id) != owner {
-            return Err(invalid());
-        }
-        *parent = self
-            .forked_from_id
-            .as_deref()
-            .map(|id| canonical_codex_thread_id(id).ok_or_else(invalid))
-            .transpose()?;
-        Ok(())
-    }
-}
-
-impl Record {
-    fn read(
-        &mut self,
-        reader: &mut impl JsonReader,
-        allowance: &Cell<usize>,
-        fields: Fields,
-    ) -> io::Result<()> {
-        let mut timestamp = false;
-        let mut saw_payload = false;
-        reader.begin_object().map_err(|_| invalid())?;
-        while reader.has_next().map_err(|_| invalid())? {
-            allowance.set(METADATA_READ_AHEAD);
-            let key = reader.next_name().map_err(|_| invalid())?;
-            let field = match (fields, key) {
-                (Fields::Claude, "sessionId") | (Fields::PiHeader | Fields::PiEntry, "id") => {
-                    &mut self.id
-                }
-                (Fields::PiHeader | Fields::PiEntry | Fields::PiLegacy | Fields::Codex, "type") => {
-                    &mut self.kind
-                }
-                (Fields::PiHeader, "version") => {
-                    if self.version.is_some() {
-                        return Err(invalid());
-                    }
-                    self.version = Some(
-                        if reader.peek().map_err(|_| invalid())? == ValueType::Null {
-                            reader.next_null().map_err(|_| invalid())?;
-                            1
-                        } else {
-                            reader.next_number_int().map_err(|_| invalid())?
-                        },
-                    );
-                    allowance.set(usize::MAX);
-                    continue;
-                }
-                (Fields::PiEntry, "parentId") => {
-                    if self.parent_id.is_some() {
-                        return Err(invalid());
-                    }
-                    self.parent_id = Some(
-                        if reader.peek().map_err(|_| invalid())? == ValueType::Null {
-                            reader.next_null().map_err(|_| invalid())?;
-                            None
-                        } else {
-                            Some(reader.next_string().map_err(|_| invalid())?)
-                        },
-                    );
-                    allowance.set(usize::MAX);
-                    continue;
-                }
-                (Fields::Codex, "timestamp") => {
-                    if timestamp || reader.peek().map_err(|_| invalid())? != ValueType::String {
-                        return Err(invalid());
-                    }
-                    timestamp = true;
-                    allowance.set(usize::MAX);
-                    reader.skip_value().map_err(|_| invalid())?;
-                    continue;
-                }
-                (Fields::Codex, "ordinal") => {
-                    if reader.peek().map_err(|_| invalid())? == ValueType::Null {
-                        reader.next_null().map_err(|_| invalid())?;
-                    } else {
-                        reader.next_number_int::<u64>().map_err(|_| invalid())?;
-                    }
-                    allowance.set(usize::MAX);
-                    continue;
-                }
-                (Fields::Codex, "payload") => {
-                    if saw_payload {
-                        return Err(invalid());
-                    }
-                    allowance.set(usize::MAX);
-                    saw_payload = true;
-                    self.codex = CodexMeta::read(reader, allowance)?;
-                    continue;
-                }
-                _ => {
-                    allowance.set(usize::MAX);
-                    reader.skip_value().map_err(|_| invalid())?;
-                    continue;
-                }
-            };
-            if field.is_some() {
-                return Err(invalid());
-            }
-            allowance.set(METADATA_READ_AHEAD);
-            *field = Some(reader.next_string().map_err(|_| invalid())?);
-            allowance.set(usize::MAX);
-        }
-        reader.end_object().map_err(|_| invalid())?;
-        if matches!(fields, Fields::Codex) && (!timestamp || !saw_payload) {
-            return Err(invalid());
-        }
-        Ok(())
-    }
-
-    fn check_identity(
-        &self,
-        source: &SessionSource,
-        codex_parent: &mut Option<String>,
-    ) -> io::Result<bool> {
-        match source {
-            // File-history snapshots can precede messages in a Claude project.
-            SessionSource::ClaudeCode(expected) => match &self.id {
-                None => Ok(false),
-                Some(id) if id == expected => Ok(true),
-                _ => Err(invalid()),
-            },
-            SessionSource::Codex(expected) => {
-                if self.kind.as_ref().ok_or_else(invalid)? != "session_meta" {
-                    return Ok(false);
-                }
-                self.codex
-                    .as_ref()
-                    .ok_or_else(invalid)?
-                    .check(expected, codex_parent)?;
-                Ok(true)
-            }
-            SessionSource::Pi { .. } | SessionSource::Antigravity(_) => Err(invalid()),
+impl Field {
+    pub(super) fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(s) => Some(s),
+            _ => None,
         }
     }
 }
 
-pub(super) fn read_record(input: &mut impl BufRead, fields: Fields) -> io::Result<Record> {
+pub(super) fn read_record(input: &mut impl BufRead, keys: &[&'static str]) -> io::Result<Record> {
     let allowance = Cell::new(usize::MAX);
     let mut reader = JsonStreamReader::new_custom(
         Line {
@@ -322,25 +75,176 @@ pub(super) fn read_record(input: &mut impl BufRead, fields: Fields) -> io::Resul
             ..ReaderSettings::default()
         },
     );
-    let mut record = Record::default();
-    record.read(&mut reader, &allowance, fields)?;
+    let record = project(&mut reader, &allowance, keys)?;
     reader
         .consume_trailing_whitespace()
         .map_err(|_| invalid())?;
     Ok(record)
 }
 
-pub(super) fn validate(mut input: impl BufRead, source: &SessionSource) -> io::Result<()> {
-    let fields = match source {
-        SessionSource::ClaudeCode(_) => Fields::Claude,
-        SessionSource::Codex(_) => Fields::Codex,
-        _ => return Err(invalid()),
-    };
+const CODEX_HEADER: &[&str] = &[
+    "id",
+    "session_id",
+    "forked_from_id",
+    "history_mode",
+    "history_base",
+    "timestamp",
+    "cwd",
+    "originator",
+    "cli_version",
+    "model_provider",
+];
+
+// An ID seen before the record type might belong to a message. Consume
+// oversized strings without retaining them. Only an identity field needs
+// the text, so a large message ID cannot invalidate the entire file.
+fn read_id(reader: &mut impl JsonReader) -> io::Result<Field> {
+    let mut input = reader.next_string_reader().map_err(|_| invalid())?;
+    let mut bytes = Vec::new();
+    input
+        .by_ref()
+        .take(METADATA_READ_AHEAD as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| invalid())?;
+    if bytes.len() > METADATA_READ_AHEAD {
+        io::copy(&mut input, &mut io::sink()).map_err(|_| invalid())?;
+        return Ok(Field::Kind(ValueType::String));
+    }
+    Ok(Field::Text(
+        String::from_utf8(bytes).map_err(|_| invalid())?,
+    ))
+}
+
+fn project(
+    reader: &mut impl JsonReader,
+    allowance: &Cell<usize>,
+    keys: &[&'static str],
+) -> io::Result<Record> {
+    let mut fields = Record::new();
+    reader.begin_object().map_err(|_| invalid())?;
+    while reader.has_next().map_err(|_| invalid())? {
+        allowance.set(METADATA_READ_AHEAD);
+        let name = reader.next_name().map_err(|_| invalid())?;
+        allowance.set(usize::MAX);
+        let Some(&key) = keys.iter().find(|&&k| k == name) else {
+            reader.skip_value().map_err(|_| invalid())?;
+            continue;
+        };
+        let kind = reader.peek().map_err(|_| invalid())?;
+        let value = match (key, kind) {
+            // Payload can precede type. Only session_meta needs header checks.
+            ("payload", ValueType::Object) => {
+                Field::Payload(project(reader, allowance, CODEX_HEADER)?)
+            }
+            ("ordinal" | "version", ValueType::Number) => {
+                Field::Number(reader.next_number_int().map_err(|_| invalid())?)
+            }
+            ("id" | "session_id" | "forked_from_id" | "history_mode", ValueType::String) => {
+                read_id(reader)?
+            }
+            ("type" | "sessionId" | "parentId", ValueType::String) => {
+                allowance.set(METADATA_READ_AHEAD);
+                Field::Text(reader.next_string().map_err(|_| invalid())?)
+            }
+            _ => {
+                reader.skip_value().map_err(|_| invalid())?;
+                Field::Kind(kind)
+            }
+        };
+        allowance.set(usize::MAX);
+        if fields.insert(key, value).is_some() {
+            return Err(invalid());
+        }
+    }
+    reader.end_object().map_err(|_| invalid())?;
+    Ok(fields)
+}
+
+fn thread_id(field: &Field) -> io::Result<String> {
+    field
+        .text()
+        .and_then(canonical_codex_thread_id)
+        .ok_or_else(invalid)
+}
+
+// Only check the file envelope and the identity chain. The CLI owns workspace
+// filtering, message previews and continuation.
+fn check_header(header: &Record, owner: Option<&str>) -> io::Result<Option<String>> {
+    let id = header.get("id").ok_or_else(invalid)?;
+    if Some(thread_id(id)?.as_str()) != owner {
+        return Err(invalid());
+    }
+    for name in ["timestamp", "cwd", "originator", "cli_version"] {
+        if !matches!(header.get(name), Some(Field::Kind(ValueType::String))) {
+            return Err(invalid());
+        }
+    }
+    if !matches!(
+        header.get("model_provider"),
+        None | Some(Field::Kind(ValueType::Null | ValueType::String))
+    ) {
+        return Err(invalid());
+    }
+    // The root ID can differ from the thread ID. Old rollouts omit it.
+    if let Some(root) = header.get("session_id") {
+        thread_id(root)?;
+    }
+    // Follow only embedded ancestry. An external history_base needs more files.
+    if !matches!(
+        header.get("history_base"),
+        None | Some(Field::Kind(ValueType::Null))
+    ) || header
+        .get("history_mode")
+        .is_some_and(|v| !matches!(v.text(), Some("legacy" | "paginated")))
+    {
+        return Err(invalid());
+    }
+    match header.get("forked_from_id") {
+        None | Some(Field::Kind(ValueType::Null)) => Ok(None),
+        Some(parent) => thread_id(parent).map(Some),
+    }
+}
+
+pub(super) fn validate_codex(mut input: impl BufRead, expected: &str) -> io::Result<()> {
+    let mut owner = canonical_codex_thread_id(expected);
     let mut matched = false;
-    let mut codex_parent = None;
     while !input.fill_buf()?.is_empty() {
-        let record = read_record(&mut input, fields)?;
-        matched |= record.check_identity(source, &mut codex_parent)?;
+        let record = read_record(&mut input, &["type", "timestamp", "ordinal", "payload"])?;
+        let kind = record
+            .get("type")
+            .and_then(Field::text)
+            .ok_or_else(invalid)?;
+        let Some(Field::Payload(header)) = record.get("payload") else {
+            return Err(invalid());
+        };
+        if !matches!(
+            record.get("timestamp"),
+            Some(Field::Kind(ValueType::String))
+        ) || !matches!(
+            record.get("ordinal"),
+            None | Some(Field::Kind(ValueType::Null) | Field::Number(_))
+        ) {
+            return Err(invalid());
+        }
+        if kind == "session_meta" {
+            owner = check_header(header, owner.as_deref())?;
+            matched = true;
+        }
+    }
+    matched.then_some(()).ok_or_else(invalid)
+}
+
+pub(super) fn validate_claude(mut input: impl BufRead, expected: &str) -> io::Result<()> {
+    let mut matched = false;
+    while !input.fill_buf()?.is_empty() {
+        let record = read_record(&mut input, &["sessionId"])?;
+        // File-history snapshots can precede messages.
+        if let Some(id) = record.get("sessionId") {
+            if id.text() != Some(expected) {
+                return Err(invalid());
+            }
+            matched = true;
+        }
     }
     matched.then_some(()).ok_or_else(invalid)
 }

@@ -29,15 +29,30 @@ fn codex_header(id: &str) -> Value {
     })
 }
 
-fn codex_rollout() -> String {
-    let message = json!({
+fn codex_user_event() -> Value {
+    json!({
+        "timestamp": STAMP, "ordinal": 1, "type":"event_msg",
+        "payload": {"type":"user_message","message":"hello","images":[],"local_images":[],"text_elements":[]}
+    })
+}
+
+fn codex_message() -> Value {
+    json!({
         "timestamp": STAMP, "type": "response_item",
         "payload": {
             "type": "message", "id": null, "role": "user",
             "content": [{"type": "input_text", "text": "hello"}]
         }
-    });
-    format!("{}\n{message}\n", codex_header(ID))
+    })
+}
+
+fn codex_rollout() -> String {
+    format!(
+        "{}\n{}\n{}\n",
+        codex_header(ID),
+        codex_user_event(),
+        codex_message()
+    )
 }
 
 fn write(home: &TempDir, path: &str, bytes: &[u8]) -> PathBuf {
@@ -102,6 +117,92 @@ fn observed_id_selects_raw_or_zstd_rollout_without_an_identity_file() {
     assert_eq!(out.path().read_dir().unwrap().count(), 0);
 }
 
+// Compare native behavior on two independent Homes. Only the packaged CLI
+// decides what is visible in its workspace listing.
+#[tokio::test]
+#[ignore = "requires the packaged /usr/bin/codex"]
+async fn packaged_codex_preserves_listing_and_readback() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::cli::codex_app_server::{CodexAppServerClient, CodexAppServerConfig};
+    use api_contracts::generated::constants::runners::paths::CANONICAL_WORKING_DIR;
+
+    async fn inspect(home: &Path) -> Result<(bool, Value), Box<dyn std::error::Error>> {
+        let config = CodexAppServerConfig::new("/usr/bin/codex", home.join(".codex"))
+            .with_child_env(
+                home.to_str().unwrap(),
+                &Default::default(),
+                "http://127.0.0.1",
+            )
+            .with_current_dir(home)
+            .with_env("TMPDIR", home.to_str().unwrap())
+            .with_env("HTTPS_PROXY", "http://127.0.0.1:1")
+            .with_env("HTTP_PROXY", "http://127.0.0.1:1")
+            .with_config_overrides([
+                "analytics.enabled=false",
+                "check_for_update_on_startup=false",
+            ]);
+        let mut client = CodexAppServerClient::spawn(config)?;
+        client.initialize().await?;
+        let params = json!({
+            "cwd": CANONICAL_WORKING_DIR, "sortKey": "updated_at", "sortDirection":"desc", "limit": 1
+        });
+        let list = client.request_value("thread/list", params).await?;
+        let mut read = client
+            .request_value("thread/read", json!({"threadId": ID, "includeTurns": true}))
+            .await?;
+        client.shutdown().await?;
+        assert_eq!(read["thread"]["id"], ID);
+        let listed = list["data"]
+            .as_array()
+            .unwrap()
+            .first()
+            .is_some_and(|row| row["id"] == ID);
+        Ok((listed, read["thread"]["turns"].take()))
+    }
+
+    let source = SessionSource::Codex(ID.into());
+    let out = tempfile::tempdir()?;
+    let header = codex_header(ID);
+    let message = codex_message();
+    let event = codex_user_event();
+    // Exercise a response-only rollout and a first user event on either side
+    // of the packaged CLI's preview window. Keep that policy out of copy_to.
+    let late = |n| {
+        format!(
+            "{header}\n{}{event}\n{message}\n",
+            format!("{message}\n").repeat(n)
+        )
+    };
+    let standard = codex_rollout();
+    let mut relocated = codex_header(ID);
+    relocated["payload"]["cwd"] = json!("/another/workspace");
+    for history in [
+        standard.clone(),
+        format!("{relocated}\n{event}\n{message}\n"),
+        format!("{header}\n{message}\n"),
+        late(208),
+        late(209),
+    ] {
+        for (path, bytes) in [
+            (CODEX.to_string(), history.as_bytes().to_vec()),
+            (
+                format!("{CODEX}.zst"),
+                zstd::stream::encode_all(history.as_bytes(), 1)?,
+            ),
+        ] {
+            let home = tempfile::tempdir()?;
+            write(&home, &path, &bytes);
+            let copy = source.copy_to(home.path(), out.path())?;
+            let original = inspect(home.path()).await?;
+            if history == standard {
+                assert!(original.0);
+                assert_eq!(original.1[0]["items"][0]["content"][0]["text"], "hello");
+            }
+            assert_eq!(inspect(copy.home.path()).await?, original);
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn codex_matches_the_thread_in_a_discoverable_rollout_name() {
     let home = tempfile::tempdir().unwrap();
@@ -162,7 +263,7 @@ fn codex_preserves_embedded_fork_history_only_for_the_observed_thread() {
 }
 
 #[test]
-fn codex_rejects_unreadable_or_off_workspace_headers() {
+fn codex_rejects_malformed_headers() {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     let source = SessionSource::Codex(ID.into());
@@ -182,7 +283,8 @@ fn codex_rejects_unreadable_or_off_workspace_headers() {
     for (key, value) in [
         ("session_id", json!("invalid")),
         ("session_id", Value::Null),
-        ("cwd", json!("/home/user/workspace/other")),
+        ("cwd", json!(false)),
+        ("model_provider", json!(42)),
         ("originator", json!(123)),
     ] {
         let mut header = codex_header(ID);
@@ -195,15 +297,45 @@ fn codex_rejects_unreadable_or_off_workspace_headers() {
 }
 
 #[test]
+fn codex_copy_uses_the_observed_thread_independently_of_list_filters() {
+    let home = tempfile::tempdir().unwrap();
+    let source = SessionSource::Codex(ID.into());
+    let mut header = codex_header(ID);
+    header["payload"]["cwd"] = json!("/home/user/workspace/other");
+    // Ordinary payloads may use metadata field names for unrelated values.
+    let event = json!({
+        "timestamp": STAMP, "type": "event_msg",
+        "payload": {"type": "custom", "id": null, "model_provider": 3, "cwd": false}
+    });
+    let bytes = format!("{header}\n{event}\n");
+    write(&home, CODEX, bytes.as_bytes());
+    check_copy(&home, &source, CODEX, bytes.as_bytes());
+}
+
+#[test]
+fn message_ids_do_not_have_a_thread_id_limit_in_either_field_order() {
+    let home = tempfile::tempdir().unwrap();
+    let source = SessionSource::Codex(ID.into());
+    let mut message = codex_message();
+    message["payload"]["id"] = json!("m".repeat(256 * 1024));
+    let payload = &message["payload"];
+    for record in [
+        format!(r#"{{"payload":{payload},"timestamp":"{STAMP}","type":"response_item"}}"#),
+        format!(r#"{{"type":"response_item","timestamp":"{STAMP}","payload":{payload}}}"#),
+    ] {
+        let history = format!("{}\n{}\n{record}\n", codex_header(ID), codex_user_event());
+        write(&home, CODEX, history.as_bytes());
+        check_copy(&home, &source, CODEX, history.as_bytes());
+    }
+}
+
+#[test]
 fn codex_requires_a_readable_envelope_for_user_messages() {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     let source = SessionSource::Codex(ID.into());
     let path = format!("{CODEX}.zst");
-    let mut message = json!({
-        "timestamp": STAMP, "ordinal": 1, "type":"event_msg",
-        "payload": {"type":"user_message","message":"hello","images":[],"local_images":[],"text_elements":[]}
-    });
+    let mut message = codex_user_event();
     let stage = |event: &Value| {
         let contents = format!("{}\n{event}\n", codex_header(ID));
         let bytes = zstd::stream::encode_all(contents.as_bytes(), 1).unwrap();
@@ -312,7 +444,7 @@ fn pi_copy_matches_the_runtime_history_fixtures() {
 }
 
 #[test]
-fn pi_checks_the_header_scan_limit_and_migration_versions() {
+fn pi_copies_the_observed_file_independently_of_header_offset_and_checks_versions() {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     let source = SessionSource::Pi {
@@ -320,7 +452,7 @@ fn pi_checks_the_header_scan_limit_and_migration_versions() {
         file: format!("/home/user/{PI}").into(),
     };
     let header = r#"{"type":"session","id":"native"}"#;
-    let prefix = " ".repeat(1024 * 1024 - header.len() - 1);
+    let prefix = " ".repeat(1024 * 1024);
     let legacy = format!("{prefix}{header}\n{{\"type\":\"custom\"}}");
     write(&home, PI, legacy.as_bytes());
     check_copy(&home, &source, PI, legacy.as_bytes());
@@ -329,11 +461,9 @@ fn pi_checks_the_header_scan_limit_and_migration_versions() {
     write(&home, PI, v2);
     check_copy(&home, &source, PI, v2);
     for bad in [
-        format!(" {legacy}"),
-        r#"{"type":"session","id":"native","version":4}"#.into(),
+        r#"{"type":"session","id":"native","version":4}"#,
         r#"{"type":"session","id":"native","version":2}
-{"type":"custom"}"#
-            .into(),
+{"type":"custom"}"#,
     ] {
         write(&home, PI, bad.as_bytes());
         assert!(source.copy_to(home.path(), out.path()).is_err());
@@ -386,15 +516,14 @@ fn malformed_or_unrelated_history_never_returns_a_partial_copy() {
 
 #[test]
 fn limits_metadata_allocations_without_a_record_size_cutoff() {
-    let source = SessionSource::ClaudeCode("current".into());
     let long = "x".repeat(256 * 1024);
     let valid = format!(r#"{{"sessionId":"current","content":"{long}"}}"#);
-    assert!(jsonl::validate(valid.as_bytes(), &source).is_ok());
+    assert!(jsonl::validate_claude(valid.as_bytes(), "current").is_ok());
     let key = format!(r#"{{"sessionId":"current","{long}":true}}"#);
-    assert!(jsonl::validate(key.as_bytes(), &source).is_err());
+    assert!(jsonl::validate_claude(key.as_bytes(), "current").is_err());
     let id = format!(r#"{{"sessionId":"{long}"}}"#);
     let mut input = id.as_bytes();
-    assert!(jsonl::validate(&mut input, &source).is_err());
+    assert!(jsonl::validate_claude(&mut input, "current").is_err());
     assert!(input.len() > long.len() / 2);
 }
 

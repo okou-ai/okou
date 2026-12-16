@@ -1,10 +1,11 @@
 //! Check the native tree without keeping a Session-sized set of IDs in memory.
 
 use super::invalid;
-use super::jsonl::{Fields, read_record};
+use super::jsonl::{Field, read_record};
 use rusqlite::{Connection, OpenFlags, Statement};
-use std::io::{self, BufRead, Read};
+use std::io::{self, BufRead};
 use std::path::Path;
+use struson::reader::ValueType;
 
 // Pi skips lines that are empty after JavaScript trim(). Other than JSON
 // whitespace, those characters are only legal on an entirely blank line.
@@ -41,22 +42,19 @@ fn has_record(input: &mut impl BufRead) -> io::Result<bool> {
 }
 
 pub(super) fn validate(mut input: impl BufRead, id: &str, staged: &Path) -> io::Result<()> {
-    // SessionManager.continueRecent only scans the first MiB for a header.
-    let mut prefix = input.by_ref().take(1024 * 1024 + 1);
-    if !has_record(&mut prefix)? {
+    if !has_record(&mut input)? {
         return Err(invalid());
     }
-    let header = read_record(&mut prefix, Fields::PiHeader)?;
-    if prefix.limit() == 0
-        || header.kind.as_deref() != Some("session")
-        || header.id.as_deref() != Some(id)
+    let header = read_record(&mut input, &["type", "id", "version"])?;
+    if header.get("type").and_then(Field::text) != Some("session")
+        || header.get("id").and_then(Field::text) != Some(id)
     {
         return Err(invalid());
     }
-    match header.version.unwrap_or(1) {
+    match header.get("version") {
         // The SDK supplies both IDs during v1 migration.
-        1 => entries(&mut input, None),
-        2 | 3 => {
+        None | Some(Field::Kind(ValueType::Null) | Field::Number(1)) => entries(&mut input, None),
+        Some(Field::Number(2 | 3)) => {
             let scratch = tempfile::NamedTempFile::new_in(staged)?;
             validate_tree(&mut input, scratch.path())?;
             scratch.close()
@@ -66,22 +64,30 @@ pub(super) fn validate(mut input: impl BufRead, id: &str, staged: &Path) -> io::
 }
 
 fn entries(input: &mut impl BufRead, mut insert: Option<Statement<'_>>) -> io::Result<()> {
-    let fields = if insert.is_some() {
-        Fields::PiEntry
+    let keys: &[&str] = if insert.is_some() {
+        &["type", "id", "parentId"]
     } else {
-        Fields::PiLegacy
+        &["type"]
     };
     while has_record(input)? {
-        let entry = read_record(input, fields)?;
-        if matches!(entry.kind.as_deref(), None | Some("session")) {
+        let entry = read_record(input, keys)?;
+        if matches!(
+            entry.get("type").and_then(Field::text),
+            None | Some("session")
+        ) {
             return Err(invalid());
         }
         if let Some(statement) = &mut insert {
             let id = entry
-                .id
+                .get("id")
+                .and_then(Field::text)
                 .filter(|value| !value.is_empty())
                 .ok_or_else(invalid)?;
-            let parent = entry.parent_id.ok_or_else(invalid)?;
+            let parent = match entry.get("parentId") {
+                Some(Field::Kind(ValueType::Null)) => None,
+                Some(Field::Text(id)) => Some(id),
+                _ => return Err(invalid()),
+            };
             statement.execute((id, parent)).map_err(|_| invalid())?;
         }
     }

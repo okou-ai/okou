@@ -28,7 +28,12 @@ availability only. Keep session IDs, paths, hashes and contents out of labels.
 
 ## Copying an observed Session
 
-On Linux, `SessionSource::copy_to` can extract one Session for a clean Home.
+On Linux, `SessionSource::copy_to` extracts the observed Session. It checks
+file identity, framing and references needed for a self-contained copy.
+The CLI still decides which Session to list and resume. A copy preserves
+a history even if the CLI omits it from the current workspace listing.
+Callers must not treat a successful copy as evidence of continuation.
+
 Use the in-memory source captured from CLI events or the equivalent facts for
 an isolated Home. No final identity file is required. Stop writers first,
 keep the source generation pinned until publication and supply a separate,
@@ -44,21 +49,23 @@ blocks while copying, so run it outside the async executor.
 
 Codex identifies a thread by the first UUID in
 `rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`. A separate rollout
-UUID can follow a revert. Codex skips records it cannot decode. Check each
-record for a string timestamp and, if present, a null or unsigned integer
-ordinal. The first `session_meta` must identify the observed thread and
-match the Guest workspace used by `thread/list`. Its payload needs string
-fields `timestamp`, `cwd`, `originator` and `cli_version`. Older rollouts
-can omit `session_id`. When present, it identifies the root thread and
-can differ from `id`.
+UUID can follow a revert. Each record needs a type, a string timestamp and
+an object payload. An optional ordinal must be null or an unsigned integer.
+The first `session_meta` must identify the observed thread. Its payload needs
+string fields `timestamp`, `cwd`, `originator` and `cli_version`. A non-null
+`model_provider` must be a string. Older histories can omit `session_id`.
+When present, it identifies the root thread and can differ from `id`.
+The copier leaves workspace filtering, previews and message interpretation
+to Codex.
 
 A fork can include its parent's metadata from another directory in the same
 file. Follow only the declared `forked_from_id` chain. An absent `history_mode` means
 `legacy`. Accept `legacy` and `paginated`, and reject an unknown mode or a
 non-null `history_base` that would require a separate history file.
 
-Pi skips blank lines and must find its header within the SDK's first MiB.
-The SDK assigns links when migrating v1. In v2 and v3 each entry needs a
+For Pi, use the SDK's exact file and check its first nonblank record
+regardless of the SDK's discovery window. The SDK assigns links when
+migrating v1. In v2 and v3 each entry needs a
 unique nonempty ID and a string or null `parentId`. Forward references and
 missing targets are valid. Reject cycles in any branch and unsupported
 versions. The copier indexes IDs and parent links in a temporary SQLite
@@ -77,10 +84,9 @@ can also retain frames from a previous checkpoint cycle. Leave both out of
 the snapshot. Reject torn frames or evidence of a skipped current commit.
 An empty WAL contributes no frames and stays out of the copy.
 
-Only a successful copy returns a private temporary Home and the stored
-file's length and SHA-256.
-Dropping it discards the copy. Keep the result and errors containing private
-file details out of telemetry.
+A successful copy returns a private temporary Home and the stored file’s
+length and SHA-256. Dropping it discards the copy. Keep the result and
+errors containing private file details out of telemetry.
 
 Ordinary finalization, Sandbox reuse and local Home reuse do not invoke this
 operation or scan history for pruning. The copy has no Session size cutoff.

@@ -20,7 +20,7 @@ mod sqlite;
 #[cfg(test)]
 mod tests;
 
-/// A verified, private Home tree. Dropping it discards the unpublished copy.
+/// A private snapshot of the observed files. Dropping it discards the unpublished copy.
 pub struct SessionCopy {
     /// Contains only the selected history at its original Home-relative location.
     pub home: TempDir,
@@ -40,8 +40,9 @@ fn invalid() -> io::Error {
 }
 
 impl SessionSource {
-    /// Copy into a new private directory under a trusted destination on a separate
-    /// writable tree. The source must have no concurrent writers. Never publish
+    /// Copy the observed Session into a new private directory on a separate trusted tree.
+    /// Success verifies file identity and format. The CLI decides which Session to resume.
+    /// The source must have no concurrent writers. Never publish
     /// the result if the enclosing Home generation changes. Run on a blocking worker.
     pub fn copy_to(&self, home: &Path, destination: &Path) -> io::Result<SessionCopy> {
         let source = SourceFiles::open(home, self)?;
@@ -71,15 +72,17 @@ impl SessionSource {
             hash: Sha256::new(),
             read: 0,
         };
-        if matches!(self, Self::Antigravity(_)) {
-            io::copy(&mut input, &mut io::sink())?;
-        } else if let Self::Pi { id, .. } = self {
-            pi::validate(BufReader::new(&mut input), id, staged.path())?;
-        } else if path.extension() == Some(OsStr::new("zst")) {
-            let decoded = zstd::stream::read::Decoder::new(&mut input)?;
-            jsonl::validate(BufReader::new(decoded), self)?;
-        } else {
-            jsonl::validate(BufReader::new(&mut input), self)?;
+        match self {
+            Self::ClaudeCode(id) => jsonl::validate_claude(BufReader::new(&mut input), id)?,
+            Self::Codex(id) if path.extension() == Some(OsStr::new("zst")) => {
+                let decoded = zstd::stream::read::Decoder::new(&mut input)?;
+                jsonl::validate_codex(BufReader::new(decoded), id)?;
+            }
+            Self::Codex(id) => jsonl::validate_codex(BufReader::new(&mut input), id)?,
+            Self::Pi { id, .. } => pi::validate(BufReader::new(&mut input), id, staged.path())?,
+            Self::Antigravity(_) => {
+                io::copy(&mut input, &mut io::sink())?;
+            }
         }
         if input.read != bytes {
             return Err(invalid());
