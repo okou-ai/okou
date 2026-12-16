@@ -1529,6 +1529,29 @@ describe("Connector tool catalog promotion", () => {
     expect(updated.body.connector.permissionSummary.permissionCount).toBe(2);
     mockNow(changedAt + 3_600_000);
     expect((await read()).grants).toStrictEqual([]);
+
+    const permanent = await accept(
+      grants.apply({
+        headers,
+        body: {
+          ...change,
+          grants: [
+            {
+              permission: "trash_message",
+              action: "allow",
+              expiresIn: "always",
+            },
+          ],
+        },
+      }),
+      [200],
+    );
+    expect(permanent.body.grants).toStrictEqual([
+      { permission: "trash_message", action: "allow", expiresAt: null },
+    ]);
+    expect(
+      (await accept(grants.apply({ headers, body: change }), [200])).body,
+    ).toStrictEqual(permanent.body);
   });
 
   it("isolates connector grants and consumes approvals once across concurrent callbacks and a lost write response", async () => {

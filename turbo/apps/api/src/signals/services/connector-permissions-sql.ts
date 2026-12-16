@@ -151,7 +151,7 @@ export function connectorPermissionMutationSql(
   const savedExpiry = sql`CASE WHEN ${inArray(connectorPermissionGrants.permission, preserveExpiryPermissions)}
     AND ${connectorPermissionGrants.permissionType} = excluded.permission_type
     AND ${eq(connectorPermissionGrants.action, "allow")}
-    AND ${gt(connectorPermissionGrants.expiresAt, timestamp)}
+    AND (${connectorPermissionGrants.expiresAt} IS NULL OR ${gt(connectorPermissionGrants.expiresAt, timestamp)})
     THEN ${connectorPermissionGrants.expiresAt} ELSE excluded.expires_at END`;
   const guard = permissionWriteGuard(owner, tools);
   const permissionType = tools ? "tool" : "http";
