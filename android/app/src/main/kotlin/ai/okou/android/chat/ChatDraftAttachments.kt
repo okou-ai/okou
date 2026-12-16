@@ -17,6 +17,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
 import ai.okou.android.state.rememberLocalFileSaveTarget
@@ -608,13 +609,15 @@ internal fun ChatAttachmentFilePreview(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.artifact_saved)
+    val saveDeniedMessage = stringResource(R.string.artifact_save_denied)
+    val saveFailedMessage = stringResource(R.string.artifact_save_failed)
+    val openFailedMessage = stringResource(R.string.chat_attachment_open_failed)
     val mediaType = normalizeExportMediaType(contentType, filename)
     val safeFilename = sanitizeAttachmentFilename(filename)
     val readyFile = (file as? LocalFileState.Ready)?.file?.takeUnless { tooLarge }
     val currentReadyFile by rememberUpdatedState(readyFile)
-    var exportFailed by remember(file) { mutableStateOf(false) }
     val loading = !tooLarge && file is LocalFileState.Loading
-    val unavailable = !tooLarge && (file is LocalFileState.Unavailable || exportFailed)
+    val unavailable = !tooLarge && file is LocalFileState.Unavailable
     val pickerTargetState = rememberLocalFileSaveTarget()
     val documentSave =
         rememberLocalDocumentSave(
@@ -626,11 +629,15 @@ internal fun ChatAttachmentFilePreview(
                     context.contentResolver.openDocumentOutputStream(uri)
                 }
             },
-            onInvalidDestination = { exportFailed = true },
             onOutcome = { _, outcome ->
-                exportFailed = outcome != ArtifactSaveResult.Saved
-                if (outcome == ArtifactSaveResult.Saved) {
-                    scope.launch { snackbar.showFeedbackResult(savedMessage) }
+                when (outcome) {
+                    ArtifactSaveResult.Saved ->
+                        scope.launch { snackbar.showFeedbackResult(savedMessage) }
+                    ArtifactSaveResult.Denied ->
+                        scope.launch { snackbar.showFeedbackFailure(saveDeniedMessage) }
+                    ArtifactSaveResult.Failed ->
+                        scope.launch { snackbar.showFeedbackFailure(saveFailedMessage) }
+                    ArtifactSaveResult.Saving -> Unit
                 }
             },
         )
@@ -662,7 +669,7 @@ internal fun ChatAttachmentFilePreview(
                             if (
                                 !documentSave.launch(AttachmentExportKey, safeFilename, mediaType)
                             ) {
-                                exportFailed = true
+                                scope.launch { snackbar.showFeedbackFailure(saveFailedMessage) }
                             }
                         },
                         enabled = saveEnabled,
@@ -671,6 +678,7 @@ internal fun ChatAttachmentFilePreview(
                     }
                     TextButton(
                         onClick = {
+                            snackbar.currentSnackbarData?.dismiss()
                             val uri =
                                 FileProvider.getUriForFile(
                                     context,
@@ -685,9 +693,9 @@ internal fun ChatAttachmentFilePreview(
                                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                                 )
                             } catch (_: ActivityNotFoundException) {
-                                exportFailed = true
+                                scope.launch { snackbar.showFeedbackFailure(openFailedMessage) }
                             } catch (_: SecurityException) {
-                                exportFailed = true
+                                scope.launch { snackbar.showFeedbackFailure(openFailedMessage) }
                             }
                         },
                     ) {

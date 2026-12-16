@@ -335,7 +335,11 @@ internal fun ConversationInlineImage(
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                         )
-                    if (statusLabel != null) InlineImageCaption(statusLabel)
+                    val visibleStatusLabel =
+                        if (narrow && status == InlineImageStatus.Loading) {
+                            stringResource(R.string.inline_image_loading_short)
+                        } else statusLabel
+                    if (visibleStatusLabel != null) InlineImageCaption(visibleStatusLabel)
                     if (showFallbackAction && (!playableVideo || !narrow)) {
                         InlineImageCaption(actionLabel, isAction = true)
                     }

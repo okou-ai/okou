@@ -21,5 +21,6 @@
     <string name="chat_attachment_preview_unavailable">प्रीव्यू उपलब्ध नहीं है</string>
     <string name="chat_attachment_save">सेव करें</string>
     <string name="chat_attachment_open">इसमें खोलें</string>
+    <string name="chat_attachment_open_failed">यह फ़ाइल नहीं खुल सकी।</string>
     <string name="chat_attachment_type_pdf">PDF</string>
 </resources>
