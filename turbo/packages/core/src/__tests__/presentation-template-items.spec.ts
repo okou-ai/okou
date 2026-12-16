@@ -263,10 +263,17 @@ describe("presentation template items", () => {
   });
 
   it("defines slide counts for picker presentation scrub previews", () => {
+    const counts = new Map([
+      ["mediterranean", 10],
+      ["bold-signal", 8],
+      ["precision-minimal", 8],
+      ["editorial-luxury", 8],
+    ]);
     for (const item of PRESENTATION_TEMPLATE_PICKER_ITEMS) {
-      expect(item.slideCount, item.slug).toBe(
-        item.slug === "mediterranean" ? 10 : 15,
-      );
+      const count = item.slug.startsWith("ambient-")
+        ? 6
+        : (counts.get(item.slug) ?? 15);
+      expect(item.slideCount, item.slug).toBe(count);
     }
   });
 

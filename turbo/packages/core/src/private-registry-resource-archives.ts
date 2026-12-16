@@ -200,6 +200,14 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
   "image-style:vm0-illustration":
     "820d2e2ce81805d935e4098d5b6f2899967c2ad5c0af4586f794010c6db66966",
   // Presentation runbook packages (self-contained per-template archives).
+  "template:html-ppt-ambient-runbook":
+    "0b6cd55883133129fdd54e2bc8877e649f1a1c5bd88d6674638d742db1f5bfae",
+  "template:html-ppt-bold-signal-runbook":
+    "3101b68feb79068ed08d451448c41833bb4033e28a30c1a006855098eb6705f9",
+  "template:html-ppt-editorial-luxury-runbook":
+    "0da5b85a90b02f93fa59af01a2ebdbfbdb8cc1a6afbc11ee256940bc96da1b91",
+  "template:html-ppt-precision-minimal-runbook":
+    "fd583fcf3f2168ca2a0419bb3ddbf0a9a873bfdbf5db1c4176682651162b6d05",
   "template:html-ppt-bloom-pitch-runbook":
     "a27d82cae6cdeb84103c70705e2a2f6193948cbdb894aaeee6d3638de949bb11",
   "template:html-ppt-blueprint-academy-runbook":

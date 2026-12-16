@@ -544,6 +544,39 @@ test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when 
   click(await findAction("button", "Presentation"));
   await findAction("button", deck.title);
   expect(queryAction("button", "Mediterranean")).toBeNull();
+  expect(queryAction("button", "Ambient Tide")).toBeNull();
+  expect(queryAction("button", "Bold Signal")).toBeNull();
+});
+
+test("the selected Ambient scene reaches the request as its own template", async () => {
+  const sent = captureTemplateSubmission(context);
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.NewTemplate]: true },
+  });
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "Present the coastal survey.");
+  click(await findAction("button", "Presentation"));
+  click(await findAction("button", "Ambient Soundings"));
+  await waitFor(() => {
+    return expect(editor).toHaveTextContent("Ambient Soundings");
+  });
+  click(await findAction("button", "Send"));
+  const parts = (await sent.promise).userMessage?.parts;
+  expect(parts).toContainEqual(
+    expect.objectContaining({
+      type: "template",
+      template: {
+        type: "presentation",
+        selection: {
+          templateId: "template:html-ppt-ambient-soundings",
+          previewUrl: expect.stringContaining("/ambient-soundings.html"),
+        },
+      },
+    }),
+  );
 });
 
 test("chat-composer-presentation-gallery-mediterranean fixed-theme template preserves root theme attributes and inline raster images without a theme picker", async () => {
