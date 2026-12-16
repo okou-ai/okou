@@ -57,6 +57,7 @@ function coreEnvSchema() {
     SECRETS_KMS_KEY_ID: string().min(1).optional(),
     OFFICIAL_RUNNER_SECRET: string().length(64),
     OPENAI_API_KEY: string().min(1),
+    FAL_WEBHOOK_BASE_URL: httpsOrigin.optional(),
     FAL_KEY: string().min(1).optional(),
     // Validated together at Google workload identity operation boundaries.
     GCP_LLM_PROJECT_ID: string().optional(),

@@ -6,10 +6,7 @@
 	}
 }
 
-# Public dev tunnel ingress.
-:3043 {
-	reverse_proxy localhost:3001
-}
+import Caddyfile.tunnel
 
 # Main domain redirect to www
 vm7.ai:8443 {

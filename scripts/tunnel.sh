@@ -253,6 +253,9 @@ while [[ $ATTEMPT -lt $MAX_WAIT ]]; do
       CHECK_PATH="/"
       if [[ "$PORT" == "3001" ]]; then
         CHECK_PATH="/health"
+      elif [[ "$PORT" == "3043" ]]; then
+        # The API can start only after it receives this tunnel origin.
+        CHECK_PATH="/_dev/ready"
       fi
       STATUS=$(curl -k -sS --max-time 5 -o "/tmp/cloudflared-${PORT}.check" -w "%{http_code}" "${TUNNEL_URL}${CHECK_PATH}" 2>/dev/null || true)
       if [[ "$STATUS" =~ ^[234][0-9][0-9]$ ]]; then
