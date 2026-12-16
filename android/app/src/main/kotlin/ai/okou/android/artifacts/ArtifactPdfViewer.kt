@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormFieldSupport
@@ -545,6 +546,7 @@ internal fun PdfViewerPage(
             }
             loadState is PdfDocumentLoadState.PasswordRequired -> {
                 val required = loadState as PdfDocumentLoadState.PasswordRequired
+                val announceLocked = active && LocalDestinationInteractive.current
                 if (!required.promptOpen) {
                     Column(
                         Modifier.fillMaxSize().padding(horizontal = 24.dp),
@@ -553,7 +555,9 @@ internal fun PdfViewerPage(
                     ) {
                         Text(
                             stringResource(R.string.artifact_pdf_password_locked),
-                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            Modifier.semantics {
+                                if (announceLocked) liveRegion = LiveRegionMode.Polite
+                            },
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyLarge,

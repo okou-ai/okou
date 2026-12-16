@@ -262,8 +262,8 @@ internal fun LocalFileViewer(
         }
     val selectedSafeFilename =
         remember(selectedItem.filename) { sanitizeAttachmentFilename(selectedItem.filename) }
-    val verifiedFiles = items.mapIndexed { idx, item ->
-        key(idx, item.accessKey) { rememberVerifiedLocalFile(item.file) }
+    val verifiedFiles = items.map { item ->
+        key(item.accessKey) { rememberVerifiedLocalFile(item.file) }
     }
     val selectedFile = verifiedFiles[selectedIndex]
     val activeReadyFile = (selectedFile as? LocalFileState.Ready)?.file
@@ -301,7 +301,12 @@ internal fun LocalFileViewer(
                 }
             },
             shouldPublishSaveResult = { key, outcome ->
-                outcome != ArtifactSaveResult.Saved || (key == currentSelectedKey && canExport(key))
+                when (outcome) {
+                    ArtifactSaveResult.Saving -> true
+                    ArtifactSaveResult.Saved -> key == currentSelectedKey && canExport(key)
+                    ArtifactSaveResult.Denied,
+                    ArtifactSaveResult.Failed -> key == currentSelectedKey
+                }
             },
             shouldReportShareFailure = { key -> key == currentSelectedKey },
         )

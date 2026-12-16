@@ -1104,10 +1104,12 @@ internal class ArtifactPdfViewerTest {
                     model = null,
                 ),
             )
+        val interactiveState = mutableStateOf(true)
 
         attachRobolectricDisplay(compose.activity)
         compose.setContent {
             CompositionLocalProvider(
+                LocalDestinationInteractive provides interactiveState.value,
                 LocalPdfDocumentOpener provides opener,
                 LocalPdfPasswordUnlockSupported provides true,
             ) {
@@ -1137,6 +1139,12 @@ internal class ArtifactPdfViewerTest {
             .assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
             )
+
+        compose.runOnIdle { interactiveState.value = false }
+        compose.waitForIdle()
+        compose
+            .onNodeWithText("This PDF is password-protected")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
 
     private fun findPdfView(view: View): PdfView? {
