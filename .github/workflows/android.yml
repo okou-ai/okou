@@ -358,6 +358,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     outputs:
+      refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
       build-cache-sha256: ${{ steps.publish-build-cache.outputs.sha256 }}
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
     steps:
@@ -376,9 +377,42 @@ jobs:
       - *android-cache-checksum
       - *android-build-checksums
       - *restore-android-r2
+      - name: Restore the Release emulator snapshot receipt
+        id: avd-receipt
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/avd-receipt
+          key: android-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-
+      - name: Authorize a single Release emulator snapshot download
+        id: authorize-avd
+        if: >-
+          steps.avd-receipt.outputs.cache-matched-key != '' &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        continue-on-error: true
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          read -r digest _ < "$RUNNER_TEMP/avd-receipt"
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
+          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          url=$(aws s3 presign "s3://$R2_BUCKET_NAME/android-gradle-dependencies/avd-v1/$digest.tar.zst" \
+            --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 600)
+          echo "::add-mask::$url"
+          printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/avd-url"
       - name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
-      - name: Enable emulator hardware acceleration
+      - &android-kvm
+        name: Enable emulator hardware acceleration
         run: |
           test -c /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
@@ -387,6 +421,7 @@ jobs:
         id: release-smoke
         timeout-minutes: 20
         env:
+          OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
           GRADLE_OPTS: >-
             ${{ env.GRADLE_OPTS }}
@@ -426,6 +461,53 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
       - *publish-build-cache
+
+  # Refresh only from a clean main runner that never installs the app. Cache
+  # maintenance is outside the Android validation gate.
+  release-avd:
+    needs: release-smoke
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release-smoke.outputs.refresh-avd == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: android/scripts
+          persist-credentials: false
+      - *android-java
+      - *android-kvm
+      - name: Prepare an empty API 35 device
+        env:
+          OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
+        run: |
+          export ANDROID_HOME="$OKOU_AVD_ROOT/sdk" ANDROID_SDK_ROOT="$OKOU_AVD_ROOT/sdk"
+          bash android/scripts/setup-sdk.sh --accept-licenses
+          "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            emulator 'system-images;android-35;google_apis;x86_64'
+          python3 android/scripts/release-smoke.py --save-quick-boot
+      - name: Publish the clean Release emulator snapshot
+        id: publish-avd
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_MAX_ATTEMPTS: "1"
+          AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
+        run: |
+          set -euo pipefail
+          read -r digest _ < "$RUNNER_TEMP/avd-receipt"
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
+          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          aws s3api put-object --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
+            --bucket "$R2_BUCKET_NAME" --key "android-gradle-dependencies/avd-v1/$digest.tar.zst" \
+            --body "$RUNNER_TEMP/okou-release/avd.tar.zst" >/dev/null
+      - name: Trust the published emulator snapshot
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/avd-receipt
+          key: android-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   retrace-failure:
     needs: release-smoke
