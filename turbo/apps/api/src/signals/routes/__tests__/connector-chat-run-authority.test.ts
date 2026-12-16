@@ -86,11 +86,7 @@ async function finish(scene: Scene) {
     {
       runId: scene.run.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `connector-read-${scene.run.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${scene.execution.sandboxToken}` },
     [200],

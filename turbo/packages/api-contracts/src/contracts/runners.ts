@@ -80,7 +80,7 @@ const CANONICAL_CLAUDE_PROJECT_NAME = CANONICAL_WORKING_DIR.replace(
   "",
 ).replace(/\//g, "-");
 export const MEMBER_MEMORY_DIR = `${CANONICAL_GUEST_HOME_DIR}/.agents/memory`;
-// Legacy prompt paths remain valid on draining Runners.
+// Chat history export excludes the shared root, the Codex alias and historical Memory roots.
 export const CANONICAL_CLAUDE_MEMORY_MOUNT_PATH = `${CANONICAL_CLAUDE_CONFIG_DIR}/projects/-${CANONICAL_CLAUDE_PROJECT_NAME}/memory`;
 export const CANONICAL_CODEX_MEMORY_MOUNT_PATH = `${CANONICAL_CODEX_HOME_DIR}/memories`;
 export const CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH = `${CANONICAL_GUEST_HOME_DIR}/.gemini/memory`;
@@ -445,29 +445,6 @@ const startupInputsSchema = object({
   contentBundles: executionContentBundlesSchema,
 });
 
-/** Retained native files are disposable; Chat remains the recovery source. */
-export const nativeContinuationSchema = object({
-  sessionId: string()
-    .min(1)
-    .max(255)
-    .regex(/^[A-Za-z0-9_-]+$/)
-    .nullable(),
-  generationRunId: uuid().nullable(),
-  /** Enabled only when native context could not resume, before CLI start. */
-  recoveryPrompt: string().min(1).max(4096).nullable(),
-})
-  .strict()
-  .superRefine((native, context) => {
-    if ((native.sessionId === null) !== (native.generationRunId === null)) {
-      context.addIssue({
-        code: "custom",
-        path: ["generationRunId"],
-        message: "Native identity requires its producing Run",
-      });
-    }
-  });
-export type NativeContinuation = zInfer<typeof nativeContinuationSchema>;
-
 export const secretConnectorMetadataSchema = object({
   sourceType: zEnum(["connector", "model-provider", "platform-secret"]),
   sourceUserId: string().optional(),
@@ -691,8 +668,7 @@ const preparedExecutionContextObjectSchema = object({
   // Connector-owned runtime vars used by proxy/firewall template resolution.
   // Original Run vars travel in the admitted launch and merge during execution preparation.
   vars: record(string(), string()).nullable(),
-  continueSession: boolean().optional(),
-  nativeContinuation: nativeContinuationSchema,
+  continueSession: boolean(),
   // Maps firewall auth secret env aliases (the `NAME` in `${{ secrets.NAME }}`) to
   // their connector or provider owner. Keys are env aliases, not storage secret names.
   secretConnectorMap: record(string(), string()).nullable(),
@@ -740,7 +716,7 @@ const preparedExecutionContextObjectSchema = object({
   codexRuntimeConfig: modelProviderCodexRuntimeConfigSchema
     .nullable()
     .optional(),
-  // Pi session identity and pinned route reconstructed from the accepted Run.
+  // Pi RPC correlation ID and pinned route reconstructed from the accepted Run.
   piSessionId: uuid().optional(),
   piModelConfig: piModelConfigSchema.optional(),
   cliAgentType: string(),
@@ -790,8 +766,7 @@ const executionContextObjectSchema = object({
   firewallToken: string().min(1),
   environment: record(string(), string()).nullable(),
   platformEnvironment: record(string(), string()),
-  continueSession: boolean().optional(),
-  nativeContinuation: nativeContinuationSchema,
+  continueSession: boolean(),
   // Maps firewall auth secret env aliases (the `NAME` in `${{ secrets.NAME }}`) to
   // their connector or provider owner. Keys are env aliases, not storage secret names.
   secretConnectorMap: record(string(), string()).nullable().optional(),

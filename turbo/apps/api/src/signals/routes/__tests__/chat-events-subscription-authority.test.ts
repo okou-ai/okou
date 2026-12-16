@@ -131,36 +131,14 @@ describe("chat-events-subscription-authority", () => {
     };
   }
 
-  async function completeCodexRun(args: {
-    readonly runId: string;
-    readonly sandboxToken: string;
-    readonly tracker: ReturnType<typeof createRunTracker>;
-    readonly sessionId?: string;
-  }): Promise<void> {
-    await fixture.completeChatRunOk(
-      args.runId,
-      { authorization: `Bearer ${args.sandboxToken}` },
-      {
-        cliAgentType: "codex",
-        ...(args.sessionId === undefined
-          ? {}
-          : { cliAgentSessionId: args.sessionId }),
-      },
-    );
-    args.tracker.finish(args.runId);
-    await flushWaitUntilForTest();
-  }
-
-  async function completeClaudeRun(args: {
+  async function completeRun(args: {
     readonly runId: string;
     readonly sandboxToken: string;
     readonly tracker: ReturnType<typeof createRunTracker>;
   }): Promise<void> {
-    await fixture.completeChatRunOk(
-      args.runId,
-      { authorization: `Bearer ${args.sandboxToken}` },
-      { cliAgentType: "claude-code" },
-    );
+    await fixture.completeChatRunOk(args.runId, {
+      authorization: `Bearer ${args.sandboxToken}`,
+    });
     args.tracker.finish(args.runId);
     await flushWaitUntilForTest();
   }
@@ -206,7 +184,7 @@ describe("chat-events-subscription-authority", () => {
       expect(sent.status).toBe(201);
       await flushWaitUntilForTest();
 
-      await completeClaudeRun({
+      await completeRun({
         runId: busy.runId,
         sandboxToken: busyExecution.sandboxToken,
         tracker,
@@ -238,12 +216,12 @@ describe("chat-events-subscription-authority", () => {
       });
 
       await Promise.all([
-        completeCodexRun({
+        completeRun({
           runId: replacement.runId,
           sandboxToken: lunaExecution.sandboxToken,
           tracker,
         }),
-        completeClaudeRun({
+        completeRun({
           runId: source.runId,
           sandboxToken: sourceExecution.sandboxToken,
           tracker,
@@ -258,7 +236,6 @@ describe("chat-events-subscription-authority", () => {
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, tracker } = await prepareSubscriptionMember({});
-      const codexSessionId = randomUUID();
 
       const first = await fixture.sendChatRun(actor, {
         model: LUNA_MODEL,
@@ -273,11 +250,10 @@ describe("chat-events-subscription-authority", () => {
       expect(
         firstExecution.platformEnvironment.OKOU_CODEX_SERVICE_TIER,
       ).toBeUndefined();
-      await completeCodexRun({
+      await completeRun({
         runId: first.runId,
         sandboxToken: firstExecution.sandboxToken,
         tracker,
-        sessionId: codexSessionId,
       });
 
       const second = await fixture.sendChatRun(actor, {
@@ -293,11 +269,10 @@ describe("chat-events-subscription-authority", () => {
       expect(secondExecution.platformEnvironment).toMatchObject({
         OKOU_CODEX_SERVICE_TIER: "fast",
       });
-      await completeCodexRun({
+      await completeRun({
         runId: second.runId,
         sandboxToken: secondExecution.sandboxToken,
         tracker,
-        sessionId: codexSessionId,
       });
 
       await fixture.chat.updateThreadModelSelection(
@@ -318,11 +293,10 @@ describe("chat-events-subscription-authority", () => {
       expect(
         thirdExecution.platformEnvironment.OKOU_CODEX_SERVICE_TIER,
       ).toBeUndefined();
-      await completeCodexRun({
+      await completeRun({
         runId: third.runId,
         sandboxToken: thirdExecution.sandboxToken,
         tracker,
-        sessionId: codexSessionId,
       });
 
       for (const runId of [first.runId, second.runId, third.runId]) {
@@ -383,7 +357,7 @@ describe("chat-events-subscription-authority", () => {
         codexProviderId,
       );
 
-      await completeClaudeRun({
+      await completeRun({
         runId: blocker.runId,
         sandboxToken: blockerExecution.sandboxToken,
         tracker,
@@ -551,7 +525,7 @@ describe("chat-events-subscription-authority", () => {
         connectors: ["codex-oauth-token"],
       });
 
-      await completeCodexRun({
+      await completeRun({
         runId: run.runId,
         sandboxToken: execution.sandboxToken,
         tracker,
@@ -590,7 +564,7 @@ describe("chat-events-subscription-authority", () => {
       expect(sent.status).toBe(201);
       await flushWaitUntilForTest();
 
-      await completeClaudeRun({
+      await completeRun({
         runId: busy.runId,
         sandboxToken: busyExecution.sandboxToken,
         tracker,
@@ -619,7 +593,7 @@ describe("chat-events-subscription-authority", () => {
         OKOU_CODEX_SERVICE_TIER: "fast",
       });
 
-      await completeCodexRun({
+      await completeRun({
         runId: replacement.runId,
         sandboxToken: lunaExecution.sandboxToken,
         tracker,
@@ -675,7 +649,7 @@ describe("chat-events-subscription-authority", () => {
         OKOU_CODEX_SERVICE_TIER: "fast",
       });
 
-      await completeCodexRun({
+      await completeRun({
         runId: replacement.runId,
         sandboxToken: lunaExecution.sandboxToken,
         tracker,
@@ -746,12 +720,12 @@ describe("chat-events-subscription-authority", () => {
       });
 
       await Promise.all([
-        completeCodexRun({
+        completeRun({
           runId: replacement.runId,
           sandboxToken: lunaExecution.sandboxToken,
           tracker,
         }),
-        completeClaudeRun({
+        completeRun({
           runId: source.runId,
           sandboxToken: sourceExecution.sandboxToken,
           tracker,

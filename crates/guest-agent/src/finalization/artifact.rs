@@ -206,11 +206,6 @@ pub(super) struct ArtifactSnapshots {
 /// lowest-index error is returned deterministically. The overlap and ordering
 /// guarantee is covered by
 /// `artifact_snapshot_pipelines_overlap_and_preserve_result_order`.
-///
-/// The finalization caller in `finalization/mod.rs` runs this prerequisite with
-/// session-history preparation in `prepare_finalization_impl` via
-/// `tokio::join!` and waits for both results before constructing the combined
-/// completion request.
 pub(super) async fn snapshot_artifact_entries(
     http: &HttpClient,
     run_id: &str,

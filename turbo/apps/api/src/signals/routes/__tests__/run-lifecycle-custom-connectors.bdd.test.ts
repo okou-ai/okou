@@ -615,18 +615,14 @@ function prepareRunEnvironment(
     }
   }
 
-  async function completeRunOk(started: StartedRun, sessionId: string) {
+  async function completeRunOk(started: StartedRun) {
     await accept(
       agentCompleteApi.complete({
         headers: bearerHeaders(started.execution.sandboxToken),
         body: {
           runId: started.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: sessionId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],
@@ -3691,7 +3687,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         prompt: "Run that completes cleanly",
         model: CLAUDE_MODEL,
       });
-      await envSetup.completeRunOk(completedRun, `cli-ok-${randomUUID()}`);
+      await envSetup.completeRunOk(completedRun);
 
       const failedRun = await envSetup.startRun({
         prompt: "Run that fails",
@@ -3782,8 +3778,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       });
       expect(firstRun.execution.networkPolicies?.slack).toBeDefined();
 
-      const sessionId = `session-${randomUUID().replaceAll("-", "")}`;
-      await envSetup.completeRunOk(firstRun, sessionId);
+      await envSetup.completeRunOk(firstRun);
 
       const firstStatus = await runs.readThreadRunOutcome(
         actor,

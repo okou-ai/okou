@@ -1435,11 +1435,7 @@ test(
       {
         runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `browser-input-${runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${sandboxToken}` },
       [200],

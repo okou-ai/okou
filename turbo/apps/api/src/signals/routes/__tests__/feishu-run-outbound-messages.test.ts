@@ -253,11 +253,7 @@ async function feishuSender(options: WorkspaceOptions = {}) {
         {
           runId: execution.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: `outbound-${execution.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],

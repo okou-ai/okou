@@ -1,4 +1,4 @@
-//! In-memory correlation for legacy completion callbacks and failure diagnostics.
+//! In-memory correlation for local failure diagnostics.
 use std::sync::{Arc, OnceLock};
 
 /// First valid CLI identifier reported during this execution.
@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 pub struct CapturedSessionMetadata(String);
 
 impl CapturedSessionMetadata {
-    /// Identifier expected by the previous API.
+    /// Identifier used to locate Claude history for failure diagnostics.
     pub fn cli_agent_session_id(&self) -> &str {
         &self.0
     }

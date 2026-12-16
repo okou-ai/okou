@@ -421,11 +421,7 @@ async function setupProRunMember(options?: {
               body: {
                 runId,
                 exitCode: 0,
-                completion: {
-                  cliAgentType: run.cliAgentType,
-                  cliAgentSessionId: run.threadId,
-                  cliAgentSessionHistoryDisposition: "native_only",
-                },
+                completion: {},
               },
             }),
             [200],
@@ -620,7 +616,7 @@ async function turnWithDelayedConfirmation() {
   const { runId, threadId } = await owner.sendChatRun(actor, {
     prompt: "Compare the plans",
   });
-  const { sandboxToken, cliAgentType } = await owner.executionInput(runId);
+  const { sandboxToken } = await owner.executionInput(runId);
   const runner = { authorization: `Bearer ${sandboxToken}` };
   const runs = createRunsApi(context);
   const callbacks = createWebhookCallbackApi(context);
@@ -684,11 +680,7 @@ async function turnWithDelayedConfirmation() {
           runId,
           exitCode: 0,
           lastEventSequence: laterAnswer ? 1 : 0,
-          completion: {
-            cliAgentType,
-            cliAgentSessionId: threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         runner,
         [200],

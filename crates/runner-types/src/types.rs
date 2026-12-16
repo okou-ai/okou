@@ -105,12 +105,7 @@ pub struct ExecutionContext {
     pub environment: Option<HashMap<String, String>>,
     /// Trusted API-authored agent environment.
     pub platform_environment: HashMap<String, String>,
-    /// Missing on publications from the preceding API.
-    #[serde(default)]
-    pub continue_session: Option<bool>,
-    /// Native-only continuation from the intended Thread's retained home.
-    #[serde(default)]
-    pub native_continuation: Option<guest_contracts::env::NativeContinuation>,
+    pub continue_session: bool,
     /// Native session requested by an independent local submission.
     #[serde(default, skip)]
     pub local_resume_session_id: Option<String>,
@@ -178,7 +173,7 @@ pub struct ExecutionContext {
     /// Raw non-secret Pi model config retained for the same rollout boundary.
     #[serde(default)]
     pub pi_model_config: Option<serde_json::Value>,
-    /// Chat Thread id used as Pi's official JSONL session id.
+    /// Pi RPC correlation ID (thread or proactive Run).
     #[serde(default)]
     pub pi_session_id: Option<String>,
 }

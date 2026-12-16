@@ -567,7 +567,7 @@ impl PiRpcProjection {
             && response.get("success").and_then(Value::as_bool) == Some(true)
             && !self.emitted_session_init
         {
-            // The projection keeps the legacy API correlation ID independent
+            // The projection keeps the API correlation ID independent
             // of the SDK's private session identifier.
             let session_file = response
                 .pointer("/data/sessionFile")

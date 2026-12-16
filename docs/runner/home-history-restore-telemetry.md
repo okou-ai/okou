@@ -34,15 +34,17 @@ Claude receives autoMemoryDirectory, Codex uses a managed symlink from
 Archive keys and mounted version IDs remain unchanged. Home format 4 rejects
 older layouts. A rollback also discards incompatible cache entries.
 
-During a mixed deployment the API supplies nativeContinuation and piSessionId
-for draining Runners. An older Runner starts
-fresh with history instructions on follow-ups. A new Runner prefers
-continueSession and interprets nativeContinuation only when the boolean is
-absent. The Guest keeps the previous completion envelope for draining APIs.
+The API renders the profile instruction against the shared mount and always
+publishes `continueSession`. A local submission can name an explicit
+session. A finalizing Home is selected by reuse key, profile and its unique
+producer independently of the CLI continuation decision.
 
-Keep the physical chat thread columns and compatibility fields until old API
-traffic, Runner jobs and finalization have drained and the rollback floor has
-advanced. See [deployment compatibility](../deployment-compatibility.md).
+Pi uses `piSessionId` to correlate RPC events with the thread or proactive Run.
+The SDK selects its own session in Home. The Guest reports writeback versions
+in `completion.storageOutputs`. A Guest with no outputs sends an empty
+completion object. A Runner reporting a terminal outcome without Guest
+finalization omits the object. Preserve this distinction during
+[deployment and rollback](../deployment-compatibility.md).
 
 ## Terminal publication
 

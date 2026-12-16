@@ -740,11 +740,7 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
         {
           runId: run.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: `bdd-cli-${run.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         run.headers,
         [200],

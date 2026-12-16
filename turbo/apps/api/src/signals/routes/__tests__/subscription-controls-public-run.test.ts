@@ -136,11 +136,7 @@ async function subscriptionScene(addSecond = false) {
         {
           runId: launched.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: execution.cliAgentType,
-            cliAgentSessionId: execution.piSessionId ?? launched.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],

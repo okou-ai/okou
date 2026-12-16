@@ -994,7 +994,17 @@ async fn complete_execution_writes_finalization_failure_diagnostic_inner() {
             .json_body(json!({}));
     });
 
-    let config = test_guest_config(server, Some("/finalization-failure"));
+    let mut config = test_guest_config(server, Some("/finalization-failure"));
+    config.artifacts.push(env::ArtifactEnv {
+        name: "workspace".into(),
+        mount_path: test_runtime_dir()
+            .join("missing-mount")
+            .to_string_lossy()
+            .into_owned(),
+        storage_id: "workspace-storage".into(),
+        version_id: "parent".into(),
+        missing_root_policy: None,
+    });
     let http = test_http_client(server);
     let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http.clone());
@@ -1046,9 +1056,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     let complete_mock = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/complete")
-            .json_body_includes(
-                r#"{"exitCode":0,"completion":{"cliAgentSessionId":"combined-failure-session"}}"#,
-            );
+            .json_body_includes(r#"{"exitCode":0,"completion":{}}"#);
         then.status(500);
     });
     let _telemetry_mock = server.mock(|when, then| {
@@ -1111,15 +1119,13 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
     }
 
     let complete_mock = server.mock(|when, then| {
-            when.method(POST)
-                .path("/api/webhooks/run/complete")
-                .json_body_includes(
-                    r#"{"exitCode":0,"completion":{"cliAgentSessionHistoryDisposition":"native_only"}}"#,
-                );
-            then.status(200)
-                .header("Content-Type", "application/json")
-                .json_body(json!({"success": true, "status": "completed"}));
-        });
+        when.method(POST)
+            .path("/api/webhooks/run/complete")
+            .json_body_includes(r#"{"exitCode":0,"completion":{}}"#);
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .json_body(json!({"success": true, "status": "completed"}));
+    });
     let _telemetry_mock = server.mock(|when, then| {
         when.method(POST).path("/api/webhooks/run/telemetry");
         then.status(200)
@@ -1131,7 +1137,6 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
     let http = test_http_client(server);
     let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http.clone());
-    let session_metadata = session_metadata::CapturedSessionMetadata::for_test("zero-turn-session");
     let (exit_code, memory_published) = complete_execution(
         0,
         0,
@@ -1141,7 +1146,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
             failure_message: None,
             disk_evidence: failure_diagnostics::DiskEvidence::None,
             failure_diagnostic: None,
-            session_metadata: Some(&session_metadata),
+            session_metadata: None,
         },
         &telemetry,
         &runtime,
@@ -1194,9 +1199,7 @@ async fn complete_execution_after_cli_failure_inner(
                 serde_json::json!({
                     "exitCode": failure_exit_code,
                     "failureReason": failure_reason.as_str(),
-                    "completion": {
-                        "cliAgentSessionId": "recovery-session-from-main"
-                    }
+                    "completion":{}
                 })
                 .to_string(),
             );

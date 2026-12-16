@@ -1479,11 +1479,7 @@ describe("internal Discord run callbacks", () => {
           return event.sequenceNumber;
         }),
       ),
-      completion: {
-        cliAgentType: "claude-code" as const,
-        cliAgentSessionId: `bdd-cli-${args.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only" as const,
-      },
+      completion: {},
     };
     await webhooks.requestAgentComplete(body, headers, [200]);
     await flushWaitUntilForTest();

@@ -47,7 +47,6 @@ async function scene(framework: "claude-code" | "codex") {
 
 function complete(
   execution: RunnerExecutionInput,
-  sessionId: string,
   options: {
     readonly exitCode?: 0 | 1;
     readonly reportProviderFailure?: boolean;
@@ -60,11 +59,7 @@ function complete(
       ...(options.reportProviderFailure
         ? { failureReason: "provider_overloaded" }
         : {}),
-      completion: {
-        cliAgentType: execution.cliAgentType,
-        cliAgentSessionId: sessionId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
@@ -76,10 +71,9 @@ const completed = Object.freeze({ success: true, status: "completed" });
 async function verifyAcceptedCompletion(framework: "claude-code" | "codex") {
   const { actor, start } = await scene(framework);
   const first = await start("Create the incident notes");
-  const sessionId = `original-${first.runId}`;
   expect(
     (
-      await complete(first.execution, sessionId, {
+      await complete(first.execution, {
         reportProviderFailure: true,
       })
     ).body,
@@ -94,15 +88,10 @@ async function verifyAcceptedCompletion(framework: "claude-code" | "codex") {
     status: "completed",
   });
   expect(persisted.failureReason).toBeUndefined();
-  expect((await complete(first.execution, sessionId)).body).toStrictEqual(
+  expect((await complete(first.execution)).body).toStrictEqual(completed);
+  expect((await complete(first.execution, { exitCode: 1 })).body).toStrictEqual(
     completed,
   );
-  expect(
-    (await complete(first.execution, sessionId, { exitCode: 1 })).body,
-  ).toStrictEqual(completed);
-  expect(
-    (await complete(first.execution, "different-session")).body,
-  ).toStrictEqual(completed);
   const late = await callbacks.requestAgentComplete(
     {
       runId: first.runId,
@@ -114,9 +103,7 @@ async function verifyAcceptedCompletion(framework: "claude-code" | "codex") {
     [200],
   );
   expect(late.body).toStrictEqual(completed);
-  expect((await complete(first.execution, sessionId)).body).toStrictEqual(
-    completed,
-  );
+  expect((await complete(first.execution)).body).toStrictEqual(completed);
   const final = await runs.readThreadRunOutcome(
     actor,
     first.threadId,
@@ -129,27 +116,19 @@ async function verifyAcceptedCompletion(framework: "claude-code" | "codex") {
 async function verifySuccessor(framework: "claude-code" | "codex") {
   const { actor, start } = await scene(framework);
   const first = await start("Start the engineering notes");
-  const original = `original-${first.runId}`;
-  const successor = `successor-${first.runId}`;
-  expect((await complete(first.execution, original)).body).toStrictEqual(
-    completed,
-  );
+  expect((await complete(first.execution)).body).toStrictEqual(completed);
   await flushWaitUntilForTest();
   const second = await start("Add the deployment steps", first.threadId);
   expect(second.execution.continueSession).toBeTruthy();
-  expect((await complete(second.execution, successor)).body).toStrictEqual(
-    completed,
-  );
+  expect((await complete(second.execution)).body).toStrictEqual(completed);
   await flushWaitUntilForTest();
   expect(
     (await runs.readThreadRunOutcome(actor, first.threadId, second.runId))
       .status,
   ).toBe("completed");
-  expect((await complete(first.execution, original)).body).toStrictEqual(
-    completed,
-  );
+  expect((await complete(first.execution)).body).toStrictEqual(completed);
   const next = await start("List the owners", first.threadId);
-  await complete(next.execution, `final-${next.runId}`);
+  await complete(next.execution);
   await flushWaitUntilForTest();
   return next.execution.continueSession;
 }
@@ -328,9 +307,7 @@ test(
     expect(next.execution.appendSystemPrompt).toBe(
       execution.appendSystemPrompt,
     );
-    expect(
-      (await complete(next.execution, `recovered-${next.runId}`)).body,
-    ).toStrictEqual(completed);
+    expect((await complete(next.execution)).body).toStrictEqual(completed);
     await flushWaitUntilForTest();
   },
 );

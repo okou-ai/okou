@@ -674,7 +674,7 @@ export const rustTypeBindings = [
     ],
   },
   {
-    // The deployed Guest still writes the identity-bearing variant.
+    // Guests write only storage outputs. The API also accepts older identities.
     schema: webhookCompleteContract.complete.body.extend({
       completion: runCompletionMetadataSchema.optional(),
     }),
@@ -692,13 +692,6 @@ export const rustTypeBindings = [
         rustTypeName: "RequestCompletion",
         rustDoc: ["Final Run output metadata included with completion."],
         fields: {
-          cliAgentType: ["CLI agent implementation that produced the session."],
-          cliAgentSessionId: [
-            "Native CLI session identifier retained for continuation.",
-          ],
-          cliAgentSessionHistoryDisposition: [
-            "Native history is retained only in the disposable sandbox/home.",
-          ],
           storageOutputs: ["Writeback Storage versions published by this Run."],
         },
       },
@@ -726,17 +719,6 @@ export const rustTypeBindings = [
         },
       },
       {
-        rustTypeName: "RequestCompletionCliAgentSessionHistoryDisposition",
-        rustDoc: [
-          "Reason a final Run output intentionally omits resumable CLI agent session history.",
-        ],
-        variants: {
-          native_only: [
-            "Native history is retained only in the disposable sandbox/home.",
-          ],
-        },
-      },
-      {
         rustTypeName: "Request",
         rustDoc: ["Request body for completing an agent run."],
         fields: {
@@ -751,9 +733,7 @@ export const rustTypeBindings = [
           ],
           sandboxId: ["Optional sandbox identifier used by the run."],
           diagnostics: ["Optional aggregate counters for the completed run."],
-          completion: [
-            "Native history and published file outputs saved with completion.",
-          ],
+          completion: ["Writeback Storage outputs published with completion."],
         },
       },
     ],

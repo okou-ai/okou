@@ -628,14 +628,6 @@ pub mod webhooks {
     pub mod agent {
         /// DTOs for atomically completing agent runs.
         pub mod complete {
-            /// Reason a final Run output intentionally omits resumable CLI agent session history.
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-            pub enum RequestCompletionCliAgentSessionHistoryDisposition {
-                /// Native history is retained only in the disposable sandbox/home.
-                #[serde(rename = "native_only")]
-                NativeOnly,
-            }
-
             /// Policy used when a final Run output Storage root is missing.
             #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
             pub enum RequestCompletionStorageOutputMissingRootPolicy {
@@ -664,13 +656,6 @@ pub mod webhooks {
             #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
             #[serde(rename_all = "camelCase")]
             pub struct RequestCompletion {
-                /// CLI agent implementation that produced the session.
-                pub cli_agent_type: String,
-                /// Native CLI session identifier retained for continuation.
-                pub cli_agent_session_id: String,
-                /// Native history is retained only in the disposable sandbox/home.
-                pub cli_agent_session_history_disposition:
-                    RequestCompletionCliAgentSessionHistoryDisposition,
                 /// Writeback Storage versions published by this Run.
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub storage_outputs: Option<Vec<RequestCompletionStorageOutput>>,
@@ -699,7 +684,7 @@ pub mod webhooks {
                 /// Optional sandbox identifier used by the run.
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub sandbox_id: Option<String>,
-                /// Native history and published file outputs saved with completion.
+                /// Writeback Storage outputs published with completion.
                 #[serde(default, skip_serializing_if = "Option::is_none")]
                 pub completion: Option<RequestCompletion>,
             }

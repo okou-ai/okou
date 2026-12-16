@@ -731,8 +731,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
     async function completeRun(
       execution: RunnerExecutionInput,
       replyText?: string,
-      cliAgentSessionId = `bdd-cli-${execution.runId}`,
-    ): Promise<string> {
+    ): Promise<void> {
       const headers = { authorization: `Bearer ${execution.sandboxToken}` };
       if (replyText !== undefined) {
         await webhooksApi.requestAgentEvents(
@@ -750,20 +749,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
           [200],
         );
       }
-      const cliAgentType = execution.cliAgentType ?? "claude-code";
-      const sessionId =
-        cliAgentType === "pi"
-          ? threadIdFromExecution(execution)
-          : cliAgentSessionId;
       await webhooksApi.requestAgentComplete(
         {
           runId: execution.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType,
-            cliAgentSessionId: sessionId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
           ...(replyText === undefined ? {} : { lastEventSequence: 1 }),
         },
         headers,
@@ -771,7 +761,6 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       await flushWaitUntilForTest();
       activeRuns.delete(execution.runId);
-      return sessionId;
     }
 
     return {

@@ -117,11 +117,7 @@ async function completeClaudeRun(runId: string): Promise<void> {
     {
       runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `wf-dist-${runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],

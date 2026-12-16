@@ -57,7 +57,7 @@ async fn execution_timeout_preserves_the_resumable_session_before_exit()
         when.method(POST)
             .path("/api/webhooks/run/complete")
             .json_body_includes(format!(
-                r#"{{"exitCode":{},"completion":{{"cliAgentSessionId":"{THREAD_ID}"}}}}"#,
+                r#"{{"exitCode":{},"completion":{{}}}}"#,
                 AGENT_EXECUTION_TIMEOUT_EXIT_CODE
             ));
         then.status(200)

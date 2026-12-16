@@ -70,11 +70,7 @@ async function complete(input: RunnerExecutionInput) {
     {
       runId: input.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: input.cliAgentType,
-        cliAgentSessionId: input.piSessionId ?? `router-${input.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     bearer(input.sandboxToken),
     [200],

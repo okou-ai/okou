@@ -90,11 +90,7 @@ async fn full_cached_home_is_replaced_with_current_inputs_and_only_final_cold_re
     let mut context = minimal_context();
     let session = "disk-full";
     context.reuse_key = Some(format!("thread:home-cache-{session}"));
-    context.native_continuation = Some(guest_contracts::env::NativeContinuation {
-        session_id: Some(session.into()),
-        generation_run_id: Some(context.run_id.to_string()),
-        recovery_prompt: None,
-    });
+    context.continue_session = true;
     context.prompt = "Use these captured current inputs".into();
     context.environment = Some(HashMap::from([(
         "CURRENT_INPUT".into(),

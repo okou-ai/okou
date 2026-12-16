@@ -122,13 +122,9 @@ async fn codex_edit_publishes_from_the_shared_memory_directory() {
         then.json_body(json!({"success": true, "status": "completed"}));
     });
 
-    let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(
-        "first-memory-publication",
-    );
-    let finalization =
-        guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &metadata)
-            .await
-            .unwrap();
+    let finalization = guest_agent::finalization::prepare_finalization_for_runtime(&runtime)
+        .await
+        .unwrap();
     assert!(finalization.memory_published());
     report_prepared_finalization(&runtime, 0, finalization)
         .await
@@ -193,12 +189,9 @@ async fn clearing_memory_reports_the_committed_empty_version_without_a_warmup_hi
         then.json_body(json!({"success": true, "status": "completed"}));
     });
 
-    let metadata =
-        guest_agent::session_metadata::CapturedSessionMetadata::for_test("clear-memory-session");
-    let finalization =
-        guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &metadata)
-            .await
-            .unwrap();
+    let finalization = guest_agent::finalization::prepare_finalization_for_runtime(&runtime)
+        .await
+        .unwrap();
     assert!(!finalization.memory_published());
     report_prepared_finalization(&runtime, 0, finalization)
         .await
@@ -335,11 +328,7 @@ async fn memory_conflict_finalization_requires_merge_inputs_and_reports_the_comm
             then.status(200)
                 .json_body(json!({"success": true, "status": "completed"}));
         });
-        let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(
-            "memory-merge-session",
-        );
-        let result =
-            guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &metadata).await;
+        let result = guest_agent::finalization::prepare_finalization_for_runtime(&runtime).await;
         if let Some(allowed) = missing_after {
             let error = result.err().expect(
                 "missing merge inputs must prevent preparing completion for unpublished Memory",

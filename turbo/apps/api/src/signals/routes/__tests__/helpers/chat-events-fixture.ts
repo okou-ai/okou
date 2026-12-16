@@ -155,13 +155,7 @@ export function okouTokenFromExecution(
   return token;
 }
 
-/**
- * Complete with native history and exitCode 0. Successful completion requires
- * the native session identity and output references.
- */
 export interface ChatRunCompletionOptions {
-  readonly cliAgentSessionId?: string;
-  readonly cliAgentType?: "claude-code" | "codex" | "pi";
   readonly lastEventSequence?: number;
 }
 
@@ -692,11 +686,7 @@ export function createChatEventsFixture(context: TestContext) {
       {
         runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: options.cliAgentType ?? "claude-code",
-          cliAgentSessionId: options.cliAgentSessionId ?? `bdd-cli-${runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
         ...(options.lastEventSequence === undefined
           ? stagedOutputEvents.length === 0
             ? {}
@@ -1095,11 +1085,7 @@ export function createChatEventsFixture(context: TestContext) {
         runId: args.run.runId,
         exitCode: 0,
         lastEventSequence: 2,
-        completion: {
-          cliAgentType: "pi",
-          cliAgentSessionId: args.run.threadId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       args.execution.sandboxHeaders,
       [200],
@@ -1144,7 +1130,6 @@ export function createChatEventsFixture(context: TestContext) {
       configureClerkWebhookSecret: webhooks.configureClerkWebhookSecret,
       requestAgentComplete: webhooks.requestAgentComplete,
       requestAgentEvents: webhooks.requestAgentEvents,
-      requestAgentRunOutputs: webhooks.requestAgentRunOutputs,
       requestAgentStorageCommit: webhooks.requestAgentStorageCommit,
       requestAgentStoragePrepare: webhooks.requestAgentStoragePrepare,
       requestAgentUsageEvent: webhooks.requestAgentUsageEvent,

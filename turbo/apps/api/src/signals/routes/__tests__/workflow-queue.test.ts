@@ -244,11 +244,7 @@ async function setupWebhookAutomation(
         runId,
         exitCode: 0,
         ...(args.assistantText === undefined ? {} : { lastEventSequence: 2 }),
-        completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: sessionId,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       sandboxHeaders,
       [200],

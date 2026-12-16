@@ -246,19 +246,6 @@ describe("project reference admission through chat send", () => {
     chatCallbacks.disableVapid();
   }
 
-  function completionCliAgentType(
-    cliAgentType: string,
-  ): "claude-code" | "codex" | "pi" {
-    if (
-      cliAgentType === "claude-code" ||
-      cliAgentType === "codex" ||
-      cliAgentType === "pi"
-    ) {
-      return cliAgentType;
-    }
-    throw new Error(`Unexpected cliAgentType: ${cliAgentType}`);
-  }
-
   it("project-reference-validation-009 rejects a batch containing a foreign organization project without leaking its existence", async () => {
     const member = bdd.user();
     const sameUserOtherOrg = bdd.user({
@@ -405,11 +392,7 @@ describe("project reference admission through chat send", () => {
           body: {
             runId: busyExecution.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: completionCliAgentType(busyExecution.cliAgentType),
-              cliAgentSessionId: thread.id,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],

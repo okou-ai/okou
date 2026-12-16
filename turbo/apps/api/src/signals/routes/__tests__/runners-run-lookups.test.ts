@@ -163,9 +163,7 @@ describe("Runner run lookup ownership", () => {
       ]);
 
       await runOwner.run(() => {
-        return fixture.completeChatRunOk(runId, sandboxHeaders, {
-          cliAgentType: "claude-code",
-        });
+        return fixture.completeChatRunOk(runId, sandboxHeaders);
       });
       await expect(
         fixture.api.readThreadRunOutcome(owner, sent.body.threadId, runId),

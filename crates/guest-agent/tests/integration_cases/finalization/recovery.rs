@@ -22,11 +22,7 @@ async fn native_finalization_keeps_history_across_completion_outcomes() {
                     .json_body_includes(
                         json!({
                             "exitCode": if recovery { 1 } else { 0 },
-                            "completion": {
-                                "cliAgentType": "claude-code",
-                                "cliAgentSessionId": session_id,
-                                "cliAgentSessionHistoryDisposition": "native_only"
-                            }
+                            "completion":{}
                         })
                         .to_string(),
                     );
@@ -39,16 +35,10 @@ async fn native_finalization_keeps_history_across_completion_outcomes() {
                         .json_body(json!({"error":"rejected completion"}));
                 }
             });
-            let metadata =
-                guest_agent::session_metadata::CapturedSessionMetadata::for_test(session_id);
             let prepared = if recovery {
-                guest_agent::finalization::prepare_recovery_finalization_for_runtime(
-                    &runtime, &metadata,
-                )
-                .await
+                guest_agent::finalization::prepare_recovery_finalization_for_runtime(&runtime).await
             } else {
-                guest_agent::finalization::prepare_finalization_for_runtime(&runtime, &metadata)
-                    .await
+                guest_agent::finalization::prepare_finalization_for_runtime(&runtime).await
             }
             .unwrap();
             let result =
@@ -70,12 +60,12 @@ async fn recovery_completion_accepts_missing_local_history() {
     let dir = write_retained_session_history(&mut runtime, "missing-history", b"{}").unwrap();
     std::fs::remove_file(claude_history_path(dir.path(), "missing-history")).unwrap();
     let complete = api.server().mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/complete")
-            .json_body_includes(r#"{"exitCode":1,"completion":{"cliAgentSessionHistoryDisposition":"native_only"}}"#);
-        then.status(200).json_body(json!({"success":true,"status":"failed"}));
+        when.method(POST)
+            .path("/api/webhooks/run/complete")
+            .json_body_includes(r#"{"exitCode":1,"completion":{}}"#);
+        then.status(200)
+            .json_body(json!({"success":true,"status":"failed"}));
     });
-    create_native_recovery_finalization(&runtime, "missing-history")
-        .await
-        .unwrap();
+    create_native_recovery_finalization(&runtime).await.unwrap();
     complete.assert_calls_async(1).await;
 }

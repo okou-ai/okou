@@ -174,12 +174,7 @@ async function complete(execution: RunnerExecutionInput, answer?: string) {
     {
       runId: execution.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType:
-          execution.cliAgentType === "codex" ? "codex" : "claude-code",
-        cliAgentSessionId: `phone-${execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
       ...(answer ? { lastEventSequence: 1 } : {}),
     },
     headers,
@@ -791,6 +786,6 @@ test(
     });
     const other = await flow.next();
     expect(threadID(other)).not.toBe(threadID(original));
-    expect(other.nativeContinuation?.sessionId).toBeFalsy();
+    expect(other.continueSession).toBeFalsy();
   },
 );

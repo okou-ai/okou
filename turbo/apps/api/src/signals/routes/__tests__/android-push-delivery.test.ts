@@ -265,11 +265,7 @@ async function setupActor() {
           ? {
               runId: run.runId,
               exitCode: 0,
-              completion: {
-                cliAgentType: run.execution.cliAgentType ?? "claude-code",
-                cliAgentSessionId: run.execution.piSessionId ?? run.threadId,
-                cliAgentSessionHistoryDisposition: "native_only",
-              },
+              completion: {},
             }
           : {
               runId: run.runId,
@@ -445,12 +441,7 @@ describe("Android FCM background push delivery", () => {
         {
           runId: activeRun.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: activeRun.execution.cliAgentType ?? "claude-code",
-            cliAgentSessionId:
-              activeRun.execution.piSessionId ?? activeRun.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         activeRun.webhookHeaders,
         [200],
@@ -575,11 +566,7 @@ describe("Android FCM background push delivery", () => {
         {
           runId: first.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: first.execution.cliAgentType ?? "claude-code",
-            cliAgentSessionId: first.execution.piSessionId ?? first.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         first.webhookHeaders,
         [200],

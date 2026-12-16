@@ -205,9 +205,6 @@ export function createPublicRunnerMemory(
         exitCode: error === undefined ? 0 : 1,
         error,
         completion: {
-          cliAgentType: "claude-code",
-          cliAgentSessionId: `memory-writer-${execution.run.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
           storageOutputs: [
             {
               name: "memory",

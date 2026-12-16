@@ -96,6 +96,11 @@ function measure(surface, framework, limited, phone, folder) {
     );
   }
   const initial = render(1);
+  assert.ok(
+    initial.systemPrompt.includes(
+      "Consult /home/user/.agents/memory/notes/user-profile.md",
+    ),
+  );
   const resumed = render(2);
   assert.equal(
     initial.systemPrompt,

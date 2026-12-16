@@ -1182,24 +1182,14 @@ fn non_failure_codex_event_has_no_failure_diagnostic() {
 }
 
 #[test]
-fn completion_uses_first_valid_init_event() {
-    for framework in [
-        Framework::ClaudeCode,
-        Framework::Pi,
-        Framework::Antigravity,
-        Framework::Codex,
-    ] {
-        let store = SessionMetadataStore::default();
-        let capture = SessionMetadataCapture::new(framework, store.clone());
-        let first = "8d7b6a3e-2f1c-4a5b-9c8d-7e6f5a4b3c2d";
-        for id in ["../ignored", first, "f97b6a3e-2f1c-4a5b-9c8d-7e6f5a4b3c2d"] {
-            let event = if framework == Framework::Codex {
-                serde_json::json!({"type":"thread.started","thread_id":id.to_uppercase()})
-            } else {
-                serde_json::json!({"type":"system","subtype":"init","session_id":id})
-            };
-            capture.capture_event(&event);
-        }
-        assert_eq!(store.captured().unwrap().cli_agent_session_id(), first);
+fn claude_diagnostics_use_first_valid_init_event() {
+    let store = SessionMetadataStore::default();
+    let first = "8d7b6a3e-2f1c-4a5b-9c8d-7e6f5a4b3c2d";
+    for id in ["../ignored", first, "f97b6a3e-2f1c-4a5b-9c8d-7e6f5a4b3c2d"] {
+        capture_claude_session(
+            &store,
+            &serde_json::json!({"type":"system","subtype":"init","session_id":id}),
+        );
     }
+    assert_eq!(store.captured().unwrap().cli_agent_session_id(), first);
 }

@@ -17,7 +17,6 @@ import {
   PRESENTATION_SLIDE_LIMIT_ENV,
 } from "@okouai/core/presentation-generation-instructions";
 import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
-import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "@okouai/api-contracts/contracts/native-context-recovery";
 import { dataRouterEnvironment } from "./data-router-environment";
 import type { ExecutionMemoryInput } from "./execution-storage.service";
 import type { ModelFirstPin } from "./model-selection.service";
@@ -200,17 +199,6 @@ export const prepareExecutionRuntimeContext$ = command(
             apiStartTime: facts.apiStartTime,
             memory: memory.memory,
             continueSession: facts.continueSession,
-            // Older Runners cannot continue without an ID. Only they consume
-            // this fallback. Cross-family recovery is already in the input.
-            // Remove the legacy envelope after old Runners finish claimed
-            // work and finalization and leave the supported rollback set.
-            nativeContinuation: {
-              sessionId: null,
-              generationRunId: null,
-              recoveryPrompt: facts.continueSession
-                ? NATIVE_CONTEXT_RECOVERY_PROMPT
-                : null,
-            },
             environment:
               Object.keys(untrustedEnvironment).length === 0
                 ? null

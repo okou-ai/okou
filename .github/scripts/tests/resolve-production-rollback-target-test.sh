@@ -41,6 +41,7 @@ chat_event_v9_release_2_floor=$(<"${repo_root}/.github/rollback-floors/chat-even
 ios_live_activities_floor=$(<"${repo_root}/.github/rollback-floors/ios-live-activities-independent-api")
 chat_thread_remote_toggles_floor=$(<"${repo_root}/.github/rollback-floors/chat-thread-remote-toggles-independent-api")
 chat_thread_legacy_columns_floor=$(<"${repo_root}/.github/rollback-floors/chat-thread-legacy-columns-independent-api")
+chat_thread_framework_session_floor=$(<"${repo_root}/.github/rollback-floors/chat-thread-framework-session-retired-api")
 billing_ledger_agent_runs_floor=$(<"${repo_root}/.github/rollback-floors/billing-ledger-agent-runs-independent-api")
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
@@ -395,6 +396,13 @@ case "${1:-}" in
           [ "${MOCK_CHAT_THREAD_LEGACY_COLUMNS_ON_MAIN:-1}" = "1" ]
         else
           [ "${MOCK_CHAT_THREAD_LEGACY_COLUMNS_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_CHAT_THREAD_FRAMEWORK_SESSION_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_CHAT_THREAD_FRAMEWORK_SESSION_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_CHAT_THREAD_FRAMEWORK_SESSION_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
       "$MOCK_BILLING_LEDGER_AGENT_RUNS_FLOOR")
@@ -1185,6 +1193,10 @@ case "${1:-}" in
         [ "${MOCK_CHAT_THREAD_LEGACY_COLUMNS_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_CHAT_THREAD_LEGACY_COLUMNS_COMMIT-$MOCK_CHAT_THREAD_LEGACY_COLUMNS_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/chat-thread-framework-session-retired-api")
+        [ "${MOCK_CHAT_THREAD_FRAMEWORK_SESSION_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_CHAT_THREAD_FRAMEWORK_SESSION_COMMIT-$MOCK_CHAT_THREAD_FRAMEWORK_SESSION_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/billing-ledger-agent-runs-independent-api")
         [ "${MOCK_BILLING_LEDGER_AGENT_RUNS_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_BILLING_LEDGER_AGENT_RUNS_COMMIT-$MOCK_BILLING_LEDGER_AGENT_RUNS_FLOOR}"
@@ -1300,6 +1312,7 @@ run_resolver() {
     MOCK_IOS_LIVE_ACTIVITIES_FLOOR="$ios_live_activities_floor" \
     MOCK_CHAT_THREAD_REMOTE_TOGGLES_FLOOR="$chat_thread_remote_toggles_floor" \
     MOCK_CHAT_THREAD_LEGACY_COLUMNS_FLOOR="$chat_thread_legacy_columns_floor" \
+    MOCK_CHAT_THREAD_FRAMEWORK_SESSION_FLOOR="$chat_thread_framework_session_floor" \
     MOCK_BILLING_LEDGER_AGENT_RUNS_FLOOR="$billing_ledger_agent_runs_floor" \
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
@@ -1658,6 +1671,14 @@ queue_rejection "Cannot read the chat-thread legacy columns rollback floor from 
   MOCK_CHAT_THREAD_LEGACY_COLUMNS_AVAILABLE=0
 queue_rejection "Missing or invalid chat-thread legacy columns rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_CHAT_THREAD_LEGACY_COLUMNS_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the chat-thread framework session retirement" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_FRAMEWORK_SESSION_TARGET_VALID=0
+queue_rejection "Chat-thread framework session rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_FRAMEWORK_SESSION_ON_MAIN=0
+queue_rejection "Cannot read the chat-thread framework session rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_FRAMEWORK_SESSION_AVAILABLE=0
+queue_rejection "Missing or invalid chat-thread framework session rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_CHAT_THREAD_FRAMEWORK_SESSION_COMMIT=not-a-commit
 queue_rejection "Rollback target predates the billing-ledger agent_runs decoupling" '^(curl|ssh) ' '' '' \
   MOCK_BILLING_LEDGER_AGENT_RUNS_TARGET_VALID=0
 queue_rejection "Billing-ledger agent_runs-independent rollback floor is not on main" '^(curl|ssh) ' '' '' \

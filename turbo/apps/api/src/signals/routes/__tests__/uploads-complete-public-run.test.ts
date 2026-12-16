@@ -192,11 +192,7 @@ describe("POST /api/uploads/complete public run", () => {
           runId: execution.runId,
           exitCode: 0,
           lastEventSequence: 0,
-          completion: {
-            cliAgentType: "pi",
-            cliAgentSessionId: execution.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         sandboxHeaders,
         [200],

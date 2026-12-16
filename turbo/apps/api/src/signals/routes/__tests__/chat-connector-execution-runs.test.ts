@@ -260,24 +260,13 @@ function prepareRunEnvironment() {
   }
 
   async function completeRun(started: Awaited<ReturnType<typeof startRun>>) {
-    const cliAgentType =
-      started.execution.cliAgentType === "pi" ||
-      started.execution.cliAgentType === "codex" ||
-      started.execution.cliAgentType === "claude-code"
-        ? started.execution.cliAgentType
-        : "claude-code";
     await accept(
       agentCompleteApi.complete({
         headers: bearerHeaders(started.execution.sandboxToken),
         body: {
           runId: started.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType,
-            cliAgentSessionId:
-              started.execution.piSessionId ?? `bdd-cli-${started.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],

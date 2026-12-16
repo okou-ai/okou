@@ -80,11 +80,7 @@ async function finish(execution: RunnerExecutionInput, failed = false) {
       ...(failed
         ? { error: "Presentation draft failed to render" }
         : {
-            completion: {
-              cliAgentType: execution.cliAgentType,
-              cliAgentSessionId: `presentation-${execution.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           }),
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
@@ -335,11 +331,7 @@ test(
         {
           runId: paid.run.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: paid.execution.cliAgentType,
-            cliAgentSessionId: paid.run.threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${paid.execution.sandboxToken}` },
         [200],

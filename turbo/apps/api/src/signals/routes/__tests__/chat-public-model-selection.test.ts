@@ -35,16 +35,12 @@ function session(actor: ApiTestUser) {
   return { authorization: "Bearer clerk-session" };
 }
 
-async function finish(input: RunnerExecutionInput, threadId: string) {
+async function finish(input: RunnerExecutionInput) {
   await callbacks.requestAgentComplete(
     {
       runId: input.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: input.cliAgentType,
-        cliAgentSessionId: input.piSessionId ?? threadId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${input.sandboxToken}` },
     [200],
@@ -97,7 +93,7 @@ test(
         CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
       }),
     });
-    await finish(execution, thread.id);
+    await finish(execution);
   },
 );
 
@@ -188,7 +184,7 @@ test(
         }),
       }),
     );
-    await finish(execution, launched.threadId);
+    await finish(execution);
   },
 );
 
@@ -226,7 +222,7 @@ test(
       piModelConfig: { model: openrouterPreset },
       modelUsageProvider: openrouterPreset,
     });
-    await finish(execution, launched.threadId);
+    await finish(execution);
   },
 );
 

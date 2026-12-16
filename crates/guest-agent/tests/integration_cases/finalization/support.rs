@@ -72,22 +72,16 @@ pub(super) async fn run_finalization_child(
 
 pub(super) async fn create_native_finalization(
     runtime: &guest_agent::run_context::GuestRuntime,
-    session_id: &str,
 ) -> Result<(), guest_agent::error::AgentError> {
-    let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(session_id);
-    let prepared =
-        guest_agent::finalization::prepare_finalization_for_runtime(runtime, &metadata).await?;
+    let prepared = guest_agent::finalization::prepare_finalization_for_runtime(runtime).await?;
     report_prepared_finalization(runtime, 0, prepared).await
 }
 
 pub(super) async fn create_native_recovery_finalization(
     runtime: &guest_agent::run_context::GuestRuntime,
-    session_id: &str,
 ) -> Result<(), guest_agent::error::AgentError> {
-    let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(session_id);
     let prepared =
-        guest_agent::finalization::prepare_recovery_finalization_for_runtime(runtime, &metadata)
-            .await?;
+        guest_agent::finalization::prepare_recovery_finalization_for_runtime(runtime).await?;
     report_prepared_finalization(runtime, 1, prepared).await
 }
 

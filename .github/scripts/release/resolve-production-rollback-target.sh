@@ -187,6 +187,7 @@ readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-
 readonly IOS_LIVE_ACTIVITIES_INDEPENDENT_API_PATH=.github/rollback-floors/ios-live-activities-independent-api
 readonly CHAT_THREAD_REMOTE_TOGGLES_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-remote-toggles-independent-api
 readonly CHAT_THREAD_LEGACY_COLUMNS_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-legacy-columns-independent-api
+readonly CHAT_THREAD_FRAMEWORK_SESSION_RETIRED_API_PATH=.github/rollback-floors/chat-thread-framework-session-retired-api
 readonly BILLING_LEDGER_AGENT_RUNS_INDEPENDENT_API_PATH=.github/rollback-floors/billing-ledger-agent-runs-independent-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
@@ -1236,6 +1237,24 @@ if ! git merge-base --is-ancestor "$chat_thread_legacy_columns_floor" origin/mai
 fi
 if ! git merge-base --is-ancestor "$chat_thread_legacy_columns_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the chat-thread legacy columns retirement: ${chat_thread_legacy_columns_floor}."
+fi
+
+# #57068 drops chat_threads.{framework, framework_session_id,
+# framework_session_run_id}, sends storage-only Guest completions and stops
+# rewriting framework Memory paths in Runner. #57102 accepts that completion,
+# writes the shared Memory path and names none of those columns. Its Runner
+# version also postdates #56988, which no longer needs the fallback envelope.
+if ! chat_thread_framework_session_floor=$(git show "origin/main:${CHAT_THREAD_FRAMEWORK_SESSION_RETIRED_API_PATH}"); then
+  fail "Cannot read the chat-thread framework session rollback floor from main."
+fi
+if [[ ! "$chat_thread_framework_session_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid chat-thread framework session rollback floor."
+fi
+if ! git merge-base --is-ancestor "$chat_thread_framework_session_floor" origin/main; then
+  fail "Chat-thread framework session rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$chat_thread_framework_session_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the chat-thread framework session retirement: ${chat_thread_framework_session_floor}."
 fi
 
 # #55487 stopped all SQL reads and writes of billing_run_attribution,

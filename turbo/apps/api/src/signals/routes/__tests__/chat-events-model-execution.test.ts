@@ -273,11 +273,7 @@ async function completeNativeRun(args: {
       runId: args.runId,
       exitCode: 0,
       ...(lastEventSequence === undefined ? {} : { lastEventSequence }),
-      completion: {
-        cliAgentType: args.cliAgentType,
-        cliAgentSessionId: sessionId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     sandboxHeaders,
     [200],

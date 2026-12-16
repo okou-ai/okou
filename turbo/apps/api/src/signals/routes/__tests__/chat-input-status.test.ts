@@ -481,11 +481,7 @@ describe("retained chat input observation", () => {
           body: {
             runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "pi",
-              cliAgentSessionId: firstSent.threadId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],

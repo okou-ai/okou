@@ -47,7 +47,6 @@ import { projectChatEventRows } from "./helpers/chat-event-test-reader";
 import {
   okouTokenFromExecution,
   userMessages,
-  type ChatRunCompletionOptions,
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { mockClerkUsers } from "./helpers/clerk-users";
@@ -70,24 +69,6 @@ function textUserMessage(text: string): UserMessageInputDocument {
   return {
     version: 1,
     parts: [{ type: "text", text }],
-  };
-}
-
-function completionOptionsForExecution(
-  execution: RunnerExecutionInput,
-  target: { readonly runId: string; readonly threadId: string },
-): ChatRunCompletionOptions {
-  if (execution.cliAgentType === "pi") {
-    return {
-      cliAgentType: "pi",
-      cliAgentSessionId: execution.piSessionId ?? target.threadId,
-    };
-  }
-  const cliAgentType =
-    execution.cliAgentType === "codex" ? "codex" : "claude-code";
-  return {
-    cliAgentType,
-    cliAgentSessionId: `bdd-${cliAgentType}-${target.runId}`,
   };
 }
 
@@ -407,22 +388,13 @@ describe("CHAT-02: shared user message queue", () => {
         readonly execution: RunnerExecutionInput;
         readonly sandboxHeaders: { readonly authorization: string };
       }) {
-        const completion = completionOptionsForExecution(
-          target.execution,
-          target,
-        );
         await accept(
           webhookCompleteClient.complete({
             headers: target.sandboxHeaders,
             body: {
               runId: target.runId,
               exitCode: 0,
-              completion: {
-                cliAgentType: completion.cliAgentType ?? "claude-code",
-                cliAgentSessionId:
-                  completion.cliAgentSessionId ?? `bdd-cli-${target.runId}`,
-                cliAgentSessionHistoryDisposition: "native_only",
-              },
+              completion: {},
             },
           }),
           [200],

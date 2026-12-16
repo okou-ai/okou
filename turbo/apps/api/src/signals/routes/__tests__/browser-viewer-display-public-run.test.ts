@@ -102,11 +102,7 @@ async function finish(execution: RunnerExecutionInput, failure = false) {
       : {
           runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: `browser-${runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
