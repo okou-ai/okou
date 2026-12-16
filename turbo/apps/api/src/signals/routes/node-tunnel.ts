@@ -3,10 +3,7 @@ import { sql } from "drizzle-orm";
 import { writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
 import { registerRemotePipe$ } from "../services/remote-pipes";
-import {
-  webTerminalEnabled$,
-  nodeTrickleIceEnabled$,
-} from "../services/remote-service-feature";
+import { webTerminalEnabled$ } from "../services/remote-service-feature";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
@@ -674,11 +671,9 @@ const wakePipe$ = command(
       hostId: access.hostId,
       connectionGeneration: access.connectionGeneration,
     };
-    const canSignal =
-      supportsTrickle(access, delegated) && (await get(nodeTrickleIceEnabled$));
     signal.throwIfAborted();
     const { directSocket, rtc } = await signaling(access, grant, auth, {
-      enabled: canSignal,
+      enabled: supportsTrickle(access, delegated),
       socket: rtcSocket,
       session: rtcSession,
     });

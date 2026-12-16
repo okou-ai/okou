@@ -10,9 +10,6 @@ export const sandboxPeerPipesEnabled$ = computed(async (get) => {
     await get(context$),
   );
 });
-export const nodeTrickleIceEnabled$ = computed(async (get) => {
-  return isFeatureEnabled(FeatureSwitchKey.NodeTrickleIce, await get(context$));
-});
 export const webTerminalEnabled$ = computed(async (get) => {
   return isFeatureEnabled(FeatureSwitchKey.WebTerminal, await get(context$));
 });

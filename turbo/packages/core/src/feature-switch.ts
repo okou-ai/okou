@@ -82,12 +82,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Connect to published TCP ports and agent services between your active Sandbox Runs.",
     enabled: true,
   },
-  [FeatureSwitchKey.NodeTrickleIce]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Use realtime signaling and Trickle ICE for browser connections to compatible computers.",
-    enabled: true,
-  },
   [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",
     description:
