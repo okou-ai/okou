@@ -12,11 +12,10 @@ import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summar
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
-  mockGoogleText,
-  vertexTextRequest,
-  vertexTextResponse,
-  VERTEX_TEXT_URL,
-} from "./helpers/google-text";
+  openRouterTextRequest,
+  openRouterTextResponse,
+  OPENROUTER_URL,
+} from "./helpers/openrouter";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { completePublicClaudeRun } from "./helpers/public-native-run";
 import { createRouteMocks } from "./helpers/route-test";
@@ -40,17 +39,16 @@ function session(actor: ApiTestUser) {
 }
 
 function textProvider(replies: readonly string[]) {
-  mockGoogleText();
-  const requests: ReturnType<typeof vertexTextRequest>[] = [];
+  const requests: ReturnType<typeof openRouterTextRequest>[] = [];
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
+    http.post(OPENROUTER_URL, async ({ request }) => {
       const index = requests.length;
-      requests.push(vertexTextRequest(await request.json(), request.url));
+      requests.push(openRouterTextRequest(await request.json()));
       const response = replies[index];
       if (response === undefined) {
         throw new Error("Unexpected generation request");
       }
-      return vertexTextResponse(response);
+      return openRouterTextResponse(response);
     }),
   );
   return requests;
@@ -140,7 +138,7 @@ test(
       [200],
     );
     expect(requests).toHaveLength(3);
-    expect(requests[0]?.model).toBe("gemini-3.1-flash-lite");
+    expect(requests[0]?.model).toBe("google/gemini-3.1-flash-lite");
     for (const request of requests) {
       const submitted = request.messages.find(({ role }) => {
         return role === "user";

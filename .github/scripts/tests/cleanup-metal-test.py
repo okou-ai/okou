@@ -49,7 +49,7 @@ if 'graphql' in args:
   reopened = data.get('reopen') == n
   if locked and data.get('reopen_after_recovery') == n:
    reopened = rtext(os.path.join(root,'metal-a/ssh.log')).count('session\n') == 2
-  state = 'OPEN' if locked and reopened else 'CLOSED'
+  state = 'OPEN' if (locked or data.get('preview')) and reopened else 'CLOSED'
   pulls[f'p{n}']={'number':n,'state':state,'createdAt':'2026-10-01T00:00:00Z','closedAt':'2026-10-02T00:00:00Z','headRefName':'reused','headRepository':{'nameWithOwner':'okou-ai/okou'}}
   if 'headRefOid' in query:pulls[f'p{n}']['headRefOid']='b'*40
   pulls[f'p{n}'].update({k:v for k,v in data.get('pulls',{}).get(str(n),{}).items() if k in query})
@@ -71,8 +71,25 @@ elif any(a.endswith('/actions/runs') for a in args):
   for run in runs:run['id']+=len(rtext(os.path.join(root,'github.log')).splitlines())
  pages=[{'total_count':len(runs),'workflow_runs':runs[offset:offset+100]} for offset in range(0,min(len(runs),1000),100)]
  print(json.dumps(pages or [{'total_count':0,'workflow_runs':[]}]))
+elif any(a.endswith('/cancel') for a in args):
+ assert args[args.index('--method')+1]=='POST'
+ code=data.get('cancel_status',202)
+ print('HTTP/2.0',code)
+ sys.exit(0 if code==202 else 1)
 elif any('/actions/runs/' in a for a in args):
  run_id=next(a.rsplit('/',1)[1] for a in args if '/actions/runs/' in a)
+ if data.get('preview') and run_id not in data.get('run_details',{}):
+  record=next(r for r in data['runs'] if str(r['id'])==run_id)
+  if record.pop('finish_on_next_read',False):
+   if data.get('fail_completion_read'):sys.exit(1)
+   data['runs'].remove(record)
+   record['status']='completed'
+   data.setdefault('run_details',{})[run_id]=record
+   data['runs'].extend(data.pop('late_runs',[]))
+  else:
+   record['finish_on_next_read']=True
+  wtext(os.path.join(root,'github.json'),json.dumps(data))
+  print(json.dumps(record));sys.exit(0)
  record=data.get('run_details',{}).get(run_id)
  if record is None:sys.exit(1)
  print(record['created_at'] if '--jq' in args else json.dumps(record))
@@ -82,6 +99,23 @@ elif 'repos/okou-ai/okou/pulls' in args:
  pages=data.get('head_pages',[[]]) if 'state=all' in args and 'head=okou-ai:reused' in args else [[]]
  print(json.dumps(pages if '--paginate' in args else pages[:1]))
 else:raise SystemExit('unexpected gh call')
+"""
+
+NEON = r"""import json,os,sys
+from pathlib import Path
+root=Path(os.environ['FIXTURE'])
+args=sys.argv[1:]
+assert args[0]=='branches' and args[args.index('--project-id')+1]=='test'
+if args[1]=='list':
+ print((root/'branches.json').read_text())
+elif args[1]=='delete':
+ with (root/'deleted').open('a') as f:print(args[2],file=f)
+ path=root/'github.json'
+ state=json.loads(path.read_text())
+ if 'late_runs' in state:
+  state.setdefault('runs',[]).extend(state.pop('late_runs'))
+  path.write_text(json.dumps(state))
+else:raise SystemExit('unexpected neonctl call')
 """
 
 SSH = r"""import os,sys
@@ -469,6 +503,7 @@ class CleanupTests(unittest.TestCase):
         bin_dir.mkdir()
         for name, script in (
             ("gh", PYTHON_SHEBANG + GH),
+            ("neonctl", PYTHON_SHEBANG + NEON),
             ("ssh", PYTHON_SHEBANG + SSH),
             ("systemctl", PYTHON_SHEBANG + SYSTEMCTL),
         ):
@@ -1228,6 +1263,201 @@ class CleanupTests(unittest.TestCase):
                 "sha": "a" * 40,
             },
         }
+
+    def preview_owner(self, **fields):
+        return {
+            **self.owner(),
+            "created_at": "2026-10-01T12:00:00Z",
+            "path": ".github/workflows/turbo.yml",
+            **fields,
+        }
+
+    def preview(self, *args, merged=False, dry_run=False, **data):
+        pull = {**self.closed_head(), "merged": merged}
+        pulls = {42: {"headRefOid": pull["head"]["sha"]}}
+        if merged:
+            pulls[42]["state"] = "MERGED"
+        pulls.update(data.pop("pulls", {}))
+        self.github(
+            preview=True,
+            pulls=pulls,
+            head_pages=data.pop("head_pages", [[pull]]),
+            **data,
+        )
+        event = self.root / "close.json"
+        event.write_text(json.dumps({"action": "closed", "pull_request": pull}))
+        log = self.root / "github.log"
+        output = self.root / "output"
+        deleted = self.root / "deleted"
+        for path in (log, output, deleted):
+            path.write_text("")
+        script = "cleanup-neon.py" if args else "settle-pr-ci.py"
+        result = subprocess.run(
+            [sys.executable, "-SB", str(TOOLS / script), *args],
+            check=False,
+            env={
+                **self.env,
+                "GITHUB_EVENT_NAME": "schedule"
+                if "--stale" in args
+                else "pull_request_target",
+                "GITHUB_EVENT_PATH": str(event),
+                "GITHUB_OUTPUT": str(output),
+                "NEON_PROJECT_ID": "test",
+                "DRY_RUN": str(dry_run).lower(),
+            },
+            timeout=10,
+            text=True,
+            capture_output=True,
+        )
+        self.cancellations = [
+            arg
+            for line in log.read_text().splitlines()
+            for arg in json.loads(line)
+            if arg.endswith("/cancel")
+        ]
+        self.ready = output.read_text().strip() == "ready=true"
+        self.deleted = deleted.read_text().splitlines()
+        return result
+
+    def test_close_cancels_exact_pr_ci_and_drains_late_arrivals(self):
+        run = self.preview_owner(pull_requests=[])
+        late = self.preview_owner(
+            id=11, status="queued", path=".github/workflows/android.yml"
+        )
+        unrelated = self.preview_owner(
+            id=12, head_branch="other", pull_requests=[{"number": 99}]
+        )
+        result = self.preview(runs=[run, unrelated], late_runs=[late])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.ready)
+        self.assertEqual(
+            self.cancellations,
+            [
+                "repos/okou-ai/okou/actions/runs/10/cancel",
+                "repos/okou-ai/okou/actions/runs/11/cancel",
+            ],
+        )
+
+    def test_closed_pr_never_cancels_merge_groups_or_merged_checks(self):
+        group = self.preview_owner(
+            id=20, event="merge_group", head_branch="gh-readonly-queue/main/pr-42-abc"
+        )
+        for merged in (True, False):
+            runs = [group, self.preview_owner()] if merged else [group]
+            result = self.preview(merged=merged, runs=runs)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(self.ready)
+            self.assertFalse(self.cancellations)
+            self.assertIn("/actions/runs/20", (self.root / "github.log").read_text())
+
+    def test_close_does_not_cancel_ambiguous_or_reused_branches(self):
+        other = self.closed_head(99)
+        other["head"]["sha"] = "b" * 40
+        for fields in (
+            {
+                "runs": [self.preview_owner()],
+                "head_pages": [[self.closed_head()], [other]],
+            },
+            {"runs": [self.preview_owner(pull_requests=[{"number": 99}])]},
+            {"runs": [self.preview_owner(head_repository={"full_name": "fork/okou"})]},
+            {"runs": [self.preview_owner(head_sha="b" * 40)]},
+            {"runs": [self.preview_owner(created_at="2026-10-03T00:00:00Z")]},
+        ):
+            with self.subTest(fields=fields):
+                result = self.preview(**fields)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(self.ready)
+                self.assertFalse(self.cancellations)
+
+    def test_reopen_during_discovery_prevents_cancellation_and_cleanup(self):
+        result = self.preview(runs=[self.preview_owner()], reopen_during_owners=42)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.ready)
+        self.assertFalse(self.cancellations)
+
+    def test_close_keeps_resources_on_failed_or_unverified_cancellation(self):
+        for code in (202, 409, 403):
+            with self.subTest(code=code):
+                result = self.preview(runs=[self.preview_owner()], cancel_status=code)
+                self.assertEqual(len(self.cancellations), 1)
+                self.assertEqual(self.ready, code != 403, result.stderr)
+                self.assertEqual(result.returncode == 0, self.ready)
+        result = self.preview(runs=[self.preview_owner()], fail_completion_read=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.ready)
+        self.assertEqual(len(self.cancellations), 1)
+        result = self.preview(runs=[self.preview_owner()], api_error=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.ready)
+        self.assertFalse(self.cancellations)
+
+    def test_neon_sweep_preserves_open_active_unverified_and_non_pr_branches(self):
+        names = ["pr-42", "pr-43", "pr-44", "pr-45", "pr-46", "staging", "pr-45-copy"]
+        (self.root / "branches.json").write_text(
+            json.dumps(
+                [{"name": f"preview/{name}", "id": f"br-{name}"} for name in names]
+            )
+        )
+        for dry_run in (True, False):
+            result = self.preview(
+                "--stale",
+                dry_run=dry_run,
+                runs=[self.preview_owner()],
+                pulls={
+                    43: {"state": "OPEN"},
+                    44: {"headRefName": "other"},
+                    45: {"headRefName": "merged", "state": "MERGED"},
+                    46: {"headRefOid": "b" * 40},
+                },
+                reopen_during_owners=44,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.deleted, [] if dry_run else ["br-pr-45"])
+            self.assertFalse(self.cancellations)
+
+    def test_neon_sweep_checks_for_new_owners_between_deletions(self):
+        (self.root / "branches.json").write_text(
+            json.dumps(
+                [
+                    {"name": "preview/pr-42", "id": "br-42"},
+                    {"name": "preview/pr-43", "id": "br-43"},
+                ]
+            )
+        )
+        # A merge-group run starts while the first deletion is in flight.
+        late = self.preview_owner(
+            event="merge_group", head_branch="gh-readonly-queue/main/pr-43-abc"
+        )
+        result = self.preview(
+            "--stale", pulls={43: {"state": "MERGED"}}, late_runs=[late]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.deleted, ["br-42"])
+        self.assertFalse(self.cancellations)
+
+    def test_neon_close_only_deletes_the_current_close_events_branch(self):
+        (self.root / "branches.json").write_text(
+            json.dumps(
+                [
+                    {"name": "preview/pr-42", "id": "br-owned"},
+                    {"name": "preview/pr-420", "id": "br-other"},
+                ]
+            )
+        )
+        for change in ({}, {"state": "OPEN"}, {"closedAt": "2026-10-03T00:00:00Z"}):
+            result = self.preview("--branch", "pr-42", pulls={42: change})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.deleted, [] if change else ["br-owned"])
+        late = self.preview_owner(
+            event="merge_group", head_branch="gh-readonly-queue/main/pr-42-abc"
+        )
+        result = self.preview("--branch", "pr-42", merged=True, runs=[late])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.deleted)
+        self.assertFalse(self.cancellations)
+        result = self.preview("--branch", "pr-420")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.deleted)
 
     def test_close_finds_active_owner_even_outside_target(self):
         owner = {

@@ -17,11 +17,10 @@ import type { ApiTestUser } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 
 function assistantTextEvent(sequenceNumber: number, text: string) {
   return {
@@ -45,16 +44,15 @@ describe("chat thread follow-up, negative cache, and single-flight", () => {
 
   function mockFollowupModel(
     handler: (
-      request: ReturnType<typeof vertexTextRequest>,
+      request: ReturnType<typeof openRouterTextRequest>,
     ) => Response | Promise<Response>,
   ) {
-    mockGoogleText();
-    const requests: ReturnType<typeof vertexTextRequest>[] = [];
+    const requests: ReturnType<typeof openRouterTextRequest>[] = [];
     server.use(
-      http.post(VERTEX_TEXT_URL, async ({ request }) => {
-        const parsed = vertexTextRequest(await request.json(), request.url);
-        if (parsed.model !== "gemini-3.8-flash") {
-          return vertexTextResponse("Follow-up Test Thread");
+      http.post(OPENROUTER_URL, async ({ request }) => {
+        const parsed = openRouterTextRequest(await request.json());
+        if (parsed.model !== "google/gemini-3.8-flash") {
+          return openRouterTextResponse("Follow-up Test Thread");
         }
         requests.push(parsed);
         return await handler(parsed);
@@ -136,7 +134,7 @@ describe("chat thread follow-up, negative cache, and single-flight", () => {
         throw new Error("Expected a built-in illustration style");
       }
       const requests = mockFollowupModel(() => {
-        return vertexTextResponse(
+        return openRouterTextResponse(
           JSON.stringify({
             kind: "talk",
             prompt: "Deploy to staging now",
@@ -181,10 +179,8 @@ describe("chat thread follow-up, negative cache, and single-flight", () => {
       });
       expect(requests).toHaveLength(1);
       const request = requests[0];
-      expect(request?.generationConfig.responseMimeType).toBe(
-        "application/json",
-      );
-      expect(request?.generationConfig.responseJsonSchema).toMatchObject({
+      expect(request?.response_format?.type).toBe("json_schema");
+      expect(request?.response_format?.json_schema.schema).toMatchObject({
         type: "object",
         required: ["kind"],
         properties: {
@@ -228,12 +224,12 @@ describe("chat thread follow-up, negative cache, and single-flight", () => {
       const requests = mockFollowupModel(() => {
         callCount += 1;
         if (callCount === 1) {
-          return vertexTextResponse(JSON.stringify({ kind: "none" }));
+          return openRouterTextResponse(JSON.stringify({ kind: "none" }));
         }
         if (callCount === 2) {
           return new HttpResponse("temporary upstream error", { status: 500 });
         }
-        return vertexTextResponse(
+        return openRouterTextResponse(
           JSON.stringify({
             kind: "talk",
             prompt: "Run the regression tests",
@@ -316,7 +312,7 @@ describe("chat thread follow-up, negative cache, and single-flight", () => {
           started.resolve(undefined);
         }
         await gate.promise;
-        return vertexTextResponse(
+        return openRouterTextResponse(
           JSON.stringify({
             kind: "talk",
             prompt: "Verify the preview build",

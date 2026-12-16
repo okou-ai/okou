@@ -6,21 +6,22 @@ import pytest
 
 import usage.openai_responses as openai_responses
 from tests.repeated_bytes_helpers import repeat_bytes
-from usage import extract_openai_responses_usage_from_event as _extract_usage_with_error
+from tests.websocket_cooperative_helpers import run_steps
 from usage import (
-    inspect_openai_responses_client_event_json,
+    inspect_openai_responses_client_event_steps,
     inspect_openai_responses_event_json,
+    inspect_openai_responses_server_event_steps,
     merge_openai_responses_usage_result,
 )
 from usage.quantities import MAX_USAGE_QUANTITY
 
 
-def extract_openai_responses_usage_from_event(
-    event: openai_responses.OpenAIResponsesEvent,
-) -> dict | None:
-    usage_result, error = _extract_usage_with_error(event)
-    assert error is None
-    return usage_result
+def _event_usage(event: openai_responses.OpenAIResponsesEvent) -> dict | None:
+    inspection = run_steps(
+        inspect_openai_responses_server_event_steps(event, include_lifecycle=False)
+    )
+    assert inspection.usage_error is None
+    return inspection.usage
 
 
 def test_extracts_usage_from_wrapped_response_completed_event():
@@ -43,7 +44,7 @@ def test_extracts_usage_from_wrapped_response_completed_event():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "message_id": "resp_1",
         "model": "gpt-5.6-sol",
         "tokens.input": 45,
@@ -60,7 +61,7 @@ def test_client_inspector_classifies_late_response_create_without_retaining_payl
         + b'","type":"response.create","generate":false,"input":"secret"}'
     )
 
-    event = inspect_openai_responses_client_event_json(body)
+    event = run_steps(inspect_openai_responses_client_event_steps(body))
 
     assert event.request_kind == "create"
     assert event.is_prewarm is True
@@ -82,7 +83,7 @@ def test_extracts_usage_from_wrapped_response_done_event():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "message_id": "resp_2",
         "model": "gpt-5.5",
         "tokens.input": 12,
@@ -107,7 +108,7 @@ def test_extracts_usage_from_wrapped_response_incomplete_event():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "message_id": "resp_incomplete",
         "model": "gpt-5.5",
         "tokens.input": 6000,
@@ -132,7 +133,7 @@ def test_extracts_usage_from_wrapped_response_failed_event():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "message_id": "resp_failed",
         "model": "gpt-5.5",
         "tokens.input": 12000,
@@ -154,9 +155,8 @@ def test_oversized_unselected_error_code_does_not_discard_usage():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    inspection = openai_responses.inspect_openai_responses_server_event(
-        event,
-        include_lifecycle=True,
+    inspection = run_steps(
+        inspect_openai_responses_server_event_steps(event, include_lifecycle=True)
     )
 
     assert inspection.usage == {
@@ -168,7 +168,8 @@ def test_oversized_unselected_error_code_does_not_discard_usage():
     assert inspection.usage_error is None
 
 
-def test_invalid_usage_quantity_reports_usage_error():
+@pytest.mark.parametrize("include_lifecycle", [False, True])
+def test_invalid_usage_quantity_reports_usage_error(include_lifecycle):
     body = json.dumps(
         {
             "type": "response.failed",
@@ -185,9 +186,8 @@ def test_invalid_usage_quantity_reports_usage_error():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    inspection = openai_responses.inspect_openai_responses_server_event(
-        event,
-        include_lifecycle=True,
+    inspection = run_steps(
+        inspect_openai_responses_server_event_steps(event, include_lifecycle=include_lifecycle)
     )
 
     assert inspection.usage is None
@@ -208,7 +208,7 @@ def test_extracts_usage_from_flat_response_completed_event():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "message_id": "resp_flat",
         "model": "gpt-5.3-codex",
         "tokens.input": 50,
@@ -236,7 +236,7 @@ def test_extracts_zero_usage_quantities():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "message_id": "resp_zero",
         "model": "gpt-5.5",
         "tokens.input": 0,
@@ -255,7 +255,7 @@ def test_returns_none_for_non_usage_event_type():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_unknown_event_type_with_usage_extracts_usage():
@@ -275,7 +275,7 @@ def test_unknown_event_type_with_usage_extracts_usage():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "message_id": "resp_future",
         "model": "gpt-5.6",
         "tokens.input": 11,
@@ -300,7 +300,7 @@ def test_missing_type_with_usage_extracts_usage():
     event = inspect_openai_responses_event_json(body)
 
     assert event.event_type is None
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "message_id": "resp_missing_type",
         "model": "gpt-5.6",
         "tokens.input": 8,
@@ -320,7 +320,7 @@ def test_known_non_usage_event_with_usage_fields_is_ignored():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_large_non_terminal_event_is_ignored():
@@ -333,7 +333,7 @@ def test_large_non_terminal_event_is_ignored():
     event = inspect_openai_responses_event_json(body)
 
     assert event.event_type == "response.output_text.delta"
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_large_documented_non_usage_event_skips_full_extractor(
@@ -352,7 +352,7 @@ def test_large_documented_non_usage_event_skips_full_extractor(
     )
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_non_terminal_prefilter_ignores_nested_types_and_payload_text():
@@ -371,7 +371,7 @@ def test_non_terminal_prefilter_ignores_nested_types_and_payload_text():
     event = inspect_openai_responses_event_json(body)
 
     assert event.event_type == "response.output_text.delta"
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_non_terminal_prefilter_handles_fractional_exponent_number_before_type():
@@ -379,7 +379,7 @@ def test_non_terminal_prefilter_handles_fractional_exponent_number_before_type()
     event = inspect_openai_responses_event_json(body)
 
     assert event.event_type == "response.output_text.delta"
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_duplicate_top_level_type_uses_first_type_boundary():
@@ -391,7 +391,7 @@ def test_duplicate_top_level_type_uses_first_type_boundary():
     event = inspect_openai_responses_event_json(body)
 
     assert event.event_type == "response.output_text.delta"
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_duplicate_top_level_unknown_type_keeps_first_type_boundary():
@@ -402,7 +402,7 @@ def test_duplicate_top_level_unknown_type_keeps_first_type_boundary():
     )
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "model": "gpt-5.6",
         "tokens.input": 9,
         "tokens.output": 4,
@@ -419,7 +419,7 @@ def test_late_known_non_usage_event_type_is_ignored():
     event = inspect_openai_responses_event_json(body)
 
     assert event.event_type is None
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_terminal_event_type_after_skipped_fields_still_extracts_usage():
@@ -445,7 +445,7 @@ def test_terminal_event_type_after_skipped_fields_still_extracts_usage():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "message_id": "resp_after_fields",
         "model": "gpt-5.5",
         "tokens.input": 10,
@@ -464,7 +464,7 @@ def test_terminal_event_with_large_bulk_string_still_extracts_usage():
     )
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "message_id": "resp_bulk",
         "model": "gpt-5.6",
         "tokens.input": 9,
@@ -479,7 +479,7 @@ def test_non_string_type_falls_back_to_real_extractor():
     event = inspect_openai_responses_event_json(body)
 
     assert event.event_type is None
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "model": "gpt-5.6",
         "tokens.input": 3,
         "tokens.output": 2,
@@ -495,7 +495,7 @@ def test_oversized_type_falls_back_to_real_extractor():
     event = inspect_openai_responses_event_json(body)
 
     assert event.event_type is None
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "model": "gpt-5.6",
         "tokens.input": 5,
         "tokens.output": 1,
@@ -510,7 +510,7 @@ def test_oversized_unknown_type_with_usage_extracts_usage():
     )
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "model": "gpt-5.6",
         "tokens.input": 9,
         "tokens.output": 4,
@@ -520,7 +520,7 @@ def test_oversized_unknown_type_with_usage_extracts_usage():
 def test_returns_none_for_malformed_json():
     event = inspect_openai_responses_event_json(b'{"type":"response.completed"')
 
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_work_limit_rejects_partial_usage_and_returns_stable_error():
@@ -531,7 +531,11 @@ def test_work_limit_rejects_partial_usage_and_returns_stable_error():
     )
     event = inspect_openai_responses_event_json(body)
 
-    assert _extract_usage_with_error(event) == (None, "work_limit_exceeded")
+    inspection = run_steps(
+        inspect_openai_responses_server_event_steps(event, include_lifecycle=False)
+    )
+    assert inspection.usage is None
+    assert inspection.usage_error == "work_limit_exceeded"
 
 
 def test_returns_none_for_usage_event_without_usage_quantities():
@@ -546,7 +550,7 @@ def test_returns_none_for_usage_event_without_usage_quantities():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_returns_none_for_invalid_usage_quantities():
@@ -565,7 +569,7 @@ def test_returns_none_for_invalid_usage_quantities():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) is None
+    assert _event_usage(event) is None
 
 
 def test_clamps_cached_tokens_to_total_input_tokens():
@@ -583,7 +587,7 @@ def test_clamps_cached_tokens_to_total_input_tokens():
     ).encode()
     event = inspect_openai_responses_event_json(body)
 
-    assert extract_openai_responses_usage_from_event(event) == {
+    assert _event_usage(event) == {
         "input_partition_incomplete": True,
         "tokens.input": 0,
         "tokens.output": 5,

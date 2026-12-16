@@ -50,6 +50,16 @@ export const backgroundJobs = pgTable(
         .on(table.kind, table.handlerVersion, table.leaseExpiresAt, table.id)
         .where(sql`${table.status} = 'running'`),
       index("idx_background_jobs_owner").on(table.userId, table.orgId),
+      index("idx_background_jobs_invitation_lookup")
+        .on(
+          sql`(${table.input}->>'claimId')`,
+          sql`(${table.input}->>'invitationId')`,
+        )
+        .where(
+          sql`${table.handlerVersion} = 1
+            AND ${table.input}->>'claimId' IS NOT NULL
+            AND ${table.input}->>'invitationId' IS NOT NULL`,
+        ),
       check(
         "background_jobs_status_check",
         sql`${table.status} IN ('pending', 'running', 'completed', 'failed', 'cancelled')`,

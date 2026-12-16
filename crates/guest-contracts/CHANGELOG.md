@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.45.0...guest-contracts-v0.45.1) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.45.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.44.0...guest-contracts-v0.45.0) (2026-12-16)
 
 

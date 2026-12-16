@@ -17,11 +17,10 @@ import {
   mockGmailConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -172,19 +171,17 @@ function mockGmailInbox() {
 }
 
 interface CapturedModelRequest {
-  url: string;
   body: unknown;
   raw: string;
 }
 
 function mockRecommendationModel() {
-  mockGoogleText();
   const captured: { latest?: CapturedModelRequest } = {};
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
+    http.post(OPENROUTER_URL, async ({ request }) => {
       const raw = await request.text();
-      captured.latest = { url: request.url, body: JSON.parse(raw), raw };
-      return vertexTextResponse(JSON.stringify(expectedRecommendation()));
+      captured.latest = { body: JSON.parse(raw), raw };
+      return openRouterTextResponse(JSON.stringify(expectedRecommendation()));
     }),
   );
   return captured;
@@ -238,12 +235,10 @@ test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unav
   if (!model) {
     throw new Error("Expected recommendation model request");
   }
-  const wire = vertexTextRequest(model.body, model.url);
-  expect(wire.model).toBe("gemini-3.1-flash-lite");
-  expect(wire.generationConfig).toMatchObject({
-    thinkingConfig: { thinkingLevel: "MINIMAL" },
-    responseMimeType: "application/json",
-  });
+  const wire = openRouterTextRequest(model.body);
+  expect(wire.model).toBe("google/gemini-3.1-flash-lite");
+  expect(wire.reasoning.effort).toBe("minimal");
+  expect(wire.response_format?.type).toBe("json_schema");
   const userMessage = wire.messages.find((message) => {
     return message.role === "user";
   });

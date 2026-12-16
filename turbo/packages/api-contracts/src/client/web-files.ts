@@ -7,6 +7,17 @@ import type { ClientDescriptor } from "./types";
 export const webFilesContract: ClientDescriptor<
   typeof OriginalWebFilesContract
 > = {
+  attachment: {
+    method: "GET",
+    path: "/api/web/file-download",
+    statuses: {
+      302: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   fileUrl: {
     method: "GET",
     path: "/api/web/file-url",

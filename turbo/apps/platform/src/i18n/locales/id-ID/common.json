@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Latar saja",
       "fullPreview": "pratinjau penuh website {{title}}",
       "htmlPreview": "pratinjau HTML {{title}}",
       "importDeck": "Impor dek Anda sendiri",
@@ -509,6 +510,7 @@
       "previousSlide": "Pratinjau slide sebelumnya",
       "selectStyle": "Pilih gaya {{style}}",
       "selectTemplate": "Pilih template {{title}}",
+      "showContent": "Tampilkan konten",
       "singleAccent": "Satu aksen",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "pratinjau slide {{title}}",
@@ -589,11 +591,16 @@
       "permissionChanged": "Izin diperbarui",
       "requestCompleted": "Permintaan konektor selesai",
       "sessionEnded": "Sesi jarak jauh berakhir",
-      "sessionStarted": "Sesi jarak jauh dimulai"
+      "sessionStarted": "Sesi jarak jauh dimulai",
+      "verificationChecked": "Pemeriksaan identitas"
     },
     "actors": {
       "system": "Sistem",
       "user": "Anda"
+    },
+    "compactTabs": {
+      "all": "Semua",
+      "devices": "Perangkat"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -601,12 +608,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "Tidak ada izin aktif",
+      "error": "Gagal memuat izin",
+      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan"
+    },
     "dates": {
       "today": "Hari ini, {{date}}",
       "yesterday": "Kemarin, {{date}}"
     },
     "deletedMarker": "Dihapus",
-    "description": "Izin konektor, akun, dan perangkat yang telah kamu beri akses. Hanya aktivitas Anda di ruang kerja ini yang ditampilkan.",
+    "description": "Pemeriksaan identitas, izin konektor, akun, dan akses perangkat Anda di ruang kerja ini.",
     "detail": {
       "access": "Akses",
       "accessAllowed": "Diizinkan",
@@ -651,7 +663,9 @@
       "permissionGranted": "Izin diberikan",
       "permissionsGranted": "{{total}} izin diberikan",
       "requestBlocked": "Permintaan konektor diblokir",
-      "requestFailed": "Permintaan konektor gagal"
+      "requestFailed": "Permintaan konektor gagal",
+      "verificationRequired": "Verifikasi diperlukan",
+      "verified": "Identitas terverifikasi"
     },
     "fallbacks": {
       "connector": "Konektor",
@@ -695,6 +709,7 @@
     "tabs": {
       "all": "Semua aktivitas",
       "connectors": "Konektor",
+      "permissions": "Izin saat ini",
       "remoteDevices": "Perangkat jarak jauh"
     },
     "timeRanges": {
@@ -703,12 +718,27 @@
       "last30Days": "30 hari terakhir",
       "last7Days": "7 hari terakhir"
     },
-    "title": "Riwayat akses",
+    "title": "Log audit",
     "upgrade": {
       "action": "Tingkatkan ke Team",
       "description": "Paket Anda hanya menampilkan 3 peristiwa terbaru.",
       "memberHint": "Minta admin ruang kerja untuk meningkatkan paket ke Team.",
-      "title": "Lihat riwayat akses lengkap"
+      "title": "Lihat semua log audit"
+    },
+    "verification": {
+      "accountAccess": "Akses akun",
+      "bankingGrant": "Otorisasi perbankan",
+      "cliApproval": "Persetujuan perangkat CLI",
+      "connectionApproval": "Persetujuan koneksi",
+      "connectorAuthorization": "Otorisasi konektor",
+      "connectorPermissions": "Izin konektor",
+      "deviceAccess": "Akses perangkat",
+      "deviceSharing": "Berbagi perangkat",
+      "disableVerification": "Nonaktifkan verifikasi identitas",
+      "oauthConsent": "Halaman persetujuan OAuth",
+      "remoteDesktop": "Desktop jarak jauh",
+      "serviceAccess": "Akses layanan perangkat",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -2384,6 +2414,9 @@
       "unsupported": "Reset manual tidak didukung; penggunaan akan pulih secara otomatis."
     },
     "taskChips": {
+      "colorPlay": "Permainan Warna",
+      "inMotion": "Dalam Gerak",
+      "motionBadge": "Animasi",
       "presentationTemplates": "Template presentasi",
       "removeTask": "Hapus {{task}}",
       "shelf": {
@@ -2393,6 +2426,7 @@
         "previousPage": "Halaman sebelumnya",
         "website": "Templat situs web"
       },
+      "signatureStyles": "Gaya Pilihan",
       "tasks": {
         "document": "Dokumen",
         "image": "Gambar",
@@ -2824,6 +2858,7 @@
     "active": "Obrolan aktif saya",
     "busy": "Semua komputer Okou sedang digunakan",
     "buy": "Naikkan batas aktif · {{price}}/bulan",
+    "capacityDescription": "Komputer Okou dapat menjelajahi web dan menjalankan kode di cloud. Hanya tugas yang sedang berjalan yang memakai komputer. Saat tugas selesai, komputer otomatis tersedia kembali.",
     "cloud": "Komputer Okou",
     "connect": "Hubungkan komputer",
     "description": "Okou bisa bekerja di cloud atau menggunakan aplikasi dan file di komputer yang Anda hubungkan.",
@@ -3212,7 +3247,6 @@
       "edit": {
         "title": "Edit konektor kustom"
       },
-      "emptyMember": "Org Anda belum mendaftarkan konektor kustom apa pun.",
       "icon": {
         "errors": {
           "dimensions": "Setiap sisi gambar harus berukuran 32 hingga 4096 px.",

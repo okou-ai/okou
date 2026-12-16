@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { voiceIoQuotaContract } from "@okouai/api-contracts/contracts/voice-io-quota";
 import { voiceIoTranscribeContract } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
-import { stubTestVercelRuntimeToken } from "../../../__tests__/env-stub";
+import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
@@ -15,11 +14,10 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
-  mockGoogleVoice,
-  VERTEX_VOICE_URL,
-  vertexVoiceResponse,
-  type VertexVoiceRequest,
-} from "./helpers/google-voice";
+  OPENROUTER_URL,
+  openRouterTextResponse,
+  type OpenRouterVoiceRequest,
+} from "./helpers/openrouter";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -122,32 +120,26 @@ function makeSegmentForm(options: {
   return form;
 }
 
-function setupVertexVoice(
+function setupOpenRouterVoice(
   handler: (args: {
     readonly request: Request;
     readonly callNumber: number;
   }) => Promise<Response> | Response,
 ) {
-  onTestFinished(() => {
-    stubTestVercelRuntimeToken(undefined);
-  });
-  mockGoogleVoice();
   let calls = 0;
   server.use(
-    http.post(VERTEX_VOICE_URL, async ({ request }) => {
+    http.post(OPENROUTER_URL, async ({ request }) => {
       calls += 1;
       return await handler({ request, callNumber: calls });
     }),
   );
-  return {
-    get calls() {
-      return calls;
-    },
-  };
 }
 
-function vertexTranscriptJson(transcript: string, language = "en"): Response {
-  return vertexVoiceResponse(JSON.stringify({ transcript, language }));
+function openRouterTranscriptJson(
+  transcript: string,
+  language = "en",
+): Response {
+  return openRouterTextResponse(JSON.stringify({ transcript, language }));
 }
 
 async function setupProAdmin(): Promise<{
@@ -273,12 +265,13 @@ describe("voice input routing and reference context", () => {
     expect(response.status).toBe(400);
   });
 
-  it("voice-io-transcribe-003 rejects unusable native candidates without retry", async () => {
+  it("voice-io-transcribe-003 reports blocked speech as a transcription failure", async () => {
     await setupProAdmin();
-    const vertex = setupVertexVoice(() => {
+    setupOpenRouterVoice(() => {
       return HttpResponse.json({
-        promptFeedback: { blockReason: "SAFETY" },
-        candidates: [],
+        choices: [
+          { finish_reason: "content_filter", message: { content: null } },
+        ],
       });
     });
 
@@ -290,29 +283,23 @@ describe("voice input routing and reference context", () => {
       [502],
     );
 
-    expect(response.status).toBe(502);
-    expect(vertex.calls).toBe(1);
+    expect(response.body.error.code).toBe("VOICE_TRANSCRIPTION_FAILED");
   });
 
-  it("voice-io-transcribe-006 ignores thought parts and rejects an oversized native response", async () => {
+  it("voice-io-transcribe-006 ignores reasoning and rejects an oversized response", async () => {
     await setupProAdmin();
-    setupVertexVoice(({ callNumber }) => {
+    setupOpenRouterVoice(({ callNumber }) => {
       if (callNumber === 1) {
         return HttpResponse.json({
-          candidates: [
+          choices: [
             {
-              finishReason: "STOP",
-              content: {
-                role: "model",
-                parts: [
-                  { text: "internal reasoning thought", thought: true },
-                  {
-                    text: JSON.stringify({
-                      transcript: "Hello.",
-                      language: "en",
-                    }),
-                  },
-                ],
+              finish_reason: "stop",
+              message: {
+                reasoning: "internal reasoning thought",
+                content: JSON.stringify({
+                  transcript: "Hello.",
+                  language: "en",
+                }),
               },
             },
           ],
@@ -353,11 +340,11 @@ describe("voice input routing and reference context", () => {
       selected: "selected nebula snippet",
       after: "trailing footer after cursor",
     };
-    let capturedBody: VertexVoiceRequest | undefined;
+    let capturedBody: OpenRouterVoiceRequest | undefined;
 
-    setupVertexVoice(async ({ request }) => {
-      capturedBody = (await request.json()) as VertexVoiceRequest;
-      return vertexTranscriptJson("um ship the nebula release", "en-US");
+    setupOpenRouterVoice(async ({ request }) => {
+      capturedBody = (await request.json()) as OpenRouterVoiceRequest;
+      return openRouterTranscriptJson("um ship the nebula release", "en-US");
     });
 
     const response = await accept(
@@ -377,30 +364,25 @@ describe("voice input routing and reference context", () => {
       language: "en-US",
     });
     if (!capturedBody) {
-      throw new Error("Expected Vertex voice request body");
+      throw new Error("Expected OpenRouter voice request body");
     }
-    expect(capturedBody.generationConfig.maxOutputTokens).toBe(4096);
-    expect(capturedBody.generationConfig.thinkingConfig.thinkingLevel).toBe(
-      "MINIMAL",
-    );
-    expect(capturedBody.generationConfig.temperature).toBe(0);
+    expect(capturedBody.max_tokens).toBe(4096);
+    expect(capturedBody.reasoning.effort).toBe("minimal");
+    expect(capturedBody.temperature).toBe(0);
     expect(
-      capturedBody.generationConfig.responseSchema?.required,
+      capturedBody.response_format.json_schema.schema.required,
     ).toStrictEqual(["transcript", "language"]);
 
-    const systemText = capturedBody.systemInstruction.parts
-      .map((part) => {
-        return part.text;
-      })
-      .join("\n");
+    expect(capturedBody.model).toBe("google/gemini-3.1-flash-lite");
+    const systemText = capturedBody.messages[0].content;
     expect(systemText).toContain("transcription engine");
     expect(systemText).not.toContain(editorContext.before);
     expect(systemText).not.toContain(editorContext.selected);
     expect(systemText).not.toContain(editorContext.after);
 
-    const userParts = capturedBody.contents[0]?.parts ?? [];
-    expect(userParts[0]?.inlineData?.mimeType).toBe("audio/wav");
-    expect(userParts[0]?.inlineData?.data).toBeTruthy();
+    const userParts = capturedBody.messages[1].content ?? [];
+    expect(userParts[0]?.input_audio?.format).toBe("wav");
+    expect(userParts[0]?.input_audio?.data).toBeTruthy();
     const textPart = userParts[1]?.text ?? "";
     expect(textPart).toContain(JSON.stringify({ editorContext }));
     expect(textPart).toContain("PREVIOUS_TRANSCRIPT_TAIL");
@@ -409,8 +391,8 @@ describe("voice input routing and reference context", () => {
 
   it("voice-io-transcribe-014 accepts the 60-minute recording boundary and rejects longer recordings", async () => {
     await setupProAdmin();
-    setupVertexVoice(() => {
-      return vertexTranscriptJson("Recorded speech.", "en");
+    setupOpenRouterVoice(() => {
+      return openRouterTranscriptJson("Recorded speech.", "en");
     });
 
     const atLimit = await accept(
@@ -440,8 +422,8 @@ describe("voice input routing and reference context", () => {
 
   it("voice-io-transcribe-015 returns no content for silent audio without discarding client-owned earlier text", async () => {
     await setupProAdmin();
-    setupVertexVoice(() => {
-      return vertexTranscriptJson("[NO_SPEECH]", "und");
+    setupOpenRouterVoice(() => {
+      return openRouterTranscriptJson("[NO_SPEECH]", "und");
     });
 
     const response = await accept(
@@ -464,8 +446,8 @@ describe("voice input routing and reference context", () => {
     await setupProAdmin();
     const hallucinated =
       "Hello, I am calling to inquire about the status of my recent order, number 45678. Could you please provide an update on when I might expect delivery?";
-    setupVertexVoice(() => {
-      return vertexTranscriptJson(hallucinated, "en");
+    setupOpenRouterVoice(() => {
+      return openRouterTranscriptJson(hallucinated, "en");
     });
 
     const response = await accept(
@@ -484,8 +466,8 @@ describe("voice input routing and reference context", () => {
 
   it("voice-io-transcribe-020 rejects implausible final output without discarding saved speech", async () => {
     await setupProAdmin();
-    setupVertexVoice(() => {
-      return vertexTranscriptJson("word ".repeat(40).trim(), "en");
+    setupOpenRouterVoice(() => {
+      return openRouterTranscriptJson("word ".repeat(40).trim(), "en");
     });
 
     const response = await accept(
@@ -505,8 +487,8 @@ describe("voice input routing and reference context", () => {
 
   it("voice-io-transcribe-023 meters unique recording time without charging the boundary overlap twice", async () => {
     await setupLimitedFreeAdmin();
-    setupVertexVoice(() => {
-      return vertexTranscriptJson("Recorded speech.", "en");
+    setupOpenRouterVoice(() => {
+      return openRouterTranscriptJson("Recorded speech.", "en");
     });
 
     const initialSegments = [75, 75, 75, 75, 75, 75, 32];
@@ -565,12 +547,12 @@ describe("voice input routing and reference context", () => {
 
   it("voice-io-transcribe-024 transcribes every segment with the same prompt and returns only new text", async () => {
     await setupProAdmin();
-    const captured: VertexVoiceRequest[] = [];
-    setupVertexVoice(async ({ request, callNumber }) => {
-      captured.push((await request.json()) as VertexVoiceRequest);
+    const captured: OpenRouterVoiceRequest[] = [];
+    setupOpenRouterVoice(async ({ request, callNumber }) => {
+      captured.push((await request.json()) as OpenRouterVoiceRequest);
       return callNumber === 1
-        ? vertexTranscriptJson("LaunchPad is ready.", "en")
-        : vertexTranscriptJson("Send it tomorrow.", "en");
+        ? openRouterTranscriptJson("LaunchPad is ready.", "en")
+        : openRouterTranscriptJson("Send it tomorrow.", "en");
     });
 
     const first = await accept(
@@ -605,17 +587,15 @@ describe("voice input routing and reference context", () => {
       language: "en",
     });
 
-    expect(captured[0]?.systemInstruction).toStrictEqual(
-      captured[1]?.systemInstruction,
-    );
-    expect(captured[1]?.generationConfig.maxOutputTokens).toBe(4096);
-    const secondUserText = captured[1]?.contents[0]?.parts[1]?.text ?? "";
+    expect(captured[0]?.messages[0]).toStrictEqual(captured[1]?.messages[0]);
+    expect(captured[1]?.max_tokens).toBe(4096);
+    const secondUserText = captured[1]?.messages[1].content[1]?.text ?? "";
     expect(secondUserText).toContain("LaunchPad is ready.");
   });
 
   it("voice-io-transcribe-031 returns provider-unavailability for a connection failure", async () => {
     await setupProAdmin();
-    const vertex = setupVertexVoice(() => {
+    setupOpenRouterVoice(() => {
       return HttpResponse.error();
     });
 
@@ -628,6 +608,5 @@ describe("voice input routing and reference context", () => {
     );
 
     expect(response.body.error.code).toBe("PROVIDER_UNAVAILABLE");
-    expect(vertex.calls).toBe(1);
   });
 });

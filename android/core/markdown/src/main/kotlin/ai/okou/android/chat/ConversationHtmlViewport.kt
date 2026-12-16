@@ -22,6 +22,7 @@ import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.first
@@ -70,26 +71,26 @@ class ConversationHtmlViewport(
 ) {
     val bounds = LayoutBoundsHolder()
     val heights = LruCache<HtmlSizeKey, Int>(128)
-    private val started by lazy(LazyThreadSafetyMode.NONE, start)
-    private val frame = Mutex()
+    val startup: Deferred<Boolean> by lazy(LazyThreadSafetyMode.NONE, start)
+    private val mounts = Mutex()
+    private val resizes = Mutex()
     private val recent = ArrayDeque<HtmlCard>()
 
-    suspend fun prepare(): Boolean {
-        awaitIdleFrame()
-        if (!started.await()) return false
-        // Startup can finish mid-fling. Defer parsing and managed image requests as well.
-        if (list.isScrollInProgress) awaitIdleFrame()
-        return true
+    suspend fun awaitIdle() {
+        if (list.isScrollInProgress) snapshotFlow { list.isScrollInProgress }.first { !it }
     }
 
-    // Permit one new mount or size change per frame. A fling can start while a card is loading.
-    suspend fun awaitIdleFrame() {
-        frame.withLock {
-            do {
-                snapshotFlow { list.isScrollInProgress }.first { !it }
-                withFrameNanos {}
-            } while (list.isScrollInProgress)
-        }
+    // A finished page need not wait for sibling WebViews to mount. Keep one mount and one
+    // resize per idle frame so reading anchors can use the previous resize's layout.
+    suspend fun awaitMount() = mounts.withLock { awaitIdleFrame() }
+
+    suspend fun awaitResize() = resizes.withLock { awaitIdleFrame() }
+
+    private suspend fun awaitIdleFrame() {
+        do {
+            awaitIdle()
+            withFrameNanos {}
+        } while (list.isScrollInProgress)
     }
 
     fun forget(card: HtmlCard) {

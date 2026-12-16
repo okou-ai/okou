@@ -759,6 +759,9 @@ describe("okou generate image command", () => {
     "risograph-poster",
     "art-deco-poster",
     "mid-century-modern-poster",
+    "punk-collage-poster",
+    "pop-art-poster",
+    "japanese-minimalism-poster",
   ])("prints an R2-backed style packet for %s", async (slug) => {
     await generateCommand.parseAsync([
       "node",

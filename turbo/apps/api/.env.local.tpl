@@ -114,14 +114,14 @@ TELEGRAM_OFFICIAL_WEBHOOK_SECRET=op://Development/telegram/TELEGRAM_OFFICIAL_WEB
 # Required: OpenAI (voice-chat ephemeral token minting, STT, TTS)
 OPENAI_API_KEY=op://Development/openai/OPENAI_API_KEY
 
-# Optional: managed OpenRouter key seeded for fixed Auto by `dev-seed`
+# Optional: managed OpenRouter key seeded for Auto, auxiliary generation and voice by `dev-seed`
 DEV_MODEL_OPENROUTER_KEY=op://Development/openrouter/Section_ak7dvythmldarvk4dodjs4ecyq/OPENROUTER_API_KEY
 
-# Google LLM workload identity (Vercel preview uses llm-dev; no static key).
+# Optional FCM workload identity. The deployed project and provider retain their existing names.
 # Configure all three together; runtime OIDC is supplied by Vercel.
 GCP_LLM_PROJECT_ID=
 GCP_LLM_WORKLOAD_IDENTITY_PROVIDER=
-GCP_LLM_SERVICE_ACCOUNT_EMAIL=
+GCP_FCM_SERVICE_ACCOUNT_EMAIL=
 
 # Optional: fal media generation
 FAL_KEY=op://Development/fal/FAL_KEY

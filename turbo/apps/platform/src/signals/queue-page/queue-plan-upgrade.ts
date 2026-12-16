@@ -19,7 +19,7 @@ import {
 } from "../okou-page/billing.ts";
 import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
 import { usagePackSubscriptionChangePreview$ } from "../okou-page/settings/usage-pack-pricing-state.ts";
-import { setQueueDrawerOpen$ } from "./queue-drawer-state.ts";
+import { closeQueuePanel$ } from "./queue-drawer-state.ts";
 
 const internalReviewOpen$ = state(false);
 
@@ -91,7 +91,7 @@ export const startQueuePlanUpgrade$ = command(
         signal,
       );
       signal.throwIfAborted();
-      set(setQueueDrawerOpen$, false);
+      set(closeQueuePanel$);
       return;
     }
 
@@ -105,7 +105,7 @@ export const startQueuePlanUpgrade$ = command(
     signal.throwIfAborted();
     if (!management) {
       // Legacy subscriptions require an explicit conversion, never a default package.
-      set(setQueueDrawerOpen$, false);
+      set(closeQueuePanel$);
       await set(openSettingsBillingPlansDialog$, "queue_upgrade", signal);
       return;
     }
@@ -131,7 +131,7 @@ export const startQueuePlanUpgrade$ = command(
     signal.throwIfAborted();
     if (preview) {
       set(internalReviewOpen$, true);
-      set(setQueueDrawerOpen$, false);
+      set(closeQueuePanel$);
     }
   },
 );

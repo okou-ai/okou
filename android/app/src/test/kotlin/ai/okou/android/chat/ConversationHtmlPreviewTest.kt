@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -25,12 +26,17 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,6 +54,49 @@ import org.robolectric.annotation.Implements
 @Config(sdk = [35], application = TestOkouApplication::class)
 class ConversationHtmlPreviewTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun readyCardCanResizeWhileOtherVisibleCardsAreStillWaitingToMount() {
+        val viewport = ConversationHtmlViewport(LazyListState()) { error("Unexpected startup") }
+        val dispatcher = StandardTestDispatcher()
+        val clock = BroadcastFrameClock()
+        val scope = CoroutineScope(dispatcher + clock)
+        var time = 0L
+        fun frame() {
+            dispatcher.scheduler.runCurrent()
+            time += 16_000_000L
+            clock.sendFrame(time)
+            dispatcher.scheduler.runCurrent()
+        }
+        try {
+            var mounts = 0
+            repeat(3) {
+                scope.launch {
+                    viewport.awaitMount()
+                    mounts++
+                }
+            }
+            frame()
+            assertEquals(1, mounts)
+
+            // The first document becomes drawable with two other mounts already waiting.
+            var resized = 0
+            repeat(2) {
+                scope.launch {
+                    viewport.awaitResize()
+                    resized++
+                }
+            }
+            frame()
+            assertEquals(1, resized)
+            assertEquals(2, mounts)
+            frame()
+            assertEquals(2, resized)
+            assertEquals(3, mounts)
+        } finally {
+            scope.cancel()
+        }
+    }
 
     @Test
     fun denseReplyDoesNotStartDuringScrollOrMountEveryBlockAtRest() {
@@ -158,6 +207,7 @@ class ConversationHtmlPreviewTest {
         compose.runOnIdle { source.value = "<p>Updated</p>" }
         slot.assertHeightIsEqualTo(96.dp)
         compose.runOnIdle { startup.complete(false) }
+        compose.waitUntilExactlyOneExists(hasText("<p>Updated</p>"), 5_000)
         compose.onNodeWithText("<p>Updated</p>").assertIsDisplayed()
         slot.assertDoesNotExist()
         compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()

@@ -497,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Solo sfondo",
       "fullPreview": "{{title}} anteprima completa del sito web",
       "htmlPreview": "{{title}} HTML anteprima",
       "importDeck": "Importa la tua presentazione",
@@ -514,6 +515,7 @@
       "previousSlide": "Anteprima della diapositiva precedente",
       "selectStyle": "Seleziona lo stile {{style}}",
       "selectTemplate": "Seleziona il modello {{title}}",
+      "showContent": "Mostra contenuti",
       "singleAccent": "Singolo accento",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} anteprima diapositiva",
@@ -594,11 +596,16 @@
       "permissionChanged": "Autorizzazione aggiornata",
       "requestCompleted": "Richiesta connettore completata",
       "sessionEnded": "Sessione remota terminata",
-      "sessionStarted": "Sessione remota avviata"
+      "sessionStarted": "Sessione remota avviata",
+      "verificationChecked": "Verifica identità"
     },
     "actors": {
       "system": "Sistema",
       "user": "Tu"
+    },
+    "compactTabs": {
+      "all": "Tutte",
+      "devices": "Dispositivi"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -606,12 +613,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "Nessun permesso attivo",
+      "error": "Impossibile caricare i permessi",
+      "noActions": "Nessuna azione consentita senza approvazione"
+    },
     "dates": {
       "today": "Oggi, {{date}}",
       "yesterday": "Ieri, {{date}}"
     },
     "deletedMarker": "Eliminato",
-    "description": "Autorizzazioni dei connettori, account e dispositivi a cui hai concesso l’accesso. Viene mostrata solo la tua attività in questo spazio di lavoro.",
+    "description": "Verifiche di identità, autorizzazioni dei connettori, account e accessi ai dispositivi personali in questo spazio di lavoro.",
     "detail": {
       "access": "Accesso",
       "accessAllowed": "Consentito",
@@ -656,7 +668,9 @@
       "permissionGranted": "Autorizzazione concessa",
       "permissionsGranted": "{{total}} autorizzazioni concesse",
       "requestBlocked": "Richiesta connettore bloccata",
-      "requestFailed": "Richiesta connettore non riuscita"
+      "requestFailed": "Richiesta connettore non riuscita",
+      "verificationRequired": "Verifica necessaria",
+      "verified": "Identità verificata"
     },
     "fallbacks": {
       "connector": "Connettore",
@@ -700,6 +714,7 @@
     "tabs": {
       "all": "Tutta l’attività",
       "connectors": "Connettori",
+      "permissions": "Permessi attuali",
       "remoteDevices": "Dispositivi remoti"
     },
     "timeRanges": {
@@ -708,12 +723,27 @@
       "last30Days": "Ultimi 30 giorni",
       "last7Days": "Ultimi 7 giorni"
     },
-    "title": "Cronologia accessi",
+    "title": "Registri di audit",
     "upgrade": {
       "action": "Passa a Team",
       "description": "Il tuo piano mostra solo gli ultimi 3 eventi.",
       "memberHint": "Chiedi a un amministratore dello spazio di lavoro di passare a Team.",
-      "title": "Visualizza la cronologia accessi completa"
+      "title": "Vedi tutti i registri di audit"
+    },
+    "verification": {
+      "accountAccess": "Accesso all’account",
+      "bankingGrant": "Autorizzazione bancaria",
+      "cliApproval": "Approvazione dispositivo CLI",
+      "connectionApproval": "Approvazione connessione",
+      "connectorAuthorization": "Autorizzazione connettore",
+      "connectorPermissions": "Permessi connettore",
+      "deviceAccess": "Accesso al dispositivo",
+      "deviceSharing": "Condivisione dispositivo",
+      "disableVerification": "Disattiva verifica identità",
+      "oauthConsent": "Pagina di consenso OAuth",
+      "remoteDesktop": "Desktop remoto",
+      "serviceAccess": "Accesso ai servizi del dispositivo",
+      "terminal": "Terminale"
     }
   },
   "auth": {
@@ -2451,6 +2481,9 @@
       "unsupported": "Il ripristino manuale non è supportato; l’utilizzo si ripristina automaticamente."
     },
     "taskChips": {
+      "colorPlay": "Giochi di colore",
+      "inMotion": "In movimento",
+      "motionBadge": "Animato",
       "presentationTemplates": "Modelli di presentazione",
       "removeTask": "Rimuovi {{task}}",
       "shelf": {
@@ -2460,6 +2493,7 @@
         "previousPage": "Pagina precedente",
         "website": "Modelli sito web"
       },
+      "signatureStyles": "Stili d’autore",
       "tasks": {
         "document": "Documento",
         "image": "Immagine",
@@ -2891,6 +2925,7 @@
     "active": "Le mie chat attive",
     "busy": "Tutti i computer Okou sono occupati",
     "buy": "Aumenta limite · {{price}}/mese",
+    "capacityDescription": "I computer Okou possono navigare sul web ed eseguire codice nel cloud. Solo le attività in corso occupano un computer. Al termine dell’attività, il computer si libera automaticamente.",
     "cloud": "Computer di Okou",
     "connect": "Collega computer",
     "description": "Okou può lavorare nel cloud o usare le app e i file di un computer connesso.",
@@ -3286,7 +3321,6 @@
       "edit": {
         "title": "Modifica connettore personalizzato"
       },
-      "emptyMember": "La tua organizzazione non ha ancora registrato alcun connettore personalizzato.",
       "icon": {
         "errors": {
           "dimensions": "Ogni lato deve misurare tra 32 e 4096 px.",

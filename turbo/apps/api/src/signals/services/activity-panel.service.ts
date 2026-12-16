@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import type { ActivityCursor } from "@okouai/api-contracts/validators/run-diagnostics";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -6,9 +7,7 @@ import { resolveRunnerControlTarget } from "../external/runner-control";
 import { fetchRunnerActivitySnapshot } from "./chat-activity-summary.service";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 import { projectUserMessage } from "./chat-user-message.service";
-import { AUTO_RUN_KEY_VENDOR } from "@okouai/core/auto-run-model";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
-import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { object, string, uuid } from "zod";
@@ -137,13 +136,9 @@ const tasks$ = command(
     previous: ActivityCursor | undefined,
     signal: AbortSignal,
   ) => {
-    const [key] = await get(db$)
-      .select({ key: builtInModelKeys.apiKey })
-      .from(builtInModelKeys)
-      .where(eq(builtInModelKeys.vendor, AUTO_RUN_KEY_VENDOR))
-      .limit(1);
+    const key = await get(openRouterKey$);
     signal.throwIfAborted();
-    if (!key?.key) {
+    if (!key) {
       return null;
     }
     const boundary =
@@ -158,7 +153,7 @@ const tasks$ = command(
     const events = evidence(entries.slice(start));
     const result = await settleIncludingAbort(
       generateActivityTasks(
-        key.key,
+        key,
         {
           goal,
           previous: previous?.panel.tasks,

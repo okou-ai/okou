@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../external/feature-switch.ts";
 import { reverify$ } from "../../reverification.ts";
 import { command, computed, state } from "ccstate";
 import {
@@ -49,26 +47,13 @@ import type {
   CustomConnectorAccountMutationOptions,
 } from "./connector-account-dialogs.ts";
 import { showCreatedDirectoryConnector$ } from "./connector-directory-route.ts";
-import { isOrgAdmin$ } from "../../org.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
 
 const internalReload$ = state(0);
-export const canCreateCustomConnector$ = computed(async (get) => {
+export function canEditCustomConnector(connector: CustomConnectorResponse) {
   return (
-    (await get(isOrgAdmin$)) ||
-    (await get(featureSwitches$))[FeatureSwitchKey.CustomConnectorSharing]
+    connector.access?.owner === true || connector.access?.mode === "editor"
   );
-});
-export function canEditCustomConnector(
-  connector: CustomConnectorResponse,
-  admin: boolean,
-) {
-  if (connector.definitionReadOnly) {
-    return false;
-  }
-  return connector.access
-    ? connector.access.owner || connector.access.mode === "editor"
-    : admin && !isIntegrationManagedCustomConnector(connector);
 }
 
 export type CustomConnectorAuthMethodType =
@@ -627,11 +612,6 @@ export const openLinkedCustomConnector$ = command(
       return;
     }
     const dialog = get(internalDialog$);
-    const admin = await get(isOrgAdmin$);
-    signal.throwIfAborted();
-    if (!admin && !(await get(canCreateCustomConnector$))) {
-      return;
-    }
     const connectors = await get(customConnectors$);
     signal.throwIfAborted();
     if (
@@ -643,7 +623,7 @@ export const openLinkedCustomConnector$ = command(
     const connector = connectors.find((item) => {
       return item.id === id;
     });
-    if (connector && canEditCustomConnector(connector, admin)) {
+    if (connector && canEditCustomConnector(connector)) {
       set(openCustomConnectorEditDialog$, connector);
     } else {
       toast.error(

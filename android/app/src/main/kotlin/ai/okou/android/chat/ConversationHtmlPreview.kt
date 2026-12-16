@@ -53,6 +53,8 @@ import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 
 private const val MaxPreviewHeight = 16_000
+// Visible siblings resume together after a fling. Bound their parsing and image compression.
+private val htmlDispatcher = Dispatchers.Default.limitedParallelism(2)
 
 @Composable
 internal fun ConversationHtmlPreview(
@@ -114,8 +116,10 @@ private fun HtmlSlot(
     }
     if (resumed && page == null) {
         LaunchedEffect(card) {
-            val prepared = if (viewport.prepare()) prepareHtmlPage(source, ink, artifacts) else null
-            viewport.awaitIdleFrame()
+            viewport.awaitIdle()
+            if (!card.visible) return@LaunchedEffect
+            val prepared = prepareHtmlPage(source, ink, artifacts, viewport)
+            if (prepared == null) viewport.awaitResize() else viewport.awaitMount()
             if (!card.visible) return@LaunchedEffect
             if (prepared == null) {
                 if (card.keepTop()) beforeResize?.invoke()
@@ -141,13 +145,13 @@ private fun HtmlSlot(
     val measured = page.measured
     if (page.failed) {
         LaunchedEffect(page) {
-            viewport.awaitIdleFrame()
+            viewport.awaitResize()
             if (card.keepTop()) beforeResize?.invoke()
             failed = true
         }
     } else if (page.drawable && measured > 0 && (!page.shown || measured != card.height)) {
         LaunchedEffect(page, measured) {
-            viewport.awaitIdleFrame()
+            if (measured == card.height) viewport.awaitIdle() else viewport.awaitResize()
             if (card.page !== page || !card.visible || page.failed || measured != page.measured)
                 return@LaunchedEffect
             if (measured != card.height && card.keepTop()) beforeResize?.invoke()
@@ -162,7 +166,10 @@ private suspend fun prepareHtmlPage(
     source: String,
     ink: Int,
     artifacts: ChatArtifactActions?,
+    viewport: ConversationHtmlViewport,
 ): HtmlPage? {
+    // The visible slot has already been laid out. Overlap local parsing with WebKit startup.
+    val startup = viewport.startup
     var managedImages = false
     val html =
         staticChatDocument(source, ink) { url ->
@@ -172,22 +179,24 @@ private suspend fun prepareHtmlPage(
                 inlineImageSource(url)?.takeUnless {
                     parsePreviewTarget(it) is PreviewTarget.ExternalMedia
                 } ?: return@staticChatDocument null
+            // A fling can begin during parsing or startup. Do not start a managed read then.
+            if (!startup.await()) return@staticChatDocument null
+            viewport.awaitIdle()
             val image =
                 images
                     .observe(InlineImageRequest(artifacts.threadId, managed, 800))
                     .filterNotNull()
                     .first { it.status != InlineImageStatus.Loading }
             val bitmap = image.bitmap ?: return@staticChatDocument null
-            withContext(Dispatchers.Default) {
+            withContext(htmlDispatcher) {
                 val bytes = ByteArrayOutputStream()
                 if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes))
                     "data:image/png;base64," +
                         Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
                 else null
             }
-        }
-
-    return html?.let { HtmlPage(it, managedImages) }
+        } ?: return null
+    return if (startup.await()) HtmlPage(html, managedImages) else null
 }
 
 @Composable
@@ -290,7 +299,7 @@ internal suspend fun staticChatDocument(
     image: suspend (String) -> String?,
 ): String? {
     val (content, images) =
-        withContext(Dispatchers.Default) {
+        withContext(htmlDispatcher) {
             val parsed = Jsoup.parse(source)
             parsed.outputSettings().prettyPrint(false)
             parsed
@@ -327,7 +336,7 @@ internal suspend fun staticChatDocument(
             node.attr(attr.key, data)
         }
     }
-    return withContext(Dispatchers.Default) {
+    return withContext(htmlDispatcher) {
         val styles = content.head().select("style").outerHtml()
         val body = content.body().html()
         if (body.isBlank()) return@withContext null
