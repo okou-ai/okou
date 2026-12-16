@@ -7,7 +7,7 @@ import {
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -869,18 +869,32 @@ describe("Google AI subscription usage", () => {
     google.setTier({ id: "pro", name: "Pro" });
     const first = listGoogleAccount();
     await entered.promise;
+    // Google stays pending for every poll. Claude may still be publishing.
+    context.mocks.signalTimers.delay.mockImplementation((_ms, options) => {
+      options?.signal?.throwIfAborted();
+      return Promise.resolve();
+    });
     const other = await settleIncludingAbort(
-      accept(
-        thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
-        [200],
-      ),
+      vi.waitUntil(async () => {
+        const { body } = await accept(
+          thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
+          [200],
+        );
+        const claudeRow = body.subscriptions.find((row) => {
+          return row.type === "claude-code-oauth-token";
+        });
+        if (claudeRow?.subscriptionUsageCachedAt === null) {
+          return undefined;
+        }
+        return { claudeRow, subscriptions: body.subscriptions };
+      }),
     );
     release.resolve();
     const result = await first;
     if (!other.ok) {
       throw other.error;
     }
-    const subscriptions = other.value.body.subscriptions;
+    const { subscriptions, claudeRow } = other.value;
     expect(
       subscriptions.find((row) => {
         return row.type === "antigravity";
@@ -888,11 +902,7 @@ describe("Google AI subscription usage", () => {
     ).toMatchObject({
       subscriptionUsageCachedAt: null,
     });
-    expect(
-      subscriptions.find((row) => {
-        return row.type === "claude-code-oauth-token";
-      }),
-    ).toMatchObject({
+    expect(claudeRow).toMatchObject({
       subscriptionUsage: { fiveHour: { usedPercent: 12 } },
       subscriptionUsageCachedAt: new Date(refreshAt).toISOString(),
     });
