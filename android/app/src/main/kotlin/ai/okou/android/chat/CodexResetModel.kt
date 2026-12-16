@@ -45,6 +45,7 @@ internal constructor(
         val phase: Phase = Phase.Reading,
         val account: SubscriptionItem? = null,
         val outcome: ResetSubscriptionResultOutcome? = null,
+        val retryingApply: Boolean = false,
     )
 
     private val mutable = MutableStateFlow<Map<ResetRequest, Entry>>(emptyMap())
@@ -68,7 +69,21 @@ internal constructor(
     }
 
     internal fun deactivate(request: ResetRequest) {
-        if (cards.deactivate(request)) pruneInactive(request)
+        if (!cards.deactivate(request)) return
+        val current = mutable.value[request]
+        if (current != null && current.phase != Phase.Applying) {
+            cards.cancel(request)
+            if (current.phase == Phase.Reading) {
+                mutable.update { entries ->
+                    val latest = entries[request] ?: return@update entries
+                    if (latest.phase != Phase.Reading) entries
+                    else if (latest.account != null) {
+                        entries + (request to latest.copy(phase = Phase.Ready))
+                    } else entries - request
+                }
+            }
+        }
+        pruneInactive(request)
     }
 
     internal fun reset(request: ResetRequest, reviewed: SubscriptionItem) {
@@ -79,12 +94,12 @@ internal constructor(
                 entry.account.label() != reviewed.label()
         )
             return
-        submitReset(request, entry)
+        submitReset(request, entry, retrying = false)
     }
 
     internal fun retryReset(request: ResetRequest) {
         val entry = mutable.value[request] ?: return
-        if (entry.phase == Phase.RetryApply) submitReset(request, entry)
+        if (entry.phase == Phase.RetryApply) submitReset(request, entry, retrying = true)
     }
 
     private fun refresh(request: ResetRequest) {
@@ -108,11 +123,20 @@ internal constructor(
             onStarted = {
                 put(request, (previous ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
             },
-            onFinally = { drainRefresh(request) },
+            onFinally = {
+                mutable.update { entries ->
+                    val latest = entries[request] ?: return@update entries
+                    if (latest.phase != Phase.Reading) entries
+                    else if (latest.account != null) {
+                        entries + (request to latest.copy(phase = Phase.Ready))
+                    } else entries - request
+                }
+                drainRefresh(request)
+            },
         ) {
             try {
                 val entry =
-                    readWithBoundedRetry({ scope.isActive }) {
+                    readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
                         resetAccount(request)?.let { Entry(Phase.Ready, account = it) }
                     }
                 put(request, entry ?: Entry(Phase.Unavailable))
@@ -129,7 +153,10 @@ internal constructor(
             onFinally = { drainRefresh(request) },
         ) {
             try {
-                val account = readWithBoundedRetry({ scope.isActive }) { resetAccount(request) }
+                val account =
+                    readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
+                        resetAccount(request)
+                    }
                 put(request, entry.copy(account = account))
             } catch (error: ApiFailure) {
                 if (error.targetUnavailable()) put(request, entry.copy(account = null))
@@ -138,8 +165,8 @@ internal constructor(
         }
     }
 
-    private fun submitReset(request: ResetRequest, entry: Entry) {
-        val submission = entry.copy(phase = Phase.Applying)
+    private fun submitReset(request: ResetRequest, entry: Entry, retrying: Boolean) {
+        val submission = entry.copy(phase = Phase.Applying, retryingApply = retrying)
         cards.launchExclusive(
             key = request,
             onStarted = { put(request, submission) },
@@ -154,9 +181,21 @@ internal constructor(
         ) {
             try {
                 val receipt = service.resetSubscription(request.accountId, request.idempotencyKey)
-                put(request, submission.copy(phase = Phase.ResetDone, outcome = receipt.outcome))
+                put(
+                    request,
+                    submission.copy(
+                        phase = Phase.ResetDone,
+                        outcome = receipt.outcome,
+                        retryingApply = false,
+                    ),
+                )
             } catch (error: ApiFailure) {
-                fail(request, submission, error, Phase.RetryApply)
+                fail(
+                    request,
+                    submission.copy(retryingApply = false),
+                    error,
+                    Phase.RetryApply,
+                )
             }
         }
     }
@@ -193,7 +232,9 @@ internal constructor(
                 // Reentry needs the confirmed account for refresh.
                 Phase.Ready,
                 Phase.ReadFailed -> entry.account != null
-                else -> return
+                Phase.Reading -> false
+                Phase.Applying,
+                Phase.RetryApply -> return
             }
         val evicted = cards.keyToEvict(request, retain) ?: return
         mutable.update { it - evicted }

@@ -650,6 +650,55 @@ class BrowserUserActionCardTest {
         }
     }
 
+    @Test
+    fun settledAndFollowupStatusesTakePrecedenceOverReadFailed() {
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        BrowserUserActionFixture().use { api ->
+            api.response = browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
+            api.composer.disconnectSend = true
+            render(api, changes) { BrowserUserActionCard(browserInputRequest) }
+            compose.waitUntilAtLeastOneExists(hasText("Input applied"), 5_000)
+            compose.onNodeWithText("Continue").assertIsDisplayed().assertIsEnabled()
+
+            // Refresh failure on SUCCEEDED (before followup) preserves "Input applied".
+            val getsBeforeFirstFailure = api.requests.count { it.method == "GET" }
+            api.readFailure = MockResponse().setResponseCode(422)
+            compose.runOnIdle {
+                assertTrue(
+                    changes.tryEmit(
+                        ChatChanges(browserUserActionThreads = setOf(browserInputRequest.threadId)),
+                    ),
+                )
+            }
+            compose.waitUntil(5_000) {
+                api.requests.count { it.method == "GET" } > getsBeforeFirstFailure
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText("Input applied").assertIsDisplayed()
+            compose.onNodeWithText("Couldn’t check this request.").assertDoesNotExist()
+            compose.onNodeWithText("Continue").assertIsEnabled()
+
+            // Followup failure takes precedence over ReadFailed as well.
+            compose.onNodeWithText("Continue").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t send the follow-up."), 5_000)
+            val getsBeforeSecondFailure = api.requests.count { it.method == "GET" }
+            compose.runOnIdle {
+                assertTrue(
+                    changes.tryEmit(
+                        ChatChanges(browserUserActionThreads = setOf(browserInputRequest.threadId)),
+                    ),
+                )
+            }
+            compose.waitUntil(5_000) {
+                api.requests.count { it.method == "GET" } > getsBeforeSecondFailure
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText("Couldn’t send the follow-up.").assertIsDisplayed()
+            compose.onNodeWithText("Couldn’t check this request.").assertDoesNotExist()
+            compose.onNodeWithText("Continue").assertIsEnabled()
+        }
+    }
+
     private fun render(
         api: BrowserUserActionFixture,
         changes: Flow<ChatChanges> = emptyFlow(),

@@ -77,19 +77,32 @@ private val BankingWorkspaceStatus.activeDeadline: Instant?
             ?.expiresAt
             ?.let { Instant.parseOrNull(it) }
 
+internal enum class BankingWrite {
+    Save,
+    Connect,
+    Revoke,
+    Continue,
+}
+
 internal data class BankingState(
     val status: BankingWorkspaceStatus? = null,
     val locallyExpired: Boolean = false,
     val reading: Boolean = true,
     val failed: Boolean = false,
     val disabled: Boolean = false,
-    val busy: Boolean = false,
-    val writeFailed: Boolean = false,
+    val activeWrite: BankingWrite? = null,
+    val failedWrite: BankingWrite? = null,
     val writeFailedCardId: String? = null,
     val editor: BankingEditor? = null,
     val continuations: Map<String, FollowupState> = emptyMap(),
     val connectLaunch: BankingConnectLaunch? = null,
 ) {
+    val busy: Boolean
+        get() = activeWrite != null
+
+    val writeFailed: Boolean
+        get() = failedWrite != null
+
     val healthyAccounts
         get() = status.healthyAccounts
 
@@ -170,14 +183,15 @@ internal constructor(
         recorded: FollowupDelivery?,
     ): BankingCardState {
         val stored = state.continuations[key.clientEventId] ?: FollowupState.Idle
-        val cardWriteFailed =
-            state.writeFailed &&
-                (state.writeFailedCardId == null || state.writeFailedCardId == key.clientEventId)
+        val cardFailedWrite =
+            state.failedWrite?.takeIf {
+                state.writeFailedCardId == null || state.writeFailedCardId == key.clientEventId
+            }
         return BankingCardState(
             workspace =
                 state.copy(
-                    writeFailed = cardWriteFailed,
-                    writeFailedCardId = state.writeFailedCardId.takeIf { cardWriteFailed },
+                    failedWrite = cardFailedWrite,
+                    writeFailedCardId = state.writeFailedCardId.takeIf { cardFailedWrite != null },
                     editor = state.editor?.takeIf { it.key == key },
                     continuations = emptyMap(),
                     connectLaunch = state.connectLaunch?.takeIf { it.cardId == key.clientEventId },
@@ -362,7 +376,7 @@ internal constructor(
                     locallyExpired = expired,
                     reading = false,
                     failed = false,
-                    writeFailed = false,
+                    failedWrite = null,
                     writeFailedCardId = null,
                     disabled = false,
                     continuations =
@@ -374,18 +388,23 @@ internal constructor(
         }
     }
 
-    private fun begin(): Boolean {
+    private fun begin(write: BankingWrite): Boolean {
         val current = mutable.value
         if (current.busy || current.disabled || current.status == null) return false
         reads.cancel(Unit)
         mutable.update {
-            it.copy(busy = true, reading = false, writeFailed = false, writeFailedCardId = null)
+            it.copy(
+                activeWrite = write,
+                reading = false,
+                failedWrite = null,
+                writeFailedCardId = null,
+            )
         }
         return true
     }
 
     internal fun startConnect(key: BankingCardKey, institutionLoginId: String? = null) {
-        if (!begin()) return
+        if (!begin(BankingWrite.Connect)) return
         scope.launch {
             var needsRefresh = false
             try {
@@ -410,13 +429,18 @@ internal constructor(
                             if (key in visible.keys)
                                 BankingConnectLaunch(key.clientEventId, result.sessionId, url)
                             else null,
-                        writeFailed = url == null,
+                        failedWrite = if (url == null) BankingWrite.Connect else null,
                         writeFailedCardId = key.clientEventId.takeIf { url == null },
                     )
                 }
             } catch (error: ApiFailure) {
                 ensureActive()
-                failure(error, reading = false, cardId = key.clientEventId)
+                failure(
+                    error,
+                    reading = false,
+                    write = BankingWrite.Connect,
+                    cardId = key.clientEventId,
+                )
             } finally {
                 finish(needsRefresh = needsRefresh)
             }
@@ -439,7 +463,7 @@ internal constructor(
     ) {
         val eligible = mutable.value.healthyAccountIds
         val filtered = accountIds.filter { it in eligible }
-        if (filtered.isEmpty() || !begin()) return
+        if (filtered.isEmpty() || !begin(BankingWrite.Save)) return
         val body = SaveBankingGrantRequest(filtered, duration, request.reason)
         scope.launch {
             try {
@@ -448,7 +472,7 @@ internal constructor(
                 publish(result, resetDraft = true)
             } catch (error: ApiFailure) {
                 ensureActive()
-                failure(error, reading = false, cardId = cardId)
+                failure(error, reading = false, write = BankingWrite.Save, cardId = cardId)
             } finally {
                 finish(needsRefresh = false)
             }
@@ -464,7 +488,7 @@ internal constructor(
         confirmedGrant: BankingWorkspaceStatusGrant,
         cardId: String? = null,
     ) {
-        if (!recheckGrant(confirmedGrant) || !begin()) return
+        if (!recheckGrant(confirmedGrant) || !begin(BankingWrite.Revoke)) return
         scope.launch {
             try {
                 val result = service.revoke()
@@ -472,7 +496,7 @@ internal constructor(
                 publish(result, resetDraft = true)
             } catch (error: ApiFailure) {
                 ensureActive()
-                failure(error, reading = false, cardId = cardId)
+                failure(error, reading = false, write = BankingWrite.Revoke, cardId = cardId)
             } finally {
                 finish(needsRefresh = false)
             }
@@ -482,7 +506,13 @@ internal constructor(
     internal fun continueRequest(key: BankingCardKey, request: BankingAccessRequest) {
         checkExpiry()
         val current = currentCard(key, request)
-        if (current.followup.isReceipt || !current.workspace.matches(request) || !begin()) return
+        if (
+            current.followup.isReceipt ||
+                !current.workspace.matches(request) ||
+                !begin(BankingWrite.Continue)
+        ) {
+            return
+        }
         setContinuation(key, FollowupState.Sending)
         scope.launch {
             try {
@@ -503,7 +533,12 @@ internal constructor(
                         ?: FollowupState.Failed
                 setContinuation(key, settled)
                 if (error.isWorkspaceSessionFailure()) {
-                    failure(error, reading = false, cardId = key.clientEventId)
+                    failure(
+                        error,
+                        reading = false,
+                        write = BankingWrite.Continue,
+                        cardId = key.clientEventId,
+                    )
                 }
             } finally {
                 finish(needsRefresh = false)
@@ -512,7 +547,7 @@ internal constructor(
     }
 
     private fun finish(needsRefresh: Boolean) {
-        mutable.update { it.copy(busy = false) }
+        mutable.update { it.copy(activeWrite = null) }
         if (!scope.isActive || mutable.value.disabled) return
         if (needsRefresh || reads.takePending(Unit)) refresh()
     }
@@ -547,18 +582,23 @@ internal constructor(
         }
     }
 
-    private fun failure(error: ApiFailure, reading: Boolean, cardId: String? = null) {
+    private fun failure(
+        error: ApiFailure,
+        reading: Boolean,
+        write: BankingWrite? = null,
+        cardId: String? = null,
+    ) {
         val disabled = error is ApiFailure.Http && error.status == 403 && error.code == "FORBIDDEN"
         val sessionFailure = !disabled && error.isWorkspaceSessionFailure()
-        val writeFailed = !reading && !disabled
+        val failedWrite = write?.takeUnless { reading || disabled || it == BankingWrite.Continue }
         mutable.update {
             it.copy(
                 status = it.status.takeUnless { sessionFailure || disabled },
                 locallyExpired = !sessionFailure && !disabled && it.locallyExpired,
                 reading = false,
                 failed = reading && !disabled,
-                writeFailed = writeFailed,
-                writeFailedCardId = cardId.takeIf { writeFailed },
+                failedWrite = failedWrite,
+                writeFailedCardId = cardId.takeIf { failedWrite != null },
                 disabled = disabled,
                 editor = it.editor.takeUnless { sessionFailure || disabled },
                 connectLaunch = it.connectLaunch.takeUnless { sessionFailure || disabled },

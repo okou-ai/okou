@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
@@ -11,6 +10,7 @@ import ai.okou.android.chat.CodexResetModel.Entry
 import ai.okou.android.chat.CodexResetModel.Phase
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -22,34 +22,44 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class CodexResetModelTest {
     @Test
-    fun keepsUncertainResetAndPrunesOffscreenReadWhenItSettles() = runTest {
+    fun keepsUncertainResetAndCancelsOffscreenReadImmediately() = runTest {
         val loading = ConversationWorkspaceRequest.Reset("visible-account", "visible-op")
-        MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(400))
-            val api =
-                ApiClient(
-                    server.url("/"),
-                    { "fixture-token" },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
-                )
-            api.use {
-                withModel(service = WorkspaceConversationActionService(api)) { model ->
-                    model.activate(loading)
-                    model.deactivate(loading)
-                    assertEquals(Phase.Reading, model.state.value[loading]?.phase)
-                    model.state.first { loading !in it }
-                    assertEquals(1, server.requestCount)
+        val readStarted = CompletableDeferred<Unit>()
+        val holdRead = CompletableDeferred<RecoverySubscriptionsSubscriptionsItem>()
+        var cancelled = false
+        val blockingService =
+            object : CodexResetService {
+                override suspend fun subscription(
+                    accountId: String,
+                ): RecoverySubscriptionsSubscriptionsItem {
+                    readStarted.complete(Unit)
+                    return try {
+                        holdRead.await()
+                    } finally {
+                        cancelled = true
+                    }
                 }
+
+                override suspend fun resetSubscription(
+                    accountId: String,
+                    idempotencyKey: String,
+                ): ResetSubscriptionResult = error("unused")
             }
+        withModel(service = blockingService) { model ->
+            model.activate(loading)
+            runCurrent()
+            readStarted.await()
+            assertEquals(Phase.Reading, model.state.value[loading]?.phase)
+            model.deactivate(loading)
+            runCurrent()
+            assertEquals(true, cancelled)
+            assertEquals(null, model.state.value[loading])
         }
 
         val uncertain = ConversationWorkspaceRequest.Reset("subscription", "operation")
