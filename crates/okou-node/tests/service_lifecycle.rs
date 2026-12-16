@@ -29,6 +29,25 @@ fn enrolled(home: &Path) -> std::path::PathBuf {
 }
 
 #[test]
+fn status_reads_legacy_service_records_without_reporting_the_cli_as_the_runtime() {
+    use std::io::Write;
+    let home = tempfile::tempdir().unwrap();
+    let path = enrolled(home.path());
+    let mut record = fs::File::create(path.with_added_extension("run")).unwrap();
+    record.lock().unwrap();
+    record.write_all(b"S").unwrap();
+    serde_json::to_writer(&mut record, &identity()).unwrap();
+    let status = cli(home.path()).arg("status").output().unwrap();
+    assert!(status.status.success());
+    let text = String::from_utf8(status.stdout).unwrap();
+    assert!(
+        text.lines()
+            .any(|l| l.starts_with("Runtime version:") && l.ends_with("unknown"))
+    );
+    assert!(text.contains("background service"));
+}
+
+#[test]
 fn foreground_blocks_install_and_stale_connection_state_does_not_survive_exit() {
     let home = tempfile::tempdir().unwrap();
     let path = enrolled(home.path());
@@ -172,6 +191,80 @@ mod linux {
         }
     }
 
+    fn reinstall(home: &Path, cmd: &mut Command, old: RunningNode) -> std::process::Output {
+        use std::time::{Duration, Instant};
+        let mut child = cmd.stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let start = Instant::now();
+        while !fs::read_to_string(home.join("calls"))
+            .unwrap_or_default()
+            .contains("--user restart okou-node.service")
+        {
+            assert!(
+                child.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(10)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(old);
+        let new = RunningNode::acquire(
+            &home.join(".config/okou/node.json"),
+            Instance::Service,
+            &identity(),
+        )
+        .unwrap();
+        new.set_connected(true).unwrap();
+        child.wait_with_output().unwrap()
+    }
+
+    #[test]
+    fn uninstall_stops_the_unit_before_removal_and_preserves_enrollment() {
+        for (missing, failed) in [(false, false), (true, false), (false, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path();
+            let config = enrolled(home);
+            let credentials = fs::read(&config).unwrap();
+            let unit = home.join(".config/systemd/user/okou-node.service");
+            if !missing {
+                assert!(
+                    cli(home)
+                        .args(["install", "--no-start"])
+                        .output()
+                        .unwrap()
+                        .status
+                        .success()
+                );
+            }
+            command(
+                home,
+                "systemctl",
+                r#"echo "$*" >> "$HOME/calls"
+case "$2" in
+show) echo active;;
+disable) [ -f "$HOME/.config/systemd/user/okou-node.service" ] && [ "$FAIL" = no ] || exit 1;;
+daemon-reload) [ ! -e "$HOME/.config/systemd/user/okou-node.service" ] || exit 1;;
+esac"#,
+            );
+            let output = cli(home)
+                .env("FAIL", if failed { "yes" } else { "no" })
+                .arg("uninstall")
+                .output()
+                .unwrap();
+            assert_eq!(output.status.success(), !failed, "{output:?}");
+            assert_eq!(unit.exists(), failed);
+            assert_eq!(fs::read(config).unwrap(), credentials);
+            let calls = fs::read_to_string(home.join("calls")).unwrap();
+            assert_eq!(
+                calls,
+                if missing {
+                    "--user show okou-node.service --property=ActiveState --value\n--user stop okou-node.service\n--user daemon-reload\n"
+                } else if failed {
+                    "--user disable --now okou-node.service\n"
+                } else {
+                    "--user disable --now okou-node.service\n--user daemon-reload\n"
+                }
+            );
+        }
+    }
+
     #[test]
     fn enabled_service_is_verified_and_linger_is_only_queried() {
         let home = tempfile::tempdir().unwrap();
@@ -181,18 +274,21 @@ mod linux {
         command(home, "loginctl", r#"echo "$*" >> "$HOME/calls"; echo no"#);
         let node = RunningNode::acquire(&path, Instance::Service, &identity()).unwrap();
         node.set_connected(true).unwrap();
-        let output = cli(home)
-            .env("container", "docker")
-            .arg("install")
-            .output()
-            .unwrap();
+        let output = reinstall(
+            home,
+            cli(home)
+                .env("container", "docker")
+                .arg("install")
+                .stderr(std::process::Stdio::piped()),
+            node,
+        );
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(stdout.contains("Device enrolled: test-box"));
         assert!(stdout.contains("Connected to Okou"));
         assert!(String::from_utf8_lossy(&output.stderr).contains("loginctl enable-linger"));
         let calls = fs::read_to_string(home.join("calls")).unwrap();
-        assert!(calls.contains("--user daemon-reload\n--user enable --now okou-node.service"));
+        assert!(calls.contains("--user daemon-reload\n--user enable okou-node.service\n--user restart okou-node.service"));
         assert!(calls.lines().last().unwrap().starts_with("show-user "));
         assert!(!calls.contains("enable-linger"));
     }
@@ -259,7 +355,7 @@ esac"#,
             if session != "noninteractive" {
                 install.stderr(Stdio::from(tty.slave));
             }
-            let out = install.output().unwrap();
+            let out = reinstall(home, &mut install, node);
             assert!(out.status.success(), "{out:?}");
             assert!(String::from_utf8_lossy(&out.stdout).contains("Connected to Okou"));
             let bundle = home.join("bundle");
@@ -273,7 +369,11 @@ esac"#,
                 assert_eq!(files[2], include_str!("../linux/okou-gdm-screen.socket"));
                 assert!(calls.contains("--user restart okou-node.service"));
             } else {
-                assert!(calls.contains("--user enable --now okou-node.service"));
+                assert!(
+                    calls.contains(
+                        "--user enable okou-node.service\n--user restart okou-node.service"
+                    )
+                );
             }
         }
     }

@@ -1,6 +1,8 @@
 //! The node always runs in the caller's user domain.
 #[cfg(target_os = "linux")]
 mod gdm;
+#[cfg(any(target_os = "macos", test))]
+mod launchd;
 use std::process::Command;
 
 use crate::service::ServiceFile;
@@ -71,13 +73,44 @@ mod platform {
     pub fn start(service: &ServiceFile) -> Result<(), String> {
         systemctl(&["daemon-reload"])?;
         #[cfg(target_os = "linux")]
-        if super::gdm::offer() {
-            systemctl(&["enable", service.name])?;
-            systemctl(&["restart", service.name])?;
+        let greeter = super::gdm::offer();
+        systemctl(&["enable", service.name])?;
+        restart(service)?;
+        #[cfg(target_os = "linux")]
+        if greeter {
             println!("✓ X11 login screen enabled");
-            return Ok(());
         }
-        systemctl(&["enable", "--now", service.name])?;
+        Ok(())
+    }
+
+    pub fn restart(service: &ServiceFile) -> Result<(), String> {
+        systemctl(&["restart", service.name])?;
+        Ok(())
+    }
+
+    pub fn uninstall(service: &ServiceFile) -> Result<(), String> {
+        if !service.path.try_exists().map_err(|e| e.to_string())? {
+            // A manually removed file can leave a loaded unit behind.
+            let state = systemctl(&["show", service.name, "--property=ActiveState", "--value"])?;
+            if state != "inactive" && state != "failed" {
+                systemctl(&["stop", service.name])?;
+            }
+        } else {
+            systemctl(&["disable", "--now", service.name])?;
+        }
+        super::remove_definition(service)?;
+        systemctl(&["daemon-reload"])?;
+        Ok(())
+    }
+
+    // The updater must outlive the service cgroup it restarts.
+    pub(super) fn schedule(exe: &std::path::Path, args: &[&str]) -> Result<(), String> {
+        checked(
+            Command::new("systemd-run")
+                .args(["--user", "--collect", "--quiet", "--"])
+                .arg(exe)
+                .args(args),
+        )?;
         Ok(())
     }
 
@@ -110,24 +143,82 @@ mod platform {
     use super::*;
     use crate::service::LaunchdSession;
 
+    fn target(service: &ServiceFile, session: LaunchdSession) -> String {
+        format!("{}/{}/{}", session.domain, user_id(), service.name)
+    }
+
+    pub fn legacy_service() -> Result<bool, String> {
+        let home = crate::config::home_dir().map_err(|e| e.to_string())?;
+        let service = crate::service::service_file(&home).map_err(|e| e.to_string())?;
+        let session = LaunchdSession::current(service.name).map_err(|e| e.to_string())?;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        Ok(
+            launchd::inspect("/bin/launchctl".as_ref(), &target(&service, session))?
+                .is_some_and(|job| launchd::legacy_run(&job, &exe)),
+        )
+    }
+
     pub fn start(service: &ServiceFile, session: LaunchdSession) -> Result<(), String> {
         let domain = format!("{}/{}", session.domain, user_id());
-        let target = format!("{domain}/{}", service.name);
-        let ctl = || Command::new("/bin/launchctl");
-        if ctl()
-            .args(["print", &target])
-            .output()
-            .map_err(|e| e.to_string())?
-            .status
-            .success()
-        {
-            // Never restart a live node or tear down the connection running install.
-            checked(ctl().args(["kickstart", &target]))?;
-        } else {
-            checked(ctl().args(["bootstrap", &domain]).arg(&service.path)).map_err(|e| {
-                format!("{e}. If disabled, run `launchctl enable {target}` and retry")
-            })?;
-        }
+        let target = target(service, session);
+        // kickstart reuses launchd's cached executable and arguments.
+        launchd::unload("/bin/launchctl".as_ref(), &target)?;
+        checked(
+            Command::new("/bin/launchctl")
+                .args(["bootstrap", &domain])
+                .arg(&service.path),
+        )
+        .map_err(|e| format!("{e}. If disabled, run `launchctl enable {target}` and retry"))?;
+        Ok(())
+    }
+
+    pub fn restart(service: &ServiceFile) -> Result<(), String> {
+        let session = LaunchdSession::current(service.name).map_err(|e| e.to_string())?;
+        checked(Command::new("/bin/launchctl").args([
+            "kickstart",
+            "-k",
+            &target(service, session),
+        ]))?;
+        Ok(())
+    }
+
+    pub fn uninstall(service: &ServiceFile) -> Result<(), String> {
+        let session = LaunchdSession::current(service.name).map_err(|e| e.to_string())?;
+        launchd::unload("/bin/launchctl".as_ref(), &target(service, session))?;
+        super::remove_definition(service)
+    }
+
+    pub(super) fn schedule(exe: &std::path::Path, args: &[&str]) -> Result<(), String> {
+        use crate::service::{service_file, xml_escape};
+        let service = service_file(&crate::config::home_dir().map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        let session = LaunchdSession::current(service.name).map_err(|e| e.to_string())?;
+        let domain = format!("{}/{}", session.domain, user_id());
+        let id = uuid::Uuid::new_v4();
+        let args: String = std::iter::once(exe.to_str().ok_or("Invalid install path")?)
+            .chain(args.iter().copied())
+            .map(|arg| format!("<string>{}</string>", xml_escape(arg)))
+            .collect();
+        let xml = format!(
+            r#"<plist version="1.0"><dict>
+            <key>Label</key><string>ai.okou.node.update.{id}</string>
+            <key>ProgramArguments</key><array>{args}</array>
+            <key>LimitLoadToSessionType</key><string>{}</string>
+            <key>RunAtLoad</key><true/>
+            <key>LaunchOnlyOnce</key><true/>
+        </dict></plist>"#,
+            session.session_type
+        );
+        let mut plist = tempfile::Builder::new()
+            .suffix(".plist")
+            .tempfile()
+            .map_err(|e| e.to_string())?;
+        std::io::Write::write_all(&mut plist, xml.as_bytes()).map_err(|e| e.to_string())?;
+        checked(
+            Command::new("/bin/launchctl")
+                .args(["bootstrap", &domain])
+                .arg(plist.path()),
+        )?;
         Ok(())
     }
 
@@ -136,6 +227,27 @@ mod platform {
     pub fn logs(_: &ServiceFile) -> String {
         "tail -n 30 ~/Library/Logs/Okou/node.stderr.log".to_owned()
     }
+}
+
+fn remove_definition(service: &ServiceFile) -> Result<(), String> {
+    match std::fs::remove_file(&service.path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+pub(crate) fn schedule_update(
+    exe: &std::path::Path,
+    generation: u64,
+    automatic: bool,
+) -> std::io::Result<()> {
+    let generation = generation.to_string();
+    let mut args = vec!["apply-update", &generation];
+    if automatic {
+        args.push("--automatic");
+    }
+    platform::schedule(exe, &args).map_err(std::io::Error::other)
 }
 
 pub use platform::*;

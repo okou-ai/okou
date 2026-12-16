@@ -762,6 +762,7 @@ fn upgrade_reuses_the_enrolled_host_and_installed_service() {
     let run = |command: &str| {
         let output = Command::new(env!("CARGO_BIN_EXE_okou-node"))
             .env_clear()
+            .env("PATH", home.path())
             .env("HOME", home.path())
             .args(command.split_whitespace())
             .output()
@@ -778,8 +779,20 @@ fn upgrade_reuses_the_enrolled_host_and_installed_service() {
     );
     run("install --no-start");
     assert!(fs::read_to_string(&service).unwrap().contains("okou-node"));
-    run("uninstall");
-    assert!(!service.exists());
+    // Never address a developer's actual launchd domain from a temp HOME.
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let ctl = home.path().join("systemctl");
+        fs::write(&ctl, "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\n").unwrap();
+        fs::set_permissions(&ctl, fs::Permissions::from_mode(0o700)).unwrap();
+        run("uninstall");
+        assert_eq!(
+            fs::read_to_string(home.path().join("calls")).unwrap(),
+            "--user disable --now okou-gateway.service\n--user daemon-reload\n"
+        );
+        assert!(!service.exists());
+    }
 }
 
 #[test]
