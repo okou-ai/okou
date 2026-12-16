@@ -39,7 +39,6 @@ import {
   AUTO_RUN_PROVIDER,
   PROACTIVE_USAGE_PRICING_PROVIDER,
 } from "@okouai/core/auto-run-model";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
 import { DomUtils, parseDocument } from "htmlparser2";
@@ -115,7 +114,6 @@ import { MINUTE, START } from "./helpers/browser-fixture";
 import { createBrowserInvalidationFixture } from "./helpers/browser-invalidation-fixture";
 import { createCatalogPublicationFixture } from "./helpers/catalog-publication-fixture";
 import { createChatEventSnapshotFixture } from "./helpers/chat-event-snapshot-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
@@ -3315,7 +3313,6 @@ describe("Run credit budget", () => {
 
   async function prepare(
     plan: "Free" | "Pro" | "Team",
-    enabled: boolean,
     settle: () => Promise<void>,
   ) {
     const actor = fixture.bdd.user();
@@ -3339,13 +3336,6 @@ describe("Run credit budget", () => {
     } else {
       await createBddApi(context).bootstrapLimitedFreeOnboarding(actor);
     }
-    await updateFeatureSwitchesForUser(
-      context,
-      { ...actor, orgId: actor.orgId },
-      {
-        [FeatureSwitchKey.RunCreditSteer]: enabled,
-      },
-    );
 
     async function start(prompt: string) {
       const run = await fixture.sendChatRun(actor, { prompt, model: null });
@@ -3383,13 +3373,9 @@ describe("Run credit budget", () => {
     return { start, balance };
   }
 
-  it.each([
-    { plan: "Free", enabled: false },
-    { plan: "Pro", enabled: true },
-    { plan: "Team", enabled: true },
-  ] as const)(
-    "checks the 500-credit cap for $plan with the switch set to $enabled",
-    async ({ plan, enabled }) => {
+  it.each(["Pro", "Team"] as const)(
+    "steers %s runs at 500 credits even when half the starting balance is higher",
+    async (plan) => {
       // The settlement cron can charge pending usage in any workspace.
       const cron = (
         await setupApp({
@@ -3398,7 +3384,7 @@ describe("Run credit budget", () => {
           isolatePg: true,
         })
       )(cronProcessUsageEventsContract);
-      const { start, balance } = await prepare(plan, enabled, async () => {
+      const { start, balance } = await prepare(plan, async () => {
         await accept(
           cron.process({
             headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
@@ -3409,7 +3395,7 @@ describe("Run credit budget", () => {
       const run = await start("Review a report");
       await expect(run.spend(balance - 501)).resolves.toBeNull();
       const warning = await run.spend(1);
-      expect(warning !== null).toBe(enabled);
+      expect(warning?.prompt).toContain("Available credits are running low");
     },
   );
 
@@ -3421,7 +3407,7 @@ describe("Run credit budget", () => {
         isolatePg: true,
       })
     )(cronProcessUsageEventsContract);
-    const { start } = await prepare("Free", true, async () => {
+    const { start } = await prepare("Free", async () => {
       await accept(
         cron.process({
           headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
