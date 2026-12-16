@@ -69,7 +69,7 @@ function TerminalTab({
     );
   };
   const first = ids[0];
-  const current = active && id && ids.includes(id) ? id : first;
+  const current = id && ids.includes(id) ? id : first;
   const label = current
     ? title(current, ids.indexOf(current))
     : t(($) => {

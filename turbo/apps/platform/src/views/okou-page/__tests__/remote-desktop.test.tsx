@@ -25,6 +25,28 @@ import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 
+// The headless DOM cannot mount Ghostty's WASM canvas. Keep session
+// discovery, snapshots, selection and the encrypted transport real.
+vi.mock("ghostty-web", () => {
+  return {
+    init() {},
+    FitAddon: class {
+      proposeDimensions() {
+        return undefined;
+      }
+    },
+    Terminal: class {
+      loadAddon() {}
+      open() {}
+      onData() {}
+      reset() {}
+      resize() {}
+      clear() {}
+      dispose() {}
+    },
+  };
+});
+
 const context = testContext();
 const pairingKey = Buffer.alloc(32).toString("base64url");
 
@@ -156,14 +178,23 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
       });
     } else {
       if (
-        peer.exitOnAttach &&
         typeof request === "object" &&
         request &&
         "type" in request &&
-        request.type === "attach"
+        request.type === "attach" &&
+        "id" in request
       ) {
-        peer.ids.shift();
-        await publish({ type: "detached" });
+        if (peer.exitOnAttach) {
+          peer.ids.shift();
+          await publish({ type: "detached" });
+        } else {
+          await publish({
+            type: "snapshot",
+            id: request.id,
+            cols: 80,
+            rows: 24,
+          });
+        }
       }
       peer.requests.push(request);
     }
@@ -785,7 +816,7 @@ test.each(["project", "chat"])(
 );
 
 test.each([true, false])(
-  "the inactive terminal tab opens the first shell or creates one only on click (existing shells: %s)",
+  "the terminal tab opens a shell on demand and keeps the selected session across tabs (existing shells: %s)",
   async (existing) => {
     const connectionId = crypto.randomUUID();
     mockDevice(connectionId);
@@ -825,10 +856,20 @@ test.each([true, false])(
     await waitFor(() => {
       expect(requests.at(-1)).toStrictEqual({ type: "attach", id: ids[1] });
     });
-    click(await findFastControl("tab", label));
+    await expect(findFastControl("tab", "Logs")).resolves.toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    click(await findFastControl("tab", "Dashboard"));
+    click(await findFastControl("tab", "Logs"));
+    click(await findFastControl("tab", "Logs"));
     click(await findFastControl("menuitem", "New terminal"));
     await waitFor(() => {
-      expect(requests.at(-1)).toStrictEqual({ type: "create" });
+      expect(requests).toStrictEqual([
+        { type: "attach", id: ids[0] },
+        { type: "attach", id: ids[1] },
+        { type: "create" },
+      ]);
     });
   },
 );

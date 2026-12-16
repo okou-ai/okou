@@ -40,7 +40,7 @@ function createNodePanel({ connectionId, initial }: SidebarTarget) {
     }
     set(tab$, next);
     if (next === "terminal") {
-      set(terminal.openFirst$);
+      set(terminal.ensureSession$);
     }
   });
   return {

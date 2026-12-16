@@ -443,8 +443,11 @@ function createTerminalState() {
   });
 
   return {
-    openFirst$: command(({ get, set }) => {
+    ensureSession$: command(({ get, set }) => {
       const view = get(view$);
+      if (view.phase === "ready" && view.id && view.ids.includes(view.id)) {
+        return;
+      }
       if (view.phase === "ready" || view.phase === "unavailable") {
         const first = view.ids[0];
         set(
