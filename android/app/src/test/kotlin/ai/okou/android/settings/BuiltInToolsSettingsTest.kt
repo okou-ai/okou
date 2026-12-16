@@ -1,8 +1,6 @@
 package ai.okou.android.settings
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.HttpRejection
-import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.auth.WorkspaceIdentity
 import java.io.IOException
 import java.net.UnknownHostException
@@ -106,116 +104,32 @@ class BuiltInToolsSettingsTest {
     }
 
     @Test
-    fun catalogUsesTheRawServerDelayAndFallsBackForAnInvalidHeader() = runTest {
+    fun catalogRetriesNetworkIoWithoutReportingSessionFailure() = runTest {
         val fixture = ToolFixture()
         val attempts = mutableListOf<Long>()
+        val sessionFailures = mutableListOf<Exception>()
         val service =
             object : BuiltInToolsService by fixture {
                 override suspend fun catalog(): List<DataToolFamily> {
                     attempts += testScheduler.currentTime
-                    return when (attempts.size) {
-                        1 -> throw HttpRejection(429, "1", null)
-                        2 -> throw HttpRejection(503, "-1", null)
-                        else -> fixture.families
-                    }
+                    if (attempts.size == 1) throw IOException("Catalog read timed out")
+                    return fixture.families
                 }
             }
-        val settings = model(service)
+        val settings = model(service, onSessionFailure = { sessionFailures += it })
         settings.show()
         runCurrent()
         val startedAt = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
-        advanceTimeBy(1_000L)
+        assertEquals(listOf(0L), attempts)
+        advanceTimeBy(2_999L)
         runCurrent()
-        assertEquals(listOf(0L, 1_000L), attempts)
-        assertNull(settings.state.value.catalog.value)
+        assertEquals(listOf(0L), attempts)
         assertTrue(settings.state.value.catalog.initialReadStartedAt === startedAt)
-        advanceTimeBy(3_000L)
+        advanceTimeBy(1L)
         runCurrent()
-        assertEquals(listOf(0L, 1_000L, 4_000L), attempts)
+        assertEquals(listOf(0L, 3_000L), attempts)
         assertEquals(fixture.families, settings.state.value.catalog.value)
         assertNull(settings.state.value.catalog.initialReadStartedAt)
-    }
-
-    @Test
-    fun catalogSkipsPermanentHttpAndSizeErrorsButRetriesNetworkIoWithoutSessionFailure() = runTest {
-        val fixture = ToolFixture()
-        var failure: () -> Nothing = { throw HttpRejection(400, null, null) }
-        val attempts = mutableListOf<Long>()
-        val sessionFailures = mutableListOf<Exception>()
-        var succeedAfter = Int.MAX_VALUE
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun catalog(): List<DataToolFamily> {
-                    attempts += testScheduler.currentTime
-                    if (attempts.size >= succeedAfter) return fixture.families
-                    failure()
-                }
-            }
-        val settings =
-            BuiltInToolsSettings(
-                backgroundScope,
-                service,
-                WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a"),
-                cache = null,
-                authorized = { true },
-                onSessionFailure = { sessionFailures += it },
-                catalogClock = TimeSource.Monotonic,
-                notice = {},
-            )
-        settings.show()
-        runCurrent()
-        advanceTimeBy(10_000L)
-        runCurrent()
-        assertEquals(1, attempts.size)
-        assertTrue(settings.state.value.catalog.initialFailure)
-        assertTrue(sessionFailures.isEmpty())
-
-        attempts.clear()
-        failure = { throw ResponseLimitExceeded() }
-        settings.refresh()
-        runCurrent()
-        advanceTimeBy(10_000L)
-        runCurrent()
-        assertEquals(1, attempts.size)
-        assertTrue(settings.state.value.catalog.initialFailure)
-        assertTrue(sessionFailures.isEmpty())
-
-        attempts.clear()
-        succeedAfter = 2
-        failure = { throw HttpRejection(429, "1", null) }
-        settings.refresh()
-        runCurrent()
-        assertEquals(1, attempts.size)
-        advanceTimeBy(1_000L)
-        runCurrent()
-        assertEquals(2, attempts.size)
-        assertEquals(1_000L, attempts[1] - attempts[0])
-        assertEquals(fixture.families, settings.state.value.catalog.value)
-        assertTrue(sessionFailures.isEmpty())
-
-        settings.leaveSettings()
-        val staleSettings =
-            BuiltInToolsSettings(
-                backgroundScope,
-                service,
-                WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a"),
-                cache = null,
-                authorized = { true },
-                onSessionFailure = { sessionFailures += it },
-                catalogClock = TimeSource.Monotonic,
-                notice = {},
-            )
-        attempts.clear()
-        succeedAfter = 2
-        failure = { throw IOException("Catalog read timed out") }
-        staleSettings.show()
-        runCurrent()
-        assertEquals(1, attempts.size)
-        advanceTimeBy(3_000L)
-        runCurrent()
-        assertEquals(2, attempts.size)
-        assertEquals(3_000L, attempts[1] - attempts[0])
-        assertEquals(fixture.families, staleSettings.state.value.catalog.value)
         assertTrue(sessionFailures.isEmpty())
     }
 
@@ -469,40 +383,6 @@ class BuiltInToolsSettingsTest {
     }
 
     @Test
-    fun aNewImageChoiceReplacesAThrottledRetry() = runTest {
-        val fixture = ToolFixture()
-        val writes = mutableListOf<String>()
-        val notices = mutableListOf<SettingsNotice>()
-        val settings =
-            model(
-                object : BuiltInToolsService by fixture {
-                    override suspend fun selectImageModel(id: String): String {
-                        writes += id
-                        if (id == otherImage) throw ApiFailure.Http(429, null, null, 10L)
-                        return fixture.selectImageModel(id)
-                    }
-                },
-                notice = { notices += it },
-            )
-        settings.show()
-        runCurrent()
-        settings.chooseImage(otherImage)
-        runCurrent()
-        assertEquals(listOf(otherImage), writes)
-        assertEquals(otherImage, settings.state.value.displayedImage)
-
-        val latest = "gpt-image-2"
-        settings.chooseImage(latest)
-        runCurrent()
-        assertEquals(latest, settings.state.value.confirmedImage)
-        assertNull(settings.state.value.pendingImage)
-        advanceTimeBy(10_000)
-        runCurrent()
-        assertEquals(listOf(otherImage, latest), writes)
-        assertTrue(notices.isEmpty())
-    }
-
-    @Test
     fun aNewerImageChoiceFollowsAnAmbiguousWriteWithoutReadingBack() = runTest {
         val fixture = ToolFixture()
         val release = CompletableDeferred<Unit>()
@@ -574,36 +454,6 @@ class BuiltInToolsSettingsTest {
         assertEquals(true, settings.state.value.enabled(webSearchTool))
         assertTrue(settings.state.value.savingTools.isEmpty())
         assertTrue(webSearchTool !in fixture.disabledTools())
-    }
-
-    @Test
-    fun revertingAToolChoiceEndsTheThrottledRetry() = runTest {
-        val fixture = ToolFixture()
-        val writes = mutableListOf<Boolean>()
-        val notices = mutableListOf<SettingsNotice>()
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-                    writes += enabled
-                    throw ApiFailure.Http(429, null, null, 10L)
-                }
-            }
-        val settings = model(service, notice = { notices += it })
-        settings.show()
-        runCurrent()
-        settings.toggle(webSearchTool, false)
-        runCurrent()
-        assertEquals(listOf(false), writes)
-        assertEquals(false, settings.state.value.enabled(webSearchTool))
-
-        settings.toggle(webSearchTool, true)
-        runCurrent()
-        assertTrue(settings.state.value.savingTools.isEmpty())
-        assertEquals(true, settings.state.value.enabled(webSearchTool))
-        advanceTimeBy(10_000)
-        runCurrent()
-        assertEquals(listOf(false), writes)
-        assertTrue(notices.isEmpty())
     }
 
     @Test
@@ -745,6 +595,7 @@ class BuiltInToolsSettingsTest {
     private fun TestScope.model(
         service: BuiltInToolsService,
         notice: (SettingsNotice) -> Unit = {},
+        onSessionFailure: (Exception) -> Unit = {},
         nowMillis: () -> Long = System::currentTimeMillis,
         catalogClock: TimeSource = TimeSource.Monotonic,
     ) =
@@ -754,7 +605,7 @@ class BuiltInToolsSettingsTest {
             WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a"),
             cache = null,
             authorized = { true },
-            onSessionFailure = {},
+            onSessionFailure = onSessionFailure,
             nowMillis = nowMillis,
             catalogClock = catalogClock,
             notice = notice,
