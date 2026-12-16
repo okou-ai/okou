@@ -101,7 +101,8 @@ class CacheTest(unittest.TestCase):
 
     def seed_path(self, sha256):
         wrapper = hashlib.sha256(self.wrapper.read_bytes()).hexdigest()
-        return self.root / "store/dependencies-dev/android-gradle-dependencies/v2/Linux-X64" / wrapper / f"{sha256}.tar.zst"
+        return (self.root / "store/dependencies-dev/android-gradle-dependencies/dependencies-v2/Linux-X64"
+                / wrapper / f"{sha256}.tar.zst")
 
     def seed(self):
         self.assertEqual(self.invoke("publish", self.home), "published=true")
