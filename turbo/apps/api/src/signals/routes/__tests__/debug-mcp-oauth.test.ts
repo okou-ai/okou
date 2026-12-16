@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { createStore } from "ccstate";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
+import { server } from "../../../mocks/server";
 import { authMeRoutes } from "../auth-me";
 import { orgReadRoutes } from "../org-read";
-import { ClerkTransportTestError } from "./helpers/clerk-transport-error";
+import { useClerkMembershipHttp } from "./helpers/clerk-http";
 import { createMcpWebApi } from "./helpers/mcp-web-api";
 import {
   deleteOrgMembership$,
@@ -20,6 +22,7 @@ const client = setupApp({ context, routes: authMeRoutes })(authContract);
 const resource = "https://debug.okou.ai/mcp";
 // Same synthetic Staff identity as the phase timing route tests.
 const staffOrg = "org_run_phase_timing_staff_0ajLKH";
+const membershipsUrl = `https://api.clerk.com/v1/organizations/${staffOrg}/memberships`;
 
 async function member(orgId = staffOrg) {
   const store = createStore();
@@ -117,32 +120,58 @@ describe("Debug MCP Staff identity", () => {
     );
   });
 
-  it("debug-mcp-005 distinguishes Clerk failure from removal", async () => {
+  it("debug-mcp-005 distinguishes exhausted Clerk retries from member removal", async () => {
     const { headers } = await member();
-    context.mocks.signalTimers.delay.mockResolvedValue(undefined);
-    context.mocks.clerk.organizations.getOrganizationMembershipList.mockRejectedValue(
-      new ClerkTransportTestError(),
+    useClerkMembershipHttp();
+    let reads = 0;
+    server.use(
+      http.get(membershipsUrl, () => {
+        reads += 1;
+        if (reads === 1) {
+          return HttpResponse.json({ errors: [] }, { status: 503 });
+        }
+        // MSW's HttpResponse.error() emits "Failed to fetch", which our Clerk reads do not retry.
+        return new HttpResponse(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new TypeError("fetch failed"));
+            },
+          }),
+        );
+      }),
     );
     const response = await accept(
       client.debugMcp({ headers: headers() }),
       [503],
     );
+    expect(reads).toBe(3);
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
   it("debug-mcp-006 reports membership throttling only for grants with Debug access", async () => {
     const { headers } = await member();
-    context.mocks.clerk.organizations.getOrganizationMembershipList.mockRejectedValue(
-      Object.assign(new ClerkTransportTestError(429, []), { retryAfter: 7 }),
+    useClerkMembershipHttp();
+    let reads = 0;
+    server.use(
+      http.get(membershipsUrl, () => {
+        reads += 1;
+        return HttpResponse.json(
+          { errors: [] },
+          { status: 429, headers: { "Retry-After": "7" } },
+        );
+      }),
     );
     await accept(
       client.debugMcp({ headers: headers({ scope: "openid" }) }),
       [403],
     );
+    expect(reads).toBe(0);
+
     const response = await accept(
       client.debugMcp({ headers: headers() }),
       [503],
     );
+    expect(reads).toBe(1);
     expect(response.headers.get("retry-after")).toBe("7");
   });
 });
