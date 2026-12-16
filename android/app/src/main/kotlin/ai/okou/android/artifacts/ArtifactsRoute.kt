@@ -287,7 +287,7 @@ internal fun ArtifactSelectionPreview(
                 saveLauncher = saveLauncher,
                 threads = threads,
                 onSource = onSource,
-                scopeTitle = scopeTitle,
+                scopeTitle = scopeTitle.takeIf { gallery.scopeTitleRes == null },
                 chatReturn = chatReturn,
             )
         }

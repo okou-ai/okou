@@ -84,7 +84,7 @@ internal fun VideoViewerPage(
     val hasPlayableSource = !unavailable && (content != null || readableLocal != null)
 
     var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
-    var failedWithoutRemote by remember { mutableStateOf(false) }
+    var failedWithoutRemote by remember(localFileState) { mutableStateOf(false) }
     val currentContent by rememberUpdatedState(content)
     LaunchedEffect(content) {
         if (content != null && content !== failedRead) failedWithoutRemote = false
@@ -142,7 +142,7 @@ internal fun VideoViewerPage(
     val failureLabel =
         when {
             unavailable ->
-                preview?.problem?.videoProblemLabel() ?: R.string.artifact_preview_unavailable
+                preview?.problem?.videoProblemLabel() ?: R.string.inline_video_unavailable
             playbackFailed -> R.string.artifact_preview_unavailable
             preview?.content == ArtifactContent.Unsupported -> R.string.artifact_preview_unsupported
             !hasPlayableSource && !checkingLocal && preview?.problem != null ->
@@ -289,6 +289,7 @@ internal fun VideoViewerPage(
                 snackbar = chrome.shareSnackbar,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+            chrome.edgeOverlay?.invoke(this)
         }
 
         Box(
@@ -315,6 +316,6 @@ private fun ArtifactProblem.videoProblemLabel(): Int =
         ArtifactProblem.Denied -> R.string.artifact_access_denied
         ArtifactProblem.Missing -> R.string.artifact_preview_source_unavailable
         ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
-        ArtifactProblem.Temporary,
-        ArtifactProblem.Unavailable -> R.string.artifact_preview_unavailable
+        ArtifactProblem.Temporary -> R.string.artifact_preview_unavailable
+        ArtifactProblem.Unavailable -> R.string.inline_video_unavailable
     }

@@ -1,10 +1,20 @@
-"""Protocol-shaped expensive messages and awaited production-hook delivery."""
+"""Helpers for direct WebSocket inspection tests and production-hook delivery."""
 
 import json
+from collections.abc import Generator
 
 import mitm_addon
 from tests.model_provider_websocket_helpers import append_websocket_message
 from tests.repeated_bytes_helpers import repeat_marker
+
+
+def run_steps[Result](steps: Generator[None, None, Result]) -> Result:
+    """Collect the final observation for tests that exercise the parser directly."""
+    while True:
+        try:
+            next(steps)
+        except StopIteration as completed:
+            return completed.value
 
 
 def costly_message(side, repetitions):

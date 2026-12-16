@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import type {
   ChatThreadFollowup,
   ChatThreadFollowupResponse,
@@ -288,7 +289,7 @@ const persistFollowup$ = command(
 
 const generateAndPersistFollowup$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly request: FollowupRequest;
       readonly turn: {
@@ -322,6 +323,7 @@ const generateAndPersistFollowup$ = command(
       return emptyResponse(args.request.userEventId, "unavailable");
     }
     const outcome = await generateChatThreadFollowupFromContext(
+      await get(openRouterKey$),
       { context, threadId: args.request.threadId },
       signal,
     );

@@ -24,6 +24,13 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
 
   public let services: [Grant]?
   public let resourcePolicy: Grant?
+  public let accessDurations: [String]?
+
+  public var availablePolicies: [ChatRemoteDevices.Policy] {
+    let policies = ChatRemoteDevices.Policy.allCases
+    guard services != nil, let accessDurations else { return policies }
+    return policies.filter { $0 == .denied || accessDurations.contains($0.rawValue) }
+  }
 
   public var control: [Grant] {
     var grants = (services ?? []).filter { $0.service != "forward" }
@@ -41,8 +48,8 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
 }
 
 public struct ChatRemoteDevices: Sendable {
-  public enum Policy: Sendable, CaseIterable, Hashable {
-    case always, oneHour, twentyFourHours, sevenDays, denied
+  public enum Policy: String, Sendable, CaseIterable, Hashable {
+    case always, oneHour = "1h", twentyFourHours = "24h", sevenDays = "7d", denied
 
     fileprivate var body: PolicyBody {
       switch self {
@@ -117,14 +124,7 @@ public struct ChatRemoteDevices: Sendable {
   }
 
   public func setControl(_ policy: Policy?, deviceID: UUID) async throws {
-    let duration: String?
-    switch policy {
-    case .always: duration = "always"
-    case .oneHour: duration = "1h"
-    case .twentyFourHours: duration = "24h"
-    case .sevenDays: duration = "7d"
-    case .denied, nil: duration = nil
-    }
+    let duration = policy == .denied ? nil : policy?.rawValue
     let action = policy == nil ? "ask" : (policy == .denied ? "deny" : "allow")
     try await change(
       ServiceChange(service: "control", action: action, expiresIn: duration), deviceID: deviceID)

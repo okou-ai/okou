@@ -8,7 +8,12 @@ import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { array, object, string, union, enum as zEnum } from "zod";
 
-import { testContext } from "../../../__tests__/test-context";
+import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
+import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
+import { transcribeRoutes } from "../transcribe";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { createRouteMocks } from "./helpers/route-test";
+import { accept, testContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -22,11 +27,7 @@ import {
   mockSlackIdentityLookup,
 } from "./helpers/api-bdd-integrations";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import {
-  VERTEX_TEXT_URL,
-  mockGoogleText,
-  vertexTextResponse,
-} from "./helpers/google-text";
+import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
 import { createMcpWebApi } from "./helpers/mcp-web-api";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
@@ -34,23 +35,27 @@ import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 
 function parseTitleRequest(value: unknown) {
   return object({
-    systemInstruction: object({
-      parts: array(object({ text: string() })),
-    }),
-    contents: array(
+    messages: array(
       object({
-        role: zEnum(["user", "model"]),
-        parts: array(
-          union([
-            object({ text: string() }),
-            object({
-              inlineData: object({
-                mimeType: string(),
-                data: string(),
+        role: zEnum(["system", "user", "assistant"]),
+        content: union([
+          string(),
+          array(
+            union([
+              object({ type: string(), text: string() }),
+              object({ type: string(), image_url: object({ url: string() }) }),
+              object({ type: string(), video_url: object({ url: string() }) }),
+              object({
+                type: string(),
+                file: object({ filename: string(), file_data: string() }),
               }),
-            }),
-          ]),
-        ),
+              object({
+                type: string(),
+                input_audio: object({ format: string(), data: string() }),
+              }),
+            ]),
+          ),
+        ]),
       }),
     ),
   }).parse(value);
@@ -184,7 +189,7 @@ describe("auxiliary generation outcomes", () => {
       const fixture = createChatEventsFixture(context);
       const member = await createProSubscriptionMember(fixture);
 
-      fixture.chatCallbacks.mockVertexCompletions(() => {
+      fixture.chatCallbacks.mockOpenRouterCompletions(() => {
         return "A usable summary";
       });
 
@@ -219,7 +224,7 @@ describe("auxiliary generation outcomes", () => {
       const titleRequested = createDeferredPromise<void>(context.signal);
       const releaseTitle = createDeferredPromise<string>(context.signal);
 
-      fixture.chatCallbacks.mockVertexCompletions(async () => {
+      fixture.chatCallbacks.mockOpenRouterCompletions(async () => {
         if (!titleRequested.settled()) {
           titleRequested.resolve();
         }
@@ -265,7 +270,7 @@ describe("auxiliary generation outcomes", () => {
       const member = await createProSubscriptionMember(fixture);
       const privatePayload = "private-upstream-unavailable-503-detail";
 
-      fixture.chatCallbacks.mockVertexCompletions(() => {
+      fixture.chatCallbacks.mockOpenRouterCompletions(() => {
         return new HttpResponse(privatePayload, { status: 503 });
       });
 
@@ -306,7 +311,7 @@ describe("auxiliary generation outcomes", () => {
       const member = await createProSubscriptionMember(fixture);
       const privatePayload = "private-truncated-partial-title-fragment";
 
-      fixture.chatCallbacks.mockVertexCompletions(() => {
+      fixture.chatCallbacks.mockOpenRouterCompletions(() => {
         return { content: privatePayload, finishReason: "length" };
       });
 
@@ -347,7 +352,7 @@ describe("auxiliary generation outcomes", () => {
       const member = await createProSubscriptionMember(fixture);
       const privatePayload = "---";
 
-      fixture.chatCallbacks.mockVertexCompletions(() => {
+      fixture.chatCallbacks.mockOpenRouterCompletions(() => {
         return privatePayload;
       });
 
@@ -496,11 +501,14 @@ describe("auxiliary generation outcomes", () => {
       ]);
       expect(titleRequests).toStrictEqual([
         [
-          { text: "[File: invoice.png]\n\n@Okou Please fix this" },
           {
-            inlineData: {
-              mimeType: "image/png",
-              data: Buffer.from(screenshot).toString("base64"),
+            type: "text",
+            text: "[File: invoice.png]\n\n@Okou Please fix this",
+          },
+          {
+            type: "image_url",
+            image_url: {
+              url: `data:image/png;base64,${Buffer.from(screenshot).toString("base64")}`,
             },
           },
         ],
@@ -509,19 +517,16 @@ describe("auxiliary generation outcomes", () => {
   );
 
   function captureTitleRequests(title: string) {
-    const requests: ReturnType<
-      typeof parseTitleRequest
-    >["contents"][number]["parts"][] = [];
-    mockGoogleText();
+    const requests: unknown[] = [];
     server.use(
-      http.post(VERTEX_TEXT_URL, async ({ request }) => {
+      http.post(OPENROUTER_URL, async ({ request }) => {
         const body = parseTitleRequest(await request.json());
-        for (const content of body.contents) {
+        for (const content of body.messages) {
           if (content.role === "user") {
-            requests.push(content.parts);
+            requests.push(content.content);
           }
         }
-        return vertexTextResponse(title);
+        return openRouterTextResponse(title);
       }),
     );
     return requests;
@@ -557,6 +562,92 @@ describe("auxiliary generation outcomes", () => {
       };
     };
   }
+
+  async function paidClip(cachedTokens: number) {
+    const fixture = createChatEventsFixture(context);
+    const member = await createBuiltInChatMember(fixture);
+    const upload = privateUploader(fixture, member);
+    const clip = await upload(
+      "note.wav",
+      "audio/wav",
+      Buffer.from("RIFF-test-recording"),
+    );
+    const client = setupApp({ context, routes: transcribeRoutes })(
+      transcribeContract,
+    );
+    const requests: unknown[] = [];
+    server.use(
+      http.post(OPENROUTER_URL, async ({ request }) => {
+        requests.push(await request.json());
+        return HttpResponse.json({
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                content: JSON.stringify({ transcript: "Send the report." }),
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 120,
+            prompt_tokens_details: {
+              audio_tokens: 95,
+              cached_tokens: cachedTokens,
+            },
+            completion_tokens: 24,
+            completion_tokens_details: { reasoning_tokens: 5 },
+          },
+        });
+      }),
+    );
+    const transcribe = () => {
+      createRouteMocks(context).clerk.session(
+        member.actor.userId,
+        member.actor.orgId,
+        member.actor.orgRole,
+      );
+      return client.transcribe({
+        headers: { authorization: "Bearer clerk-session" },
+        body: { model: VOICE_TRANSCRIPTION_MODEL, fileIds: [clip.id] },
+      });
+    };
+    return { transcribe, requests, clip };
+  }
+
+  it("retains a paid operation for reconciliation when a partial cache hit has no audio split", async () => {
+    const { transcribe, requests } = await paidClip(30);
+    await accept(transcribe(), [503]);
+    await accept(transcribe(), [409]);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("transcribes a paid private clip once and replays the checkpoint for the same operation", async () => {
+    const { transcribe, requests, clip } = await paidClip(0);
+    const first = await accept(transcribe(), [200]);
+    expect(first.body).toStrictEqual({ transcript: "Send the report." });
+    expect((await accept(transcribe(), [200])).body).toStrictEqual(first.body);
+    expect(requests).toMatchObject([
+      {
+        model: VOICE_TRANSCRIPTION_MODEL,
+        messages: [
+          { role: "system" },
+          {
+            role: "user",
+            content: [
+              {
+                type: "input_audio",
+                input_audio: { format: "wav", data: clip.base64 },
+              },
+            ],
+          },
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: { name: "ordered_voice_transcript", strict: true },
+        },
+      },
+    ]);
+  });
 
   async function requestAttachmentTitle(
     prompt: string,
@@ -628,15 +719,33 @@ describe("auxiliary generation outcomes", () => {
     ]);
     expect(requests).toStrictEqual([
       [
-        { text: expect.stringContaining(prompt) },
-        ...media.map(([filename, mimeType]) => {
-          return {
-            inlineData: {
-              mimeType,
-              data: Buffer.from(filename).toString("base64"),
-            },
-          };
-        }),
+        { type: "text", text: expect.stringContaining(prompt) },
+        {
+          type: "image_url",
+          image_url: {
+            url: `data:image/png;base64,${Buffer.from("screen.png").toString("base64")}`,
+          },
+        },
+        {
+          type: "file",
+          file: {
+            filename: "attachment.pdf",
+            file_data: `data:application/pdf;base64,${Buffer.from("report.pdf").toString("base64")}`,
+          },
+        },
+        {
+          type: "input_audio",
+          input_audio: {
+            format: "wav",
+            data: Buffer.from("note.wav").toString("base64"),
+          },
+        },
+        {
+          type: "video_url",
+          video_url: {
+            url: `data:video/mp4;base64,${Buffer.from("demo.mp4").toString("base64")}`,
+          },
+        },
       ],
     ]);
   });
@@ -646,9 +755,7 @@ describe("auxiliary generation outcomes", () => {
     const requests = await requestAttachmentTitle(prompt, [
       ["recording.mp4", "video/mp4", Buffer.alloc(10 * 1024 * 1024 + 1)],
     ]);
-    expect(requests).toStrictEqual([
-      [{ text: `${prompt}\n\n[File: recording.mp4]` }],
-    ]);
+    expect(requests).toStrictEqual([`${prompt}\n\n[File: recording.mp4]`]);
   });
 
   async function readVoiceTitles(source: "web" | "mcp") {
@@ -679,11 +786,10 @@ describe("auxiliary generation outcomes", () => {
     }[] = [];
     let capturedUserPrompt = "";
 
-    mockGoogleText();
     server.use(
-      http.post(VERTEX_TEXT_URL, async ({ request }) => {
+      http.post(OPENROUTER_URL, async ({ request }) => {
         const body = parseTitleRequest(await request.json());
-        const userContent = body.contents.find((entry) => {
+        const userContent = body.messages.find((entry) => {
           return entry.role === "user";
         });
         const textParts: string[] = [];
@@ -691,11 +797,16 @@ describe("auxiliary generation outcomes", () => {
           readonly mimeType: string;
           readonly data: string;
         }[] = [];
-        for (const part of userContent?.parts ?? []) {
+        for (const part of Array.isArray(userContent?.content)
+          ? userContent.content
+          : []) {
           if ("text" in part) {
             textParts.push(part.text);
-          } else {
-            audioParts.push(part.inlineData);
+          } else if ("input_audio" in part) {
+            audioParts.push({
+              mimeType: "audio/" + part.input_audio.format,
+              data: part.input_audio.data,
+            });
           }
         }
         capturedUserPrompt = textParts.join("\n");
@@ -708,7 +819,7 @@ describe("auxiliary generation outcomes", () => {
           audioParts[1]?.mimeType === orderedClips[1]?.mimeType &&
           audioParts[1]?.data === orderedClips[1]?.base64;
 
-        return vertexTextResponse(
+        return openRouterTextResponse(
           matchesExpectedOrder
             ? "Quarterly renewal voice memo"
             : "Unexpected clip ordering",

@@ -18,6 +18,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -26,16 +27,18 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
-import { channelsPublishedTo } from "./helpers/realtime-publications";
+import {
+  channelsPublishedTo,
+  publishedChannelMessages,
+} from "./helpers/realtime-publications";
 import { createApnsFixture, registerIosPush } from "./helpers/ios-push";
 import { addPersonalSubscription } from "./helpers/personal-subscription";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/server";
 import {
@@ -617,8 +620,7 @@ describe("CHAT-02: chat output extraction and terminal callbacks", () => {
   );
 });
 
-async function runWithQueuedMessage(queued: string) {
-  const owner = await publicChatActor(context);
+async function runWithQueuedMessage(owner: ChatOwner, queued: string) {
   const run = await launch(owner, "Draft the release notes");
   await accept(
     fixture.chat.requestSendEvent(
@@ -633,7 +635,7 @@ async function runWithQueuedMessage(queued: string) {
     ),
     [201],
   );
-  return { owner, run };
+  return run;
 }
 
 async function promptRuns(owner: ChatOwner, threadId: string, prompt: string) {
@@ -653,7 +655,8 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const queued = "Then summarize the open questions";
-      const { owner, run } = await runWithQueuedMessage(queued);
+      const owner = await publicChatActor(context);
+      const run = await runWithQueuedMessage(owner, queued);
       await webhooks.requestAgentEvents(
         {
           runId: run.runId,
@@ -696,13 +699,43 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
     },
   );
 
-  it(
-    "chat-callbacks.bdd-034 records recovery when completion with native history follows cancellation",
+  it.each(["before", "after"])(
+    "chat-callbacks.bdd-034 recovers the interrupted turn when the cancel notification finishes %s replacement dispatch",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
+    async (order) => {
       const queued = "Continue after the cancelled run";
-      const { owner, run } = await runWithQueuedMessage(queued);
+      const dispatched: string[] = [];
+      const replacementReceived = createDeferredPromise<void>(context.signal);
+      const owner = await publicChatActor(context, {
+        runner: {
+          reply: ({ runnerId, heartbeatGeneration, executionContext }) => {
+            const { runId } = executionContext;
+            dispatched.push(runId);
+            if (dispatched.length === 2) {
+              replacementReceived.resolve();
+            }
+            return HttpResponse.json({
+              runnerId,
+              heartbeatGeneration,
+              runId,
+              disposition: "accepted",
+            });
+          },
+        },
+      });
+      const run = await runWithQueuedMessage(owner, queued);
+      if (order === "after") {
+        // Keep the cancellation callback pending until the Runner has the prompt.
+        context.mocks.ably.publish.mockImplementation((event) => {
+          return event === "cancel"
+            ? replacementReceived.promise
+            : Promise.resolve();
+        });
+      }
       await runs.requestCancelRun(owner.actor, run.runId, [200]);
+      if (order === "before") {
+        await flushWaitUntilForTest();
+      }
       const completed = await webhooks.requestAgentComplete(
         {
           runId: run.runId,
@@ -720,14 +753,39 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
       await flushWaitUntilForTest();
       const replacement = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(replacement.runId, replacement.sandboxToken);
+      expect(publishedChannelMessages(context.mocks, "cancel")).toContainEqual({
+        channel: `runner-group:${owner.runnerGroup}`,
+        payload: { runId: run.runId, mode: "cooperative" },
+      });
+      expect(dispatched).toStrictEqual([run.runId, replacement.runId]);
       expect(replacement.prompt).toContain(queued);
       expect(replacement.prompt).toContain("# Incomplete Rounds Context");
+      expect(replacement.prompt).toContain("RUN_STATUS: cancelled");
+      expect(replacement.prompt).toContain("User: Draft the release notes");
       expect(replacement.appendSystemPrompt ?? "").not.toContain(
         "# Incomplete Rounds Context",
       );
       await expect(
         runs.readThreadRunOutcome(owner.actor, run.threadId, run.runId),
       ).resolves.toMatchObject({ status: "cancelled" });
+      const rows = await fixture.chat.listThreadEventRows(
+        owner.actor,
+        run.threadId,
+      );
+      const markers = rows.filter((event) => {
+        return event.runId === run.runId && event.eventType === "run.cancelled";
+      });
+      expect(markers).toHaveLength(1);
+      expect(
+        publishedChannelMessages(
+          context.mocks,
+          `chatThreadMessageCreated:${run.threadId}`,
+        ),
+      ).toContainEqual(
+        expect.objectContaining({
+          payload: { syncThroughSeqId: markers[0]?.seqId },
+        }),
+      );
       await expect(
         promptRuns(owner, run.threadId, queued),
       ).resolves.toMatchObject([{ runId: replacement.runId }]);
@@ -778,7 +836,7 @@ async function completedThenRunning(owner: ChatOwner) {
   };
 }
 
-/** Vertex text boundary: record each generated feature's user content. */
+/** OpenRouter text boundary: record each generated feature's user content. */
 function captureGeneratedText(replies: {
   readonly title?: string;
   readonly followup?: Readonly<Record<string, string>>;
@@ -792,10 +850,9 @@ function captureGeneratedText(replies: {
     followups: [] as { readonly system: string; readonly user: string }[],
     other: [] as string[],
   };
-  mockGoogleText();
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
-      const parsed = vertexTextRequest(await request.json(), request.url);
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      const parsed = openRouterTextRequest(await request.json());
       const system = parsed.messages
         .filter((message) => {
           return message.role === "system";
@@ -814,7 +871,7 @@ function captureGeneratedText(replies: {
         .join("\n");
       const isTitle = system.includes("Generate a short, descriptive title");
       const isFollowup =
-        parsed.model === "gemini-3.8-flash" ||
+        parsed.model === "google/gemini-3.8-flash" ||
         system.includes("recommended follow-up message");
       if (isTitle) {
         recorded.title.push(user);
@@ -835,7 +892,7 @@ function captureGeneratedText(replies: {
           status: replies.failFollowups.status,
         });
       }
-      return vertexTextResponse(
+      return openRouterTextResponse(
         isTitle
           ? (replies.title ?? "Untitled")
           : isFollowup

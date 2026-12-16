@@ -2,9 +2,11 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouApplication
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberReducedMotion
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -43,9 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -351,8 +356,12 @@ internal fun MediaPlaybackControlBar(
     controller: ArtifactMediaController,
     active: Boolean,
     modifier: Modifier = Modifier,
+    showBuffering: Boolean = false,
 ) {
     val playbackLabel = stringResource(R.string.artifact_play_media)
+    val bufferingLabel = stringResource(R.string.artifact_preview_loading)
+    val interactive = LocalDestinationInteractive.current && active
+    val reducedMotion = rememberReducedMotion()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = controller.player
     val timeStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
@@ -370,30 +379,52 @@ internal fun MediaPlaybackControlBar(
             }
 
     @Composable
+    fun playPauseSlot(content: @Composable () -> Unit) {
+        Box(contentAlignment = Alignment.Center) {
+            if (showBuffering) {
+                OkouCircularProgressIndicator(
+                    modifier =
+                        Modifier.size(40.dp)
+                            .semantics {
+                                contentDescription = bufferingLabel
+                                if (interactive) liveRegion = LiveRegionMode.Polite
+                            }
+                            .testTag("artifact_audio_buffering"),
+                    strokeWidth = 2.dp,
+                    reducedMotion = reducedMotion,
+                )
+            }
+            content()
+        }
+    }
+
+    @Composable
     fun playPauseControl(readyPlayer: Player) {
-        PlayPauseButton(
-            player = readyPlayer,
-            painter = {
-                painterResource(
-                    if (showPlay) R.drawable.ic_play_arrow else R.drawable.ic_pause,
-                )
-            },
-            contentDescription = {
-                stringResource(
-                    if (showPlay) R.string.artifact_play else R.string.artifact_pause,
-                )
-            },
-            onClick = {
-                if (active) {
-                    if (!showPlay) {
-                        controller.savePosition()
-                        onClick()
-                    } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                        onClick()
+        playPauseSlot {
+            PlayPauseButton(
+                player = readyPlayer,
+                painter = {
+                    painterResource(
+                        if (showPlay) R.drawable.ic_play_arrow else R.drawable.ic_pause,
+                    )
+                },
+                contentDescription = {
+                    stringResource(
+                        if (showPlay) R.string.artifact_play else R.string.artifact_pause,
+                    )
+                },
+                onClick = {
+                    if (active) {
+                        if (!showPlay) {
+                            controller.savePosition()
+                            onClick()
+                        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            onClick()
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 
     @Composable
@@ -435,14 +466,16 @@ internal fun MediaPlaybackControlBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (player == null) {
-                    IconButton(
-                        onClick = controller.requestPlay,
-                        enabled = active && !controller.preparing,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_play_arrow),
-                            stringResource(R.string.artifact_play),
-                        )
+                    playPauseSlot {
+                        IconButton(
+                            onClick = controller.requestPlay,
+                            enabled = active && !controller.preparing,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_play_arrow),
+                                stringResource(R.string.artifact_play),
+                            )
+                        }
                     }
                     val idleSlider = remember { SliderState(trackRange = 0f..1f) }
                     Slider(

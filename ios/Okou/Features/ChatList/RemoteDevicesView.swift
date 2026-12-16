@@ -106,7 +106,7 @@ private struct RemoteDevicePolicyMenu: View {
       if device.services != nil {
         Button("Require approval") { Task { await resources.apply(.control(nil, device.id)) } }
       }
-      ForEach(ChatRemoteDevices.Policy.allCases, id: \.self) { policy in
+      ForEach(device.availablePolicies, id: \.self) { policy in
         Button(policyTitle(policy)) {
           Task {
             await resources.apply(

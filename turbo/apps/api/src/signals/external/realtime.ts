@@ -698,6 +698,12 @@ function publishOrgSignalSafely(orgId: string, topic: string): Promise<void> {
   return Promise.resolve();
 }
 
+export function publishComputerAccessLimitChangedSafely(
+  orgId: string,
+): Promise<void> {
+  return publishOrgSignalSafely(orgId, "computerAccessLimitChanged");
+}
+
 /** Invalidate the aggregate Run capacity view after a committed state change. */
 export function publishRunQueueChangedForOrgSafely(
   orgId: string,

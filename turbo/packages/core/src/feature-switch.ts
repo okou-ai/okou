@@ -61,6 +61,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Browse posters, illustrations and custom image templates by category in the composer. Requires composerTrayCategories.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.WebsiteMotionPreviews]: {
     maintainer: "bingjie@okou.ai",
@@ -186,6 +187,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
   },
+  [FeatureSwitchKey.AuditPermissions]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Show current connector and device permissions in Settings under Access history.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ToolsSettingsCards]: {
     maintainer: "ming@okou.ai",
     description:
@@ -205,10 +212,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Test-only feature switch for flag system validation",
     enabled: true,
   },
-  [FeatureSwitchKey.CustomConnectorSharing]: {
-    maintainer: "yuma@okou.ai",
+  [FeatureSwitchKey.ComputerAccessLimit]: {
+    maintainer: "ethan@okou.ai",
     description:
-      "Let workspace members create custom connectors and share view or edit access.",
+      "Let Team admins limit how long members can grant computer access.",
     enabled: false,
   },
   [FeatureSwitchKey.DocuSignConnector]: {

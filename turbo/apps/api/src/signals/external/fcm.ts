@@ -1,5 +1,5 @@
 import { array, object, string } from "zod";
-import { gcpAccessToken, gcpFcmConfiguration } from "./gcp-llm-auth";
+import { gcpAccessToken, gcpFcmConfiguration } from "./gcp-fcm-auth";
 import {
   readBoundedResponseText,
   safeJsonParse,

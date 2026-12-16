@@ -80,6 +80,7 @@ import {
   remoteDeviceStatementTime,
   type RemoteDeviceOwner,
 } from "../services/remote-device-access";
+import { computerAccessPolicy$ } from "../services/computer-access-limit";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 
 function deviceAudit(
@@ -161,8 +162,19 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
+  const policy = devices.some((device) => {
+    return device.services;
+  })
+    ? await get(computerAccessPolicy$)
+    : undefined;
+  const durations =
+    policy && (policy.enabled || policy.hours !== null)
+      ? policy.durations
+      : undefined;
+  signal.throwIfAborted();
   // Installed iOS only displays Off, Always or a single deadline. A partial
-  // grant must not look like Always or offer a device-wide approval (#56083).
+  // grant must not look like Always or offer a device-wide approval.
+  // Remove the filter after both iOS floors require scoped grants (#56083).
   const ios = get(request$).header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_IOS;
   const visible =
     ios && get(request$).header("X-Okou-Service-Access") !== "1"
@@ -172,7 +184,15 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
       : devices;
   return {
     status: 200 as const,
-    body: { devices: visible.map(directoryItem) },
+    body: {
+      devices: visible.map((device) => {
+        return directoryItem(
+          device.services && durations
+            ? { ...device, accessDurations: durations }
+            : device,
+        );
+      }),
+    },
   };
 });
 
@@ -426,6 +446,22 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     if (denied) {
       return denied;
+    }
+  }
+  if (body.data.action === "allow") {
+    const { expiresIn } = body.data;
+    const { durations, hours } = await get(computerAccessPolicy$);
+    signal.throwIfAborted();
+    if (expiresIn === "2h" ? hours === 1 : !durations.includes(expiresIn)) {
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            code: "COMPUTER_ACCESS_LIMIT",
+            message: "Choose a shorter computer access duration",
+          },
+        },
+      };
     }
   }
   const result = await set(

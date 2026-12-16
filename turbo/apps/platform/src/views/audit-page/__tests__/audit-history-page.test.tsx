@@ -1,7 +1,11 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   auditEventsContract,
   type AuditEvent,
 } from "@okouai/api-contracts/contracts/audit-events";
+import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { customConnectorByIdContract } from "@okouai/api-contracts/contracts/custom-connectors";
+import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { screen, waitFor, within } from "@testing-library/react";
@@ -233,7 +237,7 @@ function mockDevices() {
   });
 }
 
-function mockGithubCatalog() {
+function mockGithubCatalog(defaultRead = false) {
   context.mocks.api(
     connectorCatalogContract.permissions,
     ({ params, respond }) => {
@@ -251,15 +255,28 @@ function mockGithubCatalog() {
           ],
           permissionCount: 2,
           categories: null,
-          defaultPolicy: { permissionDefault: "ask", unknownPolicy: "ask" },
+          defaultPolicy: {
+            permissionDefault: "ask",
+            unknownPolicy: "ask",
+            permissionOverrides: defaultRead
+              ? { allow: ["repos.read"] }
+              : undefined,
+          },
         },
       });
     },
   );
 }
 
-async function openAccessHistory(path = "/?settings=access-history") {
-  await setupPage({ context, path });
+async function openAccessHistory(
+  path = "/?settings=access-history",
+  permissions = true,
+) {
+  await setupPage({
+    context,
+    path,
+    featureSwitches: { [FeatureSwitchKey.AuditPermissions]: permissions },
+  });
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   await within(dialog).findByRole("heading", { name: "Audit Logs" });
   return dialog;
@@ -516,6 +533,7 @@ test("offers the events of each resource type and filters by the chosen one", as
     "Computer shared",
     "Connection accessed",
     "Device access approved",
+    "Computer access limit changed",
     "Connection access allowed",
   ]);
   await user.click(screen.getByRole("option", { name: "Permission granted" }));
@@ -539,6 +557,7 @@ test("offers the events of each resource type and filters by the chosen one", as
     "Computer shared",
     "Connection accessed",
     "Device access approved",
+    "Computer access limit changed",
     "Connection access allowed",
   ]);
 });
@@ -618,4 +637,237 @@ test("appends later pages below the first and retries a failed page in place", a
 
   expect(firstRow).toBeInTheDocument();
   expect(hasControl("button", "Load more")).toBeFalsy();
+});
+
+test("keeps all three activity filters available when the permissions tab is disabled", async () => {
+  mockDevices();
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [SAMPLE_EVENTS[0]], nextCursor: null });
+  });
+  const dialog = await openAccessHistory("/?settings=access-history", false);
+  await findControl("button", /^Yuma Mac/u, dialog);
+  expect(queryAllByRoleFast("radio", dialog).map(controlLabel)).toStrictEqual([
+    "All activity",
+    "Connectors",
+    "Remote devices",
+  ]);
+});
+
+test("shows effective account and service permissions independently of the historical activity filters", async () => {
+  mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
+  mockGithubCatalog(true);
+  const until = "2026-12-09T12:00:00.000Z";
+  const expired = "2026-12-09T10:00:00.000Z";
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [SAMPLE_EVENTS[0]], nextCursor: null });
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: DEVICE_MAC,
+          displayName: "Studio Mac",
+          connections: [],
+          accessAllowed: false,
+          accessExpiresAt: null,
+          services: [
+            { service: "fs", action: "allow", expiresAt: until },
+            { service: "exec", action: "deny", expiresAt: null },
+            { service: "desktop", action: "allow", expiresAt: expired },
+            { service: "forward", action: "ask", expiresAt: null },
+          ],
+        },
+      ],
+    });
+  });
+  const target = { kind: "builtin", connectorSlug: "github" } as const;
+  const account = {
+    connectionId: ACCOUNT_GH,
+    displayName: "Team account",
+    authMethod: "oauth",
+    externalId: null,
+    externalEmail: null,
+    externalUsername: null,
+    enabled: true,
+  };
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          target,
+          label: "GitHub",
+          icon: null,
+          hasPermissions: true,
+          accounts: [
+            account,
+            {
+              ...account,
+              connectionId: ACCOUNT_GMAIL,
+              displayName: "Disabled account",
+              enabled: false,
+            },
+          ],
+        },
+      ]);
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          connectionId: ACCOUNT_GH,
+          allowed: true,
+          enabled: true,
+          expiresAt: null,
+        },
+      ]);
+    },
+  );
+  context.mocks.api(connectorPermissionsContract.get, ({ respond }) => {
+    return respond(200, {
+      target,
+      grants: [
+        { permission: "repos.read", action: "deny", expiresAt: null },
+        { permission: "repos.write", action: "allow", expiresAt: until },
+      ],
+    });
+  });
+  const dialog = await openAccessHistory();
+  const user = userEvent.setup();
+  await user.click(getControl("radio", "Remote devices", dialog));
+  await findControl("button", /^Yuma Mac/u, dialog);
+  await user.keyboard("{ArrowRight}");
+  expect(getControl("radio", "Current permissions", dialog)).toHaveFocus();
+  const github = await findControl("button", /^GitHub/u, dialog);
+  expect(github).toHaveTextContent("Team account");
+  expect(dialog).not.toHaveTextContent("Disabled account");
+  expect(dialog).not.toHaveTextContent("Yuma Mac");
+  expect(
+    within(dialog).queryByRole("combobox", { name: "Event" }),
+  ).not.toBeInTheDocument();
+  const mac = await findControl("button", /^Studio Mac/u, dialog);
+  expect(mac).toHaveTextContent(/Studio MacAccess files$/u);
+  click(github);
+  await within(dialog).findByText("Update repository data");
+  expect(dialog).not.toHaveTextContent("Read repository data");
+  expect(dialog).toHaveTextContent("Until ");
+  click(getControl("radio", "Remote devices", dialog));
+  await findControl("button", /^Yuma Mac/u, dialog);
+  expect(getControl("radio", "Remote devices", dialog)).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+});
+
+test("distinguishes an unavailable permission overview from an empty one and allows retry", async () => {
+  mockDevices();
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [], nextCursor: null });
+  });
+  let failNext = false;
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      if (failNext) {
+        failNext = false;
+        return respond(503, {
+          error: { code: "INTERNAL_ERROR", message: "Temporary error" },
+        });
+      }
+      return respond(200, []);
+    },
+  );
+  const dialog = await openAccessHistory();
+  failNext = true;
+  click(getControl("radio", "Current permissions", dialog));
+  await within(dialog).findByText("Couldn’t load permissions");
+  click(getControl("button", "Try again", dialog));
+  await within(dialog).findByText("No active permissions");
+  expect(dialog).not.toHaveTextContent("Couldn’t load permissions");
+});
+
+test("shows custom connector defaults and drops temporary grants when the panel reopens after expiry", async () => {
+  mockDevices();
+  mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
+  const target = { kind: "custom", customConnectorId: ACCOUNT_NOTION } as const;
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [], nextCursor: null });
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          target,
+          label: "Workspace documents",
+          icon: null,
+          hasPermissions: false,
+          accounts: [
+            {
+              connectionId: ACCOUNT_GH,
+              displayName: null,
+              authMethod: "api",
+              externalId: null,
+              externalEmail: "work@example.test",
+              externalUsername: null,
+              enabled: true,
+            },
+          ],
+        },
+      ]);
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          connectionId: ACCOUNT_GH,
+          allowed: true,
+          enabled: true,
+          expiresAt: null,
+        },
+      ]);
+    },
+  );
+  context.mocks.api(customConnectorByIdContract.permissions, ({ respond }) => {
+    return respond(200, {
+      ref: "builtin:feishu@1",
+      permissions: [
+        { name: "doc.read", description: "Read documents" },
+        { name: "doc.update", description: "Update documents" },
+      ],
+      defaultPolicies: { "doc.read": "allow", "doc.update": "ask" },
+    });
+  });
+  context.mocks.api(connectorPermissionsContract.get, ({ respond }) => {
+    return respond(200, {
+      target,
+      grants: [
+        {
+          permission: "doc.update",
+          action: "allow",
+          expiresAt: "2026-12-09T12:00:00.000Z",
+        },
+      ],
+    });
+  });
+  const dialog = await openAccessHistory();
+  click(getControl("radio", "Current permissions", dialog));
+  const documents = await findControl("button", /Workspace documents/u, dialog);
+  expect(documents).toHaveTextContent("work@example.test");
+  click(documents);
+  await within(dialog).findByText("Update documents");
+  click(documents);
+  await waitFor(() => {
+    expect(
+      within(dialog).queryByText("Read documents"),
+    ).not.toBeInTheDocument();
+  });
+  mockNow(new Date("2026-12-09T12:01:00.000Z"), context.signal);
+  click(documents);
+  await within(dialog).findByText("Read documents");
+  expect(dialog).not.toHaveTextContent("Update documents");
 });

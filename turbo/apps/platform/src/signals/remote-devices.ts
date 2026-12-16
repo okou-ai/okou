@@ -1,4 +1,4 @@
-import { org$ } from "./org.ts";
+import { org$, refreshOrg$ } from "./org.ts";
 import { reverify$ } from "./reverification.ts";
 import {
   computerServicePolicy,
@@ -194,6 +194,15 @@ export const subscribeRemoteDevicesChanged$ = command(
         scope: "credential",
         topic: "remoteDevicesChanged",
         invalidations: [invalidateRemoteDeviceDirectory$],
+      },
+      signal,
+    );
+    set(
+      setAblyInvalidationLoop$,
+      {
+        scope: "org",
+        topic: "computerAccessLimitChanged",
+        invalidations: [invalidateRemoteDeviceDirectory$, refreshOrg$],
       },
       signal,
     );

@@ -231,14 +231,14 @@ test("connectors-directory-custom-004 a member can inspect the empty Custom scop
   await findButton("Connect GitHub");
   await selectScope("Custom");
   await screen.findByText(
-    "Your org hasn't registered any custom connectors yet.",
+    "Add an HTTP API or MCP server for your organization to use.",
   );
   expect(screen.getByRole("heading", { name: "Custom" })).toBeInTheDocument();
   expect(new URL(window.location.href).searchParams.get("scope")).toBe(
     "custom",
   );
   expect(screen.queryByText("GitHub")).not.toBeInTheDocument();
-  expect(queryButton("New custom connector")).toBeNull();
+  await findButton("New custom connector");
 });
 
 test("connectors-directory-custom-007 Back from the custom catalog returns to the remote directory", async () => {

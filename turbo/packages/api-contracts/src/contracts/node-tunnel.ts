@@ -15,9 +15,11 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
-/** Capability a Desktop/Node host advertises when it runs the resident node tunnel. */
 export const NODE_SERVICE_CAPABILITY = "node.service.v1";
 
+// Keep target-specific v2 for hosts without the full capability set. Retire
+// that path after host adoption, Web/client floors, runner drain and removal
+// of old serving and rollback API targets (Release 2).
 export function supportsServiceSessions(capabilities: readonly string[] = []) {
   return (
     capabilities.includes(NODE_TUNNEL_CAPABILITY) &&
@@ -27,6 +29,7 @@ export function supportsServiceSessions(capabilities: readonly string[] = []) {
   );
 }
 
+/** Capability a Desktop/Node host advertises when it runs the resident node tunnel. */
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
 
 export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";

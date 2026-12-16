@@ -31,7 +31,8 @@ import {
   setAuditResourceFilter$,
   setAuditRunFilter$,
   setAuditTimeRange$,
-  setAuditTypeFilter$,
+  selectAuditTab$,
+  showAuditPermissions$,
 } from "../../signals/audit-page/audit-page-signals.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { auditFilterActionLabel, auditTimeRangeText } from "./audit-labels.ts";
@@ -256,65 +257,106 @@ function ScopedFilterChip({
   );
 }
 
+function AuditSegment({
+  value,
+  label,
+  compact,
+}: {
+  readonly value: AuditTypeFilter | "permissions";
+  readonly label: string;
+  readonly compact: string;
+}) {
+  return (
+    <SegmentControlItem value={value} aria-label={label}>
+      <span className="@max-xl:hidden">{label}</span>
+      <span className="@xl:hidden">{compact}</span>
+    </SegmentControlItem>
+  );
+}
+
 export function AuditToolbar({
+  permissionsEnabled,
   filters,
   resourceOptions,
 }: {
+  readonly permissionsEnabled: boolean;
   readonly filters: AuditFilters;
   readonly resourceOptions: readonly AuditResourceOption[];
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const setType = useSet(setAuditTypeFilter$);
+  const selectTab = useSet(selectAuditTab$);
+  const permissions = useGet(showAuditPermissions$) && permissionsEnabled;
   const setRun = useSet(setAuditRunFilter$);
 
   return (
     <div className="@container flex flex-col gap-3">
-      {/* One row: what kind of access on the left, the narrowing filters on
-        the right. On a narrow column the segment takes the full width and
-        the filters scroll sideways beneath it, so each keeps its whole value. */}
+      {/* Keep the track intact. Long translations scroll independently of the filters. */}
       <div className="flex flex-wrap items-center gap-2">
-        <SegmentControl
-          value={filters.type}
-          onValueChange={(value) => {
-            if (isAuditTypeFilter(value)) {
-              runAuditCommand(setType(value, pageSignal));
-            }
-          }}
-          aria-label={t(($) => {
-            return $.auditHistory.filters.typeAriaLabel;
-          })}
-          className="@max-md:min-w-full @max-md:[&_[role=radio]]:grow @max-md:[&_[role=radio]]:px-1.5 @max-md:[&_[role=radio]]:text-xs"
-        >
-          <SegmentControlItem value="all">
-            {t(($) => {
-              return $.auditHistory.tabs.all;
+        <div className="flex min-w-0 overflow-x-auto [scrollbar-width:none] @max-xl:w-full">
+          <SegmentControl
+            value={permissions ? "permissions" : filters.type}
+            onValueChange={(value) => {
+              if (value === "permissions" || isAuditTypeFilter(value)) {
+                runAuditCommand(selectTab(value, pageSignal));
+              }
+            }}
+            aria-label={t(($) => {
+              return $.auditHistory.filters.typeAriaLabel;
             })}
-          </SegmentControlItem>
-          <SegmentControlItem value="connector">
-            {t(($) => {
-              return $.auditHistory.tabs.connectors;
-            })}
-          </SegmentControlItem>
-          <SegmentControlItem value="remote_device">
-            {t(($) => {
-              return $.auditHistory.tabs.remoteDevices;
-            })}
-          </SegmentControlItem>
-        </SegmentControl>
-        <div className="flex min-w-0 flex-wrap items-center gap-2 @max-md:-mx-4 @max-md:w-[calc(100%+2rem)] @max-md:flex-nowrap @max-md:overflow-x-auto @max-md:px-4 @max-md:[scrollbar-width:none] @3xl:ml-auto">
-          <TimeRangeSelect value={filters.timeRange} />
-          <ActionFilterSelect
-            value={filters.action}
-            availableActions={actionsForAuditType(filters.type)}
-          />
-          <ResourceFilterSelect
-            value={filters.resourceKey}
-            options={resourceOptions}
-          />
+            className="w-max @max-xl:min-w-full @max-xl:[&_[role=radio]]:grow @max-xl:[&_[role=radio]]:px-1.5 @max-xl:[&_[role=radio]]:text-xs @max-xs:[&_[role=radio]]:px-1"
+          >
+            <AuditSegment
+              value="all"
+              label={t(($) => {
+                return $.auditHistory.tabs.all;
+              })}
+              compact={t(($) => {
+                return $.auditHistory.compactTabs.all;
+              })}
+            />
+            <SegmentControlItem value="connector">
+              {t(($) => {
+                return $.auditHistory.tabs.connectors;
+              })}
+            </SegmentControlItem>
+            <AuditSegment
+              value="remote_device"
+              label={t(($) => {
+                return $.auditHistory.tabs.remoteDevices;
+              })}
+              compact={t(($) => {
+                return $.auditHistory.compactTabs.devices;
+              })}
+            />
+            {permissionsEnabled && (
+              <AuditSegment
+                value="permissions"
+                label={t(($) => {
+                  return $.auditHistory.tabs.permissions;
+                })}
+                compact={t(($) => {
+                  return $.auditHistory.detail.permissions;
+                })}
+              />
+            )}
+          </SegmentControl>
         </div>
+        {!permissions && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 @max-md:-mx-4 @max-md:w-[calc(100%+2rem)] @max-md:flex-nowrap @max-md:overflow-x-auto @max-md:px-4 @max-md:[scrollbar-width:none] @3xl:ml-auto">
+            <TimeRangeSelect value={filters.timeRange} />
+            <ActionFilterSelect
+              value={filters.action}
+              availableActions={actionsForAuditType(filters.type)}
+            />
+            <ResourceFilterSelect
+              value={filters.resourceKey}
+              options={resourceOptions}
+            />
+          </div>
+        )}
       </div>
-      {filters.runId !== null && (
+      {!permissions && filters.runId !== null && (
         <div className="flex flex-wrap items-center gap-2">
           <ScopedFilterChip
             label={t(

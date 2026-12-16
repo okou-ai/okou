@@ -821,28 +821,6 @@ function buildCreateBody(
   };
 }
 
-function credentialFieldContract(
-  fields: UpdateCustomConnectorBody["fields"],
-): readonly {
-  readonly key: string;
-  readonly kind: "secret" | "variable";
-  readonly required: boolean;
-}[] {
-  return fields
-    .map((field) => {
-      return {
-        key: field.key,
-        kind: field.kind,
-        required: field.required,
-      };
-    })
-    .sort((left, right) => {
-      return (
-        left.key.localeCompare(right.key) || left.kind.localeCompare(right.kind)
-      );
-    });
-}
-
 function oauthConfigChanged(
   current: CustomConnectorResponse["oauthConfig"],
   next: UpdateCustomConnectorBody["oauthConfig"],
@@ -861,48 +839,6 @@ function oauthConfigChanged(
     JSON.stringify(current.authorizationParams) !==
       JSON.stringify(next.authorizationParams)
   );
-}
-
-function updateChangesCredentialContract(
-  connector: CustomConnectorResponse,
-  body: UpdateCustomConnectorBody,
-): boolean {
-  const nextAuthMode = body.authMode ?? "manual";
-  if (
-    connector.authMode !== nextAuthMode ||
-    JSON.stringify(credentialFieldContract(connector.fields)) !==
-      JSON.stringify(credentialFieldContract(body.fields))
-  ) {
-    return true;
-  }
-  if (
-    nextAuthMode === "automatic" &&
-    connector.kind === "mcp" &&
-    body.kind === "mcp"
-  ) {
-    return connector.endpoint !== body.endpoint;
-  }
-  return (
-    nextAuthMode === "oauth" &&
-    oauthConfigChanged(connector.oauthConfig, body.oauthConfig)
-  );
-}
-
-function buildUpdateBody(
-  form: CustomConnectorCreateForm,
-  connector: CustomConnectorResponse,
-): UpdateCustomConnectorBody {
-  const body = buildConnectorBody(form, connector);
-  if (connector.access) {
-    // The server versions shared credentials against the persisted routing configuration.
-    return body;
-  }
-  return {
-    ...body,
-    storageVersion: updateChangesCredentialContract(connector, body)
-      ? connector.storageVersion + 1
-      : connector.storageVersion,
-  };
 }
 
 function updateDisconnectsOAuthConnections(
@@ -1180,7 +1116,7 @@ export function CustomConnectorCreateDialog({
       return;
     }
     if (connector) {
-      const body = buildUpdateBody(form, connector);
+      const body = buildConnectorBody(form, connector);
       if (updateDisconnectsOAuthConnections(connector, body)) {
         openEditConfirmation({ connector, body });
         return;

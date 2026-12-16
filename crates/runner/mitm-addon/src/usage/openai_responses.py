@@ -7,13 +7,11 @@ model-provider usage billing:
   ``response_streaming.py`` for ``text/event-stream`` responses.
 - Non-streaming JSON bodies through provider field registration and result
   mapping consumed by the shared response inspector in ``response_streaming.py``.
-- Single-frame WebSocket event JSON via
-  ``inspect_openai_responses_client_event_json``,
-  ``inspect_openai_responses_event_json``, and
-  ``inspect_openai_responses_server_event``, consumed by ``mitm_addon.py`` and
-  ``model_websocket_usage.py`` for client request intent, lifecycle
-  correlation, and usage received over upgrades.
-  ``extract_openai_responses_usage_from_event`` retains the usage-only facade.
+- WebSocket messages inspected by ``websocket_inspection.py`` via
+  ``inspect_openai_responses_client_event_steps`` for client intent and
+  ``inspect_openai_responses_server_event_steps`` for shared lifecycle and
+  usage extraction after the bounded ``inspect_openai_responses_event_json``
+  prefix probe.
 - Per-event usage aggregation via ``merge_openai_responses_usage_result``,
   used by ``response_streaming.py`` for terminal SSE events and
   ``model_websocket_usage.py`` for WebSocket events.
@@ -197,19 +195,6 @@ _RESPONSES_LIFECYCLE_SCALAR_FIELDS = {
 }
 
 
-def inspect_openai_responses_client_event_json(body: bytes) -> OpenAIResponsesClientEvent:
-    """Inspect exact non-generating request intent from one client event."""
-    return _finish_inspection(inspect_openai_responses_client_event_steps(body))
-
-
-def _finish_inspection[Result](steps: Generator[None, None, Result]) -> Result:
-    while True:
-        try:
-            next(steps)
-        except StopIteration as completed:
-            return completed.value
-
-
 def _inspect_websocket_json_steps(
     extractor: JsonSelectiveExtractor, body: bytes
 ) -> Generator[None, None, JsonExtractionResult]:
@@ -264,11 +249,10 @@ def inspect_openai_responses_client_event_steps(
 def inspect_openai_responses_event_json(body: bytes) -> OpenAIResponsesEvent:
     """Retain one complete Responses event and probe its prefix for ``type``.
 
-    The returned ``event_type`` is only the bounded-prefix observation; this
-    function does not fully parse or validate the frame. Pass the returned event
-    to ``inspect_openai_responses_server_event`` for shared lifecycle and
-    usage inspection, or to ``extract_openai_responses_usage_from_event``
-    when only usage is needed.
+    The prefix probe can miss a late ``type`` and does not validate the frame.
+    Pass the retained event to ``inspect_openai_responses_server_event_steps``
+    for shared lifecycle and usage inspection. Set ``include_lifecycle=False``
+    when only ``usage`` and ``usage_error`` are needed.
     """
     result = _probe_responses_event_type(body)
     return OpenAIResponsesEvent(
@@ -341,17 +325,6 @@ def _usage_from_extraction(
     if not has_model_usage_category(extracted_usage):
         return None, None
     return extracted_usage, None
-
-
-def inspect_openai_responses_server_event(
-    event: OpenAIResponsesEvent,
-    *,
-    include_lifecycle: bool,
-) -> OpenAIResponsesServerEventInspection:
-    """Inspect one server frame with at most one bounded full-body parse."""
-    return _finish_inspection(
-        inspect_openai_responses_server_event_steps(event, include_lifecycle=include_lifecycle)
-    )
 
 
 def inspect_openai_responses_server_event_steps(
@@ -787,22 +760,3 @@ def model_json_usage_from_result(
     if not has_model_usage_category(usage):
         return None
     return usage
-
-
-def extract_openai_responses_usage_from_event(
-    event: OpenAIResponsesEvent,
-) -> tuple[dict | None, str | None]:
-    """Extract usage and an inspection error from a retained Responses event.
-
-    When prefix inspection leaves the event classification unresolved, this
-    function selectively examines the complete retained frame and can resolve a
-    top-level ``type`` independently of ``event.event_type``.
-
-    Returns ``(usage, None)`` when usage is extracted. Exhausting the selective
-    parser's work budget returns ``(None, "work_limit_exceeded")`` and an
-    out-of-range selected usage integer returns the bounded parser error. Known
-    non-usage events, other incomplete or malformed frames, and frames without
-    extractable usage return ``(None, None)``.
-    """
-    inspection = inspect_openai_responses_server_event(event, include_lifecycle=False)
-    return inspection.usage, inspection.usage_error

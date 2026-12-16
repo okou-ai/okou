@@ -18993,6 +18993,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `accessAllowed`: Boolean,
     val `accessExpiresAt`: String?,
     val `connections`: List<RemoteDeviceDirectoryDevicesItemConnectionsItem>,
+    val `accessDurations`: List<String>? = null,
     val `sharing`: RemoteDeviceDirectoryDevicesItemSharing? = null,
     val `sharedWithMe`: Boolean? = null,
     val `managed`: CanonicalTrue? = null,
@@ -19042,6 +19043,8 @@ enum class SetRemoteDeviceServiceAccessRequestVariant1ExpiresIn {
     @SerialName("1h") VALUE_1H,
     @SerialName("24h") VALUE_24H,
     @SerialName("7d") VALUE_7D,
+    @SerialName("14d") VALUE_14D,
+    @SerialName("30d") VALUE_30D,
     @SerialName("always") ALWAYS,
     @SerialName("2h") VALUE_2H,
 }
@@ -19262,6 +19265,16 @@ data class OrganizationComputerUpgrade(
 )
 
 @Serializable
+enum class OrganizationComputerAccessLimit {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("14d") VALUE_14D,
+    @SerialName("30d") VALUE_30D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
 enum class OrganizationRole {
     @SerialName("admin") ADMIN,
     @SerialName("member") MEMBER,
@@ -19275,6 +19288,7 @@ data class Organization(
     val `computerLimit`: Long? = null,
     val `computerUpgrade`: OrganizationComputerUpgrade? = null,
     val `requireReverification`: Boolean? = null,
+    val `computerAccessLimit`: OrganizationComputerAccessLimit? = null,
     val `role`: OrganizationRole? = null,
     val `createdBy`: String? = null,
 )

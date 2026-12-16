@@ -567,6 +567,7 @@
       "accountReconnectRequired": "Perlu hubungkan ulang",
       "accountRenamed": "Nama akun diubah",
       "accountSelected": "Akun dipilih",
+      "computerLimitChanged": "Batas akses komputer diubah",
       "connectionAccessChanged": "Akses koneksi diperbarui",
       "connectionAccessed": "Koneksi diakses",
       "connectionCreated": "Koneksi ditambahkan",
@@ -598,11 +599,20 @@
       "system": "Sistem",
       "user": "Anda"
     },
+    "compactTabs": {
+      "all": "Semua",
+      "devices": "Perangkat"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "Tidak ada izin aktif",
+      "error": "Gagal memuat izin",
+      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan"
     },
     "dates": {
       "today": "Hari ini, {{date}}",
@@ -700,6 +710,7 @@
     "tabs": {
       "all": "Semua aktivitas",
       "connectors": "Konektor",
+      "permissions": "Izin saat ini",
       "remoteDevices": "Perangkat jarak jauh"
     },
     "timeRanges": {
@@ -2848,6 +2859,7 @@
     "active": "Obrolan aktif saya",
     "busy": "Semua komputer Okou sedang digunakan",
     "buy": "Naikkan batas aktif · {{price}}/bulan",
+    "capacityDescription": "Komputer Okou dapat menjelajahi web dan menjalankan kode di cloud. Hanya tugas yang sedang berjalan yang memakai komputer. Saat tugas selesai, komputer otomatis tersedia kembali.",
     "cloud": "Komputer Okou",
     "connect": "Hubungkan komputer",
     "description": "Okou bisa bekerja di cloud atau menggunakan aplikasi dan file di komputer yang Anda hubungkan.",
@@ -3236,7 +3248,6 @@
       "edit": {
         "title": "Edit konektor kustom"
       },
-      "emptyMember": "Org Anda belum mendaftarkan konektor kustom apa pun.",
       "icon": {
         "errors": {
           "dimensions": "Setiap sisi gambar harus berukuran 32 hingga 4096 px.",
@@ -5950,7 +5961,12 @@
         "sectionTitle": "Profil"
       },
       "security": {
+        "computerDays": "{{days}} hari",
+        "computerDescription": "Berlaku untuk semua komputer, termasuk komputer bersama. Batas yang lebih singkat juga membatasi sisa waktu akses yang sudah diberikan.",
+        "computerLimit": "Durasi maksimum akses komputer",
         "description": "Setelah 10 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
+        "limitFailed": "Gagal menyimpan batas akses komputer.",
+        "noLimit": "Tanpa batas",
         "sectionTitle": "Keamanan",
         "title": "Verifikasi untuk tindakan sensitif",
         "upgrade": "Tingkatkan ke Team",

@@ -1394,9 +1394,106 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       })
     await runtime.start()
     await fulfillment(of: [loaded], timeout: 3)
-    let updated = try await runtime.updateAccess(.service(.control, .deny))
+    let updated = try await runtime.updateAccess(.service(.control, .deny)) {
+      XCTFail("Blocking access must not require verification")
+    }
     XCTAssertEqual(updated.services?.map(\.action), [.allow, .deny])
     await runtime.stop()
+  }
+
+  private func startMacRequiringVerification(session: URLSession, writes: RequestCount) async -> HostRuntime {
+    let loaded = expectation(description: "Mac permissions loaded")
+    let initialSeen = CompletionFlag()
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        connection.reply(registeredHostResponse(presence: true))
+      } else if path == "/api/remote-devices/directory" {
+        let device = RemoteDeviceDirectory.DevicesElement(
+          id: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
+          connections: [
+            .init(id: "00000000-0000-0000-0000-000000000001", kind: .desktop,
+                  displayName: "Mac", lastSeenAt: nil, sshDependencyIds: [])
+          ],
+          services: [.init(service: .mac, action: writes.value == 0 ? .ask : .allow, expiresAt: nil)])
+        connection.replyData(try! JSONEncoder().encode(RemoteDeviceDirectory(devices: [device])), status: 200)
+      } else if path == "/api/org/reverification" {
+        XCTAssertEqual(connection.request.httpMethod, "GET")
+        connection.reply(.object(["enabled": .bool(true), "required": .bool(true)]))
+      } else if path == "/api/remote-devices/mac/service-access" {
+        XCTAssertEqual(writes.next(), 1)
+        XCTAssertEqual(connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer fresh")
+        XCTAssertEqual(connection.body, .object([
+          "service": .string("mac"), "action": .string("allow"), "expiresIn": .string("1h"),
+        ]))
+        connection.replyData(Data(), status: 204)
+      } else if path.hasSuffix("/stop") {
+        connection.reply(.object([:]))
+      } else {
+        XCTFail("Unexpected request: \(path)")
+      }
+    }
+    let runtime = notificationTestRuntime(
+      session: session, notifications: NotificationBoundary(attachedOnStart: false),
+      enableRemoteAccessSync: true, tokenProvider: { $0 ? "fresh" : "cached" },
+      onChange: { state in
+        if state.accessState?.services?.first?.action == .ask && !initialSeen.value {
+          initialSeen.finish()
+          loaded.fulfill()
+        }
+      })
+    await runtime.start()
+    await fulfillment(of: [loaded], timeout: 3)
+    return runtime
+  }
+
+  func testMacGrantWaitsForVerificationAndUsesFreshTokenOnce() async throws {
+    let session = notificationTestSession()
+    defer { session.invalidateAndCancel() }
+    let writes = RequestCount()
+    let runtime = await startMacRequiringVerification(session: session, writes: writes)
+    let challenges = RequestCount()
+    let updated = try await runtime.updateAccess(.service(.mac, .hour)) {
+      XCTAssertEqual(writes.value, 0)
+      XCTAssertEqual(challenges.next(), 1)
+    }
+    XCTAssertEqual(challenges.value, 1)
+    XCTAssertEqual(writes.value, 1)
+    XCTAssertEqual(updated.services?.first?.action, .allow)
+    await runtime.stop()
+  }
+
+  func testMacGrantAbortsOnCancelledOrRejectedVerification() async throws {
+    let session = notificationTestSession()
+    defer { session.invalidateAndCancel() }
+    let writes = RequestCount()
+    let runtime = await startMacRequiringVerification(session: session, writes: writes)
+    do {
+      _ = try await runtime.updateAccess(.service(.mac, .hour)) { throw CancellationError() }
+      XCTFail("Cancelled verification must stop the grant")
+    } catch is CancellationError {}
+    do {
+      _ = try await runtime.updateAccess(.service(.mac, .hour)) {
+        throw DesktopFailure("invalid_code", "Invalid code")
+      }
+      XCTFail("Rejected verification must stop the grant")
+    } catch let error as DesktopFailure {
+      XCTAssertEqual(error.code, "invalid_code")
+    }
+    XCTAssertEqual(writes.value, 0)
+    await runtime.stop()
+  }
+
+  func testMacGrantCannotOutliveItsHostDuringVerification() async throws {
+    let session = notificationTestSession()
+    defer { session.invalidateAndCancel() }
+    let writes = RequestCount()
+    let runtime = await startMacRequiringVerification(session: session, writes: writes)
+    do {
+      _ = try await runtime.updateAccess(.service(.mac, .hour)) { await runtime.stop() }
+      XCTFail("A stopped host must not submit a grant")
+    } catch is CancellationError {}
+    XCTAssertEqual(writes.value, 0)
   }
 
   func testRemoteAccessSyncsOnRegisterRealtimeChangeAndUpdate() async throws {
@@ -1444,6 +1541,8 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
             ])
           ])
         ]))
+      } else if path == "/api/org/reverification" {
+        connection.reply(.object(["enabled": .bool(true), "required": .bool(false)]))
       } else if path == "/api/remote-devices/\(deviceId)/access" {
         XCTAssertEqual(connection.request.httpMethod, "PUT")
         XCTAssertEqual(connection.body["mode"], .string("until"))
@@ -1483,7 +1582,9 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [streamStarted, initialLoaded], timeout: 3)
     await notifications.accessChanged()
     await fulfillment(of: [realtimeLoaded], timeout: 3)
-    let updated = try await runtime.updateAccess(.device(.hours2))
+    let updated = try await runtime.updateAccess(.device(.hours2)) {
+      XCTFail("A recently verified session must not prompt again")
+    }
     XCTAssertTrue(updated.accessAllowed)
     await fulfillment(of: [updatedLoaded], timeout: 3)
     await runtime.stop()

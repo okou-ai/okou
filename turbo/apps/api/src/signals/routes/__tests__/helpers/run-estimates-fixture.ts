@@ -11,11 +11,10 @@ import type { ApiTestUser } from "./api-bdd";
 import { createChatEventsFixture } from "./chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./feature-switches";
 import {
-  VERTEX_TEXT_URL,
-  mockGoogleText,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./openrouter";
 
 export function createRunEstimatesFixture(context: TestContext) {
   const fixture = createChatEventsFixture(context);
@@ -24,13 +23,12 @@ export function createRunEstimatesFixture(context: TestContext) {
     routes: chatThreadEstimatesRoutes,
   })(chatThreadEstimatesContract);
 
-  /** Vertex boundary: answer estimate classifications, title everything else. */
+  /** OpenRouter boundary: answer estimate classifications, title everything else. */
   function mockClassifier(classification: unknown) {
-    mockGoogleText();
     const prompts: string[] = [];
     server.use(
-      http.post(VERTEX_TEXT_URL, async ({ request }) => {
-        const parsed = vertexTextRequest(await request.json(), request.url);
+      http.post(OPENROUTER_URL, async ({ request }) => {
+        const parsed = openRouterTextRequest(await request.json());
         const system = parsed.messages
           .filter((message) => {
             return message.role === "system";
@@ -40,7 +38,7 @@ export function createRunEstimatesFixture(context: TestContext) {
           })
           .join("\n");
         if (!system.includes("Classify the deliverable")) {
-          return vertexTextResponse("Estimate Test Thread");
+          return openRouterTextResponse("Estimate Test Thread");
         }
         prompts.push(
           parsed.messages
@@ -52,7 +50,7 @@ export function createRunEstimatesFixture(context: TestContext) {
             })
             .join("\n"),
         );
-        return vertexTextResponse(JSON.stringify(classification));
+        return openRouterTextResponse(JSON.stringify(classification));
       }),
     );
     return prompts;

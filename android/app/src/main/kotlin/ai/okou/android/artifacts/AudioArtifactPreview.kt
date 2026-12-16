@@ -3,7 +3,6 @@ package ai.okou.android.artifacts
 import ai.okou.android.rememberPreparationSkeleton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableLongState
@@ -46,13 +45,10 @@ internal fun AudioArtifactPreview(
         Modifier.fillMaxWidth().heightIn(min = AudioPreviewHeight).testTag("artifact_audio_player"),
         contentAlignment = Alignment.Center,
     ) {
-        if (showLoading) {
-            PreviewLoading(Modifier.fillMaxWidth().height(AudioPreviewHeight))
-        } else {
-            MediaPlaybackControlBar(
-                controller = controller,
-                active = active && !paging,
-            )
-        }
+        MediaPlaybackControlBar(
+            controller = controller,
+            active = active && !paging,
+            showBuffering = showLoading,
+        )
     }
 }

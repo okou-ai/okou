@@ -567,6 +567,7 @@
       "accountReconnectRequired": "需要重新連接",
       "accountRenamed": "已重新命名帳號",
       "accountSelected": "已切換對話帳號",
+      "computerLimitChanged": "已變更電腦授權時間上限",
       "connectionAccessChanged": "已更新連線存取權限",
       "connectionAccessed": "已解析連線存取",
       "connectionCreated": "已新增連線",
@@ -598,11 +599,20 @@
       "system": "系統",
       "user": "你"
     },
+    "compactTabs": {
+      "all": "全部",
+      "devices": "裝置"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "目前沒有生效的權限",
+      "error": "無法載入權限",
+      "noActions": "所有操作都需要核准或已被禁止"
     },
     "dates": {
       "today": "今天，{{date}}",
@@ -700,6 +710,7 @@
     "tabs": {
       "all": "全部活動",
       "connectors": "連接器",
+      "permissions": "目前權限",
       "remoteDevices": "遠端裝置"
     },
     "timeRanges": {
@@ -2848,6 +2859,7 @@
     "active": "我的進行中對話",
     "busy": "所有 Okou 電腦都在忙",
     "buy": "提高活躍上限 · {{price}}/月",
+    "capacityDescription": "Okou 電腦可以在雲端瀏覽網頁、執行程式碼。只有執行中的任務會占用電腦，任務完成後會自動釋出電腦。",
     "cloud": "Okou 雲端電腦",
     "connect": "連接電腦",
     "description": "Okou 可以在雲端工作，也可以使用你連接的電腦上的應用程式和檔案。",
@@ -3236,7 +3248,6 @@
       "edit": {
         "title": "編輯自定義連接器"
       },
-      "emptyMember": "你的組織還沒有註冊任何自定義連接器。",
       "icon": {
         "errors": {
           "dimensions": "圖片每邊須為 32 至 4096 px。",
@@ -5950,7 +5961,12 @@
         "sectionTitle": "基本資訊"
       },
       "security": {
+        "computerDays": "{{days}} 天",
+        "computerDescription": "適用於工作區內的所有電腦，包括共用電腦。縮短上限後，現有授權的剩餘時間也會受限。",
+        "computerLimit": "電腦最長授權時間",
         "description": "授權、開啟終端機或遠端桌面時，若距上次驗證已滿 10 分鐘，成員需要重新驗證身分。",
+        "limitFailed": "無法儲存電腦授權時間上限。",
+        "noLimit": "不限制",
         "sectionTitle": "安全性",
         "title": "敏感操作二次驗證",
         "upgrade": "升級至 Team",

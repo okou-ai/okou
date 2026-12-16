@@ -572,6 +572,7 @@
       "accountReconnectRequired": "Reconexão necessária",
       "accountRenamed": "Conta renomeada",
       "accountSelected": "Conta selecionada",
+      "computerLimitChanged": "Limite de acesso a computadores alterado",
       "connectionAccessChanged": "Acesso da conexão atualizado",
       "connectionAccessed": "Conexão acessada",
       "connectionCreated": "Conexão adicionada",
@@ -603,11 +604,20 @@
       "system": "Sistema",
       "user": "Você"
     },
+    "compactTabs": {
+      "all": "Tudo",
+      "devices": "Dispositivos"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "Nenhuma permissão ativa",
+      "error": "Não foi possível carregar as permissões",
+      "noActions": "Nenhuma ação permitida sem aprovação"
     },
     "dates": {
       "today": "Hoje, {{date}}",
@@ -705,6 +715,7 @@
     "tabs": {
       "all": "Toda a atividade",
       "connectors": "Conectores",
+      "permissions": "Permissões atuais",
       "remoteDevices": "Dispositivos remotos"
     },
     "timeRanges": {
@@ -2915,6 +2926,7 @@
     "active": "Minhas conversas ativas",
     "busy": "Todos os computadores Okou estão ocupados",
     "buy": "Aumentar limite · {{price}} / mês",
+    "capacityDescription": "Os computadores Okou podem navegar na web e executar código na nuvem. Apenas tarefas em andamento ocupam um computador. Quando a tarefa termina, o computador é liberado automaticamente.",
     "cloud": "Computadores do Okou",
     "connect": "Conectar computador",
     "description": "O Okou pode trabalhar na nuvem ou usar os aplicativos e arquivos de um computador conectado.",
@@ -3310,7 +3322,6 @@
       "edit": {
         "title": "Editar conector personalizado"
       },
-      "emptyMember": "Sua organização ainda não registrou conectores personalizados.",
       "icon": {
         "errors": {
           "dimensions": "Cada lado deve medir entre 32 e 4096 px.",
@@ -6046,7 +6057,12 @@
         "sectionTitle": "Perfil"
       },
       "security": {
+        "computerDays": "{{days}} dias",
+        "computerDescription": "Vale para todos os computadores, inclusive os compartilhados. Reduzir o limite também encurta os acessos em vigor.",
+        "computerLimit": "Duração máxima do acesso a computadores",
         "description": "Após 10 minutos, os membros precisam confirmar a identidade novamente antes de conceder acesso ou abrir um terminal ou uma área de trabalho remota.",
+        "limitFailed": "Não foi possível salvar o limite de acesso.",
+        "noLimit": "Sem limite",
         "sectionTitle": "Segurança",
         "title": "Verificação para ações sensíveis",
         "upgrade": "Fazer upgrade para o Team",

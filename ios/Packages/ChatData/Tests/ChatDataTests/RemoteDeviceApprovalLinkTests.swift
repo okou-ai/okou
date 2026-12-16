@@ -37,3 +37,22 @@ import Testing
     #expect(ChatRemoteDeviceApprovalAction.parse(invalid, webURL: web, threadID: thread) == nil)
   }
 }
+
+@Test func computerControlChoicesRespectDirectoryDurations() throws {
+  func choices(_ fields: String) throws -> [ChatRemoteDevices.Policy] {
+    let json = """
+      {
+        "id": "b0000000-0000-4000-8000-000000000001",
+        "displayName": "Device", "accessAllowed": false, "connections": [],
+        \(fields)
+      }
+      """
+    return try JSONDecoder().decode(ChatRemoteDevice.self, from: Data(json.utf8)).availablePolicies
+  }
+
+  let control = #""services":[{"service":"exec","action":"ask"}]"#
+  #expect(try choices(control + #","accessDurations":["1h"]"#) == [.oneHour, .denied])
+  #expect(try choices(control + #","accessDurations":[]"#) == [.denied])
+  #expect(try choices(control) == ChatRemoteDevices.Policy.allCases)
+  #expect(try choices(#""services":null"#) == ChatRemoteDevices.Policy.allCases)
+}

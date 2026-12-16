@@ -43,7 +43,7 @@ export async function publishSandbox(
   const lifetime = new AbortController();
   const signal = AbortSignal.any([parent, lifetime.signal]);
   const source = options.context;
-  const subscribe = createActivityPublisher(() => {
+  const { subscribe, observe } = createActivityPublisher(runId, () => {
     return source?.hasPlan() ?? false;
   });
   let contextKey: string | undefined;
@@ -110,7 +110,7 @@ export async function publishSandbox(
   try {
     signal.throwIfAborted();
     if (server && source) {
-      source.start(signal);
+      source.start(signal, observe);
       server.listen({ path: "/tmp/okou-context-" + runId + ".sock", signal });
       await once(server, "listening", { signal });
     }
