@@ -544,7 +544,7 @@ test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when 
   click(await findAction("button", "Presentation"));
   await findAction("button", deck.title);
   expect(queryAction("button", "Mediterranean")).toBeNull();
-  expect(queryAction("button", "Ambient Tide")).toBeNull();
+  expect(queryAction("button", "Tide")).toBeNull();
   expect(screen.queryByText("In Motion")).toBeNull();
   expect(queryAction("button", "Bold Signal")).toBeNull();
 });
@@ -560,7 +560,7 @@ test("presentation tabs filter the available designs and keep import in All", as
     },
   });
   click(await findAction("button", "Presentation"));
-  await findAction("button", "Ambient Tide");
+  await findAction("button", "Tide");
   const tray = await screen.findByRole("group", {
     name: "Presentation templates",
   });
@@ -569,7 +569,7 @@ test("presentation tabs filter the available designs and keep import in All", as
     "true",
   );
   expect(within(tray).getByText("Import your own deck")).toBeVisible();
-  const cover = getAction("button", "Ambient Tide", tray);
+  const cover = getAction("button", "Tide", tray);
   expect(cover).toHaveTextContent("Motion");
   const clip = cover.querySelector("video");
   expect(clip).not.toHaveAttribute("src");
@@ -581,12 +581,31 @@ test("presentation tabs filter the available designs and keep import in All", as
     );
   });
   click(getAction("tab", "In Motion8", tray));
-  await within(tray).findByText("The Internet Beneath the Sea");
+  await waitFor(() => {
+    expect(getAction("tab", "In Motion8", tray)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  for (const title of [
+    "Tide",
+    "Soundings",
+    "Air",
+    "Voile",
+    "Canopy",
+    "Borealis",
+    "Prism",
+    "Groove",
+  ]) {
+    expect(getAction("button", title, tray)).toHaveTextContent(title);
+  }
+  expect(within(tray).queryByText(/^Ambient /u)).toBeNull();
+  expect(within(tray).queryByText("The Internet Beneath the Sea")).toBeNull();
   expect(within(tray).queryByText("Import your own deck")).toBeNull();
   expect(queryAction("button", deck.title, tray)).toBeNull();
   click(getAction("tab", "Color Play23", tray));
   await findAction("button", deck.title, tray);
-  expect(queryAction("button", "Ambient Tide", tray)).toBeNull();
+  expect(queryAction("button", "Tide", tray)).toBeNull();
   expect(queryAction("button", "Mediterranean", tray)).toBeNull();
   click(getAction("tab", "Signature Styles4", tray));
   await findAction("button", "Mediterranean", tray);
@@ -607,7 +626,7 @@ test("an Ambient preview has one isolated player and accepts status only from th
     },
   });
   click(await findAction("button", "Presentation"));
-  const preview = await findAction("button", "Preview template Ambient Prism");
+  const preview = await findAction("button", "Preview template Prism");
   preview.focus();
   await userEvent.keyboard("{Enter}");
   const modal = await screen.findByRole("dialog");
@@ -655,7 +674,7 @@ test("an Ambient preview has one isolated player and accepts status only from th
   const content = await findAction("button", "Show content", modal);
   expect(content).toBeEnabled();
   const stage = within(modal).getByRole("group", {
-    name: "Ambient Prism slide preview",
+    name: "Prism slide preview",
   });
   content.focus();
   await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
@@ -677,7 +696,7 @@ test("an Ambient preview has one isolated player and accepts status only from th
   expect(getAction("button", "Background only", reopened)).toBeDisabled();
   click(getAction("button", "Use this template", reopened));
   await waitFor(() => {
-    expect(screen.getByLabelText("Message")).toHaveTextContent("Ambient Prism");
+    expect(screen.getByLabelText("Message")).toHaveTextContent("Prism");
   });
 });
 
@@ -692,9 +711,9 @@ test("the selected Ambient scene reaches the request as its own template", async
   const editor = await screen.findByLabelText("Message");
   await fill(editor, "Present the coastal survey.");
   click(await findAction("button", "Presentation"));
-  click(await findAction("button", "Ambient Soundings"));
+  click(await findAction("button", "Soundings"));
   await waitFor(() => {
-    return expect(editor).toHaveTextContent("Ambient Soundings");
+    return expect(editor).toHaveTextContent("Soundings");
   });
   click(await findAction("button", "Send"));
   const parts = (await sent.promise).userMessage?.parts;

@@ -33,7 +33,7 @@ export function ComposerTemplateSuggestion({
             "absolute top-2 right-2 z-20 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/suggestion:opacity-100 [@media(hover:hover)]:group-focus-within/suggestion:opacity-100",
             !previewTone &&
               "bg-[rgb(0_0_0/0.45)] text-[#ffffff] hover:bg-[rgb(0_0_0/0.6)]",
-            previewTone && "border-[1px] backdrop-blur-sm",
+            previewTone && "border backdrop-blur-sm",
             previewTone === "light" &&
               "border-[rgb(40_48_82/0.25)] bg-[rgb(255_255_255/0.63)] text-[#21252f] hover:bg-[rgb(255_255_255/0.85)]",
             previewTone === "dark" &&
