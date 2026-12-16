@@ -27,7 +27,6 @@ import {
   cronSnapshotChatEventsContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
-import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
@@ -108,7 +107,6 @@ import { cronReconcileImageGenerationsRoutes } from "../cron-reconcile-image-gen
 import { cronRunEstimatesRoutes } from "../cron-run-estimates";
 import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { imageIoGenerateRoutes } from "../image-io-generate";
-import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { orgReadRoutes } from "../org-read";
@@ -1313,12 +1311,13 @@ describe("connector catalog v4 preparation", () => {
   );
 });
 
-// Each case promotes the global catalog, changing the serving generation for every workspace.
 describe("Connector tool catalog promotion", () => {
   const context = testContext();
-  const { headers, target, startTools } = createWorkspaceToolsFixture(context);
+  const { headers, target, prepareWorkspace, startTools } =
+    createWorkspaceToolsFixture(context);
+  type ToolRun = Awaited<ReturnType<typeof startTools>>;
 
-  it("switches every member on promotion and ignores legacy HTTP grants even for matching tool names", async () => {
+  it("switches all workspaces in one promotion and keeps approvals scoped to each member and connector", async () => {
     const grants = (
       await setupApp({
         context,
@@ -1366,6 +1365,12 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(legacy.body.grants).toHaveLength(3);
+    // All three Runs must use the same promotion, including workspaces with
+    // HTTP grants whose names match the new tools.
+    const mixed = await prepareWorkspace();
+    const legacyOwner = await prepareWorkspace({ legacyGrant: true });
+    const team = await prepareWorkspace({ tier: "team", legacyGrant: true });
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const release = async () => {
       return (await accept(catalog.release({ headers }), [200])).body.catalog;
     };
@@ -1552,16 +1557,25 @@ describe("Connector tool catalog promotion", () => {
     expect(
       (await accept(grants.apply({ headers, body: change }), [200])).body,
     ).toStrictEqual(permanent.body);
+
+    clearMockNow();
+    await checkMixedConnectors(
+      await startTools(mixed, { mixedConnectors: true }),
+    );
+    clearMockNow();
+    await checkCredentialRenewal(await startTools(legacyOwner), setup);
+    clearMockNow();
+    await checkTeamApprovals(await startTools(team));
+
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    expect((await read()).grants).toStrictEqual(permanent.body.grants);
   });
 
-  it("isolates connector grants and consumes approvals once across concurrent callbacks and a lost write response", async () => {
-    const grants = (
-      await setupApp({
-        context,
-        routes: connectorPermissionsRoutes,
-        isolatePg: true,
-      })
-    )(connectorPermissionsContract);
+  // Concurrent callbacks and a lost write response must not repeat a tool call.
+  async function checkMixedConnectors(run: ToolRun) {
+    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
+      connectorPermissionsContract,
+    );
     const calls = googleProvider();
     const {
       api,
@@ -1572,7 +1586,7 @@ describe("Connector tool catalog promotion", () => {
       resume,
       threadId,
       toolConnectors,
-    } = await startTools({ mixedConnectors: true });
+    } = run;
     const call = {
       ...invoke,
       action: "call" as const,
@@ -1839,28 +1853,18 @@ describe("Connector tool catalog promotion", () => {
     expect(
       (await accept(grants.get({ headers, query: target }), [200])).body.grants,
     ).toStrictEqual(denied);
-  });
+  }
 
-  it("renews a credential, rejects changed grants and schemas, and keeps v5 active across v4 sync", async () => {
-    const grants = (
-      await setupApp({
-        context,
-        routes: connectorPermissionsRoutes,
-        isolatePg: true,
-      })
-    )(connectorPermissionsContract);
+  async function checkCredentialRenewal(
+    run: ToolRun,
+    setup: ReturnType<typeof workspaceCatalog>,
+  ) {
+    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
+      connectorPermissionsContract,
+    );
     const first = googleProvider({ type: "string", maxLength: 128 });
-    const {
-      api,
-      agent,
-      invoke,
-      answer,
-      saveAnswer,
-      resume,
-      setup,
-      execution,
-      runId,
-    } = await startTools({ legacyGrant: true });
+    const { api, agent, invoke, answer, saveAnswer, resume, execution, runId } =
+      run;
     expect(execution.connectorRuntimeTargets).not.toContainEqual(
       expect.objectContaining(target),
     );
@@ -1990,20 +1994,12 @@ describe("Connector tool catalog promotion", () => {
         connectionId: invoke.connectionId,
       }),
     );
-  });
+  }
 
-  it("keeps Team tool approvals bound to the verified member, original account and bounded input", async () => {
-    const api = (
-      await setupApp({ context, routes: mcpConnectorsRoutes, isolatePg: true })
-    )(mcpConnectorsContract);
+  async function checkTeamApprovals(run: ToolRun) {
     const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
     const searchCalls = googleProvider({ type: "string" }, question);
-    const { actor, threadId, invoke, agent, answer, resume } = await startTools(
-      {
-        tier: "team",
-        legacyGrant: true,
-      },
-    );
+    const { api, actor, threadId, invoke, agent, answer, resume } = run;
     const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
     );
@@ -2307,7 +2303,7 @@ describe("Connector tool catalog promotion", () => {
       [409],
     );
     expect(calls).toHaveLength(1);
-  });
+  }
 });
 
 describe("GET /api/cron/refresh-codex-tokens", () => {

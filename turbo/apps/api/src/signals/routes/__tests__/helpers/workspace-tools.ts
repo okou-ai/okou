@@ -7,7 +7,7 @@ import { expect } from "vitest";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
-import { mockEnv } from "../../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
 import { connectorPermissionsRoutes } from "../../connector-permissions";
 import { mcpConnectorsRoutes } from "../../mcp-connectors";
@@ -25,7 +25,6 @@ import {
 } from "./chat-events-fixture";
 import { publicRunOwner } from "./public-run-owner";
 import { purchaseUsagePacks } from "./public-usage-pack-checkout";
-import { workspaceCatalog } from "./workspace-catalog";
 
 export function googleProvider(
   idSchema: { type: string; maxLength?: number } = { type: "string" },
@@ -166,12 +165,10 @@ export function createWorkspaceToolsFixture(context: TestContext) {
   const headers = { authorization: "Bearer clerk-session" } as const;
   const target = { kind: "builtin", connectorSlug: "gmail" } as const;
 
-  async function startTools({
+  async function prepareWorkspace({
     tier = "free",
     legacyGrant = false,
-    mixedConnectors = false,
   }: {
-    mixedConnectors?: boolean;
     tier?: "free" | "team";
     legacyGrant?: boolean;
   } = {}) {
@@ -183,7 +180,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     fixture.api.acceptStorageDownloads();
     fixture.api.acceptTelemetryIngest();
     fixture.chatCallbacks.disableVapid();
-    await Promise.all([
+    const [runnerGroup] = await Promise.all([
       fixture.api.configureRunnerGroup(),
       owner.run(async () => {
         if (tier === "team") {
@@ -200,10 +197,11 @@ export function createWorkspaceToolsFixture(context: TestContext) {
         await bdd.bootstrapLimitedFreeOnboarding(actor);
       }),
     ]);
-    mockGmailConnectorOAuth();
+    mockGmailConnectorOAuth({
+      subject: actor.userId,
+      email: actor.userId + "@example.test",
+    });
     await createWorkflowsBddApi(context).connectConnector(actor, "gmail");
-    const setup = workspaceCatalog(context);
-    expect((await setup.sync()).body.outcome).toBe("accepted");
     if (legacyGrant) {
       const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
         connectorPermissionsContract,
@@ -224,7 +222,21 @@ export function createWorkspaceToolsFixture(context: TestContext) {
         [200],
       );
     }
-    await accept(setup.promote(), [200]);
+    return { actor, owner, fixture, runnerGroup };
+  }
+
+  async function startTools(
+    {
+      actor,
+      owner,
+      fixture,
+      runnerGroup,
+    }: Awaited<ReturnType<typeof prepareWorkspace>>,
+    { mixedConnectors = false }: { mixedConnectors?: boolean } = {},
+  ) {
+    mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
+    // Restore the active member for Clerk reads after the membership cache expires.
+    await createBddApi(context).requestReadOrg(actor, [200]);
     if (mixedConnectors) {
       mockGoogleCalendarConnectorOAuth();
       await createWorkflowsBddApi(context).connectConnector(
@@ -320,10 +332,9 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       threadId: run.threadId,
       execution,
       runId: run.runId,
-      setup,
       actor,
     };
   }
 
-  return { headers, target, startTools };
+  return { headers, target, prepareWorkspace, startTools };
 }
