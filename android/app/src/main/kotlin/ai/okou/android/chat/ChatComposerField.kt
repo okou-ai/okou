@@ -825,7 +825,7 @@ internal fun ChatComposerField(
             )
         } else null
     val voiceBusy = voice?.input?.busy == true
-    val micEnabled = voiceAvailable && (!voiceBusy || voice?.input?.capture?.holding == true)
+    val micEnabled = voiceAvailable && (!voiceBusy || voice.input.capture?.holding == true)
     val sendEnabled = sendAvailable && state.canSend && !voiceBusy
     val micRequest =
         voice?.request?.takeIf {
