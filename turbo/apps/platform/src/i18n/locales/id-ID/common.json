@@ -5097,6 +5097,8 @@
     "allowOneHour": "Izinkan selama 1 jam",
     "alwaysAllowed": "Selalu diizinkan",
     "approval": "Akses perangkat jarak jauh",
+    "approvalReason": "Alasan akses",
+    "approvalReasonFull": "Selengkapnya",
     "approvalTitle": "Izinkan akses ke {{device}}?",
     "approved": "Akses perangkat diberikan",
     "ask": "Selalu tanyakan",

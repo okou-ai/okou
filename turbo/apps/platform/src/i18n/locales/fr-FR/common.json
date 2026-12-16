@@ -5188,6 +5188,8 @@
     "allowOneHour": "Autoriser pendant 1 heure",
     "alwaysAllowed": "Toujours autorisé",
     "approval": "Accès à un appareil distant",
+    "approvalReason": "Motif de la demande",
+    "approvalReasonFull": "Texte intégral",
     "approvalTitle": "Autoriser l’accès à {{device}} ?",
     "approved": "Accès à l’appareil accordé",
     "ask": "Toujours demander",

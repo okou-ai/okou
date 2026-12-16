@@ -97,7 +97,7 @@ test("the reply carries only missing device requests and keeps each one actionab
   expect(screen.getByTestId("remote-device-approval-card")).toBe(cards[0]);
 });
 
-test("hovering a device request reveals its full scope and multiline reason without approving it", async () => {
+test("a device request keeps its scope visible and reveals the full multiline reason on hover", async () => {
   const user = userEvent.setup();
   const reason =
     "Read the build log and check the failed steps in the release directory.\nLeave the build settings unchanged.";
@@ -133,7 +133,7 @@ test("hovering a device request reveals its full scope and multiline reason with
   });
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
-  const title = "Control · Allow access to Build Mac?";
+  const title = "Allow access to Build Mac?";
   await within(card).findByText(title);
   const css = document.createElement("style");
   css.textContent = cardStyles;
@@ -149,8 +149,11 @@ test("hovering a device request reveals its full scope and multiline reason with
   expect(getComputedStyle(summary).whiteSpace).toBe("nowrap");
   expect(getComputedStyle(summary).textOverflow).toBe("ellipsis");
   await user.hover(summary);
-  const preview = await screen.findByRole("dialog", { name: title });
-  expect(preview).toHaveTextContent("Run commands");
+  const preview = await screen.findByRole("dialog", {
+    name: "Reason for access",
+  });
+  expect(within(card).getByText("Run commands")).toBeVisible();
+  expect(preview).not.toHaveTextContent("Run commands");
   expect(preview.textContent).toContain(reason);
   await user.keyboard("{Escape}");
   expect(preview).not.toBeInTheDocument();
@@ -1170,7 +1173,7 @@ test.each([
     await within(card).findByText(
       network
         ? "Network · Allow access to Build Mac?"
-        : "Control · Allow access to Build Mac?",
+        : "Allow access to Build Mac?",
     );
     await within(card).findByText(
       network
@@ -1180,6 +1183,7 @@ test.each([
   }
   click(await findFastControl("button", "Allow for 1 hour", card));
   await within(card).findByText("Device access granted");
+  expect(within(card).getByText("Build Mac")).toBeVisible();
   expect(changes).toStrictEqual([
     {
       deviceId,

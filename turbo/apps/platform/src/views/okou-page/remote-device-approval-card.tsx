@@ -6,6 +6,7 @@ import {
 } from "./remote-service-permissions.tsx";
 import {
   Button,
+  cn,
   Dialog,
   DialogContent,
   DialogTrigger,
@@ -22,7 +23,7 @@ import {
 } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Laptop, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight, Laptop } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -38,24 +39,15 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 
 function RemoteDeviceApprovalStatus({
-  granted,
   unavailable,
   failure,
 }: {
-  readonly granted: boolean;
   readonly unavailable: boolean;
   readonly failure: "continuation" | "save" | null;
 }) {
   const { t } = useTranslation();
   return (
     <>
-      {granted && (
-        <p className="text-sm">
-          {t(($) => {
-            return $.remoteDevices.approved;
-          })}
-        </p>
-      )}
       {unavailable && (
         <p className="text-sm text-muted-foreground">
           {t(($) => {
@@ -106,7 +98,7 @@ function RemoteDeviceApprovalActions({
     <>
       <Button
         size={buttonSize}
-        variant={presentation === "inline" ? "neutral" : "quiet"}
+        variant="quiet"
         className={actionClassName}
         disabled={pending}
         onClick={onCancel}
@@ -118,7 +110,11 @@ function RemoteDeviceApprovalActions({
       <Button
         size={buttonSize}
         pending={pending}
-        className={actionClassName}
+        className={cn(
+          actionClassName,
+          presentation === "inline" &&
+            "bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed",
+        )}
         onClick={onConfirm}
       >
         {t(($) => {
@@ -129,53 +125,90 @@ function RemoteDeviceApprovalActions({
   );
 }
 
+function ApprovalReason({ reason }: { readonly reason: string }) {
+  const { t } = useTranslation();
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={240}
+        closeDelay={180}
+        className="flex w-full items-center gap-2 rounded-md text-left hover:bg-state-hover focus-visible:bg-state-hover"
+      >
+        <span className="min-w-0 flex-1 truncate">{reason}</span>
+        <span className="flex shrink-0 items-center gap-0.5 text-xs">
+          {t(($) => {
+            return $.remoteDevices.approvalReasonFull;
+          })}
+          <ChevronRight size={13} aria-hidden />
+        </span>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        sideOffset={7}
+        className="max-h-[var(--available-height)] w-[420px] max-w-[var(--available-width)] overflow-y-auto overscroll-contain text-sm leading-relaxed wrap-anywhere"
+      >
+        <PopoverTitle className="mb-1.5 font-semibold">
+          {t(($) => {
+            return $.remoteDevices.approvalReason;
+          })}
+        </PopoverTitle>
+        <p className="whitespace-pre-wrap">{reason}</p>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function RemoteDeviceApprovalSummary({
   title,
+  granted,
   scope,
   reason,
   loading,
   status,
 }: {
   readonly title: string;
+  readonly granted: boolean;
   readonly scope?: string;
   readonly reason: string;
   readonly loading: boolean;
   readonly status: ReactNode;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex min-h-0 min-w-0 flex-1 items-center gap-3">
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-divider/60 bg-gray-50 text-muted-foreground">
+      <div className="hidden size-10 shrink-0 items-center justify-center @[640px]:self-start rounded-lg border border-divider/60 bg-gray-50 text-muted-foreground @[360px]:flex">
         <Laptop size={22} aria-hidden />
       </div>
-      <div className="min-w-0 flex-1 text-sm leading-5 text-muted-foreground">
-        {loading && <Skeleton className="h-5 w-48 max-w-full" />}
-        <Popover>
-          <PopoverTrigger
-            openOnHover
-            delay={240}
-            closeDelay={180}
-            className="block w-full rounded-md text-left hover:bg-state-hover focus-visible:bg-state-hover"
-          >
-            {!loading && (
-              <span className="mb-0.5 block truncate font-medium text-foreground">
+      <div className="min-w-0 flex-1 space-y-1 text-[0.8125rem] leading-5 text-muted-foreground">
+        {loading ? (
+          <Skeleton className="h-5 w-48 max-w-full" />
+        ) : (
+          <DialogTrigger className="block w-full space-y-1 rounded-md text-left hover:bg-state-hover focus-visible:bg-state-hover">
+            <span className="flex items-center gap-3 font-medium">
+              <span className="truncate text-[0.9375rem] leading-[22px] text-foreground">
                 {title}
               </span>
+              {granted && (
+                <span className="flex shrink-0 items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                  <Check size={15} aria-hidden />
+                  {t(($) => {
+                    return $.remoteDevices.approved;
+                  })}
+                </span>
+              )}
+            </span>
+            {scope && (
+              <span className="block truncate @max-[326px]:text-xs">
+                {scope}
+              </span>
             )}
-            {scope && <span className="block truncate">{scope}</span>}
-            <span className="block truncate">{reason}</span>
-          </PopoverTrigger>
-          <PopoverContent
-            side="top"
-            align="start"
-            className="max-h-[var(--available-height)] w-96 max-w-[var(--available-width)] space-y-1 overflow-y-auto overscroll-contain p-3 text-sm wrap-anywhere"
-          >
-            <PopoverTitle>{title}</PopoverTitle>
-            {scope && <p>{scope}</p>}
-            <p className="whitespace-pre-wrap">{reason}</p>
-            {status}
-          </PopoverContent>
-        </Popover>
-        <div className="[&>p]:truncate [&>p]:leading-4">{status}</div>
+          </DialogTrigger>
+        )}
+        <ApprovalReason reason={reason} />
+        <div className="empty:hidden [&>p]:truncate [&>p]:leading-4">
+          {status}
+        </div>
       </div>
     </div>
   );
@@ -193,6 +226,8 @@ function approvalFailure(
 
 function RemoteDeviceApprovalLayout({
   presentation,
+  summaryTitle,
+  granted,
   title,
   reason,
   scope,
@@ -203,6 +238,8 @@ function RemoteDeviceApprovalLayout({
   actions,
 }: {
   readonly presentation: "inline" | "dialog";
+  readonly summaryTitle: string;
+  readonly granted: boolean;
   readonly title: string;
   readonly reason: string;
   readonly scope?: string;
@@ -222,6 +259,13 @@ function RemoteDeviceApprovalLayout({
         <DialogDescription className="break-words whitespace-pre-line">
           {scope ? scope + "\n" + reason : reason}
         </DialogDescription>
+        {granted && (
+          <p className="text-sm">
+            {t(($) => {
+              return $.remoteDevices.approved;
+            })}
+          </p>
+        )}
         {status}
       </div>
       {actions && <DialogFooter>{actions}</DialogFooter>}
@@ -231,24 +275,25 @@ function RemoteDeviceApprovalLayout({
     return detail;
   }
   return (
-    <ChatCard
-      className="h-[184px] min-w-0 w-full @[640px]:h-[124px]"
-      data-testid="remote-device-approval-card"
-    >
-      <div
-        className="flex h-full min-h-0 w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center"
-        aria-busy={busy}
+    <Dialog>
+      <ChatCard
+        className="h-[184px] min-w-0 w-full @[640px]:h-[112px]"
+        data-testid="remote-device-approval-card"
       >
-        <RemoteDeviceApprovalSummary
-          title={title}
-          scope={scope}
-          reason={reason}
-          loading={showSkeleton}
-          status={status}
-        />
-        {actions && (
-          <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 @[640px]:w-auto @[640px]:max-w-[45%]">
-            <Dialog>
+        <div
+          className="flex h-full min-h-0 w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center"
+          aria-busy={busy}
+        >
+          <RemoteDeviceApprovalSummary
+            title={summaryTitle}
+            granted={granted}
+            scope={scope}
+            reason={reason}
+            loading={showSkeleton}
+            status={status}
+          />
+          {actions && (
+            <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 @[640px]:w-auto @[640px]:max-w-[45%]">
               <DialogTrigger
                 render={
                   <IconButton
@@ -260,19 +305,20 @@ function RemoteDeviceApprovalLayout({
               >
                 <ArrowUpRight size={16} />
               </DialogTrigger>
-              <DialogContent maxWidth="md">{detail}</DialogContent>
-            </Dialog>
-            {actions}
-          </div>
-        )}
-      </div>
-    </ChatCard>
+              {actions}
+            </div>
+          )}
+        </div>
+      </ChatCard>
+      <DialogContent maxWidth="md">{detail}</DialogContent>
+    </Dialog>
   );
 }
 
 function useApprovalCopy(
   deviceName: string | undefined,
   scope: ReturnType<typeof remoteApprovalScope>,
+  granted: boolean,
 ) {
   const { t } = useTranslation();
   const title = deviceName
@@ -299,7 +345,15 @@ function useApprovalCopy(
             return serviceLabel(service);
           })
           .join(" · ");
-  return { title: group ? group + " · " + title : title, description };
+  if (granted && deviceName) {
+    return { title: deviceName, summaryTitle: deviceName, description };
+  }
+  const dialogTitle = group ? group + " · " + title : title;
+  return {
+    title: dialogTitle,
+    summaryTitle: scope?.target === "forward" ? dialogTitle : title,
+    description,
+  };
 }
 
 function useApprovalActions({
@@ -397,16 +451,16 @@ export function RemoteDeviceApprovalCard({
     canRevokeForward,
     loading,
   });
-  const { title, description } = useApprovalCopy(
+  const { title, summaryTitle, description } = useApprovalCopy(
     device?.displayName,
     statusData?.scope,
+    allowed,
   );
   if (cancelled) {
     return null;
   }
   const status = (
     <RemoteDeviceApprovalStatus
-      granted={allowed}
       unavailable={!allowed && !device && !loading}
       failure={failure}
     />
@@ -417,6 +471,8 @@ export function RemoteDeviceApprovalCard({
       <RemoteDeviceApprovalLayout
         presentation={presentation}
         title={title}
+        summaryTitle={summaryTitle}
+        granted={allowed}
         reason={signals.action.reason}
         scope={description}
         refreshing={loading}

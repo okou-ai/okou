@@ -5188,6 +5188,8 @@
     "allowOneHour": "Permitir por 1 hora",
     "alwaysAllowed": "Sempre permitido",
     "approval": "Acesso a dispositivo remoto",
+    "approvalReason": "Motivo do acesso",
+    "approvalReasonFull": "Ver tudo",
     "approvalTitle": "Permitir acesso a {{device}}?",
     "approved": "Acesso ao dispositivo concedido",
     "ask": "Perguntar sempre",

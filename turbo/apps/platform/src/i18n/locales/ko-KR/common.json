@@ -5097,6 +5097,8 @@
     "allowOneHour": "1시간 동안 허용",
     "alwaysAllowed": "항상 허용",
     "approval": "원격 기기 액세스",
+    "approvalReason": "접근 사유",
+    "approvalReasonFull": "전체 보기",
     "approvalTitle": "{{device}}에 대한 액세스를 허용할까요?",
     "approved": "기기 액세스가 허용되었습니다",
     "ask": "매번 묻기",
