@@ -60,6 +60,13 @@ impl Record {
                     row.id = Self::read(reader, allowance, source, true)?.id;
                     continue;
                 }
+                (SessionSource::Codex(_), "history_base", true) => {
+                    // A non-null base points into another rollout. A single
+                    // file cannot preserve that prefix in the new Home.
+                    reader.next_null().map_err(|_| invalid())?;
+                    allowance.set(usize::MAX);
+                    continue;
+                }
                 _ => {
                     allowance.set(usize::MAX);
                     reader.skip_value().map_err(|_| invalid())?;

@@ -3,7 +3,7 @@ use api_contracts::generated::constants::runners::paths::{
     CANONICAL_CLAUDE_CONFIG_DIR, CANONICAL_CODEX_HOME_DIR, CANONICAL_GUEST_HOME_DIR,
     CANONICAL_PI_SESSION_DIR, CANONICAL_WORKING_DIR,
 };
-use guest_contracts::codex_thread_id::codex_thread_id_filename_key;
+use guest_contracts::codex_thread_id::CodexThreadId;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -37,10 +37,9 @@ pub(super) fn path(root: &Dir, source: &SessionSource) -> io::Result<PathBuf> {
             Ok(Path::new(".gemini/antigravity-cli/conversations").join(format!("{id}.db")))
         }
         SessionSource::Codex(_) => {
-            let key = codex_thread_id_filename_key(id).ok_or_else(invalid)?;
             let base = relative(CANONICAL_CODEX_HOME_DIR)?.join("sessions");
             let mut scan = RolloutScan {
-                key,
+                thread: CodexThreadId::parse(id).ok_or_else(invalid)?,
                 remaining: 16_384,
                 found: None,
             };
@@ -50,9 +49,26 @@ pub(super) fn path(root: &Dir, source: &SessionSource) -> io::Result<PathBuf> {
     }
 }
 
+// Codex discovers rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst].
+// A revert keeps the thread ID but assigns a different rollout ID.
+fn rollout_thread(name: &str) -> Option<CodexThreadId> {
+    let plain = name.strip_suffix(".zst").unwrap_or(name);
+    let stem = plain.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
+    let (timestamp, suffix) = stem.split_at_checked(19)?;
+    chrono::NaiveDateTime::parse_from_str(timestamp, "%Y-%m-%dT%H-%M-%S").ok()?;
+    let ids = suffix.strip_prefix('-')?;
+    let thread = if let Some((thread, rollout)) = ids.split_once('_') {
+        CodexThreadId::parse(rollout)?;
+        thread
+    } else {
+        ids
+    };
+    CodexThreadId::parse(thread)
+}
+
 // One shared lookup budget for the YYYY/MM/DD tree, independent of file size.
 struct RolloutScan {
-    key: String,
+    thread: CodexThreadId,
     remaining: usize,
     found: Option<PathBuf>,
 }
@@ -65,17 +81,7 @@ impl RolloutScan {
             let leaf = entry?.file_name();
             let Some(name) = leaf.to_str() else { continue };
             if depth == 3 {
-                let Some(stem) = name
-                    .strip_suffix(".jsonl")
-                    .or_else(|| name.strip_suffix(".jsonl.zst"))
-                else {
-                    continue;
-                };
-                if stem
-                    .replace('-', "")
-                    .to_ascii_lowercase()
-                    .contains(&self.key)
-                {
+                if rollout_thread(name).as_ref() == Some(&self.thread) {
                     if self.found.is_some() {
                         return Err(invalid());
                     }

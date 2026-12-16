@@ -78,6 +78,49 @@ fn observed_id_selects_raw_or_zstd_rollout_without_an_identity_file() {
 }
 
 #[test]
+fn codex_matches_the_thread_in_a_discoverable_rollout_name() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let source = SessionSource::Codex(ID.into());
+    let day = ".codex/sessions/2026/12/14";
+    let other = "8b1866dc-afc8-46b6-a718-a897379857f7";
+    write(&home, &format!("{day}/backup-{ID}.jsonl"), ROLLOUT);
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+
+    let prefix = format!("{day}/rollout-2026-12-14T10-00-00");
+    // Reverted threads can have a separate rollout UUID after the underscore.
+    write(&home, &format!("{prefix}-{other}_{ID}.jsonl"), ROLLOUT);
+    let active = format!("{prefix}-{ID}_{other}.jsonl");
+    write(&home, &active, ROLLOUT);
+    check_copy(&home, &source, &active, ROLLOUT);
+}
+
+#[test]
+fn codex_does_not_publish_a_rollout_missing_its_inherited_history() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let header = serde_json::json!({
+        "type": "session_meta",
+        "payload": {
+            "id": ID,
+            "history_mode": "paginated",
+            "history_base": {
+                "thread_id": "8b1866dc-afc8-46b6-a718-a897379857f7",
+                "end_ordinal_exclusive": 2,
+                "end_byte_offset": 512
+            }
+        }
+    });
+    write(&home, CODEX, header.to_string().as_bytes());
+    assert!(
+        SessionSource::Codex(ID.into())
+            .copy_to(home.path(), out.path())
+            .is_err()
+    );
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
 fn claude_and_pi_use_the_observed_project_file_and_native_id() {
     let home = tempfile::tempdir().unwrap();
     let claude = SessionSource::ClaudeCode("current".into());

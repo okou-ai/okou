@@ -42,6 +42,11 @@ blocks while copying, so run it outside the async executor.
 | Pi          | The exact file reported by the SDK under `.pi/agent/sessions/--home-user-workspace--/` | The session header must match the SDK ID. The init event keeps its separate correlation ID.                                                                                                              |
 | Antigravity | `.gemini/antigravity-cli/conversations/<uuid>.db` and its WAL when present             | Rebuild the transient shared memory index on the private copy. Check the database and checkpoint committed frames into one standalone file. Reject nonempty rollback journals and unverifiable WAL data. |
 
+Codex identifies a thread by the first UUID in
+`rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`. A separate rollout
+UUID can follow a revert. Reject a non-null `session_meta.payload.history_base`
+because it references history in another file that a single-file copy would omit.
+
 JSONL validation limits allocations for field names and identity metadata
 while streaming message bodies of any length. Reject malformed records, unsafe
 links, non-regular files, mount crossings and changes to the selected files
