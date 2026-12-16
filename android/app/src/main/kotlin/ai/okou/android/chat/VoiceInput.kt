@@ -88,7 +88,7 @@ internal class VoiceInput(
     }
 
     fun start(holding: Boolean) {
-        if (busy || !editor.editingEnabled) return
+        if (busy || !editor.editingEnabled || playback?.recording == true) return
         val input = snapshot()
         val current = model.uiState.value
         if (current.draftKey(target) != draftKey || current.entry(target).pending != null) return
@@ -97,10 +97,10 @@ internal class VoiceInput(
             return
         }
         error = 0
-        playback?.active = null
         val session = VoiceCapture(holding)
         capture = session
         model.viewModelScope.launch {
+            playback?.active = session
             val result =
                 try {
                     record(session)
@@ -109,6 +109,7 @@ internal class VoiceInput(
                 } catch (_: Exception) {
                     null
                 } finally {
+                    if (playback != null && playback.active === session) playback.active = null
                     capture = null
                 }
             if (result == null) {
@@ -178,7 +179,8 @@ internal class VoiceInput(
     }
 
     fun convert(clip: DraftChatAttachment) {
-        if (!busy && editor.editingEnabled) dictate(snapshot(), null, clip)
+        if (!busy && editor.editingEnabled && playback?.recording != true)
+            dictate(snapshot(), null, clip)
     }
 
     private fun dictate(

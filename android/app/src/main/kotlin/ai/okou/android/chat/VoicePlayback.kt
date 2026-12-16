@@ -41,7 +41,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal class VoicePlayback(val service: VoiceService, val workspace: String) {
+    // A capture owns the same exclusive slot as a player until the microphone is released.
     var active by mutableStateOf<Any?>(null)
+
+    val recording: Boolean
+        get() = active is VoiceCapture
 }
 
 internal val LocalVoicePlayback = staticCompositionLocalOf<VoicePlayback?> { null }
@@ -80,11 +84,12 @@ internal fun VoicePlayer(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { stop() }
     val position = remember(owner, index) { mutableLongStateOf(0L) }
     if (active) {
-        key(owner, index) {
-            val fileId = ids.getOrNull(index)
+        val clipIndex = index
+        key(owner, clipIndex) {
+            val fileId = ids.getOrNull(clipIndex)
             var content by remember { mutableStateOf<ArtifactContent.Media?>(null) }
             var readable by remember { mutableStateOf<File?>(null) }
-            LaunchedWhenInteractive(owner, index) {
+            LaunchedWhenInteractive(owner, clipIndex) {
                 try {
                     if (local != null && withContext(Dispatchers.IO) { local.isFile }) {
                         readable = local
@@ -125,28 +130,32 @@ internal fun VoicePlayer(
             val player = controller.player
             if (player != null) {
                 DisposableEffect(player) {
+                    fun updatePlayback() {
+                        if (playback.active !== owner || index != clipIndex) return
+                        if (player.duration > 0) seconds = ((player.duration + 999) / 1000).toInt()
+                        if (player.playbackState == Player.STATE_ENDED) {
+                            if (clipIndex + 1 < ids.size) {
+                                seconds = null
+                                index = clipIndex + 1
+                            } else {
+                                index = 0
+                                stop()
+                            }
+                        } else if (
+                            !player.playWhenReady && player.playbackState == Player.STATE_READY
+                        ) {
+                            stop()
+                        }
+                    }
                     val listener =
                         object : Player.Listener {
                             override fun onEvents(player: Player, events: Player.Events) {
-                                if (player.duration > 0)
-                                    seconds = ((player.duration + 999) / 1000).toInt()
-                                if (player.playbackState == Player.STATE_ENDED) {
-                                    if (index + 1 < ids.size) {
-                                        seconds = null
-                                        index++
-                                    } else {
-                                        index = 0
-                                        stop()
-                                    }
-                                } else if (
-                                    !player.playWhenReady &&
-                                        player.playbackState == Player.STATE_READY
-                                ) {
-                                    stop()
-                                }
+                                updatePlayback()
                             }
                         }
                     player.addListener(listener)
+                    // Media3 can finish a short clip before this row observes the mounted player.
+                    updatePlayback()
                     onDispose { player.removeListener(listener) }
                 }
             }
@@ -155,12 +164,17 @@ internal fun VoicePlayer(
     IconButton(
         onClick = {
             if (active) stop()
-            else {
+            else if (playback != null && !playback.recording) {
                 failed = false
-                playback?.active = owner
+                playback.active = owner
             }
         },
-        enabled = enabled && playback != null && interactive && (ids.isNotEmpty() || local != null),
+        enabled =
+            enabled &&
+                playback != null &&
+                !playback.recording &&
+                interactive &&
+                (ids.isNotEmpty() || local != null),
         modifier = Modifier.size(48.dp),
     ) {
         Icon(

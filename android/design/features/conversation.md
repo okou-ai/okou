@@ -289,8 +289,11 @@ incomplete-file/legacy references).
 
 Render a valid `voice` part as an inline Material 3 play/pause control with
 a 48dp target. Resolve private access only on play. Play clips in document
-order and stop other voice playback when recording or switching players.
-Pause on backgrounding or leaving the destination. Preserve the surrounding
+order, advancing once per completed clip, then reset to the first clip.
+Starting a recording stops playback and disables voice playback across
+the conversation until capture ends. Resume only on an explicit tap.
+Stop the previous player when switching clips. Pause on backgrounding
+or leaving the destination. Preserve the surrounding
 text and ordinary attachments. Never display clip IDs or signed URLs.
 Conversation share previews use a static voice label without fetching audio.
 

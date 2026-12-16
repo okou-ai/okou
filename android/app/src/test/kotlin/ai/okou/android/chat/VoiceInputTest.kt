@@ -319,23 +319,26 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
         model.open(existing)
         runCurrent()
         val pending = CompletableDeferred<VoiceResult>()
+        val playback = VoicePlayback(Speech(null), model.workspaceStorageKey)
         val voice =
             VoiceInput(
                 ComposerTextController(JournalEditor(TextFieldState()), model, existing),
                 existing.key,
-                Speech(null),
-                null,
+                playback.service,
+                playback,
                 record = { pending.await() },
             ) {
                 error("Interrupted recording must not send")
             }
         voice.start(true)
         runCurrent()
+        assertTrue(playback.recording)
         voice.interrupt()
         pending.complete(VoiceResult(wave, VoiceAction.Send))
         val state =
             model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
         assertTrue(state.canSend(existing))
+        assertFalse(playback.recording)
         advanceUntilIdle()
         val remote = service.drafts.getValue(ServerDraftTarget(existing.threadId))
         val clip = checkNotNull(remote.editableContent()).attachments.single()
