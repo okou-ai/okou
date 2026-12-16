@@ -51,6 +51,7 @@ import {
   it,
   onTestFinished,
   type TestContext,
+  vi,
 } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -671,22 +672,25 @@ describe("connector catalog v4 preparation", () => {
     "cron-connector-catalog-v4-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const manualGrant = (
-        await setupApp({
+      const [app] = await joinAll([
+        setupApp({
           context,
           routes: builtinConnectorsRoutes,
           isolatePg: true,
-        })
-      )(builtinConnectorManualGrantContract);
+        }),
+        // The R2 HTTP fixture needs the real SDK on its first request.
+        vi.importActual("@aws-sdk/client-s3"),
+      ]);
+      const manualGrant = app(builtinConnectorManualGrantContract);
       const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
 
       const fixture = createChatEventsFixture(context);
-      const bdd = createBddApi(context);
-      const actor = bdd.user();
+      const runs = createRunsApi(context);
+      const actor = fixture.bdd.user();
       const owner = publicRunOwner(context, actor);
       fixture.chatCallbacks.acceptChatObjectStorage();
-      fixture.api.acceptStorageDownloads();
-      fixture.api.acceptTelemetryIngest();
+      runs.acceptStorageDownloads();
+      runs.acceptTelemetryIngest();
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
       fixture.chatCallbacks.disableVapid();
       const catalogStorage = useCatalogR2Http();
@@ -696,7 +700,8 @@ describe("connector catalog v4 preparation", () => {
         actor.orgId,
         actor.orgRole,
       );
-      await Promise.all([
+      const [runnerGroup] = await joinAll([
+        runs.configureRunnerGroup(),
         accept(
           manualGrant.connect({
             headers,
@@ -721,20 +726,30 @@ describe("connector catalog v4 preparation", () => {
           }),
           [200],
         ),
-        fixture.api.configureRunnerGroup(),
         owner.run(() => {
-          return bdd.bootstrapLimitedFreeOnboarding(actor);
+          return fixture.bdd.provisionWorkspace(actor);
         }),
       ]);
 
       async function launchAndComplete(prompt: string) {
-        const launched = await owner.run(() => {
-          return fixture.sendChatRun(actor, { prompt, model: null });
+        const sent = await owner.run(() => {
+          return fixture.chat.requestSendEvent(
+            actor,
+            { prompt, model: null, clientEventId: randomUUID() },
+            [201],
+          );
         });
-        const execution = await owner.executionInput(launched.runId);
-        await createWebhookCallbackApi(context).requestAgentComplete(
+        if (sent.status !== 201) {
+          throw new Error("Expected chat send to be accepted");
+        }
+        const execution = await runs.nextReceivedExecution(runnerGroup);
+        owner.rememberExecution(execution.runId, execution.sandboxToken);
+        expect(execution.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(
+          sent.body.threadId,
+        );
+        await fixture.webhooks.requestAgentComplete(
           {
-            runId: launched.runId,
+            runId: execution.runId,
             exitCode: 0,
             completion: {
               cliAgentType:
@@ -743,7 +758,7 @@ describe("connector catalog v4 preparation", () => {
                   : execution.cliAgentType === "codex"
                     ? "codex"
                     : "claude-code",
-              cliAgentSessionId: execution.piSessionId ?? launched.threadId,
+              cliAgentSessionId: execution.piSessionId ?? sent.body.threadId,
               cliAgentSessionHistoryDisposition: "native_only",
               storageOutputs: [],
             },
@@ -754,10 +769,15 @@ describe("connector catalog v4 preparation", () => {
         return execution;
       }
 
+      const rotationConnectors = API_TEST_CONNECTOR_CATALOG.connectors.filter(
+        ({ slug }) => {
+          return slug === "figma" || slug === "reap" || slug === "runtime";
+        },
+      );
       const initialDigest = catalogStorage.registerRelease({
         ...API_TEST_CONNECTOR_CATALOG,
         catalogVersion: `20261205-${randomUUID().slice(0, 8)}`,
-        connectors: API_TEST_CONNECTOR_CATALOG.connectors.filter(({ slug }) => {
+        connectors: rotationConnectors.filter(({ slug }) => {
           return slug !== "runtime";
         }),
       });
@@ -875,7 +895,7 @@ describe("connector catalog v4 preparation", () => {
       const rotatedArtifact = {
         ...API_TEST_CONNECTOR_CATALOG,
         catalogVersion: rotatedVersion,
-        connectors: API_TEST_CONNECTOR_CATALOG.connectors.map((connector) => {
+        connectors: rotationConnectors.map((connector) => {
           if (connector.slug !== "figma") {
             return connector;
           }
