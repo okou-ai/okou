@@ -631,7 +631,6 @@ internal class WorkspacePageMotionTest {
     ) {
         compose.setContent {
             val directory = pane.value == WorkspacePane.ContextualHub
-            SideEffect { activeDetail = directory }
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 WorkspaceTwoPaneLayout(
                     listWidth = null,
@@ -645,11 +644,15 @@ internal class WorkspacePageMotionTest {
                             .background(Color.White)
                             .testTag("motion viewport"),
                     list = { modifier ->
+                        val interactive = LocalDestinationInteractive.current
+                        SideEffect { if (interactive) activeDetail = true }
                         Box(modifier, contentAlignment = Alignment.Center) {
                             Box(Modifier.size(12.dp).background(Color.Blue))
                         }
                     },
                     detail = { modifier ->
+                        val interactive = LocalDestinationInteractive.current
+                        SideEffect { if (interactive) activeDetail = false }
                         Box(modifier, contentAlignment = Alignment.Center) {
                             Box(Modifier.size(12.dp).background(Color.Red))
                         }

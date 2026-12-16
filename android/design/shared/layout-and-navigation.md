@@ -115,14 +115,13 @@ retains Back.
 
 ### Adaptive panel Back
 
-In Chat Options and batch mail review, system Back from a child level
-previews its parent within the same panel. This applies to the phone bottom
-sheet, centered dialog and short-window full-screen dialog. The keyboard has
-first claim on Back. Cancel a drag to keep the current level, scroll,
-selection and focus. Complete the drag to return one level and restore the
-originating control. If the active level changes during the drag, discard
-the gesture. At the root, Back uses the native modal dismissal path and any
-discard confirmation. A write lock keeps the panel open.
+In Chat Options and batch mail review, system Back from a child level returns
+one level within the same panel using its compact pop transition and restores
+the originating control. This applies to the phone bottom sheet, centered dialog
+and short-window full-screen dialog. The keyboard has first claim on Back, and
+any discard confirmation still guards Back. At the root, Back uses the native
+modal dismissal path (including native sheet predictive Back on Android 14 and
+later) and any discard confirmation. A write lock keeps the panel open.
 See [adaptive panel motion](components.md#adaptive-panel-transitions).
 
 ### Primary page transitions
@@ -188,9 +187,8 @@ inside the moving pane. Only a resumed, interactive page may activate
 hosted web content. Keep the current page interactive until the gesture
 completes. On release, finish from the current position.
 On cancellation, return to the original position with the same content,
-focus and scroll state. Retire the gesture and its rewind when either route
-changes or the active page is covered. A page revealed again handles a fresh
-Back action.
+focus and scroll state. Retire the gesture when either route changes or the
+active page is covered. A page revealed again handles a fresh Back action.
 
 When Workspace Search owns Back, contract the toolbar and reveal Home as the
 gesture progresses. Compose Home live on demand, including after reopening
