@@ -4,7 +4,7 @@ use super::super::HOME_PUBLICATION_IO_SLOTS;
 use super::super::fs::{
     PinnedImage, StagingFile, move_noreplace, sparse_copy_pinned, sync_directory,
 };
-use super::super::metadata::HomeImageFileIdentity;
+use super::super::metadata::{HomeImageFileIdentity, LegacyV4MetadataWriteFields};
 use super::*;
 use std::os::unix::fs::MetadataExt;
 use tokio::time::Instant;
@@ -20,6 +20,8 @@ pub(super) struct PublicationProgress {
     copy_target: Option<StagingFile>,
     previous: Option<HomeCacheMetadata>,
     metadata: Option<HomeCacheMetadata>,
+    allocated_bytes: Option<u64>,
+    legacy_write: Option<LegacyV4MetadataWriteFields>,
     metadata_pin: Option<StagingFile>,
     committed: bool,
 }
@@ -227,7 +229,6 @@ impl HomeImageCache {
                 &paths.metadata(),
                 input.profile_name,
                 input.reuse_key,
-                input.working_dir,
                 input.image_size_bytes,
             )
             .await
@@ -553,33 +554,37 @@ impl HomeImageCache {
                     );
                     return Ok(HomeImagePromotionOutcome::SkippedUnpublished);
                 }
+                let observed_allocated = *progress
+                    .allocated_bytes
+                    .get_or_insert_with(|| allocated_bytes(&observed));
                 let metadata = progress.metadata.get_or_insert_with(|| HomeCacheMetadata {
                     format_version: CACHE_FORMAT_VERSION,
                     cache_scope: self.inner.cache_scope.clone(),
                     profile_name: input.profile_name.to_owned(),
-                    rootfs_hash: input.rootfs_hash.to_owned(),
                     reuse_key: input.reuse_key.to_owned(),
-                    working_dir: input.working_dir.to_owned(),
-                    fingerprint_scope: "/home/user".to_owned(),
                     image_generation: generation.clone(),
                     last_completed_at: input.completed_at.to_owned(),
-                    last_used_at: local_timestamp(),
-                    last_terminal_status: input.terminal_status,
-                    home_trust: HomeTrust::Clean,
-                    logical_image_size_bytes: input.image_size_bytes,
-                    allocated_bytes: allocated_bytes(&observed),
                     current_image: image.pin.identity(),
-                    drive_layout: HOME_DRIVE_LAYOUT.to_owned(),
                     storage_fingerprints: filter_storage_fingerprints_for_home(
                         input.storage_fingerprints,
                     ),
-                    state: HomeCacheEntryState::Current,
                 });
+                let legacy_write =
+                    progress
+                        .legacy_write
+                        .get_or_insert_with(|| LegacyV4MetadataWriteFields {
+                            rootfs_hash: input.rootfs_hash.to_owned(),
+                            working_dir: input.working_dir.to_owned(),
+                            last_used_at: local_timestamp(),
+                            last_terminal_status: input.terminal_status,
+                            allocated_bytes: observed_allocated,
+                        });
                 image.pin.validate_path(&candidate)?;
                 self.write_metadata_with_progress(
                     input.cache_key,
                     input.run_id,
-                    metadata.clone(),
+                    metadata,
+                    legacy_write,
                     &mut progress.metadata_pin,
                 )
                 .await?;
@@ -602,10 +607,7 @@ impl HomeImageCache {
                 HomeObservationOutcome::Published,
                 "synced_commit",
                 Some(&generation),
-                progress
-                    .metadata
-                    .as_ref()
-                    .map(|metadata| metadata.allocated_bytes),
+                progress.allocated_bytes,
             );
             return Ok(HomeImagePromotionOutcome::Promoted);
         }
@@ -640,7 +642,7 @@ impl HomeImageCache {
         if let Some(previous) = &progress.previous
             && let Some(old) = paths.image(&previous.image_generation)
             && old != candidate
-            && let Ok(pin) = PinnedImage::open(&old, previous.logical_image_size_bytes)
+            && let Ok(pin) = PinnedImage::open(&old, previous.current_image.len)
             && pin.identity() == previous.current_image
             && pin.validate_path(&old).is_ok()
         {

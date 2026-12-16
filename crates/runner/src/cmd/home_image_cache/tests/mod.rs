@@ -238,6 +238,27 @@ fn list_displays_full_rootfs_identity_without_fingerprints_or_history() {
     assert!(text.contains(&format!("rootfs={}", "a".repeat(64))));
 }
 
+#[test]
+fn list_sorts_reusable_entries_by_last_completed_at_when_last_used_at_is_absent() {
+    let mut inspection = test_inspection();
+    let older = HomeImageCacheInspectionEntry {
+        cache_key: "c".repeat(64),
+        last_completed_at: Some("2026-06-01T15:17:08.716Z".into()),
+        last_used_at: None,
+        ..inspection.entries[0].clone()
+    };
+    let newer = HomeImageCacheInspectionEntry {
+        cache_key: "d".repeat(64),
+        last_completed_at: Some("2026-06-03T15:17:08.716Z".into()),
+        last_used_at: None,
+        ..inspection.entries[0].clone()
+    };
+    inspection.entries = vec![older, newer];
+    let output = list_output(inspection, None);
+    assert_eq!(output.entries[0].cache_key, "d".repeat(64));
+    assert_eq!(output.entries[1].cache_key, "c".repeat(64));
+}
+
 #[tokio::test]
 async fn home_image_cache_gc_cleans_shared_cache_root() {
     let dir = tempfile::tempdir().unwrap();
