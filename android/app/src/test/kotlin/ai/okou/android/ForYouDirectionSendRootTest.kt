@@ -13,12 +13,15 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -41,6 +44,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -338,6 +342,48 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         input
             .assertTextContains(SUGGESTION_NOTE)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, selection))
+        compose.onNodeWithContentDescription("notes.txt").assertIsDisplayed()
+        assertTrue(sentRequests().isEmpty())
+    }
+
+    @Test
+    fun stagedDirectionFileOpensInRouteAndReturnsWithoutStealingEditorFocus() {
+        openFeed()
+        openDirection("Personal chat")
+        input.assertIsFocused()
+        input.performTextInput(SUGGESTION_NOTE)
+        addUploadedAttachment()
+        val caret = TextRange(12, 12)
+        input.performTextInputSelection(caret)
+
+        compose.onNodeWithContentDescription("notes.txt").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_preview_title"), 10_000)
+        awaitText("Interview notes")
+        assertTrue(
+            "Expected For You draft preview in detail route rather than Dialog",
+            compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty(),
+        )
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            val composer = checkNotNull(session.uiState.value.ready?.composer)
+            val visit = checkNotNull(composer.draftPreviewVisit)
+            assertFalse(visit.inModal)
+            assertFalse(visit.restoreKeyboard)
+        }
+
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
+        awaitDestination("Personal chat")
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            val composer = checkNotNull(session.uiState.value.ready?.composer)
+            assertNull(composer.draftPreviewVisit)
+            assertNull(composer.draftPreviewReturn)
+        }
+        input
+            .assertIsNotFocused()
+            .assertTextContains(SUGGESTION_NOTE)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, caret))
         compose.onNodeWithContentDescription("notes.txt").assertIsDisplayed()
         assertTrue(sentRequests().isEmpty())
     }

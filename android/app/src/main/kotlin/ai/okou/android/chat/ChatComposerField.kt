@@ -866,6 +866,10 @@ internal fun ChatComposerField(
         model.draftPreviewVisit?.takeIf {
             it.targetKey == target.key && it.draftKey == draftKey
         }
+    val draftPreviewReturn =
+        model.draftPreviewReturn?.takeIf {
+            it.targetKey == target.key && it.draftKey == draftKey
+        }
     LaunchedWhenInteractive(model.draftPreviewReturn, target.key, draftKey, dismissOverlaysToken) {
         if (dismissOverlaysToken > 0) {
             model.consumeDraftPreviewReturn(target.key, draftKey)
@@ -908,7 +912,15 @@ internal fun ChatComposerField(
         editorFocus.requestFocus()
     }
     LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft) {
-        if (focusOnOpen && hasDraft && editAvailable && uploadedAttachmentReturn == null) {
+        if (
+            focusOnOpen &&
+                hasDraft &&
+                editAvailable &&
+                uploadedAttachmentReturn == null &&
+                draftPreviewReturn == null &&
+                returnImage == null &&
+                !restoreKeyboard
+        ) {
             withFrameNanos {}
             editorFocus.requestFocus()
             keyboard?.show()
