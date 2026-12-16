@@ -1308,57 +1308,6 @@ function validateTemplateInjections<
   return validated;
 }
 
-function validateHeaderInjections(args: {
-  readonly raw: readonly CustomConnectorHeaderInjection[];
-  readonly fields: readonly CustomConnectorField[];
-  readonly authMode: CustomConnectorAuthMode;
-  readonly connectorKind: CustomConnectorRow["kind"];
-}): readonly CustomConnectorHeaderInjection[] | BadRequestResponse {
-  return validateTemplateInjections({
-    raw: args.raw,
-    fields: args.fields,
-    authMode: args.authMode,
-    label: "Header",
-    normaliseName: (rawName) => {
-      const name = validateHeaderName(rawName);
-      if (isBadRequest(name)) {
-        return name;
-      }
-      const dedupeKey = name.toLowerCase();
-      if (
-        args.connectorKind === "mcp" &&
-        (dedupeKey.startsWith("mcp-") ||
-          MCP_PROTECTED_HEADER_NAMES.includes(dedupeKey))
-      ) {
-        return badRequestMessage(
-          `MCP custom connector cannot inject protected header: ${name}`,
-        );
-      }
-      return { name, dedupeKey };
-    },
-  });
-}
-
-function validateQueryInjections(args: {
-  readonly raw: readonly CustomConnectorQueryInjection[];
-  readonly fields: readonly CustomConnectorField[];
-  readonly authMode: CustomConnectorAuthMode;
-}): readonly CustomConnectorQueryInjection[] | BadRequestResponse {
-  return validateTemplateInjections({
-    raw: args.raw,
-    fields: args.fields,
-    authMode: args.authMode,
-    label: "Query",
-    normaliseName: (rawName) => {
-      const name = rawName.trim();
-      if (name.length === 0 || name.length > 128) {
-        return badRequestMessage("Query injection names must be 1-128 chars");
-      }
-      return { name, dedupeKey: name };
-    },
-  });
-}
-
 function validateOAuth2Endpoint(
   raw: string,
   label: string,
@@ -1612,19 +1561,44 @@ function validateDefinition(
     return authMode;
   }
 
-  const headerInjections = validateHeaderInjections({
+  const headerInjections = validateTemplateInjections({
     raw: input.headerInjections,
     fields,
     authMode,
-    connectorKind: input.kind,
+    label: "Header",
+    normaliseName: (rawName) => {
+      const name = validateHeaderName(rawName);
+      if (isBadRequest(name)) {
+        return name;
+      }
+      const dedupeKey = name.toLowerCase();
+      if (
+        input.kind === "mcp" &&
+        (dedupeKey.startsWith("mcp-") ||
+          MCP_PROTECTED_HEADER_NAMES.includes(dedupeKey))
+      ) {
+        return badRequestMessage(
+          `MCP custom connector cannot inject protected header: ${name}`,
+        );
+      }
+      return { name, dedupeKey };
+    },
   });
   if (isBadRequest(headerInjections)) {
     return headerInjections;
   }
-  const queryInjections = validateQueryInjections({
+  const queryInjections = validateTemplateInjections({
     raw: input.queryInjections,
     fields,
     authMode,
+    label: "Query",
+    normaliseName: (rawName) => {
+      const name = rawName.trim();
+      if (name.length === 0 || name.length > 128) {
+        return badRequestMessage("Query injection names must be 1-128 chars");
+      }
+      return { name, dedupeKey: name };
+    },
   });
   if (isBadRequest(queryInjections)) {
     return queryInjections;

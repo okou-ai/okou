@@ -3292,28 +3292,6 @@ export async function applyBrowserUseUserAction(
   return operation.value;
 }
 
-async function tryCloseRestoredBrowserSeed(
-  cdpUrl: string,
-  window: BrowserUseWindowCandidate,
-  signal: AbortSignal,
-) {
-  await bestEffort(
-    withBrowserUseDeadlineSocket(cdpUrl, signal, async (socket, deadline) => {
-      if (
-        (await nativeWindowForTarget(socket, window.targetId, deadline)) ===
-        window.primaryWindowId
-      ) {
-        await socket.send(
-          "Target.closeTarget",
-          { targetId: window.targetId },
-          deadline,
-        );
-      }
-    }),
-    signal,
-  );
-}
-
 export async function restoreBrowserUseWindowTabUrls(
   connection: BrowserUseNativeConnection,
   window: BrowserUseWindowCandidate,
@@ -3353,7 +3331,25 @@ export async function restoreBrowserUseWindowTabUrls(
     },
   );
   // The restored URLs are ready; blank-seed cleanup cannot undo that result.
-  await tryCloseRestoredBrowserSeed(connection.cdpUrl, window, signal);
+  await bestEffort(
+    withBrowserUseDeadlineSocket(
+      connection.cdpUrl,
+      signal,
+      async (socket, deadline) => {
+        if (
+          (await nativeWindowForTarget(socket, window.targetId, deadline)) ===
+          window.primaryWindowId
+        ) {
+          await socket.send(
+            "Target.closeTarget",
+            { targetId: window.targetId },
+            deadline,
+          );
+        }
+      },
+    ),
+    signal,
+  );
 }
 
 /** Residual native windows are reclaimed when the physical Browser stops. */

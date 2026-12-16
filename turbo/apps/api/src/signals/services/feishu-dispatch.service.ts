@@ -404,16 +404,6 @@ export function feishuMessageReceivedCondition(installationId: string) {
   );
 }
 
-const publishFeishuDisconnect$ = command(
-  async ({ set }, args: ConnectedCommandArgs) => {
-    await set(publishFeishuOrgChanged$, {
-      orgId: args.installation.orgId,
-      ownerUserId: args.installation.ownerUserId,
-      additionalUserIds: [args.connection.userId],
-    });
-  },
-);
-
 const handleDisconnectCommand$ = command(async function handleDisconnectCommand(
   { set },
   args: ConnectedCommandArgs,
@@ -432,7 +422,11 @@ const handleDisconnectCommand$ = command(async function handleDisconnectCommand(
     }),
   );
   signal.throwIfAborted();
-  await set(publishFeishuDisconnect$, args);
+  await set(publishFeishuOrgChanged$, {
+    orgId: args.installation.orgId,
+    ownerUserId: args.installation.ownerUserId,
+    additionalUserIds: [args.connection.userId],
+  });
   signal.throwIfAborted();
   await set(
     replyNotice$,

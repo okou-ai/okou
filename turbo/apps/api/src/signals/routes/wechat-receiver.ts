@@ -6,7 +6,7 @@ import { wechatUpdatesSchema } from "@okouai/api-contracts/contracts/wechat-prot
 import { wechatConnections } from "@okouai/db/schema/wechat";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
-import { verifyWechatGatewaySignature } from "../../lib/wechat-gateway-verification";
+import { verifyTimestampedHmacHex } from "../../lib/signed-token";
 import { request$ } from "../context/hono";
 import { writeDb$ } from "../external/db";
 import {
@@ -25,12 +25,12 @@ const authenticatedBody$ = computed(async (get) => {
   if (
     raw.length > 2_100_000 ||
     !secret ||
-    !verifyWechatGatewaySignature(
+    !verifyTimestampedHmacHex({
       secret,
-      req.raw.headers.get("x-wechat-timestamp"),
-      req.raw.headers.get("x-wechat-signature"),
-      raw,
-    )
+      timestamp: req.raw.headers.get("x-wechat-timestamp"),
+      signature: req.raw.headers.get("x-wechat-signature"),
+      body: raw,
+    })
   ) {
     return null;
   }

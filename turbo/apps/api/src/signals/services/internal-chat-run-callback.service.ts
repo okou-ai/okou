@@ -66,18 +66,14 @@ import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
 import {
   publishChatIndicatorsChangedSafely,
-  publishThreadListChangedSafely,
+  publishThreadListChanged,
 } from "../external/realtime";
 import { settle, settleIncludingAbort, tapError } from "../utils";
 import type { AgentPhoneDeliveryTarget } from "./agentphone-chat-callback-payload";
 import { createAgentPhoneQueuedDelivery } from "./agentphone-queued-launch-context.service";
 import { integrationCompletionFallbackEventIdForRun } from "./assistant-event-id";
 import { loadCompletedRunOutput$ } from "./chat-event-row-read.service";
-import {
-  assistantErrorEventInsertSql,
-  runCompletionMarkerInsertSql,
-  integrationCompletionFallbackInsertSql,
-} from "./chat-event.service";
+import { chatEventInsertSql } from "./chat-event.service";
 import type { ChatQueueHeadContext } from "./chat-queue-run-assembly";
 import type {
   QueuedUserMessage,
@@ -245,7 +241,7 @@ const finalizeTerminalChatEvent$ = command(
       },
       signal,
     );
-    await publishThreadListChangedSafely({
+    await publishThreadListChanged({
       userId: args.userId,
       orgId: args.orgId,
     });
@@ -290,7 +286,25 @@ const insertAssistantErrorEvent$ = command(
       parseRawRows(
         chatEventCommandResultSchema,
         await database.execute(
-          assistantErrorEventInsertSql(input, displayErrorMessage),
+          chatEventInsertSql(
+            {
+              chatThreadId: input.threadId,
+              eventType:
+                input.lifecycleEvent === "failed"
+                  ? "run.failed"
+                  : "run.cancelled",
+              content: displayErrorMessage,
+              runId: input.runId,
+              ...(input.lifecycleEvent === "failed"
+                ? {
+                    failureReason: normalizeRunFailureReason(
+                      input.failureReason,
+                    ),
+                  }
+                : {}),
+            },
+            "run-lifecycle",
+          ),
         ),
       )[0] ?? null;
     signal.throwIfAborted();
@@ -361,11 +375,17 @@ const insertRunCompletionMarker$ = command(
         parseRawRows(
           chatEventCommandResultSchema,
           await tx.execute(
-            integrationCompletionFallbackInsertSql(eventId, {
-              runId: args.runId,
-              threadId: args.threadId,
-              createdAt: markerCreatedAt,
-            }),
+            chatEventInsertSql(
+              {
+                id: eventId,
+                chatThreadId: args.threadId,
+                eventType: "output.message",
+                content: "Task completed successfully.",
+                runId: args.runId,
+                createdAt: markerCreatedAt,
+              },
+              "id",
+            ),
           ),
         )[0] ?? null;
       if (insertedFallback) {
@@ -387,7 +407,18 @@ const insertRunCompletionMarker$ = command(
     const marker =
       parseRawRows(
         chatEventCommandResultSchema,
-        await tx.execute(runCompletionMarkerInsertSql(args, markerCreatedAt)),
+        await tx.execute(
+          chatEventInsertSql(
+            {
+              chatThreadId: args.threadId,
+              eventType: "run.completed",
+              content: null,
+              runId: args.runId,
+              createdAt: markerCreatedAt,
+            },
+            "run-lifecycle",
+          ),
+        ),
       )[0] ?? null;
     signal.throwIfAborted();
     if (!marker) {

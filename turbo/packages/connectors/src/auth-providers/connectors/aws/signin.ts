@@ -168,59 +168,7 @@ export function buildAwsSigninAuthorizationUrl(args: {
   return `${awsSigninAuthorizeUrl(args.providerState.signinRegion)}?${params.toString()}`;
 }
 
-export async function exchangeAwsSigninAuthorizationCode(
-  args: {
-    readonly clientId: string;
-    readonly signinRegion: string;
-    readonly code: string;
-    readonly codeVerifier: string;
-    readonly dpopKey: string;
-    readonly redirectUri: string;
-  },
-  signal: AbortSignal,
-): Promise<AwsSigninTokenResult> {
-  return await fetchAwsSigninToken(
-    {
-      signinRegion: args.signinRegion,
-      operation: "exchange",
-      dpopKey: args.dpopKey,
-      body: {
-        clientId: args.clientId,
-        grantType: "authorization_code",
-        code: args.code,
-        codeVerifier: args.codeVerifier,
-        redirectUri: args.redirectUri,
-      },
-    },
-    signal,
-  );
-}
-
-export async function refreshAwsSigninToken(
-  args: {
-    readonly clientId: string;
-    readonly signinRegion: string;
-    readonly refreshToken: string;
-    readonly dpopKey: string;
-  },
-  signal: AbortSignal,
-): Promise<AwsSigninTokenResult> {
-  return await fetchAwsSigninToken(
-    {
-      signinRegion: args.signinRegion,
-      operation: "refresh",
-      dpopKey: args.dpopKey,
-      body: {
-        clientId: args.clientId,
-        grantType: "refresh_token",
-        refreshToken: args.refreshToken,
-      },
-    },
-    signal,
-  );
-}
-
-async function fetchAwsSigninToken(
+export async function fetchAwsSigninToken(
   args: {
     readonly signinRegion: string;
     readonly operation: "exchange" | "refresh";

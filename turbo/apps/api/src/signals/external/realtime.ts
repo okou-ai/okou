@@ -16,7 +16,6 @@ import {
   computerUsePipeWakeEvent,
   computerUseWorkspacesChangedEvent,
   workspacesChangedEvent,
-  workspaceSkillsChangedEvent,
   type RealtimeSubscription,
   type BrowserSessionChangedPayload,
   type SessionOutputDelta,
@@ -229,7 +228,7 @@ function getUserOrgChannelName(userId: string, orgId: string): string {
   return `user-org:${userId}:${orgId}`;
 }
 
-function getBuiltInGenerationEventName(generationId: string): string {
+export function getBuiltInGenerationEventName(generationId: string): string {
   return `built-in-generation:${generationId}`;
 }
 
@@ -593,7 +592,7 @@ export async function publishSessionOutputDelta(
   await ablyClient().channels.get(channelName).publish(delta.runId, delta);
 }
 
-function publishChatDatabaseSignal(
+export function publishChatDatabaseSignal(
   target: { readonly userId: string; readonly orgId: string },
   topic: string,
   payload: unknown = null,
@@ -628,20 +627,6 @@ export function publishWorkspacesChangedSafely(target: {
   readonly orgId: string;
 }): Promise<void> {
   return publishChatDatabaseSignal(target, workspacesChangedEvent);
-}
-
-export function publishWorkspaceSkillsChangedSafely(
-  target: {
-    readonly userId: string;
-    readonly orgId: string;
-  },
-  workspaceId?: string,
-): Promise<void> {
-  return publishChatDatabaseSignal(
-    target,
-    workspaceSkillsChangedEvent,
-    workspaceId ? { workspaceId } : null,
-  );
 }
 
 /**
@@ -706,13 +691,6 @@ export function publishThreadListChanged(target: {
   readonly orgId: string;
 }): Promise<void> {
   return publishChatDatabaseSignal(target, "threadListChanged");
-}
-
-export function publishThreadListChangedSafely(target: {
-  readonly userId: string;
-  readonly orgId: string;
-}): Promise<void> {
-  return publishThreadListChanged(target);
 }
 
 /**
@@ -788,68 +766,6 @@ export function publishChatThreadDetailChangedSafely(
 }
 
 /**
- * Notify the chat message background sync that a new row was appended. It
- * refreshes IndexedDB and forwards newly fetched rows into visible threads, so
- * derived UI state (e.g. rendered chat messages) updates live.
- *
- * `syncThroughSeqId` is an optional watermark for the last row appended by the
- * publishing mutation. Clients that have already cached that sequence can
- * skip a delayed duplicate notification. Omit it when the batch boundary is
- * not known; payload-less events retain the unconditional catch-up behavior.
- *
- * Best-effort: a failed publish must not fail the mutation that triggered it.
- */
-export function publishChatThreadMessageCreatedSafely(args: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly threadId: string;
-  readonly syncThroughSeqId?: number;
-}): Promise<void> {
-  return publishChatDatabaseSignal(
-    args,
-    `chatThreadMessageCreated:${args.threadId}`,
-    args.syncThroughSeqId === undefined
-      ? null
-      : { syncThroughSeqId: args.syncThroughSeqId },
-  );
-}
-
-/**
- * Notify open clients that settled usage for a chat thread changed (after run
- * completion or late usage settlement). Payload is intentionally empty — the
- * client re-fetches authoritative usage via `POST /api/chat-threads/:id/usage`.
- */
-export function publishChatThreadUsageChangedSafely(args: {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly threadId: string;
-}): Promise<void> {
-  return publishChatDatabaseSignal(
-    args,
-    `chatThreadUsageChanged:${args.threadId}`,
-  );
-}
-
-/**
- * Notify a chat thread's UI that its linked automation set changed (created,
- * deleted, enabled, or disabled). The chat-thread header automation menu
- * subscribes to this topic and refetches its thread-scoped list.
- *
- * Best-effort: a failed publish must not fail the automation mutation that
- * triggers it. Payload is intentionally empty — the client re-fetches the
- * authoritative list on any delivery.
- */
-export function publishChatThreadAutomationsChangedSafely(
-  userId: string,
-  threadId: string,
-): Promise<void> {
-  return publishUserSignal(
-    [userId],
-    `chatThreadAutomationsChanged:${threadId}`,
-  );
-}
-
-/**
  * Notify the user's chat threads that their connector permission grants
  * changed (allowed or denied from any client: chat permission card,
  * permission-allow page, or settings dialog). Chat threads subscribe to this
@@ -904,33 +820,6 @@ export function publishBrowserSessionChangedSafely(
 ): Promise<void> {
   const payload: BrowserSessionChangedPayload = browser;
   return publishUserSignal([userId], "browserSessionChanged", payload);
-}
-
-/**
- * Notify a chat thread's UI that its visible workflow set changed. The slash
- * workflow composer subscribes to this topic and refetches the authoritative
- * agent-scoped workflow list.
- *
- * Best-effort: a failed publish must not fail the workflow mutation that
- * triggers it.
- */
-export function publishChatThreadWorkflowsChangedSafely(
-  userId: string,
-  threadId: string,
-): Promise<void> {
-  return publishUserSignal([userId], `chatThreadWorkflowsChanged:${threadId}`);
-}
-
-export function publishBuiltInGenerationChanged(
-  userId: string,
-  generationId: string,
-  payload: unknown,
-): Promise<void> {
-  return publishUserSignal(
-    [userId],
-    getBuiltInGenerationEventName(generationId),
-    payload,
-  );
 }
 
 /** Bound the provider operation itself; the durable job owns retries and cancellation. */

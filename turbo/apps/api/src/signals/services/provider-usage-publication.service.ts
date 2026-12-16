@@ -39,30 +39,6 @@ function sortUsageEventsByKey(events: readonly UsageEventInput[]) {
   });
 }
 
-function billableRunnerEventsFromJwt(
-  events: readonly UsageEventInput[],
-  billing: {
-    readonly modelBillable: boolean;
-    readonly modelUsageProvider: string | null;
-  },
-) {
-  return sortUsageEventsByKey(
-    events
-      .filter((event) => {
-        return (
-          event.quantity > 0 &&
-          (event.kind !== "model" || billing.modelBillable)
-        );
-      })
-      .map((event) => {
-        if (event.kind !== "model" || billing.modelUsageProvider === null) {
-          return event;
-        }
-        return { ...event, provider: billing.modelUsageProvider };
-      }),
-  );
-}
-
 /**
  * Records runner usage directly from sandbox JWT billing claims without a Run
  * lookup.
@@ -71,10 +47,20 @@ export const recordRunnerUsageBatch$ = command(
   async ({ set }, args: RunnerUsageBatch, signal: AbortSignal) => {
     const db = set(writeDb$);
     signal.throwIfAborted();
-    const events = billableRunnerEventsFromJwt(args.events, {
-      modelBillable: args.modelBillable,
-      modelUsageProvider: args.modelUsageProvider,
-    });
+    const events = sortUsageEventsByKey(
+      args.events
+        .filter((event) => {
+          return (
+            event.quantity > 0 && (event.kind !== "model" || args.modelBillable)
+          );
+        })
+        .map((event) => {
+          if (event.kind !== "model" || args.modelUsageProvider === null) {
+            return event;
+          }
+          return { ...event, provider: args.modelUsageProvider };
+        }),
+    );
 
     if (events.length === 0) {
       return;

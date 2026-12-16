@@ -128,23 +128,6 @@ function missingPermissionGroups(
   });
 }
 
-function allBatchPermissionsAllowed(
-  descriptor: PermissionBatchActionDescriptor,
-  grants: readonly PlatformUserPermissionGrant[],
-  metadata: readonly PlatformConnectorPermissionMetadata[],
-): boolean {
-  return descriptor.items.every((item) => {
-    const entry = metadata.find((candidate) => {
-      return candidate.connectorSlug === item.connectorSlug;
-    });
-    return Boolean(
-      entry &&
-      resolveUserPermissionGrantPolicy(grants, entry, item.permission) ===
-        "allow",
-    );
-  });
-}
-
 function mergeBatchAcknowledgements(
   groups: ReturnType<typeof missingPermissionGroups>,
   previous: readonly PlatformUserPermissionGrant[],
@@ -241,7 +224,21 @@ function createBatchSaveCommand(
         }
         acknowledged = mergeBatchAcknowledgements(groups, grants, saved);
       }
-      if (!allBatchPermissionsAllowed(descriptor, acknowledged, metadata)) {
+      if (
+        !descriptor.items.every((item) => {
+          const entry = metadata.find((candidate) => {
+            return candidate.connectorSlug === item.connectorSlug;
+          });
+          return Boolean(
+            entry &&
+            resolveUserPermissionGrantPolicy(
+              acknowledged,
+              entry,
+              item.permission,
+            ) === "allow",
+          );
+        })
+      ) {
         throw new Error(
           "Batch permission response does not allow the requested permissions",
         );

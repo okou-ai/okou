@@ -7,9 +7,8 @@ import type {
 import {
   buildAwsSigninAuthorizationUrl,
   createAwsExternalCodeProviderState,
-  exchangeAwsSigninAuthorizationCode,
+  fetchAwsSigninToken,
   parseAwsSigninVerificationCode,
-  refreshAwsSigninToken,
 } from "./signin";
 import { getAwsCallerIdentity, type AwsCallerIdentity } from "./sts";
 
@@ -51,14 +50,18 @@ function createAwsExternalCodeGrantProvider(): ExternalCodeConnectorAuthProvider
         verificationCode: args.code,
         expectedState: providerState.state,
       });
-      const token = await exchangeAwsSigninAuthorizationCode(
+      const token = await fetchAwsSigninToken(
         {
-          clientId: args.authClient.clientId,
           signinRegion: providerState.signinRegion,
-          code: verificationCode.code,
-          codeVerifier: providerState.codeVerifier,
+          operation: "exchange",
           dpopKey: providerState.dpopKey,
-          redirectUri: providerState.redirectUri,
+          body: {
+            clientId: args.authClient.clientId,
+            grantType: "authorization_code",
+            code: verificationCode.code,
+            codeVerifier: providerState.codeVerifier,
+            redirectUri: providerState.redirectUri,
+          },
         },
         signal,
       );
@@ -94,12 +97,16 @@ function createAwsRefreshTokenAccessProvider(): RefreshTokenAccessProvider<
   return {
     kind: "refresh-token",
     refresh: async (args, signal: AbortSignal) => {
-      const token = await refreshAwsSigninToken(
+      const token = await fetchAwsSigninToken(
         {
-          clientId: args.authClient.clientId,
           signinRegion: args.inputs.signinRegion,
-          refreshToken: args.inputs.refreshToken,
+          operation: "refresh",
           dpopKey: args.inputs.dpopKey,
+          body: {
+            clientId: args.authClient.clientId,
+            grantType: "refresh_token",
+            refreshToken: args.inputs.refreshToken,
+          },
         },
         signal,
       );

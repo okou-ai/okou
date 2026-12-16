@@ -2065,18 +2065,6 @@ function validatedMigrationSubscriptionRoot(
   return root ?? null;
 }
 
-// The caller checks cancellation after ownership validation, as before.
-const readMigrationSubscriptionRoot$ = command(
-  async ({ get }, migration: MigrationRow) => {
-    const [root] = await get(db$)
-      .select()
-      .from(usagePackSubscriptions)
-      .where(migrationSubscriptionRootWhere(migration))
-      .limit(1);
-    return validatedMigrationSubscriptionRoot(migration, root);
-  },
-);
-
 function migrationPlanRootConversion(
   migration: MigrationRow,
   existing: typeof usagePackSubscriptions.$inferSelect,
@@ -3093,18 +3081,6 @@ function migrationRecurringDuration(
   );
 }
 
-function targetMigrationConfigurationItems(
-  subscription: StripeSubscription,
-  stripePlanPriceId: string,
-  selections: readonly { readonly stripePriceId: string }[],
-): StripeSchedulePhaseItemParam[] {
-  return usagePackScheduleTargetItems(
-    subscription,
-    packageQuantities(selections),
-    { targetPlanPriceId: stripePlanPriceId, dropLegacyPlanPrices: true },
-  );
-}
-
 function migrationScheduleConfiguration(
   migration: MigrationRow,
   stripePlanPriceId: string,
@@ -3116,10 +3092,10 @@ function migrationScheduleConfiguration(
     subscription,
     period: migrationPeriod(legacyItem),
     nextDuration: migrationRecurringDuration(legacyItem),
-    nextItems: targetMigrationConfigurationItems(
+    nextItems: usagePackScheduleTargetItems(
       subscription,
-      stripePlanPriceId,
-      selections,
+      packageQuantities(selections),
+      { targetPlanPriceId: stripePlanPriceId, dropLegacyPlanPrices: true },
     ),
   });
 }
@@ -3507,8 +3483,13 @@ export const handleUsagePackMigrationInvoicePaid$ = command(
       return { handled: false, orgId: null };
     }
     if (migration.status === "completed") {
-      const root = await set(readMigrationSubscriptionRoot$, migration);
+      const [rootRow] = await db
+        .select()
+        .from(usagePackSubscriptions)
+        .where(migrationSubscriptionRootWhere(migration))
+        .limit(1);
       signal.throwIfAborted();
+      const root = validatedMigrationSubscriptionRoot(migration, rootRow);
       if (!root) {
         throw new Error(
           `Completed usage pack migration ${migration.id} lost correlation`,

@@ -15,10 +15,7 @@ import {
   type FirewallPolicyValue,
 } from "@okouai/connectors/firewall-types";
 
-import type {
-  ConnectorCatalogArtifact,
-  ConnectorCatalogArtifactConnector,
-} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { ConnectorCatalogArtifactConnector } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   connectorCatalogFirewallConfig,
   deriveConnectorCatalogFirewallBaseUrls,
@@ -541,18 +538,6 @@ function acceptedEntryRoutingMetadata(
   });
   entry.routingMetadata = routingMetadata;
   return routingMetadata;
-}
-
-export function createAcceptedConnectorServerFirewallCatalog(args: {
-  readonly artifact: Pick<ConnectorCatalogArtifact, "connectors">;
-  readonly runtimeMethodsForSlug: (
-    connectorSlug: ConnectorSlug,
-  ) => readonly ConnectorAuthMethodRuntimeConfig[];
-}): ConnectorServerFirewallCatalog {
-  return createAcceptedConnectorServerFirewallCatalogFromConnectors({
-    connectors: args.artifact.connectors,
-    runtimeMethodsForSlug: args.runtimeMethodsForSlug,
-  });
 }
 
 export function createAcceptedConnectorServerFirewallCatalogFromConnectors(args: {

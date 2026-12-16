@@ -7,7 +7,7 @@ import {
   preparePdfAssets,
 } from "../../lib/message-pdf/assets.ts";
 import { parseMessagePdfTree } from "../../lib/message-pdf/document.ts";
-import { generateMarkdownDocxBlob } from "../../lib/markdown-docx.ts";
+import { runDocumentExportWorker } from "../../lib/message-pdf/worker-client.ts";
 import { generateMessagePdfBlob } from "../../lib/message-pdf/index.ts";
 import { authenticatedWebFile } from "../../lib/message-url.ts";
 import { fetchResource } from "../../lib/resource-fetch.ts";
@@ -184,10 +184,15 @@ export const downloadMarkdownArtifact$ = command(
             signal,
             htmlPreview ? documentUrl : baseUrl,
           )
-        : await generateMarkdownDocxBlob(
-            source,
-            await preparePdfAssets(tree, imageUrls, signal),
-            baseUrl,
+        : await runDocumentExportWorker(
+            {
+              kind: "docx",
+              input: {
+                source,
+                assets: await preparePdfAssets(tree, imageUrls, signal),
+                baseUrl,
+              },
+            },
             signal,
           );
     triggerBlobDownload(

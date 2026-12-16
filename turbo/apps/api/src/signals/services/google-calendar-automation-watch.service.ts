@@ -41,7 +41,6 @@ import {
   googleCalendarFetchJson,
   googleWatchFetchNoContent,
   hasEnabledWorkflowAutomationConsumer$,
-  type GoogleWatchResult,
 } from "./google-watch-http.service";
 import { resolveGoogleCalendarAccess$ } from "./automation-connector-access.service";
 import { db$, writeDb$ } from "../external/db";
@@ -234,33 +233,6 @@ function watchExpirationDate(
     return new Date(millis);
   }
   return new Date(currentTime.getTime() + WATCH_TTL_SECONDS * 1000);
-}
-
-async function watchCalendarEvents(
-  args: {
-    readonly accessToken: string;
-    readonly calendarId: string;
-    readonly channelId: string;
-    readonly channelToken: string;
-  },
-  signal: AbortSignal,
-): Promise<GoogleWatchResult<zInfer<typeof calendarWatchResponseSchema>>> {
-  return await googleCalendarFetchJson(
-    calendarWatchResponseSchema,
-    args.accessToken,
-    `${calendarEventsUrl(args.calendarId)}/watch`,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        id: args.channelId,
-        type: "web_hook",
-        address: googleCalendarWebhookUrl(),
-        token: args.channelToken,
-        params: { ttl: String(WATCH_TTL_SECONDS) },
-      }),
-    },
-    signal,
-  );
 }
 
 async function probeExactCalendarTarget(
@@ -965,8 +937,20 @@ async function prepareCalendarWatchCandidate(
 
   const channelId = randomUUID();
   const channelToken = mintChannelToken();
-  const watch = await watchCalendarEvents(
-    { ...target, channelId, channelToken },
+  const watch = await googleCalendarFetchJson(
+    calendarWatchResponseSchema,
+    target.accessToken,
+    `${calendarEventsUrl(target.calendarId)}/watch`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        id: channelId,
+        type: "web_hook",
+        address: googleCalendarWebhookUrl(),
+        token: channelToken,
+        params: { ttl: String(WATCH_TTL_SECONDS) },
+      }),
+    },
     signal,
   );
   signal.throwIfAborted();

@@ -7,9 +7,11 @@ import {
   type ApiErrorKey,
 } from "@okouai/api-contracts/contracts/errors";
 import {
+  DISCORD_GATEWAY_MAX_CLOCK_SKEW_SECONDS,
   DISCORD_GATEWAY_SIGNATURE_HEADER,
   DISCORD_GATEWAY_TIMESTAMP_HEADER,
   discordGatewayEnvelopeSchema,
+  discordGatewaySigningPayload,
   type DiscordGatewayEnvelope,
 } from "@okouai/api-contracts/contracts/discord-gateway";
 
@@ -20,7 +22,7 @@ import {
   isDiscordUserMessage,
   type DiscordMessageCreate,
 } from "../../lib/discord-gateway-event";
-import { verifyDiscordGatewaySignature } from "../../lib/discord-gateway-verification";
+import { verifyTimestampedHmacHex } from "../../lib/signed-token";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { request$ } from "../context/hono";
@@ -230,11 +232,14 @@ export const handleDiscordGateway$ = command(
       return gatewayError("PAYLOAD_TOO_LARGE", "Gateway body is too large");
     }
     if (
-      !verifyDiscordGatewaySignature({
+      !verifyTimestampedHmacHex({
         secret: config.gatewaySecret,
         timestamp: request.raw.headers.get(DISCORD_GATEWAY_TIMESTAMP_HEADER),
         signature: request.raw.headers.get(DISCORD_GATEWAY_SIGNATURE_HEADER),
         body,
+        maxSkewSeconds: DISCORD_GATEWAY_MAX_CLOCK_SKEW_SECONDS,
+        payload: discordGatewaySigningPayload,
+        caseInsensitiveHex: true,
       })
     ) {
       return gatewayError("UNAUTHORIZED", "Invalid Gateway signature");

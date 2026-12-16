@@ -108,7 +108,7 @@ import {
 } from "../../lib/db-structured-result";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
-import { publishChatThreadAutomationsChangedSafely } from "../external/realtime";
+import { publishUserSignal } from "../external/realtime";
 import {
   bestEffort,
   isValidTimeZone,
@@ -2076,13 +2076,6 @@ const prepareGmailEventConfigForPersist$ = command(
     };
   },
 );
-const deleteFailedEventAutomation$ = command(
-  async ({ set }, automationId: string): Promise<void> => {
-    await set(writeDb$)
-      .delete(workflowAutomations)
-      .where(eq(workflowAutomations.id, automationId));
-  },
-);
 
 type CreatedAutomationWatchPlan =
   | {
@@ -2143,7 +2136,9 @@ const ensureCreatedAutomationWatch$ = command(
     const { watchPlan } = args;
     const isGoogleMeet = watchPlan.kind === "google-meet";
     const rollback = async (reconcile: boolean): Promise<void> => {
-      await set(deleteFailedEventAutomation$, args.summary.id);
+      await set(writeDb$)
+        .delete(workflowAutomations)
+        .where(eq(workflowAutomations.id, args.summary.id));
       if (!reconcile) {
         return;
       }
@@ -2850,7 +2845,10 @@ async function publishThreadBoundWorkflowAutomationChanged(
   if (chatThreadId === null) {
     return;
   }
-  await publishChatThreadAutomationsChangedSafely(userId, chatThreadId);
+  await publishUserSignal(
+    [userId],
+    `chatThreadAutomationsChanged:${chatThreadId}`,
+  );
 }
 
 export const loadOwnedAutomation$ = command(

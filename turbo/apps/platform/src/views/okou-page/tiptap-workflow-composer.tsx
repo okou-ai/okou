@@ -775,24 +775,6 @@ function suggestionRowScrollTarget(
   return rows.workflows[index - rows.headCount];
 }
 
-function suggestionNavigationOrder(
-  count: number,
-  reversed: boolean,
-  overviewActionCount: number | null,
-): readonly number[] {
-  return Array.from({ length: count }, (_, visualIndex) => {
-    // The desktop overview reads workflows from most recent to least recent,
-    // then actions in their anchored order below them. On narrow screens it
-    // reads actions then workflows top-down, so callers pass null there.
-    if (overviewActionCount !== null) {
-      return visualIndex < count - overviewActionCount
-        ? overviewActionCount + visualIndex
-        : count - visualIndex - 1;
-    }
-    return reversed ? count - visualIndex - 1 : visualIndex;
-  });
-}
-
 function scrollSuggestionRowIntoView(
   index: number,
   rows: SuggestionRows,
@@ -873,13 +855,22 @@ function useComposerSuggestionMenu({
     workflowActions: workflowOverview && workflowsExpanded,
     chatThreads,
   });
+  const rowCount = suggestionRowCount(rows);
+  const overviewActionCount =
+    reversedSuggestions && workflowOverview ? rows.headCount : null;
   const suggestionOrder =
     actionsOverview?.order ??
-    suggestionNavigationOrder(
-      suggestionRowCount(rows),
-      reversedSuggestions,
-      reversedSuggestions && workflowOverview ? rows.headCount : null,
-    );
+    Array.from({ length: rowCount }, (_, visualIndex) => {
+      // The desktop overview reads workflows from most recent to least recent,
+      // then actions in their anchored order below them. On narrow screens it
+      // reads actions then workflows top-down, so callers pass null there.
+      if (overviewActionCount !== null) {
+        return visualIndex < rowCount - overviewActionCount
+          ? overviewActionCount + visualIndex
+          : rowCount - visualIndex - 1;
+      }
+      return reversedSuggestions ? rowCount - visualIndex - 1 : visualIndex;
+    });
 
   function selectSuggestion(index: number): void {
     if (actionsOverview) {

@@ -10,7 +10,10 @@ import type { BuiltInGenerationResponse } from "@okouai/api-contracts/contracts/
 
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishBuiltInGenerationChanged } from "../external/realtime";
+import {
+  getBuiltInGenerationEventName,
+  publishUserSignal,
+} from "../external/realtime";
 import { artifactFileReference } from "./private-artifact-storage.service";
 import { freeImageQuotas } from "@okouai/db/schema/free-image-quota";
 
@@ -324,7 +327,11 @@ function isStuckBuiltInGenerationJob(
 
 async function publishJobSafely(job: BuiltInGenerationJobRow): Promise<void> {
   const payload = serializeBuiltInGenerationJob(job);
-  await publishBuiltInGenerationChanged(job.userId, job.id, payload);
+  await publishUserSignal(
+    [job.userId],
+    getBuiltInGenerationEventName(job.id),
+    payload,
+  );
 }
 
 export const createImageGenerationJob$ = command(

@@ -1,19 +1,14 @@
-import type { BuiltinConnectorBrief } from "@okouai/api-contracts/contracts/connected-connectors";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { PublicConnectorCatalogPermissionDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
-import {
-  connectorCatalogRuntimeColumns,
-  materializeConnectorCatalogDisplayRow,
-} from "./connector-catalog-columns";
+import { connectorCatalogRuntimeColumns } from "./connector-catalog-columns";
 import { computed, type Computed } from "ccstate";
 import { db$ } from "../external/db";
 import type { ConnectorFeatureStates } from "./connector-catalog-feature-states";
 import {
-  connectorBriefsFromSource,
   ExternalConnectorCatalogUnavailableError,
   publicConnectorCatalogPermissionDetailFromSource,
 } from "./connector-catalog-external-reader.service";
@@ -25,35 +20,6 @@ import {
 
 export function isConnectorCatalogUnavailableError(error: unknown): boolean {
   return error instanceof ExternalConnectorCatalogUnavailableError;
-}
-
-export function connectorBriefsFromRows(args: {
-  readonly rows: readonly {
-    readonly current: {
-      readonly schemaVersion: number;
-      readonly hash: string;
-    };
-    readonly entry:
-      Parameters<typeof materializeConnectorCatalogDisplayRow>[0] | null;
-  }[];
-  readonly featureStates: ConnectorFeatureStates;
-  readonly connectorSlugs: readonly ConnectorSlug[];
-}): readonly BuiltinConnectorBrief[] {
-  return connectorBriefsFromSource({
-    catalog: connectorCatalogSlugSourceFromRows(
-      args.rows.map((row) => {
-        return {
-          current: row.current,
-          entry:
-            row.entry === null
-              ? null
-              : materializeConnectorCatalogDisplayRow(row.entry),
-        };
-      }),
-      args.connectorSlugs,
-    ),
-    featureStates: args.featureStates,
-  });
 }
 
 export function publicConnectorCatalogPermissionDetail(

@@ -248,19 +248,6 @@ const revokedMemberRunSchema = object({
   releasedOrgId: string().nullable(),
 });
 
-function releasedMemberRunSlots(
-  runs: readonly {
-    readonly runId: string;
-    readonly releasedOrgId: string | null;
-  }[],
-): readonly ReleasedRunSlot[] {
-  return runs.flatMap((run) => {
-    return run.releasedOrgId === null
-      ? []
-      : [{ runId: run.runId, orgId: run.releasedOrgId }];
-  });
-}
-
 const commitOrgMemberRunRevocation$ = command(
   async (
     { set },
@@ -286,7 +273,13 @@ async function notifyRevokedOrgMemberRuns(
   onSlotsReleased: (slots: readonly ReleasedRunSlot[]) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  onSlotsReleased(releasedMemberRunSlots(cancelled));
+  onSlotsReleased(
+    cancelled.flatMap((run) => {
+      return run.releasedOrgId === null
+        ? []
+        : [{ runId: run.runId, orgId: run.releasedOrgId }];
+    }),
+  );
   signal.throwIfAborted();
   await joinAll([
     publishBrowserInvalidationsForRuns(cancelled, null, signal),

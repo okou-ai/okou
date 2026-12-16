@@ -113,7 +113,7 @@ import {
   type ProjectFirstInputDestination,
 } from "@okouai/api-contracts/contracts/chat-event-send";
 import { waitUntil } from "../context/wait-until";
-import { publishThreadListChangedSafely } from "../external/realtime";
+import { publishThreadListChanged } from "../external/realtime";
 import {
   bestEffort,
   joinAll,
@@ -2292,7 +2292,7 @@ const publishEnqueuedNormalSend$ = command(
       signal,
     );
     signal.throwIfAborted();
-    await publishThreadListChangedSafely({
+    await publishThreadListChanged({
       userId: args.userId,
       orgId: args.orgId,
     });

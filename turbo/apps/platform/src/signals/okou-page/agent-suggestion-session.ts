@@ -536,26 +536,17 @@ export const settleAgentSuggestion$ = command(
   },
 );
 
-/**
- * Updates a handled card's row in place. A row the member already closed, or
- * one from an earlier visit, stays closed.
- */
-const updateSettledSuggestion$ = command(
-  ({ get, set }, entry: AgentSuggestionEntry, outcome: SuggestionOutcome) => {
+/** Links a sent card's row to the thread its send published. */
+export const linkAgentSuggestionThread$ = command(
+  ({ get, set }, entry: AgentSuggestionEntry, threadId: string) => {
     const session = get(session$);
+    const outcome: SuggestionOutcome = { type: "sent", threadId };
     set(
       session.settled$,
       get(session.settled$).map((candidate) => {
         return candidate.entry === entry ? { entry, outcome } : candidate;
       }),
     );
-  },
-);
-
-/** Links a sent card's row to the thread its send published. */
-export const linkAgentSuggestionThread$ = command(
-  ({ set }, entry: AgentSuggestionEntry, threadId: string) => {
-    set(updateSettledSuggestion$, entry, { type: "sent", threadId });
   },
 );
 

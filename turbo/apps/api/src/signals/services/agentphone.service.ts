@@ -1219,17 +1219,6 @@ const handleAgentPhoneCommandIfPresent$ = command(
   },
 );
 
-function agentPhoneChatMessageId(args: {
-  readonly event: AgentPhoneMessageEvent;
-  readonly userLinkId: string;
-  readonly rootMessageId: string;
-}): string {
-  return uuidv5(
-    [args.userLinkId, args.rootMessageId, args.event.messageId].join(":"),
-    AGENTPHONE_CHAT_MESSAGE_ID_NAMESPACE,
-  );
-}
-
 function agentPhoneInputFiles(
   event: AgentPhoneMessageEvent,
   userLinkId: string,
@@ -1298,11 +1287,10 @@ const persistAgentPhoneChatMessage$ = command(
     );
     signal.throwIfAborted();
 
-    const chatEventId = agentPhoneChatMessageId({
-      event: args.event,
-      userLinkId: args.userLink.id,
-      rootMessageId: args.rootMessageId,
-    });
+    const chatEventId = uuidv5(
+      [args.userLink.id, args.rootMessageId, args.event.messageId].join(":"),
+      AGENTPHONE_CHAT_MESSAGE_ID_NAMESPACE,
+    );
     const assets = await set(
       materializeIntegrationInputAssets$,
       {

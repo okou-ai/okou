@@ -35,10 +35,7 @@ import {
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
-import {
-  publishThreadListChanged,
-  publishThreadListChangedSafely,
-} from "../external/realtime";
+import { publishThreadListChanged } from "../external/realtime";
 import { settle } from "../utils";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
@@ -451,7 +448,6 @@ export interface ChannelChatThreadCommit {
     readonly userId: string;
     readonly orgId: string;
   };
-  readonly propagateThreadListError?: boolean;
 }
 
 export const publishCommittedChannelChatThread$ = command(
@@ -473,11 +469,7 @@ export const publishCommittedChannelChatThread$ = command(
       signal,
     );
     const owner = { userId: args.userId, orgId: args.orgId };
-    if (args.propagateThreadListError) {
-      await publishThreadListChanged(owner);
-    } else {
-      await publishThreadListChangedSafely(owner);
-    }
+    await publishThreadListChanged(owner);
     signal.throwIfAborted();
     await set(
       publishCommittedChatThreadEvents$,

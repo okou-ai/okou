@@ -31,14 +31,16 @@ import { queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { builtinConnectorAccountSlugs } from "../services/connector-account-lifecycle.service";
-import { connectorCatalogDisplayColumns } from "../services/connector-catalog-columns";
 import {
-  connectorBriefsFromRows,
-  isConnectorCatalogUnavailableError,
-} from "../services/connector-catalog-reader.service";
+  connectorCatalogDisplayColumns,
+  materializeConnectorCatalogDisplayRow,
+} from "../services/connector-catalog-columns";
+import { connectorBriefsFromSource } from "../services/connector-catalog-external-reader.service";
+import { isConnectorCatalogUnavailableError } from "../services/connector-catalog-reader.service";
 import {
   connectorCatalogCurrentWhere,
   connectorCatalogSlugJoin,
+  connectorCatalogSlugSourceFromRows,
 } from "../services/connector-catalog-slug-source.service";
 import { effectiveCustomConnectorPermissionBundleRef } from "../services/feishu-custom-connector-permissions";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
@@ -86,10 +88,20 @@ function connectedConnectorBriefs(
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
       .where(connectorCatalogCurrentWhere());
-    return connectorBriefsFromRows({
-      rows,
+    return connectorBriefsFromSource({
+      catalog: connectorCatalogSlugSourceFromRows(
+        rows.map((row) => {
+          return {
+            current: row.current,
+            entry:
+              row.entry === null
+                ? null
+                : materializeConnectorCatalogDisplayRow(row.entry),
+          };
+        }),
+        slugs,
+      ),
       featureStates: getAllFeatureStates(context),
-      connectorSlugs: slugs,
     });
   });
   const customBriefs$ = computed(async (get) => {

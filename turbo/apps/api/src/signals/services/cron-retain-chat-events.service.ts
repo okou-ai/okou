@@ -86,31 +86,6 @@ const cutoffRowSchema = object({
   cutoff: pgTimestampWithoutTimezoneToDateSchema,
 });
 
-const scanPage$ = command(
-  async (
-    { get },
-    args: {
-      readonly cutoff: string;
-      readonly after?: { readonly createdAt: string; readonly id: string };
-    },
-  ): Promise<readonly ScannedEvent[]> => {
-    const db = get(db$);
-    return await db
-      .select(retentionEventRowSelection())
-      .from(chatEvents)
-      .where(
-        and(
-          lt(chatEvents.createdAt, sql`${args.cutoff}::timestamp`),
-          args.after === undefined
-            ? undefined
-            : sql`(${chatEvents.createdAt}, ${chatEvents.id}) > (${args.after.createdAt}::timestamp, ${args.after.id}::uuid)`,
-        ),
-      )
-      .orderBy(asc(chatEvents.createdAt), asc(chatEvents.id))
-      .limit(CHAT_EVENT_RETENTION_SCAN_LIMIT);
-  },
-);
-
 const readInputRevocations$ = command(
   async (
     { get },
@@ -328,7 +303,7 @@ const loadRetentionScanStart$ = command(async ({ get }) => {
 
 const retainChatEventPage$ = command(
   async (
-    { set },
+    { get, set },
     signal: AbortSignal,
   ): Promise<Omit<ChatEventRetentionStats, "durationMs">> => {
     const { cutoffDate, cutoff, key, cursor } = await set(
@@ -340,12 +315,19 @@ const retainChatEventPage$ = command(
       cursor === undefined ||
       currentTime.getTime() - cursor.sweepStartedAt.getTime() >=
         CHAT_EVENT_RETENTION_SWEEP_RESTART_MS;
-    const events = await set(scanPage$, {
-      cutoff,
-      after: sweepRestarted
-        ? undefined
-        : { createdAt: cursor.lastCreatedAt, id: cursor.lastEventId },
-    });
+    const events: readonly ScannedEvent[] = await get(db$)
+      .select(retentionEventRowSelection())
+      .from(chatEvents)
+      .where(
+        and(
+          lt(chatEvents.createdAt, sql`${cutoff}::timestamp`),
+          sweepRestarted
+            ? undefined
+            : sql`(${chatEvents.createdAt}, ${chatEvents.id}) > (${cursor.lastCreatedAt}::timestamp, ${cursor.lastEventId}::uuid)`,
+        ),
+      )
+      .orderBy(asc(chatEvents.createdAt), asc(chatEvents.id))
+      .limit(CHAT_EVENT_RETENTION_SCAN_LIMIT);
     signal.throwIfAborted();
     const reasons: ReadonlyMap<string, SkipReason | null> =
       events.length === 0 ? new Map() : await set(classify$, events);

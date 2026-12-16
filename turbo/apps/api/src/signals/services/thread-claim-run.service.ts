@@ -90,7 +90,7 @@ import { recordTemplateUsage } from "../../lib/template-usage-log";
 import { monotonicNow, now, nowDate, nowDateSql } from "../../lib/time";
 import {
   publishChatIndicatorsChangedSafely,
-  publishThreadListChangedSafely,
+  publishThreadListChanged,
 } from "../external/realtime";
 
 import { getOfficialTelegramBotConfig } from "../external/telegram-official";
@@ -784,7 +784,7 @@ export function createThreadClaimRunObjects(
         signal,
       );
       signal.throwIfAborted();
-      await publishThreadListChangedSafely({
+      await publishThreadListChanged({
         userId: head.userId,
         orgId: head.orgId,
       });

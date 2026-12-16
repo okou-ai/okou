@@ -161,14 +161,14 @@ async function switchModel(
     effort === undefined
       ? undefined
       : parseChatEffort(effort, { models, model });
-  const updated = await updateChatThreadModelSelection({
+  await updateChatThreadModelSelection({
     threadId,
     model,
     ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
   });
 
   console.log(chalk.green("✓ Chat model updated"));
-  console.log(chalk.dim(`  Thread: ${updated.threadId}`));
+  console.log(chalk.dim(`  Thread: ${threadId}`));
   console.log(
     chalk.dim(
       `  Model:  ${formatModelSelection(models, model)}${reasoningEffort ? ` · effort ${reasoningEffort}` : ""}`,

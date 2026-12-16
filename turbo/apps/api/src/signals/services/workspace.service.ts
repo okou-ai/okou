@@ -10,10 +10,11 @@ import { projects } from "@okouai/db/schema/project";
 import { workspaces } from "@okouai/db/schema/workspace";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
+import { workspaceSkillsChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import {
+  publishChatDatabaseSignal,
   publishComputerUseWorkspacesChangedSafely,
   publishWorkspacesChangedSafely,
-  publishWorkspaceSkillsChangedSafely,
 } from "../external/realtime";
 
 export function defaultWorkspaceName(rawPath: string): string {
@@ -605,9 +606,10 @@ export const syncOwnedSkills$ = command(
           .where(eq(computerUseHosts.id, existing.id))
           .returning({ revision: computerUseHosts.personalSkillsRevision });
     signal.throwIfAborted();
-    await publishWorkspaceSkillsChangedSafely(
+    await publishChatDatabaseSignal(
       { userId: args.userId, orgId: args.orgId },
-      isWorkspace ? existing.id : undefined,
+      workspaceSkillsChangedEvent,
+      isWorkspace && existing.id ? { workspaceId: existing.id } : null,
     );
     signal.throwIfAborted();
     return {

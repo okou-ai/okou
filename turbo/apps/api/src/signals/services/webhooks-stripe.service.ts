@@ -1686,7 +1686,7 @@ const bindStripeCustomerFromMetadata$ = command(
     );
     const rows = await db
       .with(metadata, entitlement)
-      .select({ orgId: metadata.orgId, tier: metadata.tier })
+      .select({ orgId: metadata.orgId })
       .from(metadata);
     const bound = rows.length > 0;
     if (bound) {

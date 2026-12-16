@@ -127,23 +127,6 @@ export function catalogModelReasoningEffort(
   return catalogRouteDefaultEffort(catalog, model, providerType);
 }
 
-/**
- * Whether the Codex Fast (`priority`) tier is offered for a model on the
- * selected route.
- */
-export function isCatalogFastServiceTierSupported(
-  catalog: ModelCatalog,
-  model: string | null | undefined,
-  providerType?: string | null,
-): boolean {
-  return isCatalogCodexServiceTierSupported(
-    catalog,
-    model,
-    "fast",
-    providerType,
-  );
-}
-
 export function isCatalogCodexServiceTierSupported(
   catalog: ModelCatalog,
   model: string | null | undefined,

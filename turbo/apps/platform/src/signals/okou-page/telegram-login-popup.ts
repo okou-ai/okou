@@ -46,40 +46,6 @@ function telegramAuthUrls(options: TelegramLoginOptions, operationId: string) {
   return { callbackUrl, authUrl };
 }
 
-function watchTelegramTab(
-  {
-    tab,
-    expiresAt,
-    isDisposed,
-    interrupt,
-    deliver,
-  }: {
-    tab: Window;
-    expiresAt: number;
-    isDisposed: () => boolean;
-    interrupt: () => void;
-    deliver: () => void;
-  },
-  signal: AbortSignal,
-) {
-  setLoop(
-    () => {
-      if (isDisposed()) {
-        return true;
-      }
-      if (tab.closed || now() >= expiresAt) {
-        interrupt();
-        return true;
-      }
-      deliver();
-      return false;
-    },
-    500,
-    signal,
-    { testIntervalMs: 10 },
-  );
-}
-
 function telegramSender(
   tab: Window,
   origin: string,
@@ -187,17 +153,21 @@ export function requestTelegramAuth(
   window.addEventListener("message", receive);
   signal.addEventListener("abort", interrupt, { once: true });
   tab.location.href = authUrl.toString();
-  watchTelegramTab(
-    {
-      tab,
-      expiresAt,
-      isDisposed: () => {
-        return disposed;
-      },
-      interrupt,
-      deliver,
+  setLoop(
+    () => {
+      if (disposed) {
+        return true;
+      }
+      if (tab.closed || now() >= expiresAt) {
+        interrupt();
+        return true;
+      }
+      deliver();
+      return false;
     },
+    500,
     signal,
+    { testIntervalMs: 10 },
   );
 
   return {

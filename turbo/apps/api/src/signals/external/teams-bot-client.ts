@@ -1157,24 +1157,6 @@ export function fetchTeamsChannelMessages(
   );
 }
 
-function fetchTeamsChatMessages(
-  args: {
-    readonly tenantId: string;
-    readonly chatId: string;
-    readonly limit: number;
-  },
-  signal: AbortSignal,
-): Promise<FetchTeamsGraphMessagesResult> {
-  return fetchTeamsGraphMessages(
-    {
-      tenantId: args.tenantId,
-      url: teamsGraphChatMessagesUrl(args),
-      reverse: true,
-    },
-    signal,
-  );
-}
-
 export async function fetchTeamsPersonalChatMessages(
   args: {
     readonly tenantId: string;
@@ -1221,11 +1203,14 @@ export async function fetchTeamsPersonalChatMessages(
   if (chatResult.data.chatType !== "oneOnOne") {
     return teamsApiError(404, "Microsoft Teams personal chat not found");
   }
-  return await fetchTeamsChatMessages(
+  return await fetchTeamsGraphMessages(
     {
       tenantId: args.tenantId,
-      chatId: chatResult.data.id,
-      limit: args.limit,
+      url: teamsGraphChatMessagesUrl({
+        chatId: chatResult.data.id,
+        limit: args.limit,
+      }),
+      reverse: true,
     },
     signal,
   );

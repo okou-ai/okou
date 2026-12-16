@@ -48,7 +48,6 @@ import {
   readConnectorResolver$,
   type ConnectorActionMethodResolution,
   type ConnectorActionResolver,
-  type ResolvedConnectorActionMethod,
 } from "./connector-action-resolver.service";
 import {
   type PreparedBuiltinConnectorTokenConnection,
@@ -569,27 +568,6 @@ type CompleteClaimedSessionArgs = PollClaimedSessionArgs & {
   readonly result: OAuthDeviceAuthCompleteResultBase;
 };
 
-function deviceAuthRejection(
-  args: CompleteClaimedSessionArgs,
-  result: {
-    readonly status: Parameters<typeof connectorConnectionWriteRejection>[0];
-  },
-) {
-  return terminalDeviceAuthClaimMutation(
-    {
-      sessionId: args.session.id,
-      claimStartedAt: args.claimStartedAt,
-      result: {
-        status: "error",
-        error: "connector_account_rejected",
-        errorDescription: connectorConnectionWriteRejection(result.status)
-          .message,
-      },
-    },
-    nowDate(),
-  );
-}
-
 const finalizeDeviceAuthConnection$ = command(
   async (
     { set },
@@ -633,7 +611,18 @@ const rejectDeviceAuthConnection$ = command(
     status: Parameters<typeof connectorConnectionWriteRejection>[0],
     signal: AbortSignal,
   ): Promise<PollSuccess> => {
-    const mutation = deviceAuthRejection(args, { status });
+    const mutation = terminalDeviceAuthClaimMutation(
+      {
+        sessionId: args.session.id,
+        claimStartedAt: args.claimStartedAt,
+        result: {
+          status: "error",
+          error: "connector_account_rejected",
+          errorDescription: connectorConnectionWriteRejection(status).message,
+        },
+      },
+      nowDate(),
+    );
     const db = set(writeDb$);
     const query = deviceAuthRejectedPublicationSql(
       args.prepared.orgId,
@@ -744,34 +733,6 @@ const completeClaimedSession$ = command(
           ? publication.publication.getStartedTaskEventId
           : null,
     };
-  },
-);
-
-const completedDeviceSessionResponse$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly session: BuiltinConnectorDeviceAuthSessionRow;
-      readonly method: ResolvedConnectorActionMethod;
-    },
-    signal: AbortSignal,
-  ) => {
-    const connector = await set(
-      readCompletedBuiltinAuthSessionConnector$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        completedConnectorId: args.session.completedConnectorId,
-        method: args.method,
-        missingIdMessage:
-          "Completed OAuth device session is missing its connector ID",
-        notFoundMessage: "Completed OAuth connector not found",
-      },
-      signal,
-    );
-    return completedDeviceAuthResponse(connector);
   },
 );
 
@@ -1103,11 +1064,20 @@ export const pollBuiltinConnectorOauthDeviceAuthSession$ = command(
     }
 
     if (session.status === "complete") {
-      return await set(
-        completedDeviceSessionResponse$,
-        { ...args, session, method: resolvedMethod },
+      const connector = await set(
+        readCompletedBuiltinAuthSessionConnector$,
+        {
+          orgId: args.orgId,
+          userId: args.userId,
+          completedConnectorId: session.completedConnectorId,
+          method: resolvedMethod,
+          missingIdMessage:
+            "Completed OAuth device session is missing its connector ID",
+          notFoundMessage: "Completed OAuth connector not found",
+        },
         signal,
       );
+      return completedDeviceAuthResponse(connector);
     }
 
     if (

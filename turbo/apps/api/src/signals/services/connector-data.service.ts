@@ -312,22 +312,6 @@ async function settleConnectorCatalogSnapshot(
   return null;
 }
 
-/**
- * External catalog availability must not turn persisted connector reads or
- * local cleanup into server failures. Callers use a missing snapshot to skip
- * runtime-dependent presentation and provider revocation only.
- */
-export const readStoredBuiltinConnectorRuntimeSnapshot$ = command(
-  async (
-    { get },
-    connectorSlugs: readonly ConnectorSlug[],
-  ): Promise<ConnectorRuntimeSelection | null> => {
-    return await settleConnectorCatalogSnapshot(
-      readConnectorRuntimeSlugSnapshot(get(db$), connectorSlugs),
-    );
-  },
-);
-
 function parseOauthScopes(value: string | null): string[] | null {
   return value ? oauthScopesSchema.parse(JSON.parse(value)) : null;
 }
@@ -435,12 +419,25 @@ async function finalizeConnectorStateChangeAfterCommit(
 ): Promise<void> {
   let postCommitAbort = args.postCommitAbort;
   if (args.pendingTokenRevoke) {
+    const pending = args.pendingTokenRevoke;
+    // Provider revocation is best-effort; local cleanup still owns visible state.
     const revoked = await settleIncludingAbort(
-      revokePendingConnectorToken(
-        {
-          pending: args.pendingTokenRevoke,
-        },
-        signal,
+      bestEffort(
+        revokeConnectorAuthMethodAccessTokenWithMethod(
+          {
+            connectorSlug: pending.runtimeMethod.connectorSlug,
+            authMethodId: pending.runtimeMethod.authMethodId,
+            method: pending.runtimeMethod.method,
+            readEnv: optionalEnv,
+            loadInputs: () => {
+              return decryptConnectorRevokeInputs({
+                encryptedInputs: pending.encryptedInputs,
+                featureSwitchContext: pending.featureSwitchContext,
+              });
+            },
+          },
+          signal,
+        ),
       ),
     );
     if (!revoked.ok) {
@@ -707,31 +704,6 @@ async function decryptConnectorRevokeInputs(args: {
   return inputs;
 }
 
-async function revokePendingConnectorToken(
-  args: {
-    readonly pending: PendingBuiltinConnectorTokenRevoke;
-  },
-  signal: AbortSignal,
-): Promise<void> {
-  // Provider revocation is best-effort; local cleanup still owns visible state.
-  await bestEffort(
-    revokeConnectorAuthMethodAccessTokenWithMethod(
-      {
-        connectorSlug: args.pending.runtimeMethod.connectorSlug,
-        authMethodId: args.pending.runtimeMethod.authMethodId,
-        method: args.pending.runtimeMethod.method,
-        readEnv: optionalEnv,
-        loadInputs: () => {
-          return decryptConnectorRevokeInputs({
-            encryptedInputs: args.pending.encryptedInputs,
-            featureSwitchContext: args.pending.featureSwitchContext,
-          });
-        },
-      },
-      signal,
-    ),
-  );
-}
 type DeleteBuiltinConnectorLocalStateResult =
   | "missing"
   | {
@@ -780,9 +752,9 @@ const prepareBuiltinConnectorLocalDeletion$ = command(
     args: DeleteBuiltinConnectorLocalStateArgs,
     signal: AbortSignal,
   ) => {
-    const snapshot = await set(readStoredBuiltinConnectorRuntimeSnapshot$, [
-      args.connectorSlug,
-    ]);
+    const snapshot = await settleConnectorCatalogSnapshot(
+      readConnectorRuntimeSlugSnapshot(get(db$), [args.connectorSlug]),
+    );
     signal.throwIfAborted();
     const featureSwitchContext =
       snapshot === null

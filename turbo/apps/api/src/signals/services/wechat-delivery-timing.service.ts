@@ -1,5 +1,4 @@
 import { env } from "../../lib/env";
-import { monotonicNow } from "../../lib/time";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 
 /** Content-free milestones join ingress to provider acknowledgement by input event. */
@@ -30,22 +29,5 @@ export function recordWechatDeliveryPhase(args: {
       operation_id: args.operationId,
       chunk_index: args.chunkIndex,
     },
-  });
-}
-
-/** Emit only after the accepted input commits; replays have no new receive event. */
-export function recordWechatMessageReceived(
-  inputEventId: string,
-  chatThreadId: string,
-  timestamp: string,
-  startedAt: number,
-): void {
-  recordWechatDeliveryPhase({
-    phase: "message_received",
-    inputEventId,
-    chatThreadId,
-    timestamp,
-    durationMs: monotonicNow() - startedAt,
-    success: true,
   });
 }
