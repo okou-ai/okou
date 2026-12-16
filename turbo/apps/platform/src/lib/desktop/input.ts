@@ -347,7 +347,7 @@ export function desktopInput(
       active = enabled;
       canvas.tabIndex = enabled ? 0 : -1;
       canvas.style.touchAction = enabled ? "none" : "auto";
-      canvas.style.cursor = enabled && !localCursor ? "none" : "default";
+      canvas.style.cursor = "default";
       if (!active) {
         release();
         clearCursor();
