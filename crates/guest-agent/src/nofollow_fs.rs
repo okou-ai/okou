@@ -30,7 +30,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 #[cfg(target_os = "linux")]
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(target_os = "linux")]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
 use rustix::fs::{AtFlags, RawDir, SeekFrom, StatxFlags};
@@ -86,7 +86,7 @@ impl Dir {
     }
 
     pub(crate) fn read_dir(&self) -> io::Result<fs::ReadDir> {
-        fs::read_dir(format!("/proc/self/fd/{}", self.0.as_raw_fd()))
+        fs::read_dir(proc_fd_path(&self.0))
     }
 
     pub(crate) fn try_clone(&self) -> io::Result<Self> {
@@ -414,6 +414,11 @@ impl Dir {
         }
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn proc_fd_path(file: &File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
 }
 
 #[cfg(target_os = "linux")]
