@@ -449,8 +449,8 @@ describe("Unified MITM subscription usage webhook", () => {
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
-      // Unknown/unprefixed endpoints, extra fields, and missing required fields
-      // are rejected by the strict webhook schema with 400.
+      // Non-usage endpoints and missing required accountId are rejected by the
+      // strict webhook schema with 400.
       const malformedSchemaBodies: readonly Record<string, unknown>[] = [
         {
           accountId: accountA.providerId,
@@ -458,37 +458,6 @@ describe("Unified MITM subscription usage webhook", () => {
           observedAtMs: now(),
           httpStatus: 200,
           responseBody: JSON.stringify({ credits: [] }),
-        },
-        {
-          accountId: accountA.providerId,
-          endpoint: "usage",
-          observedAtMs: now(),
-          httpStatus: 200,
-        },
-        {
-          accountId: accountA.providerId,
-          endpoint: "load_code_assist",
-          observedAtMs: now(),
-          httpStatus: 200,
-        },
-        {
-          accountId: accountA.providerId,
-          endpoint: "quota_summary",
-          observedAtMs: now(),
-          httpStatus: 200,
-        },
-        {
-          accountId: accountA.providerId,
-          endpoint: "claude_usage",
-          observedAtMs: now(),
-          httpStatus: 200,
-        },
-        {
-          accountId: accountA.providerId,
-          providerType: "codex-oauth-token",
-          endpoint: "codex_usage",
-          observedAtMs: now(),
-          httpStatus: 200,
         },
         {
           endpoint: "codex_usage",

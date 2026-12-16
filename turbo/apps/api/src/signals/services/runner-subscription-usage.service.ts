@@ -510,11 +510,7 @@ const persistUsageObservation$ = command(
         attempt === 0
           ? initialAccount
           : await set(loadConnectedProviderAccount$, scope, signal);
-      if (
-        !account ||
-        account.needsReconnect ||
-        shouldIgnoreRunObservation(account, parsed, nowMs)
-      ) {
+      if (!account || shouldIgnoreRunObservation(account, parsed, nowMs)) {
         return { status: "ignored" };
       }
 
@@ -601,26 +597,29 @@ export const publishSubscriptionUsageWebhook$ = command(
     }
 
     const providerType = ENDPOINT_PROVIDER_TYPES[args.body.endpoint];
-    const [eligible, featureSwitchContext] = await Promise.all([
-      set(
-        loadEligibleRunAccount$,
-        {
-          firewallAuth: args.auth,
-          providerType,
-          accountId: args.body.accountId,
-        },
-        signal,
-      ),
-      set(
-        loadUserFeatureSwitchContext$,
-        args.auth.orgId,
-        args.auth.userId,
-        signal,
-      ),
-    ]);
-    signal.throwIfAborted();
+    const eligible = await set(
+      loadEligibleRunAccount$,
+      {
+        firewallAuth: args.auth,
+        providerType,
+        accountId: args.body.accountId,
+      },
+      signal,
+    );
     if (
       !eligible ||
+      shouldIgnoreRunObservation(eligible.account, parsed, nowMs)
+    ) {
+      return { status: "ignored" };
+    }
+
+    const featureSwitchContext = await set(
+      loadUserFeatureSwitchContext$,
+      eligible.scope.orgId,
+      eligible.scope.userId,
+      signal,
+    );
+    if (
       !isFeatureEnabled(
         FeatureSwitchKey.SandboxSubscriptionUsage,
         featureSwitchContext,

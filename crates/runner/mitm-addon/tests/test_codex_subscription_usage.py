@@ -175,8 +175,8 @@ async def test_forwards_compact_json_response_body_with_firewall_token() -> None
     url, auth_header, body = sent[0]
     assert url == "https://api.okou.ai/api/webhooks/subscription-usage"
     assert auth_header == f"Bearer {FIREWALL_TOKEN}"
+    assert set(body) == {"accountId", "endpoint", "observedAtMs", "httpStatus", "responseBody"}
     assert body["accountId"] == ACCOUNT_ID
-    assert "providerType" not in body
     assert body["endpoint"] == "codex_usage"
     assert body["httpStatus"] == 200
     assert isinstance(body["observedAtMs"], int)
@@ -434,8 +434,14 @@ async def test_antigravity_forwards_load_and_quota_200_with_empty_metadata_map()
         firewall_name=ANTIGRAVITY_FIREWALL,
     )
     assert len(sent_load) == 1
+    assert set(sent_load[0][2]) == {
+        "accountId",
+        "endpoint",
+        "observedAtMs",
+        "httpStatus",
+        "responseBody",
+    }
     assert sent_load[0][2]["accountId"] == ACCOUNT_ID
-    assert "providerType" not in sent_load[0][2]
     assert sent_load[0][2]["endpoint"] == "antigravity_load_code_assist"
     assert sent_load[0][2]["httpStatus"] == 200
     assert sent_load[0][2]["responseBody"] == json.dumps(load_payload, separators=(",", ":"))
@@ -690,8 +696,8 @@ async def test_claude_forwards_200_identity_gzip_and_zstd_usage_snapshots() -> N
     url, auth_header, body = sent_plain[0]
     assert url == "https://api.okou.ai/api/webhooks/subscription-usage"
     assert auth_header == f"Bearer {FIREWALL_TOKEN}"
+    assert set(body) == {"accountId", "endpoint", "observedAtMs", "httpStatus", "responseBody"}
     assert body["accountId"] == ACCOUNT_ID
-    assert "providerType" not in body
     assert body["endpoint"] == "claude_code_usage"
     assert body["httpStatus"] == 200
     assert isinstance(body["observedAtMs"], int)
