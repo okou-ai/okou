@@ -162,8 +162,8 @@ export function SidebarUpgradeCard({
   );
   const trayClassName = canTopUp
     ? placement === "page"
-      ? "rounded-[23px] bg-muted p-[3px]"
-      : "rounded-[15px] bg-muted p-[3px]"
+      ? "rounded-[23px] bg-gray-200 p-[3px]"
+      : "rounded-[15px] bg-gray-200 p-[3px]"
     : undefined;
 
   return (
