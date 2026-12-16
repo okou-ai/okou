@@ -39,6 +39,7 @@ dependencies {
     api(libs.commonmarkTables)
     api(libs.commonmarkStrikethrough)
     api(libs.commonmarkTaskListItems)
+    implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.okhttp)
