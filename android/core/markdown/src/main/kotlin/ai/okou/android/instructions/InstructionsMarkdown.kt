@@ -1,10 +1,11 @@
 package ai.okou.android.instructions
 
-import ai.okou.android.OkouTypography
 import ai.okou.android.chat.CachedCjkMarkdownParsers
 import ai.okou.android.chat.conversationMarkdownStrikethroughExtension
 import ai.okou.android.chat.conversationMarkdownTaskListExtension
 import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -34,9 +35,11 @@ import org.commonmark.parser.IncludeSourceSpans
 
 @Composable
 fun rememberInstructionsMarkdown(source: String): OutputTransformation {
+    val typography = MaterialTheme.typography
     val formatted =
-        produceState<AnnotatedString?>(null, source) {
-            value = withContext(Dispatchers.Default) { styleInstructionsMarkdown(source) }
+        produceState<AnnotatedString?>(null, source, typography) {
+            value =
+                withContext(Dispatchers.Default) { styleInstructionsMarkdown(source, typography) }
         }
     // A new transformation identity restarts Compose's active platform input session.
     return remember(formatted) {
@@ -58,7 +61,12 @@ private val instructionsParsers =
 private val linkWithStrikethroughDecoration =
     TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
 
-fun styleInstructionsMarkdown(source: String): AnnotatedString = buildAnnotatedString {
+private val defaultInstructionsTypography = Typography()
+
+fun styleInstructionsMarkdown(
+    source: String,
+    typography: Typography = defaultInstructionsTypography,
+): AnnotatedString = buildAnnotatedString {
     append(source)
     val code = SpanStyle(fontFamily = FontFamily.Monospace)
     val emphasis = SpanStyle(fontStyle = FontStyle.Italic)
@@ -74,14 +82,13 @@ fun styleInstructionsMarkdown(source: String): AnnotatedString = buildAnnotatedS
                 private var linkDepth = 0
 
                 override fun visit(node: Heading) {
-                    val typography =
-                        if (node.level == 1) OkouTypography.titleLarge
-                        else OkouTypography.titleMedium
+                    val headingStyle =
+                        if (node.level == 1) typography.titleLarge else typography.titleMedium
                     style(
                         node,
                         bold.copy(
-                            fontSize = typography.fontSize,
-                            letterSpacing = typography.letterSpacing,
+                            fontSize = headingStyle.fontSize,
+                            letterSpacing = headingStyle.letterSpacing,
                         ),
                     )
                 }

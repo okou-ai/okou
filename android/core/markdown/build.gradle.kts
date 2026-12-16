@@ -39,7 +39,6 @@ dependencies {
     api(libs.commonmarkTables)
     api(libs.commonmarkStrikethrough)
     api(libs.commonmarkTaskListItems)
-    implementation(project(":core:ui"))
     implementation(libs.coroutines.android)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.okhttp)
@@ -47,5 +46,6 @@ dependencies {
     implementation(libs.mermaid.compose)
     implementation(libs.mermaid.layout)
     implementation(libs.ratex.android)
+    testImplementation(project(":core:ui"))
     testImplementation(libs.junit)
 }
