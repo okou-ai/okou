@@ -1,9 +1,5 @@
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import {
-  toolDetail,
-  personalToolCounts$,
-  withToolPermissions,
-} from "../services/connector-tool-policy";
+import { personalToolCounts$ } from "../services/connector-tool-policy";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { getAllFeatureStates } from "@okouai/core/feature-switch";
 import {
@@ -394,6 +390,7 @@ const connectorCatalogPermissionsScope$ = computed(async (get) => {
   const featureContext = await get(connectorCatalogFeatureContext$);
   const params = get(pathParamsOf(connectorCatalogContract.permissions));
   return {
+    ...(await get(connectorCatalogIdentity$)),
     connectorSlug: params.connectorSlug,
     featureStates: getAllFeatureStates(featureContext),
   };
@@ -403,20 +400,8 @@ const connectorCatalogPermissions$ = publicConnectorCatalogPermissionDetail(
   connectorCatalogPermissionsScope$,
 );
 
-const toolDetail$ = toolDetail(
-  computed(async (get) => {
-    const identity = await get(connectorCatalogIdentity$);
-    return {
-      ...identity,
-      slug: (await get(connectorCatalogPermissionsScope$)).connectorSlug,
-    };
-  }),
-);
 const getConnectorCatalogPermissionsInner$ = command(
   async ({ get }, signal: AbortSignal) => {
-    await get(connectorCatalogPermissionsScope$);
-    signal.throwIfAborted();
-
     const permissions = await settleConnectorCatalogRead(
       get(connectorCatalogPermissions$),
       signal,
@@ -428,19 +413,7 @@ const getConnectorCatalogPermissionsInner$ = command(
       return connectorCatalogNotFound();
     }
 
-    const view = await get(toolDetail$);
-    signal.throwIfAborted();
-    if (view.kind === "unavailable") {
-      return connectorCatalogUnavailable();
-    }
-    const detail =
-      view.kind === "tools"
-        ? withToolPermissions(permissions.value, view, view.grantsByName)
-        : permissions.value;
-    if (!("permissions" in detail)) {
-      return connectorCatalogNotFound();
-    }
-    return { status: 200 as const, body: { permissions: detail } };
+    return { status: 200 as const, body: { permissions: permissions.value } };
   },
 );
 

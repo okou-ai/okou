@@ -1,12 +1,15 @@
 import { command, computed, type Computed } from "ccstate";
-import { eq, and, asc, count, sql } from "drizzle-orm";
+import { eq, and, count, sql } from "drizzle-orm";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { eligiblePresets } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
-import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/v5";
+import type {
+  ToolFirewall,
+  ToolPolicy,
+} from "@okouai/connectors/connector-catalog/artifacts/v5";
 import type { PublicConnectorCatalogPermissionDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import { db$ } from "../external/db";
 import {
@@ -89,32 +92,15 @@ export const currentToolRoute$ = command(
   },
 );
 
-export function toolDetail(scope$: Computed<Promise<ToolOwner>>) {
-  const view$ = routeForOwner(scope$);
-  return computed(async (get) => {
-    const view = await get(view$);
-    if (view.kind !== "tools") {
-      return view;
-    }
-    const owner = await get(scope$);
-    const grantsByName = await get(db$)
-      .select({ name: grants.permission })
-      .from(grants)
-      .where(toolRulesWhere(owner))
-      .orderBy(asc(grants.permission));
-    return { ...view, grantsByName };
-  });
-}
-
 export function withToolPermissions(
   detail: Pick<
     PublicConnectorCatalogPermissionDetail,
     "connectorSlug" | "label" | "icon"
   >,
-  view: ToolView,
+  policy: ToolFirewall,
   grantsByName: readonly { name: string }[],
 ): PublicConnectorCatalogPermissionDetail {
-  const presets = eligiblePresets(detail.connectorSlug, view.policy);
+  const presets = eligiblePresets(detail.connectorSlug, policy);
   const permissions = presets.map(([name, tool]) => {
     return {
       name,
@@ -122,7 +108,7 @@ export function withToolPermissions(
     };
   });
   for (const { name } of grantsByName) {
-    if (!Object.hasOwn(view.policy.tools, name)) {
+    if (!Object.hasOwn(policy.tools, name)) {
       permissions.push({ name, description: undefined });
     }
   }

@@ -31,7 +31,9 @@ import type {
 import {
   compactConnectorCatalogDefaultPolicy,
   connectorCatalogPermissionSummary,
+  type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
+import { withToolPermissions } from "./connector-tool-policy";
 import {
   acceptedCatalogIdentityReadPlan,
   acceptedCatalogEntriesReadPlan,
@@ -79,8 +81,8 @@ type CompatibleCatalogConnector = Pick<
 
 type CatalogPermissionConnector = Pick<
   ConnectorCatalogArtifactConnector,
-  "slug" | "authMethods" | "mcp" | "label" | "icon" | "firewall"
->;
+  "slug" | "authMethods" | "mcp" | "label" | "icon"
+> & { readonly firewall: CatalogFirewall };
 
 export interface ConnectorCatalogSlugSource<
   Connector extends CompatibleCatalogConnector =
@@ -899,14 +901,10 @@ function connectorCatalogStatusResponse(
 }
 
 export function publicConnectorCatalogPermissionDetailFromSource(
-  args: ExternalCatalogConnectorReadArgs<CatalogPermissionConnector>,
-):
-  | PublicConnectorCatalogPermissionDetail
-  | Pick<
-      PublicConnectorCatalogPermissionDetail,
-      "connectorSlug" | "label" | "icon"
-    >
-  | null {
+  args: ExternalCatalogConnectorReadArgs<CatalogPermissionConnector> & {
+    readonly grantsByName: readonly { name: string }[];
+  },
+): PublicConnectorCatalogPermissionDetail | null {
   const effective = effectiveConnectors(args);
   const entry = effective.find((connector) => {
     return connector.connector.slug === args.connectorSlug;
@@ -920,9 +918,11 @@ export function publicConnectorCatalogPermissionDetailFromSource(
     icon: iconForCatalog(entry.connector),
   };
   const firewall = entry.connector.firewall;
-  // A tools-only connector has no HTTP policy. The member view supplies the permissions.
   if (firewall.kind === "none") {
-    return identity;
+    return null;
+  }
+  if (firewall.kind === "mcp-tools") {
+    return withToolPermissions(identity, firewall, args.grantsByName);
   }
   const permissions = deriveConnectorCatalogFirewallPermissions(
     firewall.config.apis,
@@ -940,6 +940,6 @@ export function publicConnectorCatalogPermissionDetailFromSource(
             categories: { ...firewall.categories.byPermission },
             displayOrder: [...firewall.categories.displayOrder],
           },
-    defaultPolicy: compactConnectorCatalogDefaultPolicy(entry.connector),
+    defaultPolicy: compactConnectorCatalogDefaultPolicy({ firewall }),
   };
 }
