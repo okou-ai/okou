@@ -838,6 +838,7 @@ development bucket under
 `android-gradle-dependencies/build-v1/<snapshot>/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`.
 After both compiles and uploads succeed, the workflow saves both SHA-256
 values in one main-scoped Actions cache entry (`android-gradle-build-v2-...`).
+Publication fails if a lookup cannot find this attempt's exact entry.
 An older rerun skips publication if a newer pair exists. Publication is
 independent of `ci-gate-android` and can precede a test failure.
 

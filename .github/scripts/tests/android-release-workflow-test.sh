@@ -273,7 +273,7 @@ for name in publish['needs']:
         assert tasks == {':app:compileReleaseKotlin'}
         assert compile_step['env']['SENTRY_DSN_ANDROID'] == smoke['env']['SENTRY_DSN_ANDROID']
 
-lookup, prepare, save = publish['steps']
+lookup, prepare, save, verify, require_hit = publish['steps']
 assert lookup['with']['lookup-only'] and lookup['with']['key'].endswith('-${{ github.run_number }}')
 assert prepare['env'] == {
     'LATEST_KEY': '${{ steps.latest.outputs.cache-matched-key }}',
@@ -283,6 +283,16 @@ assert prepare['env'] == {
 assert save['if'] == "steps.checksums.outputs.ready == 'true'"
 assert save['uses'].startswith('actions/cache/save@')
 assert save['with']['key'] == '${{ steps.latest.outputs.cache-primary-key }}'
+# A cache save can warn without failing. An older entry must not satisfy this attempt.
+assert verify['if'] == require_hit['if'] == save['if']
+assert verify['uses'] == lookup['uses'] and verify['with'] == {
+    **save['with'], 'lookup-only': True, 'fail-on-cache-miss': True,
+}
+assert require_hit['env'] == {'CACHE_HIT': '${{ steps.' + verify['id'] + '.outputs.cache-hit }}'}
+for hit in ('true', 'false', ''):
+    result = subprocess.run(['bash', '-e', '-c', require_hit['run']], env={'CACHE_HIT': hit})
+    assert (result.returncode == 0) == (hit == 'true')
+
 for name in ('build', 'build-test', 'instrumentation', 'release-smoke'):
     steps = android[name]['steps']
     pointer, = (s for s in steps if s.get('id') == 'build-checksums')

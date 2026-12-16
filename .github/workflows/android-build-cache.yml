@@ -148,3 +148,19 @@ jobs:
         with:
           path: ~/.gradle/android-build
           key: ${{ steps.latest.outputs.cache-primary-key }}
+      # A failed save can return success with a warning. Check only this attempt.
+      - name: Look up the published checksums
+        id: published
+        if: steps.checksums.outputs.ready == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/android-build
+          key: ${{ steps.latest.outputs.cache-primary-key }}
+          lookup-only: true
+          fail-on-cache-miss: true
+      # An unavailable cache service returns cache-hit=false before checking fail-on-cache-miss.
+      - name: Require an exact match for the published checksums
+        if: steps.checksums.outputs.ready == 'true'
+        env:
+          CACHE_HIT: ${{ steps.published.outputs.cache-hit }}
+        run: test "$CACHE_HIT" = true
