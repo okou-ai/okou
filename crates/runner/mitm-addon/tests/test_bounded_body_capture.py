@@ -1,4 +1,4 @@
-"""Protocol contract tests for shared bounded MITM response-body capture."""
+"""Protocol contract tests for bounded MITM response-body capture."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def test_eof_decode_overflow_does_not_raise_and_fails_closed() -> None:
     assert capture.eof_complete
     assert capture.decoder is None
     assert len(capture.buf) == 0
-    assert capture.finish_bytes(response, completed=True) is None
+    assert capture.finish_bytes(response) is None
 
 
 def test_rejects_repeated_identical_oversized_content_length_upfront() -> None:
@@ -67,7 +67,7 @@ def test_rejects_repeated_identical_oversized_content_length_upfront() -> None:
     capture = BoundedBodyCapture(max_raw_bytes=1024, max_decoded_bytes=512)
     assert capture.make_observer(response) is None
     assert capture.failed
-    assert capture.finish_bytes(response, completed=True) is None
+    assert capture.finish_bytes(response) is None
 
     # Transfer-Encoding takes precedence over Content-Length per RFC 9112.
     chunked_response = _make_response(
@@ -81,7 +81,7 @@ def test_rejects_repeated_identical_oversized_content_length_upfront() -> None:
     assert observer is not None
     observer(b'{"ok":true}')
     observer(b"")
-    assert chunked_capture.finish_bytes(chunked_response, completed=True) == b'{"ok":true}'
+    assert chunked_capture.finish_bytes(chunked_response) == b'{"ok":true}'
 
 
 def test_truncated_stream_without_eof_fails_closed() -> None:
@@ -92,7 +92,7 @@ def test_truncated_stream_without_eof_fails_closed() -> None:
     observer(b'{"partial":')
     assert capture.stream_started
     assert not capture.eof_complete
-    assert capture.finish_bytes(response, completed=True) is None
+    assert capture.finish_bytes(response) is None
     assert capture.failed
     assert capture.decoder is None
     assert len(capture.buf) == 0
@@ -109,7 +109,7 @@ def test_brotli_streaming_success_and_overflow() -> None:
     observer(compressed[:8])
     observer(compressed[8:])
     observer(b"")
-    assert ok_capture.finish_bytes(response, completed=True) == payload
+    assert ok_capture.finish_bytes(response) == payload
 
     oversized_payload = b'{"pad":"' + b"a" * 2048 + b'"}'
     oversized_br = brotli.compress(oversized_payload)
@@ -120,4 +120,4 @@ def test_brotli_streaming_success_and_overflow() -> None:
     overflow_observer(oversized_br)
     overflow_observer(b"")
     assert overflow_capture.failed
-    assert overflow_capture.finish_bytes(response, completed=True) is None
+    assert overflow_capture.finish_bytes(response) is None

@@ -57,7 +57,6 @@ struct RegisterParams<'a> {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 struct EgressPolicy<'a> {
     rules: &'a [EphemeralEgressRule],
 }

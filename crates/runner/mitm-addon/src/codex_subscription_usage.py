@@ -390,7 +390,7 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         status_code = flow.response.status_code
         response_body: str | None = None
         if status_code in state.target.body_statuses:
-            decoded_bytes = state.capture.finish_bytes(flow.response, completed=True)
+            decoded_bytes = state.capture.finish_bytes(flow.response)
             if decoded_bytes is not None:
                 response_body = _compact_json_object(decoded_bytes)
             if response_body is None and status_code not in state.target.optional_body_statuses:
