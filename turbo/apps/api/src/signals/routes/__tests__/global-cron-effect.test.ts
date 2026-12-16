@@ -1,6 +1,7 @@
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
 import {
   chatSearchContract,
+  chatThreadSnapshotArchiveSchema,
   chatThreadMetadataContract,
   chatThreadUsageContract,
   chatThreadsContract,
@@ -11,6 +12,7 @@ import {
   cronBrowserReconcileContract,
   cronCheckMailBouncesContract,
   cronCleanupSandboxesContract,
+  cronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
   cronProcessUsageEventsContract,
@@ -45,6 +47,7 @@ import { escapeUTF8 } from "entities";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import {
   beforeEach,
   describe,
@@ -85,6 +88,7 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { cronBrowserReconcileRoutes } from "../cron-browser-reconcile";
 import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
+import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
 import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
@@ -137,6 +141,7 @@ import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
 import { createRunEstimatesFixture } from "./helpers/run-estimates-fixture";
+import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 import {
   decodeSandboxClaims,
   sandboxBillingClaimsSchema,
@@ -3159,8 +3164,29 @@ describe("Morning Brief dispatch", () => {
     "pf-346 keeps the hidden Morning Brief conversation out of chat search and the sidebar",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      await setupApp({ context, routes: cronProactiveRoutes, isolatePg: true });
-      const { member, visibleThreadId } = await startMorningBriefWorkspace();
+      const operator = await setupApp({
+        context,
+        routes: [
+          ...cronProactiveRoutes,
+          ...cronCompactChatThreadSnapshotsRoutes,
+        ],
+        isolatePg: true,
+      });
+      const cron = operator(cronCompactChatThreadSnapshotsContract);
+      async function compact() {
+        const response = await accept(
+          cron.compact({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+        return response.body;
+      }
+      const { actor, chats, member, visibleThreadId } =
+        await startMorningBriefWorkspace();
+      installSharedThreadStorage(context);
+      const removed = await chats.createThread(actor, { model: null });
+      await expect(compact()).resolves.toMatchObject({ scopes: 1 });
       await dispatchMorningBrief();
       createRouteMocks(context).clerk.session(
         member.userId,
@@ -3208,9 +3234,7 @@ describe("Morning Brief dispatch", () => {
         hidden: true,
       });
 
-      expect(
-        "chatThreads" in snapshot.body ? snapshot.body.chatThreads : [],
-      ).toStrictEqual([]);
+      expect(snapshot.body.latestSeqId).toBeLessThan(hiddenCreated.seqId);
       const visibleCreatedIds = events.body.events
         .filter((event) => {
           return event.kind === "created" && event.hidden !== true;
@@ -3238,6 +3262,61 @@ describe("Morning Brief dispatch", () => {
           return result.chatThreadId === visibleThreadId;
         }),
       ).toBeTruthy();
+
+      // A quiet sidebar must stay replayable until compaction covers the
+      // hidden creation and the visible changes, even after retention.
+      await chats.deleteThread(actor, removed.id);
+      const added = await chats.createThread(actor, {
+        title: "Draft",
+        model: null,
+      });
+      await chats.renameThread(actor, added.id, "Updated");
+      await chats.requestSetThreadArchived(actor, added.id, true, [204]);
+      await expect(compact()).resolves.toMatchObject({ scopes: 0 });
+      clearMockNow();
+      mockNow(now() + 8 * 24 * 60 * 60 * 1000);
+      const result = await compact();
+      expect(result.scopes).toBe(1);
+      expect(result.eventsPruned).toBeGreaterThan(0);
+      const { body } = await accept(threadsApi.snapshot({ headers }), [200]);
+      if (!("url" in body) || body.latestSeqId === null) {
+        throw new Error("Expected a compacted sidebar");
+      }
+      const response = await fetch(body.url);
+      const archive = chatThreadSnapshotArchiveSchema.parse(
+        JSON.parse(gunzipSync(await response.arrayBuffer()).toString("utf8")),
+      );
+      expect(
+        archive.chatThreads
+          .map(({ id }) => {
+            return id;
+          })
+          .sort(),
+      ).toStrictEqual(
+        [
+          ...visibleCreatedIds.filter((id) => {
+            return id !== removed.id;
+          }),
+          added.id,
+        ].sort(),
+      );
+      expect(archive.chatThreads).toContainEqual(
+        expect.objectContaining({
+          id: added.id,
+          title: "Updated",
+          archived: true,
+        }),
+      );
+      await chats.requestThreadEvents(
+        actor,
+        { sinceSeqId: hiddenCreated.seqId },
+        [410],
+      );
+      await chats.requestThreadEvents(
+        actor,
+        { sinceSeqId: body.latestSeqId },
+        [200],
+      );
     },
   );
 
