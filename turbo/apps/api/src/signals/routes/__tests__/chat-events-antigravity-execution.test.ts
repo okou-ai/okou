@@ -67,6 +67,7 @@ import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 const context = testContext();
 const fixture = createChatEventsFixture(context);
 const firewall = createFirewallApi(context);
+const integrations = createBddIntegrationApi(context);
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const LOAD_CODE_ASSIST_URL =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
@@ -179,7 +180,10 @@ async function connectGoogleAccount(
 }
 
 function prepareAntigravityMember(
-  options: { readonly afterRuns?: () => Promise<void> } = {},
+  options: {
+    readonly restoreEnvironment?: () => void;
+    readonly afterRuns?: () => Promise<void>;
+  } = {},
 ) {
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", "agy-client.example");
   mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", "agy-client-secret");
@@ -194,6 +198,7 @@ function prepareAntigravityMember(
   });
   const orgId = requireOrgId(actor);
   const owner = publicRunOwner(context, actor, {
+    restoreEnvironment: options.restoreEnvironment,
     afterRuns: async () => {
       await options.afterRuns?.();
       await deleteFeatureSwitchesForUser(context, { ...actor, orgId });
@@ -611,6 +616,7 @@ describe("Antigravity execution", () => {
       const slack = createPublicSlackOrgApi(context);
       const installedWorkspaceIds = new Set<string>();
       const { actor, orgId, owner, provision } = prepareAntigravityMember({
+        restoreEnvironment: integrations.configureSlackAppMocks,
         afterRuns: async () => {
           for (const workspaceId of installedWorkspaceIds) {
             await slack.uninstallWorkspace(workspaceId);
@@ -655,10 +661,7 @@ describe("Antigravity execution", () => {
             body,
             extraHeaders: {
               "content-type": "application/json",
-              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
-                body,
-                timestamp,
-              ),
+              ...integrations.signedSlackIngressHeaders(body, timestamp),
             },
           }),
           [200],
@@ -1598,6 +1601,7 @@ describe("Antigravity execution", () => {
       const installedWorkspaceIds = new Set<string>();
       const { actor, orgId, owner, provision, accountId } =
         prepareAntigravityMember({
+          restoreEnvironment: integrations.configureSlackAppMocks,
           afterRuns: async () => {
             for (const workspaceId of installedWorkspaceIds) {
               await slack.uninstallWorkspace(workspaceId);
@@ -1689,10 +1693,7 @@ describe("Antigravity execution", () => {
               body,
               extraHeaders: {
                 "content-type": "application/json",
-                ...createBddIntegrationApi(context).signedSlackIngressHeaders(
-                  body,
-                  timestamp,
-                ),
+                ...integrations.signedSlackIngressHeaders(body, timestamp),
               },
             }),
             [200],
@@ -1793,7 +1794,7 @@ describe("Antigravity execution", () => {
             body: interactiveBody,
             extraHeaders: {
               "content-type": "application/x-www-form-urlencoded",
-              ...createBddIntegrationApi(context).signedSlackIngressHeaders(
+              ...integrations.signedSlackIngressHeaders(
                 interactiveBody,
                 timestamp,
               ),
@@ -2034,6 +2035,12 @@ describe("Antigravity execution", () => {
       );
       await owner.run(async () => {
         await provision();
+
+        await updateFeatureSwitchesForUser(
+          context,
+          { ...actor, orgId },
+          { [FeatureSwitchKey.ChatRunActivity]: false },
+        );
 
         // 1. Flag disabled: antigravity:quota-summary stays denied even though cache is empty.
         const runOff = await fixture.sendChatRun(actor, {

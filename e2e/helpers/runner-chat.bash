@@ -458,7 +458,6 @@ runner_e2e_run_completion_summary() {
                 .[0] // empty | {
                     id: $runId,
                     status: .status,
-                    sessionId: (.sessionId // null),
                     modelProvider: (.modelProvider // null),
                     modelRuntimeProvider: (.modelRuntimeProvider // null),
                     selectedModel: (.selectedModel // null)
@@ -716,11 +715,8 @@ runner_chat_steer() {
     fi
 
     run_response="$(runner_wait_for_run "$run_id" "$run_timeout")" || return 1
-    if ! jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
-    ' <<< "$run_response" >/dev/null; then
-        echo "# Completed steered run did not contain a session id: $run_response" >&2
+    if ! jq -e '.status == "completed"' <<< "$run_response" >/dev/null; then
+        echo "# Steered run did not complete: $run_response" >&2
         return 1
     fi
 
@@ -736,12 +732,10 @@ runner_chat_steer() {
         --arg runId "$run_id" \
         --arg threadId "$thread_id" \
         --arg steerEventId "$steer_event_id" \
-        --arg sessionId "$(jq -er '.sessionId' <<< "$run_response")" \
         '{
             runId: $runId,
             threadId: $threadId,
             steerEventId: $steerEventId,
-            sessionId: $sessionId,
             status: "completed"
         }'
 }
@@ -771,11 +765,8 @@ runner_chat_send_after_completion() {
     run_id="$(jq -er '.runId' <<< "$send_response")" || return 1
 
     run_response="$(runner_wait_for_run "$run_id" "$run_timeout")" || return 1
-    if ! jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
-    ' <<< "$run_response" >/dev/null; then
-        echo "# Completed successor run did not contain a session id: $run_response" >&2
+    if ! jq -e '.status == "completed"' <<< "$run_response" >/dev/null; then
+        echo "# Successor run did not complete: $run_response" >&2
         return 1
     fi
 
@@ -788,11 +779,9 @@ runner_chat_send_after_completion() {
     jq -cn \
         --arg runId "$run_id" \
         --arg threadId "$thread_id" \
-        --arg sessionId "$(jq -er '.sessionId' <<< "$run_response")" \
         '{
             runId: $runId,
             threadId: $threadId,
-            sessionId: $sessionId,
             status: "completed"
         }'
 }
@@ -811,11 +800,8 @@ _runner_chat_execute() {
     resolved_thread_id="$(jq -er '.threadId | select(type == "string" and length > 0)' <<< "$send_response")" || return 1
 
     run_response="$(runner_wait_for_run "$run_id")" || return 1
-    if ! jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
-    ' <<< "$run_response" >/dev/null; then
-        echo "# Completed run did not contain a session id: $run_response" >&2
+    if ! jq -e '.status == "completed"' <<< "$run_response" >/dev/null; then
+        echo "# Run did not complete: $run_response" >&2
         return 1
     fi
 
@@ -830,11 +816,9 @@ _runner_chat_execute() {
     jq -cn \
         --arg runId "$run_id" \
         --arg threadId "$resolved_thread_id" \
-        --arg sessionId "$(jq -er '.sessionId' <<< "$run_response")" \
         '{
             runId: $runId,
             threadId: $threadId,
-            sessionId: $sessionId,
             status: "completed"
         }'
     printf '%s\n' "$chat_output"
@@ -851,12 +835,6 @@ runner_chat_start_mock_codex() {
     local prompt="$1"
     runner_e2e_require_mock_codex_profile || return 1
     _runner_chat_execute "$prompt" "" "$E2E_MOCK_CODEX_MODEL"
-}
-
-runner_chat_continue() {
-    local thread_id="$1"
-    local prompt="$2"
-    _runner_chat_execute "$prompt" "$thread_id" ""
 }
 
 runner_chat_field() {

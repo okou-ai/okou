@@ -4,7 +4,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, onTestFinished, test } from "vitest";
 
-import { useAxiomTelemetryHttp } from "../../../__tests__/mocks";
+import { useAxiomTelemetrySdkStub } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -130,8 +130,8 @@ test("usage-subscription-tokens-003 aggregates today's subscription token usage 
     [FeatureSwitchKey.UsageSubscriptionTokens]: true,
   });
 
-  // Exercise the deployed dataset naming convention at the HTTP boundary.
-  useAxiomTelemetryHttp();
+  // Use the deployed dataset name in APL while stubbing telemetry writes.
+  useAxiomTelemetrySdkStub();
   let capturedApl = "";
   let capturedAuth = "";
   let capturedFormat: string | null = null;

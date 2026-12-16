@@ -27,15 +27,15 @@ Claude receives autoMemoryDirectory, Codex uses a managed symlink from
 Archive keys and mounted version IDs remain unchanged. Home format 4 rejects
 older layouts. A rollback also discards incompatible cache entries.
 
-Release 1 retains the physical chat thread columns. The API still supplies
-nativeContinuation and piSessionId for draining Runners. An older Runner starts
+During a mixed deployment the API supplies nativeContinuation and piSessionId
+for draining Runners. An older Runner starts
 fresh with history instructions on follow-ups. A new Runner prefers
 continueSession and interprets nativeContinuation only when the boolean is
 absent. The Guest keeps the previous completion envelope for draining APIs.
 
-Drop the three columns and remove the compatibility fields only in a later
-release after old API traffic and running jobs have drained and the rollback
-floor has advanced. See [deployment compatibility](../deployment-compatibility.md).
+Keep the physical chat thread columns and compatibility fields until old API
+traffic, Runner jobs and finalization have drained and the rollback floor has
+advanced. See [deployment compatibility](../deployment-compatibility.md).
 
 ## Terminal publication
 

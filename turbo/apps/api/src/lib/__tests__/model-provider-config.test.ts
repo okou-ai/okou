@@ -20,12 +20,8 @@ import {
 } from "../model-provider-config";
 import {
   ANTIGRAVITY_FIREWALL_SECRET,
-  CLAUDE_CODE_OAUTH_USAGE_FIREWALL_CONFIG,
-  CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME,
-  CLAUDE_CODE_OAUTH_USAGE_PERMISSION,
   MODEL_PROVIDER_FIREWALL_CONFIGS,
   getModelProviderFirewall,
-  getRunnerModelProviderFirewalls,
 } from "../model-provider-firewalls";
 import { getModelProviderCodexCatalogForModel } from "../okou-codex-catalog";
 
@@ -571,110 +567,6 @@ describe("antigravity cloud code firewall", () => {
       });
       expect(tokenApi?.auth.headers).toStrictEqual({});
     }
-  });
-});
-
-describe("claude-code oauth usage firewall", () => {
-  function decideClaudeUsage(method: string, url: string, admitUsage: boolean) {
-    const projected = projectRunnerRuntimeFirewall(
-      CLAUDE_CODE_OAUTH_USAGE_FIREWALL_CONFIG,
-    );
-    const policies = {
-      [projected.name]: admitUsage
-        ? {
-            allow: [CLAUDE_CODE_OAUTH_USAGE_PERMISSION],
-            deny: [],
-            ask: [],
-            unknownPolicy: "deny" as const,
-          }
-        : {
-            allow: [],
-            deny: [CLAUDE_CODE_OAUTH_USAGE_PERMISSION],
-            ask: [],
-            unknownPolicy: "deny" as const,
-          },
-    };
-    return {
-      projected,
-      decision: matchFirewallRequestDecision(
-        [projected],
-        method,
-        url,
-        policies,
-      ),
-    };
-  }
-
-  it("denies GET /api/oauth/usage by default and allows only GET /api/oauth/usage when admitted", () => {
-    const defaultResult = decideClaudeUsage(
-      "GET",
-      "https://api.anthropic.com/api/oauth/usage",
-      false,
-    );
-    expect(defaultResult.decision).toMatchObject({
-      kind: "block",
-      firewallName: CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME,
-      reason: "permission_denied",
-      permissions: [CLAUDE_CODE_OAUTH_USAGE_PERMISSION],
-    });
-
-    const admitted = decideClaudeUsage(
-      "GET",
-      "https://api.anthropic.com/api/oauth/usage",
-      true,
-    );
-    expect(admitted.decision).toMatchObject({
-      kind: "allow",
-      firewallName: CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME,
-      permission: CLAUDE_CODE_OAUTH_USAGE_PERMISSION,
-    });
-    expect(admitted.projected.apis[0]?.auth.headers).toStrictEqual({
-      Authorization: `Bearer \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}`,
-    });
-    expect(admitted.projected.placeholders).toStrictEqual({
-      CLAUDE_CODE_OAUTH_TOKEN:
-        MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
-    });
-  });
-
-  it.each([
-    ["POST", "https://api.anthropic.com/api/oauth/usage"],
-    ["DELETE", "https://api.anthropic.com/api/oauth/usage"],
-    ["GET", "https://api.anthropic.com/api/oauth/usage/extra"],
-  ] as const)("fails closed with unknown_endpoint for %s %s", (method, url) => {
-    expect(decideClaudeUsage(method, url, true).decision).toMatchObject({
-      kind: "block",
-      firewallName: CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME,
-      reason: "unknown_endpoint",
-    });
-  });
-
-  it.each([
-    ["GET", "https://api.anthropic.com/api/oauth/profile"],
-    ["POST", "https://api.anthropic.com/v1/messages"],
-  ] as const)(
-    "does not match unrelated Anthropic endpoint %s %s",
-    (method, url) => {
-      expect(decideClaudeUsage(method, url, true).decision).toStrictEqual({
-        kind: "no_match",
-      });
-    },
-  );
-
-  it("publishes the separate usage firewall in the runner catalog while keeping the inference firewall untouched", () => {
-    const inference =
-      MODEL_PROVIDER_FIREWALL_CONFIGS["claude-code-oauth-token"];
-    expect(inference.apis).toHaveLength(1);
-    expect(inference.apis[0]?.base).toBe(
-      "https://api.anthropic.com/v1/messages",
-    );
-    expect(inference.apis[0]?.permissions).toStrictEqual([]);
-
-    const names = getRunnerModelProviderFirewalls().map((firewall) => {
-      return firewall.name;
-    });
-    expect(names).toContain("model-provider:claude-code-oauth-token");
-    expect(names).toContain(CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME);
   });
 });
 

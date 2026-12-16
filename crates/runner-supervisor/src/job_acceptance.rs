@@ -83,6 +83,7 @@ pub(crate) fn supplied_finalizing_predecessor<'a>(
 ) -> Option<(RunId, &'a str, ActiveRunReuseProof)> {
     let reuse_key = context.reuse_key().filter(|key| !key.is_empty())?;
     // Old APIs may pin a specific predecessor, even before it starts finalizing.
+    // Remove this branch after their jobs drain and API rollback excludes them.
     if context.continue_session.is_none()
         && let Some(native) = context
             .native_continuation

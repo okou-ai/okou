@@ -1,7 +1,5 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { auditEventsRoutes } from "../audit-events";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -97,13 +95,6 @@ describe("member connector permissions", () => {
     const owner = bdd.user({ orgId });
     await publicPlanLifecycle(context, owner, "team").update("active");
     await connectSlack(owner);
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: owner.userId, orgId },
-      {
-        [FeatureSwitchKey.AuditEvents]: true,
-      },
-    );
     mockNow(SLACK_RULES_START);
     for (const expiresIn of ["1h", "24h"] as const) {
       await access.applyPermissions(owner, {

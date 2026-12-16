@@ -59,7 +59,6 @@ EOF
     assert_success
     run jq -e '
         .status == "completed" and
-        (.sessionId | type == "string" and length > 0) and
         .modelProvider == "claude-code-oauth-token" and
         .modelRuntimeProvider == "claude-code-oauth-token" and
         .selectedModel == "claude-sonnet-5-5"
@@ -108,8 +107,7 @@ EOF
     assert_success
     ((elapsed < 90))
     run jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
+        .status == "completed"
     ' <<<"$output"
     echo "$output"
     assert_success

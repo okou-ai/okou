@@ -107,8 +107,8 @@ export function createRunCompletionFixture(context: TestContext) {
       mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", previousToken);
     });
     mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", token);
-    useAxiomTelemetryHttp();
     const datasetName = `vm0-run-context-${env("AXIOM_DATASET_SUFFIX")}`;
+    useAxiomTelemetryHttp(datasetName);
     const records: zInfer<typeof runContextRecords> = [];
     server.use(
       http.post(

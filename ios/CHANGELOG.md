@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.102.0](https://github.com/okou-ai/okou/compare/ios-v0.101.0...ios-v0.102.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add eight Ambient scenes and three paired styles ([#56968](https://github.com/okou-ai/okou/issues/56968)) ([7750314](https://github.com/okou-ai/okou/commit/7750314de2bd6401fc32e74acab18e62c5a09953))
+
 ## [0.101.0](https://github.com/okou-ai/okou/compare/ios-v0.100.0...ios-v0.101.0) (2026-12-16)
 
 

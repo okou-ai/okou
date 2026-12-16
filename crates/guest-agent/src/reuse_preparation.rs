@@ -24,8 +24,7 @@
 //! 5. Measure rootfs capacity, recursively remove every unprotected direct child of the runtime
 //!    parent, revalidate each protected identity, and measure capacity again.
 //! 6. Inspect home and, only below its byte/inode reserve, reclaim the fixed disposable package
-//!    caches once. Terminal history evidence is captured in memory before runtime deletion and
-//!    persisted after reclamation; the final report includes capacity after those writes.
+//!    caches once. Native session files stay in Home across both preparation modes.
 //!
 //! The next Run can use a different CLI framework and skip the previous framework's startup
 //! reconciliation, so both login files are removed during preparation.

@@ -58,6 +58,7 @@ type AbortSignalTimeoutMock = Mock<
 type SyncMock = Mock<(...args: unknown[]) => void>;
 type UnknownMock = Mock<(...args: unknown[]) => unknown>;
 type AxiomSdkConstructor = typeof import("@axiomhq/js").Axiom;
+type AxiomTelemetryMode = (dataset?: string) => false | "sdk-stub" | "http";
 type AxiomSdkClient = InstanceType<AxiomSdkConstructor>;
 type AxiomSdkConstructorArguments = ConstructorParameters<AxiomSdkConstructor>;
 type ResendConstructorArguments = ConstructorParameters<
@@ -135,7 +136,7 @@ export interface ApiTestMocks {
     readonly timeout: AbortSignalTimeoutMock;
   };
   readonly axiom: {
-    readonly useRealTelemetry: Mock<() => false | "sdk-stub" | "http">;
+    readonly useRealTelemetry: Mock<AxiomTelemetryMode>;
     readonly clientError: Mock<(error: Error) => void>;
     readonly clients: AxiomSdkClientMock[];
     readonly flush: AsyncMock;
@@ -379,7 +380,7 @@ type AxiomJSTransportMock = Readonly<Record<string, never>>;
 
 const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   const axiom = {
-    useRealTelemetry: vi.fn<() => false | "sdk-stub" | "http">(),
+    useRealTelemetry: vi.fn<AxiomTelemetryMode>(),
     clientError: vi.fn<(error: Error) => void>(),
     clients: [],
     flush: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1548,7 +1549,7 @@ vi.mock("../signals/external/axiom", async () => {
       dataset: string,
       events: readonly Record<string, unknown>[],
     ) => {
-      return apiTestMocks.axiom.useRealTelemetry()
+      return apiTestMocks.axiom.useRealTelemetry(dataset)
         ? actual.ingestToAxiom(dataset, events)
         : apiTestMocks.axiom.ingest(dataset, events);
     },
@@ -1677,7 +1678,7 @@ type AxiomSdkTelemetryFailure =
 export function mockAxiomSdkTelemetryFailure(
   failure: AxiomSdkTelemetryFailure,
 ): void {
-  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("sdk-stub");
+  useAxiomTelemetrySdkStub();
   if (failure.mode === "flush") {
     apiTestMocks.axiom.flush.mockRejectedValue(
       new Error("Axiom SDK flush failed"),
@@ -1714,8 +1715,15 @@ export function mockAxiomSdkTelemetryFailure(
   );
 }
 
-export function useAxiomTelemetryHttp(): void {
-  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("http");
+export function useAxiomTelemetrySdkStub(): void {
+  apiTestMocks.axiom.useRealTelemetry.mockReturnValue("sdk-stub");
+}
+
+export function useAxiomTelemetryHttp(onlyDataset: string): void {
+  // Scope buffered writes while keeping dataset naming and flushing real.
+  apiTestMocks.axiom.useRealTelemetry.mockImplementation((dataset) => {
+    return dataset === undefined || dataset === onlyDataset ? "http" : false;
+  });
 }
 
 export function getApiTestMocks(): ApiTestMocks {

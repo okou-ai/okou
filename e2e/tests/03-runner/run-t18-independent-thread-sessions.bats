@@ -33,7 +33,7 @@ teardown() {
 
 @test "independent chat threads use separate runtime sessions" {
     run runner_e2e_start_mock_shell_chat_run \
-        "printf 'FIRST_INDEPENDENT_THREAD_${TEST_ID}\\n'"
+        "$(runner_e2e_codex_session_probe "FIRST_$TEST_ID")"
     echo "$output"
     assert_success
     FIRST_RUN_ID=$(jq -er '.runId | select(type == "string" and length > 0)' <<<"$output")
@@ -42,20 +42,11 @@ teardown() {
     run runner_wait_for_run "$FIRST_RUN_ID" 180
     echo "$output"
     assert_success
-    local first_run_response="$output"
-    run jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
-    ' <<<"$first_run_response"
-    echo "$output"
-    assert_success
     local first_session_id
-    first_session_id=$(jq -er \
-        '.sessionId | select(type == "string" and length > 0)' \
-        <<<"$first_run_response")
+    first_session_id=$(runner_e2e_codex_session_from_output "$FIRST_THREAD_ID" "$FIRST_RUN_ID" "FIRST_$TEST_ID")
 
     run runner_e2e_start_mock_shell_chat_run \
-        "printf 'SECOND_INDEPENDENT_THREAD_${TEST_ID}\\n'"
+        "$(runner_e2e_codex_session_probe "SECOND_$TEST_ID")"
     echo "$output"
     assert_success
     SECOND_RUN_ID=$(jq -er '.runId | select(type == "string" and length > 0)' <<<"$output")
@@ -64,17 +55,8 @@ teardown() {
     run runner_wait_for_run "$SECOND_RUN_ID" 180
     echo "$output"
     assert_success
-    local second_run_response="$output"
-    run jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
-    ' <<<"$second_run_response"
-    echo "$output"
-    assert_success
     local second_session_id
-    second_session_id=$(jq -er \
-        '.sessionId | select(type == "string" and length > 0)' \
-        <<<"$second_run_response")
+    second_session_id=$(runner_e2e_codex_session_from_output "$SECOND_THREAD_ID" "$SECOND_RUN_ID" "SECOND_$TEST_ID")
 
     [[ "$SECOND_THREAD_ID" != "$FIRST_THREAD_ID" ]]
     [[ "$second_session_id" != "$first_session_id" ]]

@@ -144,7 +144,7 @@ async function generatePhrase(
   );
 }
 
-async function fetchRunnerActivitySnapshot(
+export async function fetchRunnerActivitySnapshot(
   runId: string,
   target: RunnerControlTarget,
   signal: AbortSignal,

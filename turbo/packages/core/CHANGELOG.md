@@ -17,6 +17,32 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.979.0](https://github.com/okou-ai/okou/compare/core-v8.978.1...core-v8.979.0) (2026-12-16)
+
+
+### Features
+
+* **app:** autoplay visible website template previews ([#56890](https://github.com/okou-ai/okou/issues/56890)) ([59ebc37](https://github.com/okou-ai/okou/commit/59ebc375b6391aefa7b2a708394b94326f5fdc8e))
+
+
+### Refactoring
+
+* remove auditEvents feature switch ([#56987](https://github.com/okou-ai/okou/issues/56987)) ([d522ad0](https://github.com/okou-ai/okou/commit/d522ad0d9969084d99a23eddd1c66788b94cd789))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.54.0
+
+## [8.978.1](https://github.com/okou-ai/okou/compare/core-v8.978.0...core-v8.978.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **app:** rename newTemplate switch and fix HTML preview themes and inline images ([#56917](https://github.com/okou-ai/okou/issues/56917)) ([a164229](https://github.com/okou-ai/okou/commit/a1642296467f9a139fd0b824d727a38cc6c3fa1a))
+
 ## [8.978.0](https://github.com/okou-ai/okou/compare/core-v8.977.0...core-v8.978.0) (2026-12-16)
 
 

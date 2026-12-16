@@ -811,6 +811,8 @@ pub(super) fn prepare_run_payload_for_run(
         append_system_prompt: {
             let mut prompt = context.append_system_prompt.clone().unwrap_or_default();
             // Only the old API delegates cross-family recovery to the Runner.
+            // Remove both legacy branches after old API publications drain
+            // and rollback can no longer produce them.
             if context.continue_session.is_none()
                 && let Some(native) = context.native_continuation.as_ref()
                 && native.session_id.is_none()

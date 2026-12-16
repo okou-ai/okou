@@ -140,17 +140,6 @@ describe("Phone Use native connection authority", () => {
     const owner = phoneUser(STAFF_ORG_ID);
     const { device } = await registeredPhone(owner);
     webSession(owner);
-    await accept(
-      featureSwitchesApi().update({
-        headers,
-        body: {
-          switches: {
-            [FeatureSwitchKey.AuditEvents]: true,
-          },
-        },
-      }),
-      [200],
-    );
     const remote = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );

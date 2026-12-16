@@ -208,6 +208,8 @@ fn normalize(
     let framework = CliAgentTypeSelection::parse(&context.cli_agent_type);
     // The API still spells these paths for old Runners. Adapt its system
     // instructions here without rewriting user messages or stored archives.
+    // Remove after all supported API writers use the shared path, including
+    // rollback targets, and publications with legacy paths have drained.
     if let Some(prompt) = &mut context.append_system_prompt {
         use api_contracts::generated::constants::runners::paths;
         let profile_path = paths::USER_PROFILE_PATH;

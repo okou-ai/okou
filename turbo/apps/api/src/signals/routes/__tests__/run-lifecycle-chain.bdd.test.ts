@@ -1026,7 +1026,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
   );
 
   it.each([false, true])(
-    "run-lifecycle-chain.bdd-002 guides ordinary runs to choose document formats with HTML reports enabled=%s",
+    "run-lifecycle-chain.bdd-002 guides Web runs to choose visual formats with HTML previews enabled=%s",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async (htmlEnabled) => {
       const setup = await setupNativeRunMember();
@@ -1043,16 +1043,15 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(prompt).toContain(
         "Default to Markdown for text, HTML for interaction",
       );
-      expect(prompt.includes("Inline visuals in web chat:")).toBe(htmlEnabled);
-      expect(
-        launched.execution.platformEnvironment.OKOU_RUN_CONTEXT?.includes(
-          "responsive, self-contained static HTML",
-        ),
-      ).toBe(htmlEnabled);
+      const runContext =
+        launched.execution.platformEnvironment.OKOU_RUN_CONTEXT;
+      expect(prompt.includes("html-preview")).toBe(htmlEnabled);
+      expect(runContext?.includes("html-preview")).toBe(htmlEnabled);
       if (htmlEnabled) {
-        expect(prompt).toContain("Markdown: static html-preview blocks");
-      } else {
-        expect(prompt).not.toContain("Markdown: static html-preview blocks");
+        expect(runContext).toContain("Markdown tables for exact values");
+        expect(runContext).toContain("Mermaid for flows");
+        expect(runContext).toContain("responsive, self-contained static HTML");
+        expect(runContext).toContain("standalone interactive HTML artifact");
       }
     },
   );

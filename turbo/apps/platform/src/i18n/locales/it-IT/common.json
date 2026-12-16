@@ -32,6 +32,13 @@
     }
   },
   "agentContext": {
+    "activity": {
+      "artifacts": "Aggiornati durante questa esecuzione",
+      "computers": "Computer attivi",
+      "connectors": "Connettori utilizzati",
+      "tasks": "Attività",
+      "title": "Attività in corso"
+    },
     "averageRate": "Velocità media",
     "averageTtft": "TTFT medio",
     "calls": "Chiamate agli strumenti",
@@ -5188,6 +5195,7 @@
     "blockAccess": "Blocca accesso",
     "blocked": "Bloccato",
     "cancel": "Annulla",
+    "confirmUpdate": "Aggiorna ora",
     "connections": "Connessioni",
     "continuationFailed": "L’accesso al dispositivo è stato concesso. Non è stato possibile continuare l’attività.",
     "continueTask": "Continua l’attività",
@@ -5250,6 +5258,13 @@
     "taskHint": "Cosa devo fare su questo computer?",
     "title": "Dispositivi remoti",
     "unavailable": "Questo dispositivo non è disponibile.",
+    "updateDesktopManually": "Su questo Mac, apri Okou e scegli Okou → Check for Updates…",
+    "updateNodeManually": "Esegui okou-node update sul computer. Se il comando non è disponibile, reinstalla la versione più recente.",
+    "updateOffline": "Attendi che il computer sia online prima di aggiornarlo.",
+    "updateTitle": "Aggiornare {{name}}?",
+    "updateUnconfirmed": "Aggiornamento non confermato. Controlla la versione sul computer.",
+    "updateWarning": "L’app verrà riavviata. Le connessioni remote potrebbero interrompersi brevemente.",
+    "updating": "Aggiornamento…",
     "usage": {
       "browser": "Browser",
       "computer": "Computer",

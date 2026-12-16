@@ -5,10 +5,12 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.instructions.styleInstructionsMarkdown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -31,6 +33,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -406,30 +409,38 @@ class ConversationMarkdownSyntaxTest {
         val text = mutableStateOf(opening)
         val enabled = mutableStateOf(true)
         val streaming = mutableStateOf(true)
+        val viewport = ConversationHtmlViewport(LazyListState()) { CompletableDeferred(true) }
         compose.setContent {
             OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source = text.value,
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts = null,
-                    messageId = "reply",
-                    artifactTurnKey = "reply",
-                    requireUrlTerminator = streaming.value,
-                    actionContext =
-                        ConversationActionContext("thread", htmlPreviewEnabled = enabled.value),
-                    code =
-                        ConversationCodeBody(
-                            ConversationCodeActions(
-                                open = { _, _ -> },
-                                returning = null,
-                                restored = {},
-                                feedback = {},
-                            ),
-                            "reply",
-                            0,
-                            {},
-                        ),
-                )
+                CompositionLocalProvider(LocalHtmlViewport provides viewport) {
+                    Box(Modifier.layoutBounds(viewport.bounds)) {
+                        HistoryMarkdown(
+                            source = text.value,
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts = null,
+                            messageId = "reply",
+                            artifactTurnKey = "reply",
+                            requireUrlTerminator = streaming.value,
+                            actionContext =
+                                ConversationActionContext(
+                                    "thread",
+                                    htmlPreviewEnabled = enabled.value,
+                                ),
+                            code =
+                                ConversationCodeBody(
+                                    ConversationCodeActions(
+                                        open = { _, _ -> },
+                                        returning = null,
+                                        restored = {},
+                                        feedback = {},
+                                    ),
+                                    "reply",
+                                    0,
+                                    {},
+                                ),
+                        )
+                    }
+                }
             }
         }
         val preview = "conversation_html_preview"
