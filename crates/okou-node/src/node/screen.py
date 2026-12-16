@@ -177,20 +177,17 @@ class Input:
             self.desktop.key(key, False)
 
 
-def pipeline(source, width, height, h264):
+def pipeline(source, width, height):
     # Only discard raw buffers; a missing reference picture breaks H.264.
-    if h264 and Gst.ElementFactory.find("x264enc"):
+    if Gst.ElementFactory.find("x264enc"):
         codec = ("x264enc name=encoder tune=zerolatency speed-preset=ultrafast threads=1 "
                  "key-int-max=120 bitrate=6000 aud=false bframes=0 byte-stream=true "
                  "! video/x-h264,stream-format=byte-stream,alignment=au,profile=constrained-baseline")
-        encoding = 1
-    elif h264 and Gst.ElementFactory.find("openh264enc"):
+    elif Gst.ElementFactory.find("openh264enc"):
         codec = ("openh264enc name=encoder usage-type=screen complexity=low bitrate=6000000 "
                  "rate-control=bitrate multi-thread=1 num-slices=1 gop-size=120")
-        encoding = 1
     else:
-        codec = "jpegenc quality=80"
-        encoding = 3
+        raise RuntimeError("Screen capture requires x264enc or openh264enc")
     pipe = Gst.parse_launch(
         f"{source} ! queue leaky=downstream max-size-buffers=1 max-size-bytes=0 max-size-time=0 "
         f"! videoconvert ! videoscale ! video/x-raw,format=I420,width={width},height={height} "
@@ -201,14 +198,14 @@ def pipeline(source, width, height, h264):
         buffer = sample.get_buffer()
         size = buffer.get_size()
         try:
-            kind = 2 if encoding == 1 and buffer.has_flags(Gst.BufferFlags.DELTA_UNIT) else 1
+            kind = 2 if buffer.has_flags(Gst.BufferFlags.DELTA_UNIT) else 1
             sys.stdout.buffer.write(struct.pack(">BI", kind, size) + buffer.extract_dup(0, size))
         except BrokenPipeError:
             return Gst.FlowReturn.ERROR
         return Gst.FlowReturn.OK
 
     pipe.get_by_name("frames").connect("new-sample", send)
-    return pipe, encoding
+    return pipe
 
 
 def logind(kind, path):
@@ -283,34 +280,35 @@ def main():
         seat = seat_session(loop, sys.argv[1] == "--greeter")
         if seat is None:
             return bridge_greeter(sys.argv[2])
-    wayland = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland"
-    desktop = Portal(loop) if wayland else X11()
-    Gst.init(None)
     # Use the raw pipe so GLib can see input arriving with the initial mode.
     commands = sys.stdin.buffer.raw
     capabilities = commands.readline()
     if not capabilities:
         return
     flags = int(capabilities)
+    if not flags & 1:
+        raise RuntimeError("Linux screen capture requires an H.264 decoder")
+    wayland = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland"
+    desktop = Portal(loop) if wayland else X11()
+    Gst.init(None)
     w, h = desktop.size
-    fast = flags & 4 and flags & 1
+    fast = flags & 4
     limit = (2160 if fast else 1080, 1080, 1440, 2160)[flags >> 3]
     scale = min(1, (limit * 16 // 9) / w, limit / h)
     width, height = max(2, int(w * scale) & ~1), max(2, int(h * scale) & ~1)
     source = desktop.source
     if fast and not wayland:
         source = source.replace("framerate=60/1", "framerate=120/1")
-    pipe, codec = pipeline(source, width, height, flags & 1)
-    sys.stdout.buffer.write(struct.pack(">HHB", width, height, codec))
+    pipe = pipeline(source, width, height)
+    sys.stdout.buffer.write(struct.pack(">HHB", width, height, 1))
     mode = commands.readline()
     if not mode:
         return
     encoder = pipe.get_by_name("encoder")
 
     def bitrate(bps):
-        if encoder is not None:
-            kbps = encoder.get_factory().get_name() == "x264enc"
-            encoder.set_property("bitrate", bps // 1000 if kbps else bps)
+        kbps = encoder.get_factory().get_name() == "x264enc"
+        encoder.set_property("bitrate", bps // 1000 if kbps else bps)
 
     if mode == b"D\n":
         bitrate(50000000 if width * height > 1920 * 1080 else 16000000)
@@ -328,7 +326,7 @@ def main():
             pending[:] = rest
             if line.startswith(b"B "):
                 bitrate(int(line[2:]))
-            elif line == b"I" and encoder is not None:
+            elif line == b"I":
                 event = Gst.Structure.new_empty("GstForceKeyUnit")
                 event.set_value("all-headers", True)
                 encoder.get_static_pad("src").send_event(

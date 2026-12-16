@@ -33,7 +33,7 @@ export const captureHeights = [0, 1080, 1440, 2160] as const;
 export type CaptureHeight = (typeof captureHeights)[number];
 
 export interface DesktopClient {
-  readonly resolution: CaptureHeight | undefined;
+  readonly resolution: CaptureHeight;
   clipboard(signal: AbortSignal, events: ClipboardEvents): void;
   control(enabled: boolean): void;
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
@@ -85,14 +85,14 @@ type Channel = Awaited<ReturnType<typeof secureDesktopStream>>;
 async function negotiate(
   secure: Channel,
   direct: boolean,
-  resolution: CaptureHeight | undefined,
+  resolution: CaptureHeight,
 ) {
   if (new TextDecoder().decode(await secure.read(4)) !== "OKS2") {
     throw new Error("Unsupported desktop protocol");
   }
   const flags =
     (await desktopCapabilities(direct)) |
-    (captureHeights.indexOf(resolution ?? 0) << 3);
+    (captureHeights.indexOf(resolution) << 3);
   await secure.write(Uint8Array.of(flags));
   const header = new DataView((await secure.read(6)).buffer);
   const width = header.getUint16(0);
@@ -103,7 +103,8 @@ async function negotiate(
     width > 3840 ||
     !height ||
     height > 2160 ||
-    ![1, 2, 3].includes(codec)
+    (codec !== 1 && codec !== 2) ||
+    !(flags & codec)
   ) {
     throw new Error("Invalid desktop display");
   }
@@ -170,7 +171,7 @@ function desktopTraffic(
   return {
     width,
     height,
-    codec: codec === 1 ? "H.264" : codec === 2 ? "HEVC" : "JPEG",
+    codec: codec === 1 ? "H.264" : "HEVC",
     transport: video ? "RTP" : direct ? "DataChannel" : "relay",
     get bufferMs() {
       return video?.bufferMs;
@@ -249,10 +250,7 @@ export async function runDesktopClient(
       options.pairingKey,
       "okou-screen-v2",
     );
-    const features = session.welcome.screenFeatures ?? [];
-    const resolution = features.includes("resolution")
-      ? options.resolution
-      : undefined;
+    const { resolution } = options;
     const { flags, codec, width, height, localCursor } = await negotiate(
       secure,
       direct,
@@ -262,7 +260,7 @@ export async function runDesktopClient(
     const send = sender(secure, stop, lifetime);
     const video = await desktopVideo(secure, flags, codec, lifetime, {
       stop,
-      feedback: features.includes("rtpFeedback") ? send : undefined,
+      feedback: send,
     });
     lifetime.throwIfAborted();
     const { canvas, worker } = createDisplay(width, height, lifetime);
@@ -271,7 +269,8 @@ export async function runDesktopClient(
       localCursor && !window.matchMedia("(pointer: coarse)").matches,
       send,
       lifetime,
-      features.includes("pixelScroll"),
+      // Linux uses X11 wheel buttons. Only macOS accepts pixel deltas.
+      session.welcome.screenFeatures?.includes("pixelScroll") ?? false,
     );
     const traffic = desktopTraffic(secure, video, direct, {
       width,
@@ -281,7 +280,7 @@ export async function runDesktopClient(
     const client: DesktopClient = {
       resolution,
       clipboard(owner, events) {
-        if (!options.clipboardEnabled || !features.includes("clipboard")) {
+        if (!options.clipboardEnabled) {
           return;
         }
         startClipboard(

@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import CoreImage
 import CoreServices
 import Darwin
 import Foundation
@@ -80,7 +79,8 @@ enum ScreenHelper {
     let filter = SCContentFilter(display: display, excludingWindows: [])
     let input = Input(bounds: bounds, width: width, height: height)
     signal(SIGPIPE, SIG_IGN)
-    let capture = Capture(width: width, height: height, flags: flags, fps: fps, input: input)
+    guard let capture = Capture(width: width, height: height, flags: flags, fps: fps, input: input)
+    else { return }
     try FileHandle.standardOutput.write(
       contentsOf: Data([
         UInt8(width >> 8), UInt8(width & 255), UInt8(height >> 8), UInt8(height & 255),
@@ -167,15 +167,14 @@ private final class Cursor {
 
 private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   private let queue = DispatchQueue(label: "encode")
-  private let context = CIContext()
-  private var encoder: VTCompressionSession?
+  private let encoder: VTCompressionSession
   private let lock = NSLock()
   private var busy = false
   private var latest: CMSampleBuffer?
   private var pendingBitRate: Int?
   private var forceKey = false
   private let outputLock = NSLock()
-  private(set) var codec: UInt8 = 3
+  let codec: UInt8
 
   func requestKeyFrame() {
     lock.lock()
@@ -191,17 +190,23 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
 
   private let input: Input
 
-  init(width: Int, height: Int, flags: Int, fps: Int, input: Input) {
+  init?(width: Int, height: Int, flags: Int, fps: Int, input: Input) {
     self.input = input
-    super.init()
-    if flags & 2 != 0, prepare(width, height, fps, hevc: true) {
+    if flags & 2 != 0, let session = Self.prepare(width, height, fps, hevc: true) {
+      encoder = session
       codec = 2
-    } else if flags & 1 != 0, prepare(width, height, fps, hevc: false) {
+    } else if flags & 1 != 0, let session = Self.prepare(width, height, fps, hevc: false) {
+      encoder = session
       codec = 1
+    } else {
+      return nil
     }
+    super.init()
   }
 
-  private func prepare(_ width: Int, _ height: Int, _ fps: Int, hevc: Bool) -> Bool {
+  private static func prepare(_ width: Int, _ height: Int, _ fps: Int, hevc: Bool)
+    -> VTCompressionSession?
+  {
     let spec = [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true]
     var session: VTCompressionSession?
     guard
@@ -211,7 +216,7 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
         encoderSpecification: spec as CFDictionary, imageBufferAttributes: nil,
         compressedDataAllocator: nil, outputCallback: nil, refcon: nil,
         compressionSessionOut: &session) == noErr, let session
-    else { return false }
+    else { return nil }
     let properties: [CFString: Any] = [
       kVTCompressionPropertyKey_RealTime: true,
       kVTCompressionPropertyKey_AllowFrameReordering: false,
@@ -225,10 +230,9 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
       VTCompressionSessionPrepareToEncodeFrames(session) == noErr
     else {
       VTCompressionSessionInvalidate(session)
-      return false
+      return nil
     }
-    encoder = session
-    return true
+    return session
   }
 
   func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -273,45 +277,33 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
       pendingBitRate = nil
       lock.unlock()
       autoreleasepool {
-        if let encoder {
-          // Apply changes between frames without blocking the input loop or
-          // queuing work behind a potentially long-running drain.
-          if let bitRate {
-            VTSessionSetProperty(
-              encoder, key: kVTCompressionPropertyKey_AverageBitRate,
-              value: NSNumber(value: bitRate))
-          }
-          let options = [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
-          let status = VTCompressionSessionEncodeFrame(
-            encoder, imageBuffer: image, presentationTimeStamp: sample.presentationTimeStamp,
-            duration: .invalid, frameProperties: keyFrame ? options : nil, infoFlagsOut: nil
-          ) { status, _, buffer in
-            guard status == noErr, let buffer, let (kind, data) = self.annexB(buffer) else {
-              self.input.release()
-              exit(1)
-            }
-            self.write(kind, data)
-          }
-          // Keep one frame in the encoder and never mix codecs mid-session.
-          guard status == noErr,
-            VTCompressionSessionCompleteFrames(encoder, untilPresentationTimeStamp: .invalid)
-              == noErr
-          else {
-            input.release()
+        // Apply changes between frames without blocking the input loop or
+        // queuing work behind a potentially long-running drain.
+        if let bitRate {
+          VTSessionSetProperty(
+            encoder, key: kVTCompressionPropertyKey_AverageBitRate,
+            value: NSNumber(value: bitRate))
+        }
+        let options = [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
+        let status = VTCompressionSessionEncodeFrame(
+          encoder, imageBuffer: image, presentationTimeStamp: sample.presentationTimeStamp,
+          duration: .invalid, frameProperties: keyFrame ? options : nil, infoFlagsOut: nil
+        ) { status, _, buffer in
+          guard status == noErr, let buffer, let (kind, data) = self.annexB(buffer) else {
+            self.input.release()
             exit(1)
           }
-          return
+          self.write(kind, data)
         }
-        jpeg(image)
+        // Keep one frame in the encoder and never mix codecs mid-session.
+        guard status == noErr,
+          VTCompressionSessionCompleteFrames(encoder, untilPresentationTimeStamp: .invalid)
+            == noErr
+        else {
+          input.release()
+          exit(1)
+        }
       }
-    }
-  }
-
-  private func jpeg(_ image: CVPixelBuffer) {
-    if let data = context.jpegRepresentation(
-      of: CIImage(cvPixelBuffer: image), colorSpace: CGColorSpaceCreateDeviceRGB())
-    {
-      write(1, data)
     }
   }
 
