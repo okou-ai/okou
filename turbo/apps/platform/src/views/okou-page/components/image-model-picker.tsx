@@ -149,7 +149,10 @@ export function ImageModelPicker({
   onSelect,
   upgrade,
 }: {
-  readonly composer?: { readonly off: boolean; readonly onTurnOff: () => void };
+  readonly composer?: {
+    readonly off: boolean;
+    readonly onTurnOff?: () => void;
+  };
   readonly preferred: ImageModel | null;
   readonly label: string;
   readonly disabled: boolean;
@@ -179,7 +182,7 @@ export function ImageModelPicker({
     value: string | null,
     details: SelectPrimitive.Root.ChangeEventDetails,
   ) => {
-    if (composer && value === "off" && !unavailable) {
+    if (composer?.onTurnOff && value === "off" && !unavailable) {
       if (!composer.off) {
         composer.onTurnOff();
       }
@@ -207,7 +210,9 @@ export function ImageModelPicker({
     <>
       <Select
         items={
-          composer ? [...options, { value: "off", label: offLabel }] : options
+          composer?.onTurnOff
+            ? [...options, { value: "off", label: offLabel }]
+            : options
         }
         value={composer?.off ? "off" : current}
         disabled={unavailable}
@@ -254,7 +259,9 @@ export function ImageModelPicker({
               />
             );
           })}
-          {composer && <SelectItem value="off">{offLabel}</SelectItem>}
+          {composer?.onTurnOff && (
+            <SelectItem value="off">{offLabel}</SelectItem>
+          )}
         </SelectContent>
       </Select>
       <ImageModelUpgradeDialog signals={upgrade} />

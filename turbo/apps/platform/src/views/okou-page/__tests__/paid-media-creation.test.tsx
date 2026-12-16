@@ -1,4 +1,5 @@
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
@@ -40,6 +41,31 @@ async function findImagePicker(label: string) {
   });
   return picker;
 }
+
+test("With the composer toggle disabled, the image notice opens the tool in Settings", async () => {
+  preferences();
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.ComposerImageToggle]: false },
+  });
+  click(await findFastControl("button", "Image"));
+  await screen.findByText("Image generation is off for you");
+  click(await findFastControl("button", "Open settings"));
+  const settings = await screen.findByRole("dialog");
+  const image = await within(settings).findByRole("switch", {
+    name: "Image generation",
+  });
+  click(image);
+  await waitFor(() => {
+    expect(image).toBeChecked();
+    expect(image).toBeEnabled();
+  });
+  click(await findFastControl("button", "Close", settings));
+  click(await findImagePicker("GPT Image 2"));
+  await screen.findByRole("option", { name: "Qwen Image 3 $$" });
+  expect(screen.queryByRole("option", { name: "Off" })).toBeNull();
+});
 
 test("The composer can turn off image generation and restore the same model", async () => {
   preferences();

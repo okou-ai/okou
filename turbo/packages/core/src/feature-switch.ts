@@ -51,6 +51,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerImageToggle]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Turn image generation on or off from the composer image model picker.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ComposerTrayCategories]: {
     maintainer: "bingjie@okou.ai",
     description:

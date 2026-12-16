@@ -15,9 +15,15 @@ export function useComposerPaidToolNotice(signals: ComposerSignals) {
   const openSettings = useSet(openSettingsDialogAt$);
   const signal = useGet(pageSignal$);
   const imageMode = useGet(signals.create.mode$) === "image";
+  const picker = useLoadable(signals.imageModelPicker.visible$);
+  const clearTask = useSet(signals.taskChips.selectTask$);
   if (
     blocked.state === "loading" ||
-    (blocked.state === "hasData" && (imageMode || blocked.data.length === 0))
+    (imageMode &&
+      blocked.state === "hasData" &&
+      (picker.state === "loading" ||
+        (picker.state === "hasData" && picker.data))) ||
+    (blocked.state === "hasData" && blocked.data.length === 0)
   ) {
     return null;
   }
@@ -38,6 +44,21 @@ export function useComposerPaidToolNotice(signals: ComposerSignals) {
         {blocked.data.map(paidToolDisabledMessage).join(" ")}
       </span>
       <div className="ml-auto flex shrink-0 items-center">
+        {imageMode && blocked.data.includes("image-generation") && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            className="bg-transparent text-xs font-normal text-gray-700 hover:bg-state-hover active:bg-state-pressed"
+            onClick={() => {
+              clearTask(null);
+            }}
+          >
+            {t(($) => {
+              return $.settings.shared.discard;
+            })}
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"

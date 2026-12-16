@@ -1,4 +1,5 @@
 import { userModelPreferenceContract } from "@okouai/api-contracts/client/user-model-preference";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
@@ -7,6 +8,7 @@ import {
   authenticatedSessionGuard$,
   authenticatedSessionKey$,
 } from "../auth.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   confirmImageModelPreference$,
   effectiveImageModel$,
@@ -18,6 +20,10 @@ import { composerTools$ } from "./composer-tools.ts";
 import { createImageModelUpgradeDialogSignals } from "./image-model-picker.ts";
 import { disabledPaidTools$ } from "./paid-tools.ts";
 
+export const composerImageToggle$ = computed(async (get) => {
+  return (await get(featureSwitches$))[FeatureSwitchKey.ComposerImageToggle];
+});
+
 export const imageGenerationEnabled$ = computed(async (get) => {
   return !(await get(disabledPaidTools$)).includes("image-generation");
 });
@@ -26,9 +32,13 @@ export function createComposerImageModelPicker(
   taskChips: ComposerTaskChipsSignals,
 ) {
   return {
-    visible$: computed((get) => {
+    visible$: computed(async (get) => {
       const task = get(taskChips.home.task$) ?? get(taskChips.task$);
-      return task === "image";
+      return (
+        task === "image" &&
+        ((await get(composerImageToggle$)) ||
+          (await get(imageGenerationEnabled$)))
+      );
     }),
     upgrade: createImageModelUpgradeDialogSignals(),
   };
@@ -119,9 +129,10 @@ const changeImageTool$ = command(
   async ({ get, set }, model: ImageModel | "off", signal: AbortSignal) => {
     const tools = await get(composerTools$);
     signal.throwIfAborted();
-    if (!tools) {
+    if (!tools || !(await get(composerImageToggle$))) {
       return;
     }
+    signal.throwIfAborted();
     tools.assertCurrent();
     if (model !== "off") {
       // Keep generation off if the chosen default cannot be persisted.
