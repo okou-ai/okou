@@ -25,6 +25,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Structural identity for a failure recovery reset confirmation dialog. */
+internal data class RecoveryResetKey(
+    val target: ComposerTarget,
+    val failureId: String,
+    val accountId: String,
+)
+
 /** Each opening has its own identity, even for two links to the same request. */
 internal sealed interface ConversationCardOverlay {
     sealed class Review : ConversationCardOverlay
@@ -42,16 +49,33 @@ internal sealed interface ConversationCardOverlay {
         val account: RecoverySubscriptionsSubscriptionsItem,
     ) : Review()
 
-    class RecoveryReset(val key: Any) : Review()
+    class RecoveryReset(
+        val key: Any,
+        val target: ComposerTarget? = null,
+        val selection: RecoverySelection? = null,
+        val failureId: String? = null,
+        val accountId: String? = null,
+        val accountLabel: String? = null,
+    ) : Review()
 
-    class MailReview(val review: MailReviewLink) : ConversationCardOverlay
+    class MailReview(
+        val review: MailReviewLink,
+        val link: ConversationLink? = null,
+        val source: ConversationLinkSource? = null,
+        val threadId: String? = null,
+        val awaitBatchSwitch: Boolean = false,
+    ) : ConversationCardOverlay
 }
 
 internal data class ConversationOverlayState(
     val active: ConversationCardOverlay? = null,
     val focusReturnTarget: ConversationCardOverlay? = null,
     val suspendedMailReview: ConversationCardOverlay.MailReview? = null,
-)
+    val mailBatchSwitchPending: Boolean = false,
+) {
+    val activeMailReview: ConversationCardOverlay.MailReview?
+        get() = (active as? ConversationCardOverlay.MailReview) ?: suspendedMailReview
+}
 
 /** Shared with authorization because its preparation can finish after another card opens. */
 internal class ConversationCardOverlaySlot {
@@ -70,16 +94,36 @@ internal class ConversationCardOverlaySlot {
             val current = mutable.value
             val next =
                 when {
-                    current.active == null -> ConversationOverlayState(active = target)
+                    current.active == null ->
+                        ConversationOverlayState(
+                            active = target,
+                            mailBatchSwitchPending =
+                                (target as? ConversationCardOverlay.MailReview)?.awaitBatchSwitch ==
+                                    true,
+                        )
                     current.active is ConversationCardOverlay.MailReview &&
                         target === ConversationAuthorizationOwner.MailDraft ->
                         ConversationOverlayState(
                             active = target,
                             suspendedMailReview = current.active,
+                            mailBatchSwitchPending = current.mailBatchSwitchPending,
                         )
                     else -> return false
                 }
             if (mutable.compareAndSet(current, next)) return true
+        }
+    }
+
+    fun clearMailBatchSwitchPending(target: ConversationCardOverlay.MailReview) {
+        mutable.update { current ->
+            if (
+                current.mailBatchSwitchPending &&
+                    (current.active === target || current.suspendedMailReview === target)
+            ) {
+                current.copy(mailBatchSwitchPending = false)
+            } else {
+                current
+            }
         }
     }
 
@@ -98,10 +142,12 @@ internal class ConversationCardOverlaySlot {
                         ConversationOverlayState(
                             active = restored,
                             focusReturnTarget = if (returnFocus) target else null,
+                            mailBatchSwitchPending =
+                                if (restored != null) current.mailBatchSwitchPending else false,
                         )
                     }
                     current.suspendedMailReview === target ->
-                        current.copy(suspendedMailReview = null)
+                        current.copy(suspendedMailReview = null, mailBatchSwitchPending = false)
                     else -> return false
                 }
             if (mutable.compareAndSet(current, next)) return true
@@ -186,6 +232,9 @@ internal data class ConversationActionCardStores(
     val bankingActions: BankingActionModel? = null,
     val browserUserActions: BrowserUserActionModel? = null,
     val elicitationActions: ElicitationActionModel? = null,
+    val recovery: AssistantRecoveryModel? = null,
+    val composer: ChatComposerModel? = null,
+    val chats: ChatListModel? = null,
 )
 
 /**
@@ -230,6 +279,15 @@ private constructor(
 
     val elicitationActions: ElicitationActionModel?
         get() = stores.elicitationActions
+
+    internal val recovery: AssistantRecoveryModel?
+        get() = stores.recovery
+
+    internal val composer: ChatComposerModel?
+        get() = stores.composer
+
+    internal val chats: ChatListModel?
+        get() = stores.chats
 
     private val validatedOverlay = MutableStateFlow<ConversationCardOverlay.Review?>(null)
 
@@ -291,7 +349,18 @@ private constructor(
                 }
                 closeOverlay(target)
             }
-            is ConversationCardOverlay.RecoveryReset -> Unit
+            is ConversationCardOverlay.RecoveryReset -> {
+                val recovery = recovery ?: return
+                val composer = composer ?: return
+                val composerTarget = target.target ?: return
+                val selection = target.selection ?: return
+                val accountId = target.accountId ?: return
+                combine(recovery.uiState, composer.uiState) { read, input ->
+                        recoveryResetEligible(read, input, composerTarget, selection, accountId)
+                    }
+                    .first { !it }
+                closeOverlay(target)
+            }
         }
     }
 
@@ -326,7 +395,25 @@ private constructor(
                     bankingActions?.openEditor(target.key, target.request) == true
                 is ConversationCardOverlay.Permissions -> connectors != null
                 is ConversationCardOverlay.Reset -> codexResets != null
-                is ConversationCardOverlay.RecoveryReset -> true
+                is ConversationCardOverlay.RecoveryReset ->
+                    if (target.target == null) true
+                    else {
+                        val recovery = recovery
+                        val composer = composer
+                        val selection = target.selection
+                        val accountId = target.accountId
+                        recovery != null &&
+                            composer != null &&
+                            selection != null &&
+                            accountId != null &&
+                            recoveryResetEligible(
+                                recovery.uiState.value,
+                                composer.uiState.value,
+                                target.target,
+                                selection,
+                                accountId,
+                            )
+                    }
             }
         if (!opened) {
             overlays.close(target)
@@ -344,10 +431,20 @@ private constructor(
     internal fun showMailReview(target: ConversationCardOverlay.MailReview): Boolean =
         overlays.show(target)
 
+    internal fun clearMailBatchSwitchPending(target: ConversationCardOverlay.MailReview) {
+        overlays.clearMailBatchSwitchPending(target)
+    }
+
     internal fun closeMailReview(
         target: ConversationCardOverlay.MailReview,
         returnFocus: Boolean = false,
-    ): Boolean = overlays.close(target, returnFocus = returnFocus)
+    ): Boolean {
+        val closed = overlays.close(target, returnFocus = returnFocus)
+        if (closed) {
+            (target.review as? MailReviewLink.Batch)?.let { mailDrafts?.closeBatchReview(it.id) }
+        }
+        return closed
+    }
 
     internal fun isMailReviewActive(target: ConversationCardOverlay.MailReview): Boolean =
         overlays.isMailReviewActive(target)
@@ -360,6 +457,9 @@ private constructor(
     internal fun dismissOverlays() {
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
+        (overlays.state.value.activeMailReview?.review as? MailReviewLink.Batch)?.let {
+            mailDrafts?.closeBatchReview(it.id)
+        }
         when (val target = overlays.active) {
             is ConversationCardOverlay.Browser -> browserUserActions?.closeEditor(target.request)
             is ConversationCardOverlay.Form -> elicitationActions?.closeEditor(target.request)
@@ -387,6 +487,8 @@ private constructor(
             onSessionFailure: (ApiFailure) -> Unit,
             onPlanChanged: () -> Unit,
             onConnectorChanged: (String, String?) -> Unit,
+            recovery: AssistantRecoveryModel? = null,
+            composer: ChatComposerModel? = null,
             clock: Clock = Clock.System,
         ): ConversationActionCards {
             val overlays = ConversationCardOverlaySlot()
@@ -508,6 +610,9 @@ private constructor(
                             onSessionFailure,
                             scope = scope,
                         ),
+                    recovery = recovery,
+                    composer = composer,
+                    chats = chats,
                 )
             }
         }

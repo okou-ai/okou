@@ -81,6 +81,18 @@ export const ILLUSTRATION_ASSET_BASE =
 
 export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
   Object.freeze({
+    "refs/swiss-modernism-poster/ref-alpine-express.png":
+      "62d9162d-efaf-4f61-8766-a1b14a006c90/ref-alpine-express.png",
+    "refs/bauhaus-poster/ref-full-sail.png":
+      "2f5bb545-a14f-4f7f-99c3-74563e3d26b0/ref-full-sail.png",
+    "refs/brutalist-design-poster/ref-defy-gravity.png":
+      "47acf726-2056-43d1-993e-5cd17ca6d0a8/ref-defy-gravity.png",
+    "refs/risograph-poster/ref-lost-in-sound.png":
+      "cdb31ffd-c01d-4d3c-8362-3e802e63f50b/ref-lost-in-sound.png",
+    "refs/art-deco-poster/ref-ocean-queen.png":
+      "2710c4a5-0a61-4dde-ad95-8050fa6f4172/ref-ocean-queen.png",
+    "refs/mid-century-modern-poster/ref-the-good-life.png":
+      "db8fc962-61f4-46bc-987f-ad5b3abaedc6/ref-the-good-life.png",
     "refs/emboss-deboss/ref-sleeping-cat-ivory.jpg":
       "a02bb092-3077-4912-a5be-58d940a0e993/ref-sleeping-cat-ivory.jpg",
     "refs/emboss-deboss/ref-beyond-ivory.jpg":

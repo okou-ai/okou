@@ -50,8 +50,7 @@ teardown() {
     echo "$output"
     assert_success
     run jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
+        .status == "completed"
     ' <<<"$output"
     echo "$output"
     assert_success

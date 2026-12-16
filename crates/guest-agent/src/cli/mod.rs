@@ -86,7 +86,7 @@ use crate::failure_patterns;
 use crate::heartbeat::HeartbeatFailure;
 use crate::http::HttpClient;
 use crate::paths;
-use crate::session_metadata::{SessionHistoryLaunchSource, SessionMetadataStore};
+use crate::session_metadata::SessionMetadataStore;
 use crate::timing;
 use api_contracts::generated::constants::paid_tools::{
     ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR, ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
@@ -315,7 +315,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     voice: Option<&'a guest_contracts::env::VoiceInput>,
     resume_session_id: Cow<'a, str>,
     append_system_prompt: Cow<'a, str>,
-    native_continuation: Option<&'a guest_contracts::env::NativeContinuation>,
+    continue_session: bool,
     disallowed_tools: Cow<'a, str>,
     use_mock_claude: bool,
     mock_claude_path: Cow<'a, str>,
@@ -340,10 +340,8 @@ pub(super) struct CliRuntimeConfig<'a> {
     agent_execution_deadline: Option<AgentExecutionDeadline>,
     stuck_tool_timeout_secs: u64,
     post_result_cleanup_policy: PostResultCleanupPolicy,
-    session_id_file: Cow<'a, str>,
     activity_snapshot_file: Cow<'a, str>,
     debug_run: bool,
-    session_history_launch_source: SessionHistoryLaunchSource,
     claude_append_system_prompt_file: Cow<'a, str>,
     pi_session_id: Cow<'a, str>,
     pi_launch_config: Cow<'a, str>,
@@ -357,15 +355,6 @@ pub(super) struct CliRuntimeConfig<'a> {
 }
 
 impl<'a> CliRuntimeConfig<'a> {
-    fn enable_native_recovery(&mut self) {
-        if let Some(prompt) = self
-            .native_continuation
-            .and_then(|native| native.recovery_prompt.as_deref())
-        {
-            self.append_system_prompt(prompt);
-        }
-    }
-
     fn append_system_prompt(&mut self, prompt: &str) {
         self.append_system_prompt = Cow::Owned(if self.append_system_prompt.is_empty() {
             prompt.to_owned()
@@ -414,7 +403,7 @@ impl<'a> CliRuntimeConfig<'a> {
             voice: config.voice.as_ref(),
             resume_session_id: Cow::Borrowed(&config.resume_session_id),
             append_system_prompt: Cow::Borrowed(&config.append_system_prompt),
-            native_continuation: config.native_continuation.as_ref(),
+            continue_session: config.continue_session,
             disallowed_tools,
             use_mock_claude: config.use_mock_claude,
             mock_claude_path: Cow::Borrowed(&config.mock_claude_path),
@@ -456,10 +445,8 @@ impl<'a> CliRuntimeConfig<'a> {
                 config.post_result_total_cap,
                 config.post_result_sigkill_grace,
             ),
-            session_id_file: Cow::Borrowed(paths.session_id_file()),
             activity_snapshot_file: Cow::Borrowed(paths.activity_snapshot_file()),
             debug_run: config.debug_run,
-            session_history_launch_source: SessionHistoryLaunchSource::for_config(config),
             claude_append_system_prompt_file: Cow::Borrowed(
                 paths.claude_append_system_prompt_file(),
             ),
@@ -613,8 +600,12 @@ fn write_claude_append_system_prompt_file(
     Ok(())
 }
 
-fn pi_child_env_values(runtime: &CliRuntimeConfig<'_>) -> [(String, String); 5] {
+fn pi_child_env_values(runtime: &CliRuntimeConfig<'_>) -> [(String, String); 6] {
     [
+        (
+            "OKOU_PI_CONTINUE".into(),
+            runtime.continue_session.to_string(),
+        ),
         (
             guest_contracts::env::RUN_ID_ENV.to_string(),
             runtime.run_id.to_string(),
@@ -700,9 +691,8 @@ impl<'a> CliEventIngestor<'a> {
             last_read_event_at: None,
             first_event_seen: false,
             session_metadata_capture: events::SessionMetadataCapture::new(
-                runtime.session_history_launch_source.clone(),
+                runtime.framework,
                 session_metadata,
-                runtime.session_id_file.as_ref(),
             ),
             failure_diagnostic: None,
             startup,
@@ -975,46 +965,22 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     {
         runtime.append_system_prompt(&recall);
     }
-    if let Some(native) = runtime.native_continuation {
-        if native.session_id.is_some() != native.generation_run_id.is_some() {
-            return Err(AgentError::Execution(
-                "native continuation provenance is incomplete".into(),
-            ));
-        }
-        let requested = native.session_id.clone();
-        let framework = runtime.framework;
-        let pi_session_id = runtime.pi_session_id.to_string();
-        let claude_dir = runtime.claude_config_dir.to_string();
-        let codex_home = runtime.codex_home_dir.to_string();
-        let home_dir = runtime.home_dir.to_string();
-        let retained = tokio::task::spawn_blocking(move || {
-            let Some(id) = requested else { return Ok(None) };
-            if framework == env::Framework::Pi && id != pi_session_id {
-                return Ok(None);
-            }
-            crate::native_continuation::retained_session_is_usable(
-                framework,
-                &id,
-                &claude_dir,
-                &codex_home,
-                &home_dir,
-            )
-            .map(|usable| usable.then_some(id))
-        })
-        .await
-        .map_err(|error| {
-            AgentError::Execution(format!("native continuation preparation failed: {error}"))
-        })??;
-        let resumed = retained.is_some();
-        runtime.resume_session_id = Cow::Owned(retained.unwrap_or_default());
-        if !resumed {
-            if framework == env::Framework::Pi {
-                crate::native_continuation::prepare_fresh_pi_session(
-                    runtime.pi_session_id.as_ref(),
-                    runtime.run_id.as_ref(),
-                )?;
-            }
-            runtime.enable_native_recovery();
+    #[cfg(target_os = "linux")]
+    if matches!(
+        runtime.framework,
+        env::Framework::Codex | env::Framework::ClaudeCode
+    ) && let Some(memory) = config
+        .artifacts
+        .iter()
+        .find(|entry| entry.name == guest_contracts::storage_manifest::MEMORY_STORAGE_NAME)
+    {
+        let root = Path::new(&memory.mount_path);
+        crate::nofollow_fs::Dir::open_absolute(root)?;
+        if runtime.framework == env::Framework::Codex {
+            let home =
+                crate::nofollow_fs::Dir::open_absolute(Path::new(runtime.home_dir.as_ref()))?;
+            let codex = home.create_child_dir(".codex".as_ref())?;
+            codex.ensure_symlink("memories".as_ref(), root)?;
         }
     }
     let mut node = live_context::start_node(&runtime, controls.workload_containment).await;

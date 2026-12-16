@@ -48,15 +48,15 @@ class DualHistoryReportTests(unittest.TestCase):
                 {"run_id":run,"sandbox_id":old,"backing_generation":backing,"thread_id":thread,
                  "history_hex":original.hex(),"cache_key":key,"reuse_key":reuse,"profile":"vm0/default",
                  "home_bytes":report.NATIVE_HOME_BYTES,"exit_code":1 if nonzero else 0,
-                 "final_identity_verified":not nonzero,"allocated":[2,4096,1]},
+                 "history_read":True,"allocated":[2,4096,1]},
                 {"run_id":incoming_run,"sandbox_id":new,"backing_generation":new_backing,"thread_id":incoming_thread,
                  "history_hex":incoming.hex(),"cache_key":key,"reuse_key":reuse,"initial_checkout":"LockBusy","lock_owner":"finalizing",
-                 "final_identity_verified":True,"incoming_full_lease_active":True,"allocated":[4,8192,2]},
+                 "history_read":True,"incoming_full_lease_active":True,"allocated":[4,8192,2]},
                 None, None,
                 {"run_id":continued_run,"previous_run_id":incoming_run,"sandbox_id":new,"backing_generation":new_backing,
                  "thread_id":incoming_thread,"history_hex":continued.hex(),"original_history_hex":incoming.hex(),
                  "cache_key":key,"same_full_lease_active":True,"active_checkout":"Miss","actual_executor_reuse":True,
-                 "final_identity_verified":True,"allocated":[2,4096,1]},
+                 "history_read":True,"allocated":[2,4096,1]},
                 None, None,
                 {"original_api_joined":True,"incoming_api_joined":True,
                  "both_required_histories_restored":True,"permanent_dual_cache_retention_claimed":False},
@@ -72,7 +72,7 @@ class DualHistoryReportTests(unittest.TestCase):
                     "history_hex":data.hex(),"restored_history_hex":data.hex(),"home_hex":payload.hex(),
                     "workspace_hex":payload.hex(),"ordinary_hex":b"native ordinary home bytes".hex(),
                     "private_generations_removed":private,
-                    "history_proof_generation":generation,"cache_hit":True,"allocated":allocated}
+                    "image_generation":generation,"cache_hit":True,"allocated":allocated}
                 values[index+1] = {"restoration_run_id":restore_run,"restoration_sandbox_id":restore_id,
                     "restoration_backing_generation":restore_backing,"backing_exit_confirmed":True,
                     "home_cache_promoted":True,"full_lease_released":True,"tracker_joined":True,
@@ -138,10 +138,10 @@ class DualHistoryReportTests(unittest.TestCase):
 
     def test_generations_private_cleanup_and_meaningful_nonzero_are_required(self):
         self.reject(
-            lambda:self.event("incoming_restored")["evidence"].update(history_proof_generation=self.event("incoming_prepared")["evidence"]["run_id"]),
+            lambda:self.event("incoming_restored")["evidence"].update(image_generation=self.event("incoming_prepared")["evidence"]["run_id"]),
             lambda:self.event("original_restored")["evidence"].update(private_generations_removed=[]),
             lambda:self.event("incoming_restored")["evidence"]["private_generations_removed"].pop(),
-            lambda:self.event("original_prepared")["evidence"].update(final_identity_verified=True),
+            lambda:self.event("original_prepared")["evidence"].update(history_read=False),
             lambda:self.event("incoming_continued")["evidence"].update(previous_run_id=str(uuid.uuid4())))
 
     def test_positive_saving_joins_and_full_original_leases_are_required(self):

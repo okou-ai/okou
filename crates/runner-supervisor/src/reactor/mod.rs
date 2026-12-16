@@ -429,7 +429,6 @@ enum StartLoopEvent {
     },
     ExecutorCompleted {
         run_id: RunId,
-        discovered_cli_agent_session_id: Option<String>,
         sandbox_reuse_disposition: crate::executor::SandboxReuseDisposition,
     },
     FinalizingHandoffRequested {

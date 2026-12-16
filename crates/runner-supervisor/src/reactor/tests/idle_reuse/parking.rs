@@ -6,8 +6,6 @@ use super::super::support::{
     wait_status_idle_empty_with_active_run, wait_status_idle_reuse_keys_and_active_runs,
 };
 use crate::executor::{SandboxReuseDisposition, SandboxReuseTerminal};
-use api_contracts::generated::constants::runners::paths::CANONICAL_GUEST_HOME_DIR;
-use guest_contracts::runtime_paths;
 
 // -----------------------------------------------------------------------
 // Test 9: idle pool park/take is gated on reuse-key availability.
@@ -521,17 +519,9 @@ async fn same_thread_reuses_sandbox_across_provider_session_change() {
     shutdown(&env, run_handle).await;
 }
 
-/// Test 22: a discovered CLI session ID is metadata, not a reuse key.
-///
-/// A job without a reuse key reads a CLI-generated session ID from the guest.
-/// That provider identity must not replace a parked sandbox whose reuse key
-/// happens to have the same text.
 #[tokio::test(start_paused = true)]
-async fn discovered_cli_session_does_not_substitute_for_reuse_key() {
+async fn job_without_reuse_key_preserves_existing_idle_sandbox() {
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
-    // Successful execution reads final history metadata before discovering the session ID.
-    overrides.push_read_file_result(Ok(None));
-    overrides.push_read_file_result(Ok(Some(b"sess-evict".to_vec())));
     let (config, env) =
         mock_run_config_with_overrides(test_profiles(), 8, 16384, 4, Arc::clone(&overrides));
     let budget = Arc::clone(&config.capacity.budget);
@@ -544,11 +534,9 @@ async fn discovered_cli_session_does_not_substitute_for_reuse_key() {
 
     let run_handle = tokio::spawn(run(config));
 
-    // The first-run job has neither a reuse key nor a supplied CLI session identity.
     let run_id = RunId::new_v4();
     let context = minimal_context(run_id);
     assert!(context.reuse_key().is_none());
-    assert!(context.cli_agent_session_id().is_none());
     push_job(&env, run_id, "vm0/default", Some(context));
 
     let c = env
@@ -558,7 +546,7 @@ async fn discovered_cli_session_does_not_substitute_for_reuse_key() {
     assert!(c.is_some(), "job should complete");
     assert_eq!(c.unwrap().exit_code, 0);
 
-    let (discovered_session_id, reuse_disposition) = env
+    let reuse_disposition = env
         .start_observer
         .wait_for(
             Duration::from_secs(5),
@@ -566,42 +554,16 @@ async fn discovered_cli_session_does_not_substitute_for_reuse_key() {
             |event| match event {
                 StartLoopEvent::ExecutorCompleted {
                     run_id: observed_run_id,
-                    discovered_cli_agent_session_id,
                     sandbox_reuse_disposition,
-                } if *observed_run_id == run_id => Some((
-                    discovered_cli_agent_session_id.clone(),
-                    *sandbox_reuse_disposition,
-                )),
+                } if *observed_run_id == run_id => Some(*sandbox_reuse_disposition),
                 _ => None,
             },
         )
         .await;
-    assert_eq!(discovered_session_id.as_deref(), Some("sess-evict"));
     assert_eq!(
         reuse_disposition,
         SandboxReuseDisposition::Eligible(SandboxReuseTerminal::Success)
     );
-    let read_calls = overrides.read_file_calls();
-    let run_dir =
-        runtime_paths::run_dir_for_home(CANONICAL_GUEST_HOME_DIR, &run_id.to_string()).unwrap();
-    assert_eq!(read_calls.len(), 2);
-    assert_eq!(
-        read_calls[0].path,
-        runtime_paths::final_session_history_identity_file(&run_dir)
-            .to_str()
-            .unwrap()
-    );
-    assert_eq!(
-        read_calls[1],
-        sandbox_mock::ReadFileCall {
-            path: runtime_paths::session_id_file(&run_dir)
-                .to_str()
-                .unwrap()
-                .into(),
-            max_bytes: 64 * 1024,
-        }
-    );
-
     // The new sandbox is destroyed while the pre-existing idle sandbox keeps
     // its lease, so the net budget count remains one.
     wait_budget_count(&budget, 1, Duration::from_secs(2)).await;
@@ -610,7 +572,7 @@ async fn discovered_cli_session_does_not_substitute_for_reuse_key() {
     assert_eq!(
         pool.held_reuse_keys(),
         vec!["sess-evict"],
-        "the discovered CLI session ID must not create a reuse identity"
+        "an unkeyed job cannot displace a parked sandbox"
     );
     assert_eq!(
         pool.status_snapshot().idle_sandboxes[0].sandbox_id,

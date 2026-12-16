@@ -266,7 +266,7 @@ async function readPiExecutionMemoryInProcess(
 
   const outcome = await settleIncludingAbort(async () => {
     const agentDir = join(root, ".pi/agent");
-    const memoryDir = join(agentDir, "memory");
+    const memoryDir = join(root, ".agents", "memory");
     await mkdir(memoryDir, { recursive: true });
     if (!mount.empty) {
       if (!mount.archiveUrl) {
@@ -1095,10 +1095,8 @@ describe("chat-events-pi-lifecycle", () => {
           generationRunId: null,
           recoveryPrompt: null,
         });
-        expect(result.exec2.nativeContinuation.sessionId).toBe(result.threadId);
-        expect(result.exec2.nativeContinuation.generationRunId).toBe(
-          result.run1.runId,
-        );
+        expect(result.exec2.continueSession).toBeTruthy();
+
         expect(result.exec2.nativeContinuation.recoveryPrompt).toContain(
           CHAT_RECOVERY_COMMAND_SNIPPET,
         );
@@ -1155,10 +1153,8 @@ describe("chat-events-pi-lifecycle", () => {
           generationRunId: null,
           recoveryPrompt: null,
         });
-        expect(result.exec2.nativeContinuation.sessionId).toBe(result.threadId);
-        expect(result.exec2.nativeContinuation.generationRunId).toBe(
-          result.run1.runId,
-        );
+        expect(result.exec2.continueSession).toBeTruthy();
+
         expect(result.exec2.nativeContinuation.recoveryPrompt).toContain(
           CHAT_RECOVERY_COMMAND_SNIPPET,
         );
@@ -1632,12 +1628,8 @@ describe("chat-events-pi-lifecycle", () => {
         const exec3 = await chatActor.runExecution(run3.runId);
         expect(exec3.execution.cliAgentType).toBe("pi");
         expect(exec3.execution.piSessionId).toBe(run1.threadId);
-        expect(exec3.execution.nativeContinuation.sessionId).toBe(
-          run1.threadId,
-        );
-        expect(exec3.execution.nativeContinuation.generationRunId).toBe(
-          run2.runId,
-        );
+        expect(exec3.execution.continueSession).toBeTruthy();
+
         expect(exec3.execution.nativeContinuation.recoveryPrompt).toContain(
           CHAT_RECOVERY_COMMAND_SNIPPET,
         );
@@ -1993,8 +1985,8 @@ describe("chat-events-pi-lifecycle", () => {
         expect(retryRunPrompt).toContain("...[truncated]");
         expect(retryRunPrompt).not.toContain(longTailMarker);
 
-        expect(exec4.execution.nativeContinuation.sessionId).toBeNull();
-        expect(exec4.execution.nativeContinuation.generationRunId).toBeNull();
+        expect(exec4.execution.continueSession).toBeTruthy();
+
         expect(exec4.execution.nativeContinuation.recoveryPrompt).toContain(
           CHAT_RECOVERY_COMMAND_SNIPPET,
         );
@@ -2377,10 +2369,7 @@ describe("chat-events-pi-lifecycle", () => {
         expect(exec2.execution.prompt).toBe(secondPrompt);
         expect(exec2.execution.cliAgentType).toBe("pi");
         expect(exec2.execution.piSessionId).toBe(run1.threadId);
-        expect(exec2.execution.nativeContinuation).toMatchObject({
-          sessionId: run1.threadId,
-          generationRunId: run1.runId,
-        });
+        expect(exec2.execution.continueSession).toBeTruthy();
         expect(exec2.execution.appendSystemPrompt ?? "").not.toContain(
           firstAnswer,
         );

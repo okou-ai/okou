@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
@@ -192,7 +193,7 @@ private fun DestinationChip(
             leadingIcon = destination.icon?.let { icon -> { DestinationIcon(icon) } },
             trailingIcon =
                 if (select != null) {
-                    { DestinationIcon(R.drawable.ic_expand_more) }
+                    { DestinationIcon(UiR.drawable.ic_expand_more) }
                 } else null,
             colors = colors,
         )

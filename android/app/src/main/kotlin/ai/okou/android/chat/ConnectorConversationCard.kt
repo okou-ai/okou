@@ -17,6 +17,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +62,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
 ) {
     private val continuation = ChatActionContinuation(composer, history)
     val cards = ConversationCardTracker<String>(scope)
+    private val preReadPhase = mutableMapOf<String, Phase>()
     private val mutable = MutableStateFlow<Map<String, E>>(emptyMap())
     val entries = mutable.asStateFlow()
 
@@ -93,20 +95,29 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     fun launchRead(id: String, entry: E, load: suspend (E) -> E) {
         cards.launchExclusive(
             key = id,
-            onStarted = { put(id, withOutcome(entry, Phase.Reading, entry.followup)) },
-            onFinally = { drainRefresh(id, entry.request) },
+            onStarted = {
+                preReadPhase[id] = entry.phase
+                put(id, withOutcome(entry, Phase.Reading, entry.followup))
+            },
+            onFinally = {
+                restoreInterruptedRead(id)
+                drainRefresh(id, entry.request)
+            },
         ) {
             try {
                 val loaded =
-                    readWithBoundedRetry({ scope.isActive }) {
-                        if (!cards.isVisible(id)) return@readWithBoundedRetry entry
+                    readWithBoundedRetry({ scope.isActive && cards.isVisible(id) }) {
                         load(entry)
                     }
+                ensureActive()
+                preReadPhase.remove(id)
                 val current = entries.value[id] ?: return@launchExclusive
                 if (current.phase == Phase.Reading && current.followup == FollowupState.Idle) {
                     if (!publishRecorded(id, loaded)) put(id, loaded)
                 }
             } catch (error: ApiFailure) {
+                ensureActive()
+                preReadPhase.remove(id)
                 val current = entries.value[id]
                 if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle) {
                     return@launchExclusive
@@ -118,6 +129,21 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 }
                 report(error)
             }
+        }
+    }
+
+    fun cancelRead(id: String) {
+        if (entries.value[id]?.phase != Phase.Reading) return
+        cards.cancel(id)
+        restoreInterruptedRead(id)
+    }
+
+    private fun restoreInterruptedRead(id: String) {
+        val previous = preReadPhase.remove(id) ?: return
+        mutable.update { current ->
+            val entry = current[id] ?: return@update current
+            if (entry.phase != Phase.Reading) current
+            else current + (id to withOutcome(entry, previous, entry.followup))
         }
     }
 
@@ -176,6 +202,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
 
     fun isBusyOffscreen(id: String, entry: E): Boolean =
         cards.isVisible(id) ||
+            cards.hasJob(id) ||
             entry.phase == Phase.Reading ||
             cards.hasPending(id) ||
             entry.followup == FollowupState.Sending

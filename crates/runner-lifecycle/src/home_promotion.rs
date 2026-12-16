@@ -11,7 +11,6 @@ use guest_contracts::home_cache_history::{
 };
 use runner_host::home_observation::HomeObservationOutcome;
 use sandbox::{EXEC_OUTPUT_LIMIT_64_KIB, ExecRequest, Sandbox};
-use sha2::{Digest, Sha256};
 use tracing::{Level, warn};
 
 use crate::error::LifecycleError;
@@ -89,7 +88,7 @@ async fn prepare_terminal_home(
     let _reclamation = reclamation;
     let mut promotion = promotion;
     // Existing terminal callers have finished finalization/identity/log readers
-    // and own the sandbox exclusively. The helper captures a proof, cleans all
+    // and own the sandbox exclusively. The helper cleans all
     // managed private namespaces, and returns before freeze. No body is copied.
     let result = AssertUnwindSafe(async {
         // A privileged workload could have replaced the visible mount since
@@ -188,19 +187,10 @@ pub(crate) async fn prepare_terminal_cache_runtime(
     .map_err(|error| LifecycleError::Internal(format!("resolve terminal runtime scope: {error}")))?
     .to_string_lossy()
     .into_owned();
-    let retained_runtime_dir = promotion
-        .restored_session_identity()
-        .and_then(|identity| identity.final_metadata_verification())
-        .map(|verification| verification.runtime_dir.to_owned());
-    let generation = promotion.publication_generation();
     let request = TerminalHomeCachePreparationRequest {
         current_runtime_dir,
-        retained_runtime_dir,
-        generation: generation.clone(),
+        retained_runtime_dir: None,
     };
-    request
-        .validate()
-        .map_err(|error| LifecycleError::Internal(error.to_string()))?;
     let request_bytes = serde_json::to_vec(&request).map_err(|error| {
         LifecycleError::Internal(format!("serialize terminal cleanup: {error}"))
     })?;
@@ -240,25 +230,6 @@ pub(crate) async fn prepare_terminal_cache_runtime(
         timing.finish(HomeObservationOutcome::Skipped);
         return Ok(false);
     }
-    if let Some(binding) = &report.history_proof {
-        binding
-            .validate()
-            .map_err(|error| LifecycleError::Internal(error.to_string()))?;
-        let bytes = binding
-            .proof
-            .to_json_vec()
-            .map_err(|error| LifecycleError::Internal(error.to_string()))?;
-        if binding.proof.generation != generation
-            || hex::encode(Sha256::digest(bytes)) != binding.sha256
-        {
-            return Err(LifecycleError::Internal(
-                "terminal home proof binding mismatch".into(),
-            ));
-        }
-    }
-    // Clear a previous candidate even on an ordinary history miss. This setter
-    // validates the publication generation before storing optional evidence.
-    promotion.set_home_history_proof(report.history_proof)?;
     timing.finish(HomeObservationOutcome::Completed);
     Ok(true)
 }

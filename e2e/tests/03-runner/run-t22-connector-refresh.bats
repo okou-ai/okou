@@ -77,6 +77,7 @@ EOF
 
     local first_output_prefix="BENTOML_INITIAL_REQUEST_${TEST_ID}_"
     local first_prompt="${probe_template//__OUTPUT_PREFIX__/$first_output_prefix}"
+    first_prompt+=$'\n'"$(runner_e2e_codex_session_probe "FIRST_$TEST_ID")"
     run runner_e2e_start_mock_shell_chat_run "$first_prompt"
     echo "$output"
     assert_success
@@ -94,10 +95,6 @@ EOF
     assert_success
     local first_run_response="$output"
     public_surfaces+="$first_run_response"$'\n'
-    local first_session_id
-    first_session_id=$(jq -er \
-        '.sessionId | select(type == "string" and length > 0)' \
-        <<<"$first_run_response")
 
     run runner_e2e_wait_for_chat_text \
         "$THREAD_ID" \
@@ -109,6 +106,8 @@ EOF
     assert_output --partial \
         "BENTOML_API_KEY=cur7hCoffeeSafeLocalCoffeeSafeLocalCoffeeSafe"
     assert_output --partial "BENTOML_ENDPOINT_SHA256=${initial_endpoint_digest}"
+    local first_session
+    first_session=$(runner_e2e_read_codex_session "$output" "FIRST_$TEST_ID")
     refute_output --partial "BENTOML_ENDPOINT_SHA256=${updated_endpoint_digest}"
 
     run runner_e2e_wait_for_firewall_log \
@@ -140,6 +139,7 @@ EOF
 
     local updated_output_prefix="BENTOML_UPDATED_REQUEST_${TEST_ID}_"
     local updated_prompt="${probe_template//__OUTPUT_PREFIX__/$updated_output_prefix}"
+    updated_prompt+=$'\n'"$(runner_e2e_codex_session_probe "SECOND_$TEST_ID")"
     run runner_e2e_continue_chat_run \
         "$THREAD_ID" \
         "$updated_prompt"
@@ -161,11 +161,6 @@ EOF
     assert_success
     local updated_run_response="$output"
     public_surfaces+="$updated_run_response"$'\n'
-    local updated_session_id
-    updated_session_id=$(jq -er \
-        '.sessionId | select(type == "string" and length > 0)' \
-        <<<"$updated_run_response")
-    [[ "$updated_session_id" == "$first_session_id" ]]
 
     run runner_e2e_wait_for_chat_text \
         "$THREAD_ID" \
@@ -177,6 +172,7 @@ EOF
     assert_output --partial \
         "BENTOML_API_KEY=cur7hCoffeeSafeLocalCoffeeSafeLocalCoffeeSafe"
     assert_output --partial "BENTOML_ENDPOINT_SHA256=${updated_endpoint_digest}"
+    assert_equal "$(runner_e2e_read_codex_session "$output" "SECOND_$TEST_ID")" "$first_session"
     refute_output --partial "BENTOML_ENDPOINT_SHA256=${initial_endpoint_digest}"
 
     run runner_e2e_wait_for_firewall_log \

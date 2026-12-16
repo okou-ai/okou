@@ -800,10 +800,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const firstExecution = await envActor.nextExecution();
       const firstThreadId = threadIdFromExecution(firstExecution);
-      const firstSessionId = await envActor.completeRun(
-        firstExecution,
-        "Main DM answer",
-      );
+      await envActor.completeRun(firstExecution, "Main DM answer");
       expect(envActor.sent).toHaveLength(1);
       expect(envActor.sent[0]?.replyToMessageId).toBe(3501);
 
@@ -819,7 +816,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
 
       expect(envActor.sent).toHaveLength(2);
       expect(envActor.sent[1]?.replyToMessageId).toBe(3502);
-      expect(secondExecution.nativeContinuation.sessionId).toBe(firstSessionId);
+      expect(secondExecution.continueSession).toBeTruthy();
       expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
       const metadata = await chatApi.readThreadMetadata(
         envActor.actor,
@@ -1335,10 +1332,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const firstExecution = await envActor.nextExecution();
       const firstThreadId = threadIdFromExecution(firstExecution);
-      const firstSessionId = await envActor.completeRun(
-        firstExecution,
-        "First bot reply",
-      );
+      await envActor.completeRun(firstExecution, "First bot reply");
       expect(envActor.sent).toHaveLength(1);
 
       const replyUpdate = groupTelegramMessage({
@@ -1375,7 +1369,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       expect(secondRunContext).toContain("Message thread ID: 9201");
       expect(secondExecution.prompt).toContain("start canonical chain");
       expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
-      expect(secondExecution.nativeContinuation.sessionId).toBe(firstSessionId);
+      expect(secondExecution.continueSession).toBeTruthy();
 
       await envActor.completeRun(secondExecution, "Second bot reply");
       expect(envActor.sent).toHaveLength(2);

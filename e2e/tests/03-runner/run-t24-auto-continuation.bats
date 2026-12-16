@@ -37,14 +37,13 @@ assert_auto_route() {
 
 @test "auto preserves session continuity and its OpenRouter route on a successor" {
     # Run and thread IDs isolate this invocation; keep live-model replies simple.
-    local expected='CONTINUE_OK' first_session successor_result successor_run_id
+    local expected='CONTINUE_OK' successor_result successor_run_id
     run runner_chat_send "Reply with only the word: ${expected}" "" "auto"
     assert_success
     RUN_ID="$(jq -er '.runId | select(type == "string" and length > 0)' <<<"$output")"
     THREAD_ID="$(jq -er '.threadId | select(type == "string" and length > 0)' <<<"$output")"
     run runner_wait_for_run "$RUN_ID" 180
     assert_success
-    first_session="$(jq -er '.sessionId | select(type == "string" and length > 0)' <<<"$output")"
     run _wait_for_runner_chat_output "$THREAD_ID" "$RUN_ID" "$expected" 60
     assert_success
     run assert_auto_route "$RUN_ID"
@@ -62,7 +61,6 @@ assert_auto_route() {
         fail "Successor reused initial run $RUN_ID"
     fi
     assert_equal "$(runner_chat_field "$successor_result" '.threadId')" "$THREAD_ID"
-    assert_equal "$(runner_chat_field "$successor_result" '.sessionId')" "$first_session"
     RUN_ID="$successor_run_id"
     run assert_auto_route "$RUN_ID"
     assert_success

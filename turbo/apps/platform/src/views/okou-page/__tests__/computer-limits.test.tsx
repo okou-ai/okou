@@ -60,7 +60,7 @@ async function openComputers(
 
 test("a Free admin at the computer limit can open the plan chooser", async () => {
   const connect = await openComputers();
-  await screen.findByText("1/1");
+  await screen.findByText("1 of 1 registered");
   click(connect);
   const notice = await screen.findByRole("dialog", {
     name: "Computer limit reached",
@@ -85,7 +85,7 @@ test("members at the Free limit see admin guidance", async () => {
 
 test("a shared computer leaves the Free member's slot available", async () => {
   const connect = await openComputers("member", true);
-  await screen.findByText("0/1");
+  await screen.findByText("0 of 1 registered");
   click(connect);
   await expect(screen.findByText("Download for macOS")).resolves.toBeVisible();
 });

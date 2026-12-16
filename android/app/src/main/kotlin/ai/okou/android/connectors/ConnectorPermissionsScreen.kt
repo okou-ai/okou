@@ -18,6 +18,7 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationResumed
@@ -503,7 +504,7 @@ private fun PermissionGroupHeader(
             supportingContent = { Text(stringResource(summary)) },
             trailingContent = {
                 Icon(
-                    painterResource(R.drawable.ic_expand_more),
+                    painterResource(UiR.drawable.ic_expand_more),
                     null,
                     modifier = Modifier.rotate(if (expanded) 180f else 0f),
                 )

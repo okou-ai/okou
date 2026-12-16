@@ -26,7 +26,6 @@ import { ChatComposer } from "./composer.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
 import { FriendReferralEntry } from "./friend-referral-entry.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
-import { SuggestionSaveErrors } from "./agent-suggestions.tsx";
 import { CapabilityArt } from "./capability-illustrations.tsx";
 import { CREATE_TASKS, WORKFLOW_KINDS } from "./composer-capabilities.ts";
 import {
@@ -438,7 +437,6 @@ export function CapabilityHomePage({
       footer={
         <ChatComposerFooter>
           <ChatComposer signals={signals} layout="home" />
-          <SuggestionSaveErrors />
         </ChatComposerFooter>
       }
     >

@@ -90,14 +90,14 @@ def validate(directory):
         exact(original, {"run_id":run,"sandbox_id":old,"backing_generation":old_backing,"thread_id":thread,
             "history_hex":original["history_hex"],"cache_key":key,"reuse_key":reuse,"profile":"vm0/default",
             "home_bytes":report.NATIVE_HOME_BYTES,"exit_code":1 if nonzero else 0,
-            "final_identity_verified":not nonzero,"allocated":[2,4096,1]}, "invalid complete original preparation")
+            "history_read":True,"allocated":[2,4096,1]}, "invalid complete original preparation")
         new_run, new_thread = identity(incoming.get("run_id")), identity(incoming.get("thread_id"))
         incoming_bytes = history(incoming.get("history_hex"), new_thread)
         if incoming_bytes == original_bytes:
             raise ValueError("incoming history is not independently meaningful")
         exact(incoming, {"run_id":new_run,"sandbox_id":new,"backing_generation":new_backing,"thread_id":new_thread,
             "history_hex":incoming["history_hex"],"cache_key":key,"reuse_key":reuse,"initial_checkout":"LockBusy","lock_owner":"finalizing",
-            "final_identity_verified":True,"incoming_full_lease_active":True,"allocated":[4,8192,2]},
+            "history_read":True,"incoming_full_lease_active":True,"allocated":[4,8192,2]},
             "incoming lost original full ownership or bypassed same-entry contention")
         continuation_run = identity(continued.get("run_id"))
         extended = history(continued.get("history_hex"), new_thread)
@@ -106,7 +106,7 @@ def validate(directory):
         exact(continued, {"run_id":continuation_run,"previous_run_id":new_run,"sandbox_id":new,
             "backing_generation":new_backing,"thread_id":new_thread,"history_hex":continued["history_hex"],
             "original_history_hex":incoming["history_hex"],"cache_key":key,"same_full_lease_active":True,
-            "active_checkout":"Miss","actual_executor_reuse":True,"final_identity_verified":True,
+            "active_checkout":"Miss","actual_executor_reuse":True,"history_read":True,
             "allocated":[2,4096,1]}, "continuation changed the exact live owner, lease or physical cache entry")
         if events[4]["monotonic_ns"] >= core[7]["evidence"]["started_ns"]:
             raise ValueError("incoming required retirement started before its valid continued owner")
@@ -128,7 +128,7 @@ def validate(directory):
                 "history_hex":data.hex(),"restored_history_hex":data.hex(),"home_hex":expected.hex(),
                 "workspace_hex":expected.hex(),"ordinary_hex":b"native ordinary home bytes".hex(),
                 "private_generations_removed":private,
-                "history_proof_generation":generation,"cache_hit":True,"allocated":allocated},
+                "image_generation":generation,"cache_hit":True,"allocated":allocated},
                 "restoration lost the exact source generation, data or private cleanup")
             exact(completion, {"restoration_run_id":restore_run,"restoration_sandbox_id":restore_id,
                 "restoration_backing_generation":restore_backing,"backing_exit_confirmed":True,

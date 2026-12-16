@@ -36,22 +36,12 @@ function createThinkingSummaryDemand(
     const id = get(currentActiveRunId$);
     return id === get(observer$) ? null : id;
   });
-  const observe$ = command(
-    ({ set, get }, runId: string, signal: AbortSignal) => {
+  const observe$ = command(({ set, get }, runId: string | null) => {
+    if (get(observer$) !== runId) {
       set(observer$, runId);
       get(reconcile$)?.();
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (get(observer$) === runId) {
-            set(observer$, null);
-            get(reconcile$)?.();
-          }
-        },
-        { once: true },
-      );
-    },
-  );
+    }
+  });
   const reloadVersion$ = state(0);
   const readyRunId$ = state<string | null>(null);
   // Refresh the run's summary on its fixed interval for as long as it is the

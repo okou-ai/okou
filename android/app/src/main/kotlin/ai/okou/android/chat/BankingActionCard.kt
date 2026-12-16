@@ -138,9 +138,17 @@ internal fun BankingStatusNote(
     request: BankingAccessRequest,
     includeGrantSummary: Boolean = true,
 ) {
+    val writeErrorRes =
+        when (state.failedWrite) {
+            BankingWrite.Save -> R.string.banking_write_failed
+            BankingWrite.Connect -> R.string.banking_connect_start_failed
+            BankingWrite.Revoke -> R.string.banking_revoke_failed
+            BankingWrite.Continue,
+            null -> null
+        }
     val note =
         when {
-            state.writeFailed -> ActionStatusNote(R.string.banking_write_failed, error = true)
+            writeErrorRes != null -> ActionStatusNote(writeErrorRes, error = true)
             followup == FollowupState.Failed && state.matches(request) ->
                 followupStatusCopy(followup, failedRes = R.string.chat_connector_followup_failed)
             else ->

@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -125,7 +126,7 @@ private fun ModelName(model: ChatModelPickerState) {
         )
         if (model.enabled)
             Icon(
-                painterResource(R.drawable.ic_expand_more),
+                painterResource(UiR.drawable.ic_expand_more),
                 null,
                 Modifier.size(ModelChevronSize),
                 tint = colors.onSurface,
