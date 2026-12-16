@@ -3205,7 +3205,6 @@
         "edit": "Juga edit pengaturan konektor",
         "failed": "Gagal menyimpan akses. Coba lagi.",
         "help": "Hanya pengaturan yang dibagikan. Setiap anggota menghubungkan akunnya sendiri.",
-        "owner": "Hanya pembuat yang dapat mengubah akses atau menghapus konektor.",
         "revoke": "Anggota lain akan kehilangan akses. Alur kerja mereka mungkin terhenti.",
         "saved": "Akses diperbarui",
         "title": "Bagikan {{connector}}",

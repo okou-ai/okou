@@ -504,7 +504,7 @@ type AccessMode = NonNullable<CustomConnectorResponse["access"]>["mode"];
 const internalDialog$ = state<DialogState>({ kind: "none" });
 export const openCustomConnectorShare$ = command(
   ({ set }, connector: CustomConnectorResponse) => {
-    if (connector.access) {
+    if (connector.access?.owner) {
       set(internalDialog$, {
         kind: "share",
         connector,

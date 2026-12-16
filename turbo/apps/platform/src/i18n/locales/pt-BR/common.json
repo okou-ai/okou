@@ -3279,7 +3279,6 @@
         "edit": "Também editar as configurações",
         "failed": "Não foi possível salvar. Tente novamente.",
         "help": "Compartilhe as configurações. Cada membro conecta sua própria conta.",
-        "owner": "Só quem criou o conector pode alterar o acesso ou excluí-lo.",
         "revoke": "Outros membros perderão o acesso e seus fluxos de trabalho poderão parar.",
         "saved": "Acesso atualizado",
         "title": "Compartilhar {{connector}}",

@@ -3279,7 +3279,6 @@
         "edit": "Modifier aussi les paramètres",
         "failed": "Échec de l’enregistrement. Réessayez.",
         "help": "Seuls les paramètres sont partagés. Chaque membre connecte son propre compte.",
-        "owner": "Seule la personne qui a créé le connecteur peut modifier l’accès ou le supprimer.",
         "revoke": "Les autres membres perdront l’accès et leurs workflows risquent de ne plus fonctionner.",
         "saved": "Accès mis à jour",
         "title": "Partager {{connector}}",

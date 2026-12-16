@@ -43,7 +43,17 @@ test("members can create and only Save commits a change from the access badge", 
     return respond(204);
   });
   await setupPage({ context, path, featureSwitches });
-  click(await findFastControl("button", "Can edit"));
+  const badge = await findFastControl("button", "Can edit");
+  expect(badge).not.toHaveTextContent("Can edit");
+  const audience = await findFastControl("button", "Default Org");
+  expect(audience).not.toHaveTextContent("Default Org");
+  click(audience);
+  const initial = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Cancel", initial));
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  click(badge);
   const dialog = await screen.findByRole("dialog");
   click(within(dialog).getByRole("combobox", { name: "Access" }));
   click(screen.getByRole("option", { name: "Only me" }));
@@ -79,7 +89,7 @@ test("shared editors can edit but cannot delete or change access", async () => {
   expect(queryAllByRoleFast("menuitem")).toHaveLength(1);
 });
 
-test("viewers open read-only sharing details without a management menu", async () => {
+test("viewers see status icons without sharing controls or a management menu", async () => {
   mockCustomConnectorStory(context, [
     {
       connector: {
@@ -89,12 +99,8 @@ test("viewers open read-only sharing details without a management menu", async (
     },
   ]);
   await setupPage({ context, path, featureSwitches });
-  const badge = await findFastControl("button", "Can view");
+  const badge = await screen.findByRole("img", { name: "Can view" });
   expect(screen.queryByLabelText("More options")).toBeNull();
   click(badge);
-  const dialog = await screen.findByRole("dialog");
-  expect(
-    within(dialog).getByRole("combobox", { name: "Access" }),
-  ).toBeDisabled();
-  expect(within(dialog).queryByText("Save")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

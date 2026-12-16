@@ -3231,7 +3231,6 @@
         "edit": "Auch Einstellungen bearbeiten",
         "failed": "Speichern fehlgeschlagen. Versuche es erneut.",
         "help": "Nur die Einstellungen werden geteilt. Jedes Mitglied verbindet sein eigenes Konto.",
-        "owner": "Nur wer den Konnektor erstellt hat, kann den Zugriff ändern oder ihn löschen.",
         "revoke": "Andere Mitglieder verlieren den Zugriff. Ihre Workflows funktionieren eventuell nicht mehr.",
         "saved": "Zugriff aktualisiert",
         "title": "{{connector}} teilen",

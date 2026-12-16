@@ -3229,7 +3229,6 @@
         "edit": "Also edit the connector settings",
         "failed": "Could not save access. Try again.",
         "help": "Share the connector settings. Everyone connects their own account.",
-        "owner": "Only the creator can change access or delete this connector.",
         "revoke": "Other members will lose access. Their workflows may stop working.",
         "saved": "Access updated",
         "title": "Share {{connector}}",

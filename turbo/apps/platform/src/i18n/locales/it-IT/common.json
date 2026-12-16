@@ -3279,7 +3279,6 @@
         "edit": "Anche modificare le impostazioni",
         "failed": "Salvataggio non riuscito. Riprova.",
         "help": "Si condividono le impostazioni. Ogni membro collega il proprio account.",
-        "owner": "Solo chi ha creato il connettore può modificare l’accesso o eliminarlo.",
         "revoke": "Gli altri membri perderanno l’accesso e i loro flussi potrebbero interrompersi.",
         "saved": "Accesso aggiornato",
         "title": "Condividi {{connector}}",

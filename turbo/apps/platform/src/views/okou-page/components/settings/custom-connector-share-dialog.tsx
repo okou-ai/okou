@@ -65,16 +65,31 @@ export function AccessBadge({
         return $.artifacts.sharing.onlyMeOption;
       })
     : org;
+  const label = roleOnly ? role : audience;
+  if (!access.owner) {
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        className="relative z-20 inline-flex size-7 shrink-0 items-center justify-center text-muted-foreground"
+      >
+        <Icon size={14} aria-hidden="true" />
+      </span>
+    );
+  }
   return (
     <Button
       type="button"
       variant="ghost"
-      size="sm"
-      className="relative z-20 h-7 max-w-[45%] gap-1.5 rounded-lg px-1.5 text-xs font-normal text-muted-foreground hover:bg-gray-50"
+      size="icon"
+      showTooltip
+      aria-label={label}
+      aria-haspopup="dialog"
+      className="relative z-20 size-7 shrink-0 rounded-lg text-muted-foreground hover:bg-gray-50 hover:text-foreground"
       onClick={onClick}
     >
-      <Icon size={14} className="shrink-0" />
-      <span className="truncate">{roleOnly ? role : audience}</span>
+      <Icon size={14} aria-hidden="true" />
     </Button>
   );
 }
@@ -186,7 +201,6 @@ export function CustomConnectorShareDialog({
   const [operation, save] = useLoadableSet(saveCustomConnectorAccess$);
   const signal = useGet(pageSignal$);
   const saving = operation.state === "loading";
-  const owner = connector.access?.owner;
   const isPrivate = mode === "private";
   return (
     <Dialog
@@ -222,18 +236,16 @@ export function CustomConnectorShareDialog({
         </DialogHeader>
         <SharingControls
           mode={mode}
-          disabled={!owner || saving}
+          disabled={saving}
           originalMode={connector.access?.mode}
         />
-        <p className="border-t pt-4 text-xs text-muted-foreground">
-          {isPrivate && connector.access?.mode !== "private"
-            ? t(($) => {
-                return $.connectors.custom.sharing.revoke;
-              })
-            : t(($) => {
-                return $.connectors.custom.sharing.owner;
-              })}
-        </p>
+        {isPrivate && connector.access?.mode !== "private" && (
+          <p className="text-xs text-muted-foreground">
+            {t(($) => {
+              return $.connectors.custom.sharing.revoke;
+            })}
+          </p>
+        )}
         {operation.state === "hasError" && (
           <p role="alert" className="text-sm text-destructive">
             {t(($) => {
@@ -249,30 +261,24 @@ export function CustomConnectorShareDialog({
               return close();
             }}
           >
-            {owner
+            {t(($) => {
+              return $.connectors.actions.cancel;
+            })}
+          </Button>
+          <Button
+            disabled={saving || mode === connector.access?.mode}
+            onClick={() => {
+              detach(save(signal), Reason.DomCallback);
+            }}
+          >
+            {saving
               ? t(($) => {
-                  return $.connectors.actions.cancel;
+                  return $.connectors.actions.savingEllipsis;
                 })
               : t(($) => {
-                  return $.connectors.actions.close;
+                  return $.connectors.actions.save;
                 })}
           </Button>
-          {owner && (
-            <Button
-              disabled={saving || mode === connector.access?.mode}
-              onClick={() => {
-                detach(save(signal), Reason.DomCallback);
-              }}
-            >
-              {saving
-                ? t(($) => {
-                    return $.connectors.actions.savingEllipsis;
-                  })
-                : t(($) => {
-                    return $.connectors.actions.save;
-                  })}
-            </Button>
-          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
