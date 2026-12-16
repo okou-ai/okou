@@ -2342,13 +2342,27 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   place, then update the count. Color updates preserve geometry.
 - In assistant replies with `markdownHtmlPreview` enabled, reserve a 96dp
   `SurfaceContainerLow` placeholder for an open `html-preview` fence while
-  streaming. Once the closing fence arrives, replace it with one content-sized
-  static WebView, even if more prose is still arriving. Do not load partial HTML.
+  streaming. Do not load partial HTML. Show the native conversation before
+  starting the web engine. Prepare closed blocks individually when visible on
+  the active screen, even if more prose is arriving. Skip cards passed during
+  a fling. Keep drawn cards in place during scrolling and retain at most two
+  recently hidden self-contained cards in mounted replies for short reversals.
+  Reserve the last measured height for the same block at the same width, or
+  96dp on first display. Replace the placeholder with the content-sized static
+  WebView in one step when drawable and settled. Preserve the reading position
+  or bottom follow. Unpainted areas, including the corners of rounded content,
+  show the underlying conversation. Honor explicit HTML colors.
   The conversation owns vertical scrolling. The view cannot run author scripts,
   navigate, or request network resources. Only embedded images and authorized
   inline image data can appear. Keep ordinary `html` examples, disabled previews,
-  interrupted open fences and failed previews readable as code. Verify all four
-  cases, a closed preview followed by streamed text, and width changes.
+  interrupted open fences and failed previews readable as code. Turning
+  previews off must show source immediately, even while the previous Markdown
+  layout is still displayed. Verify this also works with an unavailable
+  system WebView provider. Check a closed
+  preview followed by streamed text and width changes. Open
+  a reply with twelve mixed-height blocks in light and dark mode. Check cold
+  entry, fast scrolling, stopping mid-reply and reversing direction for blank
+  frames, color flashes, redundant loads and jumps.
 - Keep source until the Mermaid fence closes and its local preview is ready.
   Render supported flowcharts, sequence, state, class, entity-relationship,
   XY, pie, Gantt, mindmap, and timeline diagrams in current and earlier replies.

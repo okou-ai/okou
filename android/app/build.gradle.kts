@@ -580,6 +580,7 @@ dependencies {
     implementation(libs.sentry.android.core)
     implementation(libs.appcompat)
     implementation(libs.browser)
+    implementation(libs.webkit)
     implementation(libs.clerk.ui)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
