@@ -657,9 +657,9 @@ class BrowserUserActionCardTest {
         BrowserUserActionFixture().use { api ->
             api.response = browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
             api.composer.disconnectSend = true
-            var cardsRef: ConversationActionCards? = null
+            var model: BrowserUserActionModel? = null
             render(api, changes) {
-                cardsRef = LocalConversationActionCards.current
+                model = checkNotNull(LocalConversationActionCards.current?.browserUserActions)
                 BrowserUserActionCard(browserInputRequest)
             }
             compose.waitUntilAtLeastOneExists(hasText("Input applied"), 5_000)
@@ -676,12 +676,14 @@ class BrowserUserActionCardTest {
                 )
             }
             compose.waitUntil(5_000) {
-                api.requests.count { it.method == "GET" } > getsBeforeFirstFailure &&
-                    cardsRef?.browserUserActions?.currentEntry(browserInputRequest)?.let {
-                        it.operation == null && it.problem == BrowserActionProblem.ReadFailed
-                    } == true
+                compose.runOnIdle {
+                    val entry = model?.currentEntry(browserInputRequest)
+                    api.requests.count { it.method == "GET" } > getsBeforeFirstFailure &&
+                        entry != null &&
+                        entry.operation == null &&
+                        entry.problem == BrowserActionProblem.ReadFailed
+                }
             }
-            compose.waitForIdle()
             compose.onNodeWithText("Input applied").assertIsDisplayed()
             compose.onNodeWithText("Couldn’t check this request.").assertDoesNotExist()
             compose.onNodeWithText("Continue").assertIsEnabled()
@@ -698,12 +700,14 @@ class BrowserUserActionCardTest {
                 )
             }
             compose.waitUntil(5_000) {
-                api.requests.count { it.method == "GET" } > getsBeforeSecondFailure &&
-                    cardsRef?.browserUserActions?.currentEntry(browserInputRequest)?.let {
-                        it.operation == null && it.problem == BrowserActionProblem.ReadFailed
-                    } == true
+                compose.runOnIdle {
+                    val entry = model?.currentEntry(browserInputRequest)
+                    api.requests.count { it.method == "GET" } > getsBeforeSecondFailure &&
+                        entry != null &&
+                        entry.operation == null &&
+                        entry.problem == BrowserActionProblem.ReadFailed
+                }
             }
-            compose.waitForIdle()
             compose.onNodeWithText("Couldn’t send the follow-up.").assertIsDisplayed()
             compose.onNodeWithText("Couldn’t check this request.").assertDoesNotExist()
             compose.onNodeWithText("Continue").assertIsEnabled()
