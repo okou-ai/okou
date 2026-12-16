@@ -1050,13 +1050,24 @@ function planHighlightsLabel(tier: UsagePackPlanTier): string {
 function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
   const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
+  const items = [
+    ...planHighlights(computers, tier, numberFormat),
+    planDetails(tier, numberFormat),
+    ...(tier === "team"
+      ? [
+          i18n.t(($) => {
+            return $.billing.plans.highlights.teamCompliance;
+          }),
+        ]
+      : []),
+  ];
   return (
-    <div className="mt-5 flex flex-col">
+    <div className="mt-5">
       <p className="text-xs font-medium text-muted-foreground">
         {planHighlightsLabel(tier)}
       </p>
       <ul className="mt-3 flex flex-col gap-2">
-        {planHighlights(computers, tier, numberFormat).map((item) => {
+        {items.map((item) => {
           return (
             <li
               key={item}
@@ -1072,18 +1083,6 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
           );
         })}
       </ul>
-      <div className="mt-auto space-y-2 pt-4">
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {planDetails(tier, numberFormat)}
-        </p>
-        {tier === "team" && (
-          <p className="text-xs font-medium leading-relaxed text-muted-foreground">
-            {i18n.t(($) => {
-              return $.billing.plans.highlights.teamCompliance;
-            })}
-          </p>
-        )}
-      </div>
     </div>
   );
 }
@@ -1540,6 +1539,9 @@ function EnterprisePlanCard() {
     t(($) => {
       return $.billing.plans.enterprise.highlights.dedicatedSupport;
     }),
+    t(($) => {
+      return $.billing.plans.enterprise.compliance;
+    }),
   ];
   return (
     <article
@@ -1586,7 +1588,7 @@ function EnterprisePlanCard() {
         </p>
       </div>
 
-      <div className="mt-5 flex flex-col">
+      <div className="mt-5">
         <p className="text-xs font-medium text-muted-foreground">
           {t(
             ($) => {
@@ -1612,13 +1614,6 @@ function EnterprisePlanCard() {
             );
           })}
         </ul>
-        <div className="mt-auto pt-4">
-          <p className="text-xs font-medium leading-relaxed text-muted-foreground">
-            {t(($) => {
-              return $.billing.plans.enterprise.compliance;
-            })}
-          </p>
-        </div>
       </div>
 
       <div className="mt-auto pt-6">
