@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1311.0](https://github.com/okou-ai/okou/compare/app-v0.1310.1...app-v0.1311.0) (2026-12-16)
+
+
+### Features
+
+* graduate composer image controls and align chat activity and pi delegation betas ([#57123](https://github.com/okou-ai/okou/issues/57123)) ([c7cdcf4](https://github.com/okou-ai/okou/commit/c7cdcf46d85acfac3608c264f67c1154b873185d))
+
+
+### Bug Fixes
+
+* **app:** accept remote approval links missing the thread id query parameter ([#57128](https://github.com/okou-ai/okou/issues/57128)) ([d0070ef](https://github.com/okou-ai/okou/commit/d0070efb422df0ceb91bd1f60ed16e67e77cf371))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.60.0
+    * @okouai/core bumped to 8.985.0
+    * @okouai/ui bumped to 1.31.5
+
 ## [0.1310.1](https://github.com/okou-ai/okou/compare/app-v0.1310.0...app-v0.1310.1) (2026-12-16)
 
 

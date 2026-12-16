@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.96](https://github.com/okou-ai/okou/compare/runner-host-v0.12.95...runner-host-v0.12.96) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
 ## [0.12.95](https://github.com/okou-ai/okou/compare/runner-host-v0.12.94...runner-host-v0.12.95) (2026-12-16)
 
 ## [0.12.94](https://github.com/okou-ai/okou/compare/runner-host-v0.12.93...runner-host-v0.12.94) (2026-12-16)

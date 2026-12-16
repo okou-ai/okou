@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.272.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.9...runner-rs-v0.272.10) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.272.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.8...runner-rs-v0.272.9) (2026-12-16)
 
 ### Release Dependencies

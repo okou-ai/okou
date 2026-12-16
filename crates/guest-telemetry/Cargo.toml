@@ -1,6 +1,6 @@
 [package]
 name = "guest-telemetry"
-version = "0.3.299"
+version = "0.3.300"
 edition.workspace = true
 
 [features]
