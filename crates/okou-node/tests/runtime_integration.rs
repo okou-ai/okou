@@ -15,7 +15,9 @@ use uuid::Uuid;
 
 use okou_node::api::{ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager};
 use okou_node::config::NodeConfig;
-use okou_node::runtime::{ACCESS_REVOKED_EVENT, NodeRuntimeOptions, PIPE_WAKE_EVENT, run_node};
+use okou_node::runtime::{
+    ACCESS_REVOKED_EVENT, NodeIrohOptions, NodeRuntimeOptions, PIPE_WAKE_EVENT, run_node,
+};
 
 #[tokio::test]
 async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
@@ -187,6 +189,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
             accessibility: false,
             screen_recording: false,
         },
+        iroh_transport: None,
     };
     api_server
         .mock_async(|when, then| {
@@ -544,6 +547,7 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
                 ably_host: Some(format!("127.0.0.1:{ws_port}")),
                 ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
                 shareable: false,
+                iroh: NodeIrohOptions::default(),
             },
             shutdown,
         ),

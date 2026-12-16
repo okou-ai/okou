@@ -19,7 +19,7 @@ use tokio::{
     task::JoinSet,
     time::{Instant, timeout, timeout_at},
 };
-use tokio_util::{compat::Compat, sync::CancellationToken};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -67,7 +67,11 @@ async fn relay_context(
     Ok(())
 }
 
-async fn reject(stream: &mut Compat<yamux::Stream>, code: &str, message: &str) -> io::Result<()> {
+async fn reject(
+    stream: &mut (impl tokio::io::AsyncWrite + Unpin),
+    code: &str,
+    message: &str,
+) -> io::Result<()> {
     let _ = write_json(
         stream,
         &Control::Error {
@@ -99,12 +103,15 @@ impl Publication {
         }
     }
 
-    pub(super) async fn serve(
+    pub(super) async fn serve<S>(
         self: Arc<Self>,
-        mut stream: Compat<yamux::Stream>,
+        mut stream: S,
         policy: SessionPolicy,
         draining: bool,
-    ) -> io::Result<()> {
+    ) -> io::Result<()>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    {
         let open: OpenPayload = timeout(Duration::from_secs(10), read_json(&mut stream)).await??;
         if let Err(err) = policy.authorize_stream(&open.target, draining, now_unix()) {
             return reject(&mut stream, err.code, &err.message).await;
@@ -531,6 +538,7 @@ mod tests {
             jti: "jti-1".into(),
             loopback_only: false,
             managed_link: None,
+            endpoint_id: None,
         }
     }
 

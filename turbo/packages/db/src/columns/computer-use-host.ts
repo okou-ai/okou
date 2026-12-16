@@ -8,6 +8,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type {
   ComputerUseHostPersonalSkills,
+  ComputerUseIrohTransport,
   ComputerUsePermissions,
   ComputerUseSupportedCapabilities,
 } from "@okouai/db/jsonb-contracts/computer-use-host";
@@ -47,6 +48,7 @@ export function computerUseHostColumns() {
     lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
     localPort: integer("local_port"),
     localToken: text("local_token"),
+    irohTransport: jsonb("iroh_transport").$type<ComputerUseIrohTransport>(),
     personalSkills: jsonb("personal_skills")
       .$type<ComputerUseHostPersonalSkills>()
       .default([])

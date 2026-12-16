@@ -157,7 +157,9 @@ impl Worker {
         S: AsyncRead + AsyncWrite + Unpin,
     {
         let managed = match &link {
-            LinkKind::WebRtc { managed } | LinkKind::Relay { managed, .. } => managed.clone(),
+            LinkKind::WebRtc { managed }
+            | LinkKind::Relay { managed, .. }
+            | LinkKind::Iroh { managed, .. } => managed.clone(),
             LinkKind::Sandbox(_) => return Err(io::Error::other("Unexpected sandbox stream")),
         };
         let request = Request {
@@ -268,7 +270,10 @@ async fn handle(
         _ => return Err(io::Error::other("Invalid worker scope")),
     };
     let mut link = request.link;
-    if let LinkKind::Relay { managed, .. } | LinkKind::WebRtc { managed } = &mut link {
+    if let LinkKind::Relay { managed, .. }
+    | LinkKind::WebRtc { managed }
+    | LinkKind::Iroh { managed, .. } = &mut link
+    {
         *managed = request.managed;
     }
     let keys = state.ticket_keys(request.keys_url, request.keys).await;

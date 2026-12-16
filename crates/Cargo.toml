@@ -118,6 +118,8 @@ httpmock = { version = "0.9", default-features = false }
 hyper = { version = "1", default-features = false }
 hyper-util = { version = "0.1", default-features = false }
 idna = { version = "1", default-features = false }
+iroh = { version = "1.7", default-features = false }
+iroh-relay = { version = "1.7", default-features = false }
 libc = { version = "0.2", default-features = false }
 log = { version = "0.4", default-features = false }
 nix = { version = "0.32", default-features = false }
@@ -163,6 +165,7 @@ vt100 = { version = "0.17", default-features = false, features = ["std"] }
 webpki-roots = { version = "1", default-features = false }
 which = { version = "8", default-features = false }
 webrtc = { version = "0.17.3", default-features = false }
+wtransport = { version = "0.7", default-features = false }
 yamux = { version = "=0.14.1", default-features = false }
 zeroize = { version = "1", default-features = false }
 zstd = { version = "0.14", default-features = false }

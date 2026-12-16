@@ -4,11 +4,16 @@ import { http, HttpResponse } from "msw";
 import {
   createDecipheriv,
   createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
   randomUUID,
+  sign,
   verify,
 } from "node:crypto";
 import {
+  NODE_TUNNEL_V3_CAPABILITY,
   nodeTunnelContract,
+  type IrohHostTransport,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
@@ -947,5 +952,192 @@ describe("node tunnel routes", () => {
         { service: "desktop", action: "deny", expiresAt: null },
       ]),
     );
+  });
+
+  const makeIrohTransport = (
+    installationId: string,
+    opts: { withBridge?: boolean; tamperProof?: boolean } = {},
+  ): { endpointId: string; transport: IrohHostTransport } => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const spki = publicKey.export({ format: "der", type: "spki" });
+    const endpointId = spki.subarray(-32).toString("hex");
+    const nowSec = Math.floor(now() / 1000);
+    const proofMsg = opts.tamperProof
+      ? `okou-iroh-endpoint-proof-v3\nwrong-install\n${endpointId}\n${nowSec}`
+      : `okou-iroh-endpoint-proof-v3\n${installationId}\n${endpointId}\n${nowSec}`;
+    const endpointProof = sign(
+      null,
+      Buffer.from(proofMsg, "utf8"),
+      privateKey,
+    ).toString("base64url");
+
+    let localBridge: IrohHostTransport["localBridge"] = null;
+    if (opts.withBridge) {
+      const wtCertSha256 = randomBytes(32).toString("base64url");
+      const wtCertExp = nowSec + 10 * 86_400;
+      const bridgeSig = sign(
+        null,
+        Buffer.from(
+          `okou-bridge-descriptor-v3\n${endpointId}\n44101\n44102\n${wtCertSha256}\n${wtCertExp}`,
+          "utf8",
+        ),
+        privateKey,
+      ).toString("base64url");
+      localBridge = {
+        wtPort: 44_101,
+        wsPort: 44_102,
+        wtCertSha256,
+        wtCertExp,
+        bridgeSig,
+      };
+    }
+    return {
+      endpointId,
+      transport: {
+        endpointId,
+        proofTimestamp: nowSec,
+        endpointProof,
+        relayUrls: ["https://relay.okou.ai"],
+        directAddrs: ["192.168.1.50:51820"],
+        localBridge,
+      },
+    };
+  };
+
+  it("registers verified iroh v3 hosts and mints eid-bound tickets + single-use bridge tokens", async () => {
+    const v2Owner = member();
+    const owner = member();
+    const computerUse = createComputerUseBddApi(context);
+
+    // 1. Register a V2-only host: connectV3 must return 409 HOST_UNSUPPORTED.
+    const v2Host = await computerUse.startComputerUseHost(v2Owner, {
+      supportedCapabilities: ["node.tunnel.v2"],
+      hostName: "Legacy V2 Mac",
+    });
+    createRouteMocks(context).clerk.session(v2Owner.userId, v2Owner.orgId);
+    const v2Rejected = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: { connectionId: v2Host.hostId, services: ["svc:meta", "svc:fs"] },
+      }),
+      [409],
+    );
+    expect(v2Rejected.body.error.code).toBe("HOST_UNSUPPORTED");
+    const v2Directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    const dirV2 = v2Directory.body.devices.find((d) => {
+      return d.id === v2Host.hostId;
+    });
+    expect(dirV2?.supportsTunnelV3).toBeUndefined();
+
+    // 2. Register a V3 host with signed local bridge.
+    const v3Install = randomUUID();
+    const v3Identity = makeIrohTransport(v3Install, { withBridge: true });
+    const v3Host = await computerUse.startComputerUseHost(owner, {
+      installationId: v3Install,
+      hostName: "Okou V3 Mac",
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        NODE_TUNNEL_V3_CAPABILITY,
+        "node.resources.v1",
+      ],
+      irohTransport: v3Identity.transport,
+    });
+
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: { connectionId: v3Host.hostId, services: ["svc:exec"] },
+      }),
+      [403],
+    );
+
+    const connected = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: {
+          connectionId: v3Host.hostId,
+          services: ["svc:meta", "svc:fs"],
+        },
+      }),
+      [200],
+    );
+    expect(connected.body.target).toStrictEqual({
+      nodeId: v3Host.hostId,
+      endpointId: v3Identity.endpointId,
+      relayUrls: ["https://relay.okou.ai"],
+      directAddrs: ["192.168.1.50:51820"],
+    });
+    const ticketPayload = decodeSegment(connected.body.ticket.split(".")[1]);
+    expect(ticketPayload).toMatchObject({
+      aud: v3Host.hostId,
+      eid: v3Identity.endpointId,
+      scope: ["svc:meta", "svc:fs"],
+    });
+    expect(connected.body.localBridges).toHaveLength(1);
+    const bridge = connected.body.localBridges[0];
+    expect(bridge?.hostId).toBe(v3Host.hostId);
+    expect(bridge?.wtPort).toBe(44_101);
+    expect(bridge?.wsPort).toBe(44_102);
+    expect(decodeSegment(bridge?.bridgeToken.split(".")[0])).toMatchObject({
+      alg: "EdDSA",
+      typ: "okou-bridge-token",
+    });
+    expect(decodeSegment(bridge?.bridgeToken.split(".")[1])).toMatchObject({
+      aud: v3Identity.endpointId,
+      target: v3Identity.endpointId,
+      relayUrls: ["https://relay.okou.ai"],
+      directAddrs: ["192.168.1.50:51820"],
+    });
+
+    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    const dirV3 = directory.body.devices.find((d) => {
+      return d.id === v3Host.hostId;
+    });
+    expect(dirV3?.supportsTunnelV3).toBeTruthy();
+  });
+
+  it("rejects tampered endpointProof, tampered bridgeSig, and stale proofTimestamp on host registration", async () => {
+    const owner = member();
+    const computerUse = createComputerUseBddApi(context);
+    const installId = randomUUID();
+
+    // Tampered endpointProof (signed for wrong installationId)
+    const badProof = makeIrohTransport(installId, { tamperProof: true });
+    const badProofRes = await computerUse.registerComputerUseHostRejected(
+      owner,
+      {
+        installationId: installId,
+        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        irohTransport: badProof.transport,
+      },
+    );
+    expect(badProofRes.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+
+    // Tampered localBridge port (invalidates Ed25519 bridgeSig)
+    const good = makeIrohTransport(installId, { withBridge: true });
+    const badBridge = good.transport.localBridge
+      ? { ...good.transport.localBridge, wtPort: 44_999 }
+      : null;
+    const badBridgeRes = await computerUse.registerComputerUseHostRejected(
+      owner,
+      {
+        installationId: installId,
+        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        irohTransport: { ...good.transport, localBridge: badBridge },
+      },
+    );
+    expect(badBridgeRes.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+
+    // Stale proofTimestamp (> 300s skew)
+    const staleRes = await computerUse.registerComputerUseHostRejected(owner, {
+      installationId: installId,
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...good.transport,
+        proofTimestamp: good.transport.proofTimestamp - 600,
+      },
+    });
+    expect(staleRes.body.error.code).toBe("INVALID_IROH_TRANSPORT");
   });
 });

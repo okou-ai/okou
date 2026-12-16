@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,8 +13,15 @@ use crate::config::{NODE_VERSION, os_version_string};
 use crate::directories::DirectoryBrowser;
 use crate::instance::{Identity, Instance, RunningNode};
 use crate::node::NODE_TUNNEL_CAPABILITY;
+use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
-use crate::node::ticket::TicketKeys;
+use crate::node::iroh::NODE_TUNNEL_V3_CAPABILITY;
+use crate::node::iroh::endpoint::{IrohEndpointConfig, build_endpoint, endpoint_direct_addrs};
+use crate::node::iroh::identity::{
+    IrohIdentity, IrohTransportRegistration, SignedBridgeDescriptor,
+};
+use crate::node::iroh::server::spawn_server;
+use crate::node::ticket::{TicketKeys, now_unix};
 use crate::node::wake::WakeDispatcher;
 
 pub const ACCESS_REVOKED_EVENT: &str = "accessRevoked";
@@ -22,6 +29,26 @@ pub const PIPE_WAKE_EVENT: &str = "pipeWake";
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
+
+/// Runtime configuration for Okou Tunnel v3 (`iroh` QUIC + local `127.0.0.1` bridge).
+#[derive(Debug, Clone)]
+pub struct NodeIrohOptions {
+    pub relay_urls: Vec<String>,
+    pub relay_only: bool,
+    pub bridge_origins: Vec<String>,
+    pub enable_bridge: bool,
+}
+
+impl Default for NodeIrohOptions {
+    fn default() -> Self {
+        Self {
+            relay_urls: Vec::new(),
+            relay_only: false,
+            bridge_origins: Vec::new(),
+            enable_bridge: true,
+        }
+    }
+}
 
 pub struct NodeRuntimeOptions {
     pub config_path: PathBuf,
@@ -33,6 +60,7 @@ pub struct NodeRuntimeOptions {
     pub home_dir: PathBuf,
     pub ably_host: Option<String>,
     pub ably_rest_host: Option<String>,
+    pub iroh: NodeIrohOptions,
 }
 
 pub async fn run_node(
@@ -69,15 +97,66 @@ pub async fn run_node_service(
 
     let directories = Arc::new(DirectoryBrowser::new(options.home_dir.clone()));
 
+    let ticket_keys = TicketKeys::from_api(&options.api_url);
     let node = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Standalone,
         desktop_version: None,
-        keys: TicketKeys::from_api(&options.api_url),
+        keys: ticket_keys.clone(),
         directories: directories.clone(),
         node_id: None,
     });
 
+    let iroh_relay_urls = resolve_iroh_relay_urls(&options.iroh.relay_urls);
+    let iroh_identity_path = options
+        .config_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("iroh-identity.key");
+    let iroh_identity = IrohIdentity::load_or_create(&iroh_identity_path)
+        .map_err(|err| format!("Failed to initialize iroh identity: {err}"))?;
+    node.update_state(|state| state.endpoint_id = Some(iroh_identity.endpoint_id_hex()));
+
+    let iroh_endpoint = build_endpoint(
+        &iroh_identity,
+        &IrohEndpointConfig {
+            relay_urls: iroh_relay_urls.clone(),
+            relay_only: options.iroh.relay_only,
+            bind_addr: None,
+            accept_inbound: true,
+        },
+    )
+    .await
+    .map_err(|err| format!("Failed to start iroh endpoint: {err}"))?;
+
+    let iroh_shutdown = shutdown.child_token();
+    let iroh_server = spawn_server(iroh_endpoint.clone(), node.clone(), iroh_shutdown.clone());
+
+    let local_bridge = if options.iroh.enable_bridge {
+        let bridge_cfg = BridgeConfig {
+            extra_allowed_origins: options.iroh.bridge_origins.clone(),
+            ..Default::default()
+        };
+        match LocalBridge::start(
+            iroh_identity.clone(),
+            iroh_endpoint.clone(),
+            ticket_keys,
+            bridge_cfg,
+            iroh_shutdown.clone(),
+        )
+        .await
+        {
+            Ok(bridge) => Some(bridge),
+            Err(err) => {
+                tracing::warn!(%err, "Local 127.0.0.1 bridge unavailable; continuing without local bridge");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     let mut capabilities = supported_capabilities();
+    capabilities.push(NODE_TUNNEL_V3_CAPABILITY.to_string());
     if let Some(exe) = &service
         && crate::update::supports_remote_update(&options.config_path, exe)
     {
@@ -115,6 +194,7 @@ pub async fn run_node_service(
         }
     };
 
+    let initial_bridge_desc = local_bridge.as_ref().map(LocalBridge::signed_descriptor);
     let register_body = HostRegisterBody {
         installation_id: options.installation_id.clone(),
         liveness_mode: "presence",
@@ -124,6 +204,13 @@ pub async fn run_node_service(
         os_version: os_version.clone(),
         supported_capabilities: capabilities.clone(),
         permissions: permissions.clone(),
+        iroh_transport: Some(build_iroh_registration(
+            &iroh_identity,
+            &options.installation_id,
+            &iroh_endpoint,
+            &iroh_relay_urls,
+            initial_bridge_desc,
+        )),
     };
 
     let registration =
@@ -131,11 +218,23 @@ pub async fn run_node_service(
     let registration = match registration {
         Ok(registration) => registration,
         Err(err) => {
+            iroh_shutdown.cancel();
+            if let Some(bridge) = local_bridge {
+                bridge.shutdown().await;
+            }
+            iroh_server.shutdown().await;
+            iroh_endpoint.close().await;
             node.shutdown();
             return Err(err);
         }
     };
     let Some(registration) = registration else {
+        iroh_shutdown.cancel();
+        if let Some(bridge) = local_bridge {
+            bridge.shutdown().await;
+        }
+        iroh_server.shutdown().await;
+        iroh_endpoint.close().await;
         node.shutdown();
         return Ok(());
     };
@@ -198,6 +297,12 @@ pub async fn run_node_service(
     };
 
     if shutdown.is_cancelled() {
+        iroh_shutdown.cancel();
+        if let Some(bridge) = local_bridge {
+            bridge.shutdown().await;
+        }
+        iroh_server.shutdown().await;
+        iroh_endpoint.close().await;
         node.shutdown();
         if let Some(sub) = ably_sub.take() {
             let _ = sub.close_and_wait().await;
@@ -224,9 +329,10 @@ pub async fn run_node_service(
     });
 
     // Optional heartbeat fallback when server is not in presence mode, or when
-    // Ably failed to connect initially.
+    // Ably failed to connect initially, or to republish rotated local bridge certificates.
     let use_heartbeat = !registration.rendezvous && (!uses_presence || ably_sub.is_none());
-    let heartbeat_handle = if use_heartbeat || cfg!(target_os = "macos") {
+    let mut bridge_rx = local_bridge.as_ref().map(LocalBridge::subscribe_descriptor);
+    let heartbeat_handle = if use_heartbeat || cfg!(target_os = "macos") || bridge_rx.is_some() {
         let api_hb = api.clone();
         let node_hb = node.clone();
         let host_id_hb = host_id.clone();
@@ -237,53 +343,77 @@ pub async fn run_node_service(
         let perms_hb = permissions.clone();
         let cancel_hb = runtime_cancel.clone();
         let fatal_hb = fatal_tx.clone();
+        let iroh_id_hb = iroh_identity.clone();
+        let iroh_ep_hb = iroh_endpoint.clone();
+        let iroh_relays_hb = iroh_relay_urls.clone();
         Some(tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
             #[cfg(target_os = "macos")]
             let mut published = (caps_hb.clone(), perms_hb.clone());
             loop {
-                tokio::select! {
+                let bridge_rotated = tokio::select! {
                     _ = cancel_hb.cancelled() => break,
-                    _ = interval.tick() => {
-                        #[cfg(target_os = "macos")]
-                        let (caps_hb, perms_hb) = {
-                            let mut caps = caps_hb.clone();
-                            let perms = refresh_screen(&node_hb, &mut caps).await;
-                            if !use_heartbeat && published.0 == caps && published.1 == perms {
-                                continue;
-                            }
-                            (caps, perms)
-                        };
-                        let runtime_body = HostRuntimeBody {
-                            installation_id: installation_id_hb.clone(),
-                            connection_generation: generation,
-                            host_name: host_name_hb.clone(),
-                            app_version: node_hb.node_version(),
-                            os_version: os_version_hb.clone(),
-                            supported_capabilities: caps_hb.clone(),
-                            permissions: perms_hb.clone(),
-                        };
-                        let result = if use_heartbeat {
-                            api_hb.heartbeat_host(&host_id_hb, &runtime_body).await
-                        } else {
-                            api_hb.publish_state(&host_id_hb, &runtime_body).await
-                        };
-                        match result {
-                            Ok(_) => {
-                                #[cfg(target_os = "macos")]
-                                {
-                                    published = (caps_hb, perms_hb);
-                                }
-                            }
-                            Err(err) if is_fatal_authority(&err) => {
-                                *fatal_hb.lock().await = Some(err.to_string());
-                                cancel_hb.cancel();
-                                break;
-                            }
-                            Err(err) => {
-                                tracing::warn!(error = %err, "Host heartbeat failed");
-                            }
+                    res = async {
+                        match &mut bridge_rx {
+                            Some(rx) => rx.changed().await.is_ok(),
+                            None => std::future::pending().await,
                         }
+                    } => res,
+                    _ = interval.tick() => false,
+                };
+                #[cfg(target_os = "macos")]
+                let (caps_hb, perms_hb) = {
+                    let mut caps = caps_hb.clone();
+                    let perms = refresh_screen(&node_hb, &mut caps).await;
+                    if !use_heartbeat
+                        && !bridge_rotated
+                        && published.0 == caps
+                        && published.1 == perms
+                    {
+                        continue;
+                    }
+                    (caps, perms)
+                };
+                #[cfg(not(target_os = "macos"))]
+                if !use_heartbeat && !bridge_rotated {
+                    continue;
+                }
+                let bridge_desc = bridge_rx.as_ref().map(|rx| rx.borrow().clone());
+                let runtime_body = HostRuntimeBody {
+                    installation_id: installation_id_hb.clone(),
+                    connection_generation: generation,
+                    host_name: host_name_hb.clone(),
+                    app_version: node_hb.node_version(),
+                    os_version: os_version_hb.clone(),
+                    supported_capabilities: caps_hb.clone(),
+                    permissions: perms_hb.clone(),
+                    iroh_transport: Some(build_iroh_registration(
+                        &iroh_id_hb,
+                        &installation_id_hb,
+                        &iroh_ep_hb,
+                        &iroh_relays_hb,
+                        bridge_desc,
+                    )),
+                };
+                let result = if use_heartbeat {
+                    api_hb.heartbeat_host(&host_id_hb, &runtime_body).await
+                } else {
+                    api_hb.publish_state(&host_id_hb, &runtime_body).await
+                };
+                match result {
+                    Ok(_) => {
+                        #[cfg(target_os = "macos")]
+                        {
+                            published = (caps_hb, perms_hb);
+                        }
+                    }
+                    Err(err) if is_fatal_authority(&err) => {
+                        *fatal_hb.lock().await = Some(err.to_string());
+                        cancel_hb.cancel();
+                        break;
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Host heartbeat failed");
                     }
                 }
             }
@@ -406,6 +536,12 @@ pub async fn run_node_service(
         }
     }
     node.shutdown();
+    iroh_shutdown.cancel();
+    if let Some(bridge) = local_bridge {
+        bridge.shutdown().await;
+    }
+    iroh_server.shutdown().await;
+    iroh_endpoint.close().await;
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
     if let Some(handle) = heartbeat_handle {
         let _ = handle.await;
@@ -484,6 +620,41 @@ async fn register_with_retry(
                 }
             }
         }
+    }
+}
+
+fn resolve_iroh_relay_urls(cli_urls: &[String]) -> Vec<String> {
+    if !cli_urls.is_empty() {
+        return cli_urls.to_vec();
+    }
+    std::env::var("OKOU_IROH_RELAY_URLS")
+        .ok()
+        .map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn build_iroh_registration(
+    identity: &IrohIdentity,
+    installation_id: &str,
+    endpoint: &iroh::Endpoint,
+    relay_urls: &[String],
+    local_bridge: Option<SignedBridgeDescriptor>,
+) -> IrohTransportRegistration {
+    let proof_timestamp = now_unix();
+    let endpoint_proof = identity.sign_endpoint_proof(installation_id, proof_timestamp);
+    IrohTransportRegistration {
+        endpoint_id: identity.endpoint_id_hex(),
+        endpoint_proof,
+        proof_timestamp,
+        relay_urls: relay_urls.to_vec(),
+        direct_addrs: endpoint_direct_addrs(endpoint),
+        local_bridge,
     }
 }
 

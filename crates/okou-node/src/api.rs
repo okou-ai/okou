@@ -118,6 +118,8 @@ pub struct HostRegisterBody {
     pub os_version: String,
     pub supported_capabilities: Vec<String>,
     pub permissions: HostPermissions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iroh_transport: Option<crate::node::iroh::identity::IrohTransportRegistration>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -130,6 +132,8 @@ pub struct HostRuntimeBody {
     pub os_version: String,
     pub supported_capabilities: Vec<String>,
     pub permissions: HostPermissions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iroh_transport: Option<crate::node::iroh::identity::IrohTransportRegistration>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

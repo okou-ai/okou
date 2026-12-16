@@ -12,6 +12,7 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 
 pub const TICKET_TYPE: &str = "okou-node-ticket";
+pub const BRIDGE_TOKEN_TYPE: &str = "okou-bridge-token";
 const KEY_REFETCH_INTERVAL: Duration = Duration::from_secs(60);
 
 pub const SCOPE_RESOURCES: &str = "svc:resources";
@@ -62,6 +63,20 @@ pub struct TicketClaims {
     /// Issued without Remote Device approval; valid only on the loopback link.
     pub loopback_only: bool,
     pub managed_link: Option<String>,
+    /// Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim).
+    pub endpoint_id: Option<String>,
+}
+
+/// Verified claims of a single-use `okou-bridge-token` JWS for local bridge authorization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeTokenClaims {
+    pub aud: String,
+    pub target: String,
+    pub sub: String,
+    pub exp: u64,
+    pub jti: String,
+    pub relay_urls: Vec<String>,
+    pub direct_addrs: Vec<String>,
 }
 
 impl TicketClaims {
@@ -117,6 +132,23 @@ struct Payload {
     jti: String,
     /// `"loopback"` restricts the ticket to the loopback link.
     link: Option<String>,
+    /// Target `iroh` `EndpointId` for Tunnel v3.
+    eid: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BridgePayload {
+    iss: String,
+    aud: String,
+    target: String,
+    sub: String,
+    exp: u64,
+    jti: String,
+    #[serde(default)]
+    relay_urls: Vec<String>,
+    #[serde(default)]
+    direct_addrs: Vec<String>,
 }
 
 pub const LINK_LOOPBACK: &str = "loopback";
@@ -152,6 +184,62 @@ pub fn verify_with_keys(
     let key = keys.get(&header.kid).ok_or(TicketError::Invalid)?;
     verify_signature(key, ticket)?;
     check_claims(payload, node_id, now)
+}
+
+/// Verifies a local bridge token (`typ = "okou-bridge-token"`) against a fixed key set.
+pub fn verify_bridge_token_with_keys(
+    keys: &HashMap<String, Vec<u8>>,
+    token: &str,
+    local_endpoint_id: &str,
+    now: u64,
+) -> Result<BridgeTokenClaims, TicketError> {
+    let (header, payload) = decode_unverified_bridge(token)?;
+    let key = keys.get(&header.kid).ok_or(TicketError::Invalid)?;
+    verify_signature(key, token)?;
+    if payload.iss != "okou-api" {
+        return Err(TicketError::Invalid);
+    }
+    if payload.aud != local_endpoint_id {
+        return Err(TicketError::WrongAudience);
+    }
+    if payload.exp <= now {
+        return Err(TicketError::Expired);
+    }
+    if payload.target.is_empty() || payload.jti.is_empty() {
+        return Err(TicketError::Invalid);
+    }
+    Ok(BridgeTokenClaims {
+        aud: payload.aud,
+        target: payload.target,
+        sub: payload.sub,
+        exp: payload.exp,
+        jti: payload.jti,
+        relay_urls: payload.relay_urls,
+        direct_addrs: payload.direct_addrs,
+    })
+}
+
+fn decode_unverified_bridge(token: &str) -> Result<(Header, BridgePayload), TicketError> {
+    let mut parts = token.split('.');
+    let (Some(h), Some(p), Some(_sig), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(TicketError::Invalid);
+    };
+    let header: Header = URL_SAFE_NO_PAD
+        .decode(h)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .ok_or(TicketError::Invalid)?;
+    if header.alg != "EdDSA" || header.typ != BRIDGE_TOKEN_TYPE {
+        return Err(TicketError::Invalid);
+    }
+    let payload: BridgePayload = URL_SAFE_NO_PAD
+        .decode(p)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .ok_or(TicketError::Invalid)?;
+    Ok((header, payload))
 }
 
 fn decode_unverified(ticket: &str) -> Result<(Header, Payload), TicketError> {
@@ -245,6 +333,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         managed_link: payload
             .link
             .filter(|link| super::policy::is_relay_link(link)),
+        endpoint_id: payload.eid,
     })
 }
 
@@ -353,6 +442,20 @@ impl TicketKeys {
         }
         let state = self.state.lock().await;
         verify_with_keys(&state.keys, ticket, node_id, now_unix())
+    }
+
+    pub async fn verify_bridge_token(
+        &self,
+        token: &str,
+        local_endpoint_id: &str,
+    ) -> Result<BridgeTokenClaims, TicketError> {
+        let (header, _) = decode_unverified_bridge(token)?;
+        let known = self.state.lock().await.keys.contains_key(&header.kid);
+        if !known {
+            self.refresh(&header.kid).await;
+        }
+        let state = self.state.lock().await;
+        verify_bridge_token_with_keys(&state.keys, token, local_endpoint_id, now_unix())
     }
 
     async fn refresh(&self, kid: &str) {

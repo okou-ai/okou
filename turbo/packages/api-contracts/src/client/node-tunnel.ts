@@ -161,4 +161,17 @@ export const nodeTunnelContract: ClientDescriptor<
       503: true,
     },
   },
+  connectV3: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/connect",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
 };

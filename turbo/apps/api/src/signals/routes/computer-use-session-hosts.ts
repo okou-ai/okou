@@ -83,6 +83,15 @@ const forbiddenHost = Object.freeze({
     },
   },
 });
+const invalidIrohTransport = Object.freeze({
+  status: 403 as const,
+  body: {
+    error: {
+      code: "INVALID_IROH_TRANSPORT",
+      message: "Invalid iroh endpoint proof or local bridge signature",
+    },
+  },
+});
 const L = logger("ComputerUseConnection");
 const invalidConnection = Object.freeze(
   createErrorResponse(
@@ -384,6 +393,9 @@ const register$ = command(
     if (result.status === "invalid_session") {
       return invalidSession;
     }
+    if (result.status === "invalid_iroh_transport") {
+      return invalidIrohTransport;
+    }
     return {
       status: 200 as const,
       body: {
@@ -426,6 +438,9 @@ function createHeartbeatHandler(
       signal.throwIfAborted();
       if (result.status === "invalid_connection") {
         return invalidConnection;
+      }
+      if (result.status === "invalid_iroh_transport") {
+        return invalidIrohTransport;
       }
       if (publishHostsChanged) {
         await publishUserSignal(

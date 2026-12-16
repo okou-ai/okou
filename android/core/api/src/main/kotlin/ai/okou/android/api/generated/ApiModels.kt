@@ -19022,6 +19022,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `managed`: CanonicalTrue? = null,
     val `ownerAccess`: Boolean? = null,
     val `supportsResources`: Boolean? = null,
+    val `supportsTunnelV3`: Boolean? = null,
     val `desktopUpdateRequired`: CanonicalTrue? = null,
     val `unifiedAccess`: Boolean? = null,
     val `batchAccess`: Boolean? = null,

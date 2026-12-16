@@ -101,6 +101,15 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
         LinkKind::WebRtc { managed } | LinkKind::Relay { managed, .. } => {
             !claims.loopback_only && claims.managed_link == *managed
         }
+        LinkKind::Iroh {
+            managed,
+            endpoint_id,
+            ..
+        } => {
+            !claims.loopback_only
+                && claims.managed_link == *managed
+                && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
+        }
     }
 }
 
@@ -393,6 +402,7 @@ mod tests {
             jti: "jti-1".into(),
             loopback_only,
             managed_link: managed_link.map(str::to_string),
+            endpoint_id: None,
         }
     }
 

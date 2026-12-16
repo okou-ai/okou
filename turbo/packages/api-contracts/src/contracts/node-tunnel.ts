@@ -7,6 +7,7 @@ import {
   number,
   object,
   string,
+  url,
   uuid,
   enum as zEnum,
   type infer as zInfer,
@@ -31,6 +32,53 @@ export function supportsServiceSessions(capabilities: readonly string[] = []) {
 
 /** Capability a Desktop/Node host advertises when it runs the resident node tunnel. */
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
+
+/** Capability a Desktop/Node host advertises when it runs Okou Tunnel v3 (native iroh + QUIC). */
+export const NODE_TUNNEL_V3_CAPABILITY = "node.tunnel.v3";
+
+export const irohEndpointIdSchema = string().regex(/^[0-9a-f]{64}$/);
+
+export const irohLocalBridgeSchema = object({
+  wtPort: number().int().min(0).max(65_535),
+  wsPort: number().int().min(0).max(65_535),
+  wtCertSha256: string().regex(/^[A-Za-z0-9_-]{43}$/),
+  wtCertExp: number().int().positive(),
+  bridgeSig: string().regex(/^[A-Za-z0-9_-]{86}$/),
+});
+
+export const irohHostTransportSchema = object({
+  endpointId: irohEndpointIdSchema,
+  endpointProof: string().regex(/^[A-Za-z0-9_-]{86}$/),
+  proofTimestamp: number().int().positive(),
+  relayUrls: array(url()).max(8).default([]),
+  directAddrs: array(string().min(1).max(128)).max(16).default([]),
+  localBridge: irohLocalBridgeSchema.nullable().optional(),
+});
+
+export const nodeTunnelV3LocalBridgeCandidateSchema = object({
+  hostId: uuid(),
+  hostName: string().min(1),
+  localEndpointId: irohEndpointIdSchema,
+  wtPort: number().int().min(0).max(65_535),
+  wsPort: number().int().min(0).max(65_535),
+  wtCertSha256: string().regex(/^[A-Za-z0-9_-]{43}$/),
+  wtCertExp: number().int().positive(),
+  bridgeSig: string().regex(/^[A-Za-z0-9_-]{86}$/),
+  bridgeToken: string().min(1),
+});
+
+export const nodeTunnelV3ConnectResponseSchema = object({
+  service: zEnum(["control", "network"]).optional(),
+  ticket: string().min(1),
+  ticketExp: number().int().positive(),
+  target: object({
+    nodeId: string(),
+    endpointId: irohEndpointIdSchema,
+    relayUrls: array(url()),
+    directAddrs: array(string().min(1)),
+  }),
+  localBridges: array(nodeTunnelV3LocalBridgeCandidateSchema),
+});
 
 export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";
 export const NODE_SCREEN_CAPABILITY = "node.screen.v2";
@@ -347,7 +395,39 @@ export const nodeTunnelContract = initContract().router({
     summary:
       "Authorize a relay pipe and wake the node so a client can open a node tunnel through pipe-worker",
   },
+  connectV3: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/connect",
+    query: object({
+      service: zEnum(["control", "network"]).optional(),
+    }),
+    headers: authHeadersSchema,
+    body: object({
+      connectionId: uuid(),
+      services: nodeTunnelServicesSchema,
+    }).strict(),
+    responses: {
+      200: nodeTunnelV3ConnectResponseSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+      503: apiErrorSchema,
+    },
+    summary:
+      "Issue an endpoint-bound Tunnel v3 ticket, target iroh hints, and single-use local bridge tokens",
+  },
 });
+
+export type IrohLocalBridge = zInfer<typeof irohLocalBridgeSchema>;
+export type IrohHostTransport = zInfer<typeof irohHostTransportSchema>;
+export type NodeTunnelV3LocalBridgeCandidate = zInfer<
+  typeof nodeTunnelV3LocalBridgeCandidateSchema
+>;
+export type NodeTunnelV3ConnectResponse = zInfer<
+  typeof nodeTunnelV3ConnectResponseSchema
+>;
 
 export type NodeTunnelService = zInfer<typeof nodeTunnelServiceSchema>;
 export type NodeTunnelTicket = zInfer<typeof nodeTunnelTicketSchema>;

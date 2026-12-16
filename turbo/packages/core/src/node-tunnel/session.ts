@@ -20,6 +20,8 @@ export interface NodeTunnelWelcome {
   };
   readonly sessionId: string;
   readonly ticketExp: number;
+  readonly endpointId?: string;
+  readonly transportPath?: string;
 }
 
 /** A protocol error with a code from docs/node-tunnel-protocol.md. */
@@ -140,6 +142,12 @@ function parseWelcome(
     },
     sessionId: value.sessionId,
     ticketExp: value.ticketExp,
+    ...(typeof value.endpointId === "string"
+      ? { endpointId: value.endpointId }
+      : {}),
+    ...(typeof value.transportPath === "string"
+      ? { transportPath: value.transportPath }
+      : {}),
   };
 }
 

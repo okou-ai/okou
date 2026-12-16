@@ -17,11 +17,16 @@ import {
   RelayWakeTimeoutError,
   openWokenRelayTunnel,
 } from "@okouai/core/node-tunnel/index";
+import { connectNodeTunnelV3 } from "@okouai/core/node-tunnel/v3/client";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import { command, computed, state } from "ccstate";
 import { captureNodeSession } from "../lib/posthog.ts";
 import { accept } from "../lib/accept.ts";
 import { monotonicNow, now } from "../lib/time.ts";
+import type {
+  InitClientArgs,
+  InitClientReturn,
+} from "@okouai/api-contracts/client/types";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootSignal$, rootVersion$ } from "./root-signal.ts";
@@ -375,6 +380,81 @@ const controlPool$ = computed((get) => {
   return createControlPool(now);
 });
 
+function controlServices(): NodeTunnelService[] {
+  return ["svc:meta", "svc:fs", "svc:resources"];
+}
+
+type ControlSessionEntry = {
+  session: NodeTunnelSession;
+  direct: boolean;
+  ticket: string;
+  ticketExp: number;
+};
+
+async function tryAcquireControlV3(params: {
+  readonly api: InitClientReturn<typeof nodeTunnelContract, InitClientArgs>;
+  readonly connectionId: string;
+  readonly started: number;
+  readonly onStage: ((stage: TunnelStage) => void) | undefined;
+  readonly owner: AbortSignal;
+  readonly existing: ControlSessionEntry | undefined;
+}): Promise<ControlSessionEntry | undefined> {
+  const { api, connectionId, started, onStage, owner, existing } = params;
+  const v3Response = await accept(
+    api.connectV3({
+      body: { connectionId, services: controlServices() },
+      query: { service: "control" },
+      fetchOptions: { signal: owner },
+    }),
+    [200, 400, 403, 404, 409, 503],
+    owner,
+    { showErrorToast: false },
+  );
+  owner.throwIfAborted();
+  if (v3Response.status !== 200) {
+    return undefined;
+  }
+  if (existing) {
+    const { ticket, ticketExp, target } = v3Response.body;
+    const endpointMismatch =
+      existing.session.welcome.endpointId &&
+      existing.session.welcome.endpointId !== target.endpointId;
+    if (existing.session.welcome.nodeId !== target.nodeId || endpointMismatch) {
+      throw new Error("Control host changed");
+    }
+    await existing.session.reauth(ticket);
+    return { ...existing, ticket, ticketExp };
+  }
+  if (v3Response.body.localBridges.length === 0) {
+    return undefined;
+  }
+  onStage?.("grant");
+  const connected = await connectNodeTunnelV3({
+    connect: v3Response.body,
+    client: TUNNEL_CLIENT,
+    signal: owner,
+  });
+  if (
+    connected.session.welcome.services.length !== 1 ||
+    connected.session.welcome.services[0] !== "svc:control"
+  ) {
+    connected.session.close("Control negotiation failed");
+    throw new Error("Expected a Control session");
+  }
+  const direct = connected.bridgeInfo?.path === "direct";
+  captureNodeSession(
+    direct,
+    direct ? "grant" : "relay",
+    Math.round(monotonicNow() - started),
+  );
+  return {
+    session: connected.session,
+    direct,
+    ticket: v3Response.body.ticket,
+    ticketExp: v3Response.body.ticketExp,
+  };
+}
+
 export const acquireControl$ = command(
   async (
     { get, set },
@@ -385,29 +465,38 @@ export const acquireControl$ = command(
     const started = monotonicNow();
     const devices = await get(remoteDeviceDirectory$);
     signal.throwIfAborted();
-    if (
-      !devices.some((device) => {
-        return (
-          device.serviceSessions &&
-          device.connections.some((connection) => {
-            return connection.id === connectionId;
-          })
-        );
-      })
-    ) {
+    const targetDevice = devices.find((device) => {
+      return (
+        device.serviceSessions &&
+        device.connections.some((connection) => {
+          return connection.id === connectionId;
+        })
+      );
+    });
+    if (!targetDevice) {
       return;
     }
-    const services: NodeTunnelService[] = [
-      "svc:meta",
-      "svc:fs",
-      "svc:resources",
-    ];
+    const supportsTunnelV3 = targetDevice.supportsTunnelV3 === true;
+    const services = controlServices();
     const api = get(apiClient$)(nodeTunnelContract);
 
     const lease = await get(controlPool$).acquire(
       connectionId,
       signal,
       async (owner, existing) => {
+        if (supportsTunnelV3) {
+          const v3Entry = await tryAcquireControlV3({
+            api,
+            connectionId,
+            started,
+            onStage,
+            owner,
+            existing,
+          });
+          if (v3Entry) {
+            return v3Entry;
+          }
+        }
         const issued = await accept(
           api.createTicket({
             body: { connectionId, services },

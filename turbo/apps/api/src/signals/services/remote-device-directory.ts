@@ -30,6 +30,7 @@ import {
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_TUNNEL_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
@@ -193,7 +194,10 @@ function browserFeatures(
   capabilities: readonly string[] | undefined,
 ): Pick<
   RemoteDeviceDirectoryItem,
-  "ownerAccess" | "desktopUpdateRequired" | "supportsResources"
+  | "ownerAccess"
+  | "desktopUpdateRequired"
+  | "supportsResources"
+  | "supportsTunnelV3"
 > {
   if (!capabilities?.includes(NODE_TUNNEL_CAPABILITY)) {
     return {};
@@ -205,6 +209,9 @@ function browserFeatures(
     ownerAccess: true,
     ...(outdatedScreen ? { desktopUpdateRequired: true } : {}),
     supportsResources: capabilities.includes(NODE_RESOURCES_CAPABILITY),
+    ...(capabilities.includes(NODE_TUNNEL_V3_CAPABILITY)
+      ? { supportsTunnelV3: true }
+      : {}),
   };
 }
 

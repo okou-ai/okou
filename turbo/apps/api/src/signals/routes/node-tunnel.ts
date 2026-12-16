@@ -9,10 +9,12 @@ import { sandboxNodeRoutes } from "./sandbox-node";
 import { command } from "ccstate";
 import {
   NODE_TUNNEL_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
   NODE_DELEGATE_CAPABILITY,
   nodeTunnelContract,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -25,14 +27,17 @@ import {
 import { relayCity } from "../../lib/relay-cities";
 import { notFound } from "../../lib/error";
 import {
+  listLocalBridgeHosts$,
   resolveBrowserNodeAccess$,
   resolveGrantedNodeAccess$,
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
+import { resolveTargetRelayUrls } from "../services/iroh-transport";
 
 import {
   NODE_TICKET_TTL_SECONDS,
   nodeTicketPublicKeys,
+  signBridgeToken,
   signNodeTicket,
 } from "../services/node-ticket";
 import {
@@ -106,6 +111,8 @@ type NodeAccess =
       readonly webRtc: boolean;
       readonly rendezvous: boolean;
       readonly trickle: boolean;
+      readonly v3: boolean;
+      readonly irohTransport: ComputerUseIrohTransport | null;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly serviceSessions: boolean;
@@ -212,6 +219,8 @@ const resolveNodeAccess$ = command(
       webRtc: access.webRtc,
       rendezvous: access.rendezvous,
       trickle: access.trickle,
+      v3: access.v3,
+      irohTransport: access.irohTransport,
       maxTtlSeconds:
         "maxTtlSeconds" in access ? access.maxTtlSeconds : undefined,
       accessDeadline:
@@ -396,6 +405,118 @@ const createTicketInner$ = command(
 );
 
 const createPipeBody$ = bodyResultOf(nodeTunnelContract.createPipe);
+
+const connectV3Body$ = bodyResultOf(nodeTunnelContract.connectV3);
+
+const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const body = await get(connectV3Body$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+
+  const auth = get(organizationAuthContext$);
+  const { service } = get(queryOf(nodeTunnelContract.connectV3));
+  if (!matchesService(body.data.services, service)) {
+    return deviceAccessRequired;
+  }
+  if (hasDisallowedBrowserServices(auth.tokenType, body.data.services)) {
+    return servicesNotAllowed;
+  }
+
+  const access = await set(
+    resolveNodeAccess$,
+    body.data.connectionId,
+    signal,
+    mapNodeTunnelServices(body.data.services),
+    service,
+  );
+  signal.throwIfAborted();
+  if (access.status === "denied") {
+    return access.response;
+  }
+  if (service && !access.serviceSessions) {
+    return hostUnsupported;
+  }
+  if (!access.v3 || !access.irohTransport?.endpointId) {
+    return {
+      status: 409 as const,
+      body: {
+        error: {
+          code: "HOST_UNSUPPORTED",
+          message: `This computer does not advertise ${NODE_TUNNEL_V3_CAPABILITY}.`,
+        },
+      },
+    };
+  }
+
+  const targetEndpointId = access.irohTransport.endpointId;
+  const relayUrls = resolveTargetRelayUrls(access.irohTransport.relayUrls);
+  const directAddrs = [...access.irohTransport.directAddrs];
+  const port = managedPort(access);
+
+  const { ticket, ticketExp } = signNodeTicket({
+    nodeId: access.hostId,
+    orgId: auth.orgId,
+    userId: auth.userId,
+    scope: body.data.services,
+    service,
+    managedPort: port,
+    ownerSession: access.ownerSession === true,
+    maxTtlSeconds: access.maxTtlSeconds,
+    accessDeadline: access.accessDeadline,
+    endpointId: targetEndpointId,
+  });
+
+  const bridgeHosts =
+    auth.tokenType === "session"
+      ? await set(
+          listLocalBridgeHosts$,
+          { orgId: auth.orgId, userId: auth.userId },
+          signal,
+        )
+      : [];
+  signal.throwIfAborted();
+
+  const localBridges = bridgeHosts.map((candidate) => {
+    const { bridgeToken } = signBridgeToken({
+      localEndpointId: candidate.endpointId,
+      targetEndpointId,
+      orgId: auth.orgId,
+      userId: auth.userId,
+      relayUrls,
+      directAddrs,
+    });
+    return {
+      hostId: candidate.hostId,
+      hostName: candidate.hostName,
+      localEndpointId: candidate.endpointId,
+      wtPort: candidate.localBridge.wtPort,
+      wsPort: candidate.localBridge.wsPort,
+      wtCertSha256: candidate.localBridge.wtCertSha256,
+      wtCertExp: candidate.localBridge.wtCertExp,
+      bridgeSig: candidate.localBridge.bridgeSig,
+      bridgeToken,
+    };
+  });
+
+  return {
+    status: 200 as const,
+    body: {
+      ...(service ? { service } : {}),
+      ticket,
+      ticketExp,
+      target: {
+        nodeId: access.hostId,
+        endpointId: targetEndpointId,
+        relayUrls,
+        directAddrs,
+      },
+      localBridges,
+    },
+  };
+});
 
 const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
@@ -921,5 +1042,9 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
   {
     route: nodeTunnelContract.createPipe,
     handler: authRoute(nodeTunnelAuth, createPipeInner$),
+  },
+  {
+    route: nodeTunnelContract.connectV3,
+    handler: authRoute(nodeTunnelAuth, connectV3Inner$),
   },
 ];

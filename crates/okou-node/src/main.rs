@@ -16,7 +16,10 @@ use okou_node::config::{
 };
 use okou_node::instance::{self, Identity, Instance};
 use okou_node::manager;
-use okou_node::runtime::{NodeRuntimeOptions, run_node_service, supported_capabilities};
+use okou_node::node::iroh::cli::IrohCommand;
+use okou_node::runtime::{
+    NodeIrohOptions, NodeRuntimeOptions, run_node_service, supported_capabilities,
+};
 use okou_node::service::{InstallOptions, install_user_service, service_file};
 
 #[derive(Debug, Parser)]
@@ -92,6 +95,23 @@ enum Command {
         /// Override the displayed host name
         #[arg(long)]
         name: Option<String>,
+        /// Self-hosted `iroh-relay` URLs for Tunnel v3 (repeatable)
+        #[arg(long = "iroh-relay")]
+        iroh_relays: Vec<String>,
+        /// Force Tunnel v3 traffic over configured `iroh-relay` servers only
+        #[arg(long)]
+        iroh_relay_only: bool,
+        /// Additional allowed browser Origins for the local `127.0.0.1` bridge (repeatable)
+        #[arg(long = "bridge-origin")]
+        bridge_origins: Vec<String>,
+        /// Disable the local `127.0.0.1` WebTransport/WebSocket bridge
+        #[arg(long)]
+        no_bridge: bool,
+    },
+    /// Native `iroh` QUIC tunnel tools (`serve`, `dial`, `relay`)
+    Iroh {
+        #[command(subcommand)]
+        command: IrohCommand,
     },
     /// Run the resident node as a child of Okou Desktop (NDJSON control on stdin)
     Desktop {
@@ -233,10 +253,21 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             name,
             no_shareable,
             activity_log,
+            iroh_relays,
+            iroh_relay_only,
+            bridge_origins,
+            no_bridge,
         } => {
             okou_node::configure_activity_log(activity_log, !no_shareable);
-            run_foreground(api_url, name, !no_shareable, service).await
+            let iroh = NodeIrohOptions {
+                relay_urls: iroh_relays,
+                relay_only: iroh_relay_only,
+                bridge_origins,
+                enable_bridge: !no_bridge,
+            };
+            run_foreground(api_url, name, !no_shareable, service, iroh).await
         }
+        Command::Iroh { command } => okou_node::node::iroh::cli::run(command).await,
         Command::Desktop {
             api_url,
             app_version,
@@ -354,6 +385,7 @@ async fn run_login(
                         accessibility: false,
                         screen_recording: false,
                     },
+                    iroh_transport: None,
                 };
                 let enrolled = api
                     .enroll_host(&issued.access_token, &enroll_body)
@@ -386,6 +418,7 @@ async fn run_foreground(
     name_override: Option<String>,
     shareable: bool,
     service: bool,
+    iroh: NodeIrohOptions,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
@@ -396,7 +429,7 @@ async fn run_foreground(
         cfg.api_url = api_url;
     }
     let host_name = cfg.resolved_host_name(name_override.as_deref());
-    start_node(path, cfg, credential, host_name, shareable, service).await
+    start_node(path, cfg, credential, host_name, shareable, service, iroh).await
 }
 
 async fn start_node(
@@ -406,6 +439,7 @@ async fn start_node(
     host_name: String,
     shareable: bool,
     service: bool,
+    iroh: NodeIrohOptions,
 ) -> Result<(), String> {
     let token_manager =
         Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
@@ -434,6 +468,7 @@ async fn start_node(
             home_dir: home,
             ably_host: None,
             ably_rest_host: None,
+            iroh,
         },
         shutdown,
         service.then_some(exe),
@@ -517,7 +552,16 @@ async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String>
             // Use the enrollment checked above, even if the shell overrides the run token.
             let credential = credential.to_owned();
             drop(_change);
-            return start_node(path, config, credential, identity.name, true, false).await;
+            return start_node(
+                path,
+                config,
+                credential,
+                identity.name,
+                true,
+                false,
+                NodeIrohOptions::default(),
+            )
+            .await;
         }
         Some((identity, previous))
     };

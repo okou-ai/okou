@@ -17,6 +17,7 @@ import {
 } from "../validators/workspaces";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
+import { irohHostTransportSchema } from "./node-tunnel";
 import {
   ablyTokenRequestSchema,
   computerUseCommandNotificationsSchema,
@@ -79,6 +80,8 @@ const computerUseRuntimeBodySchema = object({
   permissions: computerUsePermissionsSchema,
   /** Accepted for older hosts. Tunnel clients connect with a pipe grant. */
   localPort: number().int().min(1).max(65535).nullable().optional(),
+  /** Signed native iroh transport and local bridge metadata for Tunnel v3. */
+  irohTransport: irohHostTransportSchema.nullable().optional(),
 });
 
 const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({

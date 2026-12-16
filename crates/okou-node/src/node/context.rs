@@ -45,6 +45,7 @@ pub struct Permissions {
 #[derive(Debug, Clone, Default)]
 pub struct NodeState {
     pub node_id: Option<String>,
+    pub endpoint_id: Option<String>,
     pub workspaces: Vec<Workspace>,
     pub permissions: Option<Permissions>,
 }
@@ -146,6 +147,10 @@ impl NodeContext {
 
     pub fn node_id(&self) -> Option<String> {
         self.state().node_id
+    }
+
+    pub fn endpoint_id(&self) -> Option<String> {
+        self.state().endpoint_id
     }
 
     pub fn set_worker(&self, worker: Option<Arc<super::worker::Worker>>) {
