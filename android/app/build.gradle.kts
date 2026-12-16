@@ -35,7 +35,9 @@ sentry {
 }
 
 val appVersion = rootProject.file("version.txt").readText().trim()
-val screenshotScenarioDir = providers.gradleProperty("okou.screenshotScenarioDir").orNull
+val captureScenarioDir = providers.gradleProperty("okou.captureScenarioDir").orNull
+val captureScenarioAnimationsEnabled =
+    providers.gradleProperty("okou.captureScenarioAnimationsEnabled").orNull == "true"
 val debugUnitTestForks = providers.gradleProperty("okou.debugUnitTestForks").map(String::toInt)
 val debugUnitTestShardIndex =
     providers.gradleProperty("okou.debugUnitTestShardIndex").map(String::toInt)
@@ -150,13 +152,13 @@ android {
     }
     sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
     sourceSets["androidTest"].kotlin.directories.add("src/sharedTest/kotlin")
-    screenshotScenarioDir?.let { value ->
+    captureScenarioDir?.let { value ->
         val directory = file(value).canonicalFile
-        val allowed = rootProject.file("screenshots").canonicalFile.toPath()
+        val allowed = rootProject.file("capture").canonicalFile.toPath()
         require(directory.toPath().startsWith(allowed) && directory.toPath() != allowed) {
-            "Screenshot scenario must be inside android/screenshots/"
+            "Capture scenario must be inside android/capture/"
         }
-        require(directory.resolve("src").isDirectory) { "Screenshot scenario has no src directory" }
+        require(directory.resolve("src").isDirectory) { "Capture scenario has no src directory" }
         sourceSets["androidTest"].kotlin.directories.add(directory.resolve("src").absolutePath)
     }
     compileOptions {
@@ -174,7 +176,7 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        animationsDisabled = true
+        animationsDisabled = captureScenarioDir == null || !captureScenarioAnimationsEnabled
         managedDevices {
             localDevices.create("pixel2Api35") {
                 device = "Pixel 2"

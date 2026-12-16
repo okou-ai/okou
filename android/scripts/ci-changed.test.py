@@ -67,7 +67,7 @@ class ChangeSelectionTest(unittest.TestCase):
                          ".github/workflows/android-release-apk.yml",
                          ".github/scripts/release/r2-cache-credentials.sh",
                          ".github/scripts/tests/release-r2-credential-mask-test.sh",
-                         ".github/workflows/android-screenshots.yml",
+                         ".github/workflows/android-capture.yml",
                          ".node-version",
                          "AGENTS.md",
                          "ios/Okou/DesignSystem/Foundations/Lucide-LICENSE.txt",

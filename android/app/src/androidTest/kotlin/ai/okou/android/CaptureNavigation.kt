@@ -9,8 +9,8 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 
-/** Native visibility and scroll synchronization for manual screenshot recipes. */
-internal class ScreenshotNavigation(private val instrumentation: Instrumentation) {
+/** Native visibility and scroll synchronization for manual capture recipes. */
+internal class CaptureNavigation(private val instrumentation: Instrumentation) {
     private val device = UiDevice.getInstance(instrumentation)
 
     fun await(selector: BySelector, matches: (UiObject2) -> Boolean = { true }): UiObject2 =

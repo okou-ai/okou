@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run one committed recipe; collect its declared Test Storage PNGs before publication.
+"""Run one committed recipe and collect its declared Test Storage PNGs and MP4s.
 
-Run from the repository root. Outputs replace android/build/screenshots only.
-The recipe inherits OKOU_SCREENSHOT_RUN and uses capture-screenshot-scenario.sh.
+Run from the repository root. Outputs replace android/build/capture only.
+The recipe inherits OKOU_CAPTURE_RUN_ID and uses run-capture-scenario.sh.
 No production credentials are required. A failed recipe or incomplete bundle exits nonzero.
 """
 
@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import signal
 import struct
@@ -23,11 +24,11 @@ import zlib
 
 
 ROOT = Path(__file__).resolve().parents[2]
-RECIPES = ROOT / "android/screenshots"
-OUTPUT = ROOT / "android/build/screenshots"
+RECIPES = ROOT / "android/capture"
+OUTPUT = ROOT / "android/build/capture"
 RAW = ROOT / "android/app/build/outputs/managed_device_android_test_additional_output"
 SHA = re.compile(r"[0-9a-f]{40}")
-IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.png")
+CAPTURE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.(png|mp4)")
 
 
 def confined(path, parent):
@@ -37,14 +38,14 @@ def confined(path, parent):
     return resolved
 
 
-def image_names(names):
-    if not names or len(names) != len(set(names)) or any(not IMAGE.fullmatch(n) for n in names):
-        raise ValueError("Declare distinct required PNG basenames")
+def capture_names(names):
+    if not names or len(names) != len(set(names)) or any(not CAPTURE.fullmatch(n) for n in names):
+        raise ValueError("Declare distinct required PNG or MP4 basenames")
     return names
 
 
 def scenario_directory(value, names):
-    image_names(names)
+    capture_names(names)
     directory = confined(Path(value), RECIPES)
     source = confined(directory / "src", directory)
     if not source.is_dir():
@@ -105,12 +106,33 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
+def verify_capture(path, device, run_id):
+    if device.get("runId") != run_id:
+        raise ValueError("Capture device metadata differs from this run")
+    if path.suffix == ".png":
+        if (device.get("width"), device.get("height")) != png_size(path):
+            raise ValueError(f"Capture dimensions disagree: {path.name}")
+    else:
+        # Android decodes the finalized MP4 before export. Bind that check to these exact bytes.
+        for key in ("width", "height", "durationMs", "frames"):
+            if type(device.get(key)) is not int or device[key] < (2 if key == "frames" else 1):
+                raise ValueError(f"Invalid video {key}: {path.name}")
+        with path.open("rb") as video:
+            if video.read(8)[4:] != b"ftyp":
+                raise ValueError(f"Invalid MP4: {path.name}")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if device["sha256"] != digest.hexdigest():
+        raise ValueError(f"Capture differs from device output: {path.name}")
+
+
 def collect(names):
-    names = image_names(names)
-    run_id = os.environ["OKOU_SCREENSHOT_RUN"]
-    images = []
-    destination = OUTPUT / "images"
-    destination.mkdir(parents=True, exist_ok=True)
+    names = capture_names(names)
+    run_id = os.environ["OKOU_CAPTURE_RUN_ID"]
+    bundle = {"runId": run_id, "images": [], "videos": []}
+    cards = []
     for name in names:
         matches = []
         for path in RAW.rglob(name):
@@ -122,34 +144,34 @@ def collect(names):
         if len(matches) != 1:
             raise ValueError(f"Expected exactly one current capture: {name}; found {len(matches)}")
         path, metadata = matches[0]
-        width, height = png_size(path)
-        if (metadata.get("width"), metadata.get("height")) != (width, height):
-            raise ValueError(f"Capture dimensions disagree: {name}")
-        shutil.copyfile(path, destination / name)
-        images.append({"file": "images/" + name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                       "device": metadata})
-    write_json(OUTPUT / "screenshots.json", {"runId": run_id, "images": images})
-    cards = "\n".join(f'<figure><a href="{i["file"]}"><img src="{i["file"]}" '
-                      f'style="max-width:360px"></a><figcaption>{html.escape(Path(i["file"]).name)}'
-                      '</figcaption></figure>' for i in images)
+        verify_capture(path, metadata, run_id)
+        group = "videos" if name.endswith(".mp4") else "images"
+        relative = f"{group}/{name}"
+        (OUTPUT / group).mkdir(exist_ok=True)
+        shutil.copyfile(path, OUTPUT / relative)
+        bundle[group].append({"file": relative, "device": metadata})
+        media = (f'<video controls preload="metadata" src="{relative}"></video>' if group == "videos"
+                 else f'<a href="{relative}"><img src="{relative}"></a>')
+        cards.append(f'<figure>{media}<figcaption><a href="{relative}">{html.escape(name)}</a>'
+                     '</figcaption></figure>')
+    write_json(OUTPUT / "captures.json", bundle)
     (OUTPUT / "index.html").write_text(
-        '<!doctype html><meta charset="utf-8"><title>Android screenshots</title>'
-        '<h1>Android screenshots</h1><p>Source and execution: <a href="run.json">run.json</a>; '
-        '<a href="screenshots.json">device metadata</a></p>' + cards, encoding="utf-8")
+        '<!doctype html><meta charset="utf-8"><title>Android Capture</title>'
+        '<style>img,video{max-width:min(100%,420px);max-height:80vh}</style>'
+        '<h1>Android Capture</h1><p><a href="run.json">Source and execution</a> · '
+        '<a href="captures.json">Device metadata</a></p>' + "\n".join(cards), encoding="utf-8")
 
 
 def verify_bundle(run_id):
-    bundle = json.loads((OUTPUT / "screenshots.json").read_text(encoding="utf-8"))
-    if bundle.get("runId") != run_id or not bundle.get("images"):
-        raise ValueError("Recipe produced no current screenshot bundle")
-    for image in bundle["images"]:
-        path = confined(OUTPUT / image["file"], OUTPUT / "images")
-        width, height = png_size(path)
-        device = image["device"]
-        if device.get("runId") != run_id or (device.get("width"), device.get("height")) != (width, height):
-            raise ValueError("Screenshot device metadata differs from this capture")
-        if hashlib.sha256(path.read_bytes()).hexdigest() != image["sha256"]:
-            raise ValueError("Screenshot changed after collection")
+    bundle = json.loads((OUTPUT / "captures.json").read_text(encoding="utf-8"))
+    if bundle["runId"] != run_id or not (bundle["images"] or bundle["videos"]):
+        raise ValueError("Recipe produced no current capture bundle")
+    for group, suffix in (("images", ".png"), ("videos", ".mp4")):
+        for capture in bundle[group]:
+            path = confined(OUTPUT / capture["file"], OUTPUT / group)
+            if path.suffix != suffix:
+                raise ValueError(f"Unexpected capture type in {group}: {path.name}")
+            verify_capture(path, capture["device"], run_id)
 
 
 def execute(args):
@@ -173,7 +195,7 @@ def execute(args):
     if committed.returncode or committed.stdout != script_bytes:
         raise ValueError("Recipe must match a file stored in the requested commit")
     if OUTPUT.resolve() != OUTPUT:
-        raise ValueError("Screenshot output directory must not be a symlink")
+        raise ValueError("Capture output directory must not be a symlink")
     if OUTPUT.exists():
         shutil.rmtree(OUTPUT)
     OUTPUT.mkdir(parents=True)
@@ -181,17 +203,20 @@ def execute(args):
     metadata = {"commitSha": actual, "driverSha": args.driver, "scriptPath": args.script,
                 "scriptSha256": hashlib.sha256(script_bytes).hexdigest(), "runId": run_id,
                 "status": "failed"}
-    env = {**os.environ, "OKOU_SCREENSHOT_RUN": run_id, "OKOU_SCREENSHOT_OUTPUT": str(OUTPUT)}
+    env = {**os.environ, "OKOU_CAPTURE_RUN_ID": run_id, "OKOU_CAPTURE_OUTPUT_DIR": str(OUTPUT)}
     process = None
     def interrupt(*_):
         raise KeyboardInterrupt()
 
+    # The shell can redirect stdout or pipe it through tee. Keep a separate descriptor
+    # open until the recipe and native runner have both exited, including worker cleanup.
+    finished, alive = os.pipe()
     previous = signal.signal(signal.SIGTERM, interrupt)
     try:
         with (OUTPUT / "recipe.log").open("wb") as log:
             process = subprocess.Popen(["bash", str(script)], cwd=ROOT, env=env,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                       start_new_session=True)
+                                       start_new_session=True, pass_fds=(alive,))
             for line in process.stdout:
                 log.write(line)
                 sys.stdout.buffer.write(line)
@@ -208,26 +233,21 @@ def execute(args):
         raise
     finally:
         signal.signal(signal.SIGTERM, previous)
-        if process is not None:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                # The recipe group has already exited, so no termination is needed.
-                pass
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
-            finally:
-                # A recipe must not leave background descendants or an open log pipe behind.
+        os.close(alive)
+        try:
+            if process is not None:
+                process.stdout.close()
                 try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    select.select([finished], [], [], 10)
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
-                    # No background descendants remain once the group has exited.
+                    # The group may already be gone at either signal.
                     pass
-                process.stdout.close()
-        write_json(OUTPUT / "run.json", metadata)
+                process.wait()
+        finally:
+            os.close(finished)
+            write_json(OUTPUT / "run.json", metadata)
 
 
 def main():
@@ -238,20 +258,20 @@ def main():
         run.add_argument("--" + name, required=True)
     validate = commands.add_parser("validate")
     validate.add_argument("directory")
-    validate.add_argument("images", nargs="+")
+    validate.add_argument("captures", nargs="+")
     gather = commands.add_parser("collect")
-    gather.add_argument("images", nargs="+")
+    gather.add_argument("captures", nargs="+")
     args = parser.parse_args()
     try:
         if args.command == "run":
             return execute(args)
         if args.command == "validate":
-            print(scenario_directory(args.directory, args.images))
+            print(scenario_directory(args.directory, args.captures))
         else:
-            collect(args.images)
+            collect(args.captures)
         return 0
     except (ValueError, OSError, KeyError, zlib.error) as error:
-        print(f"Screenshot capture failed: {error}", file=sys.stderr)
+        print(f"Capture failed: {error}", file=sys.stderr)
         return 1
 
 

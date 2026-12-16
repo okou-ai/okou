@@ -1,6 +1,6 @@
-name: Android Screenshots
+name: Android Capture
 
-run-name: Android screenshots for ${{ inputs.commit_sha }}
+run-name: Android capture for ${{ inputs.commit_sha }}
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ on:
         type: string
         required: true
       script_path:
-        description: Repository-relative .sh path under android/screenshots/
+        description: Repository-relative .sh path under android/capture/ for PNGs, MP4s or both
         type: string
         required: true
   workflow_call:
@@ -39,7 +39,7 @@ jobs:
     timeout-minutes: 25
     env:
       TARGET_SHA: ${{ inputs.commit_sha }}
-      SCREENSHOT_SCRIPT: ${{ inputs.script_path }}
+      CAPTURE_SCRIPT: ${{ inputs.script_path }}
       DRIVER_SHA: ${{ github.workflow_sha }}
     steps:
       - name: Validate immutable target
@@ -93,7 +93,7 @@ jobs:
         run: |
           # GITHUB_WORKFLOW_REF identifies the caller. Reusable invocations
           # need an explicit secret grant, even when the caller was dispatched.
-          if [[ "$GITHUB_WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/android-screenshots.yml@"* &&
+          if [[ "$GITHUB_WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/android-capture.yml@"* &&
                 -z "$AWS_ACCESS_KEY_ID$AWS_SECRET_ACCESS_KEY" ]]; then
             echo "Android dependencies: caller did not grant R2 access"
             exit 0
@@ -148,15 +148,15 @@ jobs:
         env:
           GRADLE_OPTS: >-
             -Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'
-        run: python3 android/scripts/screenshots.py run --commit "$TARGET_SHA" --driver "$DRIVER_SHA" --script "$SCREENSHOT_SCRIPT"
-      - name: Retain screenshots and diagnostics
+        run: python3 android/scripts/capture.py run --commit "$TARGET_SHA" --driver "$DRIVER_SHA" --script "$CAPTURE_SCRIPT"
+      - name: Retain captures and diagnostics
         id: artifact
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-screenshots-${{ inputs.commit_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: android-capture-${{ inputs.commit_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            android/build/screenshots/
+            android/build/capture/
             android/app/build/reports/androidTests/
             android/app/build/outputs/androidTest-results/
             android/app/build/outputs/managed_device_android_test_additional_output/
@@ -167,5 +167,5 @@ jobs:
         env:
           ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
         run: |
-          printf '### Android screenshots\n\nTarget: %s\n\nRecipe: %s\n\n[Artifact](%s)\n' \
-            "$TARGET_SHA" "$SCREENSHOT_SCRIPT" "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Android Capture\n\nTarget: %s\n\nRecipe: %s\n\n[Artifact](%s)\n' \
+            "$TARGET_SHA" "$CAPTURE_SCRIPT" "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"

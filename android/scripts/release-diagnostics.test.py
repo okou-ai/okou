@@ -426,7 +426,7 @@ else:
                     (root / f"logcat-{index}").write_text(contents)
                 logs = root / "logs"
                 logs.mkdir()
-                # The screenshot runner can reuse the output directory.
+                # Only a failure in the current run should trigger a diagnostic.
                 (logs / "emulator-5554.log").write_text(blocked)
                 tools = root / "platform-tools"
                 tools.mkdir()
