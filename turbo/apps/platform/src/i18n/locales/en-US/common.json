@@ -2881,6 +2881,7 @@
     "active": "My active chats",
     "busy": "All Okou Computers are busy",
     "buy": "Increase active limit · {{price}}/month",
+    "capacityDescription": "Okou Computers can browse the web and run code in the cloud. Only running tasks use a computer. When a task finishes, the computer is automatically freed up.",
     "cloud": "Okou computers",
     "connect": "Connect computer",
     "description": "Okou can work in the cloud or use the apps and files on a computer you connect.",

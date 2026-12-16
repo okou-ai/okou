@@ -2881,6 +2881,7 @@
     "active": "Meine aktiven Chats",
     "busy": "Alle Okou-Computer sind belegt",
     "buy": "Limit erhöhen · {{price}}/Monat",
+    "capacityDescription": "Okou Computer können in der Cloud im Web surfen und Code ausführen. Nur laufende Aufgaben belegen einen Computer. Sobald eine Aufgabe abgeschlossen ist, wird der Computer automatisch freigegeben.",
     "cloud": "Okou-Computer",
     "connect": "Computer verbinden",
     "description": "Okou kann in der Cloud arbeiten oder Apps und Dateien auf einem verbundenen Computer nutzen.",

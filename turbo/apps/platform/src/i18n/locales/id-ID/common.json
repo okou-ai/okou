@@ -2858,6 +2858,7 @@
     "active": "Obrolan aktif saya",
     "busy": "Semua komputer Okou sedang digunakan",
     "buy": "Naikkan batas aktif · {{price}}/bulan",
+    "capacityDescription": "Komputer Okou dapat menjelajahi web dan menjalankan kode di cloud. Hanya tugas yang sedang berjalan yang memakai komputer. Saat tugas selesai, komputer otomatis tersedia kembali.",
     "cloud": "Komputer Okou",
     "connect": "Hubungkan komputer",
     "description": "Okou bisa bekerja di cloud atau menggunakan aplikasi dan file di komputer yang Anda hubungkan.",
