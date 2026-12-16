@@ -32,7 +32,7 @@ describe("illustration template items", () => {
   it("registers the image style archives", () => {
     const imageStyles = listImageStyles();
 
-    expect(imageStyles).toHaveLength(39);
+    expect(imageStyles).toHaveLength(42);
     for (const imageStyle of imageStyles) {
       expect(imageStyle.source.archive, imageStyle.id).toBeDefined();
     }

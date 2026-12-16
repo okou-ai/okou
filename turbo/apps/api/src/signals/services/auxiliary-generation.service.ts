@@ -2,11 +2,10 @@ import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import { waitUntil } from "../context/wait-until";
 import { flushAxiom, getDatasetName, ingestToAxiom } from "../external/axiom";
-import { gcpLlmConfiguration, GcpLlmAuthError } from "../external/gcp-llm-auth";
 import {
-  VertexTextError,
-  type VertexTextTokens,
-} from "../external/vertex-text";
+  OpenRouterTextError,
+  type OpenRouterTextTokens,
+} from "../external/openrouter-text";
 import { onRejection, safeSync, settle } from "../utils";
 
 type AuxiliaryFeature =
@@ -21,7 +20,7 @@ type AuxiliaryFeature =
   | "run_estimate";
 type Outcome = "success" | "degraded" | "cancelled" | "error" | "skipped";
 type Reason =
-  | VertexTextError["reason"]
+  | OpenRouterTextError["reason"]
   | "unknown"
   | "none"
   | "caller_cancelled"
@@ -37,7 +36,7 @@ type Reason =
  */
 interface AuxiliaryGenerationDetail {
   readonly truncated: boolean;
-  readonly tokens: VertexTextTokens;
+  readonly tokens: OpenRouterTextTokens;
 }
 
 export type RecordAuxiliaryGenerationDetail = (
@@ -48,7 +47,7 @@ interface AuxiliaryResult {
   readonly feature: AuxiliaryFeature;
   readonly outcome: Outcome;
   readonly reason: Reason;
-  readonly tokens: VertexTextTokens;
+  readonly tokens: OpenRouterTextTokens;
   readonly runId?: string;
   readonly startedAt: number;
 }
@@ -122,27 +121,27 @@ function diagnose(
     reason,
     ...context,
     errorKind:
-      error instanceof VertexTextError
-        ? "vertex_request"
-        : error instanceof GcpLlmAuthError
-          ? "gcp_auth"
-          : error instanceof TypeError
-            ? "type_error"
-            : error instanceof SyntaxError
-              ? "syntax_error"
-              : "unknown",
-    ...(error instanceof VertexTextError || error instanceof GcpLlmAuthError
-      ? { status: error.status }
-      : {}),
+      error instanceof OpenRouterTextError
+        ? "openrouter_request"
+        : error instanceof TypeError
+          ? "type_error"
+          : error instanceof SyntaxError
+            ? "syntax_error"
+            : "unknown",
+    ...(error instanceof OpenRouterTextError ? { status: error.status } : {}),
   };
   log.warn("Auxiliary generation failed", fields);
 }
 
 /** Only generation and feature output interpretation belong inside this boundary. */
 export async function generateAuxiliary<T>(
+  key: string | undefined,
   args: {
     readonly feature: AuxiliaryFeature;
-    readonly generate: (record: RecordAuxiliaryGenerationDetail) => Promise<T>;
+    readonly generate: (
+      key: string,
+      record: RecordAuxiliaryGenerationDetail,
+    ) => Promise<T>;
     readonly usable: (value: T) => boolean;
     /**
      * Set by a caller whose empty interpreted result is an omission it already
@@ -165,7 +164,7 @@ export async function generateAuxiliary<T>(
     onRejection(
       (async () => {
         signal?.throwIfAborted();
-        if (!gcpLlmConfiguration()) {
+        if (!key) {
           recordResult({
             feature: args.feature,
             outcome: "skipped",
@@ -176,7 +175,7 @@ export async function generateAuxiliary<T>(
           });
           return undefined;
         }
-        const value = await args.generate((reported) => {
+        const value = await args.generate(key, (reported) => {
           detail = reported;
         });
         signal?.throwIfAborted();
@@ -224,13 +223,9 @@ export async function generateAuxiliary<T>(
         const cancelled = signal?.aborted === true && error === signal.reason;
         const reason = cancelled
           ? "caller_cancelled"
-          : error instanceof VertexTextError
+          : error instanceof OpenRouterTextError
             ? error.reason
-            : error instanceof GcpLlmAuthError
-              ? error.temporary
-                ? "provider_unavailable"
-                : "auth"
-              : "unknown";
+            : "unknown";
         const outcome = cancelled
           ? "cancelled"
           : isDegradedReason(reason)
@@ -243,7 +238,7 @@ export async function generateAuxiliary<T>(
           feature: args.feature,
           outcome,
           reason,
-          tokens: error instanceof VertexTextError ? error.tokens : {},
+          tokens: error instanceof OpenRouterTextError ? error.tokens : {},
           ...(runId === undefined ? {} : { runId }),
           startedAt,
         });

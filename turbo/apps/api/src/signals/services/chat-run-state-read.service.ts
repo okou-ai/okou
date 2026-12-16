@@ -75,6 +75,12 @@ export interface ChatRunInfo {
   readonly lastEventSequence: number | null;
   readonly autonomyBudget: number | null;
   readonly completedAt?: Date | null;
+  /** Only the cancellation that inserted the marker owns its post-commit work. */
+  readonly cancellationEvent?: {
+    readonly id: string;
+    readonly seqId: number;
+    readonly createdAt: Date;
+  };
 }
 
 /** Terminal facts read before the active row is released. The callback reads

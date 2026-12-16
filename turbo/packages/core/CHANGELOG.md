@@ -17,6 +17,41 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.982.0](https://github.com/okou-ai/okou/compare/core-v8.981.0...core-v8.982.0) (2026-12-16)
+
+
+### Features
+
+* roll out custom connector sharing to all workspaces ([#57069](https://github.com/okou-ai/okou/issues/57069)) ([45fcecb](https://github.com/okou-ai/okou/commit/45fcecb05c1c8885ac43d91bced600a01a290f4b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.57.0
+
+## [8.981.0](https://github.com/okou-ai/okou/compare/core-v8.980.0...core-v8.981.0) (2026-12-16)
+
+
+### Features
+
+* **app:** add image category tabs and six poster templates ([#56993](https://github.com/okou-ai/okou/issues/56993)) ([ad21076](https://github.com/okou-ai/okou/commit/ad2107656974fe055343aeeebfc9549e476a4193))
+* **core:** enable composer website categories for staff workspaces ([#57022](https://github.com/okou-ai/okou/issues/57022)) ([05ffc17](https://github.com/okou-ai/okou/commit/05ffc172fe65c7d33fd60a465663b01a50f424fb))
+
+
+### Refactoring
+
+* remove chat response feedback feature switch ([#57028](https://github.com/okou-ai/okou/issues/57028)) ([7619b7b](https://github.com/okou-ai/okou/commit/7619b7b7e5e3b318cd1f36c6c57642c84f82a775))
+* remove presentationDeliveryActions feature switch ([#57027](https://github.com/okou-ai/okou/issues/57027)) ([92b5b91](https://github.com/okou-ai/okou/commit/92b5b91bf055d1c6044ec39d68134bb1aa92a1e3))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.56.0
+
 ## [8.980.0](https://github.com/okou-ai/okou/compare/core-v8.979.0...core-v8.980.0) (2026-12-16)
 
 

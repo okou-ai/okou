@@ -132,8 +132,7 @@ export const customConnectorAccessModeSchema = zEnum([
   "editor",
 ]);
 const customConnectorResponseBaseSchema = object({
-  // A saved policy remains protected even when the sharing controls are off.
-  definitionReadOnly: literal(true).optional(),
+  // Integration-managed connectors omit workspace sharing metadata.
   access: object({
     mode: customConnectorAccessModeSchema,
     owner: boolean(),

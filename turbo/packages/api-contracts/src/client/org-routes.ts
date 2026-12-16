@@ -28,6 +28,15 @@ export const orgContract: ClientDescriptor<typeof OriginalOrgContract> = {
       403: true,
     },
   },
+  verifyConsent: {
+    method: "POST",
+    path: "/api/org/reverification/consent",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+    },
+  },
   setReverification: {
     method: "PUT",
     path: "/api/org/reverification",

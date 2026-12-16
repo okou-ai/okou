@@ -6,9 +6,13 @@ use std::os::fd::AsFd;
 use bytes::Bytes;
 use guest_contracts::sealed_input::SealedInput;
 use guest_contracts::storage_files::MAX_INPUT_BYTES;
-use guest_control_proto::{Decoder, IncompleteFrame};
+use guest_control_proto::{
+    Decoder, GUEST_STORAGE_MANIFEST_MAX_RUN_ID_BYTES, GUEST_STORAGE_MANIFEST_MAX_RUNTIME_DIR_BYTES,
+    IncompleteFrame, MAX_EXEC_STDIN_BYTES,
+};
 
 use crate::error::to_io_error;
+use crate::guest_storage_manifest::SEALED_STORAGE_MIN_BYTES;
 use crate::log::log;
 use crate::sealed_input;
 
@@ -17,11 +21,23 @@ use crate::sealed_input;
 // copy for medium archive staging requests.
 pub(super) const STREAMED_BATCH_MIN_BYTES: usize = 768 * 1024;
 
-// Medium decoded inputs already use sealed stdin. Receiving into the same
-// file avoids copying a complete decoder buffer into worker-owned bytes and
-// then into sealed stdin. The whole RPC payload must fit the helper's map limit.
+// Stream decoded storage inputs from `SEALED_STORAGE_MIN_BYTES` (256 KiB)
+// directly into a sealed file. Receiving into the same file avoids copying a
+// complete decoder buffer into worker-owned bytes and then into helper stdin
+// (pipe or sealed file). The whole RPC payload must fit the helper's map limit
+// and stay strictly above the largest valid plain-JSON storage-manifest RPC
+// payload.
 pub(super) const STREAMED_STORAGE_PAYLOAD_BYTES: RangeInclusive<usize> =
-    1024 * 1024..=MAX_INPUT_BYTES;
+    SEALED_STORAGE_MIN_BYTES..=MAX_INPUT_BYTES;
+
+// Preserve the dispatcher invariant that every valid plain-JSON storage
+// manifest RPC payload (timeout/after_seq/context lengths + run_id +
+// runtime_dir + MAX_EXEC_STDIN_BYTES) remains below the streamed window.
+const MAX_PLAIN_JSON_STORAGE_RPC_BYTES: usize = MAX_EXEC_STDIN_BYTES
+    + GUEST_STORAGE_MANIFEST_MAX_RUN_ID_BYTES
+    + GUEST_STORAGE_MANIFEST_MAX_RUNTIME_DIR_BYTES
+    + 64;
+const _: () = assert!(SEALED_STORAGE_MIN_BYTES > MAX_PLAIN_JSON_STORAGE_RPC_BYTES);
 
 // Preserve an already allocated decoder buffer across the medium frames
 // newly handled by the streaming receiver.

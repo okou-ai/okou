@@ -399,6 +399,37 @@ describe("artifact downloads", () => {
         cacheControl: expectedCacheControl,
       });
 
+      const native = await accept(
+        downloadsClient.attachment({
+          params: { reference },
+          extraHeaders: { cookie: "__session=clerk-session" },
+        }),
+        [302],
+      );
+      expect(native.headers.get("cache-control")).toBe(expectedCacheControl);
+      expect(native.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(storage.signed(native.headers.get("location")!)).toStrictEqual({
+        bucket: canonical.bucket,
+        key: canonical.key,
+        disposition: expectedDisposition,
+        cacheControl: expectedCacheControl,
+      });
+      const resume = await accept(
+        downloadsClient.attachment({ params: { reference } }),
+        [302],
+      );
+      expect(new URL(resume.headers.get("location")!).pathname).toBe(
+        "/downloads/artifact/" + reference,
+      );
+      signIn(peer);
+      await accept(
+        downloadsClient.attachment({
+          params: { reference },
+          extraHeaders: { cookie: "__session=clerk-session" },
+        }),
+        [404],
+      );
+
       const ownerArtifact = await accept(
         referencesClient.ownerArtifact({
           headers: signIn(owner),

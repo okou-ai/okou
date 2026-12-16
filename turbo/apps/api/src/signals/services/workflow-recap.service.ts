@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import { randomUUID } from "node:crypto";
 import { command, computed } from "ccstate";
 import { and, eq, sql, type SQL } from "drizzle-orm";
@@ -98,7 +99,11 @@ export const prepareRecapWrite$ = command(
     const recap =
       body.recap ??
       (body.definition && (await get(workflowRecapEnabled$))
-        ? await generateWorkflowRecap(body.definition, signal)
+        ? await generateWorkflowRecap(
+            await get(openRouterKey$),
+            body.definition,
+            signal,
+          )
         : null);
     const source = recap ? await get(recapSource$) : null;
     signal.throwIfAborted();

@@ -192,6 +192,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.AuditPermissions]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Show current connector and device permissions in Settings under Access history.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ToolsSettingsCards]: {
     maintainer: "ming@okou.ai",
     description:
@@ -210,12 +216,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description: "Test-only feature switch for flag system validation",
     enabled: true,
-  },
-  [FeatureSwitchKey.CustomConnectorSharing]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Let workspace members create custom connectors and share view or edit access.",
-    enabled: false,
   },
   [FeatureSwitchKey.DocuSignConnector]: {
     maintainer: "yuma@okou.ai",

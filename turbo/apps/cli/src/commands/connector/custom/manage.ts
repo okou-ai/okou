@@ -65,7 +65,7 @@ export const deleteCustomConnectorCommand = new Command("delete")
 
 export const shareCustomConnectorCommand = new Command("share")
   .description(
-    "Change access to a custom connector you created. Accounts remain personal.",
+    "Change access to a custom connector you created. Accounts remain personal. Share with the workspace only on explicit request. Editors can update the definition.",
   )
   .argument("<selector>", "Custom UUID, slug, or exact unique name")
   .requiredOption(

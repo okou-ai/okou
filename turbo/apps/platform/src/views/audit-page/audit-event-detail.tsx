@@ -65,7 +65,7 @@ function useCloseSettingsOnNavigate() {
   };
 }
 
-function ExpiryText({
+export function ExpiryText({
   expiresAt,
   formatters,
 }: {
@@ -234,7 +234,7 @@ function ConversationRow({ event }: { readonly event: AuditEvent }) {
 }
 
 function manageTarget(event: AuditEvent, summary: AuditEventPresentation) {
-  if (summary.resource.deleted) {
+  if (event.type === "security" || summary.resource.deleted) {
     return null;
   }
   if (event.type === "remote_device") {

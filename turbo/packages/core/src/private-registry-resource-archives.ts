@@ -144,6 +144,13 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "ac1db9de9fc0851a7b9b890a253ee07d5fa50fd41e260db818fdecc4d99d0fa4",
   "image-style:mid-century-modern-poster":
     "459488a6782530f1264d4faf6d4789079c30c547646ae80adc800e33c1ac5853",
+  // Poster packages from okou-ai/okou-skills@d0bde37.
+  "image-style:punk-collage-poster":
+    "e2d5a3f6937aed80af55e743498ed8a405ad2ab050d6e6949a8db76bba973b40",
+  "image-style:pop-art-poster":
+    "95998c6ab6fb823905189d00114e01239390be26e95e47b5b9ce80b00452002d",
+  "image-style:japanese-minimalism-poster":
+    "0cb1994718cf8edf71a120aef87063d2f6647265a8238ade4da9f76da3a7a52f",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",

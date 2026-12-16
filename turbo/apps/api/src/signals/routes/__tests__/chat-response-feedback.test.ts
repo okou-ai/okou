@@ -12,7 +12,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockOptionalEnv } from "../../../lib/env";
 import { chatResponseFeedbackRoutes } from "../chat-response-feedback";
 import { sharedThreadRoutes } from "../shared-threads";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -598,7 +597,6 @@ describe("chat response feedback", () => {
           [200],
         );
         installSharedThreadStorage(context);
-        mockOptionalEnv("GCP_LLM_PROJECT_ID", undefined);
         const shares = setupApp({ context, routes: sharedThreadRoutes })(
           sharedThreadsContract,
         );

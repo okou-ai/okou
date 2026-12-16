@@ -4,6 +4,7 @@ import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { writeDb$ } from "../external/db";
 import { recentlyVerified$ } from "../auth/clerk-session";
 import {
+  checkReverification$ as verifyOperation$,
   reverificationEnabled$,
   verificationRequired,
 } from "../auth/reverification";
@@ -205,7 +206,10 @@ const setReverification$ = command(
     if (!body.ok) {
       return body.response;
     }
-    if (!body.data.enabled && !(await get(recentlyVerified$))) {
+    if (
+      !body.data.enabled &&
+      (await set(verifyOperation$, "disableVerification"))
+    ) {
       return verificationRequired;
     }
     signal.throwIfAborted();
@@ -237,6 +241,15 @@ const setReverification$ = command(
 );
 
 export const orgReadRoutes: readonly RouteEntry[] = [
+  {
+    route: orgContract.verifyConsent,
+    handler: authRoute(
+      { accept: ["session"], reverify: "oauthConsent" },
+      command(() => {
+        return { status: 200 as const, body: { ok: true as const } };
+      }),
+    ),
+  },
   {
     route: orgContract.reverification,
     handler: authRoute({ accept: ["session"] }, checkReverification$),

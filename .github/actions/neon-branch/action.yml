@@ -139,15 +139,8 @@ runs:
         NEON_API_KEY: ${{ inputs.neon-api-key }}
         NEON_PROJECT_ID: ${{ inputs.neon-project-id }}
         INPUT_BRANCH_NAME: ${{ inputs.branch-name }}
-      run: |
-        BRANCH_NAME="preview/$INPUT_BRANCH_NAME"
-
-        # Check if branch exists before trying to delete
-        if neonctl branches list --project-id "$NEON_PROJECT_ID" --output json | jq -e ".[] | select(.name == \"$BRANCH_NAME\")" > /dev/null 2>&1; then
-          echo "Deleting branch $BRANCH_NAME"
-          neonctl branches delete "$BRANCH_NAME" --project-id "$NEON_PROJECT_ID"
-          echo "Branch $BRANCH_NAME deleted successfully"
-        fi
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: python3 .github/scripts/runner/cleanup-neon.py --branch "$INPUT_BRANCH_NAME"
 
     - name: Finish deployment
       uses: bobheadxi/deployments@648679e8e4915b27893bd7dbc35cb504dc915bc8 # v1

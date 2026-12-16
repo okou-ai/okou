@@ -430,12 +430,10 @@ internal fun <P : Any> SettingsSheet(
                     }
                 }
             }
+        val animateSheetSize = animateSize && !fullScreen && !rememberReducedMotion()
         val sizeAnimation =
-            if (animateSize && !fullScreen && !rememberReducedMotion()) {
-                Modifier.animateContentSize(
-                    OkouMotion.ContentSize,
-                    alignment = if (centered) Alignment.Center else Alignment.BottomCenter,
-                )
+            if (animateSheetSize) {
+                Modifier.animateContentSize(OkouMotion.ContentSize)
             } else Modifier
         val topPadding = if (centered && !fullScreen) 16.dp else 0.dp
         val frame = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
@@ -545,6 +543,8 @@ internal fun <P : Any> SettingsSheet(
                             scrollTogether = scrollActions,
                             scrolledActions = actions.takeIf { scrollBodyActions },
                             actionGap = actionGap,
+                            clipTransitionBounds =
+                                !animateSheetSize || (actions != null && !scrollBodyActions),
                             sheetPage = sheetPage,
                             content = content,
                         )
@@ -707,14 +707,8 @@ private fun <P : Any> PagedSettingsSheetHeader(
             animate = animate,
             label = "Settings sheet header row",
         )
-    val rowAnimating =
-        rowTransition.currentState.hasBack != rowTransition.targetState.hasBack ||
-            rowTransition.isRunning
     rowTransition.AnimatedContent(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(bottom = 8.dp)
-                .then(if (rowAnimating) Modifier.clipToBounds() else Modifier),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         transitionSpec = {
             settingsSheetCompactTransform(
                 from = initialState,
@@ -871,6 +865,7 @@ private fun <P : Any> SettingsSheetBodyViewport(
     scrollTogether: Boolean,
     scrolledActions: (@Composable () -> Unit)?,
     actionGap: Dp,
+    clipTransitionBounds: Boolean,
     sheetPage: SettingsSheetPage<P>?,
     content: @Composable ColumnScope.(P) -> Unit,
 ) {
@@ -944,7 +939,7 @@ private fun <P : Any> SettingsSheetBodyViewport(
     val animating =
         transition.currentState.pageId != transition.targetState.pageId || transition.isRunning
     transition.AnimatedContent(
-        modifier = if (animating) modifier.clipToBounds() else modifier,
+        modifier = if (animating && clipTransitionBounds) modifier.clipToBounds() else modifier,
         transitionSpec = {
             settingsSheetCompactTransform(
                 from = initialState,

@@ -302,7 +302,10 @@ export const bankingRoutes: readonly RouteEntry[] = [
   },
   {
     route: bankingWorkspaceContract.saveGrant,
-    handler: authRoute({ ...bankingUserAuth, reverify: true }, saveGrant$),
+    handler: authRoute(
+      { ...bankingUserAuth, reverify: "bankingGrant" },
+      saveGrant$,
+    ),
   },
   {
     route: bankingWorkspaceContract.revokeGrant,
