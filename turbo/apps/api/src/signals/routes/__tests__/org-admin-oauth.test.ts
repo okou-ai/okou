@@ -20,7 +20,7 @@ import {
 } from "./helpers/org-membership";
 
 const context = testContext();
-const store = createStore();
+
 const resource = "https://admin.okou.ai/mcp";
 const scopes = "okou:admin:read okou:admin:write";
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -37,22 +37,75 @@ async function workspace() {
     userId: `user_${randomUUID()}`,
     orgId: `org_${randomUUID()}`,
   };
+  context.mocks.clerk.directoryHttp.mockReturnValue(true);
+  const store = createStore();
   await store.set(
     seedOrgMembership$,
-    { ...identity, role: "admin" },
+    {
+      ...identity,
+      role: "admin",
+      name: "Admin MCP workspace",
+      slug: "test-admin",
+    },
     context.signal,
   );
-  const organization = {
-    id: identity.orgId,
-    name: "Admin MCP workspace",
-    slug: "test-admin",
-    createdAt: 1_767_225_600_000,
-    maxAllowedMemberships: 3,
-  };
-  context.mocks.clerk.organizations.getOrganization.mockResolvedValue(
-    organization,
-  );
+  const writes: string[] = [];
+  const base = "https://api.clerk.com/v1";
+  const colleague = `user_${randomUUID()}`;
+  function users(request: Request) {
+    const query = new URL(request.url).searchParams;
+    if (query.get("email_address") === "colleague@example.test") {
+      return [{ object: "user", id: colleague }];
+    }
+    return query.get("user_id") === identity.userId
+      ? [{ object: "user", id: identity.userId }]
+      : [];
+  }
   server.use(
+    http.get(`${base}/users`, ({ request }) => {
+      return HttpResponse.json(users(request));
+    }),
+    http.get(`${base}/users/count`, ({ request }) => {
+      return HttpResponse.json({
+        object: "total_count",
+        total_count: users(request).length,
+      });
+    }),
+    http.patch(
+      `${base}/organizations/:orgId/memberships/:userId`,
+      async ({ request, params }) => {
+        writes.push(request.url);
+        const body: unknown = await request.json();
+        if (
+          params.orgId !== identity.orgId ||
+          params.userId !== colleague ||
+          typeof body !== "object" ||
+          !body ||
+          !("role" in body) ||
+          body.role !== "org:admin"
+        ) {
+          return new HttpResponse(null, { status: 400 });
+        }
+        return HttpResponse.json({
+          object: "organization_membership",
+          id: "orgmem_colleague",
+          role: body.role,
+          organization: { object: "organization", id: identity.orgId },
+          public_user_data: { user_id: colleague },
+        });
+      },
+    ),
+    http.delete(
+      `${base}/organizations/:orgId/memberships/:userId`,
+      ({ request }) => {
+        writes.push(request.url);
+        return new HttpResponse(null, { status: 403 });
+      },
+    ),
+    http.post(`${base}/organizations/:orgId/invitations`, ({ request }) => {
+      writes.push(request.url);
+      return new HttpResponse(null, { status: 403 });
+    }),
     http.get("https://api.clerk.com/v1/jwks", () => {
       return HttpResponse.json({
         keys: [
@@ -66,7 +119,7 @@ async function workspace() {
       });
     }),
   );
-  return { ...identity, organization };
+  return { ...identity, store, writes, colleague };
 }
 
 function token(
@@ -124,13 +177,6 @@ describe("organization-admin MCP OAuth admission", () => {
 
   it("org-admin-oauth-002 admits a scoped role update through the existing member service", async () => {
     const identity = await workspace();
-    const colleague = `user_${randomUUID()}`;
-    context.mocks.clerk.users.getUserList.mockResolvedValue({
-      data: [{ id: colleague }],
-    });
-    context.mocks.clerk.organizations.updateOrganizationMembership.mockResolvedValue(
-      {},
-    );
     const response = await accept(
       members().updateRole({
         headers: headers(token(identity)),
@@ -138,6 +184,9 @@ describe("organization-admin MCP OAuth admission", () => {
       }),
       [200],
     );
+    expect(identity.writes).toStrictEqual([
+      `https://api.clerk.com/v1/organizations/${identity.orgId}/memberships/${identity.colleague}`,
+    ]);
     expect(response.body).toStrictEqual({
       message: "Updated role for colleague@example.test",
     });
@@ -163,12 +212,7 @@ describe("organization-admin MCP OAuth admission", () => {
       }),
       [403],
     );
-    expect(
-      context.mocks.clerk.organizations.updateOrganizationMembership,
-    ).not.toHaveBeenCalled();
-    expect(
-      context.mocks.clerk.organizations.createOrganizationInvitation,
-    ).not.toHaveBeenCalled();
+    expect(identity.writes).toStrictEqual([]);
   });
 
   it("org-admin-oauth-004 rechecks live authority after demotion without waiting for the membership cache", async () => {
@@ -178,7 +222,7 @@ describe("organization-admin MCP OAuth admission", () => {
       members().members({ headers: auth, query: { view: "members" } }),
       [200],
     );
-    await store.set(
+    await identity.store.set(
       seedOrgMembership$,
       { ...identity, role: "member" },
       context.signal,
@@ -194,9 +238,7 @@ describe("organization-admin MCP OAuth admission", () => {
       }),
       [403],
     );
-    expect(
-      context.mocks.clerk.organizations.deleteOrganizationMembership,
-    ).not.toHaveBeenCalled();
+    expect(identity.writes).toStrictEqual([]);
   });
 
   it("org-admin-oauth-005 denies a removed actor with the same still-valid OAuth token", async () => {
@@ -206,7 +248,7 @@ describe("organization-admin MCP OAuth admission", () => {
       members().members({ headers: auth, query: { view: "members" } }),
       [200],
     );
-    await store.set(deleteOrgMembership$, identity, context.signal);
+    await identity.store.set(deleteOrgMembership$, identity, context.signal);
     const response = await members().members({
       headers: auth,
       query: { view: "members" },

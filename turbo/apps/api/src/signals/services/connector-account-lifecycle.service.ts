@@ -1219,11 +1219,3 @@ export function connectorAccountDeletionImpact(
     },
   );
 }
-
-export type PreparedConnectorAccountDeletion =
-  | { readonly kind: "missing" }
-  | {
-      readonly kind: "ready";
-      readonly resolvedSelectionCount: number;
-      readonly promotedDefaultConnectionId: string | null;
-    };

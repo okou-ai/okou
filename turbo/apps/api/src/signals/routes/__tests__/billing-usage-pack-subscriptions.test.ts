@@ -1,4 +1,14 @@
+import { serveClerkInvitations } from "./helpers/clerk-http";
 import Stripe from "stripe";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
+import { useStripeHttp } from "./helpers/stripe-http";
+import {
+  stripeGet,
+  stripePost,
+  stripeMetadata,
+} from "./helpers/stripe-requests";
+import { deliverSignedStripeEvent } from "./helpers/signed-stripe-event";
 import { randomUUID } from "node:crypto";
 
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
@@ -328,10 +338,8 @@ function invite() {
 describe("member invitations", () => {
   it("billing-usage-pack-subscriptions-035 invites a member to a Limited Free workspace without a Checkout session and blocks paid package purchases", async () => {
     const owner = bdd.user();
+    const invitations = serveClerkInvitations(owner, { trackLimit: true });
     await bdd.bootstrapLimitedFreeOnboarding(owner);
-    context.mocks.clerk.organizations.createOrganizationInvitation.mockResolvedValue(
-      { id: `orginv_${randomUUID()}` },
-    );
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const expectedPurchaseForbidden = {
       error: {
@@ -367,6 +375,13 @@ describe("member invitations", () => {
       [403],
     );
 
+    expect(invitations.limits).toStrictEqual([3]);
+    expect(invitations.created).toStrictEqual([
+      expect.objectContaining({
+        email_address: "limited-free-1@example.test",
+        role: "org:member",
+      }),
+    ]);
     expect(invited.body.message).toContain("limited-free-1@example.test");
     expect(purchase.body).toStrictEqual(expectedPurchaseForbidden);
     expect(confirmed.body).toStrictEqual(expectedPurchaseForbidden);
@@ -380,9 +395,7 @@ describe("member invitations", () => {
     await purchaseUsagePacks(context, owner, [
       { userId: owner.userId, usd: 20 },
     ]);
-    context.mocks.clerk.organizations.createOrganizationInvitation.mockResolvedValue(
-      { id: `orginv_${randomUUID()}` },
-    );
+    const invitations = serveClerkInvitations(owner);
     signIn(owner);
 
     const invited = await accept(
@@ -394,12 +407,9 @@ describe("member invitations", () => {
     );
 
     expect(invited.body.message).toContain("paid@example.test");
-    expect(
-      context.mocks.clerk.organizations.createOrganizationInvitation,
-    ).toHaveBeenCalledWith(
+    expect(invitations.created).toContainEqual(
       expect.objectContaining({
-        organizationId: owner.orgId,
-        emailAddress: "paid@example.test",
+        email_address: "paid@example.test",
         role: "org:member",
       }),
     );
@@ -408,51 +418,47 @@ describe("member invitations", () => {
 
 describe("usage pack subscription management", () => {
   it("billing-usage-pack-subscriptions-060 shows a fully discounted plan without the attached slot price", async () => {
-    const owner = admin();
-    await purchaseUsagePacks(
-      context,
-      owner,
-      [{ userId: owner.userId, usd: 20 }],
-      { tier: "team" },
-    );
-    stripeConcurrencyPrice();
-    context.mocks.stripe.invoices.createPreview.mockResolvedValue({
-      currency: "usd",
-      amount_due: 5000,
-      total: 5000,
-      subtotal: 23_000,
-      total_discount_amounts: [
-        {
-          amount: 18_000,
-          discount: {
-            id: "di_org",
-            source: {
-              coupon: {
-                name: "Team benefit",
-                percent_off: 100,
-                duration: "forever",
-                duration_in_months: null,
+    const { owner } = await httpPlan("admin", "team", 20);
+
+    stripePost("invoices/create_preview", () => {
+      return {
+        currency: "usd",
+        amount_due: 5000,
+        total: 5000,
+        subtotal: 23_000,
+        total_discount_amounts: [
+          {
+            amount: 18_000,
+            discount: {
+              id: "di_org",
+              source: {
+                coupon: {
+                  name: "Team benefit",
+                  percent_off: 100,
+                  duration: "forever",
+                  duration_in_months: null,
+                },
               },
             },
           },
-        },
-      ],
-      lines: {
-        has_more: false,
-        data: [
-          {
-            price: { id: planPrice("team") },
-            amount: 16_000,
-            discount_amounts: [{ amount: 16_000, discount: "di_org" }],
-          },
-          {
-            price: { id: PRICE_20 },
-            amount: 2000,
-            discount_amounts: [{ amount: 2000, discount: "di_org" }],
-          },
-          { price: { id: CONCURRENCY_PRICE }, amount: 5000 },
         ],
-      },
+        lines: {
+          has_more: false,
+          data: [
+            {
+              price: { id: planPrice("team") },
+              amount: 16_000,
+              discount_amounts: [{ amount: 16_000, discount: "di_org" }],
+            },
+            {
+              price: { id: PRICE_20 },
+              amount: 2000,
+              discount_amounts: [{ amount: 2000, discount: "di_org" }],
+            },
+            { price: { id: CONCURRENCY_PRICE }, amount: 5000 },
+          ],
+        },
+      };
     });
     const managed = await readManagement(owner, "renewal");
     expect(managed.currentPricing).toMatchObject({
@@ -475,15 +481,14 @@ describe("usage pack subscription management", () => {
     });
   });
   it("billing-usage-pack-subscriptions-063 reports a Stripe outage only when renewal pricing is requested", async () => {
-    const owner = admin();
-    await purchaseUsagePacks(
-      context,
-      owner,
-      [{ userId: owner.userId, usd: 20 }],
-      { tier: "team" },
-    );
-    context.mocks.stripe.invoices.createPreview.mockRejectedValue(
-      new Error("Preview unavailable"),
+    const { owner } = await httpPlan("admin", "team", 20);
+    server.use(
+      http.post("https://api.stripe.com/v1/invoices/create_preview", () => {
+        return HttpResponse.json(
+          { error: { message: "Preview unavailable" } },
+          { status: 503 },
+        );
+      }),
     );
     signIn(owner);
     const failed = await accept(
@@ -495,33 +500,18 @@ describe("usage pack subscription management", () => {
     expect(configuration.tier).toBe("team");
   });
   it("billing-usage-pack-subscriptions-058 retains the subscribed Team fee after a price rotation", async () => {
-    const owner = admin();
-    await purchaseUsagePacks(
-      context,
-      owner,
-      [{ userId: owner.userId, usd: 20 }],
-      { tier: "team" },
-    );
+    const { owner } = await httpPlan("admin", "team", 20);
     const original = planPrice("team");
     const next = "price_new_team";
     mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_TEAM", `${next},${original}`);
-    const packs = context.mocks.stripe.prices.retrieve.getMockImplementation();
-    context.mocks.stripe.prices.retrieve.mockImplementation((id: unknown) => {
-      if (id !== original && id !== next) {
-        if (!packs) {
-          throw new Error(`Unexpected price ${String(id)}`);
-        }
-        return packs(id);
-      }
-      return Promise.resolve({
+    for (const id of [original, next]) {
+      stripeGet(`prices/${id}`, {
+        ...packPrice(original),
         id,
         active: id === next,
-        currency: "usd",
-        type: "recurring",
-        recurring: { interval: "month", interval_count: 1 },
         unit_amount: id === original ? 16_000 : 40_000,
       });
-    });
+    }
     const catalog = billingCheckoutApp(billingUsagePackCatalogContract);
     signIn(owner);
     const renewal = await accept(catalog.get({ headers }), [200]);
@@ -1431,7 +1421,7 @@ describe("paid invitation previews", () => {
 const LEGACY_PRO_PRICE = "price_test_pro";
 
 /** The usage pack catalog the migration quotes against. */
-function usagePackCatalog() {
+function configurePackPrices() {
   mockOptionalEnv("STRIPE_SECRET_KEY", "sk_usage_pack_migration");
   mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_PRO", "price_public_usage_plan");
   mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_TEAM", "price_public_usage_plan_team");
@@ -1439,54 +1429,58 @@ function usagePackCatalog() {
   mockEnv("OKOU_PRICE_USAGE_PACK_50", PRICE_50);
   mockEnv("OKOU_PRICE_USAGE_PACK_100", "price_public_usage_100");
   mockEnv("OKOU_PRICE_USAGE_PACK_200", "price_public_usage_200");
+}
+function usagePackCatalog() {
+  configurePackPrices();
+  context.mocks.stripe.prices.retrieve.mockImplementation((id) => {
+    return Promise.resolve(packPrice(String(id)));
+  });
+}
+
+function packPrice(id: string) {
   const bonus: Record<number, number> = {
     20: 400,
     50: 2600,
     100: 8700,
     200: 22_200,
   };
-  context.mocks.stripe.prices.retrieve.mockImplementation((id: unknown) => {
-    const plan = { pro: 2000, team: 20_000 } as const;
-    const planTier =
-      id === planPrice("pro")
-        ? "pro"
-        : id === planPrice("team")
-          ? "team"
-          : null;
-    if (planTier) {
-      return Promise.resolve({
-        id,
-        active: true,
-        currency: "usd",
-        type: "recurring",
-        recurring: { interval: "month", interval_count: 1 },
-        unit_amount: plan[planTier],
-        tax_behavior: "exclusive",
-        product: { id: `prod_${planTier}`, name: planTier, metadata: {} },
-      });
-    }
-    const usd = [20, 50, 100, 200].find((value) => {
-      return id === `price_public_usage_${value}`;
-    });
-    if (usd === undefined) {
-      throw new Error(`Unexpected price ${String(id)}`);
-    }
-    return Promise.resolve({
+
+  const plan = { pro: 2000, team: 20_000 } as const;
+  const planTier =
+    id === planPrice("pro") ? "pro" : id === planPrice("team") ? "team" : null;
+  if (planTier) {
+    return {
       id,
       active: true,
       currency: "usd",
       type: "recurring",
       recurring: { interval: "month", interval_count: 1 },
-      unit_amount: usd * 100,
+      unit_amount: plan[planTier],
       tax_behavior: "exclusive",
-      product: {
-        id: `prod_${usd}`,
-        name: `Usage ${usd}`,
-        metadata: { bonusCredits: String(bonus[usd]) },
-        tax_code: "txcd_10000000",
-      },
-    });
+      product: { id: `prod_${planTier}`, name: planTier, metadata: {} },
+    };
+  }
+  const usd = [20, 50, 100, 200].find((value) => {
+    return id === `price_public_usage_${value}`;
   });
+  if (usd === undefined) {
+    throw new Error(`Unexpected price ${String(id)}`);
+  }
+  return {
+    id,
+    active: true,
+    currency: "usd",
+    type: "recurring",
+    recurring: { interval: "month", interval_count: 1 },
+    unit_amount: usd * 100,
+    tax_behavior: "exclusive",
+    product: {
+      id: `prod_${usd}`,
+      name: `Usage ${usd}`,
+      metadata: { bonusCredits: String(bonus[usd]) },
+      tax_code: "txcd_10000000",
+    },
+  };
 }
 
 /** A workspace that bought the legacy Pro Plan before usage packs existed. */
@@ -2415,20 +2409,53 @@ function stripePrices(
 }
 
 /** A Team Plan bought through Checkout where one person holds a $100 pack. */
-async function teamPlanWithHundredPack(holder: "member" | "admin") {
-  mockNow(Date.parse("2035-03-01T00:00:00.000Z"));
+function teamPlanWithHundredPack(holder: "member" | "admin") {
+  return purchasedPlan(holder, {
+    tier: "team",
+    usd: 100,
+    start: "2035-03-01T00:00:00.000Z",
+    transport: "sdk",
+  });
+}
+
+function httpPlan(
+  holder: "member" | "admin",
+  tier: "pro" | "team",
+  usd: 20 | 100,
+  start = "2035-03-01T00:00:00.000Z",
+) {
+  return purchasedPlan(holder, { tier, usd, start, transport: "http" });
+}
+
+async function purchasedPlan(
+  holder: "member" | "admin",
+  options: {
+    tier: "team" | "pro";
+    usd: 20 | 100;
+    start: string;
+    transport: "sdk" | "http";
+  },
+) {
+  const { tier, usd, transport } = options;
+  const price = usd === 100 ? PRICE_100 : PRICE_20;
+  mockNow(Date.parse(options.start));
   const owner = admin();
   const member =
     holder === "admin"
       ? owner
       : { userId: `user_${randomUUID()}`, orgId: owner.orgId };
-  usagePackCatalog();
-  stripeConcurrencyPrice();
-  mockOptionalEnv("STRIPE_WEBHOOK_SECRET", `whsec_${randomUUID()}`);
+  if (transport === "http") {
+    configurePackPrices();
+    mockEnv("OKOU_PRICE_CONCURRENCY", CONCURRENCY_PRICE);
+  } else {
+    usagePackCatalog();
+    stripeConcurrencyPrice();
+    mockOptionalEnv("STRIPE_WEBHOOK_SECRET", `whsec_${randomUUID()}`);
+  }
   clerkMembers(...new Set([owner, member]));
   context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
     id: owner.orgId,
-    name: "Hundred pack team",
+    name: "Usage pack workspace",
     slug: `team-${randomUUID()}`,
     createdBy: owner.userId,
     createdAt: now(),
@@ -2437,21 +2464,57 @@ async function teamPlanWithHundredPack(holder: "member" | "admin") {
     { data: [] },
   );
   const customer = `cus_${randomUUID()}`;
-  context.mocks.stripe.customers.create.mockResolvedValueOnce({ id: customer });
   const checkoutSchema = object({
     metadata: object({ usagePackSubscriptionId: string() }).catchall(string()),
   });
   let metadata: zInfer<typeof checkoutSchema>["metadata"] | undefined;
   const sessionId = `cs_${randomUUID()}`;
-  context.mocks.stripe.checkout.sessions.create.mockImplementationOnce(
-    (input: unknown) => {
-      metadata = checkoutSchema.parse(input).metadata;
-      return Promise.resolve({
-        id: sessionId,
-        url: `https://checkout.stripe.test/${sessionId}`,
-      });
-    },
-  );
+  const session = {
+    id: sessionId,
+    url: `https://checkout.stripe.test/${sessionId}`,
+  };
+  if (transport === "http") {
+    await useStripeHttp(context.signal);
+    stripePost("customers", () => {
+      return { id: customer };
+    });
+    stripeGet(`customers/${customer}`, {
+      id: customer,
+      metadata: { orgId: owner.orgId },
+    });
+    stripeGet("subscriptions", { data: [], has_more: false });
+    stripePost("checkout/sessions", (form) => {
+      metadata = checkoutSchema.parse({
+        metadata: stripeMetadata(form),
+      }).metadata;
+      return session;
+    });
+    server.use(
+      http.get("https://api.stripe.com/v1/prices/:id", ({ params }) => {
+        return HttpResponse.json(packPrice(String(params.id)));
+      }),
+    );
+    stripeGet(`prices/${CONCURRENCY_PRICE}`, {
+      id: CONCURRENCY_PRICE,
+      active: true,
+      currency: "usd",
+      type: "recurring",
+      recurring: { interval: "month", interval_count: 1 },
+      unit_amount: 5000,
+      tax_behavior: "exclusive",
+      product: { id: "prod_concurrency", name: "Concurrency", metadata: {} },
+    });
+  } else {
+    context.mocks.stripe.customers.create.mockResolvedValueOnce({
+      id: customer,
+    });
+    context.mocks.stripe.checkout.sessions.create.mockImplementationOnce(
+      (input: unknown) => {
+        metadata = checkoutSchema.parse(input).metadata;
+        return Promise.resolve(session);
+      },
+    );
+  }
   signIn(owner);
   const origin = new URL(env("APP_URL")).origin;
   await accept(
@@ -2460,13 +2523,13 @@ async function teamPlanWithHundredPack(holder: "member" | "admin") {
     ).create({
       headers,
       body: {
-        tier: "team",
+        tier,
         memberUsagePacks:
           holder === "admin"
-            ? [{ memberId: owner.userId, usagePackUsd: 100 }]
+            ? [{ memberId: owner.userId, usagePackUsd: usd }]
             : [
                 { memberId: owner.userId, usagePackUsd: 0 },
-                { memberId: member.userId, usagePackUsd: 100 },
+                { memberId: member.userId, usagePackUsd: usd },
               ],
         successUrl: `${origin}/billing`,
         cancelUrl: `${origin}/billing`,
@@ -2492,7 +2555,7 @@ async function teamPlanWithHundredPack(holder: "member" | "admin") {
         paid: true,
         paid_out_of_band: false,
         currency: "usd",
-        amount_paid: 10_000,
+        amount_paid: usd * 100,
         parent: {
           subscription_details: {
             subscription: `sub_${randomUUID()}`,
@@ -2501,7 +2564,7 @@ async function teamPlanWithHundredPack(holder: "member" | "admin") {
         },
         lines: {
           has_more: false,
-          data: [invoiceLine(PRICE_100, 1, 10_000, period, false)],
+          data: [invoiceLine(price, 1, usd * 100, period, false)],
         },
       },
     },
@@ -2509,15 +2572,20 @@ async function teamPlanWithHundredPack(holder: "member" | "admin") {
   const subscription = {
     ...planSubscription({
       event: paid,
-      tier: "team",
-      packs: [{ price: PRICE_100, quantity: 1 }],
+      tier,
+      packs: [{ price, quantity: 1 }],
       start: period.start,
       end: period.end,
     }),
-    default_payment_method: "pm_team_card",
+    ...(usd === 100 ? { default_payment_method: "pm_team_card" } : {}),
   };
-  context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(subscription);
-  await deliverStripe(paid);
+  if (transport === "http") {
+    stripeGet(`subscriptions/${subscription.id}`, subscription);
+    await deliverSignedStripeEvent(context.signal, paid);
+  } else {
+    context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(subscription);
+    await deliverStripe(paid);
+  }
   const management = () => {
     signIn(owner);
     return setupApp({ context, routes: billingCheckoutRoutes })(
@@ -3875,9 +3943,28 @@ describe("paid invitation purchases", () => {
   });
 
   it("billing-usage-pack-subscriptions-057 refunds a revoked paid invitation once and checks the pending refund only after the reconciliation window", async () => {
-    const { owner, subscription } = await midPeriodProWorkspace([
-      packPreviewLine(1000, true),
-    ]);
+    const midPeriod = Date.parse("2035-05-15T00:00:00.000Z");
+    const { owner, subscription, period } = await httpPlan(
+      "admin",
+      "pro",
+      20,
+      new Date(midPeriod - 15 * 86_400_000).toISOString(),
+    );
+    mockNow(midPeriod);
+    stripePost("invoices/create_preview", (form) => {
+      const prorationDate = Number(
+        form.get("subscription_details[proration_date]"),
+      );
+      return {
+        id: `upcoming_${randomUUID()}`,
+        currency: "usd",
+        automatic_tax: { enabled: false },
+        lines: {
+          has_more: false,
+          data: [packPreviewLine(1000, true)(prorationDate, period.end)],
+        },
+      };
+    });
     const email = "revoked-invite@example.test";
     const invitationId = `orginv_${randomUUID()}`;
     const preview = await previewInvitation(owner, email);
@@ -3891,7 +3978,7 @@ describe("paid invitation purchases", () => {
       },
     );
     const paymentIntentId = `pi_${randomUUID()}`;
-    await deliverStripe({
+    await deliverSignedStripeEvent(context.signal, {
       id: `evt_${randomUUID()}`,
       type: "payment_intent.succeeded",
       created: Math.floor(now() / 1000),
@@ -3914,12 +4001,29 @@ describe("paid invitation purchases", () => {
     const managementBefore = await readManagement(owner);
     const grantsBefore = await ownCreditGrants(owner);
     const refundId = `re_${randomUUID()}`;
-    context.mocks.stripe.refunds.create.mockResolvedValue({
+    const refunds: { key: string | null; form: Record<string, string> }[] = [];
+    const reads: string[] = [];
+    const refund = {
       id: refundId,
-      status: "pending",
       amount: 1000,
       payment_intent: paymentIntentId,
-    });
+    };
+    server.use(
+      http.post("https://api.stripe.com/v1/refunds", async ({ request }) => {
+        refunds.push({
+          key: request.headers.get("idempotency-key"),
+          form: Object.fromEntries(new URLSearchParams(await request.text())),
+        });
+        return HttpResponse.json({ ...refund, status: "pending" });
+      }),
+      http.get(
+        `https://api.stripe.com/v1/refunds/${refundId}`,
+        ({ request }) => {
+          reads.push(request.url);
+          return HttpResponse.json({ ...refund, status: "succeeded" });
+        },
+      ),
+    );
     const revoke = async () => {
       signIn(owner);
       const revoked = await accept(
@@ -3934,12 +4038,7 @@ describe("paid invitation purchases", () => {
     context.mocks.clerk.organizations.getOrganizationInvitationList.mockResolvedValue(
       { data: [], totalCount: 0 },
     );
-    context.mocks.stripe.refunds.retrieve.mockResolvedValue({
-      id: refundId,
-      status: "succeeded",
-      amount: 1000,
-      payment_intent: paymentIntentId,
-    });
+    expect(reads).toHaveLength(0);
     const second = await revoke();
     await revoke();
 
@@ -3951,17 +4050,13 @@ describe("paid invitation purchases", () => {
     await expect(readManagement(owner)).resolves.toStrictEqual(
       managementBefore,
     );
-    expect(context.mocks.stripe.refunds.create).toHaveBeenCalledTimes(1);
-    expect(context.mocks.stripe.refunds.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        payment_intent: paymentIntentId,
-        amount: 1000,
-      }),
+    expect(refunds).toMatchObject([
       {
-        idempotencyKey: `usage-pack-invitation:${preview.purchaseId}:refund:1`,
+        key: `usage-pack-invitation:${preview.purchaseId}:refund:1`,
+        form: { payment_intent: paymentIntentId, amount: "1000" },
       },
-    );
-    expect(context.mocks.stripe.refunds.retrieve).toHaveBeenCalledTimes(1);
+    ]);
+    expect(reads).toHaveLength(1);
   });
 
   it("billing-usage-pack-subscriptions-051 charges the saved card for a previewed invitation and sends it with the purchase ID", async () => {

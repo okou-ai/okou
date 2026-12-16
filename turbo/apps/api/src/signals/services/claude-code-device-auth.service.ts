@@ -2,15 +2,39 @@ import { createHash } from "node:crypto";
 
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { throwOAuthError } from "@okouai/connectors/auth-providers/oauth/error";
+import {
+  isFeatureEnabled,
+  type FeatureSwitchContext,
+} from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
 import { object, string } from "zod";
 
+import { logger } from "../../lib/log";
+import { now } from "../../lib/time";
 import { subscriptionOAuthClientId } from "./subscription-oauth-client-id";
-import { safeJsonParse, safeSync, settle, tapError } from "../utils";
-import { fetchClaudeCodeSubscriptionMetadata } from "./claude-code-usage.service";
+import {
+  safeJsonParse,
+  safeSync,
+  settle,
+  settleIncludingAbort,
+  tapError,
+} from "../utils";
+import { readClaudeCodeEphemeralUsage$ } from "./claude-code-ephemeral-usage.service";
+import {
+  fetchClaudeCodeProfileMetadata,
+  fetchClaudeCodeSubscriptionMetadata,
+  isClaudeCodeUsageRequestError,
+} from "./claude-code-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
+import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import { upsertPersonalModelProviderAccount$ } from "./model-provider-account.service";
 import type { DeviceAccount } from "./model-provider-device-session.service";
+import { buildUsageCacheSnapshot } from "./model-provider-subscription-usage.service";
+import { usageAuthRetryAfterMs } from "./subscription-usage-cache";
+
+const L = logger("claude-code-device-auth.service");
+const INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS = 2000;
 
 const CLAUDE_CODE_DEVICE_AUTH_AUTHORIZE_URL =
   "https://claude.com/cai/oauth/authorize";
@@ -153,6 +177,108 @@ export async function exchangeClaudeCodeAuthorizationCode(
   return { accessToken: parsed.data.access_token };
 }
 
+const readInitialClaudeCodeMetadata$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly accessToken: string;
+      readonly featureSwitchContext: FeatureSwitchContext;
+    },
+    signal: AbortSignal,
+  ): Promise<PersonalProviderAccountMetadata | undefined> => {
+    if (
+      !isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        args.featureSwitchContext,
+      )
+    ) {
+      return await tapError(
+        fetchClaudeCodeSubscriptionMetadata(
+          { accessToken: args.accessToken },
+          signal,
+        ),
+      );
+    }
+
+    // Profile lookup verifies account identity and planType (pro/max/ultra)
+    // directly while the ephemeral sandbox usage probe stays bounded so a slow
+    // or unavailable runner cannot block OAuth binding.
+    const usageSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS),
+    ]);
+    const [profileResult, usageResult] = await Promise.all([
+      settleIncludingAbort(
+        fetchClaudeCodeProfileMetadata(
+          { accessToken: args.accessToken },
+          signal,
+        ),
+      ),
+      settleIncludingAbort(
+        set(
+          readClaudeCodeEphemeralUsage$,
+          {
+            accessToken: args.accessToken,
+            overallDeadlineMs: INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS,
+          },
+          usageSignal,
+        ),
+      ),
+    ]);
+    signal.throwIfAborted();
+
+    if (!profileResult.ok) {
+      const error = profileResult.error;
+      L.warn("failed to read initial claude code profile metadata", {
+        errorName: error instanceof Error ? error.name : "unknown",
+        ...(error instanceof HttpStatusError
+          ? { upstreamStatus: error.status }
+          : {}),
+        orgId: args.orgId,
+        userId: args.userId,
+      });
+    }
+    const profile = profileResult.ok ? profileResult.value : undefined;
+
+    if (!usageResult.ok) {
+      const error = usageResult.error;
+      L.warn("failed to read initial claude code subscription usage", {
+        errorName: error instanceof Error ? error.name : "unknown",
+        ...(isClaudeCodeUsageRequestError(error)
+          ? { upstreamStatus: error.status }
+          : {}),
+        orgId: args.orgId,
+        userId: args.userId,
+      });
+      if (
+        isClaudeCodeUsageRequestError(error) &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        return {
+          ...profile,
+          subscriptionUsageCache: {
+            usageRetryAfterMs: usageAuthRetryAfterMs(now()),
+          },
+        };
+      }
+      return profile;
+    }
+
+    const usage = usageResult.value;
+    return {
+      ...profile,
+      subscriptionResetPeriod: usage.subscriptionResetPeriod,
+      subscriptionNextResetAt: usage.subscriptionNextResetAt,
+      subscriptionUsageCache: buildUsageCacheSnapshot({
+        ...profile,
+        ...usage,
+      }),
+    };
+  },
+);
+
 export const importClaudeCodeOAuthToken$ = command(
   async (
     { get, set },
@@ -164,8 +290,15 @@ export const importClaudeCodeOAuthToken$ = command(
       userFeatureSwitchContext(account.orgId, account.userId),
     );
     signal.throwIfAborted();
-    const metadata = await tapError(
-      fetchClaudeCodeSubscriptionMetadata({ accessToken }, signal),
+    const metadata = await set(
+      readInitialClaudeCodeMetadata$,
+      {
+        orgId: account.orgId,
+        userId: account.userId,
+        accessToken,
+        featureSwitchContext,
+      },
+      signal,
     );
     signal.throwIfAborted();
     return await set(

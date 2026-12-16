@@ -15,6 +15,9 @@ import { now } from "../../../../lib/time";
 import { mockStripeClient } from "../../../external/stripe-client";
 import { billingCheckoutRoutes } from "../../billing-checkout";
 import { webhooksStripeRoutes } from "../../webhooks-stripe";
+import { useStripeHttp } from "./stripe-http";
+import { stripeGet, stripePost, stripeMetadata } from "./stripe-requests";
+import { deliverSignedStripeEvent } from "./signed-stripe-event";
 import { createRouteMocks } from "./route-test";
 
 const selectionSchema = object({
@@ -39,6 +42,7 @@ export async function purchaseUsagePacks(
   actor: { readonly userId: string; readonly orgId: string },
   selections: readonly { readonly userId: string; readonly usd: 20 | 50 }[],
   options: {
+    readonly stripeTransport?: "http";
     readonly amountPaid?: number;
     readonly deliveries?: number;
     readonly customerId?: string;
@@ -47,7 +51,11 @@ export async function purchaseUsagePacks(
     readonly paidOutOfBand?: boolean;
   } = {},
 ) {
-  mockStripeClient(context.mocks.stripe as unknown as StripeSDK);
+  if (options.stripeTransport === "http") {
+    await useStripeHttp(context.signal);
+  } else {
+    mockStripeClient(context.mocks.stripe as unknown as StripeSDK);
+  }
   mockOptionalEnv("STRIPE_SECRET_KEY", "sk_public_usage_pack");
   mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_public_usage_pack");
   mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_PRO", PRICE_PLAN);
@@ -94,28 +102,11 @@ export async function purchaseUsagePacks(
   const customerId = options.customerId ?? `cus_${randomUUID()}`;
   const sessionId = `cs_${randomUUID()}`;
   const subscriptionId = `sub_${randomUUID()}`;
-  context.mocks.stripe.customers.create.mockResolvedValueOnce({
-    id: customerId,
-  });
   let checkoutMetadata: zInfer<typeof selectionSchema>["metadata"] | undefined;
-  context.mocks.stripe.checkout.sessions.create.mockImplementationOnce(
-    (input) => {
-      checkoutMetadata = selectionSchema.parse(input).metadata;
-      return Promise.resolve({
-        id: sessionId,
-        url: `https://checkout.stripe.test/${sessionId}`,
-      });
-    },
-  );
-  context.mocks.stripe.prices.retrieve.mockImplementation((id) => {
-    const price = STRIPE_CATALOG.find((item) => {
-      return item.id === id;
-    });
-    if (!price) {
-      throw new Error(`Unexpected purchase price ${String(id)}`);
-    }
+  function packPrice(price: (typeof STRIPE_CATALOG)[number]) {
+    const id = price.id;
     const { usd, bonusCredits } = price;
-    return Promise.resolve({
+    return {
       id,
       active: true,
       currency: "usd",
@@ -129,8 +120,46 @@ export async function purchaseUsagePacks(
         metadata: { bonusCredits: String(bonusCredits) },
         tax_code: "txcd_10000000",
       },
+    };
+  }
+
+  function session(input: unknown) {
+    checkoutMetadata = selectionSchema.parse(input).metadata;
+    return { id: sessionId, url: `https://checkout.stripe.test/${sessionId}` };
+  }
+  if (options.stripeTransport === "http") {
+    stripePost("customers", () => {
+      return { id: customerId };
     });
-  });
+    stripeGet(`customers/${customerId}`, {
+      id: customerId,
+      metadata: { orgId: actor.orgId },
+    });
+    stripePost("checkout/sessions", (form) => {
+      return session({ metadata: stripeMetadata(form) });
+    });
+    for (const price of STRIPE_CATALOG) {
+      stripeGet(`prices/${price.id}`, packPrice(price));
+    }
+  } else {
+    context.mocks.stripe.customers.create.mockResolvedValueOnce({
+      id: customerId,
+    });
+    context.mocks.stripe.checkout.sessions.create.mockImplementationOnce(
+      (input) => {
+        return Promise.resolve(session(input));
+      },
+    );
+    context.mocks.stripe.prices.retrieve.mockImplementation((id) => {
+      const price = STRIPE_CATALOG.find((item) => {
+        return item.id === id;
+      });
+      if (!price) {
+        throw new Error(`Unexpected purchase price ${String(id)}`);
+      }
+      return Promise.resolve(packPrice(price));
+    });
+  }
   const origin = new URL(env("APP_URL")).origin;
   const checkout = await accept(
     setupApp({ context, routes: billingCheckoutRoutes })(
@@ -204,7 +233,11 @@ export async function purchaseUsagePacks(
       ],
     },
   };
-  context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(subscription);
+  if (options.stripeTransport === "http") {
+    stripeGet(`subscriptions/${subscriptionId}`, subscription);
+  } else {
+    context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(subscription);
+  }
   const event = {
     id: `evt_${randomUUID()}`,
     type: "invoice.paid",
@@ -248,7 +281,7 @@ export async function purchaseUsagePacks(
     },
   };
   if (options.completeCheckout) {
-    context.mocks.stripe.checkout.sessions.retrieve.mockResolvedValue({
+    const completedSession = {
       id: sessionId,
       mode: "subscription",
       status: "complete",
@@ -256,11 +289,22 @@ export async function purchaseUsagePacks(
       customer: customerId,
       subscription: subscriptionId,
       metadata,
-    });
-    context.mocks.stripe.subscriptions.retrieve.mockResolvedValue({
+    };
+    const paidSubscription = {
       ...subscription,
       latest_invoice: event.data.object,
-    });
+    };
+    if (options.stripeTransport === "http") {
+      stripeGet(`checkout/sessions/${sessionId}`, completedSession);
+      stripeGet(`subscriptions/${subscriptionId}`, paidSubscription);
+    } else {
+      context.mocks.stripe.checkout.sessions.retrieve.mockResolvedValue(
+        completedSession,
+      );
+      context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
+        paidSubscription,
+      );
+    }
     const completed = await accept(
       setupApp({ context, routes: billingCheckoutRoutes })(
         billingCheckoutCompletionContract,
@@ -273,6 +317,14 @@ export async function purchaseUsagePacks(
     expect(completed.body).toStrictEqual({ completed: true });
   }
   const deliveries = options.deliveries ?? 1;
+  if (options.stripeTransport === "http") {
+    await Promise.all(
+      Array.from({ length: deliveries }, () => {
+        return deliverSignedStripeEvent(context.signal, event);
+      }),
+    );
+    return event;
+  }
   for (let index = 0; index < deliveries; index++) {
     context.mocks.stripe.webhooks.constructEventAsync.mockReturnValueOnce(
       event,

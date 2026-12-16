@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.152.0](https://github.com/okou-ai/okou/compare/android-v0.151.7...android-v0.152.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add mediterranean presentation template ([#56678](https://github.com/okou-ai/okou/issues/56678)) ([a7f05f3](https://github.com/okou-ai/okou/commit/a7f05f3abc6955727db8e2133e99a6804ab47492))
+
+
+### Refactoring
+
+* **android:** name the gradle dependency cache directory in r2 ([#56846](https://github.com/okou-ai/okou/issues/56846)) ([5e6bd90](https://github.com/okou-ai/okou/commit/5e6bd90d4d890467ecbdc40f2f587bb19020b3b1))
+
 ## [0.151.7](https://github.com/okou-ai/okou/compare/android-v0.151.6...android-v0.151.7) (2026-12-16)
 
 

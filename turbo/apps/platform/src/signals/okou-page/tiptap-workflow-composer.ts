@@ -2168,47 +2168,6 @@ function mountLocalizationListener(
   });
 }
 
-function createMountCompositionCommand(
-  editor: Editor,
-  compositionGate: CompositionGate,
-  compositionQuery$: State<ComposerCompositionQuery | null>,
-  selectedIndex$: State<number | null>,
-  previewIndex$: State<number | null>,
-) {
-  return command(({ set }, signal: AbortSignal) => {
-    mountCompositionListeners(
-      editor,
-      compositionGate,
-      (query) => {
-        set(compositionQuery$, query);
-        set(selectedIndex$, null);
-        set(previewIndex$, null);
-      },
-      signal,
-    );
-  });
-}
-
-function createCloseSuggestionMenuCommand(
-  editor: Editor,
-  interactionActive$: State<boolean>,
-  previewIndex$: State<number | null>,
-  caretIndex$: State<number>,
-  runtime: WorkflowComposerRuntime,
-) {
-  return command(({ set }, restoreEditorFocus = false) => {
-    if (restoreEditorFocus) {
-      // Focus synchronously before dismissing the token, so the focus event
-      // cannot reopen it on a later animation frame.
-      editor.view.focus();
-    }
-    set(interactionActive$, editor.isFocused);
-    set(previewIndex$, null);
-    set(caretIndex$, -1);
-    runtime.mentionQueryChange();
-  });
-}
-
 function createSuggestionMenuBoundary() {
   const elements = new Set<HTMLElement>();
   const ref$ = onRef(
@@ -3438,13 +3397,18 @@ export function createWorkflowComposerSignals(
   );
   const compositionGate = createCompositionGate();
   const editor = createWorkflowEditor(runtime);
-  const mountComposition$ = createMountCompositionCommand(
-    editor,
-    compositionGate,
-    compositionQuery$,
-    selectedSuggestionIndexState$,
-    previewSuggestionIndexState$,
-  );
+  const mountComposition$ = command(({ set }, signal: AbortSignal) => {
+    mountCompositionListeners(
+      editor,
+      compositionGate,
+      (query) => {
+        set(compositionQuery$, query);
+        set(selectedSuggestionIndexState$, null);
+        set(previewSuggestionIndexState$, null);
+      },
+      signal,
+    );
+  });
   connectComposerFeedback(feedback, editor);
   const { workflows$, workflowNames } = createComposerWorkflowResources(
     editor,
@@ -3468,12 +3432,18 @@ export function createWorkflowComposerSignals(
   const chatThreadSuggestions$ = createComposerChatThreadSuggestions(
     activeChatThreadSuggestionRange$,
   );
-  const closeSuggestionMenu$ = createCloseSuggestionMenuCommand(
-    editor,
-    editorInteractionActiveState$,
-    previewSuggestionIndexState$,
-    caretIndex$,
-    runtime,
+  const closeSuggestionMenu$ = command(
+    ({ set }, restoreEditorFocus = false) => {
+      if (restoreEditorFocus) {
+        // Focus synchronously before dismissing the token, so the focus event
+        // cannot reopen it on a later animation frame.
+        editor.view.focus();
+      }
+      set(editorInteractionActiveState$, editor.isFocused);
+      set(previewSuggestionIndexState$, null);
+      set(caretIndex$, -1);
+      runtime.mentionQueryChange();
+    },
   );
   const focus$ = command(() => {
     editor.commands.focus("end");

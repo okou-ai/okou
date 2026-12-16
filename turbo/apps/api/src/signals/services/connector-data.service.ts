@@ -63,10 +63,7 @@ import {
   builtinConnectorTokenRevokeReadPlan,
   resolveStoredBuiltinConnectorRuntimeMethod,
 } from "./builtin-connector-credential-access.service";
-import {
-  connectorAccountFieldKeys,
-  type PreparedConnectorAccountDeletion,
-} from "./connector-account-lifecycle.service";
+import { connectorAccountFieldKeys } from "./connector-account-lifecycle.service";
 import {
   builtinAccountStatus,
   builtinAccountCredential,
@@ -120,13 +117,11 @@ import {
 import {
   prepareGoogleFormsWatchStopForConnector$,
   stopPreparedGoogleFormsWatches,
-  type PendingGoogleFormsWatchStop,
 } from "./google-forms-automation-watch.service";
 
 import {
   deletePreparedGoogleMeetSubscriptionIfUnadopted$,
   prepareGoogleMeetSubscriptionDeleteForConnector$,
-  type PendingGoogleMeetSubscriptionDelete,
 } from "./google-meet-automation-watch.service";
 
 import { workflowAutomationOwnerProjectionReadPlan } from "./workflow-automation-account-projection.service";
@@ -796,71 +791,6 @@ const prepareBuiltinConnectorLocalDeletion$ = command(
   },
 );
 
-const finalizeBuiltinConnectorLocalDeletion$ = command(
-  async (
-    { set },
-    input: {
-      readonly args: DeleteBuiltinConnectorLocalStateArgs;
-      readonly deleteResult: {
-        readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
-        readonly deletion: Extract<
-          PreparedConnectorAccountDeletion,
-          { kind: "ready" }
-        >;
-      };
-      readonly pendingGoogleCalendarWatchStop: PendingGoogleCalendarWatchStop | null;
-      readonly pendingGoogleMeetSubscriptionDelete: PendingGoogleMeetSubscriptionDelete | null;
-      readonly formsCleanup: PendingGoogleFormsWatchStop | null;
-      readonly postCommitAbort: unknown;
-    },
-    signal: AbortSignal,
-  ): Promise<DeleteBuiltinConnectorLocalStateResult> => {
-    const {
-      args,
-      deleteResult,
-      pendingGoogleCalendarWatchStop,
-      pendingGoogleMeetSubscriptionDelete,
-      formsCleanup,
-    } = input;
-    let postCommitAbort = input.postCommitAbort;
-    postCommitAbort ??= await stopPendingGoogleCalendarAutomationCleanup(
-      pendingGoogleCalendarWatchStop,
-      signal,
-    );
-    if (pendingGoogleMeetSubscriptionDelete !== null) {
-      postCommitAbort ??= await stopBestEffortCleanup(() => {
-        return set(
-          deletePreparedGoogleMeetSubscriptionIfUnadopted$,
-          { pending: pendingGoogleMeetSubscriptionDelete },
-          signal,
-        );
-      }, signal);
-    }
-    if (formsCleanup !== null) {
-      postCommitAbort ??= await stopBestEffortCleanup(() => {
-        return stopPreparedGoogleFormsWatches(formsCleanup, signal);
-      }, signal);
-    }
-    await finalizeConnectorStateChangeAfterCommit(
-      {
-        userId: args.userId,
-        connectorSlug: args.connectorSlug,
-        pendingTokenRevoke: deleteResult.pendingTokenRevoke,
-        postCommitAbort,
-      },
-      signal,
-    );
-    await set(reconcileAccountBoundAutomationWatches$, args, signal);
-    signal.throwIfAborted();
-    return {
-      kind: "deleted",
-      resolvedSelectionCount: deleteResult.deletion.resolvedSelectionCount,
-      promotedDefaultConnectionId:
-        deleteResult.deletion.promotedDefaultConnectionId,
-    };
-  },
-);
-
 /** Finish the admitted atomic cleanup and return its opaque revocation receipt.
  * The caller captures post-commit cancellation before running existing cleanup. */
 const deleteBuiltinConnectorLocalState$ = command(
@@ -969,18 +899,41 @@ export const deleteBuiltinConnectorAccountAndPublish$ = command(
       throwCapturedAbort(postCommitAbort);
       return deleteResult.kind;
     }
-    return await set(
-      finalizeBuiltinConnectorLocalDeletion$,
+    postCommitAbort ??= await stopPendingGoogleCalendarAutomationCleanup(
+      pendingGoogleCalendarWatchStop,
+      signal,
+    );
+    if (pendingGoogleMeetSubscriptionDelete !== null) {
+      postCommitAbort ??= await stopBestEffortCleanup(() => {
+        return set(
+          deletePreparedGoogleMeetSubscriptionIfUnadopted$,
+          { pending: pendingGoogleMeetSubscriptionDelete },
+          signal,
+        );
+      }, signal);
+    }
+    if (formsCleanup !== null) {
+      postCommitAbort ??= await stopBestEffortCleanup(() => {
+        return stopPreparedGoogleFormsWatches(formsCleanup, signal);
+      }, signal);
+    }
+    await finalizeConnectorStateChangeAfterCommit(
       {
-        args,
-        deleteResult,
-        pendingGoogleCalendarWatchStop,
-        pendingGoogleMeetSubscriptionDelete,
-        formsCleanup,
+        userId: args.userId,
+        connectorSlug: args.connectorSlug,
+        pendingTokenRevoke: deleteResult.pendingTokenRevoke,
         postCommitAbort,
       },
       signal,
     );
+    await set(reconcileAccountBoundAutomationWatches$, args, signal);
+    signal.throwIfAborted();
+    return {
+      kind: "deleted",
+      resolvedSelectionCount: deleteResult.deletion.resolvedSelectionCount,
+      promotedDefaultConnectionId:
+        deleteResult.deletion.promotedDefaultConnectionId,
+    };
   },
 );
 

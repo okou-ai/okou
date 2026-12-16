@@ -305,7 +305,7 @@ export function htmlPreviewWithBridge(
     /<\/script/giu,
     String.raw`<\/script`,
   );
-  const bridge = `<script type="module" nonce="${session}" data-session="${session}" data-streaming="${block.streaming}" data-target-origin="${encodeURIComponent(targetOrigin)}">${scriptSource}</script>`;
+  const bridge = `<script type="module" nonce="${session}" data-session="${session}" data-surface="${block.surface}" data-streaming="${block.streaming}" data-target-origin="${encodeURIComponent(targetOrigin)}">${scriptSource}</script>`;
   return `<!doctype html><html><head>${document.head.innerHTML}</head><body>${document.body.innerHTML}${bridge}</body></html>`;
 }
 

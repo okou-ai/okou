@@ -1,10 +1,10 @@
 """Bounded MITM JSON passthrough for running-sandbox subscription-usage reads.
 
 Observes exact provider quota/plan endpoints authorized by
-``model-provider:codex-oauth-token`` or ``model-provider:antigravity`` with
-unambiguous account-bound credentials injected by this proxy, and posts a
-bounded best-effort webhook to ``POST /api/webhooks/subscription-usage`` using
-the host-only ``firewallToken``.
+``model-provider:codex-oauth-token``, ``model-provider:antigravity``, or
+``model-provider:claude-code-oauth-usage`` with unambiguous account-bound
+credentials injected by this proxy, and posts a bounded best-effort webhook to
+``POST /api/webhooks/subscription-usage`` using the host-only ``firewallToken``.
 
 MITM performs no provider-specific schema parsing: it decodes up to
 ``MAX_DECODED_BYTES``, validates a UTF-8 JSON object compacting to at most
@@ -74,7 +74,7 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             method="GET",
             host="chatgpt.com",
             path="/backend-api/wham/usage",
-            endpoint="usage",
+            endpoint="codex_usage",
             body_statuses=frozenset({_HTTP_STATUS_OK}),
             optional_body_statuses=frozenset(),
             status_only_statuses=frozenset({_HTTP_STATUS_UNAUTHORIZED}),
@@ -89,7 +89,7 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             method="POST",
             host="daily-cloudcode-pa.googleapis.com",
             path="/v1internal:loadCodeAssist",
-            endpoint="load_code_assist",
+            endpoint="antigravity_load_code_assist",
             body_statuses=frozenset({_HTTP_STATUS_OK, _HTTP_STATUS_FORBIDDEN}),
             optional_body_statuses=frozenset({_HTTP_STATUS_FORBIDDEN}),
             status_only_statuses=frozenset(),
@@ -102,10 +102,25 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             method="POST",
             host="daily-cloudcode-pa.googleapis.com",
             path="/v1internal:retrieveUserQuotaSummary",
-            endpoint="quota_summary",
+            endpoint="antigravity_quota_summary",
             body_statuses=frozenset({_HTTP_STATUS_OK, _HTTP_STATUS_FORBIDDEN}),
             optional_body_statuses=frozenset({_HTTP_STATUS_FORBIDDEN}),
             status_only_statuses=frozenset(),
+        ),
+    ),
+    "model-provider:claude-code-oauth-usage": (
+        _TargetSpec(
+            firewall_name="model-provider:claude-code-oauth-usage",
+            provider_type="claude-code-oauth-token",
+            required_secrets=frozenset({"CLAUDE_CODE_OAUTH_TOKEN"}),
+            require_metadata_map_entries=True,
+            method="GET",
+            host="api.anthropic.com",
+            path="/api/oauth/usage",
+            endpoint="claude_code_usage",
+            body_statuses=frozenset({_HTTP_STATUS_OK}),
+            optional_body_statuses=frozenset(),
+            status_only_statuses=frozenset({_HTTP_STATUS_UNAUTHORIZED, _HTTP_STATUS_FORBIDDEN}),
         ),
     ),
 }

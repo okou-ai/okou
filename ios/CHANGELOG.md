@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.100.0](https://github.com/okou-ai/okou/compare/ios-v0.99.1...ios-v0.100.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add mediterranean presentation template ([#56678](https://github.com/okou-ai/okou/issues/56678)) ([a7f05f3](https://github.com/okou-ai/okou/commit/a7f05f3abc6955727db8e2133e99a6804ab47492))
+
 ## [0.99.1](https://github.com/okou-ai/okou/compare/ios-v0.99.0...ios-v0.99.1) (2026-12-15)
 
 

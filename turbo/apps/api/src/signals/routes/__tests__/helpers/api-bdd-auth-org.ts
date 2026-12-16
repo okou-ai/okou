@@ -556,15 +556,6 @@ export function createAuthOrgBddApi(context: TestContext) {
           }),
         },
       );
-      context.mocks.clerk.organizations.createOrganizationInvitation.mockImplementation(
-        () => {
-          const id = `orginv_${randomUUID()}`;
-          return Promise.resolve({ id });
-        },
-      );
-      context.mocks.clerk.organizations.revokeOrganizationInvitation.mockResolvedValue(
-        {},
-      );
       context.mocks.clerk.organizations.updateOrganization.mockImplementation(
         (_id, changes) => {
           if (

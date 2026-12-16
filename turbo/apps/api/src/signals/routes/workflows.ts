@@ -993,44 +993,6 @@ async function prepareCopiedWebhooks(
   return prepared;
 }
 
-const prepareCopiedWorkflowContent$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly workflowId: string;
-      readonly source: WorkflowCopySource;
-    },
-    signal: AbortSignal,
-  ) => {
-    const prepared = await set(
-      prepareWorkflowAttachments$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        workflowId: args.workflowId,
-        files: args.source.files,
-      },
-      signal,
-    );
-    const { contentBundle } = await set(
-      publishWorkflowContentBundle$,
-      {
-        orgId: args.orgId,
-        workflowId: args.workflowId,
-        name: args.source.sourceWorkflow.name,
-        description: args.source.sourceWorkflow.description,
-        instruction: args.source.sourceWorkflow.instruction,
-        attachments: prepared.attachments,
-        files: args.source.files,
-      },
-      signal,
-    );
-    return { ...prepared, contentBundle };
-  },
-);
-
 function copiedWorkflowResponse(
   visible: VisibleWorkflow | null,
   member: WorkflowMember,
@@ -1082,16 +1044,30 @@ const publishCopiedWorkflow$ = command(
         )
       : null;
     signal.throwIfAborted();
-    const content = await set(
-      prepareCopiedWorkflowContent$,
+    const prepared = await set(
+      prepareWorkflowAttachments$,
       {
         orgId: args.orgId,
-        workflowId: targetWorkflowId,
         userId: args.userId,
-        source,
+        workflowId: targetWorkflowId,
+        files: source.files,
       },
       signal,
     );
+    const { contentBundle } = await set(
+      publishWorkflowContentBundle$,
+      {
+        orgId: args.orgId,
+        workflowId: targetWorkflowId,
+        name: source.sourceWorkflow.name,
+        description: source.sourceWorkflow.description,
+        instruction: source.sourceWorkflow.instruction,
+        attachments: prepared.attachments,
+        files: source.files,
+      },
+      signal,
+    );
+    const content = { ...prepared, contentBundle };
     const publication = await settle(
       set(
         commitWorkflowCopy$,

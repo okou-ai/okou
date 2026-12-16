@@ -3048,6 +3048,8 @@ export interface PresentationRunbookPackage {
   readonly slug: string;
   /** Default color-system token applied when the user selects no color system. */
   readonly defaultColorSystem: string;
+  /** When true, the template uses its own fixed palette and ignores legacy theme overrides. */
+  readonly fixedColorSystem?: boolean;
   /** Display name (relocated onto the package so runbook resolution no longer
    * needs the legacy `template:html-ppt-*` registry entry). */
   readonly name: string;
@@ -3077,6 +3079,8 @@ const PRESENTATION_RUNBOOK_ARCHIVE_SHA256: Record<string, string> = {
   "landing-consulting":
     "94781705145e5dff3595dd9e5c08fc0e8985c29737ecf664554a91d6ccc95482",
   lumina: "ee353d4ecefdbe8cda164bd6174baff75a549671c5d0f720b75eca31bf26c3bb",
+  mediterranean:
+    "588778280caca8b3ddb128950aeffc40054223a175debb16470c134c7adf6447",
   meridian: "37072fe02a4e4df34d064f39237f98895b5d6d7514857171aa6cb99cdf57209b",
   "mosaic-geometric":
     "8b6698813045d4cf52e26d5cd73ca6574529e58e1f2cc22a6db9de7b3b6a3a18",
@@ -3115,6 +3119,7 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly {
   readonly templateId: string;
   readonly slug: string;
   readonly defaultColorSystem: string;
+  readonly fixedColorSystem?: boolean;
   readonly name: string;
   readonly description: string;
 }[] = [
@@ -3205,6 +3210,15 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly {
     name: "Lumina Presentation",
     description:
       "Expressive, eclectic and art-directed. Suits creative studios, campaigns and events for visually adventurous audiences. Mixed brush-letter accents, sticker labels, asterisks, photographic cut-ins and thin framing rules.",
+  },
+  {
+    templateId: "template:html-ppt-mediterranean",
+    slug: "mediterranean",
+    defaultColorSystem: "riviera",
+    fixedColorSystem: true,
+    name: "Mediterranean Presentation",
+    description:
+      "Sunlit, editorial and architectural. Suits hospitality, travel, lifestyle and design brand decks seeking warm Mediterranean elegance. Warm Riviera cream grounds, vivid coral accents, high-contrast serif headlines, generous whitespace and full-bleed photography.",
   },
   {
     templateId: "template:html-ppt-meridian",
@@ -3613,6 +3627,17 @@ export function resolvePresentationRunbookColorToken(
   runbookPackage: PresentationRunbookPackage,
   colorSystemId: string | undefined,
 ): { readonly token: string } | { readonly error: "unknown-color-system" } {
+  if (runbookPackage.fixedColorSystem) {
+    const defaultId = `${COLOR_SYSTEM_ID_PREFIX}${runbookPackage.defaultColorSystem.replaceAll("_", "-")}`;
+    if (
+      !colorSystemId ||
+      colorSystemId === defaultId ||
+      findColorSystem(colorSystemId)
+    ) {
+      return { token: runbookPackage.defaultColorSystem };
+    }
+    return { error: "unknown-color-system" };
+  }
   if (!colorSystemId) {
     return { token: runbookPackage.defaultColorSystem };
   }

@@ -875,28 +875,6 @@ const publishGoogleCalendarWatch$ = command(
   },
 );
 
-const cleanupUnpublishedCalendarWatch$ = command(
-  async (
-    { get },
-    args: {
-      readonly accessToken: string;
-      readonly channel: GoogleCalendarChannelIdentity;
-    },
-  ): Promise<void> => {
-    const db = get(db$);
-    // A commit error is not proof that publication failed. Read authority first;
-    // failed reads leave the unreferenced channel to expire.
-    const [published] = await db
-      .select({ id: googleCalendarWatchStates.id })
-      .from(googleCalendarWatchStates)
-      .where(eq(googleCalendarWatchStates.channelId, args.channel.channelId))
-      .limit(1);
-    if (!published) {
-      await stopCalendarChannelWithLifecycleOwnership(args);
-    }
-  },
-);
-
 async function prepareCalendarWatchCandidate(
   args: {
     readonly accessToken: string;
@@ -967,7 +945,7 @@ async function prepareCalendarWatchCandidate(
 
 const ensureGoogleCalendarWatchForUserInternal$ = command(
   async (
-    { set },
+    { get, set },
     args: EnsureGoogleCalendarWatchArgs & {
       readonly allowStagedTarget?: boolean;
     },
@@ -1038,7 +1016,18 @@ const ensureGoogleCalendarWatchForUserInternal$ = command(
         signal,
       ),
       async () => {
-        await set(cleanupUnpublishedCalendarWatch$, cleanup);
+        // A commit error is not proof that publication failed. Read authority first;
+        // failed reads leave the unreferenced channel to expire.
+        const [published] = await get(db$)
+          .select({ id: googleCalendarWatchStates.id })
+          .from(googleCalendarWatchStates)
+          .where(
+            eq(googleCalendarWatchStates.channelId, cleanup.channel.channelId),
+          )
+          .limit(1);
+        if (!published) {
+          await stopCalendarChannelWithLifecycleOwnership(cleanup);
+        }
       },
     );
     signal.throwIfAborted();

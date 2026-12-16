@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.131.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.130.0...guest-agent-v0.131.0) (2026-12-16)
+
+
+### Features
+
+* collect claude code subscription usage in sandbox ([#56803](https://github.com/okou-ai/okou/issues/56803)) ([46b48aa](https://github.com/okou-ai/okou/commit/46b48aa8afe28d209206aa19a5b0ddfc9ff38437))
+
 ## [0.130.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.129.0...guest-agent-v0.130.0) (2026-12-15)
 
 

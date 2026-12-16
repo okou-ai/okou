@@ -488,6 +488,9 @@ case "${1:-}" in
       "b610ff61043274157618e3925b13a66dc56ef84b")
         [ "${MOCK_FINALIZING_SOURCE_RUNNER_READER_FLOOR_VALID:-1}" = "1" ]
         ;;
+      "8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d")
+        [ "${MOCK_OPENAI_IMAGE_ACCOUNTING_VALID:-1}" = "1" ]
+        ;;
       "5959595959595959595959595959595959595959")
         [ "${MOCK_WECHAT_WORKFLOWS_ONLY_FLOOR_VALID:-1}" = "1" ]
         ;;
@@ -836,6 +839,9 @@ case "${1:-}" in
         ;;
       *rollback-floors/workflow-attachments-direct*)
         printf '%s\n' "${MOCK_WORKFLOW_ATTACHMENT_COMMIT-7171717171717171717171717171717171717171}"
+        ;;
+      *rollback-floors/openai-image-mainline-accounting-api*)
+        printf '%s\n' "${MOCK_OPENAI_IMAGE_ACCOUNTING_COMMIT-8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d8d}"
         ;;
       *rollback-floors/wechat-workflows-only*)
         printf '%s\n' "${MOCK_WECHAT_WORKFLOWS_ONLY_COMMIT-5959595959595959595959595959595959595959}"
@@ -1997,6 +2003,20 @@ queue_rejection "Rollback target predates the VNC canonical metadata producer" \
   '^(curl|ssh|git (show|rev-list)) ' '5757575757575757575757575757575757575757' \
   'git log --reverse --first-parent --diff-filter=A --format=%H origin/main -- .github/rollback-floors/vnc-native-networks-canonical-metadata' \
   MOCK_VNC_CANONICAL_METADATA_FLOOR_VALID=0
+
+# Retained Luna image jobs require model-aware API billing on rollback.
+queue_rejection "Cannot resolve the merged OpenAI image accounting preparation" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_OPENAI_IMAGE_ACCOUNTING_COMMIT=
+queue_rejection "Cannot resolve the merged OpenAI image accounting preparation" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_OPENAI_IMAGE_ACCOUNTING_COMMIT=invalid
+queue_rejection "Rollback target predates model-aware OpenAI image accounting" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_OPENAI_IMAGE_ACCOUNTING_VALID=0
+run_resolver "${tmp_dir}/openai-image-exact.output" \
+  "MOCK_OPENAI_IMAGE_ACCOUNTING_COMMIT=${target_commit}" >"${tmp_dir}/openai-image-exact.log"
+[ -s "${tmp_dir}/openai-image-exact.output" ] || fail "exact OpenAI image preparation artifact must remain eligible"
 
 # WeChat retirement rejects incompatible artifacts before provider or host access.
 queue_rejection "Rollback target predates the WeChat Workflows-only receiver" \
