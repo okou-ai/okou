@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     let diagnosticRun =
       CommandLine.arguments.contains("--smoke-test")
       || CommandLine.arguments.contains("--auth-smoke-test")
+    let readOnlyVolume = DesktopInstallLocation.isOnReadOnlyVolume(Bundle.main.bundleURL)
     if !diagnosticRun {
       let identifier = Bundle.main.bundleIdentifier!
       DesktopTelemetry.start(
@@ -49,8 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
         environment: identifier == "ai.okou.desktop" ? "production" : "development",
         cacheDirectory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-          .appendingPathComponent(identifier).appendingPathComponent("sentry-desktop-main"))
+          .appendingPathComponent(identifier).appendingPathComponent("sentry-desktop-main"),
+        tags: ["readOnlyVolume": String(readOnlyVolume)])
     }
+    var phase = DesktopStartupPhase.configuration
     do {
       let configuration = try DesktopConfiguration.load()
       if CommandLine.arguments.contains("--smoke-test") {
@@ -68,10 +71,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         NSApplication.shared.terminate(nil)
         return
       }
-      model = try DesktopModel(configuration: configuration)
-      let profileDirectory = model.preferences.url.deletingLastPathComponent()
+      phase = .profile
+      let desktopModel = try DesktopModel(configuration: configuration)
+      let profileDirectory = desktopModel.preferences.url.deletingLastPathComponent()
+      phase = .instanceLock
       lockDescriptor = try DesktopInstanceLock.acquire(
         at: profileDirectory.appendingPathComponent("native-desktop.lock"))
+      // Assign the model only after this launch owns the profile, so quitting to relaunch
+      // from Applications terminates immediately instead of draining a host it never started.
+      if readOnlyVolume, relaunchFromApplications(runningVersion: desktopModel.version) { return }
+      model = desktopModel
       window = NSWindow(
         contentRect: NSRect(x: 0, y: 0, width: 1024, height: 700),
         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -131,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
           hostBundle: .main, applicationBundle: .main,
           userDriver: driver, delegate: self)
         self.updater = updater
+        phase = .updater
         try updater.start()
         model.requestRemoteUpdate = { [weak self] in
           guard let self, !terminating, !updateInstalling, !model.compatibility.required,
@@ -151,7 +161,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
         self, selector: #selector(workspaceDidWake), name: NSWorkspace.didWakeNotification,
         object: nil)
     } catch {
-      if !diagnosticRun { DesktopTelemetry.captureStartupFailure() }
+      // Diagnostic runs return before taking the profile lock.
+      if (error as? DesktopFailure)?.code == "already_running",
+        case let (other, otherURL)? = otherRunningCopy()
+      {
+        handleRunningCopy(other, at: otherURL, readOnlyVolume: readOnlyVolume)
+        return
+      }
+      if !diagnosticRun { DesktopTelemetry.captureStartupFailure(error, phase: phase) }
       let alert = NSAlert()
       alert.messageText = "Unable to start Okou"
       alert.informativeText = error.localizedDescription
@@ -159,6 +176,116 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       if !diagnosticRun { DesktopTelemetry.close() }
       NSApplication.shared.terminate(nil)
     }
+  }
+  /// Another live Okou process for the same profile, which holds the startup lock.
+  private func otherRunningCopy() -> (NSRunningApplication, URL)? {
+    guard let identifier = Bundle.main.bundleIdentifier else { return nil }
+    let current = ProcessInfo.processInfo.processIdentifier
+    return NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+      .lazy.compactMap { application -> (NSRunningApplication, URL)? in
+        guard application.processIdentifier != current, !application.isTerminated,
+          let url = application.bundleURL
+        else { return nil }
+        return (application, url)
+      }.first
+  }
+  /// Offers to replace the copy that holds the startup lock with this one, or switches to it.
+  /// A copy launched from a read-only volume always switches to a copy that can update itself.
+  private func handleRunningCopy(
+    _ other: NSRunningApplication, at otherURL: URL, readOnlyVolume: Bool
+  ) {
+    let otherReadOnly = DesktopInstallLocation.isOnReadOnlyVolume(otherURL)
+    let otherVersion =
+      Bundle(url: otherURL)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    DesktopTelemetry.captureStartupFoundRunningCopy(
+      otherCopyVersion: otherVersion, otherCopyReadOnlyVolume: otherReadOnly)
+    var replace = false
+    if !readOnlyVolume || otherReadOnly {
+      let name = otherVersion.map { "Okou \($0)" } ?? "Another copy of Okou"
+      let location =
+        otherReadOnly
+        ? "from a read-only location, such as its disk image, so it can't install updates"
+        : "from another location"
+      let alert = NSAlert()
+      alert.messageText = "Okou is already open"
+      alert.informativeText = "\(name) is running \(location). Quit it and use this copy instead?"
+      alert.addButton(withTitle: "Quit Other Copy")
+      alert.addButton(withTitle: "Keep Other Copy")
+      NSApplication.shared.activate()
+      replace = alert.runModal() == .alertFirstButtonReturn
+    }
+    DesktopTelemetry.close()
+    guard replace else {
+      // Opening the running copy's bundle reopens it and shows its window. This launch quits
+      // once Launch Services has handled the request, whether or not it succeeded.
+      NSWorkspace.shared.openApplication(
+        at: otherURL, configuration: NSWorkspace.OpenConfiguration()
+      ) { @Sendable _, _ in
+        Task { @MainActor in NSApplication.shared.terminate(nil) }
+      }
+      return
+    }
+    // The other copy asks for confirmation itself while a command is running.
+    other.terminate()
+    do {
+      try DesktopRelaunch.open(
+        Bundle.main.bundleURL,
+        afterExitOf: [other.processIdentifier, ProcessInfo.processInfo.processIdentifier],
+        timeout: .seconds(120))
+    } catch {
+      let alert = NSAlert()
+      alert.messageText = "Open Okou again"
+      alert.informativeText = "After the other copy of Okou quits, open Okou again."
+      alert.runModal()
+    }
+    NSApplication.shared.terminate(nil)
+  }
+  /// A copy on a read-only volume, such as its disk image, cannot install updates. Offers to
+  /// move it into Applications, or to open a copy already there that is at least as new, and
+  /// returns true when this launch quits so that copy can start.
+  private func relaunchFromApplications(runningVersion: String) -> Bool {
+    let source = Bundle.main.bundleURL
+    let destination = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask)[0]
+      .appendingPathComponent(source.lastPathComponent)
+    let installedVersion =
+      Bundle(url: destination)?.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+      as? String
+    let plan = DesktopInstallLocation.plan(
+      runningVersion: runningVersion, installedVersion: installedVersion)
+    let reason =
+      "is running from a read-only location, such as its disk image, so it can't install updates."
+    let alert = NSAlert()
+    switch plan {
+    case .install:
+      alert.messageText = "Move Okou to Applications?"
+      alert.informativeText =
+        "Okou \(reason) Move it to the Applications folder and open it from there."
+      alert.addButton(withTitle: "Move to Applications")
+    case .openInstalled(let version):
+      alert.messageText = "Open Okou from Applications?"
+      alert.informativeText =
+        "This copy of Okou \(reason) The Applications folder already has Okou \(version)."
+      alert.addButton(withTitle: "Open from Applications")
+    }
+    alert.addButton(withTitle: "Not Now")
+    NSApplication.shared.activate()
+    guard alert.runModal() == .alertFirstButtonReturn else { return false }
+    do {
+      if plan == .install { try DesktopInstallLocation.install(source, at: destination) }
+      try DesktopRelaunch.open(
+        destination, afterExitOf: [ProcessInfo.processInfo.processIdentifier],
+        timeout: .seconds(30))
+    } catch {
+      let failure = NSAlert()
+      failure.messageText = "Unable to move Okou"
+      failure.informativeText =
+        "Drag Okou from its disk image to the Applications folder, then open it from there."
+      failure.runModal()
+      return false
+    }
+    DesktopTelemetry.close()
+    NSApplication.shared.terminate(nil)
+    return true
   }
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
     [Self.wordmarkItem, .flexibleSpace]
