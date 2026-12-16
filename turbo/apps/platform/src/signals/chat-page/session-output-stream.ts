@@ -2,12 +2,14 @@ import { command } from "ccstate";
 import { sessionOutputDeltaSchema } from "@okouai/api-contracts/validators/realtime";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { logger } from "../log.ts";
+import { detach, Reason, throttleCommand } from "../utils.ts";
 import { createActiveRunSubscription } from "./active-run-subscription.ts";
 import { appendOptimisticSessionOutput$ } from "./optimistic-chat-events.ts";
 import { notifyChatEventsChanged$ } from "./chat-event-change-registry.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 
 const L = logger("SessionOutputStream");
+const STREAM_RENDER_INTERVAL_MS = 80;
 
 export function createSessionOutputStreamSignals(
   threadId: string,
@@ -17,12 +19,32 @@ export function createSessionOutputStreamSignals(
     persistedIds$,
   }: Pick<ChatEventSignals, "chatEvents$" | "activeRunId$" | "persistedIds$">,
 ) {
-  const receive$ = command(
+  const publish$ = command(
     async (
       { get, set },
-      payload: unknown,
+      runId: string,
+      eventId: string,
       signal: AbortSignal,
-    ): Promise<boolean> => {
+    ): Promise<void> => {
+      signal.throwIfAborted();
+      // A durable event may have replaced the preview during the interval.
+      if (get(activeRunId$) !== runId || get(persistedIds$).has(eventId)) {
+        return;
+      }
+      await set(notifyChatEventsChanged$, chatEvents$, signal);
+    },
+  );
+  // Each new block shows its first fragment immediately. Later notifications
+  // read the accumulated text, including the last fragment after a pause.
+  const schedulePublish$ = throttleCommand(
+    publish$,
+    STREAM_RENDER_INTERVAL_MS,
+    (runId, eventId) => {
+      return `${runId}:${eventId}`;
+    },
+  );
+  const receive$ = command(
+    ({ get, set }, payload: unknown, signal: AbortSignal): boolean => {
       signal.throwIfAborted();
       const result = sessionOutputDeltaSchema.safeParse(payload);
       if (
@@ -35,7 +57,13 @@ export function createSessionOutputStreamSignals(
       if (
         set(appendOptimisticSessionOutput$, result.data, get(persistedIds$))
       ) {
-        await set(notifyChatEventsChanged$, chatEvents$, signal);
+        // The payload loop awaits this callback before consuming the next
+        // fragment. Let the run signal own the pending presentation instead.
+        detach(
+          set(schedulePublish$, result.data.runId, result.data.eventId, signal),
+          Reason.Deferred,
+          "publish streaming chat output",
+        );
       }
       return false;
     },
