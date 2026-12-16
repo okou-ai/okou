@@ -5,11 +5,10 @@ import type {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
-import { and, eq, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
@@ -36,6 +35,9 @@ const L = logger("runner-subscription-usage.service");
 
 const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
+// Bounded retry handles concurrent startup webhooks (e.g. repeated
+// loadCodeAssist and retrieveUserQuotaSummary arriving milliseconds apart).
+const MAX_CAS_ATTEMPTS = 3;
 
 type SupportedWebhookProviderType =
   "codex-oauth-token" | "antigravity" | "claude-code-oauth-token";
@@ -70,25 +72,10 @@ interface EligibleRunAccount {
 type ParsedUsageObservation =
   | {
       readonly kind: "published";
-      readonly writeMode: "full_cas";
       readonly effectiveObservedAtMs: number;
       readonly freshnessScope: FreshnessScope;
       readonly observed: ObservedSubscription;
       readonly invalidateResetCreditExpiryOnZero?: boolean;
-    }
-  | {
-      readonly kind: "published";
-      readonly writeMode: "antigravity_plan";
-      readonly effectiveObservedAtMs: number;
-      readonly freshnessScope: "metadata";
-      readonly planType: string;
-    }
-  | {
-      readonly kind: "published";
-      readonly writeMode: "antigravity_quota";
-      readonly effectiveObservedAtMs: number;
-      readonly freshnessScope: "quota";
-      readonly observed: ObservedSubscription;
     }
   | {
       readonly kind: "auth_rejected";
@@ -186,7 +173,6 @@ function parsePublishedWebhook(
       }
       return {
         kind: "published",
-        writeMode: "full_cas",
         effectiveObservedAtMs,
         freshnessScope: "both",
         observed: {
@@ -209,10 +195,16 @@ function parsePublishedWebhook(
       }
       return {
         kind: "published",
-        writeMode: "antigravity_plan",
         effectiveObservedAtMs,
         freshnessScope: "metadata",
-        planType: parsed.planType,
+        observed: {
+          snapshot: {
+            planType: parsed.planType,
+          },
+          usage: undefined,
+          startedAtMs: effectiveObservedAtMs,
+          preserveUsageRetryAfter: true,
+        },
       };
     }
     case "antigravity_quota_summary": {
@@ -222,7 +214,6 @@ function parsePublishedWebhook(
       }
       return {
         kind: "published",
-        writeMode: "antigravity_quota",
         effectiveObservedAtMs,
         freshnessScope: "quota",
         observed: {
@@ -239,7 +230,6 @@ function parsePublishedWebhook(
       }
       return {
         kind: "published",
-        writeMode: "full_cas",
         effectiveObservedAtMs,
         freshnessScope: "quota",
         observed: {
@@ -323,6 +313,31 @@ const loadEligibleRunAccount$ = command(
   },
 );
 
+const loadConnectedProviderAccount$ = command(
+  async (
+    { get },
+    scope: EligibleRunScope,
+    signal: AbortSignal,
+  ): Promise<AccountRow | undefined> => {
+    const [account] = await get(db$)
+      .select()
+      .from(modelProviderAccounts)
+      .where(
+        and(
+          eq(modelProviderAccounts.id, scope.accountId),
+          eq(modelProviderAccounts.orgId, scope.orgId),
+          eq(modelProviderAccounts.userId, scope.userId),
+          eq(modelProviderAccounts.type, scope.providerType),
+          isNull(modelProviderAccounts.disconnectedAt),
+          eq(modelProviderAccounts.needsReconnect, false),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return account;
+  },
+);
+
 function freshnessWatermarkMs(
   scope: FreshnessScope,
   quotaCachedAtMs: number,
@@ -371,209 +386,6 @@ function shouldIgnoreRunObservation(
   return watermarkMs > 0 && parsed.effectiveObservedAtMs <= watermarkMs;
 }
 
-function jsonbEpochMsSql(expr: SQL): SQL {
-  return sql`CASE WHEN jsonb_typeof(${expr}) = 'number' THEN (${expr} #>> '{}')::numeric ELSE 0 END`;
-}
-
-function freshnessPredicates(
-  scope: FreshnessScope,
-  observedAtMs: number,
-  observedAtDate: Date,
-): readonly (SQL | undefined)[] {
-  const cache = modelProviderAccounts.subscriptionUsageCache;
-  const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
-  const quotaFresh = or(isNull(cachedAt), lt(cachedAt, observedAtDate));
-  const metadataFresh = sql`${jsonbEpochMsSql(sql`${cache}->'metadataObservedAtMs'`)} < ${String(observedAtMs)}::numeric`;
-  switch (scope) {
-    case "quota": {
-      return [quotaFresh];
-    }
-    case "metadata": {
-      return [metadataFresh];
-    }
-    case "both": {
-      return [quotaFresh, metadataFresh];
-    }
-  }
-}
-
-function mergeCacheSql(
-  patch: ModelProviderSubscriptionUsageCache,
-  strip: "pending" | "pending_and_retry",
-): SQL {
-  const cache = modelProviderAccounts.subscriptionUsageCache;
-  const stripped =
-    strip === "pending"
-      ? sql`(coalesce(${cache}, '{}'::jsonb) - 'pendingRead')`
-      : sql`(coalesce(${cache}, '{}'::jsonb) - ARRAY['pendingRead', 'usageRetryAfterMs']::text[])`;
-  return sql`${stripped} || ${sql.param(patch, cache)}::jsonb`;
-}
-
-function buildAntigravityQuotaUpdate(args: {
-  readonly account: AccountRow;
-  readonly observed: ObservedSubscription;
-  readonly readId: string;
-  readonly nowMs: number;
-  readonly pendingGuard: SQL;
-}) {
-  const { account, observed, readId, nowMs, pendingGuard } = args;
-  const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
-  const cacheUpdate = subscriptionCacheUpdate({
-    account,
-    readId,
-    nowMs,
-    observed,
-  });
-  const nextCache = cacheUpdate.subscriptionUsageCache;
-  const measuredQuota =
-    cacheUpdate.subscriptionUsageCachedAt !== account.subscriptionUsageCachedAt;
-  const hasResetColumns = "subscriptionResetPeriod" in cacheUpdate;
-  const patch: ModelProviderSubscriptionUsageCache = {
-    ...(hasResetColumns
-      ? {
-          subscriptionResetPeriod: nextCache.subscriptionResetPeriod,
-          subscriptionNextResetAt: nextCache.subscriptionNextResetAt,
-        }
-      : {}),
-    ...(measuredQuota
-      ? { subscriptionUsage: nextCache.subscriptionUsage }
-      : {}),
-    subscriptionResetCredits: nextCache.subscriptionResetCredits,
-    subscriptionResetCreditsNextExpiresAt:
-      nextCache.subscriptionResetCreditsNextExpiresAt,
-    lastAttemptId: readId,
-  };
-  return {
-    setValues: {
-      ...(hasResetColumns
-        ? {
-            subscriptionResetPeriod: cacheUpdate.subscriptionResetPeriod,
-            subscriptionNextResetAt: cacheUpdate.subscriptionNextResetAt,
-          }
-        : {}),
-      ...(measuredQuota
-        ? { subscriptionUsageCachedAt: cacheUpdate.subscriptionUsageCachedAt }
-        : {}),
-      subscriptionUsageCache: mergeCacheSql(patch, "pending_and_retry"),
-    },
-    // Guard quota/reset columns with exact CAS so concurrent quota writes
-    // cannot clobber each other while disjoint antigravity_plan updates
-    // still succeed atomically.
-    guardPredicates: [
-      pendingGuard,
-      account.subscriptionUsageCachedAt !== null
-        ? eq(cachedAt, account.subscriptionUsageCachedAt)
-        : isNull(cachedAt),
-      account.subscriptionResetPeriod !== null
-        ? eq(
-            modelProviderAccounts.subscriptionResetPeriod,
-            account.subscriptionResetPeriod,
-          )
-        : isNull(modelProviderAccounts.subscriptionResetPeriod),
-      account.subscriptionNextResetAt !== null
-        ? eq(
-            modelProviderAccounts.subscriptionNextResetAt,
-            account.subscriptionNextResetAt,
-          )
-        : isNull(modelProviderAccounts.subscriptionNextResetAt),
-    ],
-  };
-}
-
-function buildPersistenceUpdate(args: {
-  readonly account: AccountRow;
-  readonly parsed: ParsedUsageObservation;
-  readonly nowMs: number;
-}) {
-  const { account, parsed, nowMs } = args;
-  const readId = randomUUID();
-  const cache = modelProviderAccounts.subscriptionUsageCache;
-  const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
-  const observedAtDate = new Date(parsed.effectiveObservedAtMs);
-  const pendingGuard = sql`${jsonbEpochMsSql(sql`${cache}->'pendingRead'->'expiresAtMs'`)} <= ${String(nowMs)}::numeric`;
-
-  if (parsed.kind === "auth_rejected") {
-    return {
-      setValues: {
-        subscriptionUsageCache: mergeCacheSql(
-          {
-            lastAttemptId: readId,
-            usageRetryAfterMs: usageAuthRetryAfterMs(nowMs),
-          },
-          "pending",
-        ),
-        ...(parsed.clearTokenExpiresAt ? { tokenExpiresAt: null } : {}),
-      },
-      guardPredicates: [
-        pendingGuard,
-        sql`${jsonbEpochMsSql(sql`${cache}->'usageRetryAfterMs'`)} <= ${String(nowMs)}::numeric`,
-        ...freshnessPredicates(
-          parsed.freshnessScope,
-          parsed.effectiveObservedAtMs,
-          observedAtDate,
-        ),
-      ],
-    };
-  }
-
-  switch (parsed.writeMode) {
-    case "antigravity_plan": {
-      return {
-        setValues: {
-          planType: parsed.planType,
-          subscriptionUsageCache: mergeCacheSql(
-            {
-              planType: parsed.planType,
-              metadataObservedAtMs: parsed.effectiveObservedAtMs,
-              lastAttemptId: readId,
-            },
-            "pending",
-          ),
-        },
-        guardPredicates: [
-          pendingGuard,
-          ...freshnessPredicates(
-            "metadata",
-            parsed.effectiveObservedAtMs,
-            observedAtDate,
-          ),
-        ],
-      };
-    }
-    case "antigravity_quota": {
-      return buildAntigravityQuotaUpdate({
-        account,
-        observed: parsed.observed,
-        readId,
-        nowMs,
-        pendingGuard,
-      });
-    }
-    case "full_cas": {
-      const cacheUpdate = subscriptionCacheUpdate({
-        account,
-        readId,
-        nowMs,
-        observed: parsed.observed,
-      });
-      return {
-        setValues: cacheUpdate,
-        // Exact CAS on the loaded snapshot guarantees derived fields (such as
-        // preserved Codex reset-credit expiry, credits, and carried exhausted
-        // windows) never clobber a concurrent refresh or webhook write.
-        guardPredicates: [
-          account.subscriptionUsageCache !== null
-            ? eq(cache, account.subscriptionUsageCache)
-            : isNull(cache),
-          account.subscriptionUsageCachedAt !== null
-            ? eq(cachedAt, account.subscriptionUsageCachedAt)
-            : isNull(cachedAt),
-        ],
-      };
-    }
-  }
-}
-
 function notifyPersistedUsageObservation(args: {
   readonly scope: EligibleRunScope;
   readonly parsed: ParsedUsageObservation;
@@ -594,7 +406,6 @@ function notifyPersistedUsageObservation(args: {
     return;
   }
   if (
-    parsed.writeMode === "full_cas" &&
     parsed.invalidateResetCreditExpiryOnZero &&
     (updated.subscriptionUsageCache?.subscriptionResetCredits ?? 0) <= 0
   ) {
@@ -610,47 +421,80 @@ const persistUsageObservation$ = command(
     { set },
     args: {
       readonly scope: EligibleRunScope;
-      readonly account: AccountRow;
+      readonly initialAccount: AccountRow;
       readonly parsed: ParsedUsageObservation;
       readonly nowMs: number;
     },
     signal: AbortSignal,
   ): Promise<WebhookSubscriptionUsageResponse> => {
-    const { scope, account, parsed, nowMs } = args;
-    const { setValues, guardPredicates } = buildPersistenceUpdate({
-      account,
-      parsed,
-      nowMs,
-    });
+    const { scope, initialAccount, parsed, nowMs } = args;
+    const observed = parsed.kind === "published" ? parsed.observed : undefined;
+    const retryAfterMs =
+      parsed.kind === "auth_rejected"
+        ? usageAuthRetryAfterMs(nowMs)
+        : undefined;
+    const clearTokenExpiresAt =
+      parsed.kind === "auth_rejected" && parsed.clearTokenExpiresAt === true;
+    const cache = modelProviderAccounts.subscriptionUsageCache;
+    const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
 
-    const [updated] = await set(writeDb$)
-      .update(modelProviderAccounts)
-      .set(setValues)
-      .where(
-        and(
-          eq(modelProviderAccounts.id, account.id),
-          eq(modelProviderAccounts.orgId, scope.orgId),
-          eq(modelProviderAccounts.userId, scope.userId),
-          eq(modelProviderAccounts.type, scope.providerType),
-          isNull(modelProviderAccounts.disconnectedAt),
-          eq(modelProviderAccounts.needsReconnect, false),
-          eq(modelProviderAccounts.updatedAt, account.updatedAt),
-          ...guardPredicates,
-        ),
-      )
-      .returning();
-    signal.throwIfAborted();
-    if (!updated) {
-      return { status: "ignored" };
+    for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
+      const account =
+        attempt === 0
+          ? initialAccount
+          : await set(loadConnectedProviderAccount$, scope, signal);
+      if (!account || shouldIgnoreRunObservation(account, parsed, nowMs)) {
+        return { status: "ignored" };
+      }
+
+      const cacheUpdate = subscriptionCacheUpdate({
+        account,
+        readId: randomUUID(),
+        nowMs,
+        observed,
+        usageRetryAfterMs: retryAfterMs,
+      });
+
+      const [updated] = await set(writeDb$)
+        .update(modelProviderAccounts)
+        .set(
+          clearTokenExpiresAt
+            ? { ...cacheUpdate, tokenExpiresAt: null }
+            : cacheUpdate,
+        )
+        .where(
+          and(
+            eq(modelProviderAccounts.id, account.id),
+            eq(modelProviderAccounts.orgId, scope.orgId),
+            eq(modelProviderAccounts.userId, scope.userId),
+            eq(modelProviderAccounts.type, scope.providerType),
+            isNull(modelProviderAccounts.disconnectedAt),
+            eq(modelProviderAccounts.needsReconnect, false),
+            eq(modelProviderAccounts.updatedAt, account.updatedAt),
+            account.subscriptionUsageCache !== null
+              ? eq(cache, account.subscriptionUsageCache)
+              : isNull(cache),
+            account.subscriptionUsageCachedAt !== null
+              ? eq(cachedAt, account.subscriptionUsageCachedAt)
+              : isNull(cachedAt),
+          ),
+        )
+        .returning();
+      signal.throwIfAborted();
+      if (!updated) {
+        continue;
+      }
+
+      notifyPersistedUsageObservation({
+        scope,
+        parsed,
+        accountId: account.id,
+        updated,
+      });
+      return { status: parsed.kind };
     }
 
-    notifyPersistedUsageObservation({
-      scope,
-      parsed,
-      accountId: account.id,
-      updated,
-    });
-    return { status: parsed.kind };
+    return { status: "ignored" };
   },
 );
 
@@ -713,7 +557,7 @@ export const publishSubscriptionUsageWebhook$ = command(
       persistUsageObservation$,
       {
         scope: eligible.scope,
-        account: eligible.account,
+        initialAccount: eligible.account,
         parsed,
         nowMs,
       },
