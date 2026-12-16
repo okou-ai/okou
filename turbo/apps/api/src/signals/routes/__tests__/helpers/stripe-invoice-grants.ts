@@ -65,7 +65,7 @@ export function createInvoiceGrantFixture(context: TestContext) {
   const bdd = createBddApi(context);
   const runs = createRunsApi(context);
   const webhooks = createWebhookCallbackApi(context);
-  async function workspace() {
+  async function workspace(options: { readonly provisionOnly?: boolean } = {}) {
     mockNow(Date.parse("2026-06-01T12:00:00.000Z"));
     webhooks.configureStripeBillingEnv();
     mockEnv("OKOU_PRICE_PLAN_GRANT_PRO", proPrice);
@@ -75,7 +75,11 @@ export function createInvoiceGrantFixture(context: TestContext) {
     const orgId = `org_${randomUUID()}`;
     const admin = bdd.user({ orgId });
     const customer = apiTestStripeCustomerId(orgId);
-    await bdd.bootstrapLimitedFreeOnboarding(admin);
+    if (options.provisionOnly) {
+      await bdd.provisionWorkspace(admin);
+    } else {
+      await bdd.bootstrapLimitedFreeOnboarding(admin);
+    }
     context.mocks.stripe.customers.retrieve.mockResolvedValue({
       id: customer,
       object: "customer",
