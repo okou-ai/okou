@@ -1,6 +1,7 @@
 """Run with dbus-run-session -- xvfb-run -a /usr/bin/python3 -I linux/test_screen.py."""
 
 import ctypes
+import importlib.util
 import os
 import select
 import socket
@@ -350,45 +351,49 @@ class ScreenTest(unittest.TestCase):
 
     def test_pipewire_separates_cursor_for_controllers_and_composites_for_observers(self):
         script = (SCREEN.parent / "screen/pipewire.py").read_text() + "\n" + SCREEN.read_text()
-        ns = {"__name__": "okou_screen"}
-        exec(compile(script, str(SCREEN), "exec"), ns)
-        ns["Gst"].init(None)
+        with tempfile.TemporaryDirectory() as tmp:
+            mod_path = Path(tmp) / "okou_screen.py"
+            mod_path.write_text(script)
+            spec = importlib.util.spec_from_file_location("okou_screen", mod_path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        mod.Gst.init(None)
 
-        fixed_pod = ns["pod"](
+        fixed_pod = mod.pod(
             0x40003, 4,
-            (0x20001, 3, ns["BGRX"]),
+            (0x20001, 3, mod.BGRX),
             (0x20003, 10, 1280, 720),
         )
         fixed_buf = ctypes.create_string_buffer(fixed_pod)
-        self.assertEqual(ns["video_format"](ctypes.addressof(fixed_buf)), ("BGRx", 1280, 720))
+        self.assertEqual(mod.video_format(ctypes.addressof(fixed_buf)), ("BGRx", 1280, 720))
 
-        choice_pod = ns["pod"](
+        choice_pod = mod.pod(
             0x40003, 4,
-            (0x20001, 19, 3, 0, 4, 3, ns["RGBA"], ns["RGBA"]),
+            (0x20001, 19, 3, 0, 4, 3, mod.RGBA, mod.RGBA),
             (0x20003, 10, 64, 64),
         )
         choice_buf = ctypes.create_string_buffer(choice_pod)
-        self.assertEqual(ns["video_format"](ctypes.addressof(choice_buf)), ("RGBA", 64, 64))
+        self.assertEqual(mod.video_format(ctypes.addressof(choice_buf)), ("RGBA", 64, 64))
 
         r_fd, w_fd = os.pipe()
         reader = os.fdopen(r_fd, "rb", 0)
         writer = os.fdopen(w_fd, "wb", 0)
         self.addCleanup(reader.close)
         self.addCleanup(writer.close)
-        ns["sys"] = type("S", (), {"stdout": type("O", (), {"buffer": writer})()})()
+        mod.sys = type("S", (), {"stdout": type("O", (), {"buffer": writer})()})()
 
-        pw = object.__new__(ns["PipeWire"])
+        pw = object.__new__(mod.PipeWire)
         pw.enabled = False
         pw.w = 64
         pw.h = 64
         pw.frame = pw.shape = pw.sent = pw.position = None
-        pipe = ns["pipeline"](ns["PipeWire"].source, 64, 64, pw)
+        pipe = mod.pipeline(mod.PipeWire.source, 64, 64, pw)
         pw.src = pipe.get_by_name("capture")
         pw.overlay = pipe.get_by_name("pointer")
-        pw.src.set_property("caps", ns["Gst"].Caps.from_string(
+        pw.src.set_property("caps", mod.Gst.Caps.from_string(
             "video/x-raw,format=BGRx,width=64,height=64,framerate=60/1"))
-        self.assertNotEqual(pipe.set_state(ns["Gst"].State.PLAYING), ns["Gst"].StateChangeReturn.FAILURE)
-        self.addCleanup(pipe.set_state, ns["Gst"].State.NULL)
+        self.assertNotEqual(pipe.set_state(mod.Gst.State.PLAYING), mod.Gst.StateChangeReturn.FAILURE)
+        self.addCleanup(pipe.set_state, mod.Gst.State.NULL)
 
         frames = bytearray()
         shapes = []
@@ -417,19 +422,19 @@ class ScreenTest(unittest.TestCase):
             header = struct.pack("IIiiiiI", ident, 0, x, y, hx, hy, 28 if rgba_bytes else 0)
             if not rgba_bytes:
                 return header
-            bitmap = struct.pack("IIIiI", ns["BGRA"], 8, 8, 32, 20) + rgba_bytes
+            bitmap = struct.pack("IIIiI", mod.BGRA, 8, 8, 32, 20) + rgba_bytes
             return header + bitmap
 
         def feed(frame_bytes, cursor_bytes, chunk_size, chunk_flags=0):
             frame_c = ctypes.create_string_buffer(frame_bytes)
             cursor_c = ctypes.create_string_buffer(cursor_bytes)
-            chunk = ns["Chunk"](offset=0, size=chunk_size, stride=64 * 4, flags=chunk_flags)
-            data = ns["Data"](
+            chunk = mod.Chunk(offset=0, size=chunk_size, stride=64 * 4, flags=chunk_flags)
+            data = mod.Data(
                 type=2, flags=0, fd=-1, mapoffset=0, maxsize=len(frame_bytes),
                 data=ctypes.addressof(frame_c), chunk=ctypes.pointer(chunk),
             )
-            meta = ns["Meta"](type=ns["CURSOR"], size=len(cursor_bytes), data=ctypes.addressof(cursor_c))
-            buf = ns["Buffer"](n_metas=1, n_datas=1, metas=ctypes.pointer(meta), datas=ctypes.pointer(data))
+            meta = mod.Meta(type=mod.CURSOR, size=len(cursor_bytes), data=ctypes.addressof(cursor_c))
+            buf = mod.Buffer(n_metas=1, n_datas=1, metas=ctypes.pointer(meta), datas=ctypes.pointer(data))
             pw.receive(buf)
 
         black = bytes(64 * 64 * 4)
