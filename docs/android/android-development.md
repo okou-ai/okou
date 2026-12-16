@@ -29,6 +29,26 @@ IDs. Revalidate those changes and fence pending token/API work against the
 captured authorization snapshot. Exclude incidental token timestamps from the
 snapshot key so routine renewal does not discard an authorized presentation.
 
+### Module Layering
+
+Android Gradle subprojects follow a strict directed layering contract enforced by
+[`check-module-layers.py`](../../android/scripts/check-module-layers.py) (invoked
+in `android/scripts/check.sh` and CI):
+
+| Layer | Modules | Allowed `project(...)` targets |
+| --- | --- | --- |
+| `app` | `:app` | `:core:*`, `:feature:*` |
+| `feature` | `:feature:<name>` | `:core:*` only (no feature-to-feature edges) |
+| `core` | `:core:<name>` | `:core:*` only |
+| `checks` | `:checks` | None (isolated build/test check module) |
+
+All declared `project(...)` dependencies—across main, test, androidTest, and KSP
+configurations—must remain acyclic, preventing cross-configuration cycles that
+Gradle's task graph alone would permit (such as `A implementation B` paired with
+`B testImplementation A`). Keep shared abstractions needed by multiple features in
+the appropriate `:core:*` module instead of adding `:feature:*` to `:feature:*`
+dependencies.
+
 ## State and Async Work
 
 Follow [CCState principles on Android](android-ccstate.md) for single-source,
