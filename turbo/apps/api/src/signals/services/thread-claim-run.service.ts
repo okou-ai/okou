@@ -3346,6 +3346,10 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.SandboxSubscriptionUsage,
         args.featureSwitchContext,
       ),
+      [FeatureSwitchKey.ClaudeBackgroundTasks]: isFeatureEnabled(
+        FeatureSwitchKey.ClaudeBackgroundTasks,
+        args.featureSwitchContext,
+      ),
       [FeatureSwitchKey.CodexLiveProgress]: isFeatureEnabled(
         FeatureSwitchKey.CodexLiveProgress,
         args.featureSwitchContext,

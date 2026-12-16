@@ -333,6 +333,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     claude_oauth_mode: bool,
     sandbox_subscription_usage: bool,
     claude_todo_list: bool,
+    claude_background_tasks: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
     reasoning_effort: Option<&'a str>,
@@ -436,6 +437,8 @@ impl<'a> CliRuntimeConfig<'a> {
                 .get(crate::subscription_usage::SANDBOX_SUBSCRIPTION_USAGE_FEATURE_FLAG)
                 .copied()
                 == Some(true),
+            claude_background_tasks: matches!(config.framework, env::Framework::ClaudeCode)
+                && config.feature_flags.get("claudeBackgroundTasks") == Some(&true),
             claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
                 && config
                     .feature_flags
@@ -1134,12 +1137,16 @@ async fn execute_cli_inner(
     }
     // Suppress Claude CLI features that are unnecessary or harmful in a
     // sandbox: startup network calls (statsig, Datadog, Segment, GCS update
-    // check, GitHub) add ~2s latency, background tasks can keep a one-shot run
-    // alive after its final result, telemetry has no receiver, and the CLI
+    // check, GitHub) add ~2s latency, telemetry has no receiver, and the CLI
     // version is baked into the rootfs image.
     child_env_values.extend([
         (
-            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS".to_string(),
+            if runtime.claude_background_tasks {
+                "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
+            } else {
+                "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
+            }
+            .to_string(),
             "1".to_string(),
         ),
         (
@@ -1375,7 +1382,7 @@ async fn execute_cli_inner(
     let mut user_cancellation_handled = false;
     let mut pi_user_cancelled = false;
     let mut jsonl_result = None;
-    let mut post_result_cleanup_jsonl_result = None;
+    let mut post_result_cleanup_jsonl_result: Option<JsonlResultSummary> = None;
     // Keep the event loop inside an async block so early `?` returns from
     // process-exit probes still await background usage probe cleanup.
     let loop_result: Result<Result<(), AgentError>, AgentError> = async {
@@ -1597,9 +1604,26 @@ async fn execute_cli_inner(
                                     }
                                 }
                             }
-                            if runtime.framework == env::Framework::ClaudeCode
+                            let claude_system_event = runtime.framework == env::Framework::ClaudeCode
+                                && event.get("type").and_then(serde_json::Value::as_str) == Some("system");
+                            if runtime.claude_background_tasks && claude_system_event {
+                                if event.get("subtype").and_then(serde_json::Value::as_str) == Some("session_state_changed") {
+                                    if event.get("state").and_then(serde_json::Value::as_str) == Some("idle") {
+                                        termination_runtime.resume_quiet_timeout(termination_deadline.as_mut());
+                                    }
+                                    continue;
+                                }
+                                // The task list empties before Claude processes the completion
+                                // notification. Only session idle ends that follow-up turn.
+                                if claude::has_background_agents(&event)
+                                    && post_result_cleanup_jsonl_result
+                                        .is_none_or(|result| result.status == JsonlResultStatus::Success)
+                                {
+                                    termination_runtime.wait_for_idle();
+                                }
+                            }
+                            if claude_system_event
                                 && claude_publisher.is_none()
-                                && event.get("type").and_then(serde_json::Value::as_str) == Some("system")
                                 && event.get("subtype").and_then(serde_json::Value::as_str) == Some("init")
                                 && let Some(id) = event.get("session_id").and_then(serde_json::Value::as_str)
                                 && guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id(id)
@@ -1729,6 +1753,9 @@ async fn execute_cli_inner(
                                 }
                                 let active_input_idle =
                                     active_input_controller.close_for_result_if_idle();
+                                if active_input_idle && result_summary.status != JsonlResultStatus::Success {
+                                    termination_runtime.resume_quiet_timeout(termination_deadline.as_mut());
+                                }
                                 if pi_execution && active_input_idle {
                                     active_input_controller.close_terminal();
                                 }

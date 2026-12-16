@@ -89,7 +89,11 @@ async fn execute_cli_injects_user_env_without_runner_owned_bootstrap_env()
     }
 
     let inherited_path = std::env::var("PATH")?;
-    let runtime = GuestRuntime::from_process_env()?;
+    let mut runtime = GuestRuntime::from_process_env()?;
+    runtime
+        .config
+        .feature_flags
+        .insert("claudeBackgroundTasks".to_string(), true);
     assert!(!user_env_path.exists());
     assert!(!user_env_dir.exists());
     assert_eq!(runtime.config.prompt, prompt);
@@ -207,6 +211,13 @@ async fn execute_cli_injects_user_env_without_runner_owned_bootstrap_env()
     assert_eq!(
         cli_env.get("CLAUDE_CONFIG_DIR").map(String::as_str),
         Some(runtime.config.claude_config_dir.as_str())
+    );
+    assert!(!cli_env.contains_key("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"));
+    assert_eq!(
+        cli_env
+            .get("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS")
+            .map(String::as_str),
+        Some("1")
     );
     assert_eq!(
         cli_env.get("NODE_EXTRA_CA_CERTS").map(String::as_str),
@@ -383,6 +394,13 @@ async fn assert_missing_runtime_defaults_stay_absent(
     .await?;
     assert_eq!(result.exit_code, common::CLEAN_EXIT);
     let cli_env: BTreeMap<String, String> = serde_json::from_slice(&std::fs::read(cli_env_path)?)?;
+    assert_eq!(
+        cli_env
+            .get("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS")
+            .map(String::as_str),
+        Some("1")
+    );
+    assert!(!cli_env.contains_key("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"));
     assert_eq!(
         cli_env.get("PATH").map(String::as_str),
         Some("/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")

@@ -54,6 +54,15 @@ async fn claude_streams_text_deltas_and_links_durable_run_event_id()
             }
         }),
         json!({
+            "type": "assistant",
+            "parent_tool_use_id": "toolu_subagent",
+            "message": {
+                "id": "msg_subagent",
+                "role": "assistant",
+                "content": [{ "type": "text", "text": "subagent ignored" }]
+            }
+        }),
+        json!({
             "type": "stream_event",
             "parent_tool_use_id": null,
             "api_message_id": "msg_stream_1",
@@ -158,6 +167,7 @@ async fn claude_streams_text_deltas_and_links_durable_run_event_id()
                 let events = body["events"].as_array().ok_or("missing events")?;
                 for data in events {
                     if data["type"] == "assistant" {
+                        assert_eq!(data["message"]["id"], "msg_stream_1");
                         durable_text_id = data["runEventId"].as_str().map(str::to_string);
                         assert!(data.pointer("/message/content/0/runEventId").is_none());
                     }
