@@ -163,11 +163,11 @@ interface FavoriteTarget {
 
 interface FavoriteGroup extends Viewer {
   readonly items: readonly FavoriteTarget[];
-  readonly results: (ReadableFavorite | null)[];
 }
 
 const readSharedThreadFavorites$ = command(
   async ({ get, set }, args: FavoriteGroup, signal: AbortSignal) => {
+    const results = new Map<number, ReadableFavorite>();
     const ids = new Set(
       args.items.map(({ target }) => {
         return target.artifact.entityId;
@@ -210,7 +210,7 @@ const readSharedThreadFavorites$ = command(
         }
         const isOwner =
           thread.userId === args.userId && thread.orgId === args.orgId;
-        args.results[index] = {
+        results.set(index, {
           detail: viewerDetail({
             ...ownerArtifactSummary(target, isOwner),
             kind: "shared-thread",
@@ -219,9 +219,11 @@ const readSharedThreadFavorites$ = command(
             isOwner,
           }),
           category: catalog.category ?? "other",
-        };
+        });
       }),
     );
+    signal.throwIfAborted();
+    return results;
   },
 );
 
@@ -278,6 +280,7 @@ const readFavoriteDeployments$ = command(
 
 const readSiteFavorites$ = command(
   async ({ set }, args: FavoriteGroup, signal: AbortSignal) => {
+    const results = new Map<number, ReadableFavorite>();
     const items = new Map(
       args.items.map((item) => {
         return [item.target.artifact.id, item];
@@ -384,7 +387,7 @@ const readSiteFavorites$ = command(
       const catalog = target.artifact;
       const cover = catalog.thumbnail?.url;
       const summary = ownerArtifactSummary(target, isOwner);
-      args.results[index] = {
+      results.set(index, {
         detail: viewerDetail({
           ...summary,
           kind,
@@ -402,8 +405,9 @@ const readSiteFavorites$ = command(
           isOwner,
         }),
         category: catalog.category ?? "other",
-      };
+      });
     }
+    return results;
   },
 );
 
@@ -699,6 +703,7 @@ function favoriteFileCandidates(
 
 const readFavoriteFileRows$ = command(
   async ({ get, set }, args: FavoriteGroup, signal: AbortSignal) => {
+    const results = new Map<number, ReadableFavorite>();
     const { imageById, fileById } = await set(
       loadFavoriteFilePageMaps$,
       args.items.map((item) => {
@@ -726,12 +731,15 @@ const readFavoriteFileRows$ = command(
         ) {
           return;
         }
-        args.results[index] = buildReadableFileFavorite({
-          target,
-          facts,
-          isOwner,
-          preview: { url },
-        });
+        results.set(
+          index,
+          buildReadableFileFavorite({
+            target,
+            facts,
+            isOwner,
+            preview: { url },
+          }),
+        );
       }),
     );
     signal.throwIfAborted();
@@ -772,16 +780,20 @@ const readFavoriteFileRows$ = command(
         throw new Error("Private artifact preview URL was not resolved");
       }
       const thumbnail = isOwner ? covers.get(file.id) : cover;
-      args.results[index] = buildReadableFileFavorite({
-        target,
-        facts,
-        isOwner,
-        preview: {
-          url: preview.url,
-          ...(thumbnail ? { previewImageUrl: thumbnail } : {}),
-        },
-      });
+      results.set(
+        index,
+        buildReadableFileFavorite({
+          target,
+          facts,
+          isOwner,
+          preview: {
+            url: preview.url,
+            ...(thumbnail ? { previewImageUrl: thumbnail } : {}),
+          },
+        }),
+      );
     }
+    return results;
   },
 );
 
@@ -812,19 +824,31 @@ const resolveFavoriteTargets$ = command(
           : files;
       group.push({ index, target });
     }
-    const viewer = { userId: args.userId, orgId: args.orgId, results };
+    const viewer = { userId: args.userId, orgId: args.orgId };
+    const groups: ReadonlyMap<number, ReadableFavorite>[] = [];
     if (files.length) {
-      await set(readFavoriteFileRows$, { ...viewer, items: files }, signal);
+      groups.push(
+        await set(readFavoriteFileRows$, { ...viewer, items: files }, signal),
+      );
     }
     if (sites.length) {
-      await set(readSiteFavorites$, { ...viewer, items: sites }, signal);
+      groups.push(
+        await set(readSiteFavorites$, { ...viewer, items: sites }, signal),
+      );
     }
     if (threads.length) {
-      await set(
-        readSharedThreadFavorites$,
-        { ...viewer, items: threads },
-        signal,
+      groups.push(
+        await set(
+          readSharedThreadFavorites$,
+          { ...viewer, items: threads },
+          signal,
+        ),
       );
+    }
+    for (const group of groups) {
+      for (const [index, favorite] of group) {
+        results[index] = favorite;
+      }
     }
     signal.throwIfAborted();
     return results;

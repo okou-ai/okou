@@ -307,6 +307,7 @@ export const resolveProviderReferenceUrls$ = command(
             ),
           ),
         );
+        signal.throwIfAborted();
         continue;
       }
       const target = hostedBucket && hostedSiteUrlTarget(url);
@@ -348,6 +349,7 @@ export const resolveProviderReferenceUrls$ = command(
             generatePresignedGetUrl(object.bucket, object.key, undefined, true),
           ),
         );
+        signal.throwIfAborted();
       }
     }
     const signed = await set(

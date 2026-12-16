@@ -26,7 +26,7 @@ import {
   type ChannelSharingPolicy,
 } from "./artifact-channel-policy";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$, type ReadonlyDb } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
 import { settle } from "../utils";
 import {
@@ -160,24 +160,6 @@ export const isClerkOrgMember$ = command(
   },
 );
 
-function sitePolicyQuery(database: ReadonlyDb) {
-  return database
-    .select({ site: hostedSites, ...sitePolicyColumns() })
-    .from(hostedSites)
-    .leftJoin(
-      presentationArtifacts,
-      eq(presentationArtifacts.hostedSiteId, hostedSites.id),
-    )
-    .leftJoin(
-      hostedSiteDirectArtifact,
-      hostedSiteDirectArtifactJoin({ activeOnly: true }),
-    )
-    .leftJoin(
-      hostedSitePresentationArtifact,
-      hostedSitePresentationArtifactJoin({ activeOnly: true }),
-    );
-}
-
 const loadSitePolicies$ = command(
   async (
     { get },
@@ -188,7 +170,22 @@ const loadSitePolicies$ = command(
     signal: AbortSignal,
   ) => {
     const db = get(db$);
-    const rows = await sitePolicyQuery(db).where(args.where);
+    const rows = await db
+      .select({ site: hostedSites, ...sitePolicyColumns() })
+      .from(hostedSites)
+      .leftJoin(
+        presentationArtifacts,
+        eq(presentationArtifacts.hostedSiteId, hostedSites.id),
+      )
+      .leftJoin(
+        hostedSiteDirectArtifact,
+        hostedSiteDirectArtifactJoin({ activeOnly: true }),
+      )
+      .leftJoin(
+        hostedSitePresentationArtifact,
+        hostedSitePresentationArtifactJoin({ activeOnly: true }),
+      )
+      .where(args.where);
     signal.throwIfAborted();
     const policies = rows.map(resolveSitePolicyRow);
     if (args.fallback === "none") {
