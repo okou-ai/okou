@@ -276,7 +276,13 @@ internal fun LocalFileViewer(
     val currentCanAccess by rememberUpdatedState(canAccess)
     fun targetFileFor(key: String): File? {
         val index = currentItems.indexOfFirst { it.accessKey == key }
-        return (currentVerifiedFiles.getOrNull(index) as? LocalFileState.Ready)?.file
+        return when (val verified = currentVerifiedFiles.getOrNull(index)) {
+            is LocalFileState.Ready -> verified.file
+            LocalFileState.Loading ->
+                (currentItems.getOrNull(index)?.file as? LocalFileState.Ready)?.file
+            LocalFileState.Unavailable,
+            null -> null
+        }
     }
     fun canExport(key: String): Boolean = currentCanAccess(key) && targetFileFor(key) != null
 

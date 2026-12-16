@@ -435,6 +435,7 @@ internal data class NotificationRouteOrigin(
     val workflowConnectorVisit: WorkflowConnectorVisit?,
     val findVisit: ConversationFindVisit?,
     val codeVisit: ConversationCodeVisit?,
+    val draftPreviewVisit: ChatDraftPreviewVisit?,
 )
 
 internal val WorkflowState?.allowsTriggerLinks: Boolean

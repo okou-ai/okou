@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.push.NotificationDestination
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -222,6 +223,53 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                     .isEmpty() && composer.draftPreviewVisit == null
             }
             compose.runOnIdle { assertNull(composer.draftPreviewVisit) }
+        }
+    }
+
+    @Test
+    fun openingDraftPreviewCancelsInFlightNotificationRouting() {
+        val fileName = "notify-draft.txt"
+        val contents = "Keep draft preview visible"
+        val resolveStarted = CountDownLatch(1)
+        val releaseResolve = CountDownLatch(1)
+        withStagedDraftFile(fileName, contents) { app, _, _ ->
+            val previousBeforeResponse = app.fixture.chats.beforeResponse
+            val composer = checkNotNull(editor)
+            compose.waitUntilExactlyOneExists(hasContentDescription(fileName), 10_000)
+            app.fixture.chats.beforeResponse = {
+                previousBeforeResponse()
+                resolveStarted.countDown()
+                check(releaseResolve.await(10, TimeUnit.SECONDS))
+            }
+            try {
+                compose.runOnIdle {
+                    app.notificationTaps.submit(
+                        NotificationDestination(
+                            userId = "user-a",
+                            workspaceId = "org-a",
+                            threadId = "99999999-9999-4999-8999-999999999999",
+                            runId = "run-pending",
+                            notificationId = "draft-preview-notification",
+                        ),
+                    )
+                }
+                awaitConversation { resolveStarted.count == 0L }
+
+                compose.onNodeWithContentDescription(fileName).performClick()
+                compose.waitUntilExactlyOneExists(hasText(contents), 10_000)
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle { app.notificationTaps.pending.value == null }
+                }
+
+                releaseResolve.countDown()
+                compose.waitForIdle()
+                compose.onNodeWithText(contents).assertIsDisplayed()
+                compose.onNodeWithText(app.getString(R.string.history_missing)).assertDoesNotExist()
+                compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
+            } finally {
+                releaseResolve.countDown()
+                app.fixture.chats.beforeResponse = previousBeforeResponse
+            }
         }
     }
 

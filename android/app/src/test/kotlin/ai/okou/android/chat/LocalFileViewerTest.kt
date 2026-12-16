@@ -34,6 +34,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -47,9 +48,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -1219,6 +1222,78 @@ internal class LocalFileViewerTest {
             releaseCheck.countDown()
             compose.waitUntilExactlyOneExists(hasText(previewUnavailable), 5_000)
             compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+        } finally {
+            releaseCheck.countDown()
+        }
+    }
+
+    @Test
+    fun localFileViewerSavesAfterStateRestorationWhileVerificationIsStillLoading() {
+        val contents = "Saved while local file verification is loading"
+        val backingFile = File(temporary.root, "restored-note.txt").apply { writeText(contents) }
+        val blockCheck = AtomicBoolean(false)
+        val checkStarted = CountDownLatch(1)
+        val releaseCheck = CountDownLatch(1)
+        val stagedFile =
+            object : File(backingFile.path) {
+                override fun isFile(): Boolean {
+                    if (blockCheck.get()) {
+                        checkStarted.countDown()
+                        releaseCheck.await(5, TimeUnit.SECONDS)
+                    }
+                    return super.isFile()
+                }
+            }
+        val restoration = StateRestorationTester(compose)
+        val moreActions = compose.activity.getString(R.string.artifact_more_actions)
+        val saveLabel = compose.activity.getString(R.string.artifact_save)
+        val savedLabel = compose.activity.getString(R.string.artifact_saved)
+        try {
+            restoration.setContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    OkouTheme {
+                        LocalFileViewer(
+                            item =
+                                LocalFilePreviewItem(
+                                    accessKey = "restored-doc",
+                                    kind = LocalFilePreviewKind.Document,
+                                    filename = "restored-note.txt",
+                                    contentType = "text/plain",
+                                    size = backingFile.length(),
+                                    file = LocalFileState.Ready(stagedFile),
+                                ),
+                            wide = false,
+                            onBack = {},
+                        )
+                    }
+                }
+            }
+
+            compose.waitUntilExactlyOneExists(hasContentDescription(moreActions), 5_000)
+            compose.onNodeWithContentDescription(moreActions).performClick()
+            compose.waitUntilExactlyOneExists(hasText(saveLabel), 5_000)
+            compose.onNodeWithText(saveLabel).performClick()
+            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+
+            blockCheck.set(true)
+            restoration.emulateSavedInstanceStateRestore()
+            compose.waitUntil(5_000) { checkStarted.count == 0L }
+
+            val destination = Uri.parse("content://save-fixture/restored-note.txt")
+            val written = ByteArrayOutputStream()
+            shadowOf(compose.activity.contentResolver).registerOutputStream(destination, written)
+            compose.activityRule.scenario.onActivity { activity ->
+                assertTrue(
+                    activity.activityResultRegistry.dispatchResult(
+                        launch.requestCode,
+                        Activity.RESULT_OK,
+                        Intent().setData(destination),
+                    ),
+                )
+            }
+            compose.waitUntilExactlyOneExists(hasText(savedLabel), 5_000)
+            assertEquals(contents, written.toString(Charsets.UTF_8.name()))
         } finally {
             releaseCheck.countDown()
         }

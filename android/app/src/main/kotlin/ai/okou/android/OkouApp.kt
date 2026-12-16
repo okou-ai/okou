@@ -1942,6 +1942,7 @@ internal fun OkouApp(
             workflowConnectorVisit = workflowConnectorVisit,
             findVisit = findHost.visit,
             codeVisit = codeReading.visit,
+            draftPreviewVisit = composer?.draftPreviewVisit,
         )
 
     LaunchedEffect(pendingNotification?.destination?.id, chats) {
