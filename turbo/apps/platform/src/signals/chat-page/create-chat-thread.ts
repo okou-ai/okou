@@ -860,29 +860,33 @@ interface EventTreeRegistries {
   readonly imageLoads: ImageLoadRegistry;
 }
 
-function registerPeopleCardRef(
-  set: <T, Args extends unknown[]>(cmd: Command<T, Args>, ...args: Args) => T,
+function createPeopleCardRefRegistrar(
   cards: EventTreeRegistries,
-  block: Extract<CardDescriptorBlock, { type: "people-form" | "people-list" }>,
-): MarkdownCardRef {
-  if (block.type === "people-form") {
+): Command<
+  MarkdownCardRef,
+  [Extract<CardDescriptorBlock, { type: "people-form" | "people-list" }>]
+> {
+  return command(({ set }, block): MarkdownCardRef => {
+    if (block.type === "people-form") {
+      return {
+        kind: block.type,
+        signals: set(cards.peopleFormCardSignals.register$, block.descriptor),
+      };
+    }
     return {
       kind: block.type,
-      signals: set(cards.peopleFormCardSignals.register$, block.descriptor),
+      signals: set(cards.peopleListCardSignals.register$, block.descriptor),
     };
-  }
-  return {
-    kind: block.type,
-    signals: set(cards.peopleListCardSignals.register$, block.descriptor),
-  };
+  });
 }
 
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
+  const registerPeopleCardRef$ = createPeopleCardRefRegistrar(cards);
   return command(({ set }, block: CardDescriptorBlock): MarkdownCardRef => {
     if (block.type === "people-form" || block.type === "people-list") {
-      return registerPeopleCardRef(set, cards, block);
+      return set(registerPeopleCardRef$, block);
     }
     const { type: kind, descriptor } = block;
     switch (kind) {
