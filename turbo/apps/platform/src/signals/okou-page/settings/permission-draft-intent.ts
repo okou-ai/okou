@@ -2,7 +2,6 @@ import {
   permissionGrantTarget,
   supportsUnknownEndpoints,
 } from "../../user-permission-grants.ts";
-import { DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN } from "../../permission-allow/permission-grant-expiration.ts";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import {
   createFirewallMetadataPolicyResolver,
@@ -267,18 +266,6 @@ export function resolvePermissionDraftExpiration(
     if (category && draft.groupExpirations[category]) {
       return draft.groupExpirations[category];
     }
-  }
-  // Only a new tool allow gets the one-hour default. Preserve existing
-  // deadlines and inherited allows when editing a whole group.
-  const base = draft.resetPending
-    ? context.defaultResolver
-    : context.initialResolver;
-  if (
-    context.metadata.permissionType === "tool" &&
-    base.permission(permissionName) !== "allow" &&
-    resolvePermissionDraftPolicy(params) === "allow"
-  ) {
-    return DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
   }
   return undefined;
 }

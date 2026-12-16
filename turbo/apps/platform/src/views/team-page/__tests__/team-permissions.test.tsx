@@ -230,7 +230,7 @@ test.each([
   },
 );
 
-test("new tool grants show one hour and keep explicit Always choices for groups and individual tools", async () => {
+test("tool grants use the HTTP editor duration for groups and individual tools", async () => {
   const metadata = {
     ...permissionMetadataFixture(
       "gmail",
@@ -249,6 +249,8 @@ test("new tool grants show one hour and keep explicit Always choices for groups 
   const trash = permissionRow(dialog, "trash_message");
   click(policyButton(trash, "Allow"));
   click(policyButton(permissionRow(dialog, "create_filter"), "Allow"));
+  expect(allowDuration(dialog, "Write")).toHaveTextContent("Always");
+  await chooseAllowDuration(dialog, "Write", "Allow for 1h");
   expect(allowDuration(dialog, "Write")).toHaveTextContent("1h");
   await chooseAllowDuration(dialog, "Write", "Allow always");
   await chooseAllowDuration(trash, "trash_message", "Allow for 7d");
@@ -294,7 +296,7 @@ test("a filtered tool reset replaces all grants, including the hidden personal e
   click(dialogAction(dialog, "Restore"));
   const trash = permissionRow(dialog, "trash_message");
   click(policyButton(trash, "Allow"));
-  expect(allowDuration(trash, "trash_message")).toHaveTextContent("1h");
+  expect(allowDuration(trash, "trash_message")).toHaveTextContent("Always");
   click(dialogAction(dialog, "Apply"));
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).toBeNull();
@@ -305,9 +307,7 @@ test("a filtered tool reset replaces all grants, including the hidden personal e
       target: { kind: "builtin", connectorSlug: "gmail" },
       permissionType: "tool",
       mode: "replace",
-      grants: [
-        { permission: "trash_message", action: "allow", expiresIn: "1h" },
-      ],
+      grants: [{ permission: "trash_message", action: "allow" }],
     },
   ]);
 });

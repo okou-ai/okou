@@ -1511,7 +1511,18 @@ describe("Connector tool catalog promotion", () => {
       }),
       [400],
     );
-    const saved = await accept(grants.apply({ headers, body: change }), [200]);
+    const saved = await accept(
+      grants.apply({
+        headers,
+        body: {
+          ...change,
+          grants: [
+            { permission: "trash_message", action: "allow", expiresIn: "1h" },
+          ],
+        },
+      }),
+      [200],
+    );
     expect(saved.body.grants).toStrictEqual([
       {
         permission: "trash_message",
@@ -1542,20 +1553,9 @@ describe("Connector tool catalog promotion", () => {
     mockNow(changedAt + 3_600_000);
     expect((await read()).grants).toStrictEqual([]);
 
+    // A new durationless allow has the same meaning as in the HTTP editor.
     const permanent = await accept(
-      grants.apply({
-        headers,
-        body: {
-          ...change,
-          grants: [
-            {
-              permission: "trash_message",
-              action: "allow",
-              expiresIn: "always",
-            },
-          ],
-        },
-      }),
+      grants.apply({ headers, body: change }),
       [200],
     );
     expect(permanent.body.grants).toStrictEqual([

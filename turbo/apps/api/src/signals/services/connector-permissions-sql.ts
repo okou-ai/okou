@@ -109,9 +109,7 @@ export function connectorPermissionMutationSql(
       : sql`(org_id, user_id, custom_connector_id, permission) WHERE custom_connector_id IS NOT NULL`;
   const values = apply.grants.map((grant) => {
     const expiresAt = resolveGrantExpiresAt(
-      grant.action === "allow"
-        ? (grant.expiresIn ?? (tools ? "1h" : undefined))
-        : undefined,
+      grant.action === "allow" ? grant.expiresIn : undefined,
       timestamp,
     );
     return sql`(${owner.orgId}::text, ${owner.userId}::text, ${slug}::varchar, ${customId}::uuid,
