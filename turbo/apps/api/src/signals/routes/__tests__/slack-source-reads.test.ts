@@ -181,19 +181,26 @@ async function sourceRun(privateChat = false, ownInstallation = false) {
         },
       });
     }),
+    http.get("https://files.slack.com/*", ({ request }) => {
+      const id = new URL(request.url).pathname.split("/")[2];
+      if (!id) {
+        throw new Error("Missing Slack file ID");
+      }
+      binaryRequests.push(id);
+      if (
+        request.headers.get("authorization") !==
+        `Bearer xoxb-bdd-${home.teamId}`
+      ) {
+        return new HttpResponse(null, { status: 401 });
+      }
+      return HttpResponse.arrayBuffer(new TextEncoder().encode(bytes).buffer, {
+        headers: {
+          "content-type": "text/plain",
+          "content-length": String(bytes.length),
+        },
+      });
+    }),
   );
-  context.mocks.slack.fetchFile.mockImplementation((...args: unknown[]) => {
-    const [url] = args;
-    if (typeof url !== "string") {
-      throw new Error("Expected a Slack file download URL");
-    }
-    const id = new URL(url).pathname.split("/")[2];
-    if (!id) {
-      throw new Error("Expected a Slack file ID");
-    }
-    binaryRequests.push(id);
-    return Promise.resolve(new Response(bytes));
-  });
   const threadTs = `${Math.floor(now() / 1000)}.000001`;
   const execution = await owner.run(async () => {
     await integrations.postSlackEvent(workspace.slackWorkspaceId, {
@@ -306,6 +313,7 @@ test(
       downloads.download({ headers: session, query: { file_id: "F0SOURCE" } }),
       [404],
     );
+    expect(source.binaryRequests).toStrictEqual(["F0SOURCE"]);
   },
 );
 
