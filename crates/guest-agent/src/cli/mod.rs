@@ -21,7 +21,7 @@
 //! lifecycle. Each path retains ownership of its process, event delivery,
 //! heartbeat races, and child reaping until completion.
 
-pub(crate) mod antigravity;
+mod antigravity;
 mod bounded_event_delivery;
 mod child_env;
 pub(crate) mod child_exit_notifier;
@@ -47,7 +47,7 @@ mod event_delivery_budget_tests;
 mod exec_boundary;
 mod heartbeat_monitor;
 mod jsonl_result;
-pub(crate) mod line_reader;
+mod line_reader;
 mod live_context;
 mod message_event_delivery;
 mod native_child;
@@ -330,8 +330,6 @@ pub(super) struct CliRuntimeConfig<'a> {
     openai_model: Cow<'a, str>,
     codex_runtime_config: Option<CodexRuntimeConfig>,
     codex_oauth_mode: bool,
-    claude_oauth_mode: bool,
-    sandbox_subscription_usage: bool,
     claude_todo_list: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
@@ -429,13 +427,6 @@ impl<'a> CliRuntimeConfig<'a> {
             openai_model: Cow::Borrowed(user_env_value(&config.user_env, "OPENAI_MODEL")),
             codex_runtime_config,
             codex_oauth_mode: !user_env_value(&config.user_env, "CHATGPT_ACCOUNT_ID").is_empty(),
-            claude_oauth_mode: !user_env_value(&config.user_env, "CLAUDE_CODE_OAUTH_TOKEN")
-                .is_empty(),
-            sandbox_subscription_usage: config
-                .feature_flags
-                .get(crate::subscription_usage::SANDBOX_SUBSCRIPTION_USAGE_FEATURE_FLAG)
-                .copied()
-                == Some(true),
             claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
                 && config
                     .feature_flags
@@ -477,20 +468,6 @@ impl<'a> CliRuntimeConfig<'a> {
 
     fn codex_home(&self) -> &str {
         self.codex_home_dir.as_ref()
-    }
-
-    pub(super) fn should_trigger_codex_subscription_usage(&self) -> bool {
-        self.codex_oauth_mode
-            && self.sandbox_subscription_usage
-            && (!self.use_mock_codex || crate::subscription_usage::has_test_codex_binary_override())
-    }
-
-    pub(super) fn should_trigger_claude_subscription_usage(&self) -> bool {
-        matches!(self.framework, env::Framework::ClaudeCode)
-            && self.claude_oauth_mode
-            && self.sandbox_subscription_usage
-            && (!self.use_mock_claude
-                || crate::subscription_usage::has_test_claude_binary_override())
     }
 
     fn codex_startup_config_overrides(&self) -> Vec<String> {
@@ -1368,23 +1345,13 @@ async fn execute_cli_inner(
         )?)
     };
 
-    let claude_subscription_usage_trigger =
-        runtime.should_trigger_claude_subscription_usage().then(|| {
-            crate::subscription_usage::BackgroundUsageTrigger::start_claude(
-                workload_containment.cloned(),
-            )
-        });
-
     let mut heartbeat_failure = None;
     let mut user_cancellation_handled = false;
     let mut pi_user_cancelled = false;
     let mut jsonl_result = None;
     let mut post_result_cleanup_jsonl_result: Option<JsonlResultSummary> = None;
     let mut claude_background_agents_running = false;
-    // Keep the event loop inside an async block so early `?` returns from
-    // process-exit probes still await background usage probe cleanup.
-    let loop_result: Result<Result<(), AgentError>, AgentError> = async {
-        let event_result: Result<(), AgentError> = loop {
+    let event_result: Result<(), AgentError> = loop {
         tokio::select! {
             () = user_cancellation.cancelled(), if !user_cancellation_handled && exit_state.observed.is_none() => {
                 match exit_state.try_observe(
@@ -2041,14 +2008,6 @@ async fn execute_cli_inner(
             }
         }
     };
-        Ok(event_result)
-    }
-    .await;
-
-    if let Some(trigger) = claude_subscription_usage_trigger {
-        trigger.cancel_and_cleanup().await;
-    }
-    let event_result = loop_result?;
     drop(pi_rpc_response_tx);
     drop(pi_rpc_startup_tx);
     active_input_controller.close_terminal();

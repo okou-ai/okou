@@ -2023,16 +2023,10 @@ describe("Antigravity execution", () => {
   );
 
   it(
-    "admits antigravity:quota-summary and _sandboxSubscriptionUsage only when _sandboxSubscriptionUsage is enabled and quota cache is due",
+    "admits antigravity:quota-summary and _sandboxSubscriptionUsage whenever _sandboxSubscriptionUsage is enabled regardless of quota cache freshness",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, orgId, owner, provision } = prepareAntigravityMember();
-      // Leave quota cache empty at sign-in so the account starts due.
-      server.use(
-        http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, () => {
-          return HttpResponse.json({ error: "unavailable" }, { status: 503 });
-        }),
-      );
       await owner.run(async () => {
         await provision();
 
@@ -2042,7 +2036,7 @@ describe("Antigravity execution", () => {
           { [FeatureSwitchKey.ChatRunActivity]: false },
         );
 
-        // 1. Flag disabled: antigravity:quota-summary stays denied even though cache is empty.
+        // 1. Flag disabled: antigravity:quota-summary stays denied and featureFlags is omitted.
         const runOff = await fixture.sendChatRun(actor, {
           model: "gemini-4-neon",
           prompt: "Flag disabled run",
@@ -2068,20 +2062,20 @@ describe("Antigravity execution", () => {
           [200],
         );
 
-        // 2. Flag enabled while cache is empty (due): admit antigravity:quota-summary and set _sandboxSubscriptionUsage.
+        // 2. Flag enabled (even with a fresh sign-in quota cache): admit antigravity:quota-summary and set _sandboxSubscriptionUsage.
         await updateFeatureSwitchesForUser(
           context,
           { ...actor, orgId },
           { [FeatureSwitchKey.SandboxSubscriptionUsage]: true },
         );
-        const runDue = await fixture.sendChatRun(actor, {
+        const runOn = await fixture.sendChatRun(actor, {
           model: "gemini-4-neon",
-          prompt: "Flag enabled due run",
+          prompt: "Flag enabled run",
         });
-        const due = await fixture.runExecution(runDue.runId);
-        owner.rememberExecution(runDue.runId, due.execution.sandboxToken);
+        const on = await fixture.runExecution(runOn.runId);
+        owner.rememberExecution(runOn.runId, on.execution.sandboxToken);
         expect(
-          due.execution.networkPolicies?.["model-provider:antigravity"],
+          on.execution.networkPolicies?.["model-provider:antigravity"],
         ).toStrictEqual({
           allow: [
             "antigravity:cloud-code",
@@ -2095,7 +2089,7 @@ describe("Antigravity execution", () => {
           ask: [],
           unknownPolicy: "deny",
         });
-        expect(due.execution.featureFlags).toStrictEqual({
+        expect(on.execution.featureFlags).toStrictEqual({
           [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
         });
       });

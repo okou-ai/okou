@@ -78,12 +78,8 @@ export const ephemeralTaskTypeBindings = [
           port: ["Exact destination port, defaulting to 443."],
           methods: ["Allowed uppercase HTTP methods."],
           pathPrefixes: ["Allowed paths with component boundary matching."],
-          exactPaths: ["Allowed paths matched literally without descendants."],
           injectHeaders: ["Host-only headers injected into matched requests."],
           stripHeaders: ["Headers stripped from matched requests."],
-          captureResponseBody: [
-            "Whether the host proxy should capture a bounded UTF-8 response body for matched requests.",
-          ],
         },
       },
       {
@@ -111,9 +107,6 @@ export const ephemeralTaskTypeBindings = [
     rustModulePath: ["runners", "ephemeral_tasks"],
     rustTypeName: "Response",
     direction: "response",
-    fieldTypeOverrides: {
-      retryAfterSeconds: "u32",
-    },
     declarations: [
       {
         rustTypeName: "Response",
@@ -174,15 +167,6 @@ export const ephemeralTaskTypeBindings = [
           method: ["Matched HTTP method."],
           path: ["Request path, without query."],
           status: ["Observed HTTP status, or null without a response."],
-          retryAfterSeconds: [
-            "Optional bounded Retry-After delay in whole seconds observed on 429 or 503 responses.",
-          ],
-          responseBody: [
-            "Optional bounded UTF-8 response body captured when the matched rule opted in.",
-          ],
-          responseBodyTruncated: [
-            "Whether response body capture was omitted because the response exceeded capture bounds, failed decoding, or ended incomplete.",
-          ],
         },
       },
     ],

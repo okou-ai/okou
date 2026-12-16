@@ -7,7 +7,7 @@ import { array, object, string } from "zod";
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
-import { awaitWithSignal, onRejection, safeJsonParse, settle } from "../utils";
+import { awaitWithSignal, onRejection, settle } from "../utils";
 
 interface CodexExpiryOwner {
   readonly orgId: string;
@@ -176,26 +176,6 @@ function extractEarliestFutureResetCreditExpiry(
   return expiresAt;
 }
 
-export function parseCodexResetCreditDetailsJson(
-  rawJson: string,
-  nowMs: number = now(),
-):
-  | { readonly ok: true; readonly expiresAt: Date | null }
-  | { readonly ok: false } {
-  const raw = safeJsonParse(rawJson);
-  const parsed = detailsSchema.safeParse(raw);
-  if (!parsed.success) {
-    return { ok: false };
-  }
-  return {
-    ok: true,
-    expiresAt: extractEarliestFutureResetCreditExpiry(
-      parsed.data.credits,
-      nowMs,
-    ),
-  };
-}
-
 async function fetchDetails(args: Credentials, signal: AbortSignal) {
   const response = await accept(
     fetch(DETAILS_URL, {
@@ -339,45 +319,6 @@ export function prepareCodexResetCreditExpiryRead(
   return readerForEntry(cache, key, entry);
 }
 
-interface EphemeralResetCreditDetailsObservation {
-  readonly status: number | null;
-  readonly retryAfterSeconds?: number;
-}
-
-interface EphemeralResetCreditAfterDispatchInput {
-  readonly excludeDetails: boolean;
-  readonly availableCount?: number | null;
-  readonly egressObservation?: EphemeralResetCreditDetailsObservation | null;
-  readonly detailsObserved?: boolean;
-  readonly parsedExpiresAt?: Date | null;
-}
-
-function applyNonOkDetailsObservation(
-  entry: Entry,
-  observation: EphemeralResetCreditDetailsObservation,
-): boolean {
-  if (observation.status === 200) {
-    return false;
-  }
-  if (observation.status === 429) {
-    const retryMs =
-      observation.retryAfterSeconds !== undefined &&
-      observation.retryAfterSeconds > 0
-        ? observation.retryAfterSeconds * 1000
-        : COOLDOWN_MS;
-    entry.cooldownUntil = now() + retryMs;
-    record("rate_limited");
-    return true;
-  }
-  if (observation.status === 503 || observation.status === 401) {
-    entry.cooldownUntil = now() + COOLDOWN_MS;
-    record(observation.status === 503 ? "unavailable" : "unauthorized");
-    return true;
-  }
-  record("unexpected_failure");
-  return true;
-}
-
 function createEntrySession(
   cache: Map<string, Entry>,
   key: string,
@@ -407,80 +348,6 @@ function createEntrySession(
     }
   };
   return { current, cachedValue, syncCredentials };
-}
-
-/** Coordinate warm-instance reset-credit expiry caching and upstream cooldowns
- * across EphemeralTask launches for one winning DB-claimed Codex account read. */
-export function prepareCodexEphemeralResetCreditExpiry(
-  expiryOwner: CodexExpiryOwner,
-  account: {
-    readonly id: string;
-    readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
-  },
-) {
-  const { cache, key, entry } = acquireEntry(expiryOwner, account);
-  const { current, cachedValue, syncCredentials } = createEntrySession(
-    cache,
-    key,
-    entry,
-  );
-
-  return {
-    beforeDispatch(args: Credentials): { readonly excludeDetails: boolean } {
-      if (!current()) {
-        return { excludeDetails: true };
-      }
-      syncCredentials(args);
-      const nowMs = now();
-      if (entry.cooldownUntil > nowMs) {
-        record("cooldown");
-        return { excludeDetails: true };
-      }
-      if (
-        entry.trustedUntil > nowMs &&
-        (entry.expiresAt === null || entry.expiresAt.getTime() > nowMs)
-      ) {
-        record("cached");
-        return { excludeDetails: true };
-      }
-      return { excludeDetails: false };
-    },
-
-    afterDispatch(input: EphemeralResetCreditAfterDispatchInput): Date | null {
-      if (!current()) {
-        return null;
-      }
-      if (input.availableCount === 0) {
-        entry.expiresAt = null;
-        entry.trustedUntil = 0;
-      }
-      const observation = input.egressObservation;
-      if (observation && applyNonOkDetailsObservation(entry, observation)) {
-        return null;
-      }
-      if (input.availableCount === 0) {
-        if (observation?.status === 200) {
-          record(input.detailsObserved ? "success" : "unexpected_failure");
-        }
-        return null;
-      }
-      if (input.excludeDetails) {
-        return cachedValue();
-      }
-      if (input.detailsObserved) {
-        const candidate = input.parsedExpiresAt ?? null;
-        entry.expiresAt =
-          candidate && candidate.getTime() > now() ? candidate : null;
-        entry.trustedUntil = now() + TTL_MS;
-        record("success");
-        return entry.expiresAt;
-      }
-      if (observation || (input.availableCount ?? 0) > 0) {
-        record("unexpected_failure");
-      }
-      return null;
-    },
-  };
 }
 
 function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {

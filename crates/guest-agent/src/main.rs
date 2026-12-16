@@ -103,9 +103,6 @@ fn helper_exit_code_from_args() -> Option<i32> {
             }
             Some(guest_agent::ephemeral_exec::run_from_stdio())
         }
-        guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_COMMAND => {
-            Some(guest_agent::subscription_usage::run_from_args(args))
-        }
         "recover-disk-space" => {
             let filesystem = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
                 Some("home") => guest_contracts::disk_cleanup::DiskCleanupFilesystem::Home,

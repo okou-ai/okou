@@ -102,43 +102,6 @@ async fn enforces_framing_authority_generation_and_prefight_before_intake() {
         400
     );
 
-    for invalid_rule in [
-        json!({"scheme": "https", "host": "chatgpt.com", "methods": ["GET"]}),
-        json!({"scheme": "https", "host": "chatgpt.com", "methods": ["GET"], "pathPrefixes": []}),
-        json!({"scheme": "https", "host": "chatgpt.com", "methods": ["GET"], "exactPaths": []}),
-        json!({
-            "scheme": "https", "host": "chatgpt.com", "methods": ["GET"],
-            "exactPaths": ["/backend-api/wham/../usage"],
-        }),
-    ] {
-        let mut bad_egress = payload();
-        bad_egress["egress"] = json!({"rules": [invalid_rule]});
-        assert_eq!(
-            request(&ingress.socket, &ingress.post(&bad_egress)).await.0,
-            400
-        );
-    }
-    let mut exact_only = payload();
-    exact_only["egress"] = json!({"rules": [{
-        "scheme": "https",
-        "host": "chatgpt.com",
-        "methods": ["GET"],
-        "exactPaths": ["/backend-api/wham/usage"],
-        "injectHeaders": {"Authorization": "Bearer fixture", "ChatGPT-Account-Id": "acct-1"},
-        "stripHeaders": ["cookie"],
-    }]});
-    let raw_exact = ingress.post(&exact_only);
-    let exact_response = request(&ingress.socket, &raw_exact);
-    tokio::pin!(exact_response);
-    let exact_status = tokio::select! {
-        (status, _, _) = &mut exact_response => status,
-        submission = ingress.rx.recv() => {
-            assert!(submission.unwrap().reply.send(TaskOutcome::Busy).is_ok());
-            exact_response.await.0
-        }
-    };
-    assert_eq!(exact_status, 429);
-
     let mut oversized = payload();
     oversized["workload"]["files"] = json!([{
         "path": "config", "contentBase64": "A".repeat(64 * 1024), "mode": 0o600,
@@ -248,18 +211,7 @@ async fn reports_task_outcomes_with_no_store_for_results() {
     let completed = json!({
         "taskId": TASK_ID, "status": "timed_out", "exitCode": null,
         "stdout": "result", "stderr": "", "stdoutTruncated": false, "stderrTruncated": true,
-        "files": [],
-        "egress": {
-            "requests": [{
-                "host": "chatgpt.com",
-                "method": "GET",
-                "path": "/backend-api/wham/rate-limit-reset-credits",
-                "status": 429,
-                "retryAfterSeconds": 120
-            }],
-            "requestsTruncated": false,
-            "deniedCount": 0
-        }
+        "files": [], "egress": null,
     });
     for (outcome, expected_status) in [
         (

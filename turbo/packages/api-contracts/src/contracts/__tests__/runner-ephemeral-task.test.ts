@@ -43,56 +43,12 @@ describe("Runner ephemeral task contracts", () => {
     expect(ephemeralEgressRuleSchema.safeParse(rule).success).toBe(true);
     expect(
       ephemeralEgressRuleSchema.safeParse({
-        scheme: "https",
-        host: "chatgpt.com",
-        methods: ["GET"],
-        exactPaths: ["/backend-api/wham/usage"],
-      }).success,
-    ).toBe(true);
-    expect(
-      ephemeralEgressRuleSchema.safeParse({
-        scheme: "https",
-        host: "chatgpt.com",
-        methods: ["GET"],
-        pathPrefixes: ["/v1/usage"],
-        exactPaths: ["/backend-api/wham/usage"],
-      }).success,
-    ).toBe(true);
-    expect(
-      ephemeralEgressRuleSchema.safeParse({
-        scheme: "https",
-        host: "chatgpt.com",
-        methods: ["GET"],
-      }).success,
-    ).toBe(false);
-    expect(
-      ephemeralEgressRuleSchema.safeParse({
-        scheme: "https",
-        host: "chatgpt.com",
-        methods: ["GET"],
-        exactPaths: [],
-      }).success,
-    ).toBe(false);
-    expect(
-      ephemeralEgressRuleSchema.safeParse({
         ...rule,
         injectHeaders: { Authorization: "x".repeat(8193) },
       }).success,
     ).toBe(false);
     expect(
       ephemeralEgressRuleSchema.safeParse({ ...rule, extra: true }).success,
-    ).toBe(false);
-    expect(
-      ephemeralEgressRuleSchema.safeParse({
-        ...rule,
-        captureResponseBody: true,
-      }).success,
-    ).toBe(true);
-    expect(
-      ephemeralEgressRuleSchema.safeParse({
-        ...rule,
-        captureResponseBody: "yes",
-      }).success,
     ).toBe(false);
     expect(
       ephemeralTaskRequestSchema.safeParse({
@@ -143,61 +99,6 @@ describe("Runner ephemeral task contracts", () => {
     expect(ephemeralEgressObservationSchema.parse(observation)).toEqual(
       observation,
     );
-    expect(
-      ephemeralEgressObservationSchema.parse({
-        ...observation,
-        status: 429,
-        retryAfterSeconds: 120,
-      }),
-    ).toEqual({
-      ...observation,
-      status: 429,
-      retryAfterSeconds: 120,
-    });
-    for (const [retryAfterSeconds, success] of [
-      [0, true],
-      [86_400, true],
-      [-1, false],
-      [86_401, false],
-      [1.5, false],
-    ] as const) {
-      expect(
-        ephemeralEgressObservationSchema.safeParse({
-          ...observation,
-          status: 429,
-          retryAfterSeconds,
-        }).success,
-      ).toBe(success);
-    }
-    expect(
-      ephemeralEgressObservationSchema.parse({
-        ...observation,
-        status: 200,
-        responseBody: "x".repeat(16 * 1024),
-      }),
-    ).toEqual({
-      ...observation,
-      status: 200,
-      responseBody: "x".repeat(16 * 1024),
-    });
-    expect(
-      ephemeralEgressObservationSchema.safeParse({
-        ...observation,
-        status: 200,
-        responseBody: "x".repeat(16 * 1024 + 1),
-      }).success,
-    ).toBe(false);
-    expect(
-      ephemeralEgressObservationSchema.parse({
-        ...observation,
-        status: 200,
-        responseBodyTruncated: true,
-      }),
-    ).toEqual({
-      ...observation,
-      status: 200,
-      responseBodyTruncated: true,
-    });
     expect(
       ephemeralTaskResponseSchema.parse({
         ...response,

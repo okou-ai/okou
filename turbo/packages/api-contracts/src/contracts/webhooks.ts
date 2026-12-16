@@ -1140,7 +1140,6 @@ const webhookSubscriptionUsageBodySchema = object({
     "codex_usage",
     "antigravity_load_code_assist",
     "antigravity_quota_summary",
-    "claude_code_usage",
   ]),
   observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
   httpStatus: number().int().min(100).max(599),

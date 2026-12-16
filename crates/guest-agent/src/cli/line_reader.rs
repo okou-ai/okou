@@ -35,7 +35,7 @@ where
 }
 
 #[derive(Debug)]
-pub(crate) enum BoundedLineError {
+pub(super) enum BoundedLineError {
     Io(io::Error),
     TooLong,
     InvalidUtf8 {
@@ -87,7 +87,7 @@ where
 /// The LF terminator is excluded from `max_line_bytes`. A preceding CR counts
 /// toward the limit and is removed only after an LF-terminated record is
 /// accepted. EOF-terminated records preserve all accumulated bytes.
-pub(crate) async fn read_bounded_utf8_line<R>(
+pub(super) async fn read_bounded_utf8_line<R>(
     reader: &mut R,
     partial_line: &mut Vec<u8>,
     max_line_bytes: usize,

@@ -1,9 +1,5 @@
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { command } from "ccstate";
 
 import {
@@ -26,7 +22,6 @@ import {
   prepareCodexResetCreditExpiryRead,
 } from "./codex-reset-credit-expiry.service";
 import { usageAuthRetryAfterMs } from "./subscription-usage-cache";
-import { refreshPersonalModelProviderSubscriptionUsage$ } from "./model-provider-subscription-usage.service";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
 import { settle, throwIfAbort } from "../utils";
@@ -64,37 +59,27 @@ const importCodexAccount$ = command(
     signal: AbortSignal,
   ) => {
     const { input, parsed, invalidateExpiry } = args;
-    const useEphemeral = isFeatureEnabled(
-      FeatureSwitchKey.SandboxSubscriptionUsage,
-      input.featureSwitchContext,
-    );
-    let usageMetadata: Awaited<
-      ReturnType<typeof fetchCodexUsageMetadata>
-    > | null = null;
-    let usageAuthRejected = false;
-    if (!useEphemeral) {
-      const usageResult = await settle(
-        fetchCodexUsageMetadata(
-          {
-            accessToken: parsed.accessToken,
-            accountId: parsed.accountId,
-            idToken: parsed.idToken,
-            readResetCreditExpiry: prepareCodexResetCreditExpiryRead(
-              { orgId: input.orgId, userId: input.userId },
-              "connect",
-            ),
-          },
-          signal,
-        ),
+    const usageResult = await settle(
+      fetchCodexUsageMetadata(
+        {
+          accessToken: parsed.accessToken,
+          accountId: parsed.accountId,
+          idToken: parsed.idToken,
+          readResetCreditExpiry: prepareCodexResetCreditExpiryRead(
+            { orgId: input.orgId, userId: input.userId },
+            "connect",
+          ),
+        },
         signal,
-      );
-      signal.throwIfAborted();
-      usageMetadata = usageResult.ok ? usageResult.value : null;
-      usageAuthRejected =
-        !usageResult.ok &&
-        isCodexUsageRequestError(usageResult.error) &&
-        usageResult.error.status === 401;
-    }
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    const usageMetadata = usageResult.ok ? usageResult.value : null;
+    const usageAuthRejected =
+      !usageResult.ok &&
+      isCodexUsageRequestError(usageResult.error) &&
+      usageResult.error.status === 401;
 
     const upserted = await set(
       upsertPersonalModelProviderAccount$,
@@ -138,38 +123,7 @@ const importCodexAccount$ = command(
       }
       return upserted;
     }
-    if (!useEphemeral) {
-      return upserted;
-    }
-    const refreshed = await settle(
-      set(
-        refreshPersonalModelProviderSubscriptionUsage$,
-        {
-          orgId: input.orgId,
-          userId: input.userId,
-          accountId: upserted.provider.id,
-          forceRefresh: false,
-          featureSwitchContext: input.featureSwitchContext,
-        },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!refreshed.ok) {
-      L.warn("failed to refresh codex subscription usage after bind", {
-        error: refreshed.error,
-        orgId: input.orgId,
-        userId: input.userId,
-        modelProviderAccountId: upserted.provider.id,
-      });
-    }
-    const refreshedProvider = refreshed.ok
-      ? refreshed.value.modelProviders[0]
-      : undefined;
-    return refreshedProvider
-      ? { ...upserted, provider: refreshedProvider }
-      : upserted;
+    return upserted;
   },
 );
 
