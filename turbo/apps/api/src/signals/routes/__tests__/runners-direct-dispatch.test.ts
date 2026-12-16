@@ -25,7 +25,7 @@ import {
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { infer as zInfer } from "zod";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
@@ -39,7 +39,6 @@ import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { withRunnerDispatchTransport } from "../../external/runner-dispatch-transport";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { cliAuthRoutes } from "../cli-auth";
@@ -58,6 +57,7 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { mockR2BundleSigning } from "./helpers/execution-content-bundle";
+import { holdDownloadSigning } from "./helpers/hold-download-signing";
 import { createRouteMocks } from "./helpers/route-test";
 
 type DispatchEnvelope = zInfer<typeof runnerDispatchEnvelopeSchema>;
@@ -609,38 +609,40 @@ function acceptedResponse(dispatch: CapturedDispatch): Response {
 }
 
 describe("Direct Runner dispatch", () => {
-  it("uses capacity when a queued follow-up loses its preference before dispatch", async () => {
-    const setup = await setupDispatchWorkspace();
-    const previous = await setup.registry.registerRunner({ maxConcurrent: 1 });
-    const { threadId } = await setup.sendPrompt({ prompt: "Start a run" });
-    await flushWaitUntilForTest();
-    const first = setup.registry.latestAccepted(0).envelope.executionContext;
-    const tracked = setup.tracker.track(
-      setup.actor,
-      first.runId,
-      first.sandboxToken,
-    );
-    await setup.sendPrompt({ threadId, prompt: "Queue the next run" });
-    await flushWaitUntilForTest();
-    const available = await setup.registry.registerRunner({
-      maxConcurrent: 8,
-      totalVcpu: 32,
-      totalMemoryMb: 65_536,
-    });
+  it.each([
+    { delayMs: 1900, target: "previous" },
+    { delayMs: 2100, target: "higher-capacity" },
+  ] as const)(
+    "sends the queued follow-up to the $target Runner after $delayMs ms of preparation",
+    async ({ delayMs, target }) => {
+      const setup = await setupDispatchWorkspace();
+      const previous = await setup.registry.registerRunner({
+        maxConcurrent: 1,
+      });
+      const { threadId } = await setup.sendPrompt({ prompt: "Start a run" });
+      await flushWaitUntilForTest();
+      const first = setup.registry.latestAccepted(0).envelope.executionContext;
+      const tracked = setup.tracker.track(
+        setup.actor,
+        first.runId,
+        first.sandboxToken,
+      );
+      // Give the follow-up a new bundle that needs a download signature.
+      await bdd.updatePersonalInstructions(
+        setup.actor,
+        `Follow-up instructions ${randomUUID()}`,
+      );
+      await setup.sendPrompt({ threadId, prompt: "Queue the next run" });
+      await flushWaitUntilForTest();
+      const higherCapacity = await setup.registry.registerRunner({
+        maxConcurrent: 8,
+        totalVcpu: 32,
+        totalMemoryMb: 65_536,
+      });
 
-    const completedAt = now();
-    mockNow(completedAt);
-    const warmed = new Set<string>();
-    const transport = {
-      request: fetch,
-      warmOrigin(origin: string) {
-        warmed.add(origin);
-        // The queued Run's context finishes after its routing window.
-        mockNow(completedAt + 2100);
-        return undefined;
-      },
-    };
-    await withRunnerDispatchTransport(transport, async () => {
+      const completedAt = now();
+      mockNow(completedAt);
+      const signing = holdDownloadSigning(context);
       await accept(
         webhooksAgentCompleteApi.complete({
           headers: { authorization: `Bearer ${first.sandboxToken}` },
@@ -649,18 +651,33 @@ describe("Direct Runner dispatch", () => {
         [200],
       );
       tracked.done = true;
+      await signing.waitForPending();
+      // Completion also sends the indicator. Wait for the queued prompt's own Run.
+      const queuedRunId = await vi.waitUntil(async () => {
+        const [, runId] = await setup.readThreadPromptRunIds(threadId);
+        return runId;
+      });
+      expect((await setup.readRunOutcome(threadId, queuedRunId)).status).toBe(
+        "pending",
+      );
+      mockNow(completedAt + delayMs);
+      signing.release();
       await flushWaitUntilForTest();
-    });
 
-    const next = setup.registry.latestAccepted(1);
-    const followUp = next.envelope.executionContext;
-    setup.tracker.track(setup.actor, followUp.runId, followUp.sandboxToken);
-    expect(warmed).toContain(`https://${previous.hostname}`);
-    expect(next.runnerId).toBe(available.runnerId);
-    expect((await setup.readRunOutcome(threadId, followUp.runId)).status).toBe(
-      "running",
-    );
-  });
+      const followUp =
+        setup.registry.latestAccepted(1).envelope.executionContext;
+      setup.tracker.track(setup.actor, followUp.runId, followUp.sandboxToken);
+      expect(followUp.runId).toBe(queuedRunId);
+      const recipients = setup.registry.allDispatches.map((post) => {
+        return post.runnerId;
+      });
+      const expected = target === "previous" ? previous : higherCapacity;
+      expect(recipients).toStrictEqual([previous.runnerId, expected.runnerId]);
+      expect((await setup.readRunOutcome(threadId, queuedRunId)).status).toBe(
+        "running",
+      );
+    },
+  );
 
   it.each(["HOME", "HOMEPATH"])(
     "runners-direct-dispatch-007 persists signing failure with a profile under %s and releases admission before another Run",
