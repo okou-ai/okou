@@ -272,12 +272,14 @@ private fun VoiceUploadFailure(
         val style = MaterialTheme.typography.bodySmall
         val timeStyle = MaterialTheme.typography.labelLarge
         val measurer = rememberTextMeasurer()
-        val width = measurer.measure(status, style, softWrap = false).size.width
+        fun statusWidth(text: String) = measurer.measure(text, style, softWrap = false).size.width
+        val label =
+            if (clip.canRetryUpload && statusWidth(status) > constraints.maxWidth) retry else status
         val timeWidth = measurer.measure(duration, timeStyle, softWrap = false).size.width
         val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
-        val showTime = width + timeWidth + gap <= constraints.maxWidth
+        val showTime = statusWidth(label) + timeWidth + gap <= constraints.maxWidth
         Text(
-            if (clip.canRetryUpload && width > constraints.maxWidth) retry else status,
+            label,
             style = style,
             color = MaterialTheme.colorScheme.error,
             maxLines = 2,

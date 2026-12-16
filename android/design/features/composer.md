@@ -132,8 +132,9 @@ from ordinary file parts and draft attachments. Apply the [attachment upload
 and skip rules](#attachments) to recordings too. Show the inline retry action
 in the waveform area, keeping the play, To text and delete buttons in place.
 Keep the row height stable through upload, failure and retry. In a narrow
-space keep the retry action readable and announce the full status. If the
-local recording is unavailable, do not offer a retry with missing audio.
+space keep the retry action readable and announce the full status. Keep
+the duration visible when it fits next to the action. If the local recording
+is unavailable, do not offer a retry with missing audio.
 An upload failure ends a release-to-send gesture. Retrying the upload does
 not send the message. Never restore a pending gesture or automatically resume recording.
 Keep synced recordings playable on re-entry. Dictation accepts WAV segments
@@ -635,9 +636,8 @@ otherwise sendable content and failed or unreadable attachments, Send
 opens the shared confirmation `Skip attachments that didn’t upload?`.
 List the count and filenames and explain removal from this draft. Identify
 recordings as voice messages with their position among clips when there
-are several. Use
-14/20sp supporting text, 8dp
-before the list and 20dp start inset. Wrap names and scroll body as one
+are several. Use 14/20sp supporting text, 8dp before the list and a 20dp
+start inset. Wrap names and scroll body as one
 unit. `Return to editing` restores inputs, selection, scroll, IME and Send
 focus. `Continue sending` submits eligible content and removes the skipped
 items. Bind confirmation to the draft and exact files. If either

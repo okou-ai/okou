@@ -157,7 +157,7 @@ internal class ChatDraftAttachmentLayoutTest {
                 key = java.util.UUID.randomUUID().toString(),
                 filename = "voice.wav",
                 contentType = "audio/wav",
-                size = 32044L,
+                size = (VoiceHeaderBytes + VoiceBytesPerSecond).toLong(),
                 staged = true,
                 voice = true,
             )
@@ -186,7 +186,7 @@ internal class ChatDraftAttachmentLayoutTest {
                     LocalVoicePlayback provides playback,
                 ) {
                     OkouTheme {
-                        Box(Modifier.width(if (narrow.value) 280.dp else 360.dp).testTag("clips")) {
+                        Box(Modifier.width(if (narrow.value) 320.dp else 360.dp).testTag("clips")) {
                             VoiceDrafts(input, model, listOf(current.value), true) {}
                         }
                     }
@@ -195,6 +195,7 @@ internal class ChatDraftAttachmentLayoutTest {
             fun bounds() =
                 listOf(
                         compose.onNodeWithTag("clips"),
+                        compose.onNodeWithText("01 s", useUnmergedTree = true),
                         compose.onNodeWithContentDescription("Play voice message"),
                         compose.onNodeWithContentDescription("To text"),
                         compose.onNodeWithContentDescription("Delete voice draft"),
@@ -212,10 +213,7 @@ internal class ChatDraftAttachmentLayoutTest {
             narrow.value = true
             val ready = bounds()
             current.value = clip.copy(failure = AttachmentFailure.UploadFailed)
-            compose
-                .onNodeWithText("Try again", substring = true)
-                .assertIsDisplayed()
-                .assertHasClickAction()
+            compose.onNodeWithText("Try again").assertIsDisplayed().assertHasClickAction()
             assertEquals(ready, bounds())
         }
     }
