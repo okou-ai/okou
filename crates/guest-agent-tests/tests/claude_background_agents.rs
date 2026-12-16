@@ -20,10 +20,6 @@ async fn background_agent_waits_for_session_idle_within_the_original_cap()
         );
     }
     let mut runtime = common::guest_runtime_from_process_env()?;
-    runtime
-        .config
-        .feature_flags
-        .insert("claudeBackgroundTasks".to_string(), true);
     let agents = json!({"type":"system","subtype":"background_tasks_changed",
         "tasks":[{"task_type":"local_agent","task_id":"a"}]});
     let other = json!({"type":"system","subtype":"background_tasks_changed",

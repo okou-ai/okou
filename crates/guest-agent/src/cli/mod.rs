@@ -333,7 +333,6 @@ pub(super) struct CliRuntimeConfig<'a> {
     claude_oauth_mode: bool,
     sandbox_subscription_usage: bool,
     claude_todo_list: bool,
-    claude_background_tasks: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
     reasoning_effort: Option<&'a str>,
@@ -437,8 +436,6 @@ impl<'a> CliRuntimeConfig<'a> {
                 .get(crate::subscription_usage::SANDBOX_SUBSCRIPTION_USAGE_FEATURE_FLAG)
                 .copied()
                 == Some(true),
-            claude_background_tasks: matches!(config.framework, env::Framework::ClaudeCode)
-                && config.feature_flags.get("claudeBackgroundTasks") == Some(&true),
             claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
                 && config
                     .feature_flags
@@ -1141,7 +1138,7 @@ async fn execute_cli_inner(
     // version is baked into the rootfs image.
     child_env_values.extend([
         (
-            if runtime.claude_background_tasks {
+            if runtime.framework == env::Framework::ClaudeCode {
                 "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
             } else {
                 "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
@@ -1606,7 +1603,7 @@ async fn execute_cli_inner(
                             }
                             let claude_system_event = runtime.framework == env::Framework::ClaudeCode
                                 && event.get("type").and_then(serde_json::Value::as_str) == Some("system");
-                            if runtime.claude_background_tasks && claude_system_event {
+                            if claude_system_event {
                                 if event.get("subtype").and_then(serde_json::Value::as_str) == Some("session_state_changed") {
                                     if event.get("state").and_then(serde_json::Value::as_str) == Some("idle") {
                                         termination_runtime.resume_quiet_timeout(termination_deadline.as_mut());

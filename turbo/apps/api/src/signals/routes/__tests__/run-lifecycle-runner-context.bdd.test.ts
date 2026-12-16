@@ -1174,7 +1174,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-021 switches Claude background tasks and live progress independently",
+    "run-lifecycle-runner-context.bdd-021 asks the runner for live progress only while the feature is enabled",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -1186,15 +1186,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(
         firstRun.execution.featureFlags?.[FeatureSwitchKey.CodexLiveProgress],
       ).toBeUndefined();
-      expect(
-        firstRun.execution.featureFlags?.[
-          FeatureSwitchKey.ClaudeBackgroundTasks
-        ],
-      ).toBeTruthy();
 
       await setFeatureSwitches(setup.actor, {
         [FeatureSwitchKey.CodexLiveProgress]: true,
-        [FeatureSwitchKey.ClaudeBackgroundTasks]: false,
       });
 
       const secondRun = await setup.launchChatRun(setup.actor, {
@@ -1204,11 +1198,6 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       expect(
         secondRun.execution.featureFlags?.[FeatureSwitchKey.CodexLiveProgress],
       ).toBeTruthy();
-      expect(
-        secondRun.execution.featureFlags?.[
-          FeatureSwitchKey.ClaudeBackgroundTasks
-        ],
-      ).toBeUndefined();
     },
   );
 

@@ -26,7 +26,6 @@ export interface AdmittedExecutionFacts {
   readonly featureFlags: {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
     readonly [FeatureSwitchKey.SandboxSubscriptionUsage]: boolean;
-    readonly [FeatureSwitchKey.ClaudeBackgroundTasks]: boolean;
     readonly [FeatureSwitchKey.CodexLiveProgress]: boolean;
   };
   readonly nodeAccess: boolean;

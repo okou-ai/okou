@@ -112,10 +112,6 @@ export function buildExecutionContext(args: {
     ...(sandboxSubscriptionUsage
       ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }
       : {}),
-    ...(runnerContext.cliAgentType === "claude-code" &&
-    preparedFeatureFlags[FeatureSwitchKey.ClaudeBackgroundTasks]
-      ? { [FeatureSwitchKey.ClaudeBackgroundTasks]: true }
-      : {}),
     ...(preparedFeatureFlags[FeatureSwitchKey.CodexLiveProgress]
       ? { [FeatureSwitchKey.CodexLiveProgress]: true }
       : {}),
