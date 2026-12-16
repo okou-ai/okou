@@ -24,7 +24,7 @@
 mod antigravity;
 mod bounded_event_delivery;
 mod child_env;
-pub(crate) mod child_exit_notifier;
+mod child_exit_notifier;
 mod claude;
 mod claude_input;
 mod claude_live_progress;
@@ -57,7 +57,7 @@ mod native_stdio;
 mod pi_preparation_timing;
 mod pi_rpc;
 mod pi_startup;
-pub(crate) mod process_group;
+mod process_group;
 mod provider_event_normalization;
 mod reasoning_effort;
 mod record_labels;

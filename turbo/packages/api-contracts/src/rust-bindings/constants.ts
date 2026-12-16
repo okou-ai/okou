@@ -77,7 +77,6 @@ import {
   RUNNER_DISPATCH_MAX_BODY_BYTES,
   RUNNER_DISPATCH_MAX_VALIDITY_MS,
 } from "../contracts/runner-dispatch";
-import { RUNNER_EPHEMERAL_TASK_MAX_BODY_BYTES } from "../contracts/runner-ephemeral-task";
 
 export type RustConstantValue =
   | {
@@ -209,7 +208,6 @@ export const rustConstantBindings = [
       ["DEFAULT_PROFILE_ROOTFS_DISK_MB", DEFAULT_RUNNER_PROFILE_ROOTFS_DISK_MB],
       ["DEFAULT_PROFILE_HOME_DISK_MB", DEFAULT_RUNNER_PROFILE_HOME_DISK_MB],
       ["DISPATCH_MAX_BODY_BYTES", RUNNER_DISPATCH_MAX_BODY_BYTES],
-      ["EPHEMERAL_TASK_MAX_BODY_BYTES", RUNNER_EPHEMERAL_TASK_MAX_BODY_BYTES],
       ["DISPATCH_MAX_VALIDITY_MS", RUNNER_DISPATCH_MAX_VALIDITY_MS],
     ] as const
   ).map(([name, value]) => {

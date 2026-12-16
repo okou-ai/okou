@@ -141,8 +141,6 @@ mod content_hash;
 pub mod control;
 pub mod disk_cleanup;
 pub mod env;
-#[cfg(target_os = "linux")]
-pub mod ephemeral_exec;
 pub mod error;
 pub mod events;
 pub mod failure_diagnostics;

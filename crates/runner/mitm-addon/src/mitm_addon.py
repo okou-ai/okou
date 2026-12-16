@@ -19,7 +19,6 @@ from typing import Literal, NoReturn
 
 from mitmproxy import connection, ctx, http, tcp, tls
 from mitmproxy.addonmanager import Loader
-from mitmproxy.proxy import layer
 
 import addon_process_logging
 
@@ -58,7 +57,6 @@ import connector_diagnostics
 import connector_intent
 import custom_http
 import data_router
-import ephemeral_registry
 import firewall_auth_config
 import flow_metadata
 import flow_metadata_keys as metadata_keys
@@ -246,33 +244,12 @@ def configure(updated: set[str]) -> None:
         )
 
 
-class _EphemeralTransportAdmission:
-    @staticmethod
-    def next_layer(data: layer.NextLayer) -> None:
-        upstream_admission.handle_next_layer(data)
-
-    @staticmethod
-    def tls_clienthello(data: tls.ClientHelloData) -> None:
-        admission = upstream_admission.tls_admission_for_client(data.context.client)
-        if admission is not None and admission.ephemeral_registration is not None:
-            # Let the HTTP policy authorize the method and path before dialing.
-            data.establish_server_tls_first = False
-
-
-_ephemeral_transport_admission: _EphemeralTransportAdmission | None = None
 _runner_control: runner_control.ControlServer | None = None
 _registry_control: registry_control.RegistryControl | None = None
 
 
 def running() -> None:
-    global _ephemeral_transport_admission, _runner_control, _registry_control
-
-    # The default ScriptLoader runs before NextLayer and TlsConfig. The
-    # transport policy needs the decisions from both native addons.
-    if _ephemeral_transport_admission is None:
-        admission = _EphemeralTransportAdmission()
-        ctx.master.addons.add(admission)
-        _ephemeral_transport_admission = admission
+    global _runner_control, _registry_control
 
     control_dir = ctx.options.okou_control_socket_dir
     usage_state_id = ctx.options.okou_usage_state_id
@@ -290,7 +267,6 @@ def running() -> None:
             usage_state_id,
             registry_owner,
             runner_flush_lifecycle.DeliveryControl(),
-            ephemeral_owner=ephemeral_registry.registry,
             usage_snapshot=run_usage.snapshot,
             # Native server maps are replaced, and is_running only reads each
             # instance's published listener state. No policy work runs here.
@@ -677,140 +653,6 @@ def _mark_local_requestheaders_response(flow: http.HTTPFlow) -> None:
     header_auth_response.mark(flow)
 
 
-_EPHEMERAL_OBSERVATION = "_ephemeral_observation"
-_HTTP_SWITCHING_PROTOCOLS = 101
-_MAX_EPHEMERAL_REQUEST_BODY_BYTES = 1024 * 1024
-_MAX_EPHEMERAL_ADMITTED_REQUESTS = 16
-_MAX_EPHEMERAL_ADMITTED_BODY_BYTES = 8 * 1024 * 1024
-_ephemeral_body_budget = request_body_admission.RequestBodyAdmissionBudget(
-    metadata_key=metadata_keys.EPHEMERAL_BODY_ADMISSION,
-    negative_size_message="ephemeral request body size cannot be negative",
-    already_attached_message="ephemeral request-body admission is already attached",
-)
-
-
-def _ephemeral_classification(
-    flow: http.HTTPFlow,
-) -> request_classification.EphemeralClassification | None:
-    return request_classification.classify_ephemeral_request(
-        flow, upstream_admission.tls_admission_for_client(flow.client_conn)
-    )
-
-
-def _deny_ephemeral_request(
-    flow: http.HTTPFlow, entry: ephemeral_registry.Entry | None, reason: str
-) -> None:
-    if entry is not None:
-        ephemeral_registry.registry.deny(entry)
-    flow.response = http_local_responses.make_local_json_response(
-        flow, 403, {"error": "ephemeral_denied", "reason": reason}
-    )
-
-
-def _prepare_ephemeral_requestheaders(
-    flow: http.HTTPFlow,
-    classification: request_classification.EphemeralClassification,
-    *,
-    request_end_stream: bool | None,
-) -> None:
-    # Request-phase authorization checks the live registration and trailers
-    # before native forwarding or credential injection.
-    flow.request.stream = False
-    if flow.error is not None:
-        return
-    if isinstance(classification, request_classification.EphemeralDenied):
-        reason = classification.reason
-    else:
-        body_check = request_body_admission.check_request_headers(
-            flow,
-            request_end_stream=request_end_stream,
-            max_body_bytes=_MAX_EPHEMERAL_REQUEST_BODY_BYTES,
-            method_allows_missing_content_length=True,
-        )
-        if body_check.kind == "too_large":
-            reason = "request_body_too_large"
-        elif body_check.kind == "length_required":
-            reason = "request_body_length_required"
-        elif request_end_stream is True:
-            return
-        else:
-            try:
-                admission = _ephemeral_body_budget.reserve(
-                    body_check.observed_size,
-                    max_admitted_count=_MAX_EPHEMERAL_ADMITTED_REQUESTS,
-                    max_admitted_body_bytes=_MAX_EPHEMERAL_ADMITTED_BODY_BYTES,
-                )
-            except (
-                request_body_admission.RequestBodyAdmissionCountSaturatedError,
-                request_body_admission.RequestBodyAdmissionByteSaturatedError,
-            ):
-                reason = "request_body_admission_saturated"
-            else:
-                admission.transfer_to_flow(flow)
-                return
-
-    _deny_ephemeral_request(flow, classification.entry, reason)
-    _mark_local_requestheaders_response(flow)
-
-
-def http_connect(flow: http.HTTPFlow) -> None:
-    if (classification := _ephemeral_classification(flow)) is not None:
-        _deny_ephemeral_request(flow, classification.entry, "tunnel_denied")
-
-
-def _handle_ephemeral_request(
-    flow: http.HTTPFlow, classification: request_classification.EphemeralClassification
-) -> None:
-    if isinstance(classification, request_classification.EphemeralDenied):
-        _deny_ephemeral_request(flow, classification.entry, classification.reason)
-        return
-    entry = classification.entry
-    rule = classification.rule
-    flow.metadata[metadata_keys.TRUSTED_AUTHORITY_HOST] = rule.host
-    if not upstream_admission.ensure_bound_destination(
-        flow, kind="ephemeral", api_url=get_api_url()
-    ):
-        _deny_ephemeral_request(flow, entry, "upstream_destination_unbound")
-        return
-
-    allowed, index = ephemeral_registry.registry.admit(
-        entry, rule.host, flow.request.method, classification.path
-    )
-    if not allowed:
-        _deny_ephemeral_request(flow, entry, "registration_inactive")
-        return
-    if index is not None:
-        flow.metadata[_EPHEMERAL_OBSERVATION] = (entry.client_ip, entry.registration, index)
-
-    # Native HTTP acquisition uses request.host, including when it creates a
-    # different Server than the one seen in ClientHello. Keep validated wire
-    # authority separate from the canonical destination used to acquire TLS.
-    authority = flow.request.authority
-    fields = flow.request.headers.fields
-    flow.request.host = rule.host
-    flow.request.authority = authority
-    removed = rule.strip_headers | {name for name, _ in rule.inject_headers}
-    if rule.inject_headers:
-        # Guest Connection directives cannot nominate injected credentials
-        # as hop-by-hop or influence the upstream connection.
-        removed |= {b"connection", b"proxy-connection"}
-    flow.request.headers.fields = (
-        *((name, value) for name, value in fields if name.lower() not in removed),
-        *rule.inject_headers,
-    )
-
-
-def _finish_ephemeral_http(flow: http.HTTPFlow) -> None:
-    _ephemeral_body_budget.release_from_flow(flow)
-    observation = flow.metadata.pop(_EPHEMERAL_OBSERVATION, None)
-    if observation is not None and flow.response is not None:
-        client_ip, registration, index = observation
-        ephemeral_registry.registry.finish(
-            client_ip, registration, index, flow.response.status_code
-        )
-    header_auth_response.take(flow)
-
-
 def requestheaders(flow: http.HTTPFlow) -> Awaitable[None] | None:
     try:
         return _requestheaders(flow)
@@ -839,11 +681,6 @@ def _requestheaders(flow: http.HTTPFlow) -> Awaitable[None] | None:
         )
         flow.metadata[_REQUEST_HEADERS_TERMINATED] = True
         flow.kill()
-        return None
-
-    ephemeral = _ephemeral_classification(flow)
-    if ephemeral is not None:
-        _prepare_ephemeral_requestheaders(flow, ephemeral, request_end_stream=request_end_stream)
         return None
 
     codex_model_catalog_cache.capture_and_strip_prefetch_marker(flow)
@@ -1835,12 +1672,6 @@ async def request(flow: http.HTTPFlow) -> None:
     `request_classification.classify_request()`, which owns the canonical decision
     order. This hook dispatches the current-state result.
     """
-    ephemeral = _ephemeral_classification(flow)
-    if ephemeral is not None:
-        if flow.response is None and flow.error is None:
-            _handle_ephemeral_request(flow, ephemeral)
-        return
-
     if flow.metadata.get(_REQUEST_HEADERS_TERMINATED):
         managed_openrouter.release_from_flow(flow)
         _release_early_request_preparation(flow)
@@ -1875,9 +1706,6 @@ async def request(flow: http.HTTPFlow) -> None:
             http_local_responses.block_authority_validation_error(flow, error)
             return
         classification = _request_classification_for_flow(flow)
-        if isinstance(classification, request_classification.EphemeralClassification):
-            _handle_ephemeral_request(flow, classification)
-            return
         if (
             classification.kind != "firewall_allow"
             or not firewall_auth_config.auth_base_from_config(
@@ -2058,13 +1886,6 @@ async def request(flow: http.HTTPFlow) -> None:
 
 def responseheaders(flow: http.HTTPFlow) -> None:
     """Install response stream buffering and incremental body parsers."""
-    if request_classification.EPHEMERAL_FLOW in flow.metadata:
-        if flow.response is not None:
-            if flow.response.status_code == _HTTP_SWITCHING_PROTOCOLS:
-                flow.kill()
-            else:
-                flow.response.stream = True
-        return
     codex_model_catalog_cache.observe_authenticated_models_etag(flow)
     catalog = codex_model_catalog_cache.handle_response_headers(flow)
     if catalog == "stop":
@@ -2142,9 +1963,6 @@ async def responseinspection(flow: http.HTTPFlow) -> None:
 
 
 def response(flow: http.HTTPFlow) -> Awaitable[None] | None:
-    if request_classification.EPHEMERAL_FLOW in flow.metadata:
-        _finish_ephemeral_http(flow)
-        return None
     return _run_http_terminal_hook(flow, response_hook=True)
 
 
@@ -2347,9 +2165,6 @@ def _finish_response_handling(
 
 
 def error(flow: http.HTTPFlow) -> Awaitable[None] | None:
-    if request_classification.EPHEMERAL_FLOW in flow.metadata:
-        _finish_ephemeral_http(flow)
-        return None
     websocket_inspection.release(flow)
     return _run_http_terminal_hook(flow, response_hook=False)
 
@@ -2463,12 +2278,9 @@ def done():
     Catalog validation and SigV4 hashing close admission and join their bounded
     off-loop work.
     """
-    global _ephemeral_transport_admission, _runner_control, _registry_control
+    global _runner_control, _registry_control
 
     try:
-        if _ephemeral_transport_admission is not None:
-            ctx.master.addons.remove(_ephemeral_transport_admission)
-            _ephemeral_transport_admission = None
         if _registry_control is not None:
             _registry_control.close()
             _registry_control = None
@@ -2509,16 +2321,6 @@ def tcp_start(flow: tcp.TCPFlow) -> None:
     The delegated contract includes its no-op outcomes and fail-closed flow killing before TCP
     logging metadata is installed.
     """
-    entry = upstream_admission.ephemeral_entry_for_client(flow.client_conn)
-    admission = upstream_admission.tls_admission_for_client(flow.client_conn)
-    if entry is not None or (
-        admission is not None and admission.ephemeral_registration is not None
-    ):
-        if entry is not None:
-            ephemeral_registry.registry.deny(entry)
-        flow.server_conn.error = "ephemeral egress denied"
-        flow.kill()
-        return
     tcp_logging.start(flow, registry_path=get_registry_path())
 
 
@@ -2548,7 +2350,6 @@ addons = [
     server_connect_error,
     tls_clienthello,
     client_disconnected,
-    http_connect,
     request,
     responseheaders,
     responseinspection,
