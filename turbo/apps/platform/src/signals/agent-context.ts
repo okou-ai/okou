@@ -1,4 +1,7 @@
-import { LIVE_PROGRESS_REQUEST } from "@okouai/core/node-tunnel/agent-context";
+import {
+  LIVE_PROGRESS_REQUEST,
+  RUN_ACTIVITY_REQUEST,
+} from "@okouai/core/node-tunnel/agent-context";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
@@ -23,6 +26,7 @@ async function readContext(
   issued: { authorization: NodeTunnelTicket; grant: NodeTunnelPipeGrant },
   signal: AbortSignal,
   progress: boolean,
+  activity: boolean,
   update: (snapshot: LiveRunDiagnostics) => void,
 ) {
   const session = await openRelayTunnel({
@@ -38,15 +42,22 @@ async function readContext(
   signal.addEventListener("abort", close, { once: true });
   const consume = async () => {
     const stream = await session.openStream("svc:agent", { signal });
-    if (progress) {
+    if (progress || activity) {
       const writer = stream.writable.getWriter();
-      await writer.write(Uint8Array.of(LIVE_PROGRESS_REQUEST)).finally(() => {
-        writer.releaseLock();
-      });
+      await writer
+        .write(
+          Uint8Array.of(
+            activity ? RUN_ACTIVITY_REQUEST : LIVE_PROGRESS_REQUEST,
+          ),
+        )
+        .finally(() => {
+          writer.releaseLock();
+        });
     }
     const reader = stream.readable.getReader();
     const decoder = new TextDecoder();
     let pending = "";
+    let latest: LiveRunDiagnostics = {};
     while (!signal.aborted) {
       const { done, value } = await reader.read();
       signal.throwIfAborted();
@@ -66,11 +77,19 @@ async function readContext(
         }
         const frame: unknown = JSON.parse(line);
         const snapshot = liveRunDiagnosticsSchema.parse(frame);
-        if (!progress) {
+        // Panel frames and native diagnostics have independent cadences.
+        if (snapshot.panel && activity) {
+          latest = { ...latest, panel: snapshot.panel };
+          update(latest);
+          continue;
+        }
+        delete snapshot.panel;
+        if (!progress && !activity) {
           delete snapshot.subagents;
           delete snapshot.plan;
         }
-        update(snapshot);
+        latest = { ...snapshot, panel: latest.panel };
+        update(latest);
       }
     }
   };
@@ -85,6 +104,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
   const session$ = state<{
     runId: string;
     frame: Frame | Promise<Frame>;
+    activity: boolean;
   } | null>(null);
   const pinned$ = state<string | null>(null);
   const target$ = computed((get) => {
@@ -120,15 +140,17 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
       set(close$);
       return;
     }
-    if (get(session$)?.runId === runId) {
+    const activity = get(pinned$) === runId;
+    const current = get(session$);
+    if (current?.runId === runId && current.activity === activity) {
       return;
     }
     const signal = set(reset$);
     const first = createDeferredPromise<Frame>(signal);
-    set(session$, { runId, frame: first.promise });
+    set(session$, { runId, activity, frame: first.promise });
     const publish = (frame: Frame) => {
       if (first.settled()) {
-        set(session$, { runId, frame });
+        set(session$, { runId, activity, frame });
       } else {
         first.resolve(frame);
       }
@@ -159,8 +181,8 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           await readContext(
             response.body,
             signal,
-            flags[FeatureSwitchKey.AgentLiveProgress] ||
-              flags[FeatureSwitchKey.ChatRunActivity],
+            flags[FeatureSwitchKey.AgentLiveProgress],
+            activity,
             (value) => {
               if (!signal.aborted && get(target$) === runId) {
                 misses = 0;

@@ -1,4 +1,4 @@
-import type { ActivitySummaryResponse } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
+import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { useGet, useLoadable, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -146,7 +146,7 @@ function ActivityTasks({
   tasks,
   truncated,
 }: {
-  readonly tasks: NonNullable<ActivitySummaryResponse["panel"]>["tasks"];
+  readonly tasks: NonNullable<LiveRunDiagnostics["panel"]>["tasks"];
   readonly truncated: boolean;
 }) {
   const { t } = useTranslation();

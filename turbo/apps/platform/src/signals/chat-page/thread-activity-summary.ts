@@ -18,7 +18,7 @@ const REQUEST_INTERVAL_MS = 15_000;
 
 export interface ThinkingSummaries extends Pick<
   ActivitySummaryResponse,
-  "runId" | "panel"
+  "runId"
 > {
   readonly messages: readonly ThinkingMessage[];
 }
@@ -28,15 +28,24 @@ function createThinkingSummaryDemand(
   currentActiveRunId$: Computed<string | null>,
   chatEvents$: Computed<ChatEvent[]>,
 ) {
+  // The live publisher owns the wide panel. Suspend the legacy indicator
+  // subscription while the same run is served over svc:agent.
   const observer$ = state<string | null>(null);
+  const reconcile$ = state<(() => void) | null>(null);
+  const legacyRunId$ = computed((get) => {
+    const id = get(currentActiveRunId$);
+    return id === get(observer$) ? null : id;
+  });
   const observe$ = command(
     ({ set, get }, runId: string, signal: AbortSignal) => {
       set(observer$, runId);
+      get(reconcile$)?.();
       signal.addEventListener(
         "abort",
         () => {
           if (get(observer$) === runId) {
             set(observer$, null);
+            get(reconcile$)?.();
           }
         },
         { once: true },
@@ -70,9 +79,25 @@ function createThinkingSummaryDemand(
   );
   const subscription = createActiveRunSubscription(
     chatEvents$,
-    currentActiveRunId$,
+    legacyRunId$,
     refreshRunSummary$,
   );
+  const subscribe$ = command(({ get, set }, signal: AbortSignal) => {
+    const reconcile = set(subscription.subscribe$, signal);
+    set(reconcile$, () => {
+      return reconcile;
+    });
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (get(reconcile$) === reconcile) {
+          set(reconcile$, null);
+        }
+      },
+      { once: true },
+    );
+    return reconcile;
+  });
   const runId$ = subscription.runId$;
   const demandSummaries$ = computed(async (get) => {
     get(reloadVersion$);
@@ -84,7 +109,6 @@ function createThinkingSummaryDemand(
       get(apiClient$)(chatThreadActivitySummaryContract).summarize({
         params: { id: threadId },
         body: { runId },
-        ...(get(observer$) === runId ? { query: { panel: "1" as const } } : {}),
       }),
       [200, 401, 403, 404],
       undefined,
@@ -106,7 +130,7 @@ function createThinkingSummaryDemand(
   return {
     observe$,
     demandSummaries$,
-    subscribe$: subscription.subscribe$,
+    subscribe$,
   };
 }
 

@@ -1,31 +1,20 @@
-import { activityPanelSchema } from "@okouai/api-contracts/validators/chat-thread-activity-summary";
+import type { ActivityCursor } from "@okouai/api-contracts/validators/run-diagnostics";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { chatEvents } from "@okouai/db/schema/chat-event";
+import { activityExcerpt } from "../../lib/run-activity";
+import { resolveRunnerControlTarget } from "../external/runner-control";
+import { fetchRunnerActivitySnapshot } from "./chat-activity-summary.service";
+import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
+import { projectUserMessage } from "./chat-user-message.service";
 import { AUTO_RUN_KEY_VENDOR } from "@okouai/core/auto-run-model";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
 import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
 import { command } from "ccstate";
-import { eq } from "drizzle-orm";
-import { number, object, string, uuid } from "zod";
+import { and, eq } from "drizzle-orm";
+import { object, string, uuid } from "zod";
 import { generateActivityTasks } from "../external/activity-tasks";
 import { db$ } from "../external/db";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
-
-// Only the transient active-run cache contains this envelope. Old plain-text
-// summaries stay readable and the public message format stays unchanged.
-const prefix = "okou.run-activity.v1:";
-const cacheSchema = object({
-  panel: activityPanelSchema,
-  sequence: number().int(),
-  index: number().int(),
-});
-export function readActivityPanel(summary: string | null) {
-  if (!summary?.startsWith(prefix)) {
-    return null;
-  }
-  return (
-    cacheSchema.safeParse(safeJsonParse(summary.slice(prefix.length))).data ??
-    null
-  );
-}
 
 const toolInput = object({
   command: string().optional(),
@@ -140,19 +129,14 @@ function evidence(entries: RunActivityEntries) {
   });
 }
 
-export const summarizePanel$ = command(
+const tasks$ = command(
   async (
     { get },
     goal: string,
     entries: RunActivityEntries,
-    summary: string | null,
+    previous: ActivityCursor | undefined,
     signal: AbortSignal,
   ) => {
-    const last = entries.at(-1);
-    if (!last) {
-      return null;
-    }
-    const previous = readActivityPanel(summary);
     const [key] = await get(db$)
       .select({ key: builtInModelKeys.apiKey })
       .from(builtInModelKeys)
@@ -164,7 +148,11 @@ export const summarizePanel$ = command(
     }
     const boundary =
       entries.findIndex((e) => {
-        return e.sequence === previous?.sequence && e.index === previous.index;
+        return (
+          !!previous?.revision &&
+          e.sequence === previous.sequence &&
+          e.index === previous.index
+        );
       }) + 1;
     const start = Math.max(0, boundary - 8);
     const events = evidence(entries.slice(start));
@@ -181,16 +169,105 @@ export const summarizePanel$ = command(
       ),
     );
     signal.throwIfAborted();
-    if (!result.ok || !result.value) {
+    return result.ok ? result.value : null;
+  },
+);
+
+export const readSandboxActivity$ = command(
+  async (
+    { get, set },
+    identity: { runId: string; userId: string; orgId: string },
+    {
+      previous,
+      nativePlan,
+    }: { previous?: ActivityCursor; nativePlan: boolean },
+    signal: AbortSignal,
+  ) => {
+    const run = activeAgentRuns;
+    const [row] = await get(db$)
+      .select({
+        runnerId: run.runnerId,
+        hostname: run.runnerHostname,
+        heartbeatGeneration: run.runnerHeartbeatGeneration,
+        group: run.runnerGroup,
+        message: canonicalChatEventUserMessage(),
+      })
+      .from(run)
+      .innerJoin(
+        chatEvents,
+        and(
+          eq(chatEvents.id, run.runId),
+          eq(chatEvents.chatThreadId, run.chatThreadId),
+        ),
+      )
+      .where(
+        and(
+          eq(run.runId, identity.runId),
+          eq(run.orgId, identity.orgId),
+          eq(run.userId, identity.userId),
+          eq(run.status, "running"),
+        ),
+      );
+    signal.throwIfAborted();
+    const target = row?.group?.startsWith("vm0/")
+      ? resolveRunnerControlTarget(row)
+      : null;
+    if (!target || !row) {
       return null;
     }
-    const panel = {
-      tasks: result.value,
-      ...resources(entries, previous?.panel.connectors ?? []),
-    };
-    return (
-      prefix +
-      JSON.stringify({ panel, sequence: last.sequence, index: last.index })
+    const snapshot = await fetchRunnerActivitySnapshot(
+      identity.runId,
+      target,
+      signal,
+    );
+    const last = snapshot?.entries.at(-1);
+    if (!snapshot || !last) {
+      return null;
+    }
+    if (
+      previous?.revision === snapshot.revision &&
+      (nativePlan || previous.panel.tasks.length)
+    ) {
+      return null;
+    }
+    const tasks = nativePlan
+      ? []
+      : await set(
+          tasks$,
+          activityExcerpt(
+            row.message
+              ? projectUserMessage(row.message).agentPrompt.trim()
+              : "",
+          ),
+          snapshot.entries,
+          previous,
+          signal,
+        );
+    return nextCursor(
+      snapshot.revision,
+      snapshot.entries,
+      last,
+      previous,
+      tasks,
     );
   },
 );
+
+function nextCursor(
+  revision: string,
+  entries: RunActivityEntries,
+  last: RunActivityEntries[number],
+  previous: ActivityCursor | undefined,
+  tasks: ActivityCursor["panel"]["tasks"] | null,
+): ActivityCursor {
+  // Keep resources live on model failure without advancing the event cursor.
+  return {
+    revision: tasks ? revision : (previous?.revision ?? ""),
+    sequence: tasks ? last.sequence : (previous?.sequence ?? 0),
+    index: tasks ? last.index : (previous?.index ?? 0),
+    panel: {
+      tasks: tasks ?? previous?.panel.tasks ?? [],
+      ...resources(entries, previous?.panel.connectors ?? []),
+    },
+  };
+}

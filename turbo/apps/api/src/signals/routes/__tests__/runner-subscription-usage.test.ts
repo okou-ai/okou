@@ -1112,6 +1112,7 @@ async function setupAntigravityRunEnvironment(options: {
   await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
   await setFeatureSwitches(actor, {
     [FeatureSwitchKey.GeminiAntigravity]: true,
+    [FeatureSwitchKey.ChatRunActivity]: false,
     [FeatureSwitchKey.SandboxSubscriptionUsage]:
       options.enableSandboxSubscriptionUsage,
   });
@@ -1772,6 +1773,7 @@ async function setupClaudeRunEnvironment(options: {
   });
   await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
   await setFeatureSwitches(actor, {
+    [FeatureSwitchKey.ChatRunActivity]: false,
     [FeatureSwitchKey.SandboxSubscriptionUsage]:
       options.enableSandboxSubscriptionUsage,
   });

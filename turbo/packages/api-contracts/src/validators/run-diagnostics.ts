@@ -1,6 +1,7 @@
 import {
   array,
   boolean,
+  uuid,
   enum as enumeration,
   number,
   string,
@@ -83,9 +84,32 @@ export const liveProgressSchema = object({
     .optional(),
 }).strict();
 
+const task = object({
+  id: string().regex(/^[a-z0-9_-]{1,48}$/u),
+  label: string().trim().min(1).max(160),
+  status: enumeration(["pending", "inProgress", "completed", "failed"]),
+}).strict();
+export const activityTasksSchema = array(task).min(1).max(6);
+
+export const activityPanelSchema = object({
+  tasks: array(task).max(6),
+  connectors: array(string().max(64)).max(32),
+  connections: array(uuid()).max(16),
+}).strict();
+
+// The cursor stays with the publisher. Only the panel is sent to viewers.
+export const activityCursorSchema = object({
+  revision: string().max(128),
+  sequence: count,
+  index: count,
+  panel: activityPanelSchema,
+}).strict();
+export type ActivityCursor = Infer<typeof activityCursorSchema>;
+
 // Live data is never accepted by the completion webhook or persisted.
 export const liveRunDiagnosticsSchema = runDiagnosticsSchema.extend({
   ...liveProgressSchema.partial().shape,
+  panel: activityPanelSchema.optional(),
   liveRates: object({
     tps: array(number().nonnegative()).length(30),
     averageTtftMs: count.optional(),

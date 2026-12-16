@@ -1,5 +1,5 @@
 import { accept } from "@okouai/connectors/accept";
-import { activityTasksSchema } from "@okouai/api-contracts/validators/chat-thread-activity-summary";
+import { activityTasksSchema } from "@okouai/api-contracts/validators/run-diagnostics";
 import { array, object, string } from "zod";
 import { readBoundedResponseText, safeJsonParse } from "../utils";
 

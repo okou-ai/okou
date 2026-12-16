@@ -1,4 +1,8 @@
-import { LIVE_PROGRESS_REQUEST } from "@okouai/core/node-tunnel/agent-context";
+import { createActivityPublisher } from "./activity-publisher";
+import {
+  LIVE_PROGRESS_REQUEST,
+  RUN_ACTIVITY_REQUEST,
+} from "@okouai/core/node-tunnel/agent-context";
 import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
 import { once } from "node:events";
 import { createConnection, createServer } from "node:net";
@@ -39,6 +43,9 @@ export async function publishSandbox(
   const lifetime = new AbortController();
   const signal = AbortSignal.any([parent, lifetime.signal]);
   const source = options.context;
+  const subscribe = createActivityPublisher(() => {
+    return source?.hasPlan() ?? false;
+  });
   let contextKey: string | undefined;
   const server = source
     ? createServer((socket) => {
@@ -55,7 +62,15 @@ export async function publishSandbox(
         socket.once("readable", () => {
           const first: unknown = socket.read(1);
           if (!Buffer.isBuffer(first)) return;
-          progress = first[0] === LIVE_PROGRESS_REQUEST;
+          const activity = first[0] === RUN_ACTIVITY_REQUEST;
+          progress = activity || first[0] === LIVE_PROGRESS_REQUEST;
+          if (activity) {
+            subscribe(streamSignal, (panel) => {
+              if (socket.writable && !socket.writableNeedDrain) {
+                socket.write(JSON.stringify({ panel }) + "\n");
+              }
+            });
+          }
           if (first[0] !== PI_CONTROL_REQUEST) {
             socket.resume();
             return;

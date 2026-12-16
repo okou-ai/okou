@@ -1,3 +1,5 @@
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import { sandboxNodeRoutes } from "../sandbox-node";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
@@ -44,6 +46,9 @@ describe("thread activity summary", () => {
   const context = testContext();
   const webhooks = createWebhookCallbackApi(context);
   const fixture = createChatEventsFixture(context);
+  const sandbox = setupAppWithRoutes({ context, routes: sandboxNodeRoutes })(
+    nodeTunnelContract,
+  );
   const summaryClient = setupAppWithRoutes({
     context,
     routes: chatThreadActivitySummaryRoutes,
@@ -169,10 +174,14 @@ describe("thread activity summary", () => {
     ];
     const requests: string[] = [];
     const connectionId = randomUUID();
+    let ready = false;
     server.use(
       http.get(
         `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
         () => {
+          if (!ready) {
+            return HttpResponse.json({ revision: "empty", entries: [] });
+          }
           return HttpResponse.json({
             revision: "live-panel",
             entries: [
@@ -226,28 +235,49 @@ describe("thread activity summary", () => {
         },
       ),
     );
-    const response = await accept(
-      summaryClient.summarize({
-        params: { id: run.threadId },
-        query: { panel: "1" },
-        headers: fixture.sessionHeaders(run.actor),
-        body: { runId: run.runId },
-      }),
+    const headers = {
+      authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
+    };
+    const body = { nativePlan: false };
+    const empty = await accept(
+      sandbox.sandboxActivity({ headers, body }),
       [200],
     );
-    expect(response.body.panel).toStrictEqual({
+    expect(empty.body.current).toBeNull();
+    expect(requests).toHaveLength(0);
+    ready = true;
+    const response = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    const current = response.body.current;
+    expect(current?.panel).toStrictEqual({
       tasks,
       connectors: ["Slack", "GitHub"],
       connections: [connectionId],
     });
     expect(requests[0]).toContain("deepseek/deepseek-v4.1-flash-1214");
     expect(requests[0]).not.toContain("private-pattern");
-    const regular = await requestSummary(run.actor, run.threadId, run.runId);
-    expect(regular.body).toStrictEqual({
-      runId: run.runId,
-      status: "available",
-      messages: [{ id: "search", text: "Check release notes" }],
-    });
+    const unchanged = await accept(
+      sandbox.sandboxActivity({
+        headers,
+        body: { ...body, previous: current ?? undefined },
+      }),
+      [200],
+    );
+    expect(unchanged.body.current).toBeNull();
+    const native = await accept(
+      sandbox.sandboxActivity({ headers, body: { nativePlan: true } }),
+      [200],
+    );
+    expect(native.body.current?.panel.tasks).toStrictEqual([]);
+    await accept(
+      sandbox.sandboxActivity({
+        headers: fixture.sessionHeaders(run.actor),
+        body,
+      }),
+      [403, 401],
+    );
     expect(requests).toHaveLength(1);
   });
 

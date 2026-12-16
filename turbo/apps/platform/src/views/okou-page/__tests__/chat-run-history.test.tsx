@@ -1,6 +1,5 @@
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
-import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import {
   billingPlanCapabilities,
@@ -860,31 +859,6 @@ test("wide chat follows the active plan and run files until the pane narrows or 
       nextCursor: null,
     });
   });
-  context.mocks.api(
-    chatThreadActivitySummaryContract.summarize,
-    ({ query, respond }) => {
-      return respond(200, {
-        runId: run,
-        status: "available",
-        messages: [],
-        ...(query?.panel
-          ? {
-              panel: {
-                tasks: [
-                  {
-                    id: "research",
-                    label: "Review source data",
-                    status: "inProgress" as const,
-                  },
-                ],
-                connectors: ["Slack"],
-                connections: [],
-              },
-            }
-          : {}),
-      });
-    },
-  );
   await setupPage({
     context,
     path: RUN_PATH,
@@ -896,10 +870,19 @@ test("wide chat follows the active plan and run files until the pane narrows or 
   );
   await rail.findByText("Collect launch data");
   await rail.findByText("launch.xlsx");
+  const send = await stream.promise;
+  send({
+    panel: {
+      tasks: [
+        { id: "research", label: "Review source data", status: "inProgress" },
+      ],
+      connectors: ["Slack"],
+      connections: [],
+    },
+  });
   await rail.findByText("Slack");
   expect(rail.queryByText("old.xlsx")).toBeNull();
   expect(rail.queryByText("Review source data")).toBeNull();
-  const send = await stream.promise;
   send({ plan: { steps: [], truncated: false } });
   await rail.findByText("Review source data");
   width.mockReturnValue(1100);

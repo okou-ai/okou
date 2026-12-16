@@ -81,8 +81,7 @@ export function createRunActivity(
       return null;
     }
     const panel$ = computed(async (get) => {
-      const result = await get(activity.thinkingSummaries$);
-      return result?.runId === runId ? result.panel : undefined;
+      return (await get(diagnostics.frame$))?.panel;
     });
     const devices$ = computed(async (get) => {
       const ids = (await get(panel$))?.connections;
