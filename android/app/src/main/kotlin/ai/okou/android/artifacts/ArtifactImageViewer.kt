@@ -12,6 +12,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageMotion
 import ai.okou.android.WorkspacePageTransition
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -411,7 +412,7 @@ internal fun ImageViewerToolbar(
     ) {
         Box(Modifier.width(if (wide) 100.dp else 48.dp)) {
             ImageViewerButton(
-                R.drawable.ic_arrow_back,
+                UiR.drawable.ic_arrow_back,
                 backLabel,
                 onBack,
                 modifier = startupBackFocus?.run { Modifier.restoreOnMount() } ?: Modifier,

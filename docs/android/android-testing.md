@@ -161,9 +161,18 @@ installed—does not replace full verification or required CI
 ## Saved-State Boundaries
 
 Exercise the actual Activity save path. Debug saves use the shared
-`SavedStatePolicy` budget after Jetpack provider collection, so long-editor and
-navigation/recreation tests exercise the same check. Do not add independent
-per-feature byte thresholds or treat a supported Saver type as proof of size.
+`SavedStatePolicy` budget after Jetpack provider collection across `:app`, `:core:ui`, and
+future `:feature:*` modules, so long-editor and navigation/recreation tests exercise the same
+check. Keep raw saveable APIs inside the explicit per-module boundary files listed in
+`android/scripts/check-saved-state.py` (`SavedUiState.kt` in `:app`, `CoreUiSavedState.kt` in
+`:core:ui`). Do not add independent per-feature byte thresholds or treat a supported Saver type
+as proof of size.
+
+For multi-module localized resources, keep each translatable string present across all 12
+supported `values*` locale directories in its owning module (`:core:ui` for shared UI chrome,
+`:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
+modules. Run `:core:ui:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
+`LocalizedResourcesTest` to verify merged 12-locale resolution.
 
 Use a real registered saved-state provider to establish that oversized nested
 Jetpack payloads reach the checker, and verify a small provider restores normally.

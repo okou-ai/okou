@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouFormActions
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
@@ -42,7 +43,7 @@ internal fun ElicitationActionSheet(
                 status = { if (!locked) ElicitationStatus(entry) },
             ) {
                 OkouFormActions(
-                    cancelLabel = stringResource(R.string.settings_cancel),
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = if (locked) submitting else submit,
                     confirm = { model.submit(request) },
                     cancel = onDismiss,

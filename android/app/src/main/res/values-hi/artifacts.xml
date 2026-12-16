@@ -24,10 +24,7 @@
     <string name="artifact_video">वीडियो</string>
     <string name="artifact_avatar">अवतार</string>
     <string name="artifact_shared_chat">साझा बातचीत</string>
-    <string name="artifact_today">आज</string>
-    <string name="artifact_yesterday">कल</string>
     <string name="artifact_select_prompt">पूर्वावलोकन के लिए कोई आर्टिफ़ैक्ट चुनें</string>
-    <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">अभी कोई आर्टिफ़ैक्ट नहीं है</string>
     <string name="artifact_empty_type">इस प्रकार का कोई आर्टिफ़ैक्ट नहीं है</string>
     <string name="artifact_no_matches">कोई मेल खाता आर्टिफ़ैक्ट नहीं मिला</string>
@@ -89,8 +86,6 @@
     <string name="artifact_copy_link">लिंक कॉपी करें</string>
     <string name="artifact_share_link">लिंक शेयर करें</string>
     <string name="artifact_manage_access">ऐक्सेस मैनेज करें</string>
-    <string name="artifact_link_current_access">मौजूदा ऐक्सेस · %1$s</string>
-    <string name="artifact_link_last_confirmed_access">पिछली बार पुष्टि किया गया ऐक्सेस · %1$s</string>
     <string name="artifact_link_private">आमंत्रित लोग</string>
     <string name="artifact_link_workspace">वर्कस्पेस के सदस्य और आमंत्रित लोग</string>
     <string name="artifact_link_public">लिंक वाला कोई भी व्यक्ति</string>

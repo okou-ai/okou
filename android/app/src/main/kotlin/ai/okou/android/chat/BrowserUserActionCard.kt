@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -143,7 +144,7 @@ private fun BrowserActionButtons(
                     Text(stringResource(R.string.browser_input_enter))
                 }
                 OutlinedButton({ model.cancel(request) }, enabled = entry.canStart) {
-                    Text(stringResource(R.string.settings_cancel))
+                    Text(stringResource(UiR.string.settings_cancel))
                 }
             }
         entry.canContinue ||

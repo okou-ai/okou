@@ -7,6 +7,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.connectors.ConnectorPolicyMenuRow
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -58,7 +59,7 @@ internal fun BankingAccessSheet(
                 },
             ) {
                 OkouFormActions(
-                    cancelLabel = stringResource(R.string.settings_cancel),
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel =
                         when {
                             followup == FollowupState.Sending ->

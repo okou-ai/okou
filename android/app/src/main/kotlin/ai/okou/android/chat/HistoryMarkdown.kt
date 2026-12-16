@@ -20,6 +20,7 @@ import ai.okou.android.artifacts.messageArtifactLink
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image as ComposeImage
@@ -932,7 +933,7 @@ internal fun MessageArtifactCard(
                     }
                 }
             },
-            trailing = { ConversationResourceCardTrailingIcon(R.drawable.ic_chevron_right) },
+            trailing = { ConversationResourceCardTrailingIcon(UiR.drawable.ic_chevron_right) },
         ) {
             ConversationResourceCardTitle(title)
             Text(

@@ -12,6 +12,7 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.retainLivePageContent
@@ -230,12 +231,12 @@ internal fun ArtifactPreview(
             val kind = stringResource(item.kind.label())
             val baseMetadata =
                 item.createdAt?.let {
-                    stringResource(R.string.artifact_metadata, kind, dates.timestamp(it))
+                    stringResource(UiR.string.artifact_metadata, kind, dates.timestamp(it))
                 } ?: kind
             val metadata =
                 if (preview.access?.previewOnly == true) {
                     stringResource(
-                        R.string.artifact_metadata,
+                        UiR.string.artifact_metadata,
                         baseMetadata,
                         stringResource(R.string.artifact_preview_only),
                     )
@@ -342,7 +343,7 @@ private fun ArtifactSourceAction(
 ) {
     val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
     val label = stringResource(R.string.artifact_view_source)
-    val description = stringResource(R.string.artifact_metadata, label, name)
+    val description = stringResource(UiR.string.artifact_metadata, label, name)
     val accessibility =
         if (active) Modifier.semantics { contentDescription = description }
         else Modifier.clearAndSetSemantics { hideFromAccessibility() }

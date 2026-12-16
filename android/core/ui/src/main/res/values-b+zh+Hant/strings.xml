@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="back">返回</string>
+    <string name="settings_cancel">取消</string>
+    <string name="on_this_device">此裝置</string>
+    <string name="settings_models">模型</string>
+    <string name="settings_tools">工具</string>
+    <string name="settings_my_okou">我的 Okou</string>
+    <string name="settings_about">關於</string>
+    <string name="artifact_today">今天</string>
+    <string name="artifact_yesterday">昨天</string>
+    <string name="artifact_link_current_access">目前可見範圍 · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">上次確認的可見範圍 · %1$s</string>
+    <string name="artifact_metadata">%1$s · %2$s</string>
+    <string name="chat_feedback_dismiss">關閉提示</string>
+    <string name="chat_search_clear">清除搜尋</string>
+</resources>

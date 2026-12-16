@@ -7,12 +7,10 @@
     <string name="controls_stop">Interrompi il lavoro in corso</string>
     <string name="controls_stop_failed">Impossibile arrestare l’attività.</string>
     <string name="settings">Impostazioni</string>
-    <string name="back">Indietro</string>
     <string name="appearance">Modalità di visualizzazione</string>
     <string name="appearance_system">Segui il sistema</string>
     <string name="appearance_light">Chiaro</string>
     <string name="appearance_dark">Scuro</string>
-    <string name="on_this_device">Su questo dispositivo</string>
     <string name="retry">Riprova</string>
     <string name="auth_preparing_workspace">Preparazione dello spazio di lavoro…</string>
     <string name="auth_choose_workspace">Scegli lo spazio di lavoro</string>
@@ -127,7 +125,6 @@
     <string name="updates_unavailable">Non è ancora disponibile un aggiornamento adatto.</string>
     <string name="updates_android_unsupported">Aggiorna Android a una versione più recente e controlla di nuovo.</string>
     <string name="settings_account">Account</string>
-    <string name="settings_cancel">Annulla</string>
     <string name="settings_saving">Salvataggio…</string>
     <string name="settings_sign_out_title">Disconnettersi?</string>
     <string name="settings_sign_out_body">Per usare di nuovo Okou su questo dispositivo, accedi di nuovo. Le bozze restano associate a questo account.</string>

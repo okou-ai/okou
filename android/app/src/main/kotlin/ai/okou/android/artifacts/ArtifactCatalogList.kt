@@ -16,6 +16,7 @@ import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
@@ -378,7 +379,7 @@ private fun ArtifactRow(
         segmented = segmented,
         leading = { ArtifactThumbnail(item, model) },
     ) {
-        Text(stringResource(R.string.artifact_metadata, stringResource(item.kind.label()), date))
+        Text(stringResource(UiR.string.artifact_metadata, stringResource(item.kind.label()), date))
     }
 }
 

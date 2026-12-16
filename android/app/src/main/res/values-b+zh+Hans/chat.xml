@@ -7,7 +7,6 @@
     <string name="chat_undo">撤销</string>
     <string name="chat_action_connection_failed">未能连接，请检查网络后重试。</string>
     <string name="chat_undo_failed">未能撤销</string>
-    <string name="chat_feedback_dismiss">关闭提示</string>
     <string name="chat_list_first_load_failed">暂时无法加载</string>
     <string name="chat_list_title">聊天</string>
     <string name="chat_loading">正在加载聊天…</string>

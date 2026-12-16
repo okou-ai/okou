@@ -22,6 +22,7 @@ import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.chat.ChatSkeletonBlock
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -925,7 +926,7 @@ internal fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>, acc
 
 @Composable
 internal fun ConnectorChevron() {
-    Icon(painterResource(R.drawable.ic_chevron_right), null)
+    Icon(painterResource(UiR.drawable.ic_chevron_right), null)
 }
 
 @Composable

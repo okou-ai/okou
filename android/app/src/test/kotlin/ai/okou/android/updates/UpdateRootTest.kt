@@ -9,6 +9,7 @@ import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.testAuthenticationState
 import android.app.Activity
 import android.app.LocaleManager
@@ -98,7 +99,7 @@ class UpdateRootTest {
 
     @Test
     fun optionalDiscoveryLeavesTheRestoringRootInPlaceAcrossRecreation() {
-        val restoring = compose.onNodeWithText(app.getString(R.string.app_name))
+        val restoring = compose.onNodeWithText(app.getString(UiR.string.app_name))
         val startupBounds = restoring.assertIsDisplayed().getUnclippedBoundsInRoot()
         assertFalse(app.updates.state.value.required)
         app.fixture.heldCheck!!.complete(Unit)
@@ -646,7 +647,7 @@ class UpdateRootTest {
         try {
             compose.activityRule.scenario.onActivity { locales.applicationLocales = applied }
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithText(compose.activity.getString(R.string.app_name)).assertExists()
+            compose.onNodeWithText(compose.activity.getString(UiR.string.app_name)).assertExists()
             app.fixture.response = AndroidUpdates("99.0.0", updateRelease("99.0.0"))
             gate.complete(Unit)
             compose.waitUntil(10_000) { app.updates.state.value.required }

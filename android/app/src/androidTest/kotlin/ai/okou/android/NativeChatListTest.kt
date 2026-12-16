@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.core.ui.R as UiR
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.SystemClock
@@ -82,7 +83,7 @@ class NativeChatListTest {
             text(projectAction).click()
             assertTrue(device.wait(Until.gone(chatListRegion(app)), 10_000))
             text(projectName)
-            await(By.pkg(app.packageName).desc(app.getString(R.string.back))).click()
+            await(By.pkg(app.packageName).desc(app.getString(UiR.string.back))).click()
             device.awaitChatList(app)
 
             for ((filter, title) in
@@ -504,7 +505,7 @@ class NativeChatListTest {
                     10_000,
                 ),
             )
-            click(UiSelector().description(app.getString(R.string.back)))
+            click(UiSelector().description(app.getString(UiR.string.back)))
             device.awaitChatList(app)
             revealText("Research")
             assertTrue(device.wait(Until.gone(By.text("Project chat")), 10_000))
@@ -538,7 +539,7 @@ class NativeChatListTest {
             assertFalse(device.hasObject(By.text(app.getString(R.string.settings))))
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             assertTrue(device.wait(Until.gone(By.pkg(app.packageName).text(find)), 10_000))
-            click(UiSelector().description(app.getString(R.string.back)))
+            click(UiSelector().description(app.getString(UiR.string.back)))
             device.awaitChatList(app)
             device.openChatListSettings(app)
             text(app.getString(R.string.appearance))
@@ -553,7 +554,7 @@ class NativeChatListTest {
             revealText("Project chat")
             clickText("Project chat")
             text("Native history reply")
-            click(UiSelector().description(app.getString(R.string.back)))
+            click(UiSelector().description(app.getString(UiR.string.back)))
             assertTrue(device.wait(Until.gone(By.textContains("Native history")), 10_000))
             text("Project chat")
             clickText("Project chat")
@@ -607,7 +608,7 @@ class NativeChatListTest {
                 val listTitle = device.awaitChatList(app)
                 val conversation = text("Native history reply")
                 assertTrue(listTitle.visibleBounds.right < conversation.visibleBounds.left)
-                val toolbarBack = By.pkg(app.packageName).desc(app.getString(R.string.back))
+                val toolbarBack = By.pkg(app.packageName).desc(app.getString(UiR.string.back))
                 assertTrue(device.wait(Until.gone(toolbarBack), 10_000))
                 takeScreenshot().writeToTestStorage("android-list-home-two-pane")
                 val filter = app.getString(R.string.chat_filter)
@@ -662,7 +663,7 @@ class NativeChatListTest {
             }
             assertTrue(device.wait(Until.gone(chatListRegion(app)), 10_000))
             text("Native history reply")
-            click(UiSelector().description(app.getString(R.string.back)))
+            click(UiSelector().description(app.getString(UiR.string.back)))
             revealText("Project chat")
             revealText("Research")
             clickText("Research")
@@ -678,7 +679,7 @@ class NativeChatListTest {
             val message = By.pkg(app.packageName).text(app.getString(R.string.chat_undo_archived))
             val undo = By.pkg(app.packageName).text(app.getString(R.string.chat_undo))
             val dismiss =
-                By.pkg(app.packageName).desc(app.getString(R.string.chat_feedback_dismiss))
+                By.pkg(app.packageName).desc(app.getString(UiR.string.chat_feedback_dismiss))
             fun awaitUndoLayout(stacked: Boolean) {
                 assertTrue(
                     "Expected the Undo action group to be ${if (stacked) "stacked" else "inline"}",

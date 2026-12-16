@@ -16,6 +16,7 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.shareLinkScopeLabel
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -394,7 +395,7 @@ private fun ArtifactLinkPanel(
             }
         ShareLinkNote(
             if (version == null) artifactTitle
-            else stringResource(R.string.artifact_metadata, artifactTitle, version),
+            else stringResource(UiR.string.artifact_metadata, artifactTitle, version),
         )
         if (confirmed != null) {
             ShareLinkAccess(confirmed.accessLabel(), confirmed = !state.accessUnconfirmed)
@@ -506,11 +507,11 @@ private fun ArtifactLink.accessLabel(): String {
         }
     val roleLabel =
         stringResource(
-            R.string.artifact_metadata,
+            UiR.string.artifact_metadata,
             stringResource(audience.roleHeading()),
             stringResource(role),
         )
-    return stringResource(R.string.artifact_metadata, scope, roleLabel)
+    return stringResource(UiR.string.artifact_metadata, scope, roleLabel)
 }
 
 @StringRes

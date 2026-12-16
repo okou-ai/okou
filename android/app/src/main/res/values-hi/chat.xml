@@ -7,7 +7,6 @@
     <string name="chat_undo">पूर्ववत करें</string>
     <string name="chat_action_connection_failed">कनेक्ट नहीं हो सका। कनेक्शन जाँचें और फिर कोशिश करें।</string>
     <string name="chat_undo_failed">बदलाव पूर्ववत नहीं किया जा सका।</string>
-    <string name="chat_feedback_dismiss">बंद करें</string>
     <string name="chat_list_first_load_failed">फ़िलहाल लोड नहीं हो सका</string>
     <string name="chat_list_title">चैट</string>
     <string name="chat_loading">चैट लोड हो रही हैं…</string>

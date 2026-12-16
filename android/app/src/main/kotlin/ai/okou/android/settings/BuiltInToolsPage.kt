@@ -11,6 +11,7 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.api.generated.imageToolOptions
 import ai.okou.android.api.generated.publicImageToolOptions
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -76,7 +77,7 @@ internal fun BuiltInToolsPage(
             ToolSwitch(
                 webSearchTool,
                 stringResource(R.string.settings_tool_web_search),
-                R.drawable.ic_search,
+                UiR.drawable.ic_search,
                 state,
                 model,
                 actionsEnabled,

@@ -81,6 +81,7 @@ import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.conversationFindHighlight
 import ai.okou.android.chat.mailDraft
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.AutomationContent
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouModel
@@ -560,7 +561,7 @@ internal class OkouLiveTransitionTest {
         renderUnderlay {
             Column(Modifier.fillMaxSize()) {
                 ImageViewerToolbar(
-                    backLabel = R.string.back,
+                    backLabel = UiR.string.back,
                     onBack = {},
                     wide = false,
                     expanded = false,
@@ -1744,7 +1745,7 @@ internal class OkouLiveTransitionTest {
                                 visit = visit,
                                 wide = false,
                                 onBack = {},
-                                backLabel = R.string.back,
+                                backLabel = UiR.string.back,
                                 page = page,
                                 saveLauncher = saveLauncher,
                                 threads = emptyList(),

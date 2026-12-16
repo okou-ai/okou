@@ -30,6 +30,7 @@ import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.shareOriginalFile
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberPreparationSkeleton
@@ -289,7 +290,7 @@ internal fun LocalFileViewer(
         expandedState = expandedState,
         toolbar = { fullWindow, toggle ->
             ImageViewerToolbar(
-                backLabel = R.string.back,
+                backLabel = UiR.string.back,
                 onBack = onBack,
                 wide = wide,
                 expanded = fullWindow,

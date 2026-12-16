@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -91,7 +92,7 @@ internal fun BrowserAuthorizationCard(
                         onClick = { model.cancel(request) },
                         enabled = readyToAllow,
                     ) {
-                        Text(stringResource(R.string.settings_cancel))
+                        Text(stringResource(UiR.string.settings_cancel))
                     }
                 }
             }

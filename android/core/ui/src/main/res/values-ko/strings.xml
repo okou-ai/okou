@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="back">뒤로</string>
+    <string name="settings_cancel">취소</string>
+    <string name="on_this_device">이 기기</string>
+    <string name="settings_models">모델</string>
+    <string name="settings_tools">도구</string>
+    <string name="settings_my_okou">내 Okou</string>
+    <string name="settings_about">앱 정보</string>
+    <string name="artifact_today">오늘</string>
+    <string name="artifact_yesterday">어제</string>
+    <string name="artifact_link_current_access">현재 공개 범위 · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">마지막으로 확인한 공개 범위 · %1$s</string>
+    <string name="artifact_metadata">%1$s · %2$s</string>
+    <string name="chat_feedback_dismiss">닫기</string>
+    <string name="chat_search_clear">검색 지우기</string>
+</resources>

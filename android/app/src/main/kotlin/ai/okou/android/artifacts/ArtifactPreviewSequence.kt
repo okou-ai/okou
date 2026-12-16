@@ -11,6 +11,7 @@ import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.MermaidDiagramVisit
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.state.ArtifactPageState
@@ -249,7 +250,7 @@ internal fun ChatArtifactSequence(
         visit,
         wide,
         onBack,
-        R.string.back,
+        UiR.string.back,
         page,
         saveLauncher,
         threads,

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -183,7 +184,7 @@ private fun TriggerSourceLabel(
         )
         if (trailingChevron)
             Icon(
-                painterResource(R.drawable.ic_chevron_right),
+                painterResource(UiR.drawable.ic_chevron_right),
                 null,
                 Modifier.size(16.dp),
                 tint = foreground,

@@ -186,7 +186,7 @@ private fun ReplySummaryLabel(
         if (expanded != null) {
             Icon(
                 painterResource(
-                    if (expanded) UiR.drawable.ic_expand_more else R.drawable.ic_chevron_right,
+                    if (expanded) UiR.drawable.ic_expand_more else UiR.drawable.ic_chevron_right,
                 ),
                 null,
                 Modifier.size(16.dp),

@@ -7,7 +7,6 @@
     <string name="chat_undo">復原</string>
     <string name="chat_action_connection_failed">無法連線，請檢查網路連線後再試。</string>
     <string name="chat_undo_failed">未能復原</string>
-    <string name="chat_feedback_dismiss">關閉提示</string>
     <string name="chat_list_first_load_failed">暫時無法載入</string>
     <string name="chat_list_title">聊天</string>
     <string name="chat_loading">正在載入聊天…</string>

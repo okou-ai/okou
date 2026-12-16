@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalDocumentSave
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -440,7 +441,7 @@ private fun ChatDraftAttachmentCard(
                         .border(1.dp, colors.outlineVariant, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(painterResource(R.drawable.ic_close), removeLabel, Modifier.size(16.dp))
+                    Icon(painterResource(UiR.drawable.ic_close), removeLabel, Modifier.size(16.dp))
                 }
             }
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))
@@ -541,7 +542,7 @@ private fun ChatDraftAttachmentCard(
                     enabled = editAvailable,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_close), removeLabel, Modifier.size(20.dp))
+                    Icon(painterResource(UiR.drawable.ic_close), removeLabel, Modifier.size(20.dp))
                 }
             }
             AttachmentProgress(percent, Modifier.align(Alignment.BottomCenter))

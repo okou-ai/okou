@@ -643,7 +643,7 @@ private fun ConnectorPermissionFooter(
             }
         }
         OkouFormActions(
-            cancelLabel = stringResource(R.string.settings_cancel),
+            cancelLabel = stringResource(UiR.string.settings_cancel),
             confirmLabel = if (saving) savingLabel else applyLabel,
             cancel = cancel,
             confirm = apply,

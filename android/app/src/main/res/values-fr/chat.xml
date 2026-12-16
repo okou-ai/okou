@@ -7,7 +7,6 @@
     <string name="chat_undo">Annuler</string>
     <string name="chat_action_connection_failed">Connexion impossible. Vérifiez votre connexion, puis réessayez.</string>
     <string name="chat_undo_failed">Impossible d’annuler la modification.</string>
-    <string name="chat_feedback_dismiss">Fermer</string>
     <string name="chat_list_first_load_failed">Chargement temporairement indisponible</string>
     <string name="chat_list_title">Discussions</string>
     <string name="chat_loading">Chargement des discussions…</string>

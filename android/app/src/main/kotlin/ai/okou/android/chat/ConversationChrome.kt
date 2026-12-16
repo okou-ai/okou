@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryTitleStyle
 import ai.okou.android.isAtLeastMediumWindowWidth
@@ -121,7 +122,7 @@ internal fun ConversationToolbarActions(
                         onFind?.let { find ->
                             WorkspaceMenuItem(
                                 stringResource(R.string.conversation_find),
-                                R.drawable.ic_search,
+                                UiR.drawable.ic_search,
                             ) {
                                 menu = false
                                 find(restoreFocus)

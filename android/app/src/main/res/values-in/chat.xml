@@ -7,7 +7,6 @@
     <string name="chat_undo">Urungkan</string>
     <string name="chat_action_connection_failed">Tidak dapat terhubung. Periksa koneksi dan coba lagi.</string>
     <string name="chat_undo_failed">Perubahan tidak dapat diurungkan.</string>
-    <string name="chat_feedback_dismiss">Tutup</string>
     <string name="chat_list_first_load_failed">Untuk sementara tidak dapat dimuat</string>
     <string name="chat_list_title">Chat</string>
     <string name="chat_loading">Memuat chat…</string>

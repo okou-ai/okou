@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.BrowserUserActionApplyRequestValuesItemVari
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Field
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouFormInputStyle
 import android.content.ActivityNotFoundException
 import android.net.Uri
@@ -442,7 +443,7 @@ private fun BrowserSwatch(hex: String, selected: Boolean = false) {
         if (selected) {
             val luminance = fill.luminance() + 0.05f
             Icon(
-                painterResource(R.drawable.ic_check),
+                painterResource(UiR.drawable.ic_check),
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = if (luminance / 0.05f >= 1.05f / luminance) Color.Black else Color.White,

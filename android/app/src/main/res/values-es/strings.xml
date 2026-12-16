@@ -7,12 +7,10 @@
     <string name="controls_stop">Detener el trabajo en curso</string>
     <string name="controls_stop_failed">No se pudo detener la tarea.</string>
     <string name="settings">Ajustes</string>
-    <string name="back">Volver</string>
     <string name="appearance">Modo de visualización</string>
     <string name="appearance_system">Seguir el sistema</string>
     <string name="appearance_light">Claro</string>
     <string name="appearance_dark">Oscuro</string>
-    <string name="on_this_device">En este dispositivo</string>
     <string name="retry">Reintentar</string>
     <string name="auth_preparing_workspace">Preparando tu espacio de trabajo…</string>
     <string name="auth_choose_workspace">Elige tu espacio de trabajo</string>
@@ -127,7 +125,6 @@
     <string name="updates_unavailable">Todavía no hay una actualización adecuada.</string>
     <string name="updates_android_unsupported">Actualiza Android a una versión más reciente y vuelve a comprobar.</string>
     <string name="settings_account">Cuenta</string>
-    <string name="settings_cancel">Cancelar</string>
     <string name="settings_saving">Guardando…</string>
     <string name="settings_sign_out_title">¿Cerrar sesión?</string>
     <string name="settings_sign_out_body">Para volver a usar Okou en este dispositivo, inicia sesión. Los borradores se conservan en esta cuenta.</string>

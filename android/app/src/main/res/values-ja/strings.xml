@@ -7,12 +7,10 @@
     <string name="controls_stop">実行中の作業を停止</string>
     <string name="controls_stop_failed">タスクを停止できませんでした。</string>
     <string name="settings">設定</string>
-    <string name="back">戻る</string>
     <string name="appearance">表示モード</string>
     <string name="appearance_system">システム設定に従う</string>
     <string name="appearance_light">ライト</string>
     <string name="appearance_dark">ダーク</string>
-    <string name="on_this_device">このデバイス</string>
     <string name="retry">再試行</string>
     <string name="auth_preparing_workspace">ワークスペースを準備しています…</string>
     <string name="auth_choose_workspace">ワークスペースを選択</string>
@@ -127,7 +125,6 @@
     <string name="updates_unavailable">適切な更新がまだありません。</string>
     <string name="updates_android_unsupported">Android を新しいバージョンに更新してから、もう一度確認してください。</string>
     <string name="settings_account">アカウント</string>
-    <string name="settings_cancel">キャンセル</string>
     <string name="settings_saving">保存中…</string>
     <string name="settings_sign_out_title">ログアウトしますか？</string>
     <string name="settings_sign_out_body">この端末で Okou を使用するには、再度ログインしてください。下書きはこのアカウントに保持されます。</string>
