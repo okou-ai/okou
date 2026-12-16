@@ -3321,7 +3321,6 @@
       "edit": {
         "title": "Modifier le connecteur personnalisé"
       },
-      "emptyMember": "Votre organisation n'a pas encore enregistré de connecteurs personnalisés.",
       "icon": {
         "errors": {
           "dimensions": "Chaque côté doit mesurer entre 32 et 4096 px.",

@@ -6,23 +6,16 @@ import {
   customConnectorsContract,
   customConnectorValuesContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { customConnectorsRoutes } from "../custom-connectors";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const app = setupApp({
   context,
-  routes: [
-    ...connectedConnectorsRoutes,
-    ...customConnectorsRoutes,
-    ...featureSwitchesRoutes,
-  ],
+  routes: [...connectedConnectorsRoutes, ...customConnectorsRoutes],
 });
 const byId = app(customConnectorByIdContract);
 const collection = app(customConnectorsContract);
@@ -40,22 +33,11 @@ function sessions() {
     );
     return { authorization: "Bearer clerk-session" };
   }
-  async function enable(value: boolean) {
-    await accept(
-      app(featureSwitchesContract).update({
-        headers: as(admin),
-        body: {
-          switches: { [FeatureSwitchKey.CustomConnectorSharing]: value },
-        },
-      }),
-      [200],
-    );
-  }
-  return { as, owner, member, admin, enable };
+  return { as, owner, member, admin };
 }
 
 test("members share a private connector without granting management rights, including to admins", async () => {
-  const { as, owner, member, admin, enable } = sessions();
+  const { as, owner, member, admin } = sessions();
   const body = {
     displayName: "Example",
     prefixTemplates: ["https://api.example.test/"],
@@ -68,8 +50,6 @@ test("members share a private connector without granting management rights, incl
     ],
     queryInjections: [],
   };
-  await accept(collection.create({ headers: as(owner), body }), [403]);
-  await enable(true);
   const created = await accept(
     collection.create({ headers: as(owner), body }),
     [201],
@@ -165,24 +145,11 @@ test("members share a private connector without granting management rights, incl
     }),
     [404],
   );
-  await enable(false);
-  expect(
-    (await accept(byId.get({ headers: as(owner), params }), [200])).body
-      .definitionReadOnly,
-  ).toBeTruthy();
-  await accept(byId.get({ params, headers: as(admin) }), [404]);
-  await accept(byId.delete({ params, headers: as(admin) }), [403]);
-  await accept(
-    byId.share({ params, headers: as(owner), body: { mode: "editor" } }),
-    [404],
-  );
-  await enable(true);
   await accept(byId.delete({ params, headers: as(owner) }), [204]);
 });
 
 test("a shared OAuth editor must supply a new client secret when changing providers", async () => {
-  const { as, owner, member, enable } = sessions();
-  await enable(true);
+  const { as, owner, member } = sessions();
   const config = {
     providerAdapter: "standard" as const,
     clientId: "shared-client",

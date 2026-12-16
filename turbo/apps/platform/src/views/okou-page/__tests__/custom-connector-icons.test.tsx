@@ -29,7 +29,7 @@ test("uploads, previews and saves an icon without changing credential version", 
     return respond(200, { connectors: [connector] });
   });
   context.mocks.api(customConnectorByIdContract.update, ({ body, respond }) => {
-    expect(body.storageVersion).toBe(connector.storageVersion);
+    expect(body.storageVersion).toBeUndefined();
     connector = { ...connector, iconDataUrl: body.iconDataUrl };
     return respond(200, connector);
   });

@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   customConnectorByIdContract,
   customConnectorsContract,
@@ -20,9 +19,6 @@ import {
 
 const context = testContext();
 const path = "/connectors?scope=custom";
-const featureSwitches = Object.freeze({
-  [FeatureSwitchKey.CustomConnectorSharing]: true,
-});
 test("members can create and only Save commits a change from the access badge", async () => {
   let access = {
     mode: "editor" as "viewer" | "editor" | "private",
@@ -43,7 +39,7 @@ test("members can create and only Save commits a change from the access badge", 
     access = { ...access, mode: body.mode };
     return respond(204);
   });
-  await setupPage({ context, path, featureSwitches });
+  await setupPage({ context, path });
   const audience = await findFastControl("button", "Default Org · Can edit");
   expect(audience).not.toHaveTextContent("Default Org");
   expect(screen.queryByLabelText("Can edit")).toBeNull();
@@ -91,7 +87,7 @@ test("shared editors can edit but cannot delete or change access", async () => {
     updates.push(body);
     return respond(200, { ...connector, storageVersion: 2 });
   });
-  await setupPage({ context, path, featureSwitches });
+  await setupPage({ context, path });
   click(await findFastControl("button", "More options"));
   const edit = await findFastControl("menuitem", "Edit");
   expect(queryAllByRoleFast("menuitem")).toHaveLength(1);
@@ -119,7 +115,7 @@ test("viewers see one status icon without sharing controls or a management menu"
       },
     },
   ]);
-  await setupPage({ context, path, featureSwitches });
+  await setupPage({ context, path });
   const badge = await screen.findByRole("img", { name: / · Can view$/ });
   expect(screen.queryByLabelText("More options")).toBeNull();
   click(badge);

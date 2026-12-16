@@ -2678,6 +2678,21 @@ export function createConnectorBddApi(context: TestContext) {
       return response.body.connectors;
     },
 
+    async shareCustomConnector(actor: ApiTestUser, connectorId: string) {
+      const client = setupApp({
+        context,
+        routes: customConnectorByIdTestRoutes,
+      })(customConnectorByIdContract);
+      await accept(
+        client.share({
+          params: { id: connectorId },
+          headers: authenticate(actor),
+          body: { mode: "viewer" },
+        }),
+        [204],
+      );
+    },
+
     async readCustomConnector(
       actor: ApiTestUser,
       connectorId: string,

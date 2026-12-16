@@ -573,6 +573,7 @@ function feishuDefinitionCreateSource(
   prepared: PreparedFeishuCustomConnectorSkill,
 ) {
   return customConnectorCreateSource({
+    accessMode: null,
     connectorId: prepared.connectorId,
     orgId: args.orgId,
     userId:

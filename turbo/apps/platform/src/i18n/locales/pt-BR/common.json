@@ -3321,7 +3321,6 @@
       "edit": {
         "title": "Editar conector personalizado"
       },
-      "emptyMember": "Sua organização ainda não registrou conectores personalizados.",
       "icon": {
         "errors": {
           "dimensions": "Cada lado deve medir entre 32 e 4096 px.",

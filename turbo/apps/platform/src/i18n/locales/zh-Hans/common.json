@@ -3247,7 +3247,6 @@
       "edit": {
         "title": "编辑自定义连接器"
       },
-      "emptyMember": "你的组织还没有注册任何自定义连接器。",
       "icon": {
         "errors": {
           "dimensions": "图片每边需为 32 至 4096 px。",
