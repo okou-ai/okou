@@ -93,6 +93,12 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "2710c4a5-0a61-4dde-ad95-8050fa6f4172/ref-ocean-queen.png",
     "refs/mid-century-modern-poster/ref-the-good-life.png":
       "db8fc962-61f4-46bc-987f-ad5b3abaedc6/ref-the-good-life.png",
+    "refs/punk-collage-poster/ref-cut-loose.png":
+      "79d4fcf1-7272-499a-992d-da9fedaf0adf/ref-cut-loose.png",
+    "refs/pop-art-poster/ref-zest.png":
+      "79d389f7-f1d8-420b-815a-8fa401f5564d/ref-zest.png",
+    "refs/japanese-minimalism-poster/ref-one-bowl.png":
+      "726498d2-810e-44e3-973f-66f0e1d09428/ref-one-bowl.png",
     "refs/emboss-deboss/ref-sleeping-cat-ivory.jpg":
       "a02bb092-3077-4912-a5be-58d940a0e993/ref-sleeping-cat-ivory.jpg",
     "refs/emboss-deboss/ref-beyond-ivory.jpg":
