@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.272.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.1...runner-rs-v0.272.2) (2026-12-16)
+
+
+### Refactoring
+
+* simplify running-sandbox subscription usage collection and shared guest probes ([#56900](https://github.com/okou-ai/okou/issues/56900)) ([e11e666](https://github.com/okou-ai/okou/commit/e11e6667c3abab3e3edb925e361557f9cbbd4d26))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.272.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.0...runner-rs-v0.272.1) (2026-12-16)
 
 ### Release Dependencies

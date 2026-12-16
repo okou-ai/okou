@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.0](https://github.com/okou-ai/okou/compare/desktop-v1.26.2...desktop-v1.27.0) (2026-12-16)
+
+
+### Features
+
+* **computer:** simplify agent access menus on web and macos ([#56927](https://github.com/okou-ai/okou/issues/56927)) ([6a245cd](https://github.com/okou-ai/okou/commit/6a245cd2d019440445591c6932bec8c6d8ce39de))
+
 ## [1.26.2](https://github.com/okou-ai/okou/compare/desktop-v1.26.1...desktop-v1.26.2) (2026-12-16)
 
 ### Release Dependencies
