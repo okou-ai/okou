@@ -4,6 +4,7 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerImageCategories = "composerImageCategories",
   WebsiteMotionPreviews = "websiteMotionPreviews",

@@ -35,7 +35,7 @@ function scheduleColumns() {
   };
 }
 
-/** Independent destination for the three built-in tasks. No Workflow owns these rows. */
+/** Independent destination for the built-in tasks. No Workflow owns these rows. */
 export const proactiveSchedules = pgTable(
   "proactive_schedules",
   {
@@ -56,7 +56,7 @@ export const proactiveSchedules = pgTable(
       primaryKey({ columns: [table.orgId, table.userId, table.task] }),
       check(
         "chk_proactive_schedule_task",
-        sql`${table.task} IN ('morning-brief', 'suggestions', 'learning')`,
+        sql`${table.task} IN ('morning-brief', 'suggestions', 'learning', 'reflection')`,
       ),
       index("idx_proactive_schedules_due")
         .on(table.nextRunAt)
@@ -169,7 +169,7 @@ export const proactiveOccurrences = pgTable(
     return [
       check(
         "chk_proactive_occurrence_task",
-        sql`${table.task} IN ('morning-brief','suggestions','learning')`,
+        sql`${table.task} IN ('morning-brief','suggestions','learning', 'reflection')`,
       ),
       index("idx_proactive_occurrence_thread").on(table.chatThreadId),
       uniqueIndex("uq_proactive_occurrence_slot").on(
@@ -185,5 +185,18 @@ export const proactiveOccurrences = pgTable(
         .on(table.orgId, table.userId, table.task)
         .where(sql`${table.settledAt} IS NULL`),
     ];
+  },
+);
+
+export const memberReflections = pgTable(
+  "member_reflections",
+  {
+    orgId: text("org_id").notNull(),
+    userId: text("user_id").notNull(),
+    content: text("content").notNull(),
+    lastUpdatedAt: timestamp("last_updated_at").notNull(),
+  },
+  (table) => {
+    return [primaryKey({ columns: [table.orgId, table.userId] })];
   },
 );
