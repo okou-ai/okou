@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { canonicalJsonString } from "../../lib/canonical-json";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -8,8 +6,7 @@ import {
   type FetchLike,
   type JSONObject,
 } from "@modelcontextprotocol/client";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
-import { json, record, string, unknown } from "zod";
+import { json } from "zod";
 import { toolNameSchema } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import {
   mcpElicitationPayloadSchema,
@@ -19,12 +16,8 @@ import {
   elicitationRequestKeySchema,
   elicitationRequestStateSchema,
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
+import type { PendingToolCall } from "./connector-tool-form.service";
 import type { ToolView } from "./connector-tool-route";
-
-function digest(value: unknown) {
-  // JSON objects may arrive in a different key order on the next discovery.
-  return createHash("sha256").update(canonicalJsonString(value)).digest("hex");
-}
 
 function authenticatedFetch(
   endpoint: string,
@@ -68,8 +61,39 @@ function authenticatedFetch(
 export interface DiscoveredTool {
   readonly tool: Tool;
   readonly server: string;
-  readonly schema: string;
   readonly client: Client;
+}
+
+// Only connect to the catalog endpoint. authenticatedFetch also rejects redirects.
+async function connectToolServer(
+  endpoint: string,
+  token: string,
+  clients: Client[],
+  signal: AbortSignal,
+) {
+  const client = new Client(
+    { name: "okou", version: "1.0.0" },
+    {
+      capabilities: { elicitation: { form: {} } },
+      inputRequired: { autoFulfill: false },
+      versionNegotiation: { mode: "auto", probe: { maxRetries: 0 } },
+    },
+  );
+  clients.push(client);
+  const transport = new StreamableHTTPClientTransport(new URL(endpoint), {
+    fetch: authenticatedFetch(endpoint, token, signal),
+    requestInit: { redirect: "error" },
+    onInsufficientScope: "throw",
+    maxStepUpRetries: 0,
+    reconnectionOptions: {
+      maxRetries: 0,
+      initialReconnectionDelay: 1000,
+      maxReconnectionDelay: 1000,
+      reconnectionDelayGrowFactor: 1,
+    },
+  });
+  await client.connect(transport, { signal });
+  return client;
 }
 
 export async function discoverConnectorTools(
@@ -78,32 +102,9 @@ export async function discoverConnectorTools(
   clients: Client[],
   signal: AbortSignal,
 ) {
-  // The pinned catalog is the only source of canonical HTTPS endpoints.
-  // authenticatedFetch also denies redirects and SDK requests to any other URL.
   const discovered = new Map<string, DiscoveredTool>();
   for (const [server, { endpoint }] of Object.entries(view.policy.servers)) {
-    const client = new Client(
-      { name: "okou", version: "1.0.0" },
-      {
-        capabilities: { elicitation: { form: {} } },
-        inputRequired: { autoFulfill: false },
-        versionNegotiation: { mode: "auto", probe: { maxRetries: 0 } },
-      },
-    );
-    clients.push(client);
-    const transport = new StreamableHTTPClientTransport(new URL(endpoint), {
-      fetch: authenticatedFetch(endpoint, token, signal),
-      requestInit: { redirect: "error" },
-      onInsufficientScope: "throw",
-      maxStepUpRetries: 0,
-      reconnectionOptions: {
-        maxRetries: 0,
-        initialReconnectionDelay: 1000,
-        maxReconnectionDelay: 1000,
-        reconnectionDelayGrowFactor: 1,
-      },
-    });
-    await client.connect(transport, { signal });
+    const client = await connectToolServer(endpoint, token, clients, signal);
     const cursors = new Set<string>();
     let cursor: string | undefined;
     do {
@@ -123,7 +124,6 @@ export async function discoverConnectorTools(
           tool,
           server,
           client,
-          schema: digest(tool.inputSchema),
         });
       }
       cursor = page.nextCursor;
@@ -136,6 +136,31 @@ export async function discoverConnectorTools(
     } while (cursor !== undefined);
   }
   return discovered;
+}
+
+export async function selectConnectorTool(
+  view: ToolView,
+  { server, toolName }: { server?: string; toolName: string },
+  token: string,
+  clients: Client[],
+  signal: AbortSignal,
+) {
+  if (server === undefined) {
+    // Verify a new personal tool or disambiguate a name across servers.
+    const tools = await discoverConnectorTools(view, token, clients, signal);
+    return tools.get(toolName);
+  }
+  const target = view.policy.servers[server];
+  if (!target) {
+    return undefined;
+  }
+  const client = await connectToolServer(
+    target.endpoint,
+    token,
+    clients,
+    signal,
+  );
+  return { server, client };
 }
 
 // Filters, vacation responders and draft wrappers can cause delivery without
@@ -164,11 +189,6 @@ export function permitsToolArguments(slug: string, input: JSONObject): boolean {
   }
   return true;
 }
-export function validToolInput(tool: Tool, input: JSONObject) {
-  return new AjvJsonSchemaValidator().getValidator(
-    record(string(), unknown()).parse(tool.inputSchema),
-  )(input).valid;
-}
 
 interface Replay {
   key: string;
@@ -176,15 +196,18 @@ interface Replay {
   answer: McpElicitationResult;
 }
 export async function invokeConnectorTool(
-  slug: string,
-  { client, tool }: DiscoveredTool,
-  input: JSONObject,
+  client: Client,
+  {
+    slug,
+    toolName,
+    arguments: input,
+  }: Pick<PendingToolCall, "slug" | "toolName" | "arguments">,
   signal: AbortSignal,
   replay?: Replay,
 ) {
   signal.throwIfAborted();
   const params = {
-    name: tool.name,
+    name: toolName,
     arguments: input,
     ...(replay
       ? {
@@ -193,10 +216,11 @@ export async function invokeConnectorTool(
         }
       : {}),
   };
+  // The SDK can negotiate required parameter headers on an explicit header
+  // mismatch. An uncertain transport failure must never trigger our own replay.
   const result: unknown = await client.callTool(params, {
     signal,
     allowInputRequired: true,
-    toolDefinition: { name: tool.name, inputSchema: tool.inputSchema },
   });
   if (!isInputRequiredResult(result)) {
     return { kind: "completed" as const, result: json().parse(result) };

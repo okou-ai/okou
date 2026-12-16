@@ -109,7 +109,6 @@ export const connectorToolCredential$ = command(
       ? {
           token,
           stateRevision: current.stateRevision,
-          email: current.externalEmail,
         }
       : null;
   },

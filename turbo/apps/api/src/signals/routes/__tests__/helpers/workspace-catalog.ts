@@ -151,12 +151,19 @@ function catalogs() {
               transport: "streamable-http",
               endpoint: "https://mcp.notion.com/mcp",
             },
+            comments: {
+              transport: "streamable-http",
+              endpoint: "https://mcp.notion.com/comments",
+            },
           },
         },
         permissions: {
           kind: "mcp-tools",
           defaultUnknownPolicy: "deny",
-          tools: { read_page: { defaultPolicy: "deny" } },
+          tools: {
+            read_page: { server: "pages", defaultPolicy: "deny" },
+            read_comment: { server: "comments", defaultPolicy: "allow" },
+          },
         },
       },
     ],

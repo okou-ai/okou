@@ -21,17 +21,26 @@ import {
   type ToolView,
 } from "./connector-tool-route";
 
-function presetServer(policy: ToolPolicy, name: string) {
+// A personal grant records a previously verified name. Only a single server
+// can resolve that name locally when the catalog has no preset for it.
+export function knownToolServer(
+  policy: ToolPolicy,
+  name: string,
+  grant?: StoredToolRule | null,
+) {
   const preset = Object.hasOwn(policy.tools, name)
     ? policy.tools[name]
     : undefined;
-  return (
-    preset?.server ??
-    (preset && Object.keys(policy.servers).length === 1
-      ? Object.keys(policy.servers)[0]
-      : undefined)
-  );
+  if (preset?.server) {
+    return preset.server;
+  }
+  if (!preset && !grant) {
+    return undefined;
+  }
+  const servers = Object.keys(policy.servers);
+  return servers.length === 1 ? servers[0] : undefined;
 }
+
 export type StoredToolRule = Pick<
   typeof grants.$inferSelect,
   "permission" | "action" | "expiresAt"
@@ -42,7 +51,7 @@ export function effectiveToolRule(
   rule: StoredToolRule | null | undefined,
   at: Date,
 ) {
-  const preset = presetServer(view.policy, name);
+  const preset = knownToolServer(view.policy, name);
   if (
     !Object.hasOwn(view.policy.servers, server) ||
     (preset && preset !== server)

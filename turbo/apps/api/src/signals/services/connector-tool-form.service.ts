@@ -57,7 +57,6 @@ const formState = object({
   slug: string(),
   toolName: toolNameSchema,
   server: string(),
-  schema: string(),
   connectionId: uuid(),
   binding: string().regex(/^[0-9a-f]{64}$/u),
   catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,

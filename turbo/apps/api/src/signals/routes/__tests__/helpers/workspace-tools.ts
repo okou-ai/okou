@@ -26,11 +26,12 @@ import {
 import { publicRunOwner } from "./public-run-owner";
 import { purchaseUsagePacks } from "./public-usage-pack-checkout";
 
-export function googleProvider(
-  idSchema: { type: string; maxLength?: number } = { type: "string" },
+export function googleProvider({
+  listing = true,
   question = "Allow operation?",
-  onResume?: () => Response,
-) {
+  onResume,
+}: { listing?: boolean; question?: string; onResume?: () => Response } = {}) {
+  const methods: string[] = [];
   const calls: unknown[] = [];
   server.use(
     http.all("https://gmailmcp.googleapis.com/mcp/v1", async ({ request }) => {
@@ -46,6 +47,7 @@ export function googleProvider(
       if (!isJSONRPCRequest(message)) {
         return new HttpResponse(null, { status: 204 });
       }
+      methods.push(message.method);
       const reply = (result: unknown) => {
         return HttpResponse.json({ id: message.id, jsonrpc: "2.0", result });
       };
@@ -56,6 +58,9 @@ export function googleProvider(
         });
       }
       if (message.method === "tools/list") {
+        if (!listing) {
+          return new HttpResponse(null, { status: 503 });
+        }
         return reply({
           resultType: "complete",
           ttlMs: 0,
@@ -70,7 +75,7 @@ export function googleProvider(
               name,
               inputSchema: {
                 type: "object",
-                properties: { id: idSchema },
+                properties: { id: { type: "string" } },
                 required: ["id"],
                 additionalProperties: false,
               },
@@ -82,6 +87,16 @@ export function googleProvider(
         return new HttpResponse(null, { status: 400 });
       }
       calls.push(message.params);
+      if (
+        !message.params?.arguments ||
+        !Object.hasOwn(message.params.arguments, "id")
+      ) {
+        return reply({
+          resultType: "complete",
+          isError: true,
+          content: [{ type: "text", text: "Missing id" }],
+        });
+      }
       if (message.params?.inputResponses) {
         return onResume
           ? onResume()
@@ -114,50 +129,61 @@ export function googleProvider(
       });
     }),
   );
-  return calls;
+  return { calls, methods };
 }
 
 function notionProvider() {
   server.use(
-    http.post("https://mcp.notion.com/mcp", async ({ request }) => {
-      if (
-        request.headers.get("Authorization") !== "Bearer notion-access-token"
-      ) {
-        return new HttpResponse(null, { status: 403 });
-      }
-      const message: unknown = await request.json();
-      if (!isJSONRPCRequest(message)) {
-        return new HttpResponse(null, { status: 204 });
-      }
-      const reply = (result: unknown) => {
-        return HttpResponse.json({ id: message.id, jsonrpc: "2.0", result });
-      };
-      switch (message.method) {
-        case "server/discover": {
-          return reply({
-            supportedVersions: ["2026-07-28"],
-            capabilities: { tools: {} },
-          });
+    http.post(
+      "https://mcp.notion.com/:service",
+      async ({ request, params }) => {
+        if (
+          request.headers.get("Authorization") !== "Bearer notion-access-token"
+        ) {
+          return new HttpResponse(null, { status: 403 });
         }
-        case "tools/list": {
-          return reply({
-            resultType: "complete",
-            ttlMs: 0,
-            cacheScope: "private",
-            tools: [{ name: "read_page", inputSchema: { type: "object" } }],
-          });
+        const message: unknown = await request.json();
+        if (!isJSONRPCRequest(message)) {
+          return new HttpResponse(null, { status: 204 });
         }
-        case "tools/call": {
-          return reply({
-            resultType: "complete",
-            content: [{ type: "text", text: message.params?.name }],
-          });
+        const reply = (result: unknown) => {
+          return HttpResponse.json({ id: message.id, jsonrpc: "2.0", result });
+        };
+        switch (message.method) {
+          case "server/discover": {
+            return reply({
+              supportedVersions: ["2026-07-28"],
+              capabilities: { tools: {} },
+            });
+          }
+          case "tools/list": {
+            return reply({
+              resultType: "complete",
+              ttlMs: 0,
+              cacheScope: "private",
+              tools: [
+                {
+                  name:
+                    params.service === "comments"
+                      ? "read_comment"
+                      : "read_page",
+                  inputSchema: { type: "object" },
+                },
+              ],
+            });
+          }
+          case "tools/call": {
+            return reply({
+              resultType: "complete",
+              content: [{ type: "text", text: message.params?.name }],
+            });
+          }
+          default: {
+            return new HttpResponse(null, { status: 400 });
+          }
         }
-        default: {
-          return new HttpResponse(null, { status: 400 });
-        }
-      }
-    }),
+      },
+    ),
   );
 }
 

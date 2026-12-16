@@ -15,6 +15,8 @@ import { chatConnectorExecutionReadPlan } from "./chat-connector-execution";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import {
   currentBinding,
+  memberRoute,
+  toolRouteSelection,
   toolPolicyCondition,
   type ToolOwner,
   type ToolView,
@@ -101,22 +103,6 @@ export function runToolConnectors(scope$: Computed<Promise<Run>>) {
   });
 }
 
-export const runningToolAccount$ = command(async ({ get }, owner: ToolRun) => {
-  const [row] = await get(db$)
-    .select({ chatThreadId: activeAgentRuns.chatThreadId })
-    .from(activeAgentRuns)
-    .innerJoin(
-      connectors,
-      and(
-        owned(owner),
-        eq(connectors.id, owner.connectionId),
-        eq(connectors.connectorSlug, owner.slug),
-      ),
-    )
-    .where(running(owner));
-  return row;
-});
-
 // Mirror chatConnectorExecutionFromRows, including its first eligible fallback.
 function selectedAccount(owner: ToolRun) {
   if (!owner.liveSelection) {
@@ -129,6 +115,57 @@ function selectedAccount(owner: ToolRun) {
   return sql`(select connection_id from (${plan}) as choices where enabled
     order by (connection_id=connector_id) desc nulls last,is_default desc limit 1)=${owner.connectionId}`;
 }
+
+const grantColumns = Object.freeze({
+  permission: grants.permission,
+  action: grants.action,
+  expiresAt: grants.expiresAt,
+});
+
+// Resolve the account, catalog and grant together, before opening any provider connection.
+export const runningToolAccount$ = command(
+  async ({ get }, owner: ToolRun, name: string | undefined) => {
+    const route = toolRouteSelection(owner);
+    const [row] = await get(db$)
+      .select({
+        ...route.columns,
+        chatThreadId: activeAgentRuns.chatThreadId,
+        email: connectors.externalEmail,
+        grant: grantColumns,
+      })
+      .from(connectorCatalog)
+      .innerJoin(connectorCatalogEntries, route.entry)
+      .innerJoin(activeAgentRuns, running(owner))
+      .innerJoin(
+        connectors,
+        and(
+          owned(owner),
+          eq(connectors.id, owner.connectionId),
+          eq(connectors.connectorSlug, owner.slug),
+        ),
+      )
+      .leftJoin(
+        grants,
+        name === undefined
+          ? sql`false`
+          : and(toolRulesWhere(owner), eq(grants.permission, name)),
+      )
+      .where(and(route.where, selectedAccount(owner)));
+    if (!row) {
+      return null;
+    }
+    const view = memberRoute(row);
+    if (view.kind !== "tools" || !view.binding) {
+      return null;
+    }
+    return {
+      view: { ...view, binding: view.binding },
+      chatThreadId: row.chatThreadId,
+      email: row.email,
+      grant: row.grant,
+    };
+  },
+);
 
 interface Dispatch {
   readonly owner: ToolRun;
@@ -147,13 +184,7 @@ export const currentToolDecision$ = command(
   ) => {
     const now = nowDateSql(sql`(statement_timestamp() AT TIME ZONE 'UTC')`);
     const [row] = await get(db$)
-      .select({
-        grant: {
-          permission: grants.permission,
-          action: grants.action,
-          expiresAt: grants.expiresAt,
-        },
-      })
+      .select({ grant: grantColumns })
       .from(connectorCatalog)
       .leftJoin(grants, and(toolRulesWhere(owner), eq(grants.permission, name)))
       .innerJoin(activeAgentRuns, running(owner))

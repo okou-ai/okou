@@ -1583,7 +1583,7 @@ describe("Connector tool catalog promotion", () => {
     const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
       connectorPermissionsContract,
     );
-    const calls = googleProvider();
+    const { calls, methods } = googleProvider();
     const {
       api,
       agent,
@@ -1607,8 +1607,27 @@ describe("Connector tool catalog promotion", () => {
       [404],
     );
     await accept(
-      api.tools({ headers: agent, body: { ...call, arguments: {} } }),
-      [400],
+      api.tools({
+        headers: agent,
+        body: { ...call, arguments: { action: { forward: "blocked" } } },
+      }),
+      [404],
+    );
+    const preset = await accept(
+      api.tools({
+        headers: agent,
+        body: { ...call, toolName: "trash_message" },
+      }),
+      [200],
+    );
+    expect(preset.body).toMatchObject({ kind: "approval", source: "okou" });
+    expect(methods).toStrictEqual([]);
+    await accept(
+      api.tools({
+        headers: agent,
+        body: { ...call, toolName: "create_missing" },
+      }),
+      [404],
     );
     const local = await accept(
       api.tools({ headers: agent, body: call }),
@@ -1636,7 +1655,9 @@ describe("Connector tool catalog promotion", () => {
       catalog.permissions({ headers, params: { connectorSlug: notion.slug } }),
       [200],
     );
-    expect(permissions.permissions).toMatchObject([{ name: "read_page" }]);
+    expect(permissions.permissions).toContainEqual(
+      expect.objectContaining({ name: "read_page" }),
+    );
     await accept(
       api.tools({
         headers: agent,
@@ -1649,7 +1670,16 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(inventory.body).toMatchObject({
-      tools: [{ name: "read_page", permission: "requestable" }],
+      tools: expect.arrayContaining([
+        expect.objectContaining({
+          name: "read_page",
+          permission: "requestable",
+        }),
+        expect.objectContaining({
+          name: "read_comment",
+          permission: "allowed",
+        }),
+      ]),
     });
     await accept(
       grants.apply({
@@ -1662,6 +1692,12 @@ describe("Connector tool catalog promotion", () => {
         },
       }),
       [200],
+    );
+    // The catalog pins read_page to the pages server. A comments outage is unrelated.
+    server.use(
+      http.post("https://mcp.notion.com/comments", () => {
+        return new HttpResponse(null, { status: 503 });
+      }),
     );
     const page = await accept(
       api.tools({
@@ -1774,8 +1810,10 @@ describe("Connector tool catalog promotion", () => {
       requestState: "provider-state",
     });
 
-    const lostCalls = googleProvider(undefined, undefined, () => {
-      return HttpResponse.error();
+    const { calls: lostCalls } = googleProvider({
+      onResume: () => {
+        return HttpResponse.error();
+      },
     });
     const uncertain = await accept(
       api.tools({
@@ -1869,7 +1907,7 @@ describe("Connector tool catalog promotion", () => {
     const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
       connectorPermissionsContract,
     );
-    const first = googleProvider({ type: "string", maxLength: 128 });
+    const { calls: first } = googleProvider();
     const { api, agent, invoke, answer, saveAnswer, resume, execution, runId } =
       run;
     expect(execution.connectorRuntimeTargets).not.toContainEqual(
@@ -1970,7 +2008,8 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected a member approval");
     }
     expect(first).toHaveLength(0);
-    const reordered = googleProvider({ maxLength: 128, type: "string" });
+    // The saved server and the existing personal grant both survive a list outage.
+    const { calls } = googleProvider({ listing: false });
     const provider = await accept(
       answer(fresh.body.requestId, { duration: "always" }),
       [200],
@@ -1981,18 +2020,19 @@ describe("Connector tool catalog promotion", () => {
     ) {
       throw new Error("Expected a Google confirmation");
     }
-    expect(reordered).toHaveLength(1);
-    // The original value still satisfies this schema, but the approved definition changed.
-    const changed = googleProvider({ maxLength: 256, type: "string" });
-    await accept(
+    const resumed = await accept(
       answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
-      [409],
+      [200],
     );
-    expect(changed).toHaveLength(0);
-    // A fresh request uses the current input schema and the grant for that name.
+    expect(resumed.body.kind).toBe("completed");
     const next = await accept(api.tools({ headers: agent, body: call }), [200]);
     expect(next.body).toMatchObject({ kind: "approval", source: "provider" });
-    expect(changed).toHaveLength(1);
+    expect(calls).toHaveLength(3);
+    expect(calls[1]).toMatchObject({
+      name: call.toolName,
+      arguments: call.arguments,
+      requestState: "provider-state",
+    });
     expect((await setup.sync()).body.outcome).toBe("unchanged");
     const inventory = await accept(api.list({ headers: agent }), [200]);
     expect(inventory.body.toolConnectors).toContainEqual(
@@ -2005,7 +2045,7 @@ describe("Connector tool catalog promotion", () => {
 
   async function checkTeamApprovals(run: ToolRun) {
     const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
-    const searchCalls = googleProvider({ type: "string" }, question);
+    const { calls: searchCalls } = googleProvider({ question, listing: false });
     const { api, actor, threadId, invoke, agent, answer, resume } = run;
     const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
@@ -2039,6 +2079,14 @@ describe("Connector tool catalog promotion", () => {
     );
     await accept(api.tools({ headers: agent, body: search }), [400]);
     expect(searchCalls).toHaveLength(0);
+    const invalid = await accept(
+      api.tools({ headers: agent, body: { ...search, arguments: {} } }),
+      [200],
+    );
+    expect(invalid.body).toMatchObject({
+      kind: "completed",
+      result: { isError: true, content: [{ text: "Missing id" }] },
+    });
     const budget = MCP_ELICITATION_MAX_INVOCATION_BYTES / 2;
     const id = "x".repeat(
       budget - Buffer.byteLength(JSON.stringify({ id: "" })),
@@ -2050,7 +2098,7 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
-    expect(searchCalls).toHaveLength(1);
+    expect(searchCalls).toHaveLength(2);
     if (
       atLimit.body.kind !== "approval" ||
       atLimit.body.source !== "provider"
@@ -2068,7 +2116,7 @@ describe("Connector tool catalog promotion", () => {
       message: question,
       toolContext: expect.stringContaining("gmail · search_threads · "),
     });
-    const calls = googleProvider();
+    const { calls } = googleProvider();
     const result = await accept(
       api.tools({
         headers: agent,
