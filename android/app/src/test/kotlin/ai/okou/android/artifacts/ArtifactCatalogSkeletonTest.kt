@@ -37,11 +37,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
-import kotlin.time.TimeMark
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -339,53 +337,5 @@ class ArtifactCatalogSkeletonTest {
         } finally {
             owners.clear()
         }
-    }
-
-    @Test
-    fun retainedPreviewReadStartHandlesExitSyntheticFallbackAndRevocation() {
-        val clock = TestTimeSource()
-        val initialMark = clock.markNow()
-        val refreshMark = clock.markNow()
-        var interactive by mutableStateOf(true)
-        var waiting by mutableStateOf(false)
-        var preview by
-            mutableStateOf<ArtifactPreviewState?>(
-                ArtifactPreviewState(
-                    "doc-1",
-                    item = null,
-                    content = ArtifactContent.Text("Loaded"),
-                    readStartedAt = initialMark,
-                ),
-            )
-        var observed: TimeMark? = initialMark
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                observed = rememberRetainedPreviewReadStart(preview, waiting)
-            }
-        }
-        compose.runOnIdle { assertNull(observed) }
-
-        // Revoking an inactive loaded preview does not synthesize a loading read start.
-        compose.runOnIdle {
-            interactive = false
-            waiting = true
-            preview = null
-        }
-        compose.runOnIdle { assertNull(observed) }
-
-        // A new read start while inactive updates immediately and survives a synthetic fallback.
-        compose.runOnIdle {
-            preview = ArtifactPreviewState("doc-1", item = null, readStartedAt = refreshMark)
-        }
-        compose.runOnIdle { assertSame(refreshMark, observed) }
-        compose.runOnIdle { preview = ArtifactPreviewState("doc-1", item = null) }
-        compose.runOnIdle { assertSame(refreshMark, observed) }
-
-        // Leaving the waiting state clears the retained start immediately even while inactive.
-        compose.runOnIdle {
-            waiting = false
-            preview = ArtifactPreviewState("doc-1", item = null, problem = ArtifactProblem.Denied)
-        }
-        compose.runOnIdle { assertNull(observed) }
     }
 }

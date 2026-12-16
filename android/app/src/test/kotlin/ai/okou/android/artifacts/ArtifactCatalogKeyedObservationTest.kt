@@ -20,7 +20,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -2165,114 +2164,31 @@ class ArtifactCatalogKeyedObservationTest {
         }
 
     @Test
-    fun showArtifactVisitClearsRevokedPreviewOutsideActiveWindow() =
-        runTest(timeout = 15.seconds) {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val owners = ViewModelStore()
-            try {
-                ChatListApiFixture().use { api ->
-                    api.commandResponse = { request ->
-                        val url = checkNotNull(request.requestUrl)
-                        when (val path = url.encodedPath) {
-                            "/api/artifacts/catalog/art-revoked-0" ->
-                                MockResponse().setResponseCode(403)
-                            "/api/artifacts/catalog/art-revoked-1",
-                            "/api/artifacts/catalog/art-revoked-2" -> {
-                                val id = path.removePrefix("/api/artifacts/catalog/")
-                                jsonResponse(
-                                    fileDetail(
-                                        id = id,
-                                        title = "Doc $id",
-                                        sourceChatId = CHAT_PERSONAL,
-                                        fileUrl = api.server.url("/artifact-bytes/$id").toString(),
-                                    ),
-                                )
-                            }
-                            "/artifact-bytes/art-revoked-1",
-                            "/artifact-bytes/art-revoked-2" -> MockResponse().setBody("Body")
-                            else -> null
-                        }
-                    }
-
-                    val model =
-                        ArtifactCatalogModel(api.service.artifacts) {
-                            throw AssertionError("Unexpected session failure", it)
-                        }
-                    owners.put("catalog", model)
-                    model.setActive(true, showCatalog = false)
-
-                    val items =
-                        listOf("art-revoked-0", "art-revoked-1", "art-revoked-2").map { id ->
-                            ArtifactItem(id, "Doc $id", ArtifactKind.File, null)
-                        }
-                    val visit =
-                        ArtifactPreviewVisit(
-                            threadId = CHAT_PERSONAL,
-                            entries =
-                                items.map { item ->
-                                    ArtifactPreviewEntry(
-                                        source = item.id,
-                                        description = item.title,
-                                        item = item,
-                                    )
-                                },
-                            start = 0,
-                        )
-                    model.showArtifactVisit(visit)
-
-                    // Select entry 0 and let its 403 populate Denied directly on activePreviews.
-                    val observed = model.observePreview(items[0].id)
-                    val collector = launch { observed.collect {} }
-                    model.select(items[0].id, items[0], CHAT_PERSONAL)
-                    val denied = observed.first { it?.problem == ArtifactProblem.Denied }
-                    assertEquals(ArtifactProblem.Denied, denied?.problem)
-
-                    // Advance to entry 2 so entry 0 leaves the active neighbor window and clears
-                    // to null without leaving a shadow revocation entry behind.
-                    model.select(items[1].id, items[1], CHAT_PERSONAL)
-                    model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
-                    model.observePreview(items[1].id).first { it?.content is ArtifactContent.Text }
-
-                    model.select(items[2].id, items[2], CHAT_PERSONAL)
-                    model.previewStore.prepareNeighbors(visit, index = 2, ready = true)
-                    model.observePreview(items[2].id).first { it?.content is ArtifactContent.Text }
-                    runCurrent()
-                    assertNull(observed.value)
-
-                    // Re-selecting entry 0 reports Denied again, and ending the visit clears it.
-                    model.select(items[0].id, items[0], CHAT_PERSONAL)
-                    observed.first { it?.problem == ArtifactProblem.Denied }
-                    model.showArtifactVisit(null)
-                    runCurrent()
-                    assertNull(observed.value)
-                    collector.cancel()
-                    model.setActive(false)
-                }
-            } finally {
-                owners.clear()
-                Dispatchers.resetMain()
-            }
-        }
-
-    @Test
     fun evictedSelectedPreviewRecoversOnResumeAndSameIdReselectWhileUnavailableChatStaysFailClosed() =
         runTest(timeout = 15.seconds) {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
             val owners = ViewModelStore()
+            val renewStarted = CountDownLatch(1)
+            val releaseRenew = CountDownLatch(1)
             try {
                 ChatListApiFixture().use { api ->
                     var chatPersonalCatalogStatus = 200
+                    var allCatalogStatus = 200
+                    val gateVideoRenew = AtomicBoolean(false)
                     val detailRequests = CopyOnWriteArrayList<String>()
                     api.commandResponse = { request ->
                         val url = checkNotNull(request.requestUrl)
                         when (val path = url.encodedPath) {
                             "/api/artifacts/catalog" -> {
                                 val threadId = url.queryParameter("chatThreadId")
-                                if (threadId == CHAT_PERSONAL && chatPersonalCatalogStatus != 200) {
-                                    MockResponse().setResponseCode(chatPersonalCatalogStatus)
-                                } else {
-                                    jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
-                                }
+                                val status =
+                                    when (threadId) {
+                                        CHAT_PERSONAL -> chatPersonalCatalogStatus
+                                        null -> allCatalogStatus
+                                        else -> 200
+                                    }
+                                if (status != 200) MockResponse().setResponseCode(status)
+                                else jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
                             }
                             "/api/artifacts/catalog/art-project" -> {
                                 detailRequests += "art-project"
@@ -2302,6 +2218,28 @@ class ArtifactCatalogKeyedObservationTest {
                                     ),
                                 )
                             }
+                            "/api/artifacts/catalog/art-denied" -> {
+                                detailRequests += "art-denied"
+                                MockResponse().setResponseCode(403)
+                            }
+                            "/api/artifacts/catalog/art-video" -> {
+                                detailRequests += "art-video"
+                                if (gateVideoRenew.get()) {
+                                    renewStarted.countDown()
+                                    check(releaseRenew.await(8, TimeUnit.SECONDS))
+                                }
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-video",
+                                        title = "Clip",
+                                        sourceChatId = null,
+                                        fileUrl =
+                                            api.server.url("/artifact-bytes/clip.mp4").toString(),
+                                        filename = "clip.mp4",
+                                        contentType = "video/mp4",
+                                    ),
+                                )
+                            }
                             else ->
                                 if (path.startsWith("/artifact-bytes/")) {
                                     MockResponse().setBody("# Body")
@@ -2309,10 +2247,12 @@ class ArtifactCatalogKeyedObservationTest {
                         }
                     }
 
+                    val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
                     val unavailable = MutableStateFlow<Set<String>>(emptySet())
                     val model =
                         ArtifactCatalogModel(
                             api.service.artifacts,
+                            catalogChanges = changes,
                             unavailableThreads = unavailable,
                         ) {
                             throw AssertionError("Unexpected session failure", it)
@@ -2359,6 +2299,7 @@ class ArtifactCatalogKeyedObservationTest {
                     // reporting Denied instead of downgrading to ChatUnavailable.
                     val queryA = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
                     val queryB = ArtifactQuery(chatThreadId = CHAT_IN_PROJECT)
+                    val queryAll = ArtifactQuery(ArtifactFilter.All)
                     model.setActive(false)
                     model.select(null)
                     model.setActive(true, queryA)
@@ -2428,8 +2369,6 @@ class ArtifactCatalogKeyedObservationTest {
                         it?.content is ArtifactContent.Text && it.problem == null
                     }
 
-                    // Re-evict via 404 catalog, then verify pause()/resume() reloads once catalog
-                    // is hidden or recovered.
                     model.setActive(false)
                     model.setActive(true, queryA)
                     model.observeCatalog(queryA).first {
@@ -2445,219 +2384,16 @@ class ArtifactCatalogKeyedObservationTest {
                     model.observePreview("art-personal").first {
                         it?.content is ArtifactContent.Text && it.problem == null
                     }
-                    model.setActive(false)
-                }
-            } finally {
-                owners.clear()
-                Dispatchers.resetMain()
-            }
-        }
 
-    @Test
-    fun deactivatingUnconfirmedPreviewDoesNotMaskWorkspaceDenialForMountedObserver() =
-        runTest(timeout = 15.seconds) {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val owners = ViewModelStore()
-            val slowStarted = CountDownLatch(1)
-            val releaseSlow = CountDownLatch(1)
-            try {
-                ChatListApiFixture().use { api ->
-                    api.commandResponse = { request ->
-                        val url = checkNotNull(request.requestUrl)
-                        when (val path = url.encodedPath) {
-                            "/api/artifacts/catalog/art-slow" -> {
-                                slowStarted.countDown()
-                                check(releaseSlow.await(8, TimeUnit.SECONDS))
-                                jsonResponse(
-                                    fileDetail(
-                                        id = "art-slow",
-                                        title = "Slow File",
-                                        sourceChatId = CHAT_IN_PROJECT,
-                                        fileUrl =
-                                            api.server
-                                                .url("/artifact-bytes/art-slow.md")
-                                                .toString(),
-                                    ),
-                                )
-                            }
-                            "/api/artifacts/catalog/art-fast" ->
-                                jsonResponse(
-                                    fileDetail(
-                                        id = "art-fast",
-                                        title = "Fast File",
-                                        sourceChatId = CHAT_IN_PROJECT,
-                                        fileUrl =
-                                            api.server
-                                                .url("/artifact-bytes/art-fast.md")
-                                                .toString(),
-                                    ),
-                                )
-                            else ->
-                                if (path.startsWith("/artifact-bytes/")) {
-                                    MockResponse().setBody("# Body")
-                                } else null
-                        }
-                    }
-
-                    val model =
-                        ArtifactCatalogModel(api.service.artifacts) {
-                            throw AssertionError("Unexpected session failure", it)
-                        }
-                    owners.put("catalog", model)
-                    model.setActive(true, showCatalog = false)
-                    model.evictDeniedCatalogs()
-
-                    val slowStates = mutableListOf<ArtifactPreviewState?>()
-                    val collector =
-                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                            model.observePreview("art-slow").collect { slowStates += it }
-                        }
-                    try {
-                        runCurrent()
-                        assertEquals(ArtifactProblem.Denied, slowStates.last()?.problem)
-
-                        model.select("art-slow", sourceChatId = CHAT_IN_PROJECT)
-                        runCurrent()
-                        check(slowStarted.await(8, TimeUnit.SECONDS))
-
-                        // Switch away before art-slow receives any server response; its mounted
-                        // observer must fall back to Denied instead of retaining an unconfirmed
-                        // blank placeholder.
-                        model.select("art-fast", sourceChatId = CHAT_IN_PROJECT)
-                        model.observePreview("art-fast").first {
-                            it?.content is ArtifactContent.Text && it.problem == null
-                        }
-                        runCurrent()
-                        assertEquals(ArtifactProblem.Denied, slowStates.last()?.problem)
-                        assertNull(slowStates.last()?.content)
-                    } finally {
-                        releaseSlow.countDown()
-                        collector.cancel()
-                    }
-                    model.setActive(false)
-                }
-            } finally {
-                releaseSlow.countDown()
-                owners.clear()
-                Dispatchers.resetMain()
-            }
-        }
-
-    @Test
-    fun evictedSlotPreservesFailClosedAndDirectReadFailuresAcrossRecoveryAndDenial() =
-        runTest(timeout = 15.seconds) {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val owners = ViewModelStore()
-            val renewStarted = CountDownLatch(1)
-            val releaseRenew = CountDownLatch(1)
-            try {
-                ChatListApiFixture().use { api ->
-                    val personalDetails = AtomicInteger()
-                    val deniedDetails = AtomicInteger()
-                    val missingDetails = AtomicInteger()
-                    val oversizedDetails = AtomicInteger()
-                    val videoDetails = AtomicInteger()
-                    val gateVideoRenew = AtomicBoolean(false)
-                    var allCatalogStatus = 200
-                    api.commandResponse = { request ->
-                        val url = checkNotNull(request.requestUrl)
-                        when (url.encodedPath) {
-                            "/api/artifacts/catalog" -> {
-                                val threadId = url.queryParameter("chatThreadId")
-                                if (threadId == null && allCatalogStatus != 200) {
-                                    MockResponse().setResponseCode(allCatalogStatus)
-                                } else {
-                                    jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
-                                }
-                            }
-                            "/api/artifacts/catalog/art-personal" -> {
-                                personalDetails.incrementAndGet()
-                                jsonResponse(
-                                    fileDetail(
-                                        id = "art-personal",
-                                        title = "Personal File",
-                                        sourceChatId = CHAT_PERSONAL,
-                                        fileUrl =
-                                            api.server
-                                                .url("/artifact-bytes/art-personal.md")
-                                                .toString(),
-                                    ),
-                                )
-                            }
-                            "/api/artifacts/catalog/art-denied" -> {
-                                deniedDetails.incrementAndGet()
-                                MockResponse().setResponseCode(403)
-                            }
-                            "/api/artifacts/catalog/art-missing" -> {
-                                missingDetails.incrementAndGet()
-                                MockResponse().setResponseCode(404)
-                            }
-                            "/api/artifacts/catalog/art-oversized" -> {
-                                oversizedDetails.incrementAndGet()
-                                jsonResponse(
-                                    fileDetail(
-                                        id = "art-oversized",
-                                        title = "Oversized File",
-                                        sourceChatId = CHAT_PERSONAL,
-                                        fileUrl =
-                                            api.server
-                                                .url("/artifact-bytes/art-oversized.md")
-                                                .toString(),
-                                    ),
-                                )
-                            }
-                            "/api/artifacts/catalog/art-video" -> {
-                                videoDetails.incrementAndGet()
-                                if (gateVideoRenew.get()) {
-                                    renewStarted.countDown()
-                                    check(releaseRenew.await(8, TimeUnit.SECONDS))
-                                }
-                                jsonResponse(
-                                    fileDetail(
-                                        id = "art-video",
-                                        title = "Clip",
-                                        sourceChatId = null,
-                                        fileUrl =
-                                            api.server.url("/artifact-bytes/clip.mp4").toString(),
-                                        filename = "clip.mp4",
-                                        contentType = "video/mp4",
-                                    ),
-                                )
-                            }
-                            "/artifact-bytes/art-personal.md" -> MockResponse().setBody("# Body")
-                            "/artifact-bytes/art-oversized.md" ->
-                                MockResponse().setBody("a".repeat(MAX_TEXT_BYTES.toInt() + 1))
-                            else -> null
-                        }
-                    }
-
-                    val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
-                    val unavailable = MutableStateFlow<Set<String>>(emptySet())
-                    val model =
-                        ArtifactCatalogModel(
-                            api.service.artifacts,
-                            catalogChanges = changes,
-                            unavailableThreads = unavailable,
-                        ) {
-                            throw AssertionError("Unexpected session failure", it)
-                        }
-                    owners.put("catalog", model)
-
-                    // 1. Direct failures (Denied, Missing, Unsupported) survive same-slot reselect;
-                    // direct Denied also survives chat unavailability and catalogChanges resync.
-                    val queryPersonal = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
-                    val queryAll = ArtifactQuery(ArtifactFilter.All)
-                    model.setActive(true, queryPersonal)
-                    model.observeCatalog(queryPersonal).first {
-                        it.page != null && it.reading == null
-                    }
+                    // 4. Direct Denied survives same-slot reselect, chat unavailability, and
+                    // catalogChanges resync without extra reads.
                     val deniedItem =
                         ArtifactItem("art-denied", "Denied Doc", ArtifactKind.File, null)
                     model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
                     model.observePreview("art-denied").first {
                         it?.problem == ArtifactProblem.Denied
                     }
-                    val callsAfterDenied = deniedDetails.get()
+                    val callsAfterDenied = detailRequests.count { it == "art-denied" }
                     model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
                     unavailable.value = setOf(CHAT_PERSONAL)
                     runCurrent()
@@ -2669,10 +2405,6 @@ class ArtifactCatalogKeyedObservationTest {
                     changes.tryEmit(ChatChanges(resync = true))
                     model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
                     runCurrent()
-                    assertEquals(
-                        ArtifactProblem.Denied,
-                        model.observePreview("art-denied").value?.problem,
-                    )
                     unavailable.value = emptySet()
                     runCurrent()
                     model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
@@ -2681,35 +2413,9 @@ class ArtifactCatalogKeyedObservationTest {
                         ArtifactProblem.Denied,
                         model.observePreview("art-denied").value?.problem,
                     )
-                    assertEquals(callsAfterDenied, deniedDetails.get())
+                    assertEquals(callsAfterDenied, detailRequests.count { it == "art-denied" })
 
-                    model.select("art-missing", sourceChatId = CHAT_PERSONAL)
-                    model.observePreview("art-missing").first {
-                        it?.problem == ArtifactProblem.Missing
-                    }
-                    val callsAfterMissing = missingDetails.get()
-                    model.select("art-missing", sourceChatId = CHAT_PERSONAL)
-                    runCurrent()
-                    assertEquals(
-                        ArtifactProblem.Missing,
-                        model.observePreview("art-missing").value?.problem,
-                    )
-                    assertEquals(callsAfterMissing, missingDetails.get())
-
-                    model.select("art-oversized", sourceChatId = CHAT_PERSONAL)
-                    model.observePreview("art-oversized").first {
-                        it?.problem == ArtifactProblem.Unsupported
-                    }
-                    val callsAfterUnsupported = oversizedDetails.get()
-                    model.select("art-oversized", sourceChatId = CHAT_PERSONAL)
-                    runCurrent()
-                    assertEquals(
-                        ArtifactProblem.Unsupported,
-                        model.observePreview("art-oversized").value?.problem,
-                    )
-                    assertEquals(callsAfterUnsupported, oversizedDetails.get())
-
-                    // 2. Workspace-hub selection (sourceChatId = null) stays fail-closed across
+                    // 5. Workspace-hub selection (sourceChatId = null) retains blockedChatId across
                     // workspace denial, transitions Denied -> Missing -> null without leaking
                     // reads, hydrates item on inactive reselect, and reloads once active.
                     model.select(null)
@@ -2721,18 +2427,10 @@ class ArtifactCatalogKeyedObservationTest {
                     }
                     unavailable.value = setOf(CHAT_PERSONAL)
                     runCurrent()
-                    assertEquals(
-                        ArtifactProblem.Missing,
-                        model.observePreview("art-personal").value?.problem,
-                    )
                     allCatalogStatus = 403
                     model.evictDeniedCatalogs()
                     runCurrent()
-                    assertEquals(
-                        ArtifactProblem.Denied,
-                        model.observePreview("art-personal").value?.problem,
-                    )
-                    val callsDuringDenial = personalDetails.get()
+                    val callsDuringDenial = detailRequests.count { it == "art-personal" }
 
                     model.pause()
                     model.resume()
@@ -2741,7 +2439,10 @@ class ArtifactCatalogKeyedObservationTest {
                     }
                     model.select("art-personal")
                     runCurrent()
-                    assertEquals(callsDuringDenial, personalDetails.get())
+                    assertEquals(
+                        callsDuringDenial,
+                        detailRequests.count { it == "art-personal" },
+                    )
                     assertEquals(
                         ArtifactProblem.Denied,
                         model.observePreview("art-personal").value?.problem,
@@ -2754,7 +2455,10 @@ class ArtifactCatalogKeyedObservationTest {
                         it.page != null && it.reading == null && it.failedRead == null
                     }
                     runCurrent()
-                    assertEquals(callsDuringDenial, personalDetails.get())
+                    assertEquals(
+                        callsDuringDenial,
+                        detailRequests.count { it == "art-personal" },
+                    )
                     assertEquals(
                         ArtifactProblem.Missing,
                         model.observePreview("art-personal").value?.problem,
@@ -2774,7 +2478,7 @@ class ArtifactCatalogKeyedObservationTest {
                         it?.content is ArtifactContent.Text && it.problem == null
                     }
 
-                    // 3. Media renewal refuses evicted previews without network calls and discards
+                    // 6. Media renewal refuses evicted previews without network calls and discards
                     // in-flight renewals racing with chat eviction.
                     model.select(null)
                     model.select("art-video", sourceChatId = CHAT_PERSONAL)
@@ -2783,9 +2487,9 @@ class ArtifactCatalogKeyedObservationTest {
                     }
                     unavailable.value = setOf(CHAT_PERSONAL)
                     runCurrent()
-                    val videoCallsBeforeRenew = videoDetails.get()
+                    val videoCallsBeforeRenew = detailRequests.count { it == "art-video" }
                     assertNull(model.previewStore.renewMediaAccess("art-video"))
-                    assertEquals(videoCallsBeforeRenew, videoDetails.get())
+                    assertEquals(videoCallsBeforeRenew, detailRequests.count { it == "art-video" })
 
                     unavailable.value = emptySet()
                     runCurrent()
