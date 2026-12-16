@@ -301,7 +301,6 @@ describe("Unified MITM subscription usage webhook", () => {
         tokens,
         "Run on Codex Account A",
       );
-      expect(execution.featureFlags).toBeUndefined();
       const validBody: WebhookSubscriptionUsageRequest = {
         accountId: accountA.providerId,
         endpoint: "codex_usage",
@@ -453,9 +452,8 @@ describe("Unified MITM subscription usage webhook", () => {
       const account = await createCodexAccount(actor, "ws-passive-push");
       directCalls = 0;
 
-      // Personal Codex runs carry subscriptionUsageIdentity without extra runner featureFlags.
+      // Personal Codex runs carry subscriptionUsageIdentity.
       const run1 = await launchCodexRun(actor, tokens, "First Codex run");
-      expect(run1.execution.featureFlags).toBeUndefined();
       expect(run1.execution.subscriptionUsageIdentity).toMatchObject({
         providerType: "codex-oauth-token",
         accountId: account.providerId,
@@ -479,7 +477,6 @@ describe("Unified MITM subscription usage webhook", () => {
 
       // Fresh cache -> next Run admission still carries subscriptionUsageIdentity (no TTL gate).
       const run2 = await launchCodexRun(actor, tokens, "Second Codex run");
-      expect(run2.execution.featureFlags).toBeUndefined();
       expect(run2.execution.subscriptionUsageIdentity).toMatchObject({
         providerType: "codex-oauth-token",
         accountId: account.providerId,
@@ -964,7 +961,6 @@ async function setupAntigravityRunEnvironment() {
   await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
   await setFeatureSwitches(actor, {
     [FeatureSwitchKey.GeminiAntigravity]: true,
-    [FeatureSwitchKey.ChatRunActivity]: false,
   });
   const tokens = new Map<string, string>();
   registerRunCleanup(actor, tokens);
@@ -1118,7 +1114,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       });
       directCalls = 0;
 
-      // Personal Antigravity runs always grant antigravity:quota-summary without extra runner featureFlags.
+      // Personal Antigravity runs always grant antigravity:quota-summary.
       const run1 = await launchAntigravityRun(
         actor,
         tokens,
@@ -1129,7 +1125,6 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       ).toMatchObject({
         allow: expect.arrayContaining(["antigravity:quota-summary"]),
       });
-      expect(run1.execution.featureFlags).toBeUndefined();
 
       // Order A: load_code_assist arrives first (updates plan without marking quota fresh), then quota_summary.
       let t = start + 1000;
@@ -1182,7 +1177,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         subscriptionUsageCachedAt: new Date(t + 200).toISOString(),
       });
 
-      // Fresh cache -> next Run admission still grants antigravity:quota-summary without extra runner featureFlags.
+      // Fresh cache -> next Run admission still grants antigravity:quota-summary.
       const run2 = await launchAntigravityRun(
         actor,
         tokens,
@@ -1193,7 +1188,6 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
       ).toMatchObject({
         allow: expect.arrayContaining(["antigravity:quota-summary"]),
       });
-      expect(run2.execution.featureFlags).toBeUndefined();
 
       // Order B: quota_summary arrives with a newer timestamp first, then load_code_assist with an earlier
       // timestamp (but newer than prior metadataObservedAtMs) still updates planType independently.

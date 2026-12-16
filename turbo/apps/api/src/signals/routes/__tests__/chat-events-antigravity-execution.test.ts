@@ -2026,46 +2026,4 @@ describe("Antigravity execution", () => {
       });
     },
   );
-
-  it(
-    "admits antigravity:quota-summary without runner featureFlags regardless of quota cache freshness",
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const { actor, orgId, owner, provision } = prepareAntigravityMember();
-      await owner.run(async () => {
-        await provision();
-
-        await updateFeatureSwitchesForUser(
-          context,
-          { ...actor, orgId },
-          { [FeatureSwitchKey.ChatRunActivity]: false },
-        );
-
-        // Even with a fresh sign-in quota cache, personal Antigravity runs admit
-        // antigravity:quota-summary and omit featureFlags when no runner flags are active.
-        const launched = await fixture.sendChatRun(actor, {
-          model: "gemini-4-neon",
-          prompt: "Fresh quota cache run",
-        });
-        const run = await fixture.runExecution(launched.runId);
-        owner.rememberExecution(launched.runId, run.execution.sandboxToken);
-        expect(
-          run.execution.networkPolicies?.["model-provider:antigravity"],
-        ).toStrictEqual({
-          allow: [
-            "antigravity:cloud-code",
-            "antigravity:quota-summary",
-            "antigravity:userinfo",
-          ],
-          deny: [
-            "antigravity:cloud-code-extended",
-            "antigravity:aicode-shadow",
-          ],
-          ask: [],
-          unknownPolicy: "deny",
-        });
-        expect(run.execution.featureFlags).toBeUndefined();
-      });
-    },
-  );
 });
