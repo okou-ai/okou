@@ -108,6 +108,38 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
     }
 
     @Test
+    fun remoteResetRemovesPersonalToolsAndKeepsEditsToOtherPermissions() {
+        val changes = MutableSharedFlow<ConnectorPermissionInvalidation>()
+        val tool = "find_time"
+        withModel(CONNECTOR_CALENDAR, permissionInvalidations = changes) { fixture, model ->
+            fixture.firewallCatalogNamesForSlug = { listOf(CALENDAR_READ, tool) }
+            fixture.setFirewallGrant(CONNECTOR_CALENDAR, tool, "allow")
+            model.showPermissions()
+            model.await {
+                it.permissions.data?.supports(tool) == true &&
+                    it.permissionGrants.data?.containsKey(tool) == true
+            }
+            model.editPermissions(listOf(CALENDAR_READ, tool), ConnectorFirewallChoice.Deny)
+            assertEquals(setOf(CALENDAR_READ, tool), model.uiState.value.permissionDraft.edits.keys)
+
+            fixture.service.firewall.save(
+                CONNECTOR_CALENDAR,
+                ConnectorFirewallSavePlan(replace = true, grants = emptyMap()),
+            )
+            fixture.firewallCatalogNamesForSlug = { listOf(CALENDAR_READ) }
+            changes.emit(ConnectorPermissionInvalidation.Refresh)
+            val refreshed = model.await {
+                it.permissionGrants.data?.isEmpty() == true &&
+                    it.permissions.data?.supports(tool) == false
+            }
+            assertEquals(
+                mapOf(CALENDAR_READ to ConnectorFirewallChoice.Deny),
+                refreshed.permissionSavePlan(Clock.System.now())?.grants,
+            )
+        }
+    }
+
+    @Test
     fun rejectedResetKeepsTheDraftAndSuccessReplacesAllGrants() =
         withModel(
             CONNECTOR_CALENDAR,

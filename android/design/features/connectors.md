@@ -184,9 +184,11 @@ including grants that matched the defaults.
 
 Reuse confirmed catalog and grant reads within the workspace's ten-minute
 memory cache. Connector permission changes refresh visible approval cards
-and invalidate cached grants. Apply a background read in place while
-preserving edits and recalculating Apply against the new baseline. Keep
-editable drafts and show form feedback on recoverable save failure. If the
+and invalidate both cached grants and the member’s permission list. In an
+open editor, refresh both in place. If another device resets permissions,
+remove the deleted tools from the list and draft. Keep edits to the
+remaining rules and recalculate Apply against the new baseline. On a
+recoverable save failure, keep the draft and show form feedback. If the
 result is unknown, mark grants stale for the next normal read and describe
 the retained rules as edits. Refresh the catalog after a stale rule is
 rejected. If access is lost, retire the grant data and edits. Show catalog
@@ -205,7 +207,7 @@ Keep the bottom actions separate from scrolling content.
 
 | Method                | Interaction                                                                                                                                                                                                                                 |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Browser authorization | Open provider consent in a Custom Tab. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                                                                  |
+| Browser authorization | Open provider consent in a Custom Tab. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                                                                |
 | Device code           | Provide selectable 22/28sp monospace code 8dp from instructions and `Continue to provider`. Use provider expiry. Track one original request and wait status. On expiry or rejection explain locally and allow a new user-initiated attempt. |
 | Returned code         | Use the secured outlined field, trimmed code of at most 4,096 characters, and one reserved `supportingText` line for validation and verification outcome. Show `Checking…` in the action. Clear temporary values on exit.                   |
 | Manual setup          | Use only required provider fields, protected text for secrets, and the shared radio row for account type or configuration choice. Enable submit when required data are ready.                                                               |
