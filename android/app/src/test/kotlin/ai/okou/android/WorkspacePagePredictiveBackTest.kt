@@ -299,6 +299,93 @@ internal class WorkspacePagePredictiveBackTest {
         compose.onNodeWithTag("page-0").assertIsDisplayed()
     }
 
+    @Test
+    fun edgeFreeShortTapRunsStandardSharedAxisPopInsteadOfPredictivePop() {
+        render()
+        navigate(1)
+        compose.mainClock.autoAdvance = false
+        try {
+            // 3-button Back touch-down dispatches EDGE_NONE at 0f; do not mount underlay or lock
+            // predictivePopTransitionSpec before real drag progress arrives.
+            compose.runOnIdle {
+                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE))
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.onNodeWithTag("page-0", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Color.Blue, pixel(0.02f))
+
+            compose.runOnIdle { back.backCompleted() }
+            awaitLivePage(0)
+            compose.mainClock.advanceTimeBy(32)
+            val zeroProgressEdge = pixel(0.02f)
+            assertTrue(
+                "Expected standard pop delayed enter over white background, saw $zeroProgressEdge",
+                zeroProgressEdge.green > 0.5f || zeroProgressEdge.blue > 0.5f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(Color.Red, pixel(0.5f))
+            compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
+
+            // Unrendered EDGE_NONE progress completing between frames also uses standard pop.
+            compose.mainClock.autoAdvance = true
+            navigate(1)
+            compose.mainClock.autoAdvance = false
+            compose.runOnIdle {
+                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE))
+                back.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE, progress = 0.05f),
+                )
+                back.backCompleted()
+            }
+            awaitLivePage(0)
+            compose.mainClock.advanceTimeBy(32)
+            val unrenderedEdge = pixel(0.02f)
+            assertTrue(
+                "Expected unrendered EDGE_NONE release to use standard pop, saw $unrenderedEdge",
+                unrenderedEdge.green > 0.5f || unrenderedEdge.blue > 0.5f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(Color.Red, pixel(0.5f))
+            compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun zeroProgressEdgeStartCommitStillFadesSmoothlyBeforeRemoval() {
+        render()
+        navigate(1)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.onNodeWithTag("page-0", useUnmergedTree = true).assertExists()
+
+            compose.runOnIdle { back.backCompleted() }
+            var sawBlend = false
+            repeat(25) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val center = pixel(0.5f)
+                if (center.blue in 0.05f..0.95f && center.red in 0.05f..0.95f) {
+                    sawBlend = true
+                }
+            }
+            assertTrue("Expected zero-progress edge commit to fade smoothly", sawBlend)
+            compose.mainClock.advanceTimeBy(200)
+            compose.waitForIdle()
+            assertEquals(Color.Red, pixel(0.5f))
+            compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun render(
         direction: LayoutDirection = LayoutDirection.Ltr,
         allowPop: Boolean = true,

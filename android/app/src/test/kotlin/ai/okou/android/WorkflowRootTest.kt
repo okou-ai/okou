@@ -3070,7 +3070,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
         val connector = compose.onNodeWithTag("connector-detail")
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(connector)
+        back.assertSlides(connector)
         compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("chat_search", useUnmergedTree = true).assertDoesNotExist()
 
@@ -3094,7 +3094,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
         val connector = compose.onNodeWithTag("connector-detail")
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(connector)
+        back.assertSlides(connector)
         val revealedTitle = compose.onNodeWithTag("workflow_detail_title", useUnmergedTree = true)
         assertEquals(workflowBounds, revealedTitle.getUnclippedBoundsInRoot())
 
