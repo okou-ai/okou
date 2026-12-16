@@ -564,7 +564,8 @@ core_count_step, = (step for step in build_steps if step.get('name') == 'Check c
 assert core_count_step['run'] == (
     'python3 android/scripts/check-jvm-test-counts.py '
     'android/core/api/build/test-results/test '
-    'android/core/auth/build/test-results/testDebugUnitTest'
+    'android/core/auth/build/test-results/testDebugUnitTest '
+    'android/core/ui/build/test-results/testDebugUnitTest'
 )
 assert build_steps.index(build_step) < build_steps.index(core_count_step)
 device_steps = android['instrumentation']['steps']
@@ -719,8 +720,9 @@ fi
     assert result.stdout.splitlines() == [
         'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
-        'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest', ':app:testDebugUnitTest',
-        ':core:auth:lintDebug', ':core:database:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+        'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
+        ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:auth:lintDebug', ':core:database:lintDebug', ':core:ui:lintDebug', ':app:lintDebug', ':app:assembleDebug',
         '--no-daemon',
         '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
     ], result.stdout
@@ -734,8 +736,9 @@ fi
         for heap in ('2304m', '3072m', '4g')
     }, local
     assert local[3:] == [
-        'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest', ':app:testDebugUnitTest',
-        ':core:auth:lintDebug', ':core:database:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+        'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
+        ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':core:auth:lintDebug', ':core:database:lintDebug', ':core:ui:lintDebug', ':app:lintDebug', ':app:assembleDebug',
     ], local
     assert '--no-daemon' not in local, local
 

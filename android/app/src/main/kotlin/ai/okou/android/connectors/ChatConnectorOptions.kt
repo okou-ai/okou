@@ -539,9 +539,10 @@ internal class ChatConnectorOptions(
             val retained =
                 snapshot.value.filter { (id, policy) ->
                     val account = accounts[id]
+                    val memberPolicy = policy.value
                     account != null &&
                         policy.isFresh() &&
-                        (policy.value == null || policy.value.enabled == account.enabled)
+                        (memberPolicy == null || memberPolicy.enabled == account.enabled)
                 }
             val freshest = freshestMemorySnapshotMark(retained.values.map { it.confirmedAt })
             freshest?.let { TimedMemorySnapshot(retained, it) }

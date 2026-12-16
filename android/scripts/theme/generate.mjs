@@ -49,7 +49,7 @@ const roles = [
   "onTertiaryFixedVariant", "surfaceTint",
 ];
 const output = new URL(
-  "../../app/src/main/kotlin/ai/okou/android/PaletteColorSchemes.kt",
+  "../../core/ui/src/main/kotlin/ai/okou/android/PaletteColorSchemes.kt",
   import.meta.url,
 );
 
@@ -93,7 +93,7 @@ const content = [
   "import androidx.compose.material3.lightColorScheme",
   "import androidx.compose.ui.graphics.Color",
   "",
-  "internal fun resolvePalette(palette: UserPreferencesColorTheme, dark: Boolean): ColorScheme =",
+  "fun resolvePalette(palette: UserPreferencesColorTheme, dark: Boolean): ColorScheme =",
   "    when (palette) {",
   ...branches,
   "    }",
