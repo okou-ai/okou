@@ -116,6 +116,31 @@ function ImageModelOption({
   );
 }
 
+function useImageModelUpgrade(
+  upgrade: ImageModelUpgradeDialogSignals,
+  composer: boolean,
+) {
+  const setShowUpgrade = useSet(upgrade.open$);
+  const admin = useLoadable(isOrgAdmin$);
+  const openBillingPlans = useSet(openSettingsBillingPlans$);
+  const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
+  const pageSignal = useGet(pageSignal$);
+  return () => {
+    if (admin.state === "hasData" && admin.data) {
+      if (composer) {
+        detach(
+          openBillingPlansDialog("model_selection", pageSignal),
+          Reason.DomCallback,
+        );
+      } else {
+        openBillingPlans("model_selection");
+      }
+    } else {
+      setShowUpgrade(true);
+    }
+  };
+}
+
 export function ImageModelPicker({
   composer,
   preferred,
@@ -136,12 +161,8 @@ export function ImageModelPicker({
     return $.remoteDevices.off;
   });
   const bindTrigger = useSet(upgrade.bindTrigger$);
-  const setShowUpgrade = useSet(upgrade.open$);
   const billing = useLoadable(billingStatusAsync$);
-  const admin = useLoadable(isOrgAdmin$);
-  const openBillingPlans = useSet(openSettingsBillingPlans$);
-  const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
-  const pageSignal = useGet(pageSignal$);
+  const showUpgrade = useImageModelUpgrade(upgrade, Boolean(composer));
   const planKey = billing.state === "hasData" ? billing.data.planKey : null;
   const isRestricted = (model: ImageModel) => {
     return isImageModelRestrictedForPlan(model, planKey);
@@ -177,18 +198,7 @@ export function ImageModelPicker({
       return;
     }
     if (isRestricted(model)) {
-      if (admin.state === "hasData" && admin.data) {
-        if (composer) {
-          detach(
-            openBillingPlansDialog("model_selection", pageSignal),
-            Reason.DomCallback,
-          );
-        } else {
-          openBillingPlans("model_selection");
-        }
-      } else {
-        setShowUpgrade(true);
-      }
+      showUpgrade();
       return;
     }
     onSelect(model);
