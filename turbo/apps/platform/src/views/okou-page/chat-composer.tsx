@@ -1849,14 +1849,7 @@ export function ComposerPresentationRecommendations({
           return $.ideation.categoryFilter;
         })}
         defaultValue="all"
-        categories={panels.map((panel) => {
-          return {
-            value: panel.value,
-            label: panel.label,
-            count:
-              panel.items.length + (panel.value === "all" ? custom.length : 0),
-          };
-        })}
+        categories={panels}
       >
         {panels.map((panel) => {
           const all = panel.value === "all";
