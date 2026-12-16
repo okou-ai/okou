@@ -205,41 +205,6 @@ const claimAutoRecharge$ = command(
   },
 );
 
-/** Record one owned attempt; only the paid-invoice webhook releases a paid claim. */
-const recordClaimedAutoRechargeResult$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly pendingAt: Date;
-      readonly paid: boolean;
-    },
-  ): Promise<boolean> => {
-    const failures = sql`${orgMetadata.autoRechargeFailureCount} + 1`;
-    const [updated] = await set(writeDb$)
-      .update(orgMetadata)
-      .set({
-        ...(args.paid
-          ? { autoRechargeFailureCount: 0 }
-          : {
-              autoRechargePendingAt: null,
-              autoRechargeFailureCount: failures,
-              autoRechargeEnabled: sql`${failures} < ${AUTO_RECHARGE_FAILURE_LIMIT}`,
-            }),
-        updatedAt: nowDate(),
-      })
-      .where(
-        and(
-          eq(orgMetadata.orgId, args.orgId),
-          eq(orgMetadata.autoRechargeEnabled, true),
-          eq(orgMetadata.autoRechargePendingAt, args.pendingAt),
-        ),
-      )
-      .returning({ enabled: orgMetadata.autoRechargeEnabled });
-    return updated?.enabled === false;
-  },
-);
-
 async function createAutoRechargeInvoice(
   orgId: string,
   org: ClaimedRechargeState,
@@ -304,13 +269,29 @@ export const triggerAutoRecharge$ = command(
             : String(result.error),
       });
     }
-    const disabled = await set(recordClaimedAutoRechargeResult$, {
-      orgId,
-      pendingAt: org.autoRechargePendingAt,
-      paid: result.ok && result.value,
-    });
+    const failures = sql`${orgMetadata.autoRechargeFailureCount} + 1`;
+    const [updated] = await set(writeDb$)
+      .update(orgMetadata)
+      .set({
+        ...(result.ok && result.value
+          ? { autoRechargeFailureCount: 0 }
+          : {
+              autoRechargePendingAt: null,
+              autoRechargeFailureCount: failures,
+              autoRechargeEnabled: sql`${failures} < ${AUTO_RECHARGE_FAILURE_LIMIT}`,
+            }),
+        updatedAt: nowDate(),
+      })
+      .where(
+        and(
+          eq(orgMetadata.orgId, orgId),
+          eq(orgMetadata.autoRechargeEnabled, true),
+          eq(orgMetadata.autoRechargePendingAt, org.autoRechargePendingAt),
+        ),
+      )
+      .returning({ enabled: orgMetadata.autoRechargeEnabled });
     signal.throwIfAborted();
-    if (disabled) {
+    if (updated?.enabled === false) {
       const published = await settle(
         set(publishBillingChangedForOrg$, orgId),
         signal,

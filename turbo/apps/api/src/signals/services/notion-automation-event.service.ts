@@ -519,25 +519,6 @@ function notionProjectionScope(automation: NotionProjectionObservation) {
   };
 }
 
-const selectNotionProjectionUpdate$ = command(
-  async (
-    { set },
-    automation: NotionProjectionObservation,
-    signal: AbortSignal,
-  ): Promise<NotionProjectionUpdate | null> => {
-    const selectedConnectorId = await set(
-      readWorkflowAutomationConnectorAccount$,
-      notionProjectionScope(automation),
-      signal,
-    );
-    const values = notionAutomationProjectionValues(
-      automation,
-      selectedConnectorId,
-    );
-    return values === null ? null : { automation, selectedConnectorId, values };
-  },
-);
-
 const publishNotionProjectionUpdate$ = command(
   async (
     { set },
@@ -727,14 +708,23 @@ const prepareNotionWebhookAutomations$ = command(
         contentConfig.data.scope.type === "data_source"
           ? contentConfig.data.scope.dataSource
           : null;
-      const update = await set(
-        selectNotionProjectionUpdate$,
-        automation,
+      const selectedConnectorId = await set(
+        readWorkflowAutomationConnectorAccount$,
+        notionProjectionScope(automation),
         signal,
       );
-      if (update === null) {
+      const projectionValues = notionAutomationProjectionValues(
+        automation,
+        selectedConnectorId,
+      );
+      if (projectionValues === null) {
         continue;
       }
+      const update: NotionProjectionUpdate = {
+        automation,
+        selectedConnectorId,
+        values: projectionValues,
+      };
       if (update.selectedConnectorId === null) {
         if (dataSource === null) {
           updates.push(update);
@@ -1002,36 +992,6 @@ const dataSourceIdForContentUpdatedEvent$ = command(
   },
 );
 
-const contentUpdatedAutomationMatchesEvent$ = command(
-  async (
-    { set },
-    args: {
-      readonly automation: AutomationRow;
-      readonly config: NotionPageContentUpdatedEventConfig;
-      readonly event: NotionWebhookEvent;
-      readonly pageId: string;
-      readonly verifiedDataSource: VerifiedNotionDataSource | undefined;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    if (args.config.scope.type === "page") {
-      return args.config.scope.page.id === args.pageId;
-    }
-    if (
-      args.verifiedDataSource?.connectorId === args.config.connectorId &&
-      args.verifiedDataSource.dataSourceId === args.config.scope.dataSource.id
-    ) {
-      return true;
-    }
-    const dataSourceId = await set(
-      dataSourceIdForContentUpdatedEvent$,
-      args,
-      signal,
-    );
-    return dataSourceId === args.config.scope.dataSource.id;
-  },
-);
-
 type NotionWebhookEventTarget = NonNullable<
   ReturnType<typeof notionWebhookEventTarget>
 >;
@@ -1115,19 +1075,24 @@ const matchNotionAutomationForTarget$ = command(
     if (!config.success || config.data.connectorId !== connectorId) {
       return null;
     }
-    if (
-      !(await set(
-        contentUpdatedAutomationMatchesEvent$,
-        {
-          automation,
-          config: config.data,
-          event: args.event,
-          pageId: args.pageId,
-          verifiedDataSource: args.verifiedDataSources.get(automation.id),
-        },
-        signal,
-      ))
-    ) {
+    const verifiedDataSource = args.verifiedDataSources.get(automation.id);
+    const matches =
+      config.data.scope.type === "page"
+        ? config.data.scope.page.id === args.pageId
+        : (verifiedDataSource?.connectorId === config.data.connectorId &&
+            verifiedDataSource.dataSourceId ===
+              config.data.scope.dataSource.id) ||
+          (await set(
+            dataSourceIdForContentUpdatedEvent$,
+            {
+              automation,
+              config: config.data,
+              event: args.event,
+              pageId: args.pageId,
+            },
+            signal,
+          )) === config.data.scope.dataSource.id;
+    if (!matches) {
       return null;
     }
     const parent = pageContentUpdatedScopeParent(config.data.scope);

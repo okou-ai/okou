@@ -264,50 +264,6 @@ interface CustomConnectorAuthorizationArgs {
   readonly account: CustomConnectorAccountMutationIntent;
 }
 
-const startCustomConnectorAuthorization$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly id: string;
-      readonly account: PlatformConnectorAccountMutationIntent;
-    },
-    signal: AbortSignal,
-  ) => {
-    await set(reverify$, signal);
-    const client = get(apiClient$)(customConnectorOAuth2Contract, {
-      apiBase: "api",
-    });
-    const result = await accept(
-      client.start({
-        params: { id: args.id },
-        body: { account: args.account },
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-      {
-        expectedErrors: {
-          400: Object.values(
-            CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES,
-          ).filter((code) => {
-            return (
-              code !==
-              CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE
-            );
-          }),
-          502: [
-            CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE,
-          ],
-        },
-      },
-    );
-    return {
-      ...result,
-      body: startCustomConnectorOAuth2ResponseSchema.parse(result.body),
-    };
-  },
-);
-
 function openCustomConnectorAuthorizationWindow(signal: AbortSignal) {
   const authWindow = window.open(
     "about:blank",
@@ -372,17 +328,42 @@ const authorizeCustomConnector$ = command(
         signal,
       );
       signal.throwIfAborted();
-      const result = await set(
-        startCustomConnectorAuthorization$,
-        { id: args.id, account },
+      await set(reverify$, signal);
+      const result = await accept(
+        createClient(customConnectorOAuth2Contract, {
+          apiBase: "api",
+        }).start({
+          params: { id: args.id },
+          body: { account },
+          fetchOptions: { signal },
+        }),
+        [200],
         signal,
+        {
+          expectedErrors: {
+            400: Object.values(
+              CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES,
+            ).filter((code) => {
+              return (
+                code !==
+                CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE
+              );
+            }),
+            502: [
+              CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE,
+            ],
+          },
+        },
+      );
+      const startResult = startCustomConnectorOAuth2ResponseSchema.parse(
+        result.body,
       );
       signal.throwIfAborted();
-      if (result.body.result === "authorization") {
-        authWindow.location.href = result.body.authorizationUrl;
+      if (startResult.result === "authorization") {
+        authWindow.location.href = startResult.authorizationUrl;
         navigated = true;
       }
-      return { startResult: result.body, account };
+      return { startResult, account };
     };
     const { startResult, account } = await launch().finally(() => {
       if (!navigated) {
