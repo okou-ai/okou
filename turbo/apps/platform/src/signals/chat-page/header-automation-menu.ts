@@ -10,7 +10,6 @@ import type {
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { displayTimeZone$ } from "../locale-formatters.ts";
-import { listThreadWorkflowAutomations } from "../okou-page/workflow-automations-api.ts";
 import { i18n } from "../../i18n/index.ts";
 import { locale$ } from "../locale.ts";
 
@@ -182,9 +181,12 @@ export function createHeaderAutomationSignals<Editor>(
     async (get): Promise<readonly HeaderWorkflowAutomationEntry[]> => {
       get(internalReloadAutomations$);
       get(locale$);
-      const automations = await listThreadWorkflowAutomations(get(apiClient$), {
-        threadId,
-      });
+      const { body: automations } = await accept(
+        get(apiClient$)(workflowAutomationsContract).listForChatThread({
+          params: { threadId },
+        }),
+        [200],
+      );
       const displayTz = await get(displayTimeZone$);
       return automations.map((automation) => {
         return {

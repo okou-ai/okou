@@ -9,7 +9,7 @@ import { clerk$, authenticatedSessionKey$ } from "./auth.ts";
 import { sessionStorageSignals } from "./external/session-storage.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../i18n/index.ts";
-import { watchInstructionsUpdates$ } from "./instructions-updates.ts";
+import { setAblyInvalidationLoop$ } from "./realtime.ts";
 import { onRef } from "./utils.ts";
 
 const draftSchema = object({
@@ -105,9 +105,21 @@ function createMyOkouSignals(
     });
   });
   const watch$ = command(({ set }, signal: AbortSignal) => {
+    const refresh = () => {
+      if (!document.hidden) {
+        set(retry$);
+      }
+    };
+    window.addEventListener("focus", refresh, { signal });
+    document.addEventListener("visibilitychange", refresh, { signal });
     set(
-      watchInstructionsUpdates$,
-      { scope: "user", topic: "personalInstructionsChanged", reload$: retry$ },
+      setAblyInvalidationLoop$,
+      {
+        scope: "user",
+        topic: "personalInstructionsChanged",
+        invalidations: [retry$],
+        options: { onSubscribed: refresh },
+      },
       signal,
     );
   });

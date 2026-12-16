@@ -2158,38 +2158,6 @@ function validateUsagePackSubscriptionCorrelation(
   }
 }
 
-const synchronizeUsagePackSubscriptionState$ = command(
-  async function synchronizeUsagePackSubscriptionState(
-    { set },
-    args: {
-      readonly usagePackSubscriptionId: string;
-      readonly subscription: UsagePackSubscriptionInput;
-    },
-  ): Promise<void> {
-    const context = await set(
-      loadUsagePackContextOwned$,
-      args.usagePackSubscriptionId,
-    );
-    validateUsagePackSubscriptionCorrelation(
-      context,
-      args.subscription,
-      args.usagePackSubscriptionId,
-    );
-    const shape = requireUsagePackSubscriptionShape(context, args.subscription);
-
-    pendingSnapshotResult(
-      await set(writeUsagePackPendingSnapshots$, {
-        kind: "synchronize",
-        orgId: context.subscription.orgId,
-        rootId: args.usagePackSubscriptionId,
-        subscription: args.subscription,
-        shape,
-      }),
-      "synchronize",
-    );
-  },
-);
-
 function checkoutPendingSnapshotCounts(
   roots: readonly UsagePackSubscriptionRow[],
   usagePackSubscriptionId: string,
@@ -2612,10 +2580,29 @@ const handleUsagePackSubscriptionChanged$ = command(
       };
     }
 
-    await set(synchronizeUsagePackSubscriptionState$, {
+    const synchronizedContext = await set(
+      loadUsagePackContextOwned$,
       usagePackSubscriptionId,
-      subscription: currentSubscription,
-    });
+    );
+    validateUsagePackSubscriptionCorrelation(
+      synchronizedContext,
+      currentSubscription,
+      usagePackSubscriptionId,
+    );
+    const shape = requireUsagePackSubscriptionShape(
+      synchronizedContext,
+      currentSubscription,
+    );
+    pendingSnapshotResult(
+      await set(writeUsagePackPendingSnapshots$, {
+        kind: "synchronize",
+        orgId: synchronizedContext.subscription.orgId,
+        rootId: usagePackSubscriptionId,
+        subscription: currentSubscription,
+        shape,
+      }),
+      "synchronize",
+    );
     return {
       handled: true,
       orgId: context.subscription.orgId,
@@ -2937,21 +2924,6 @@ async function prepareUsagePackFulfillment(
     },
   };
 }
-
-const usagePackInvoiceAlreadyFulfilled$ = command(
-  async function usagePackInvoiceAlreadyFulfilled(
-    { get },
-    invoiceId: string,
-    usagePackSubscriptionId: string,
-  ): Promise<boolean> {
-    return await usagePackInvoiceFulfillmentExists(
-      get(db$),
-      invoiceId,
-      usagePackSubscriptionId,
-      `Invoice ${invoiceId} is already bound to a different usage pack subscription`,
-    );
-  },
-);
 
 /** Another live subscription already holds the organization entitlement. */
 class DuplicateUsagePackEntitlement extends Error {}
@@ -3401,7 +3373,7 @@ const commitOrRefundUsagePackFulfillment$ = command(
 
 export const handleUsagePackInvoicePaid$ = command(
   async (
-    { set },
+    { get, set },
     invoice: UsagePackInvoiceInput,
     signal: AbortSignal,
   ): Promise<UsagePackLifecycleOutcome> => {
@@ -3451,10 +3423,11 @@ export const handleUsagePackInvoicePaid$ = command(
       usagePackSubscriptionId,
     );
     signal.throwIfAborted();
-    const fulfilled = await set(
-      usagePackInvoiceAlreadyFulfilled$,
+    const fulfilled = await usagePackInvoiceFulfillmentExists(
+      get(db$),
       invoice.id,
       usagePackSubscriptionId,
+      `Invoice ${invoice.id} is already bound to a different usage pack subscription`,
     );
     signal.throwIfAborted();
     if (fulfilled) {

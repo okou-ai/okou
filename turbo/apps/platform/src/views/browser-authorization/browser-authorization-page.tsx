@@ -12,7 +12,7 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { mediumDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import { ProductBrandMarkLink } from "../okou-page/directed-shared.tsx";
-import { AuthorizationErrorState } from "../components/authorization-error-state.tsx";
+import { BrandedErrorPage } from "../components/branded-error-page.tsx";
 
 export function BrowserAuthorizationPage() {
   const { t } = useTranslation();
@@ -37,13 +37,14 @@ export function BrowserAuthorizationPage() {
   }
   if (requestLoadable.state === "hasError" || !request) {
     return (
-      <AuthorizationErrorState
+      <BrandedErrorPage
         title={t(($) => {
           return $.authorization.browser.unavailableTitle;
         })}
         description={t(($) => {
           return $.authorization.browser.unavailableDescription;
         })}
+        brand={<ProductBrandMarkLink />}
       />
     );
   }

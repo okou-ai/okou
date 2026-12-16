@@ -12,7 +12,6 @@ import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat
 import type {
   ChatThreadDraft,
   UserMessageDocument,
-  UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
@@ -471,19 +470,6 @@ function createModelSelectionForSend({
   );
 }
 
-function createThreadOwnedSignals(
-  threadId: string,
-  sidebar: Pick<
-    ThreadSidebarSignals,
-    "editingAutomation$" | "closeEditingAutomation$"
-  >,
-) {
-  return {
-    headerAutomations: createHeaderAutomationSignals(threadId, sidebar),
-    copyEvent$,
-  };
-}
-
 const copyEvent$ = command(
   async (_ctx, payload: ChatClipboardPayload, signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -598,50 +584,6 @@ interface UserMessagePartRegistries {
   readonly artifactCardSignals: ArtifactCardSignalsRegistry;
 }
 
-const registerUserMessageRenderPart$ = command(
-  (
-    { set },
-    part: Exclude<UserMessagePart, { type: "additional_info" | "voice" }>,
-    registries: UserMessagePartRegistries,
-  ): UserMessageRenderPart => {
-    if (isChatRunReference(part)) {
-      return { type: "source", kind: "chat", part };
-    }
-    switch (part.type) {
-      case "automation": {
-        return { type: "automation", part };
-      }
-      case "model": {
-        return { type: "model", part };
-      }
-      case "source": {
-        return part.kind === "mcp"
-          ? { type: part.type, kind: "mcp", part }
-          : { type: part.type, kind: "external", part };
-      }
-      case "file": {
-        const attachment = {
-          filename: part.filenameSnapshot,
-          url: canonicalUserMessageFileUrl(part.annotatedFileId ?? part.fileId),
-          contentType: part.annotatedFileId ? "image/png" : part.contentType,
-        };
-        return {
-          type: part.type,
-          part,
-          signals: set(registries.artifactCardSignals.register$, {
-            ...attachment,
-            kind: classifyChatAttachment(attachment),
-          }),
-        };
-      }
-      case "feedback": {
-        return { type: part.type, part };
-      }
-    }
-    return { type: "inline", part };
-  },
-);
-
 function chatEventUserMessage(
   event: ChatEvent,
 ): UserMessageDocument | undefined {
@@ -673,7 +615,55 @@ const registerUserMessageRenderDocument$ = command(
         if (part.type === "additional_info" || part.type === "voice") {
           return [];
         }
-        const rendered = set(registerUserMessageRenderPart$, part, registries);
+        let rendered: UserMessageRenderPart;
+        if (isChatRunReference(part)) {
+          rendered = { type: "source", kind: "chat", part };
+        } else {
+          switch (part.type) {
+            case "automation": {
+              rendered = { type: "automation", part };
+              break;
+            }
+            case "model": {
+              rendered = { type: "model", part };
+              break;
+            }
+            case "source": {
+              rendered =
+                part.kind === "mcp"
+                  ? { type: part.type, kind: "mcp", part }
+                  : { type: part.type, kind: "external", part };
+              break;
+            }
+            case "file": {
+              const attachment = {
+                filename: part.filenameSnapshot,
+                url: canonicalUserMessageFileUrl(
+                  part.annotatedFileId ?? part.fileId,
+                ),
+                contentType: part.annotatedFileId
+                  ? "image/png"
+                  : part.contentType,
+              };
+              rendered = {
+                type: part.type,
+                part,
+                signals: set(registries.artifactCardSignals.register$, {
+                  ...attachment,
+                  kind: classifyChatAttachment(attachment),
+                }),
+              };
+              break;
+            }
+            case "feedback": {
+              rendered = { type: part.type, part };
+              break;
+            }
+            default: {
+              rendered = { type: "inline", part };
+            }
+          }
+        }
         const context = readSuggestionContext(
           readableDocument.parts[index - 1],
         );
@@ -3026,7 +3016,13 @@ export function createChatPanelSignals(
     sendEvent$: chatEvents.sendEvent$,
   });
   const messages: MessageListSignals = messagePipeline;
-  const threadOwned = createThreadOwnedSignals(threadId, messages.sidebar);
+  const threadOwned = {
+    headerAutomations: createHeaderAutomationSignals(
+      threadId,
+      messages.sidebar,
+    ),
+    copyEvent$,
+  };
   const feedback = createChatThreadFeedbackSignals(
     threadId,
     composer.feedback,

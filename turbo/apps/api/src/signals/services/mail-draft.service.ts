@@ -532,10 +532,6 @@ const loadMailConnections$ = command(
   },
 );
 
-interface OwnedMailThreadContext {
-  readonly id: string;
-}
-
 function ownedMailThreadWhere(
   db: Db,
   args: {
@@ -566,26 +562,6 @@ function ownedMailThreadWhere(
         ),
   );
 }
-
-const loadOwnedMailThreadContext$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly threadId: string;
-      readonly runId?: string;
-    },
-  ): Promise<OwnedMailThreadContext | null> => {
-    const db = set(writeDb$);
-    const [row] = await db
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(ownedMailThreadWhere(db, args))
-      .limit(1);
-    return row ?? null;
-  },
-);
 
 /** Read with `chatThreads` joined, so ownership is checked in the same query. */
 function storedMailDraftColumns(
@@ -913,34 +889,6 @@ function mailIdentityValues(provider: MailProvider, mail: MailDraftValue) {
         outlookWebLink: mail.webLink ?? null,
       };
 }
-
-const loadLinkedDraft$ = command(
-  async (
-    { set },
-    args: {
-      readonly connectorId: string;
-      readonly draftId: string;
-      readonly provider: MailProvider;
-    },
-  ): Promise<{ readonly id: string; readonly chatThreadId: string } | null> => {
-    const db = set(writeDb$);
-    const [row] = await db
-      .select({ id: mailDrafts.id, chatThreadId: mailDrafts.chatThreadId })
-      .from(mailDrafts)
-      .where(
-        and(
-          eq(mailDrafts.connectorId, args.connectorId),
-          args.provider === "gmail"
-            ? eq(mailDrafts.gmailDraftId, args.draftId)
-            : eq(mailDrafts.outlookMessageId, args.draftId),
-        ),
-      )
-      .limit(1);
-    return row?.chatThreadId
-      ? { ...row, chatThreadId: row.chatThreadId }
-      : null;
-  },
-);
 
 const resolveMailAccessToken$ = command(
   async (
@@ -1943,43 +1891,6 @@ const markDeleted$ = command(
   },
 );
 
-const updateRowFromDraft$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly row: MailDraftRow;
-      readonly mail: MailDraftValue;
-    },
-    signal: AbortSignal,
-  ): Promise<MailDraftRow> => {
-    const db = set(writeDb$);
-    const updatedAt = nowDate();
-    await get(runMailQuery$)(
-      db
-        .update(mailDrafts)
-        .set({
-          ...mailIdentityValues(args.row.provider, args.mail),
-          senderName: args.mail.details.fromName ?? null,
-          senderAddress: args.mail.details.from,
-          subject: args.mail.details.subject,
-          updatedAt,
-        })
-        .where(eq(mailDrafts.id, args.row.id)),
-      signal,
-    );
-    return {
-      ...args.row,
-      threadId: args.mail.threadId,
-      messageId: args.mail.messageId,
-      webLink: args.mail.webLink ?? args.row.webLink,
-      senderName: args.mail.details.fromName ?? null,
-      senderAddress: args.mail.details.from,
-      subject: args.mail.details.subject,
-      updatedAt,
-    };
-  },
-);
-
 const loadOutlookDraftDetails$ = command(
   async (
     { set },
@@ -2287,7 +2198,7 @@ const deleteOutlookDraft$ = command(
 
 const loadGmailDraftDetails$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly row: MailDraftRow;
       readonly access: MailAccess;
@@ -2331,14 +2242,30 @@ const loadGmailDraftDetails$ = command(
         responseDraft({ row: deleted, details: null, detailAvailable: false }),
       );
     }
-    const updatedRow = await set(
-      updateRowFromDraft$,
-      {
-        row: args.row,
-        mail: gmail,
-      },
+    const updatedAt = nowDate();
+    await get(runMailQuery$)(
+      set(writeDb$)
+        .update(mailDrafts)
+        .set({
+          ...mailIdentityValues(args.row.provider, gmail),
+          senderName: gmail.details.fromName ?? null,
+          senderAddress: gmail.details.from,
+          subject: gmail.details.subject,
+          updatedAt,
+        })
+        .where(eq(mailDrafts.id, args.row.id)),
       signal,
     );
+    const updatedRow: MailDraftRow = {
+      ...args.row,
+      threadId: gmail.threadId,
+      messageId: gmail.messageId,
+      webLink: gmail.webLink ?? args.row.webLink,
+      senderName: gmail.details.fromName ?? null,
+      senderAddress: gmail.details.from,
+      subject: gmail.details.subject,
+      updatedAt,
+    };
     signal.throwIfAborted();
     return okResult(
       args.row.id,
@@ -2682,25 +2609,28 @@ const resolveMailLinkConnection$ = command(
     | MailDraftErrorResult
     | { readonly kind: "ok"; readonly connection: MailConnection }
   > => {
-    const thread = await set(loadOwnedMailThreadContext$, args);
+    const db = set(writeDb$);
+    const [thread] = await db
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
+      .where(ownedMailThreadWhere(db, args))
+      .limit(1);
     signal.throwIfAborted();
     if (!thread) {
       return { kind: "not_found", message: "Chat thread not found" };
     }
     const config = MAIL_PROVIDER_CONFIG[args.provider];
-    const rows = await set(writeDb$)
-      .select()
-      .from(
-        chatConnectorExecutionReadPlan(
-          {
-            kind: "chat",
-            chatThreadId: args.threadId,
-            orgId: args.orgId,
-            userId: args.userId,
-          },
-          config.connectorSlug,
-        ).as("mail_chat_accounts"),
-      );
+    const rows = await db.select().from(
+      chatConnectorExecutionReadPlan(
+        {
+          kind: "chat",
+          chatThreadId: args.threadId,
+          orgId: args.orgId,
+          userId: args.userId,
+        },
+        config.connectorSlug,
+      ).as("mail_chat_accounts"),
+    );
     signal.throwIfAborted();
     const selection = chatConnectorExecutionFromRows(rows).selections[0];
     const [connection] = selection
@@ -2749,15 +2679,22 @@ export const linkMailDraft$ = command(
     }
     const connection = selection.connection;
     const providerName = MAIL_PROVIDER_CONFIG[provider].name;
-    const existing = await set(loadLinkedDraft$, {
-      connectorId: connection.connectorId,
-      provider,
-      draftId,
-    });
+    const [existingRow] = await set(writeDb$)
+      .select({ id: mailDrafts.id, chatThreadId: mailDrafts.chatThreadId })
+      .from(mailDrafts)
+      .where(
+        and(
+          eq(mailDrafts.connectorId, connection.connectorId),
+          provider === "gmail"
+            ? eq(mailDrafts.gmailDraftId, draftId)
+            : eq(mailDrafts.outlookMessageId, draftId),
+        ),
+      )
+      .limit(1);
     signal.throwIfAborted();
-    if (existing) {
-      return existing.chatThreadId === args.threadId
-        ? linkResult(existing.id)
+    if (existingRow?.chatThreadId) {
+      return existingRow.chatThreadId === args.threadId
+        ? linkResult(existingRow.id)
         : {
             kind: "conflict",
             message: `This ${providerName} draft is already linked to another chat`,
