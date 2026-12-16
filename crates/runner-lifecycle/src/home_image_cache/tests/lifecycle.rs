@@ -165,14 +165,6 @@ async fn rootfs_update_reuses_one_physical_entry_and_preserves_current_vm_public
     );
     drop(promotion);
     let republished = f.metadata("thread").await;
-    let republished_raw: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(f.cache.entry_paths(&f.key("thread")).metadata()).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        republished_raw["rootfsHash"],
-        serde_json::json!("updated-rootfs")
-    );
     assert_eq!(
         f.image("thread", &republished).parent(),
         physical_image.parent()

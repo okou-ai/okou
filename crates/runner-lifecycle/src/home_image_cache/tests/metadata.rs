@@ -41,7 +41,7 @@ async fn malformed_core_identity_fields_are_not_hits() {
 }
 
 #[tokio::test]
-async fn publication_preserves_all_18_legacy_v4_fields_on_disk() {
+async fn publication_writes_slim_8_field_v4_metadata_on_disk() {
     let f = Fixture::new().await;
     let committed = f.commit("thread", b"home", "2026-10-09T09:00:00Z").await;
     let raw: serde_json::Value = serde_json::from_slice(
@@ -53,43 +53,40 @@ async fn publication_preserves_all_18_legacy_v4_fields_on_disk() {
         "formatVersion",
         "cacheScope",
         "profileName",
-        "rootfsHash",
         "reuseKey",
-        "workingDir",
-        "fingerprintScope",
         "imageGeneration",
         "lastCompletedAt",
-        "lastUsedAt",
-        "lastTerminalStatus",
-        "homeTrust",
-        "logicalImageSizeBytes",
-        "allocatedBytes",
         "currentImage",
-        "driveLayout",
         "storageFingerprints",
-        "state",
     ]
     .into_iter()
     .collect();
     let actual_keys: BTreeSet<&str> = object.keys().map(String::as_str).collect();
     assert_eq!(actual_keys, expected_keys);
     assert_eq!(raw["formatVersion"], serde_json::json!(4));
-    assert_eq!(raw["driveLayout"], serde_json::json!(HOME_DRIVE_LAYOUT));
-    assert_eq!(raw["fingerprintScope"], serde_json::json!("/home/user"));
-    assert_eq!(raw["rootfsHash"], serde_json::json!(ROOTFS));
-    assert_eq!(raw["workingDir"], serde_json::json!(CWD));
-    assert_eq!(raw["state"], serde_json::json!("current"));
-    assert_eq!(raw["homeTrust"], serde_json::json!("clean"));
-    assert_eq!(raw["lastTerminalStatus"], serde_json::json!("success"));
-    assert_eq!(raw["logicalImageSizeBytes"], serde_json::json!(SIZE));
+    assert_eq!(raw["cacheScope"], serde_json::json!(committed.cache_scope));
+    assert_eq!(raw["profileName"], serde_json::json!(PROFILE));
+    assert_eq!(raw["reuseKey"], serde_json::json!("thread"));
     assert_eq!(
         raw["imageGeneration"],
         serde_json::json!(committed.image_generation)
     );
+    assert_eq!(
+        raw["lastCompletedAt"],
+        serde_json::json!("2026-10-09T09:00:00Z")
+    );
+    assert_eq!(
+        raw["currentImage"],
+        serde_json::to_value(committed.current_image).unwrap()
+    );
+    assert_eq!(
+        raw["storageFingerprints"],
+        serde_json::json!({"storages": {}, "artifacts": {}})
+    );
 }
 
 #[tokio::test]
-async fn legacy_18_field_unknown_fields_and_mutated_retired_fields_remain_reusable() {
+async fn legacy_18_field_and_mutated_retired_fields_remain_reusable() {
     let f = Fixture::new().await;
     let fingerprints = StorageFingerprints {
         storages: HashMap::from([(
@@ -113,49 +110,68 @@ async fn legacy_18_field_unknown_fields_and_mutated_retired_fields_remain_reusab
     );
     drop(context);
 
+    let committed = f.metadata("thread").await;
     let metadata_path = f.cache.entry_paths(&f.key("thread")).metadata();
-    let mut raw: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&metadata_path).unwrap()).unwrap();
-    // Mutate retired fields to unexpected/future values and add unknown keys.
-    raw["driveLayout"] = serde_json::json!("future-layout");
-    raw["rootfsHash"] = serde_json::Value::Null;
-    raw["fingerprintScope"] = serde_json::json!("/other");
-    raw["workingDir"] = serde_json::json!("../unsafe");
-    raw["lastUsedAt"] = serde_json::json!(12345);
-    raw["lastTerminalStatus"] = serde_json::json!("futureStatus");
-    raw["homeTrust"] = serde_json::json!("futureTrust");
-    raw["logicalImageSizeBytes"] = serde_json::json!(SIZE * 4);
-    raw["allocatedBytes"] = serde_json::json!("not-a-number");
-    raw["state"] = serde_json::json!("futureEligibilityState");
-    raw["futureExtension"] = serde_json::json!({"v": 2});
-    std::fs::write(&metadata_path, serde_json::to_vec(&raw).unwrap()).unwrap();
+    let legacy_18_field = serde_json::json!({
+        "formatVersion": 4,
+        "cacheScope": committed.cache_scope,
+        "profileName": committed.profile_name,
+        "rootfsHash": ROOTFS,
+        "reuseKey": committed.reuse_key,
+        "workingDir": CWD,
+        "fingerprintScope": "/home/user",
+        "imageGeneration": committed.image_generation,
+        "lastCompletedAt": committed.last_completed_at,
+        "lastUsedAt": "2026-10-09T09:00:05.000Z",
+        "lastTerminalStatus": "success",
+        "homeTrust": "clean",
+        "logicalImageSizeBytes": SIZE,
+        "allocatedBytes": 4096,
+        "currentImage": committed.current_image,
+        "driveLayout": runner_host::paths::HOME_DRIVE_LAYOUT,
+        "storageFingerprints": fingerprints,
+        "state": "current",
+    });
+    let mut mutated_retired = legacy_18_field.clone();
+    mutated_retired["driveLayout"] = serde_json::json!("future-layout");
+    mutated_retired["rootfsHash"] = serde_json::Value::Null;
+    mutated_retired["fingerprintScope"] = serde_json::json!("/other");
+    mutated_retired["workingDir"] = serde_json::json!("../unsafe");
+    mutated_retired["lastUsedAt"] = serde_json::json!(12345);
+    mutated_retired["lastTerminalStatus"] = serde_json::json!("futureStatus");
+    mutated_retired["homeTrust"] = serde_json::json!("futureTrust");
+    mutated_retired["logicalImageSizeBytes"] = serde_json::json!(SIZE * 4);
+    mutated_retired["allocatedBytes"] = serde_json::json!("not-a-number");
+    mutated_retired["state"] = serde_json::json!("futureEligibilityState");
+    mutated_retired["futureExtension"] = serde_json::json!({"v": 2});
 
-    let profiles = BTreeMap::from([(PROFILE, SIZE)]);
-    let (states, locked, loaded) = f
-        .cache
-        .initial_held_home_states_for_profiles(&profiles)
-        .await;
-    assert_eq!(states.len(), 1);
-    assert_eq!(states[0].reuse_key, "thread");
-    assert!(locked.is_empty());
-    assert_eq!(loaded, BTreeSet::from([f.key("thread")]));
+    for raw in [legacy_18_field, mutated_retired] {
+        std::fs::write(&metadata_path, serde_json::to_vec(&raw).unwrap()).unwrap();
 
-    let inspection = f.cache.inspect().await.unwrap();
-    assert_eq!(inspection.summary.reusable_entries, 1);
-    assert_eq!(
-        inspection.entries[0].status,
-        HomeImageCacheInspectionStatus::Reusable
-    );
-    assert!(inspection.entries[0].rootfs_hash.is_none());
-    assert!(inspection.entries[0].last_used_at.is_none());
-    assert!(inspection.entries[0].last_terminal_status.is_none());
+        let profiles = BTreeMap::from([(PROFILE, SIZE)]);
+        let (states, locked, loaded) = f
+            .cache
+            .initial_held_home_states_for_profiles(&profiles)
+            .await;
+        assert_eq!(states.len(), 1);
+        assert_eq!(states[0].reuse_key, "thread");
+        assert!(locked.is_empty());
+        assert_eq!(loaded, BTreeSet::from([f.key("thread")]));
 
-    assert_eq!(f.cache.gc(false).await.unwrap(), 0);
-    assert!(metadata_path.exists());
+        let inspection = f.cache.inspect().await.unwrap();
+        assert_eq!(inspection.summary.reusable_entries, 1);
+        assert_eq!(
+            inspection.entries[0].status,
+            HomeImageCacheInspectionStatus::Reusable
+        );
 
-    let lease = f.lease("thread").await;
-    assert!(lease.is_cache_hit());
-    assert_eq!(lease.previous_storage(), Some(&fingerprints));
+        assert_eq!(f.cache.gc(false).await.unwrap(), 0);
+        assert!(metadata_path.exists());
+
+        let lease = f.lease("thread").await;
+        assert!(lease.is_cache_hit());
+        assert_eq!(lease.previous_storage(), Some(&fingerprints));
+    }
 }
 
 #[tokio::test]
@@ -210,10 +226,6 @@ async fn slim_7_field_and_8_field_v4_metadata_pass_inventory_inspection_gc_and_c
 
         let inspection = f.cache.inspect().await.unwrap();
         assert_eq!(inspection.summary.reusable_entries, 1);
-        assert!(inspection.entries[0].rootfs_hash.is_none());
-        assert!(inspection.entries[0].working_dir.is_none());
-        assert!(inspection.entries[0].last_used_at.is_none());
-        assert!(inspection.entries[0].last_terminal_status.is_none());
         assert_eq!(
             inspection.entries[0].last_completed_at.as_deref(),
             Some("2026-10-09T09:00:00Z")

@@ -104,13 +104,10 @@ impl HomeImageCache {
         if !cache_entry_dir_is_dir(&dir).await? {
             return Ok(None);
         }
-        let (metadata, legacy) = match self
-            .read_metadata_file_for_inspection(&dir.join("metadata.json"))
-            .await
-        {
-            Ok((value, legacy)) => (Some(value), Some(legacy)),
-            Err(LifecycleError::Internal(_)) => (None, None),
-            Err(LifecycleError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
+        let metadata = match self.read_metadata_file(&dir.join("metadata.json")).await {
+            Ok(value) => Some(value),
+            Err(LifecycleError::Internal(_)) => None,
+            Err(LifecycleError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(e),
         };
         let paths = self.entry_paths(&key);
@@ -154,11 +151,7 @@ impl HomeImageCache {
         result.reason = reason;
         result.cache_scope = metadata.as_ref().map(|m| m.cache_scope.clone());
         result.profile_name = metadata.as_ref().map(|m| m.profile_name.clone());
-        result.rootfs_hash = legacy.as_ref().and_then(|l| l.rootfs_hash.clone());
-        result.working_dir = legacy.as_ref().and_then(|l| l.working_dir.clone());
         result.last_completed_at = metadata.as_ref().map(|m| m.last_completed_at.clone());
-        result.last_used_at = legacy.as_ref().and_then(|l| l.last_used_at.clone());
-        result.last_terminal_status = legacy.as_ref().and_then(|l| l.last_terminal_status);
         result.allocated_bytes = total.saturating_sub(temporary.allocated_bytes);
         result.logical_image_size_bytes = current.as_ref().map(std::fs::Metadata::len).unwrap_or(0);
         result.temporary_path_count = temporary.path_count;
@@ -182,11 +175,7 @@ fn unavailable_entry(key: String, reason: &str) -> HomeImageCacheInspectionEntry
         reason: Some(reason.into()),
         cache_scope: None,
         profile_name: None,
-        rootfs_hash: None,
-        working_dir: None,
         last_completed_at: None,
-        last_used_at: None,
-        last_terminal_status: None,
         allocated_bytes: 0,
         logical_image_size_bytes: 0,
         temporary_path_count: 0,

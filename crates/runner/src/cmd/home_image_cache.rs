@@ -335,20 +335,10 @@ fn format_list_text(output: &HomeImageCacheListOutput) -> String {
             continue;
         }
         text.push_str(&format!(
-            "  scope={} profile={} rootfs={} workingDir={}\n",
+            "  scope={} profile={} lastCompletedAt={}\n",
             entry.cache_scope.as_deref().unwrap_or("-"),
             entry.profile_name.as_deref().unwrap_or("-"),
-            entry.rootfs_hash.as_deref().unwrap_or("-"),
-            entry.working_dir.as_deref().unwrap_or("-"),
-        ));
-        text.push_str(&format!(
-            "  lastCompletedAt={} lastUsedAt={} terminalStatus={}\n",
             entry.last_completed_at.as_deref().unwrap_or("-"),
-            entry.last_used_at.as_deref().unwrap_or("-"),
-            entry
-                .last_terminal_status
-                .map(|status| status.as_str())
-                .unwrap_or("-"),
         ));
     }
     text
