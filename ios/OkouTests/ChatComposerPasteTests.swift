@@ -41,7 +41,7 @@ final class ChatComposerPasteTests: XCTestCase {
     try await waitForBusinessResult(watching: conversation.composer) {
       !conversation.composer.hasContent
     }
-    try await eventually { input.undoManager?.groupingLevel == 0 }
+    try await waitForUndoGroup(in: input, after: "cut")
 
     // Own external delivery while keeping the exported payload and native paste bridge real.
     let provider = NSItemProvider()
@@ -57,7 +57,7 @@ final class ChatComposerPasteTests: XCTestCase {
     }
     XCTAssertEqual(input.text, expectedNativeText)
     XCTAssertTrue(input.isFirstResponder)
-    try await eventually { input.undoManager?.groupingLevel == 0 }
+    try await waitForUndoGroup(in: input, after: "paste")
     input.undoManager?.undo()
     try await waitForBusinessResult(watching: conversation.composer) {
       !conversation.composer.hasContent
@@ -68,6 +68,44 @@ final class ChatComposerPasteTests: XCTestCase {
     }
     XCTAssertEqual(input.text, expectedNativeText)
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
+  }
+
+  private func waitForUndoGroup(in input: ComposerTextView, after edit: String) async throws {
+    try Task.checkCancellation()
+    let manager = try XCTUnwrap(input.undoManager)
+    let start = ContinuousClock.now
+    print("Undo after \(edit) at document change, level=\(manager.groupingLevel)")
+    guard manager.groupingLevel > 0 else { return }
+
+    let activities: CFRunLoopActivity = [.beforeWaiting, .exit]
+    let turns = CFRunLoopObserverCreateWithHandler(
+      kCFAllocatorDefault, activities.rawValue, false, CFIndex.max
+    ) { _, _ in
+      MainActor.assumeIsolated {
+        print(
+          "Undo after \(edit) at first turn end +\(start.duration(to: .now)), level=\(manager.groupingLevel)"
+        )
+      }
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), turns, .commonModes)
+    defer { CFRunLoopObserverInvalidate(turns) }
+
+    // The document can change before UIKit finishes its event. Observe the outermost close
+    // directly so a busy main run loop cannot race the layout waiter's deadline.
+    let closed = XCTestExpectation(description: "Undo group closed after \(edit)")
+    let center = NotificationCenter.default
+    let observer = center.addObserver(of: manager, for: .didCloseUndoGroup) { _ in
+      print("Undo after \(edit) close +\(start.duration(to: .now)), level=\(manager.groupingLevel)")
+      if manager.groupingLevel == 0 { closed.fulfill() }
+    }
+    defer { center.removeObserver(observer) }
+    let result = await XCTWaiter.fulfillment(of: [closed], timeout: executionTimeAllowance)
+    try Task.checkCancellation()
+    print("Undo after \(edit) resumed +\(start.duration(to: .now)), level=\(manager.groupingLevel)")
+    _ = try XCTUnwrap(
+      result == .completed && input.undoManager === manager && manager.groupingLevel == 0
+        ? true : nil,
+      "Undo group after \(edit) returned \(result) at level \(manager.groupingLevel)")
   }
 
   func testLateProviderCannotEnterReplacementWorkspaceDraft() async throws {
