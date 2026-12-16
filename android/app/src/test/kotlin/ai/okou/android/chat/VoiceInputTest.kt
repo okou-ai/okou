@@ -1,8 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
@@ -515,5 +518,151 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
                 )
                 .hasContent,
         )
+    }
+
+    @Test
+    fun dictationSessionFailuresReportToModelPreserveFreshClipAndSkipLocalError() {
+        var authorized = true
+        val failures = mutableListOf<Exception>()
+        check(
+            authorized = { authorized },
+            onFailure = {
+                authorized = false
+                failures.add(it)
+            },
+        ) { service, _, create ->
+            service.enableAttachments()
+            val cases =
+                listOf(
+                    ApiFailure.Http(401, null, null, null),
+                    ApiFailure.Unauthenticated(),
+                    ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")),
+                )
+            for ((index, failure) in cases.withIndex()) {
+                authorized = true
+                val model = create(index > 0, identity)
+                model.open(existing)
+                runCurrent()
+                val beforeKeys = model.uiState.value.attachments(existing).map { it.key }.toSet()
+                assertEquals(index, beforeKeys.size)
+                val voice =
+                    VoiceInput(
+                        ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                        existing.key,
+                        Speech { throw failure },
+                        null,
+                        record = { VoiceResult(wave, VoiceAction.Text) },
+                    ) {
+                        error("Failed dictation must not send")
+                    }
+                voice.start(holding = false)
+                val state =
+                    model.uiState.first { current ->
+                        current.attachments(existing).any { it.key !in beforeKeys && it.staged }
+                    }
+                advanceUntilIdle()
+                assertFalse(voice.converting)
+                assertEquals(0, voice.error)
+                assertEquals(listOf(failure), failures.takeLast(1))
+                val added = state.attachments(existing).single { it.key !in beforeKeys }
+                assertTrue(added.voice)
+                assertTrue(model.attachmentFile(added.key).readBytes().contentEquals(wave))
+            }
+            assertEquals(cases, failures)
+        }
+    }
+
+    @Test
+    fun dictationKeepsQuotaAndSignedDownloadFailuresLocalWithoutReportingSessionFailure() {
+        val failures = mutableListOf<Exception>()
+        check(onFailure = failures::add) { service, _, create ->
+            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
+            service.drafts[ServerDraftTarget(CHAT_PERSONAL)] = plainDraftDocument("", listOf(clip))
+            val model = create(false, identity)
+            model.open(existing)
+            advanceUntilIdle()
+            val recording = model.uiState.value.attachments(existing).single { it.voice }
+
+            val dictateCases =
+                listOf(
+                    VoiceQuotaExceeded() to R.string.voice_quota,
+                    ApiFailure.Http(402, null, null, null) to R.string.voice_quota,
+                    ApiFailure.Http(429, null, null, null) to R.string.voice_quota,
+                )
+            for ((failure, expectedError) in dictateCases) {
+                val speech =
+                    object : VoiceService by Speech({ throw failure }) {
+                        override suspend fun readClip(file: File?, fileId: String?) = wave
+                    }
+                val voice =
+                    VoiceInput(
+                        ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                        existing.key,
+                        speech,
+                        null,
+                    ) {
+                        error("Conversion must not send")
+                    }
+                voice.convert(recording)
+                advanceUntilIdle()
+                assertFalse(voice.converting)
+                assertEquals(expectedError, voice.error)
+                assertTrue(failures.isEmpty())
+            }
+
+            val downloadFailureSpeech =
+                object : VoiceService by Speech() {
+                    override suspend fun readClip(file: File?, fileId: String?): ByteArray =
+                        throw SignedTransferHttpException(401, null)
+                }
+            val voice =
+                VoiceInput(
+                    ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                    existing.key,
+                    downloadFailureSpeech,
+                    null,
+                ) {
+                    error("Conversion must not send")
+                }
+            voice.convert(recording)
+            advanceUntilIdle()
+            assertFalse(voice.converting)
+            assertEquals(R.string.voice_dictation_failed, voice.error)
+            assertTrue(failures.isEmpty())
+        }
+    }
+
+    @Test
+    fun staleDictationAuthFailureAfterRetirementDoesNotReportSaveOrShowError() {
+        var authorized = true
+        val failures = mutableListOf<Exception>()
+        check(authorized = { authorized }, onFailure = failures::add) { service, _, create ->
+            service.enableAttachments()
+            val model = create(false, identity)
+            model.open(existing)
+            runCurrent()
+            val transcript = CompletableDeferred<String>()
+            val voice =
+                VoiceInput(
+                    ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                    existing.key,
+                    Speech(transcript::await),
+                    null,
+                    record = { VoiceResult(wave, VoiceAction.Text) },
+                ) {
+                    error("Retired dictation must not send")
+                }
+            voice.start(holding = false)
+            runCurrent()
+            assertTrue(voice.converting)
+
+            authorized = false
+            transcript.completeExceptionally(ApiFailure.Http(401, null, null, null))
+            advanceUntilIdle()
+            assertFalse(voice.converting)
+            assertEquals(0, voice.error)
+            assertTrue(failures.isEmpty())
+            assertTrue(model.uiState.value.attachments(existing).isEmpty())
+        }
     }
 }

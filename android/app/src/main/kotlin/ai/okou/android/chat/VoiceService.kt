@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.generated.PolishVoiceRequest
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.validateTransportUrl
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -33,22 +34,34 @@ private const val OverlapSeconds = 2
 internal class CanonicalVoiceService(
     private val api: ApiClient,
     private val transfers: SignedTransferClient,
+    private val canRead: () -> Boolean = { true },
 ) : VoiceService {
+    internal fun withReadGate(canRead: () -> Boolean): CanonicalVoiceService =
+        CanonicalVoiceService(api, transfers, canRead)
+
     override suspend fun resolve(fileId: String): HttpUrl {
-        val url = api.resolveChatUpload(fileId).downloadUrl.toHttpUrl()
+        val response = readWithBoundedRetry(canRead) { api.resolveChatUpload(fileId) }
+        val url = response.downloadUrl.toHttpUrl()
         validateTransportUrl(url, allowLoopbackCleartext = BuildConfig.DEBUG)
         return url
     }
 
-    override suspend fun readClip(file: File?, fileId: String?) =
-        withContext(Dispatchers.IO) {
-            if (file != null && file.isFile && file.length() in 1..MaxVoiceBytes) file.readBytes()
-            else transfers.download(resolve(checkNotNull(fileId)), MaxVoiceBytes)
+    override suspend fun readClip(file: File?, fileId: String?): ByteArray {
+        if (file != null) {
+            val local =
+                withContext(Dispatchers.IO) {
+                    file.takeIf { it.isFile && it.length() in 1..MaxVoiceBytes }?.readBytes()
+                }
+            if (local != null) return local
         }
+        return transfers.download(resolve(checkNotNull(fileId)), MaxVoiceBytes)
+    }
 
-    override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int): String? =
-        withContext(Dispatchers.Default) {
-            if (!api.read { voiceQuota(it) }.allowed) throw VoiceQuotaExceeded()
+    override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int): String? {
+        if (!readWithBoundedRetry(canRead) { api.read { voiceQuota(it) } }.allowed) {
+            throw VoiceQuotaExceeded()
+        }
+        return withContext(Dispatchers.Default) {
             val duration = wavDurationSeconds(wav)
             val context = voiceEditorContext(text, start, end)
             val segments = mutableListOf<String>()
@@ -91,6 +104,7 @@ internal class CanonicalVoiceService(
                 transcript
             }
         }
+    }
 }
 
 // Web and iOS can sync a longer clip in the same 16 kHz mono PCM format as Android.

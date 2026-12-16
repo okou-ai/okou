@@ -215,6 +215,8 @@ internal abstract class ChatComposerModelTestFixture {
         sendClock: TestTimeSource = TestTimeSource(),
         storageDispatcher: (CoroutineDispatcher) -> CoroutineDispatcher = { it },
         wallMillis: () -> Long = System::currentTimeMillis,
+        authorized: () -> Boolean = { true },
+        onFailure: (Exception) -> Unit = {},
         action:
             suspend TestScope.(
                 Service,
@@ -240,7 +242,9 @@ internal abstract class ChatComposerModelTestFixture {
             return ViewModelProvider(
                 owner,
                 viewModelFactory {
-                    initializer { ChatComposerModel(service, store, scope, { true }, {}, {}) }
+                    initializer {
+                        ChatComposerModel(service, store, scope, authorized, onFailure, {})
+                    }
                 },
             )[ChatComposerModel::class.java]
         }
