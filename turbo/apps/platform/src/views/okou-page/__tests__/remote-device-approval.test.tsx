@@ -878,7 +878,7 @@ test.each([
   },
 );
 
-test("a computer row opens permissions directly and edits one grant without enabling the desktop", async () => {
+test("a computer row opens permissions directly and changes Control without granting Network", async () => {
   const user = userEvent.setup();
   const device: RemoteDeviceWireItem = {
     id: deviceId,
@@ -913,7 +913,7 @@ test("a computer row opens permissions directly and edits one grant without enab
       changes.push(body);
       if (body.action === "allow") {
         device.services = device.services?.map((policy) => {
-          return policy.service === body.service
+          return body.service === "control" && policy.service !== "forward"
             ? {
                 ...policy,
                 action: "allow",
@@ -932,7 +932,7 @@ test("a computer row opens permissions directly and edits one grant without enab
   const permissions = await screen.findByLabelText(
     "Manage Build Mac permissions",
   );
-  expect(permissions).toHaveAccessibleDescription("Mixed");
+  expect(permissions).toHaveAccessibleDescription("Blocked");
   await user.click(screen.getByLabelText("More options for Build Mac"));
   await expect(screen.findByText("Terminal")).resolves.toHaveAttribute(
     "href",
@@ -941,19 +941,18 @@ test("a computer row opens permissions directly and edits one grant without enab
   expect(screen.queryByText("Desktop")).not.toBeInTheDocument();
   await user.keyboard("{Escape}");
   await user.click(permissions);
-  await user.click(await findFastControl("button", "Control"));
-  const group = await screen.findByRole("group", { name: "Run commands" });
-  await user.click(await findFastControl("button", "Allow", group));
-  await within(group).findByText("1 hour");
-  expect(permissions).toHaveAccessibleDescription("Mixed");
-  await user.click(
-    await findFastControl("button", "Run commands allow options", group),
-  );
+  await user.click(await findFastControl("menuitem", "Allow for 1h"));
+  await waitFor(() => {
+    expect(permissions).toHaveAccessibleDescription("1 hour");
+  });
+  await user.click(permissions);
   await user.click(await screen.findByText("Allow always"));
-  await within(group).findByText("Always");
+  await waitFor(() => {
+    expect(permissions).toHaveAccessibleDescription("Always allowed");
+  });
   expect(changes).toStrictEqual([
-    { action: "allow", service: "exec", expiresIn: "1h" },
-    { action: "allow", service: "exec", expiresIn: "always" },
+    { action: "allow", service: "control", expiresIn: "1h" },
+    { action: "allow", service: "control", expiresIn: "always" },
   ]);
 });
 
@@ -1002,28 +1001,15 @@ test.each([true, false])(
     );
     permissions.focus();
     await user.keyboard("{Enter}");
-    const group = await screen.findByRole("group", {
-      name: batchAccess ? "Control" : "Agent permissions",
-    });
     if (!batchAccess) {
       await screen.findByText(/Across all your chats/);
     }
-    await user.click(await findFastControl("button", "Deny", group));
-    if (batchAccess) {
-      await screen.findByText(/Commands can still read and write files/);
-      await user.click(await findFastControl("button", "Control", group));
-      const files = await screen.findByRole("group", { name: "Access files" });
-      await user.click(await findFastControl("button", "Deny", files));
-    }
-    expect(changes).toStrictEqual(
-      batchAccess
-        ? [
-            { service: "control", action: "deny" },
-            { service: "fs", action: "deny" },
-          ]
-        : [{ service: "mac", action: "deny" }],
-    );
-    await user.keyboard("{Escape}");
+    await user.click(await findFastControl("menuitem", "Block access"));
+    await waitFor(() => {
+      expect(changes).toStrictEqual([
+        { service: batchAccess ? "control" : "mac", action: "deny" },
+      ]);
+    });
     await waitFor(() => {
       expect(permissions).toHaveFocus();
     });
@@ -1253,8 +1239,7 @@ test("a recipient can edit permissions without an empty options menu", async () 
   await user.hover(button);
   await screen.findByText("Manage permissions");
   await user.click(button);
-  await user.click(await findFastControl("button", "Control"));
-  await screen.findByRole("group", { name: "Run commands" });
+  await findFastControl("menuitem", "Allow for 1h");
 });
 
 test("a shared machine with a terminal keeps only the terminal action in its menu", async () => {
@@ -1489,7 +1474,7 @@ test("a missing resource endpoint leaves the machine online and management acces
   await screen.findByText("Resources unavailable");
   await user.keyboard("{Escape}");
   await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-  await screen.findByRole("dialog", { name: "Build Mac" });
+  await findFastControl("menuitem", "Allow for 1h");
 });
 
 test("opens terminal and desktop beside the directory and returns to the same device list on close", async () => {
@@ -1604,7 +1589,7 @@ test("opening the node sidebar starts one resource stream and closing it leaves 
     expect(screen.queryByTitle("macOS · office")).toBeNull();
   });
   await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-  await screen.findByRole("dialog", { name: "Build Mac" });
+  await findFastControl("menuitem", "Allow for 1h");
 });
 
 test("devices only request resource tickets when selected, including when the endpoint is offline", async () => {
@@ -1626,7 +1611,7 @@ test("devices only request resource tickets when selected, including when the en
   const link = await findFastControl("link", /Build Mac.*Online/);
   await user.hover(link);
   await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-  await screen.findByRole("dialog", { name: "Build Mac" });
+  await findFastControl("menuitem", "Allow for 1h");
   await user.keyboard("{Escape}");
   expect(tickets).toStrictEqual([]);
   await user.click(link);
@@ -2132,7 +2117,7 @@ async function openSavedComputerReference(
   return editor;
 }
 
-test("a composer reference keeps focus in the access menu while granting control independently of the network", async () => {
+test("a composer reference grants Control directly without changing an active Network grant", async () => {
   const changes: unknown[] = [];
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,
@@ -2146,27 +2131,20 @@ test("a composer reference keeps focus in the access menu while granting control
       { service: "exec", action: "ask", expiresAt: null },
       { service: "fs", action: "ask", expiresAt: null },
       { service: "desktop", action: "ask", expiresAt: null },
-      { service: "forward", action: "ask", expiresAt: null },
+      { service: "forward", action: "allow", expiresAt: null },
     ],
     resourcePolicy: { action: "ask", expiresAt: null },
   });
   const user = userEvent.setup();
-  await user.click(await screen.findByText("Agent access"));
-  const popup = await screen.findByRole("dialog");
-  expect(popup).toHaveFocus();
-  const menu = within(popup);
-  await menu.findByText("Network");
-  await user.click(await menu.findByText("Control"));
-  await user.click(await menu.findByText("Allow 2h"));
-  await user.click(await menu.findByText("0/2 allowed"));
-  await user.click(await menu.findByText("Network"));
-  await menu.findByText("Forward any reachable TCP port");
-  await user.click(await menu.findByText("Allow 1h"));
-  await menu.findByText("0/2 allowed");
-  expect(changes).toStrictEqual([
-    { service: "control", action: "allow", expiresIn: "2h" },
-    { service: "forward", action: "allow", expiresIn: "1h" },
-  ]);
+  const menu = within(await screen.findByRole("dialog"));
+  expect(menu.getByText("Agent access")).toBeInTheDocument();
+  expect(menu.queryByText("Network")).not.toBeInTheDocument();
+  await user.click(await menu.findByText("Allow for 1h"));
+  await waitFor(() => {
+    expect(changes).toStrictEqual([
+      { service: "control", action: "allow", expiresIn: "1h" },
+    ]);
+  });
   expect(editor).toHaveTextContent("compare with @Build Mac");
 });
 

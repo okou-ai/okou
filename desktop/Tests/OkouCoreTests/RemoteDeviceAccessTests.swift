@@ -99,7 +99,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
     XCTAssertEqual(parsed.timeIntervalSince(now), 2 * 3600, accuracy: 1)
   }
 
-  func testServiceDeadlinesOverrideAnOpenEndedDeviceSummary() {
+  func testPartialControlIsNotShownAsAllowed() {
     let now = Date(timeIntervalSince1970: 1_700_000_000)
     let expiry = RemoteDeviceAccessState.formatISO8601(now.addingTimeInterval(30))
     let commands = ServicePolicy(service: .exec, action: .allow, expiresAt: expiry)
@@ -107,16 +107,14 @@ final class RemoteDeviceAccessTests: XCTestCase {
     let state = RemoteDeviceAccessState(
       deviceId: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
       services: [commands, files, .init(service: .desktop, action: .ask, expiresAt: nil)])
-    XCTAssertEqual(state.menuItemTitle(at: now), "1 of 3 allowed")
-    XCTAssertEqual(state.menuBarTitle(at: now), "<1m")
-    XCTAssertEqual(files.label(at: now), "Deny")
+    XCTAssertEqual(state.menuItemTitle(at: now), "Agent access · Blocked")
+    XCTAssertNil(state.menuBarTitle(at: now))
     let expired = now.addingTimeInterval(30)
-    XCTAssertEqual(commands.label(at: expired), "Ask")
     XCTAssertEqual(state.phase(at: expired), .off)
-    XCTAssertEqual(state.menuItemTitle(at: expired), "0 of 3 allowed")
+    XCTAssertEqual(state.menuItemTitle(at: expired), "Agent access · Blocked")
   }
 
-  func testNextServiceDeadlineAdvancesWithoutLosingPermanentGrants() {
+  func testControlDeadlineIgnoresForwardAndRequiresEveryControlGrant() {
     let now = Date(timeIntervalSince1970: 1_700_000_000)
     let state = RemoteDeviceAccessState(
       deviceId: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
@@ -127,9 +125,22 @@ final class RemoteDeviceAccessTests: XCTestCase {
         .init(service: .forward, action: .allow,
               expiresAt: RemoteDeviceAccessState.formatISO8601(now.addingTimeInterval(60))),
       ])
-    XCTAssertEqual(state.menuBarTitle(at: now), "1m")
+    XCTAssertEqual(state.menuBarTitle(at: now), "1h")
     XCTAssertEqual(state.menuBarTitle(at: now.addingTimeInterval(60)), "59m")
-    XCTAssertEqual(state.phase(at: now.addingTimeInterval(3600)), .always)
+    XCTAssertEqual(state.phase(at: now.addingTimeInterval(3600)), .off)
+  }
+
+  func testForwardAloneDoesNotLightTheTrayOrEnableControl() {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let state = RemoteDeviceAccessState(
+      deviceId: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
+      services: [
+        .init(service: .exec, action: .ask, expiresAt: nil),
+        .init(service: .forward, action: .allow, expiresAt: nil),
+      ])
+    XCTAssertEqual(state.accessTarget, .control)
+    XCTAssertEqual(state.menuItemTitle(at: now), "Agent access · Ask every time")
+    XCTAssertEqual(state.phase(at: now), .off)
   }
 
   func testServiceChangesUseOnlyTheSelectedServiceAndDuration() {
@@ -153,7 +164,7 @@ final class RemoteDeviceAccessTests: XCTestCase {
     let expiry = try XCTUnwrap(state.accessExpiresAt)
     XCTAssertEqual(state.services?.map(\.service), [.mac])
     XCTAssertEqual(state.menuBarTitle(at: expiry.addingTimeInterval(-30)), "<1m")
-    XCTAssertEqual(state.menuItemTitle(at: expiry), "Agent access · Ask")
+    XCTAssertEqual(state.menuItemTitle(at: expiry), "Agent access · Ask every time")
     XCTAssertEqual(ServiceAccessOption.week.requestBody(for: .mac),
       .object(["service": .string("mac"), "action": .string("allow"), "expiresIn": .string("7d")]))
   }
@@ -170,12 +181,12 @@ final class RemoteDeviceAccessTests: XCTestCase {
     let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: Data(json.utf8))
     let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, hostId: "mac"))
     let expiry = try XCTUnwrap(RemoteDeviceAccessState.parseISO8601("2030-01-01T00:00:00Z"))
-    XCTAssertEqual(state.menuItemTitle(at: expiry.addingTimeInterval(-60)), "Agent access · Custom · 2 of 3 allowed")
-    XCTAssertEqual(state.batchLabel(at: expiry), "Custom · 1 of 3 allowed")
+    XCTAssertEqual(state.menuItemTitle(at: expiry.addingTimeInterval(-60)), "Agent access · Blocked")
+    XCTAssertEqual(state.accessLabel(at: expiry), "Blocked")
     XCTAssertEqual(ServiceAccessOption.deny.requestBody(for: .fs),
       .object(["service": .string("fs"), "action": .string("deny")]))
-    XCTAssertEqual(ServiceAccessOption.hour.requestBody(for: .all),
-      .object(["service": .string("all"), "action": .string("allow"), "expiresIn": .string("1h")]))
+    XCTAssertEqual(ServiceAccessOption.hour.requestBody(for: .control),
+      .object(["service": .string("control"), "action": .string("allow"), "expiresIn": .string("1h")]))
   }
 
   func testResourcePolicyIsIndependentOfFileAccess() throws {

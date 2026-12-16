@@ -406,37 +406,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       item(
         "Okou · \(model.compatibility.required ? "Update required" : model.online ? model.statusLabel : model.ready ? "Offline" : "Needs setup")",
         enabled: false))
-    if let access = model.accessState, let services = access.services {
-      func accessItem(_ title: String, _ target: ServicePolicy.Service) -> NSMenuItem {
-        let entry = item(title)
+    if let access = model.accessState, access.services != nil {
+      if let target = access.accessTarget {
+        let entry = item(access.menuItemTitle(at: model.accessNow))
         let choices = NSMenu()
         choices.autoenablesItems = false
-        if target == .fs || target == .exec {
-          choices.addItem(item("Commands can still read and write files with file access off.", enabled: false))
+        if target == .mac {
+          choices.addItem(item("Includes network access on this older Mac", enabled: false))
           choices.addItem(.separator())
         }
         for option in ServiceAccessOption.allCases {
-          let choice = item(option.title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
+          let title = option.title(currentlyOpen: model.accessPhase.isOpen)
+          let choice = item(title, action: #selector(changePermission(_:)), enabled: !model.accessUpdating)
           choice.representedObject = HostRuntime.AccessChange.service(target, option)
           choices.addItem(choice)
         }
         entry.submenu = choices
-        return entry
-      }
-      let destination: NSMenu
-      if access.batchAccess {
-        let entry = accessItem(access.serviceSummary(at: model.accessNow), .all)
         menu.addItem(entry)
-        destination = entry.submenu ?? menu
-        destination.addItem(.separator())
-      } else {
-        if services.first?.service != .mac {
-          menu.addItem(item(access.serviceSummary(at: model.accessNow), enabled: false))
-        }
-        destination = menu
-      }
-      for policy in services {
-        destination.addItem(accessItem("\(policy.title) · \(policy.label(at: model.accessNow))", policy.service))
       }
     } else if let access = model.accessState {
       let phase = access.phase(at: model.accessNow)

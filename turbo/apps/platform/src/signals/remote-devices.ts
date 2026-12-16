@@ -1,6 +1,9 @@
 import { org$ } from "./org.ts";
 import { reverify$ } from "./reverification.ts";
-import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
+import {
+  readDirectoryItem,
+  remoteServiceGroup,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import { delay } from "signal-timers";
 import { now } from "../lib/time.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
@@ -123,15 +126,49 @@ export function currentServiceAction(
     : policy.action;
 }
 
+// A legacy subset grant cannot stand in for the whole control group.
+export function controlPolicy(services: RemoteServicePolicy[], time: number) {
+  const control = services.filter((item) => {
+    return remoteServiceGroup(item.service) === "control";
+  });
+  const first = control[0];
+  if (!first) {
+    return undefined;
+  }
+  const denied = control.find((item) => {
+    return currentServiceAction(item, time) === "deny";
+  });
+  if (denied) {
+    return denied;
+  }
+  return control.reduce((earliest, item) => {
+    if (currentServiceAction(earliest, time) !== "allow") {
+      return earliest;
+    }
+    if (currentServiceAction(item, time) !== "allow") {
+      return item;
+    }
+    return item.expiresAt &&
+      (!earliest.expiresAt ||
+        Date.parse(item.expiresAt) < Date.parse(earliest.expiresAt))
+      ? item
+      : earliest;
+  }, first);
+}
+
 export function deviceAccessAllowed(
   device: RemoteDeviceDirectoryItem,
   time: number,
   service?: RemoteServicePolicy["service"],
 ) {
   if (device.services) {
+    if (!service) {
+      const policy = controlPolicy(device.services, time);
+      return !!policy && currentServiceAction(policy, time) === "allow";
+    }
     return device.services.some((policy) => {
       return (
-        (!service || service === policy.service) &&
+        service === policy.service &&
         currentServiceAction(policy, time) === "allow"
       );
     });
@@ -451,10 +488,8 @@ export const updateRemoteDeviceAccess$ = command(
   },
 );
 
-type AccessPane =
-  "actions" | "services" | "device" | "mac" | "control" | "forward";
 export function createFolderAccess() {
-  const pane$ = state<AccessPane>("actions");
+  const pane$ = state<"actions" | "device">("actions");
   const clock$ = state(0);
   return {
     pane$: computed((get) => {
@@ -465,7 +500,7 @@ export function createFolderAccess() {
       get(clock$);
       return now();
     }),
-    show$: command(({ set }, pane: AccessPane) => {
+    show$: command(({ set }, pane: "actions" | "device") => {
       set(pane$, pane);
     }),
     mount$: onRef(

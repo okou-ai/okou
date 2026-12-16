@@ -1,16 +1,8 @@
 import { computerDirectoryPath$ } from "../../signals/computers.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
-import { ServiceDialogContent } from "./remote-service-permissions.tsx";
+import { ServiceMenu } from "./remote-service-permissions.tsx";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
-import {
-  Button,
-  Dialog,
-  DialogTrigger,
-  Input,
-  Skeleton,
-  buttonVariants,
-  cn,
-} from "@okouai/ui";
+import { Button, Input, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { ChevronDown, ChevronRight, Monitor, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -165,18 +157,10 @@ function DeviceRow({
           </span>
         </Collapsible.Trigger>
         {device.services && (
-          <Dialog>
-            <DialogTrigger
-              render={
-                <PermissionsAction
-                  inline
-                  label={device.displayName}
-                  disabled={!device.services.length}
-                />
-              }
-            />
-            <ServiceDialogContent device={device} />
-          </Dialog>
+          <ServiceMenu
+            device={device}
+            trigger={<PermissionsAction inline label={device.displayName} />}
+          />
         )}
       </div>
       <Collapsible.Panel className="border-t border-border/50 p-2">

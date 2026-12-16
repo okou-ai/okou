@@ -58,14 +58,14 @@ public enum ServiceAccessOption: String, CaseIterable, Sendable {
   case always
   case deny
 
-  public var title: String {
+  public func title(currentlyOpen: Bool) -> String {
     switch self {
-    case .ask: return "Ask"
+    case .ask: return currentlyOpen ? "Stop and ask next time" : "Ask every time"
     case .hour: return "Allow for 1 hour"
     case .day: return "Allow for 24 hours"
     case .week: return "Allow for 7 days"
     case .always: return "Always allow"
-    case .deny: return "Deny"
+    case .deny: return "Block access"
     }
   }
 
@@ -82,44 +82,17 @@ public enum ServiceAccessOption: String, CaseIterable, Sendable {
 }
 
 extension ServicePolicy.Service {
-  public static let all = Self(rawValue: "all")
+  public static let control = Self(rawValue: "control")
   public static let mac = Self(rawValue: "mac")
   public static let resources = Self(rawValue: "resources")
 }
 
 extension ServicePolicy {
-  public var title: String {
-    switch service {
-    case .mac: return "Agent access"
-    case .exec: return "Run commands"
-    case .fs: return "Access files"
-    case .resources: return "View resources"
-    case .forward: return "Forward any reachable TCP port"
-    case .desktop: return "Remote desktop"
-    default: return service.rawValue
-    }
-  }
-
   public func phase(at now: Date) -> RemoteDeviceAccessPhase {
     guard action == .allow else { return .off }
     guard let expiresAt else { return .always }
     guard let date = RemoteDeviceAccessState.parseISO8601(expiresAt) else { return .off }
     return .timed(until: date, now: now)
-  }
-
-  public func label(at now: Date) -> String {
-    switch phase(at: now) {
-    case .always: return "Always"
-    case .timed(let date, _, _):
-      let style: Date.FormatStyle.DateStyle = Calendar.current.isDate(date, inSameDayAs: now) ? .omitted : .abbreviated
-      return "Until \(date.formatted(date: style, time: .shortened))"
-    case .off:
-      if action == .deny { return "Deny" }
-      if action == .ask || (action == .allow && expiresAt.flatMap(RemoteDeviceAccessState.parseISO8601) != nil) {
-        return "Ask"
-      }
-      return "Unavailable"
-    }
   }
 }
 
@@ -149,7 +122,6 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   public let accessExpiresAt: Date?
   public let ownerAccess: Bool
   public let services: [ServicePolicy]?
-  public let batchAccess: Bool
 
   public init(
     deviceId: String,
@@ -157,12 +129,10 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
     accessAllowed: Bool,
     accessExpiresAt: Date?,
     ownerAccess: Bool = false,
-    services: [ServicePolicy]? = nil,
-    batchAccess: Bool = false
+    services: [ServicePolicy]? = nil
   ) {
     self.ownerAccess = ownerAccess
     self.services = services
-    self.batchAccess = batchAccess
     self.deviceId = deviceId
     self.displayName = displayName
     self.accessAllowed = accessAllowed
@@ -202,42 +172,38 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
       accessAllowed: device.accessAllowed,
       accessExpiresAt: device.accessExpiresAt.flatMap(Self.parseISO8601),
       ownerAccess: device.ownerAccess == true,
-      services: services,
-      batchAccess: device.batchAccess == true
+      services: services
     )
   }
 
-  public func batchLabel(at now: Date) -> String {
-    let policies = services ?? []
-    guard let first = policies.first else { return "Unavailable" }
-    let active = policies.filter { $0.phase(at: now).isOpen }
-    if active.isEmpty && policies.allSatisfy({ ($0.action == .deny) == (first.action == .deny) }) {
-      return first.label(at: now)
+  private var controlServices: [ServicePolicy] {
+    (services ?? []).filter {
+      [.exec, .fs, .desktop, .resources, .mac].contains($0.service)
     }
-    if active.count == policies.count && active.allSatisfy({ $0.expiresAt == first.expiresAt }) {
-      return first.label(at: now)
-    }
-    return "Custom · \(active.count) of \(policies.count) allowed"
   }
 
-  public func serviceSummary(at now: Date) -> String {
-    if batchAccess { return "Agent access · \(batchLabel(at: now))" }
-    if let policy = services?.first, policy.service == .mac {
-      return "\(policy.title) · \(policy.label(at: now))"
+  public var accessTarget: ServicePolicy.Service? {
+    guard let first = controlServices.first else { return nil }
+    return first.service == .mac ? .mac : .control
+  }
+
+  public func accessLabel(at now: Date) -> String {
+    if controlServices.contains(where: { $0.action == .deny }) { return "Blocked" }
+    switch phase(at: now) {
+    case .off: return "Ask every time"
+    case .always: return "Always allowed"
+    case .timed(_, _, let label): return "\(label) left"
     }
-    let policies = services ?? []
-    let allowed = policies.filter { $0.phase(at: now).isOpen }.count
-    return "\(allowed) of \(policies.count) allowed"
   }
 
   public func phase(at now: Date = Date()) -> RemoteDeviceAccessPhase {
-    if let services {
-      // Keep the tray countdown and its next tick on the first active deadline.
-      let active = services.filter { $0.action == .allow }
-      let next = active.compactMap { $0.expiresAt.flatMap(Self.parseISO8601) }
-        .filter { $0 > now }.min()
-      if let next { return .timed(until: next, now: now) }
-      return active.contains { $0.expiresAt == nil } ? .always : .off
+    if services != nil {
+      let policies = controlServices
+      guard !policies.isEmpty, policies.allSatisfy({ $0.phase(at: now).isOpen }) else { return .off }
+      if let next = policies.compactMap({ $0.expiresAt.flatMap(Self.parseISO8601) }).min() {
+        return .timed(until: next, now: now)
+      }
+      return .always
     }
     guard accessAllowed else { return .off }
     guard let expiresAt = accessExpiresAt else { return .always }
@@ -268,7 +234,7 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   }
 
   public func menuItemTitle(at now: Date = Date()) -> String {
-    if services != nil { return serviceSummary(at: now) }
+    if services != nil { return "Agent access · \(accessLabel(at: now))" }
     switch phase(at: now) {
     case .off:
       return "Access off"

@@ -126,7 +126,7 @@ export function NodeShortcut({
       {device.services ? (
         <ServicePermissionButton
           device={device}
-          summary={serviceSummary(device.services, time, device.unifiedAccess)}
+          summary={serviceSummary(device.services, time)}
         />
       ) : (
         <RemoteDevicePolicyControl
