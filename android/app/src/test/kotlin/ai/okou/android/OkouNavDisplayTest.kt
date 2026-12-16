@@ -662,9 +662,9 @@ internal class OkouNavDisplayTest {
         compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
         compose.onNodeWithTag("non-prefix-page-2").assertIsDisplayed()
 
-        fun samplePixel(xFraction: Float): Color {
+        fun samplePixel(xFraction: Float, yFraction: Float = 0.5f): Color {
             val frame = compose.onNodeWithTag("non-prefix").captureToImage().toPixelMap()
-            return frame[(frame.width * xFraction).toInt(), frame.height / 2]
+            return frame[(frame.width * xFraction).toInt(), (frame.height * yFraction).toInt()]
         }
 
         // Between-frame predictive release on a non-prefix pop ([1, 2] -> [0, 1]) falls back to
@@ -738,11 +738,15 @@ internal class OkouNavDisplayTest {
                 compose.onAllNodesWithTag("non-prefix-page-0").fetchSemanticsNodes().isNotEmpty()
             }
             compose.mainClock.advanceTimeByFrame()
-            val chainedMidExitEdge = samplePixel(0.02f)
+            // Page 2 is vertically scaled inside [~4%, ~96%] while exiting page 1 slides
+            // horizontally only, so bottom-center isolates exiting page 1 from both page 2 and
+            // page 1's rightward exit shift.
+            val chainedMidExitBottom = samplePixel(0.5f, 0.98f)
             val chainedMidExitCenter = samplePixel(0.5f)
             assertTrue(
-                "Expected exiting red page to remain visible at edge, saw $chainedMidExitEdge",
-                chainedMidExitEdge.red > 0.7f && chainedMidExitEdge.green < 0.5f,
+                "Expected exiting red page to remain visible at bottom edge, " +
+                    "saw $chainedMidExitBottom",
+                chainedMidExitBottom.red > 0.7f && chainedMidExitBottom.green < 0.5f,
             )
             assertTrue(
                 "Expected unseeked green target not to occlude center mid-exit, " +
