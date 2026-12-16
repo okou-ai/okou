@@ -3610,7 +3610,11 @@ internal fun OkouApp(
     val latestExpandedCode = rememberUpdatedState(expandedCode)
     val latestPaneCodeVisit = rememberUpdatedState(paneCodeVisit)
     val fullCodeReader =
-        rememberConversationFullCode(::closeCodeReader, codeReading::toggleExpanded)
+        rememberConversationFullCode(
+            codeReading.visit,
+            ::closeCodeReader,
+            codeReading::toggleExpanded,
+        )
     fun workspaceContent(): @Composable () -> Unit = {
         val showingWorkspaceChatList = showList && !workspaceSearchOpen
         Column(Modifier.fillMaxSize()) {

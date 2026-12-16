@@ -9,6 +9,7 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberMermaidSourceExpansion
@@ -52,7 +53,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -400,17 +400,37 @@ private fun CodePreviewFooter(
     }
 }
 
+private fun ConversationCodeVisit.stateKey(): String =
+    "$threadId\u0000${target.messageId}\u0000${target.bodyIndex}\u0000${target.path}"
+
 @Composable
 internal fun rememberConversationFullCode(
+    activeVisit: ConversationCodeVisit?,
     back: () -> Unit,
     expand: () -> Unit,
 ): @Composable
 (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit {
     val onBack = rememberUpdatedState(back)
     val onExpand = rememberUpdatedState(expand)
+    val activeKey = activeVisit?.stateKey()
+    val activeState =
+        if (activeKey != null) {
+            key(activeKey) { rememberFullCodePageState() }
+        } else {
+            null
+        }
+    val latestActiveKey = rememberUpdatedState(activeKey)
+    val latestActiveState = rememberUpdatedState(activeState)
     return remember {
-        movableContentOf { history, presentation, visit, wide ->
+        { history, presentation, visit, wide ->
             key(visit.threadId, visit.target) {
+                val matchesActive = visit.stateKey() == latestActiveKey.value
+                val liveState = latestActiveState.value.takeIf { matchesActive }
+                val state =
+                    retainLivePageContent(
+                        active = LocalDestinationInteractive.current && liveState != null,
+                        content = liveState,
+                    )
                 ConversationFullCode(
                     history,
                     presentation,
@@ -418,6 +438,7 @@ internal fun rememberConversationFullCode(
                     wide,
                     back = { onBack.value() },
                     expand = { onExpand.value() },
+                    state = state,
                 )
             }
         }
@@ -432,6 +453,7 @@ private fun ConversationFullCode(
     wide: Boolean,
     back: () -> Unit,
     expand: () -> Unit,
+    state: FullCodePageState?,
 ) {
     val historyState by
         remember(history, visit.threadId) { history.observe(visit.threadId) }
@@ -466,40 +488,49 @@ private fun ConversationFullCode(
         rememberMarkdownLayout(body) { it?.let { conversationMarkdownCode(it, target.path) } }
     val retire = code == null && availableHistory?.phase?.let { it != HistoryPhase.Loading } == true
     LaunchedWhenInteractive(retire) { if (retire) back() }
+    val visibleCode = code.takeUnless { missing }
     FullCodePage(
-        code.takeUnless { missing },
+        visibleCode,
         wide,
         visit.expanded,
         back,
         expand,
+        state = state ?: rememberFullCodePageState(visibleCode),
     )
 }
 
 internal class FullCodePageState(
     val vertical: ScrollState,
     val horizontal: ScrollState,
-    val field: TextFieldState,
+    initialField: TextFieldState? = null,
 ) {
+    private var activeField: TextFieldState? = initialField
     private var previous: TextRange? = null
 
+    fun fieldFor(initialText: String): TextFieldState =
+        activeField ?: TextFieldState(initialText, TextRange.Zero).also { activeField = it }
+
     fun beforeMove() {
-        previous = field.selection.takeUnless { it.collapsed }
+        previous = activeField?.selection?.takeUnless { it.collapsed }
     }
 
     fun afterMove() {
         // Detaching the old focus node can clear selection during a pane or window move.
+        val field = activeField ?: return
         previous?.let { field.edit { selection = it.coerceIn(0, length) } }
         previous = null
     }
 }
 
 @Composable
-internal fun rememberFullCodePageState(source: ConversationCodeSource?): FullCodePageState {
+internal fun rememberFullCodePageState(
+    source: ConversationCodeSource? = null,
+): FullCodePageState {
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
     return remember(vertical, horizontal) {
-        val field = TextFieldState(codeDisplayText(source?.text.orEmpty()), TextRange.Zero)
-        FullCodePageState(vertical, horizontal, field)
+        val initialField = source?.let { TextFieldState(codeDisplayText(it.text), TextRange.Zero) }
+        FullCodePageState(vertical, horizontal, initialField)
     }
 }
 
@@ -576,13 +607,14 @@ internal fun FullCodePage(
                     Box(
                         Modifier.fillMaxSize().padding(16.dp).verticalScroll(state.vertical),
                     ) {
+                        val display = remember(source.text) { codeDisplayText(source.text) }
                         CodeText(
                             source.text,
                             source.language,
                             colors.surface,
                             Modifier.fillMaxWidth().horizontalScroll(state.horizontal),
                             state.vertical,
-                            retainedField = state.field,
+                            retainedField = state.fieldFor(display),
                             onFocus = { expansionFocused = false },
                         )
                     }
