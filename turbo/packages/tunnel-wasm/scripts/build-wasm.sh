@@ -37,21 +37,26 @@ mkdir -p "$PKG_DIR/dist"
 CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
 SYSROOT_DIR="${WASM_SYSROOT:-$(rustc --print sysroot)}"
 
+# rustc evaluates --remap-path-prefix in reverse order (last match wins), so
+# list the broadest prefix ($HOME) first and the specific prefixes last.
 WASM_RUSTFLAGS="--cfg getrandom_backend=\"wasm_js\""
-WASM_RUSTFLAGS+=" --remap-path-prefix=${REPO_ROOT}=/workspace"
-WASM_RUSTFLAGS+=" --remap-path-prefix=${CARGO_HOME_DIR}=/cargo"
-WASM_RUSTFLAGS+=" --remap-path-prefix=${SYSROOT_DIR}=/rustup"
 if [[ -n "${HOME:-}" ]]; then
   WASM_RUSTFLAGS+=" --remap-path-prefix=${HOME}=/home"
 fi
+WASM_RUSTFLAGS+=" --remap-path-prefix=${SYSROOT_DIR}=/rustup"
+WASM_RUSTFLAGS+=" --remap-path-prefix=${CARGO_HOME_DIR}=/cargo"
+WASM_RUSTFLAGS+=" --remap-path-prefix=${REPO_ROOT}=/workspace"
 if [[ -n "${WASM_SYSROOT:-}" ]]; then
   WASM_RUSTFLAGS+=" --sysroot ${WASM_SYSROOT}"
 fi
+
+WASM_CFLAGS="-ffile-prefix-map=${CARGO_HOME_DIR}=/cargo -ffile-prefix-map=${REPO_ROOT}=/workspace"
 
 (
   cd "$REPO_ROOT/crates"
   CARGO_INCREMENTAL=0 \
   SOURCE_DATE_EPOCH=0 \
+  CFLAGS_wasm32_unknown_unknown="$WASM_CFLAGS" \
   RUSTFLAGS="$WASM_RUSTFLAGS" \
     cargo build --locked -p okou-tunnel-wasm --release --target wasm32-unknown-unknown \
       --config 'profile.release.opt-level="z"' \
