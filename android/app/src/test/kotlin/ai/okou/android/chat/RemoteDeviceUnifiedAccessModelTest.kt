@@ -300,7 +300,8 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             assertTrue(fixture.model.currentState(request, fixture.clock.now()).canContinue)
             fixture.model.continueAccess(request)
             runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
+            assertEquals(Status.Allowed, fixture.status(request))
+            assertEquals(FollowupState.Sent, fixture.followup(request))
             assertEquals(1, fixture.serviceGrants.size)
             assertEquals(listOf(request.actionId), fixture.sends.map { it.clientEventId })
         }
@@ -444,17 +445,18 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             fixture.beforeSend = { throw ApiFailure.Http(403, null, null, null) }
             fixture.model.allow(cardA)
             runCurrent()
-            assertEquals(Status.FollowupFailed, emissions.last().status)
+            assertEquals(Status.Allowed, emissions.last().status)
+            assertEquals(FollowupState.Failed, emissions.last().followup)
 
             fixture.history.value =
                 historyWithInput(cardA.threadId, cardA.actionId, FollowupDelivery.Sent)
             runCurrent()
-            assertEquals(Status.Continued, emissions.last().status)
+            assertEquals(FollowupState.Sent, emissions.last().followup)
 
             fixture.history.value =
                 historyWithInput(cardA.threadId, cardA.actionId, FollowupDelivery.Rejected)
             runCurrent()
-            assertEquals(Status.FollowupRejected, emissions.last().status)
+            assertEquals(FollowupState.Rejected, emissions.last().followup)
 
             collector.cancel()
         }

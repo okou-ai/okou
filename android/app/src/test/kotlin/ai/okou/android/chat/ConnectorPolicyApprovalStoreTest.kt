@@ -4,17 +4,26 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.TestChatComposerService
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ConnectorCardPhase as Phase
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -226,5 +235,214 @@ class ConnectorPolicyApprovalStoreTest {
                     assertTrue(composer.inputs.isEmpty())
                 }
             }
+        }
+
+    @Test
+    fun selectDurationPersistsChoiceAndClearsOnCompletionAndExpiry() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val start = Clock.System.now()
+                    val clock =
+                        object : Clock {
+                            override fun now() = start + testScheduler.currentTime.milliseconds
+                        }
+                    val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                    val id = "30000000-0000-4000-8000-000000000031"
+                    val request =
+                        ConnectorConversationRequest(
+                            CHAT_PERSONAL,
+                            null,
+                            ConnectorConversationAction.Permissions(
+                                listOf(calendar),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = false,
+                            ),
+                        )
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            {},
+                            { throw it },
+                            backgroundScope,
+                            clock = clock,
+                        )
+                    policy.activate(id, request)
+                    val ready = policy.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+                    assertNull(ready.chosenDuration)
+
+                    policy.selectDuration(id, PermissionDuration.Week)
+                    val chosen = policy.entries.value.getValue(id)
+                    assertEquals(PermissionDuration.Week, chosen.chosenDuration)
+
+                    policy.confirmPolicy(id, chosen, PermissionDuration.Week)
+                    val applied =
+                        policy.entries.first { it[id]?.phase == Phase.Applied }.getValue(id)
+                    assertNull(applied.chosenDuration)
+
+                    val expiry = checkNotNull(applied.permissions.single().grant?.expiresAt)
+                    advanceTimeBy(expiry - start + 1.seconds)
+                    runCurrent()
+                    val expired = checkNotNull(policy.currentEntry(id))
+                    assertEquals(Phase.Ready, expired.phase)
+                    assertNull(expired.chosenDuration)
+                    assertNull(expired.selectedDuration)
+                }
+            }
+        }
+
+    @Test
+    fun deactivateCancelsInFlightReadAndRestoresPreviousPhase() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                    val request =
+                        ConnectorConversationRequest(
+                            CHAT_PERSONAL,
+                            null,
+                            ConnectorConversationAction.Permissions(
+                                listOf(calendar),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = false,
+                            ),
+                        )
+                    val overlays = ConversationCardOverlaySlot()
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            {},
+                            { throw it },
+                            backgroundScope,
+                            overlays = overlays,
+                        )
+
+                    // Initial read is cancelled and pruned immediately on deactivate.
+                    val initialId = "30000000-0000-4000-8000-000000000032"
+                    val initialStarted = CountDownLatch(1)
+                    val initialGate = CountDownLatch(1)
+                    fixture.firewallCatalogStarted = initialStarted
+                    fixture.firewallCatalogGate = initialGate
+                    try {
+                        policy.activate(initialId, request)
+                        withContext(Dispatchers.IO) {
+                            assertTrue(initialStarted.await(5, TimeUnit.SECONDS))
+                        }
+                        assertEquals(Phase.Reading, policy.entries.value[initialId]?.phase)
+                        policy.deactivate(initialId)
+                        runCurrent()
+                        assertNull(policy.entries.value[initialId])
+                    } finally {
+                        initialGate.countDown()
+                    }
+
+                    // Refresh read on a retained Ready entry cancels and restores Phase.Ready.
+                    fixture.firewallCatalogStarted = null
+                    fixture.firewallCatalogGate = null
+                    val refreshId = "30000000-0000-4000-8000-000000000033"
+                    policy.activate(refreshId, request)
+                    policy.entries.first { it[refreshId]?.phase == Phase.Ready }
+                    assertTrue(
+                        overlays.show(ConversationCardOverlay.Permissions(refreshId, request)),
+                    )
+
+                    val refreshStarted = CountDownLatch(1)
+                    val refreshGate = CountDownLatch(1)
+                    fixture.firewallCatalogStarted = refreshStarted
+                    fixture.firewallCatalogGate = refreshGate
+                    try {
+                        policy.onChatChanges(ChatChanges(connectorPermissions = true))
+                        withContext(Dispatchers.IO) {
+                            assertTrue(refreshStarted.await(5, TimeUnit.SECONDS))
+                        }
+                        assertEquals(Phase.Reading, policy.entries.value[refreshId]?.phase)
+                        policy.deactivate(refreshId)
+                        runCurrent()
+                        assertEquals(Phase.Ready, policy.entries.value[refreshId]?.phase)
+                    } finally {
+                        refreshGate.countDown()
+                    }
+                    runCurrent()
+                    assertEquals(Phase.Ready, policy.entries.value[refreshId]?.phase)
+                }
+            }
+        }
+
+    @Test
+    fun connectorCardBookCancelledReadFailureDoesNotClobberReactivatedRead() =
+        runTest(timeout = 5.seconds) {
+            val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+            val id = "30000000-0000-4000-8000-000000000034"
+            val request =
+                ConnectorConversationRequest(
+                    CHAT_PERSONAL,
+                    null,
+                    ConnectorConversationAction.Permissions(
+                        listOf(calendar),
+                        allow = true,
+                        duration = PermissionDuration.Hour,
+                        batch = false,
+                    ),
+                )
+            val book =
+                ConnectorCardBook<ConnectorPolicyApprovalStore.Entry>(
+                    composer = TestChatComposerService(),
+                    onAccepted = {},
+                    onSessionFailure = { throw it },
+                    scope = backgroundScope,
+                    history = null,
+                    claims = ConnectorCardClaims(),
+                    withOutcome = { entry, phase, followup ->
+                        entry.copy(phase = phase, followup = followup)
+                    },
+                    onPrepare = { _, _ -> },
+                    onPrune = {},
+                )
+            val firstStarted = CompletableDeferred<Unit>()
+            val releaseFirst = CompletableDeferred<Unit>()
+            val secondStarted = CompletableDeferred<Unit>()
+            val releaseSecond = CompletableDeferred<Unit>()
+
+            book.cards.activate(id)
+            val initial = ConnectorPolicyApprovalStore.Entry(request, phase = Phase.Ready)
+            book.put(id, initial)
+            book.launchRead(id, initial) {
+                firstStarted.complete(Unit)
+                withContext(NonCancellable) {
+                    releaseFirst.await()
+                    throw ApiFailure.Http(400, null, null, null)
+                }
+            }
+            runCurrent()
+            firstStarted.await()
+            assertEquals(Phase.Reading, book.entries.value[id]?.phase)
+
+            book.cards.deactivate(id)
+            book.cancelRead(id)
+            assertEquals(Phase.Ready, book.entries.value[id]?.phase)
+
+            book.cards.activate(id)
+            book.launchRead(id, checkNotNull(book.entries.value[id])) { entry ->
+                secondStarted.complete(Unit)
+                releaseSecond.await()
+                entry.copy(phase = Phase.Ready)
+            }
+            runCurrent()
+            secondStarted.await()
+            assertEquals(Phase.Reading, book.entries.value[id]?.phase)
+
+            // Cancelled first read throws ApiFailure after second read starts; must be ignored.
+            releaseFirst.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.Reading, book.entries.value[id]?.phase)
+
+            // Second read still has its preReadPhase intact if cancelled or finishes cleanly.
+            releaseSecond.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.Ready, book.entries.value[id]?.phase)
         }
 }

@@ -182,6 +182,8 @@
     <string name="banking_review">계좌 선택</string>
     <string name="banking_manage">관리</string>
     <string name="banking_write_failed">접근 권한을 업데이트하지 못했습니다. 선택은 유지됩니다.</string>
+    <string name="banking_connect_start_failed">은행 연결을 시작하지 못했습니다. 다시 시도하세요.</string>
+    <string name="banking_revoke_failed">은행 접근 권한을 철회하지 못했습니다. 다시 시도하세요.</string>
     <string name="banking_read_failed">은행 접근 권한을 불러오지 못했습니다.</string>
     <string name="banking_pending">은행 연결 대기 중…</string>
     <string name="banking_connect_failed">은행 연결에 실패했습니다. 다시 연결하세요.</string>

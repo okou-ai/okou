@@ -153,7 +153,7 @@ internal fun ConnectorAuthorizationCard(
             hasDetails = entry?.review != null,
             applied = R.string.connector_connected,
             button = button,
-            enabled = card.canOpenAuthorization,
+            enabled = reuseAccount || card.canOpenAuthorization,
             focusRequester = authFocus?.requester,
         ) {
             if (phase == Phase.Applied && followup == FollowupState.Failed) {
@@ -170,7 +170,7 @@ internal fun ConnectorAuthorizationCard(
                             )
                     }
                 }
-                if (authFocus != null) {
+                if (!reuseAccount && authFocus != null) {
                     authFocus.track(ConversationAuthorizationOwner.ConnectorCard, open)
                 } else {
                     open().let {}

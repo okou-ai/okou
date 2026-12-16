@@ -52,10 +52,16 @@ internal fun BrowserSessionCard(
             onPauseOrDispose { model.deactivate(block.threadId) }
         }
     }
-    val entries = model?.state?.collectAsStateWithLifecycle()?.value
     val entry =
-        entries?.get(block.threadId)
-            ?: BrowserSessionModel.Entry(reading = model != null || waitingForModel)
+        if (model != null) {
+            remember(model, block.threadId) { model.observe(block.threadId) }
+                .collectAsStateWithLifecycle(
+                    remember(model, block.threadId) { model.currentEntry(block.threadId) },
+                )
+                .value
+        } else {
+            BrowserSessionModel.Entry(reading = waitingForModel)
+        }
     val summary = entry.summary
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current

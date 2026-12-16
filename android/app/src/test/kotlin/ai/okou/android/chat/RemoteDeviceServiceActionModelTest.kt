@@ -344,7 +344,8 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             runCurrent()
             fixture.model.allow(execReq)
             runCurrent()
-            assertEquals(Status.FollowupFailed, fixture.status(execReq))
+            assertEquals(Status.Allowed, fixture.status(execReq))
+            assertEquals(FollowupState.Failed, fixture.followup(execReq))
             assertTrue(fixture.model.currentState(execReq, fixture.clock.now()).canContinue)
 
             // Revoke EXEC while leaving FS allowed; continue is no longer available.
