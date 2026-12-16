@@ -176,12 +176,10 @@ const TASK_LINE = {
 export function ComposerTaskControls({
   projectPicker,
   signals,
-  showImageModel,
   children,
 }: {
   readonly signals: ComposerSignals;
   readonly projectPicker: boolean;
-  readonly showImageModel: boolean;
   readonly children?: ReactNode;
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
@@ -197,7 +195,7 @@ export function ComposerTaskControls({
   const parameters =
     task === "presentation"
       ? 2
-      : (task === "image" && showImageModel) ||
+      : task === "image" ||
           task === "visualization" ||
           task === "search" ||
           task === "research"
@@ -220,8 +218,8 @@ export function ComposerTaskControls({
       {task === "presentation" && (
         <ComposerPresentationOptions signals={signals} />
       )}
-      {task === "image" && showImageModel && (
-        <ComposerImageModelOptions upgrade={signals.imageModelPicker.upgrade} />
+      {task === "image" && (
+        <ComposerImageModelOptions upgrade={signals.imageModelUpgrade} />
       )}
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />

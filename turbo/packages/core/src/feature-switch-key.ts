@@ -5,7 +5,6 @@
  */
 export enum FeatureSwitchKey {
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
-  ComposerImageToggle = "composerImageToggle",
   ComposerTrayCategories = "composerTrayCategories",
   ComposerImageCategories = "composerImageCategories",
   WebsiteMotionPreviews = "websiteMotionPreviews",
@@ -47,6 +46,5 @@ export enum FeatureSwitchKey {
   Computers = "computers",
   PiDelegation = "piDelegation",
   ChatRunActivity = "chatRunActivity",
-  AgentLiveProgress = "agentLiveProgress",
   RunEstimate = "runEstimate",
 }
