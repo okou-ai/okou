@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.53.2](https://github.com/okou-ai/okou/compare/api-v3.53.1...api-v3.53.2) (2026-12-16)
+
+
+### Refactoring
+
+* eliminate dead fields, passthrough wrappers, and unused branches ([#56816](https://github.com/okou-ai/okou/issues/56816)) ([85c2562](https://github.com/okou-ai/okou/commit/85c256264e7a3599d74772edf9a6018147a57ffe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.50.2
+    * @okouai/connectors bumped to 3.32.8
+    * @okouai/core bumped to 8.974.2
+    * @okouai/db bumped to 3.24.4
+    * @okouai/pi-agent-runtime bumped to 1.57.2
+
 ## [3.53.1](https://github.com/okou-ai/okou/compare/api-v3.53.0...api-v3.53.1) (2026-12-15)
 
 

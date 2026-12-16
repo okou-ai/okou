@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.29.2](https://github.com/okou-ai/okou/compare/cli-v11.29.1...cli-v11.29.2) (2026-12-16)
+
+
+### Refactoring
+
+* eliminate dead fields, passthrough wrappers, and unused branches ([#56816](https://github.com/okou-ai/okou/issues/56816)) ([85c2562](https://github.com/okou-ai/okou/commit/85c256264e7a3599d74772edf9a6018147a57ffe))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.50.2
+    * @okouai/connectors bumped to 3.32.8
+    * @okouai/core bumped to 8.974.2
+    * @okouai/pi-agent-runtime bumped to 1.57.2
+
 ## [11.29.1](https://github.com/okou-ai/okou/compare/cli-v11.29.0...cli-v11.29.1) (2026-12-15)
 
 
