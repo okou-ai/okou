@@ -73,6 +73,7 @@
     </plurals>
     <string name="conversation_code_view">查看完整程式碼</string>
     <string name="conversation_code_full">完整程式碼</string>
+    <string name="conversation_code_loading">正在載入程式碼…</string>
     <string name="conversation_code_expand">展開程式碼檢視器</string>
     <string name="conversation_code_collapse">收合程式碼檢視器</string>
     <string name="conversation_feedback_suggestion">建議</string>

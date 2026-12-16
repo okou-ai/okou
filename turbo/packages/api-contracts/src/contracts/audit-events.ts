@@ -37,6 +37,7 @@ export const auditActionSchema = zenum([
   "device.created",
   "device.renamed",
   "device.access_changed",
+  "device.access_limit_changed",
   "device.deleted",
   "connection.node_added",
   "connection.node_removed",

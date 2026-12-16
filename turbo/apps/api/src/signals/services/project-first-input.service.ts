@@ -131,7 +131,7 @@ export function projectFirstInputPublication(
       failures: [
         ...failures,
         {
-          condition: sql`EXISTS (SELECT 1 FROM normal_send_thread) AND NOT EXISTS (SELECT 1 FROM normal_send_list_event_0)`,
+          condition: sql`EXISTS (SELECT 1 FROM normal_send_thread) AND NOT EXISTS (SELECT 1 FROM normal_send_list_events)`,
           suffix: "LIST_EVENT_ID",
           response: conflict("chatThreadEventId is already in use"),
         },

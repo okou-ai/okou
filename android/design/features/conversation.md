@@ -1583,7 +1583,10 @@ schemes as plain text. Show launch failures in the review panel Snackbar.
 Omit non-body markup and keep remote images inert. Load CID
 images only from the authenticated draft part route. Fit them within the
 panel at their natural aspect ratio, with a maximum height of 280dp.
-Distinguish loading from failure.
+Reserve a bounded placeholder frame while loading without visible loading copy,
+showing a static `SurfaceContainerHigh` skeleton at 250ms with polite accessible
+status (`Loading image…`) when interactive, and distinguish failure with a styled
+`Image unavailable` surface inside the frame.
 Open previewable attachments (images, PDFs, video, audio, and UTF-8 text,
 Markdown, JSON, CSV, TSV, and log files up to `256 KiB` within the attachment
 size limit) in the shared full-screen local viewer above the review modal on
@@ -1592,7 +1595,8 @@ loading and failure and offering toolbar `Save` and `Share` actions once the
 temporary file is ready. Keep unpreviewable or over-limit attachments
 (`> 256 KiB` text, `> 512 MiB` attachments, HTML, archives, and other binary
 files) in the `SettingsSheet` file preview with `Save` and `Open with`
-handoff, and keep `MailReviewPanel` itself in `SettingsSheet`. Use the same
+handoff (reporting Save and Open-with failures in the sheet Snackbar while
+keeping body `Preview unavailable` strictly for unreadable attachments), and keep `MailReviewPanel` itself in `SettingsSheet`. Use the same
 media type in the attachment row and preview.
 Offer `Open in Gmail` or `Open in Outlook` when there is
 a provider destination, using the [shared browser transition](../shared/layout-and-navigation.md#external-links).
@@ -2421,7 +2425,7 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
 | Source and footer | Monospace 14/20sp weight 400, tabs four columns, 12dp sides and bottom. Footer has 1dp divider, header insets and 48dp minimum. Use supporting `bodySmall` count, default `TextButton` at end, and wrap to separate lines if needed. Diagram error uses 12dp sides and 8dp below.                                                                                                |
 | Code tokens       | `OnSurface` plain, `Primary` keyword, `Tertiary` string, `Secondary` number, `OnSurfaceVariant` comment. Use `OnSurface` fallback to meet 4.5:1 in both themes. Native selection and 2dp inset `OnSurface` focus.                                                                                                                                                                |
 | Diagram           | Centered, aspect fit, 480dp max wide by 240dp max high. Insets 12dp at sides and bottom. At least 48dp touch height, ripple clipped at 8dp. Nodes use `Surface` / `OnSurface`, emphasis `SecondaryContainer` / `OnSecondaryContainer`, edges and labels `OnSurfaceVariant`. Check lines 3:1 and text 4.5:1. Opening source uses 8dp above it and animates affected content size. |
-| Full code         | `Surface` through safe area, 16dp content inset, small app bar with default `titleLarge` (22/28sp) title, Back then end-side expand/collapse and Copy. Native icon targets, 1dp `OutlineVariant` pane divider and source-pane feedback.                                                                                                                                          |
+| Full code         | `Surface` through safe area, 16dp content inset, small app bar with default `titleLarge` (22/28sp) title, Back then end-side expand/collapse and Copy. Native icon targets, 1dp `OutlineVariant` pane divider and source-pane feedback. When source is loading, stay blank until 250ms then show static `SurfaceContainerHigh` code-line skeleton blocks with polite accessible status (`Loading code…`). |
 
 ## Find messages
 

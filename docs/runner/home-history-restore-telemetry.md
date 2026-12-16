@@ -14,8 +14,15 @@ one thread for the workspace ordered by updated time descending. Antigravity
 requires a client-side cwd filter and comparison of updatedAt across pages.
 Claude uses --continue and Pi uses SessionManager.continueRecent.
 
-A cold Home or an empty list can lose same-family context. There is no remote
-session backup or per-session verification. Use run_id to correlate startup
+When a requested continuation starts fresh, the Guest supplies the same thread
+recovery instructions before the first model request. Codex injects a developer
+message after thread creation. Antigravity adds the instructions to the new
+session’s run-specific system prompt. Claude uses a SessionStart hook matching
+`startup` on `--continue`. Pi checks the messages projected by `continueRecent`.
+First turns and successful continuations receive no extra instruction.
+
+This asks the model to read thread history. There is no remote native session
+backup or per-session verification. Use run_id to correlate startup
 path, Home cache outcomes and terminal publication. A cache hit describes image
 availability only. Keep session IDs, paths, hashes and contents out of labels.
 

@@ -1,3 +1,7 @@
+import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { orgReadRoutes } from "../org-read";
@@ -916,6 +920,136 @@ describe("Native Computer Use session authentication", () => {
         return device.id === deviceId;
       })?.sharing,
     ).toStrictEqual({ scope: "private" });
+  });
+
+  it("caps existing owner and recipient grants without extending them when Team relaxes the policy", async () => {
+    mockEnv("ENV", "development");
+    const { owner, oauthHeaders } = standaloneOwner();
+    const deviceId = await registerShareableNode(oauthHeaders);
+    const recipient = {
+      ...createBddApi(context).user({ orgRole: "org:member" }),
+      orgId: owner.orgId,
+    };
+    const app = setupApp({
+      context,
+      routes: [
+        ...remoteDevicesRoutes,
+        ...orgReadRoutes,
+        ...featureSwitchesRoutes,
+        ...auditEventsRoutes,
+      ],
+    });
+    const org = app(orgContract);
+    const devices = app(remoteDevicesContract);
+    const headers = sessionHeaders;
+    const params = { deviceId };
+    const setLimit = (limit: ComputerAccessDuration) => {
+      return org.setComputerAccessLimit({ headers, body: { limit } });
+    };
+    const grant = (expiresIn: ComputerAccessDuration | "2h") => {
+      return devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "exec", action: "allow", expiresIn },
+      });
+    };
+    const read = async () => {
+      const result = await accept(devices.list({ headers }), [200]);
+      return result.body.devices.find((item) => {
+        return item.id === deviceId;
+      });
+    };
+    signInDesktop(owner);
+    await accept(
+      app(featureSwitchesContract).update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
+      }),
+      [200],
+    );
+    await accept(setLimit("7d"), [403]);
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    setProviderAuthority(recipient, "sess_" + recipient.userId);
+    setAuthToken(owner, "sess_" + owner.userId);
+    await accept(
+      devices.setSharing({
+        headers,
+        params,
+        body: { scope: "members", userIds: [recipient.userId] },
+      }),
+      [204],
+    );
+    await accept(grant("always"), [204]);
+    signInDesktop(recipient);
+    await accept(setLimit("24h"), [403]);
+    await accept(grant("30d"), [204]);
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "fs", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    signInDesktop(owner);
+    const start = nowDate().getTime() + 60_000;
+    mockNow(start);
+    await accept(setLimit("14d"), [204]);
+    await accept(grant("always"), [403]);
+    await expect(read()).resolves.toMatchObject({
+      accessDurations: ["1h", "24h", "7d", "14d"],
+      services: expect.arrayContaining([
+        expect.objectContaining({
+          service: "exec",
+          expiresAt: new Date(start + 14 * 86_400_000).toISOString(),
+        }),
+      ]),
+    });
+    await accept(grant("14d"), [204]);
+    mockNow(start + 3_600_000);
+    await accept(setLimit("1h"), [204]);
+    await accept(grant("2h"), [403]);
+    signInDesktop(recipient);
+    await accept(grant("7d"), [403]);
+    const deadline = new Date(start + 7_200_000).toISOString();
+    await expect(read()).resolves.toMatchObject({
+      accessDurations: ["1h"],
+      services: expect.arrayContaining([
+        { service: "exec", action: "allow", expiresAt: deadline },
+        { service: "fs", action: "ask", expiresAt: null },
+      ]),
+    });
+    signInDesktop(owner);
+    await accept(setLimit("always"), [204]);
+    await expect(read()).resolves.toMatchObject({
+      services: expect.arrayContaining([
+        { service: "exec", action: "allow", expiresAt: deadline },
+      ]),
+    });
+    const history = await accept(
+      app(auditEventsContract).list({
+        headers,
+        query: { action: "device.access_limit_changed" },
+      }),
+      [200],
+    );
+    expect(
+      history.body.events.map((event) => {
+        return event.details.operation;
+      }),
+    ).toStrictEqual(["always", "1h", "14d"]);
+    mockNow(start + 7_200_000);
+    signInDesktop(recipient);
+    await expect(read()).resolves.toMatchObject({
+      services: expect.arrayContaining([
+        { service: "exec", action: "ask", expiresAt: null },
+      ]),
+    });
   });
 
   it("counts a shared computer only against its owner and frees the slot on removal", async () => {

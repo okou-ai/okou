@@ -86,6 +86,8 @@ pub struct RunUsageSnapshot {
     #[serde(default)]
     pub timing: Option<GenerationTiming>,
     pub live_rates: Option<Box<LiveRates>>,
+    #[serde(default)]
+    pub connectors: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -184,7 +186,14 @@ impl RunUsageSnapshot {
                     .tps
                     .iter()
                     .all(|value| (0.0..=9_007_199_254_740_991.0).contains(value))
-        }) && self.sampled_at_ms > 0
+        }) && self.connectors.len() <= 32
+            && self.connectors.iter().all(|id| {
+                (1..=64).contains(&id.len())
+                    && id.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b':')
+                    })
+            })
+            && self.sampled_at_ms > 0
             && self.sampled_at_ms <= MAX_QUANTITY
             && self.revision <= MAX_QUANTITY
             && self.observed_responses <= MAX_RESPONSES

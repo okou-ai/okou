@@ -129,9 +129,9 @@ Use the viewer's 64dp small app bar with Back and appropriate end
 actions. Center the browsing scope in the bar, even for one item. Keep
 it stable while loading and paging. Use `Artifacts` or the active category,
 `Search results`, or `Chat resources` for their respective lists. Use
-`Reply content` for an Okou reply, `Message attachments` for a user message,
+`Reply content` for an Okou reply (including single thread-scoped artifact links), `Message attachments` for a user message,
 `Unsent images` for draft images, `Attachments` for single draft or mail
-attachments, and `Document media` for inline images and videos opened from a
+attachments (including restored server-side chat-attachment links), `Artifacts` for standalone or document-linked single artifacts, and `Document media` for inline images and videos opened from a
 Markdown document. A standalone named diagram uses its name. Use `OnSurface`
 `labelLarge` (14/20sp, 500), one line, full accessible label. Keep item type and name in
 non-image body header. Omit page and total counters. Change item
@@ -224,11 +224,11 @@ At a loaded boundary, request a page once per direction when available.
 Use that direction's existing pagination position. Android loads
 later directory pages and uses already acquired results for earlier
 continuation. Keep a natural boundary when group is fixed or
-exhausted. A small edge loader preserves current position and zoom.
+exhausted. A small circular edge loader (`SurfaceContainerHigh` pill without visible loading copy, carrying polite accessible status) preserves current position and zoom and stays inside the viewport above the video control bar so it never overlaps playback controls.
 Append or prepend deduplicated results with the current item, toolbar,
 focus and action stable. Merge after an active gesture settles and keep
 an already exposed neighbor visible. Use local page-failure feedback
-and the ordinary loading trigger on recovery.
+(`Couldn’t load more`) and the ordinary loading trigger on recovery.
 
 Bind save, sharing, browser and source operations to their initiating
 item. Closing a system picker or returning from a source restores that
@@ -394,6 +394,8 @@ On a cold read without a playable source, show the 16:9 metadata skeleton at
 [full-screen media skeleton exception](../shared/state-and-feedback.md#full-screen-media-skeletons)
 with the image viewer. With animations off, show `Loading video…` inside
 the active skeleton. Remove it when a source becomes playable or loading fails.
+Use `Video unavailable` when a local or remote video is unavailable, `Source unavailable`
+for a missing source, and `Couldn’t load preview` for transient read or playback failures.
 
 The play badge over a video poster or its placeholder uses the
 [video badge color exception](../shared/components.md#color-exceptions) in
@@ -414,7 +416,10 @@ Audio and video handle Android `AudioFocus` automatically, pause on headphone
 disconnect (`ACTION_AUDIO_BECOMING_NOISY`), page swipe in `HorizontalPager`,
 and `ON_PAUSE`, bound active viewer decoding to a single `ExoPlayer` instance
 owned by the active settled page, and preserve playback position within the
-visit.
+visit. During audio preparation or buffering past 250ms, keep the playback
+control bar mounted and ring the Play/Pause control with a circular progress
+indicator (static arc at reduced motion) instead of swapping the bar out,
+preserving focus, slider geometry, and pause control.
 
 ## PDF viewer
 

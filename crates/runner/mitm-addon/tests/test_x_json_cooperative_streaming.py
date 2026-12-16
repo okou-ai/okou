@@ -101,7 +101,6 @@ def test_parser_step_limits_input_before_malformed_suffix(real_flow):
     flow = make_x_response_flow(real_flow)
     parser = usage.create_connector_response_parser(flow, buffered_response=False)
     assert parser is not None
-    assert parser.feed_steps is not None
     assert parser.should_continue is not None
     steps = parser.feed_steps(b" " * 4096 + b"!")
     next(steps)

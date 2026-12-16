@@ -17,7 +17,7 @@ import {
   PRESENTATION_SLIDE_LIMIT_ENV,
 } from "@okouai/core/presentation-generation-instructions";
 import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
-import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "./chat-session-continuity.service";
+import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "@okouai/api-contracts/contracts/native-context-recovery";
 import { dataRouterEnvironment } from "./data-router-environment";
 import type { ExecutionMemoryInput } from "./execution-storage.service";
 import type { ModelFirstPin } from "./model-selection.service";

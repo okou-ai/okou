@@ -533,6 +533,7 @@ test("offers the events of each resource type and filters by the chosen one", as
     "Computer shared",
     "Connection accessed",
     "Device access approved",
+    "Computer access limit changed",
     "Connection access allowed",
   ]);
   await user.click(screen.getByRole("option", { name: "Permission granted" }));
@@ -556,6 +557,7 @@ test("offers the events of each resource type and filters by the chosen one", as
     "Computer shared",
     "Connection accessed",
     "Device access approved",
+    "Computer access limit changed",
     "Connection access allowed",
   ]);
 });

@@ -81,12 +81,13 @@ internal class ArtifactPreviewEdgeRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(5_000) { appends.get() >= 3 }
             val source = compose.onNodeWithTag("artifact_source_conversation")
             source.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            assertPassiveStatus("Loading more artifacts…")
+            assertPassiveEdgeLoader("Loading more artifacts…")
+            compose.onNodeWithText("Loading more artifacts…").assertDoesNotExist()
             releaseRetry.countDown()
 
             val next = awaitPagingActions(fixture.summary.title)
             source.assertIsFocused().assertIsDisplayed()
-            compose.onNodeWithText("Loading more artifacts…").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Loading more artifacts…").assertDoesNotExist()
             pageForward(next)
             compose.waitUntilExactlyOneExists(
                 hasTestTag("artifact_image_transform") and
@@ -130,7 +131,11 @@ internal class ArtifactPreviewEdgeRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(5_000) { appends.get() >= 1 }
             compose.onNodeWithText(fixture.checklist.title).performClick()
             compose.waitUntil(5_000) { appends.get() >= 2 }
-            awaitText("Loading more artifacts…")
+            compose.waitUntilExactlyOneExists(
+                hasContentDescription("Loading more artifacts…"),
+                5_000,
+            )
+            compose.onNodeWithText("Loading more artifacts…").assertDoesNotExist()
             val model = ready.chatArtifacts
             val visit = checkNotNull(model.previewVisit)
             val scenario = compose.activityRule.scenario
@@ -171,6 +176,16 @@ internal class ArtifactPreviewEdgeRootTest : ArtifactCatalogRootTestFixture() {
     private fun assertPassiveStatus(text: String) {
         compose
             .onNodeWithText(text)
+            .assertIsDisplayed()
+            .assertHasNoClickAction()
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+            )
+    }
+
+    private fun assertPassiveEdgeLoader(description: String) {
+        compose
+            .onNodeWithContentDescription(description)
             .assertIsDisplayed()
             .assertHasNoClickAction()
             .assert(

@@ -1026,6 +1026,7 @@ test("a computer row opens permissions directly and changes Control without gran
 test.each([true, false])(
   "manages Mac permissions with batchAccess=%s",
   async (batchAccess) => {
+    let accessDurations = ["1h", "24h", "7d", "14d"];
     const user = userEvent.setup();
     const changes: unknown[] = [];
     context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
@@ -1037,6 +1038,7 @@ test.each([true, false])(
             accessAllowed: false,
             accessExpiresAt: null,
             unifiedAccess: true,
+            accessDurations,
             batchAccess,
             connections: [
               {
@@ -1071,6 +1073,19 @@ test.each([true, false])(
     if (!batchAccess) {
       await screen.findByText(/Across all your chats/);
     }
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("Allow 14 days")).toBeInTheDocument();
+    expect(within(menu).queryByText("Allow 30 days")).not.toBeInTheDocument();
+    expect(within(menu).queryByText("Allow always")).not.toBeInTheDocument();
+    accessDurations = ["1h"];
+    context.mocks.ably.triggerOnChannel(
+      "org:org_default",
+      "computerAccessLimitChanged",
+    );
+    await waitFor(() => {
+      expect(within(menu).queryByText("Allow 14 days")).not.toBeInTheDocument();
+      expect(within(menu).getByText("Allow for 1h")).toBeInTheDocument();
+    });
     await user.click(await findFastControl("menuitem", "Block access"));
     await waitFor(() => {
       expect(changes).toStrictEqual([
@@ -2024,11 +2039,12 @@ test("Computers separates workspace capacity from personal chats and opens a dev
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  await screen.findByText("3 / 10 active in workspace");
   const usageSummary = (await screen.findByText("Working for you")).closest(
     '[role="status"]',
   );
   expect(usageSummary).toHaveTextContent(/2\s*Working for you/);
+  expect(usageSummary).toHaveTextContent(/1\s*Other members/);
+  expect(usageSummary).toHaveTextContent(/7\s*Available now/);
   await expect(findFastControl("link", "New chat")).resolves.toHaveAttribute(
     "href",
     "/",
@@ -2044,10 +2060,6 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   expect(
     screen.getByText(/Only recent active chats appear here/),
   ).toBeVisible();
-  const usage = await findFastControl("button", "View usage");
-  await click(usage);
-  expect(usage).toHaveAttribute("aria-expanded", "true");
-  await expect(screen.findByText("Jules")).resolves.toBeVisible();
   const search = screen.getByRole("textbox", {
     name: "Search chats and computers",
   });

@@ -1,3 +1,6 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { auditEventsRoutes } from "../audit-events";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -191,5 +194,49 @@ test("stale Team sessions cannot grant a device service or pair a desktop direct
   ).toStrictEqual([
     ["remoteDesktop", "denied"],
     ["serviceAccess", "denied"],
+  ]);
+});
+
+test("changing a computer limit requires and records the Team identity check", async () => {
+  const signIn = await workspace("team");
+  signIn();
+  const switches = setupApp({ context, routes: featureSwitchesRoutes })(
+    featureSwitchesContract,
+  );
+  await accept(
+    switches.update({
+      headers,
+      body: { switches: { [FeatureSwitchKey.ComputerAccessLimit]: true } },
+    }),
+    [200],
+  );
+  await accept(change(true), [200]);
+  const limit = () => {
+    return org.setComputerAccessLimit({ headers, body: { limit: "1h" } });
+  };
+  const blocked = await accept(limit(), [403]);
+  expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
+  expect(
+    (await accept(org.get({ headers }), [200])).body.computerAccessLimit,
+  ).toBe("always");
+  signIn("org:admin", true);
+  await accept(limit(), [204]);
+  expect(
+    (await accept(org.get({ headers }), [200])).body.computerAccessLimit,
+  ).toBe("1h");
+  const audit = setupApp({ context, routes: auditEventsRoutes })(
+    auditEventsContract,
+  );
+  const log = await accept(
+    audit.list({ headers, query: { type: "security" } }),
+    [200],
+  );
+  expect(
+    log.body.events.map(({ details, outcome }) => {
+      return [details.operation, outcome];
+    }),
+  ).toStrictEqual([
+    ["computerAccessLimit", "success"],
+    ["computerAccessLimit", "denied"],
   ]);
 });

@@ -167,6 +167,19 @@ The builder signs all nested native code, submits the app ZIP, staples the app,
 and creates, signs, notarizes, and staples a DMG. Archives retain the names
 `Okou-darwin-arm64-VERSION.zip` and `.dmg`.
 
+### Native passkey signing
+
+Register the production Mac App ID `C5UWSXYB67.ai.okou.desktop` in Clerk's native
+Apple application settings. Confirm that the Clerk Frontend API host serves that
+ID under `webcredentials.apps` in its Apple app site association file. Enable
+Associated Domains on the Apple App ID, then supply the base64-encoded Developer ID
+provisioning profile for the release signing certificate as the production
+environment secret `MACOS_PROVISIONING_PROFILE_BASE64`. The signer embeds the
+profile and requests only `webcredentials:clerk.okou.ai`. A missing profile
+leaves the existing signing path in place without native passkeys. A supplied
+profile that fails validation stops signing. Development and ad hoc builds
+never embed this production profile.
+
 ## Generated bindings
 
 `Okou/Core/Generated/` holds Swift generated from the TypeScript API contracts:

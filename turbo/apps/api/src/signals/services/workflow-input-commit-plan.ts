@@ -1,12 +1,9 @@
 import { workflowTaskQueuedEventInsert } from "./workflow-task-events";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
-import { randomUUID } from "node:crypto";
+
 import { chatAutomationContext } from "@okouai/db/schema/chat-automation-context";
 import { chatEvents } from "@okouai/db/schema/chat-event";
-import {
-  chatThreadEvents,
-  chatThreadEventSequences,
-} from "@okouai/db/schema/chat-thread-event";
+
 import { DrizzleQueryError, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { number, object, uuid } from "zod";
@@ -24,8 +21,7 @@ import type {
   WorkflowAutomationBinding,
   WorkflowSourceAdmissionPlan,
 } from "./workflow-input-queue.service";
-import type { threadModelReplacementWritePlan } from "./chat-input-model.service";
-import { chatThreadServiceTierFromCodex } from "./chat-thread-event.service";
+
 import { workflowLoopHasCredits } from "./workflow-loop-credit";
 import { consumeRecurringWorkflowScheduleCtes } from "./workflow-schedule-queue.service";
 
@@ -35,10 +31,6 @@ export const workflowInputCommitRowSchema = object({
   tickCount: number().int().nonnegative(),
   guard: number().int(),
 });
-
-type ModelEventScope = ReturnType<
-  typeof threadModelReplacementWritePlan
->["eventScope"];
 
 /** One input plus SQL-discovered revocations share the existing sequence row. */
 function workflowInputCtes(row: PreparedChatEventRow, additionalInput: SQL) {
@@ -122,43 +114,6 @@ function pendingTickInputSql(
     FROM workflow_pending_ticks AS target`;
 }
 
-function modelReplacementCtes(statement: SQL, scope: ModelEventScope) {
-  const { replacement, updatedAt, tierChanged } = scope;
-  const count = tierChanged ? 2 : 1;
-  const rows = [
-    sql`(${randomUUID()}::uuid, 'model_selection_updated'::chat_thread_event_kind,
-    ${replacement.selectedModel}::text, NULL::text, 0)`,
-  ];
-  if (tierChanged) {
-    rows.push(sql`(${randomUUID()}::uuid, 'service_tier_updated'::chat_thread_event_kind,
-      NULL::text, ${chatThreadServiceTierFromCodex(replacement.codexServiceTier)}::text, 1)`);
-  }
-  return [
-    sql`workflow_replaced_thread AS (${statement})`,
-    sql`workflow_model_reserved AS (
-      INSERT INTO ${chatThreadEventSequences} (user_id, org_id, last_seq_id)
-      SELECT ${replacement.userId}, ${replacement.orgId}, ${count}
-      FROM workflow_replaced_thread
-      ON CONFLICT (user_id, org_id) DO UPDATE
-        SET last_seq_id = ${chatThreadEventSequences.lastSeqId} + EXCLUDED.last_seq_id
-      RETURNING last_seq_id
-    )`,
-    sql`workflow_model_events AS (
-      INSERT INTO ${chatThreadEvents} (
-        id, user_id, org_id, seq_id, chat_thread_id, kind,
-        selected_model, service_tier, created_at
-      ) SELECT event.id, ${replacement.userId}, ${replacement.orgId},
-        reserved.last_seq_id - ${count} + event.ordinal + 1,
-        ${replacement.chatThreadId}::uuid, event.kind,
-        event.selected_model, event.service_tier, ${updatedAt.toISOString()}::timestamp
-      FROM workflow_model_reserved AS reserved
-      CROSS JOIN (VALUES ${sql.join(rows, sql`, `)})
-        AS event(id, kind, selected_model, service_tier, ordinal)
-      ON CONFLICT (id) DO NOTHING RETURNING id
-    )`,
-  ];
-}
-
 /**
  * The queue event, receipts, claim, model events and queue row have one statement
  * rollback boundary. A tagged conversion error rolls back every CTE on a lost
@@ -175,10 +130,7 @@ export function workflowInputCommitSql(args: {
     readonly claim: WorkflowRecurringScheduleClaim;
   };
   readonly queueStatement: SQL;
-  readonly replacement?: {
-    readonly statement: SQL;
-    readonly eventScope: ModelEventScope;
-  };
+  readonly replacement?: SQL;
   readonly rewardSource: Parameters<typeof workflowTaskQueuedEventInsert>[0];
 }) {
   const { plan, source, currentTime } = args;
@@ -256,12 +208,7 @@ export function workflowInputCommitSql(args: {
     }
   }
   if (args.replacement) {
-    ctes.push(
-      ...modelReplacementCtes(
-        args.replacement.statement,
-        args.replacement.eventScope,
-      ),
-    );
+    ctes.push(args.replacement);
   }
   ctes.push(sql`workflow_queued AS (${args.queueStatement})`);
   ctes.push(

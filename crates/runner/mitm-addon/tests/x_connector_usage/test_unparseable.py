@@ -6,12 +6,13 @@ import pytest
 
 import flow_metadata_keys as metadata_keys
 import usage
+from body_limits import STREAM_BUFFER_LIMIT
+from tests.body_decode_helpers import compress_one_shot_body
 from tests.jsonl_log_helpers import (
     jsonl_exists_after_flush,
     read_jsonl_entries_after_flush,
     read_jsonl_text_after_flush,
 )
-from tests.stream_buffer_helpers import set_response_stream_buffer
 from tests.x_connector_usage.helpers import assert_lost_visibility_error
 
 
@@ -20,7 +21,6 @@ def test_x_stream_mixed_rows_bills_valid_counts_and_logs_risk(x_usage, tmp_path,
         real_flow,
         tmp_path,
         path="/2/tweets/search/stream",
-        body=b"",
         rule="GET /2/tweets/search/stream",
     )
     proxy_log = tmp_path / "proxy.jsonl"
@@ -62,7 +62,6 @@ def test_x_stream_all_failed_rows_logs_risk_without_billing(x_usage, tmp_path, r
         real_flow,
         tmp_path,
         path="/2/tweets/search/stream",
-        body=b"",
         rule="GET /2/tweets/search/stream",
     )
     proxy_log = tmp_path / "proxy.jsonl"
@@ -95,7 +94,6 @@ def test_x_stream_empty_emits_no_billing(x_usage, tmp_path, real_flow):
         real_flow,
         tmp_path,
         path="/2/tweets/search/stream",
-        body=b"",
         rule="GET /2/tweets/search/stream",
     )
     proxy_log = tmp_path / "proxy.jsonl"
@@ -110,8 +108,7 @@ def test_x_stream_empty_emits_no_billing(x_usage, tmp_path, real_flow):
     assert not jsonl_exists_after_flush(proxy_log)
 
 
-def test_legacy_x_json_fallback_extracts_selective_field_counts(x_usage, tmp_path, real_flow):
-    """Buffered fallback should share X JSON field semantics with the selective parser."""
+def test_x_json_bills_data_and_only_array_includes(x_usage, tmp_path, real_flow):
     body = json.dumps(
         {
             "data": [{"id": "1"}, {"id": "2"}],
@@ -133,7 +130,7 @@ def test_legacy_x_json_fallback_extracts_selective_field_counts(x_usage, tmp_pat
     assert by_cat == {"posts.read": 2, "user.read": 1}
 
 
-def test_legacy_x_json_fallback_ignores_boolean_result_count(x_usage, tmp_path, real_flow):
+def test_x_json_ignores_boolean_result_count(x_usage, tmp_path, real_flow):
     body = json.dumps({"meta": {"result_count": True}}).encode()
     flow = x_usage.make_flow(real_flow, tmp_path, body=body)
     proxy_log = tmp_path / "proxy.jsonl"
@@ -146,17 +143,16 @@ def test_legacy_x_json_fallback_ignores_boolean_result_count(x_usage, tmp_path, 
     assert all("unparseable" not in entry["message"].lower() for entry in entries)
 
 
-def test_truncated_buffer_with_no_hints_skips_billing(x_usage, tmp_path, real_flow):
+def test_truncated_zstd_capture_with_no_hints_skips_billing(x_usage, tmp_path, real_flow):
     """A valid JSON prefix cannot supply counts when response bytes were omitted."""
-    flow = x_usage.make_flow(real_flow, tmp_path)
-    set_response_stream_buffer(flow, b'{"data":[{"id":"prefix-only"}]}', truncated=True)
-    proxy_log = tmp_path / "proxy.jsonl"
+    prefix = compress_one_shot_body("zstd", b'{"data":[{"id":"44"}]}')
+    flow = x_usage.make_flow(
+        real_flow, tmp_path, body=prefix + b"x" * STREAM_BUFFER_LIMIT, content_encoding="zstd"
+    )
 
     assert x_usage.call_and_get_billing(flow) == []
 
-    entry = read_jsonl_entries_after_flush(proxy_log)[0]
-    assert entry["level"] == "error"
-    assert "unparseable" in entry["message"].lower()
+    entry = assert_lost_visibility_error(tmp_path / "proxy.jsonl")
     assert entry["body_truncated"] is True
     assert entry["parse_error"] == "incomplete compressed body"
 
@@ -174,7 +170,8 @@ def test_non_dict_json_with_no_hints_skips_billing(x_usage, tmp_path, real_flow)
     proxy_log = tmp_path / "proxy.jsonl"
 
     assert x_usage.call_and_get_billing(flow) == []
-    assert_lost_visibility_error(proxy_log)
+    entry = assert_lost_visibility_error(proxy_log)
+    assert "parse_error" not in entry
 
 
 def test_array_element_fields_do_not_drive_x_billing(x_usage, tmp_path, real_flow):
@@ -220,7 +217,7 @@ def test_unparseable_no_hints_writes_error_to_proxy_log(x_usage, tmp_path, real_
     assert "unparseable" in entry["message"].lower()
     assert entry["permission"] == "tweet.read"
     assert entry["url"] == "https://api.x.com:8443/2/tweets/search/recent"
-    assert "parse_error" not in entry
+    assert entry["parse_error"] == "invalid literal"
 
 
 def test_unparseable_no_hints_without_proxy_log_path_emits_process_event(

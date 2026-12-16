@@ -276,11 +276,8 @@ function CapabilityTabs({
 /**
  * A capability's choices, in a tray that slides up from behind the composer
  * they feed. Its foot runs under the composer's top edge, so the two read as
- * one surface opening upward. The tray is a very light tint of the ink rather
- * than the composer's white, so it carries no border or shadow: the white
- * composer sits on it and the covers keep the picker's own hairline, so it
- * needs no line to separate it from the page. The tint is one mix, so it holds
- * in Dark, where the ink is light.
+ * one surface opening upward. The presentation tray gets an inset hairline
+ * against the page without changing the width of the template grid.
  */
 export function CapabilityTray(props: CapabilityTrayProps) {
   const switches = useLastLoadable(featureSwitches$);
@@ -461,6 +458,7 @@ function KindTabsTray({
             // window, starts 4px under its line: the line is taller than the
             // name, so that is 14px under the name itself.
             "gap-1 overflow-hidden pt-2",
+            selected === "presentation" && "ring-1 ring-inset ring-border",
           )}
         >
           {/* The name starts on the covers' left edge; the close control ends

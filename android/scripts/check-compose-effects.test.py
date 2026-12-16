@@ -92,8 +92,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "    l.repeatOnLifecycle(state = Lifecycle.State.STARTED) {}\n"
                 "}\n",
             )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt",
+                "fun LegacyTime() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(4, len(findings))
+            self.assertEqual(5, len(findings))
             self.assertTrue(all("Lifecycle.State.RESUMED" in item for item in findings))
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
@@ -103,6 +108,11 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 root,
                 "app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt",
                 "fun Wave() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+            )
+            self.write_source(
+                root,
+                "core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt",
+                "fun Time() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
             )
             self.assertEqual([], MODULE.violations(root))
 

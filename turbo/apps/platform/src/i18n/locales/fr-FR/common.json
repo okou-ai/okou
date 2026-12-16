@@ -572,6 +572,7 @@
       "accountReconnectRequired": "Reconnexion requise",
       "accountRenamed": "Compte renommé",
       "accountSelected": "Compte sélectionné",
+      "computerLimitChanged": "Durée maximale d’accès aux ordinateurs modifiée",
       "connectionAccessChanged": "Accès à la connexion mis à jour",
       "connectionAccessed": "Connexion utilisée",
       "connectionCreated": "Connexion ajoutée",
@@ -6056,7 +6057,12 @@
         "sectionTitle": "Profil"
       },
       "security": {
+        "computerDays": "{{days}} jours",
+        "computerDescription": "S’applique à tous les ordinateurs, y compris ceux partagés. Réduire la durée limite aussi les accès en cours.",
+        "computerLimit": "Durée maximale d’accès aux ordinateurs",
         "description": "Après 10 minutes, les membres doivent confirmer leur identité avant d’accorder un accès ou d’ouvrir un terminal ou un bureau à distance.",
+        "limitFailed": "Impossible d’enregistrer la durée maximale.",
+        "noLimit": "Sans limite",
         "sectionTitle": "Sécurité",
         "title": "Vérification des actions sensibles",
         "upgrade": "Passer à Team",

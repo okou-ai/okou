@@ -1190,6 +1190,14 @@ async function generateFreshMigrations(): Promise<void> {
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${auditFunction}`,
   );
+  const limitAccess = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/limit-computer-access.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${limitAccess}`,
+  );
 }
 
 async function validateSnapshotFiles(): Promise<void> {
@@ -1488,6 +1496,16 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
   },
   {
     schemaName: "public",
+    functionName: "limit_computer_access",
+    identityArguments: "p_org_id text, p_deadline timestamp without time zone",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "1ff4a0e24b4089cc92f89bb797df291d",
+  },
+  {
+    schemaName: "public",
     functionName: "delete_builtin_connector_local_state",
     identityArguments: "p_input jsonb, p_clock timestamp without time zone",
     kind: "f",
@@ -1525,7 +1543,7 @@ const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "dea3a8da17b3be777cf57247dbe8d893",
+    bodyHash: "0e33c7b6ac7a931796e2cd486a4f1e4d",
   },
   {
     schemaName: "public",

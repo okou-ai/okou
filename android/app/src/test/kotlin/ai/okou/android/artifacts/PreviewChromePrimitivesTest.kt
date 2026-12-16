@@ -449,6 +449,7 @@ class PreviewChromePrimitivesTest {
         val saveLabel = compose.activity.getString(R.string.chat_attachment_save)
         val unavailableLabel =
             compose.activity.getString(R.string.chat_attachment_preview_unavailable)
+        val saveFailedLabel = compose.activity.getString(R.string.artifact_save_failed)
         val savedLabel = compose.activity.getString(R.string.artifact_saved)
 
         compose.onNodeWithText(saveLabel).assertIsEnabled().performClick()
@@ -476,8 +477,10 @@ class PreviewChromePrimitivesTest {
                 ),
             )
         }
-        compose.waitUntilExactlyOneExists(hasText(unavailableLabel), 5_000)
+        compose.waitUntilExactlyOneExists(hasText(saveFailedLabel), 5_000)
+        compose.onNodeWithText(unavailableLabel).assertDoesNotExist()
         compose.onNodeWithText(savedLabel).assertDoesNotExist()
+        compose.onNodeWithText(saveLabel).assertIsEnabled()
     }
 
     @Test

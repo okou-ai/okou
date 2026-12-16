@@ -13,11 +13,21 @@ import {
   Files,
   ListChecks,
 } from "lucide-react";
-import { Badge, Button, buttonVariants, cn } from "@okouai/ui";
+import {
+  Button,
+  buttonVariants,
+  cn,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  TooltipProvider,
+} from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { Subagents } from "./agent-context.tsx";
 
 type Props = { readonly thread: ChatPanelSignals };
@@ -32,6 +42,36 @@ export function RunActivity({ thread }: Props) {
 type Activity = NonNullable<
   ReturnType<ChatPanelSignals["runActivity"]["current$"]["read"]>
 >;
+type ActivityConnector = Awaited<
+  ReturnType<Activity["connectors$"]["read"]>
+>[number];
+
+function ConnectorLogo({ connector }: { connector: ActivityConnector }) {
+  const { label } = connector;
+  return (
+    <li>
+      <Tooltip>
+        <TooltipTrigger
+          render={<span role="img" aria-label={label} />}
+          className="flex size-7 items-center justify-center overflow-hidden rounded-full border border-surface-border bg-background"
+        >
+          {connector.customId ? (
+            <CustomConnectorIcon
+              id={connector.customId}
+              displayName={label}
+              iconDataUrl={connector.iconDataUrl}
+              size={connector.iconDataUrl ? 18 : 28}
+            />
+          ) : (
+            <ConnectorIcon icon={connector.icon} size={18} />
+          )}
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    </li>
+  );
+}
+
 function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
   const { t } = useTranslation();
   const { tasks, agents, devices, files, connectors, truncated } =
@@ -65,15 +105,15 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
                 return $.agentContext.activity.connectors;
               })}
             </h3>
-            <ul className="flex flex-wrap gap-1.5">
-              {connectors.map((name) => {
-                return (
-                  <Badge render={<li />} key={name} className="text-xs">
-                    {name}
-                  </Badge>
-                );
-              })}
-            </ul>
+            <TooltipProvider>
+              <ul className="flex flex-wrap gap-1.5">
+                {connectors.map((connector) => {
+                  return (
+                    <ConnectorLogo key={connector.id} connector={connector} />
+                  );
+                })}
+              </ul>
+            </TooltipProvider>
           </section>
         )}
         {devices.length > 0 && (
@@ -239,7 +279,8 @@ function useActivity(run: Activity) {
       })
     : (panel?.tasks ?? []);
   const agents = snapshot?.subagents ?? [];
-  const connectors = panel?.connectors ?? [];
+  const resources = useLastLoadable(run.connectors$);
+  const connectors = resources.state === "hasData" ? resources.data : [];
   return {
     tasks,
     agents,
