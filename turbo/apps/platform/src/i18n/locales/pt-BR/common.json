@@ -603,11 +603,20 @@
       "system": "Sistema",
       "user": "Você"
     },
+    "compactTabs": {
+      "all": "Tudo",
+      "devices": "Dispositivos"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "Nenhuma permissão ativa",
+      "error": "Não foi possível carregar as permissões",
+      "noActions": "Nenhuma ação permitida sem aprovação"
     },
     "dates": {
       "today": "Hoje, {{date}}",
@@ -705,6 +714,7 @@
     "tabs": {
       "all": "Toda a atividade",
       "connectors": "Conectores",
+      "permissions": "Permissões atuais",
       "remoteDevices": "Dispositivos remotos"
     },
     "timeRanges": {

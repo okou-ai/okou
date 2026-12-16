@@ -599,11 +599,20 @@
       "system": "System",
       "user": "Sie"
     },
+    "compactTabs": {
+      "all": "Alle",
+      "devices": "Geräte"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "Keine aktiven Berechtigungen",
+      "error": "Berechtigungen konnten nicht geladen werden",
+      "noActions": "Keine Aktionen ohne Genehmigung erlaubt"
     },
     "dates": {
       "today": "Heute, {{date}}",
@@ -701,6 +710,7 @@
     "tabs": {
       "all": "Alle Aktivitäten",
       "connectors": "Konnektoren",
+      "permissions": "Aktuelle Berechtigungen",
       "remoteDevices": "Remote-Geräte"
     },
     "timeRanges": {

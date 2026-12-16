@@ -598,11 +598,20 @@
       "system": "Sistem",
       "user": "Anda"
     },
+    "compactTabs": {
+      "all": "Semua",
+      "devices": "Perangkat"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "Tidak ada izin aktif",
+      "error": "Gagal memuat izin",
+      "noActions": "Tidak ada tindakan yang diizinkan tanpa persetujuan"
     },
     "dates": {
       "today": "Hari ini, {{date}}",
@@ -700,6 +709,7 @@
     "tabs": {
       "all": "Semua aktivitas",
       "connectors": "Konektor",
+      "permissions": "Izin saat ini",
       "remoteDevices": "Perangkat jarak jauh"
     },
     "timeRanges": {

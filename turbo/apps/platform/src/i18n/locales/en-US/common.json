@@ -599,11 +599,20 @@
       "system": "System",
       "user": "You"
     },
+    "compactTabs": {
+      "all": "All",
+      "devices": "Devices"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "No active permissions",
+      "error": "Couldn’t load permissions",
+      "noActions": "No actions allowed without approval"
     },
     "dates": {
       "today": "Today, {{date}}",
@@ -701,6 +710,7 @@
     "tabs": {
       "all": "All activity",
       "connectors": "Connectors",
+      "permissions": "Current permissions",
       "remoteDevices": "Remote devices"
     },
     "timeRanges": {

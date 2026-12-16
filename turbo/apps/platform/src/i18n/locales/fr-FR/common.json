@@ -603,11 +603,20 @@
       "system": "Système",
       "user": "Vous"
     },
+    "compactTabs": {
+      "all": "Tout",
+      "devices": "Appareils"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "Aucune autorisation active",
+      "error": "Impossible de charger les autorisations",
+      "noActions": "Aucune action autorisée sans approbation"
     },
     "dates": {
       "today": "Aujourd’hui, {{date}}",
@@ -705,6 +714,7 @@
     "tabs": {
       "all": "Toute l’activité",
       "connectors": "Connecteurs",
+      "permissions": "Autorisations actuelles",
       "remoteDevices": "Appareils distants"
     },
     "timeRanges": {
