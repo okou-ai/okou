@@ -604,9 +604,9 @@ the pane during the fade. Window or pane resizing reflows directly in place.
 
 For [predictive Back on a page](layout-and-navigation.md#primary-page-transitions),
 only physical edge swipes (`EDGE_LEFT` / `EDGE_RIGHT`) drive `NavDisplay`'s
-`SeekableTransitionState` `predictivePopTransitionSpec` over the stationary
-live `STARTED` source: slide the current page horizontally at 100% scale by
-30dp away from the physical swipe edge with standard easing while fading it out
+`SeekableTransitionState` predictive-back transition over the stationary live
+`STARTED` source: slide the current page horizontally at 100% scale by 30dp away
+from the physical swipe edge with standard easing while fading it out
 continuously with accelerating easing across the gesture progress. Finish the
 predictive exit transform from the current progress on completion. Clip the
 page and source inside the owning viewport, and skip drawing the underlay at

@@ -563,6 +563,8 @@ fun <T : Any> OkouNavDisplay(
     // Back always runs standard Shared Axis Pop on release.
     val seekBackEvent = rawBackEvent?.takeIf { it.swipeEdge != NavigationEvent.EDGE_NONE }
     val backEvent = if (seekPreview) seekBackEvent else null
+    fun transitionSpec(from: T?, to: T?): WorkspacePageTransition? =
+        if (from != null && to != null) latestTransition(from, to) else null
 
     key(backRegistration) {
         NavigationBackHandler(
@@ -595,16 +597,11 @@ fun <T : Any> OkouNavDisplay(
                     layerState.previewTargetSceneKey = layerState.previousSceneKey
                     layerState.swipeEdge = releaseEvent.swipeEdge
                     if (!alreadySeeking) {
-                        val fromRoute =
-                            layerState.currentSceneKey?.let(layerState.routesBySceneKey::get)
-                        val toRoute =
-                            layerState.previousSceneKey?.let(layerState.routesBySceneKey::get)
                         val releaseSpec =
-                            if (fromRoute != null && toRoute != null) {
-                                latestTransition(fromRoute, toRoute)
-                            } else {
-                                null
-                            }
+                            transitionSpec(
+                                layerState.currentSceneKey?.let(layerState.routesBySceneKey::get),
+                                layerState.previousSceneKey?.let(layerState.routesBySceneKey::get),
+                            )
                         layerState.previewSceneKey = layerState.currentSceneKey
                         layerState.previewFadeOnly =
                             releaseSpec?.motion == WorkspacePageMotion.FadeThrough
@@ -626,13 +623,7 @@ fun <T : Any> OkouNavDisplay(
     layerState.dragging = backEvent != null
     layerState.dragProgress = backEvent?.progress?.coerceIn(0f, 1f) ?: 0f
     if (backEvent != null) {
-        val previousRoute = previousScene?.routeKey()
-        val previewSpec =
-            if (currentRoute != null && previousRoute != null) {
-                latestTransition(currentRoute, previousRoute)
-            } else {
-                null
-            }
+        val previewSpec = transitionSpec(currentRoute, previousScene?.routeKey())
         layerState.previewCommitted = false
         layerState.previewSceneKey = currentSceneKey
         layerState.previewTargetSceneKey = previousSceneKey
@@ -652,16 +643,12 @@ fun <T : Any> OkouNavDisplay(
             if (committingPreview) {
                 EnterTransition.None togetherWith ExitTransition.None
             } else {
-                val fromRoute = layerState.routeFor(initialState)
-                val toRoute = layerState.routeFor(targetState)
-                val spec =
-                    if (fromRoute != null && toRoute != null) {
-                        latestTransition(fromRoute, toRoute)
-                    } else {
-                        null
-                    }
                 resolveStandardContentTransform(
-                    spec = spec,
+                    spec =
+                        transitionSpec(
+                            layerState.routeFor(initialState),
+                            layerState.routeFor(targetState),
+                        ),
                     layoutDirection = layerState.layoutDirection,
                     sharedAxisTravelPx = layerState.sharedAxisTravelPx,
                 )
