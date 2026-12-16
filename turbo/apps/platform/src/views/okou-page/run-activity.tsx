@@ -29,6 +29,7 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { Subagents } from "./agent-context.tsx";
+import { ComputerIdentity } from "./computer-identity.tsx";
 
 type Props = { readonly thread: ChatPanelSignals };
 
@@ -124,13 +125,15 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
                 return $.agentContext.activity.computers;
               })}
             </h3>
-            {devices.map((device) => {
-              return (
-                <p key={device.id} className="wrap-anywhere">
-                  {device.displayName}
-                </p>
-              );
-            })}
+            <ul className="grid gap-2">
+              {devices.map((computer) => {
+                return (
+                  <li key={computer.connectionId}>
+                    <ComputerIdentity computer={computer} />
+                  </li>
+                );
+              })}
+            </ul>
           </section>
         )}
         {files.length > 0 && (

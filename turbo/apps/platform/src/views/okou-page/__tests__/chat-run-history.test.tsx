@@ -1,6 +1,10 @@
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { customConnector } from "./connector-page-test-helpers.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  computerUseHostSchema,
+  computerUseHostsContract,
+} from "@okouai/api-contracts/contracts/computer-use";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
@@ -853,6 +857,12 @@ test("wide chat shows the plan and files alongside independent thinking updates 
         return {
           id,
           displayName,
+          sharing: {
+            scope:
+              id === computer
+                ? ("organization" as const)
+                : ("private" as const),
+          },
           ownerAccess: true,
           accessAllowed: false,
           accessExpiresAt: null,
@@ -875,6 +885,23 @@ test("wide chat shows the plan and files alongside independent thinking updates 
       output(run, 2, "Checking records"),
     ],
     activeRunIds: [run],
+  });
+  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
+    return respond(200, {
+      hosts: [
+        computerUseHostSchema.parse({
+          id: computer,
+          displayName: "Build Mac",
+          status: "online",
+          lastSeenAt: "2026-08-01T10:00:00Z",
+          createdAt: "2026-08-01T10:00:00Z",
+          appVersion: "1.10.0",
+          osVersion: "macOS 15",
+          supportedCapabilities: [],
+          permissions: { accessibility: true, screenRecording: true },
+        }),
+      ],
+    });
   });
   let summary = "Checking launch dates";
   context.mocks.api(
@@ -951,6 +978,8 @@ test("wide chat shows the plan and files alongside independent thinking updates 
   await expect(screen.findByText("Slack")).resolves.toBeVisible();
   await user.unhover(slack);
   await rail.findByText("Build Mac");
+  await rail.findByText("Shared");
+  await rail.findByText("Online");
   expect(rail.queryByText("Other Mac")).toBeNull();
   expect(rail.queryByText("old.xlsx")).toBeNull();
   expect(rail.queryByText("Review source data")).toBeNull();
