@@ -226,6 +226,7 @@ describe("member connector permissions", () => {
         permissionBundleRef: "builtin:slack@1",
       }),
     );
+    await connectors.shareCustomConnector(admin, connector.id);
     const target: ConnectorAccountTarget = {
       kind: "custom",
       customConnectorId: connector.id,

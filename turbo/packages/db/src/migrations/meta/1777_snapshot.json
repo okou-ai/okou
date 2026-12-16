@@ -1,5 +1,5 @@
 {
-  "id": "78275275-62cd-47b9-85a1-d314f774a98e",
+  "id": "311bf8d5-3172-4e4e-97fe-aea2944fed22",
   "prevId": "aed443a7-a655-49a4-a718-5f4120c7a1e8",
   "version": "7",
   "dialect": "postgresql",
@@ -2977,6 +2977,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_background_jobs_invitation_lookup": {
+          "name": "idx_background_jobs_invitation_lookup",
+          "columns": [
+            {
+              "expression": "(\"input\"->>'claimId')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(\"input\"->>'invitationId')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"background_jobs\".\"handler_version\" = 1\n            AND \"background_jobs\".\"input\"->>'claimId' IS NOT NULL\n            AND \"background_jobs\".\"input\"->>'invitationId' IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -24228,12 +24250,6 @@
           "notNull": true,
           "default": "'limited-free-1'"
         },
-        "computer_access_hours": {
-          "name": "computer_access_hours",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "require_reverification": {
           "name": "require_reverification",
           "type": "boolean",
@@ -24535,10 +24551,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "chk_org_computer_access_hours": {
-          "name": "chk_org_computer_access_hours",
-          "value": "\"org_metadata\".\"computer_access_hours\" IN (1,24,168,336,720)"
-        },
         "chk_org_metadata_tier_not_free": {
           "name": "chk_org_metadata_tier_not_free",
           "value": "\"org_metadata\".\"tier\" <> 'free'"

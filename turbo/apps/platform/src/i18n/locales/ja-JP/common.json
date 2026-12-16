@@ -599,11 +599,20 @@
       "system": "システム",
       "user": "あなた"
     },
+    "compactTabs": {
+      "all": "すべて",
+      "devices": "デバイス"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "有効な権限はありません",
+      "error": "権限を読み込めませんでした",
+      "noActions": "承認なしで実行できる操作はありません"
     },
     "dates": {
       "today": "今日、{{date}}",
@@ -701,6 +710,7 @@
     "tabs": {
       "all": "すべてのアクティビティ",
       "connectors": "コネクター",
+      "permissions": "現在の権限",
       "remoteDevices": "リモートデバイス"
     },
     "timeRanges": {
@@ -2849,6 +2859,7 @@
     "active": "実行中のチャット",
     "busy": "すべての Okou コンピューターが使用中です",
     "buy": "同時使用の上限を増やす · {{price}}/月",
+    "capacityDescription": "Okou コンピューターはクラウドでウェブの閲覧やコードの実行ができます。コンピューターを使うのは実行中のタスクだけです。タスクが完了すると、コンピューターは自動的に解放されます。",
     "cloud": "Okou のクラウドコンピュータ",
     "connect": "コンピューターを接続",
     "description": "Okou はクラウドで作業するほか、接続したコンピュータのアプリやファイルも使えます。",
@@ -3237,7 +3248,6 @@
       "edit": {
         "title": "カスタムコネクタの編集"
       },
-      "emptyMember": "組織はまだカスタム コネクタを登録していません。",
       "icon": {
         "errors": {
           "dimensions": "各辺が 32～4096 px の画像を選択してください。",

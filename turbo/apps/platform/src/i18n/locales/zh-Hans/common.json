@@ -599,11 +599,20 @@
       "system": "系统",
       "user": "你"
     },
+    "compactTabs": {
+      "all": "全部",
+      "devices": "设备"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "暂无生效中的权限",
+      "error": "无法加载权限",
+      "noActions": "所有操作均需批准或已被禁止"
     },
     "dates": {
       "today": "今天，{{date}}",
@@ -701,6 +710,7 @@
     "tabs": {
       "all": "全部活动",
       "connectors": "连接器",
+      "permissions": "当前权限",
       "remoteDevices": "远程设备"
     },
     "timeRanges": {
@@ -2849,6 +2859,7 @@
     "active": "我的活跃对话",
     "busy": "所有 Okou 电脑都在忙",
     "buy": "提高活跃上限 · {{price}}/月",
+    "capacityDescription": "Okou 电脑可以在云端浏览网页、运行代码。只有运行中的任务才占用电脑，任务完成后自动释放。",
     "cloud": "Okou 云端电脑",
     "connect": "连接电脑",
     "description": "Okou 可以在云端工作，也可以使用你连接的电脑上的应用和文件。",
@@ -3237,7 +3248,6 @@
       "edit": {
         "title": "编辑自定义连接器"
       },
-      "emptyMember": "你的组织还没有注册任何自定义连接器。",
       "icon": {
         "errors": {
           "dimensions": "图片每边需为 32 至 4096 px。",

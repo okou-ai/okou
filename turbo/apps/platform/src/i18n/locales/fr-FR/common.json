@@ -604,11 +604,20 @@
       "system": "Système",
       "user": "Vous"
     },
+    "compactTabs": {
+      "all": "Tout",
+      "devices": "Appareils"
+    },
     "connectionKinds": {
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
+    },
+    "current": {
+      "empty": "Aucune autorisation active",
+      "error": "Impossible de charger les autorisations",
+      "noActions": "Aucune action autorisée sans approbation"
     },
     "dates": {
       "today": "Aujourd’hui, {{date}}",
@@ -706,6 +715,7 @@
     "tabs": {
       "all": "Toute l’activité",
       "connectors": "Connecteurs",
+      "permissions": "Autorisations actuelles",
       "remoteDevices": "Appareils distants"
     },
     "timeRanges": {
@@ -2916,6 +2926,7 @@
     "active": "Mes discussions actives",
     "busy": "Tous les ordinateurs Okou sont occupés",
     "buy": "Augmenter la limite · {{price}}/mois",
+    "capacityDescription": "Les ordinateurs Okou peuvent naviguer sur le Web et exécuter du code dans le cloud. Seules les tâches en cours occupent un ordinateur. Une fois la tâche terminée, l’ordinateur est automatiquement libéré.",
     "cloud": "Ordinateurs Okou",
     "connect": "Connecter un ordinateur",
     "description": "Okou peut travailler dans le cloud ou utiliser les applications et fichiers d’un ordinateur connecté.",
@@ -3311,7 +3322,6 @@
       "edit": {
         "title": "Modifier le connecteur personnalisé"
       },
-      "emptyMember": "Votre organisation n'a pas encore enregistré de connecteurs personnalisés.",
       "icon": {
         "errors": {
           "dimensions": "Chaque côté doit mesurer entre 32 et 4096 px.",

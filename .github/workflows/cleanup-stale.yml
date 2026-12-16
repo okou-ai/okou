@@ -22,9 +22,15 @@ jobs:
   cleanup-neon-branches:
     if: inputs.runner-pr-numbers == ''
     runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
         with:
           node-version: 22.23.4
@@ -33,64 +39,11 @@ jobs:
         run: npm install -g neonctl@2.15.0
 
       - name: Cleanup Stale Neon Branches
-        shell: bash
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
           GH_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: |
-          set -eu
-
-          DELETED=0
-          SKIPPED=0
-
-          # Get all preview branches
-          BRANCHES=$(neonctl branches list --project-id "$NEON_PROJECT_ID" --output json | jq -r '.[] | select(.name | startswith("preview/")) | .name')
-
-          for branch in $BRANCHES; do
-            # Skip staging (main branch deployment)
-            if [ "$branch" = "preview/staging" ]; then
-              echo "Skipping $branch (staging)"
-              SKIPPED=$((SKIPPED + 1))
-              continue
-            fi
-
-            # Extract PR number from preview/pr-{number}
-            PR_NUMBER=$(echo "$branch" | grep -oE 'pr-[0-9]+' | head -1 | sed 's/pr-//')
-            if [ -n "$PR_NUMBER" ]; then
-
-              # Check PR state via GitHub API
-              PR_STATE=$(curl -sf \
-                --retry 5 \
-                --retry-delay 2 \
-                --retry-max-time 60 \
-                --retry-all-errors \
-                -H "Authorization: token $GH_TOKEN" \
-                "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | jq -r '.state')
-
-              if [ "$PR_STATE" = "open" ]; then
-                echo "Keeping $branch - PR #$PR_NUMBER is open"
-                SKIPPED=$((SKIPPED + 1))
-              else
-                if [ "$DRY_RUN" = "true" ]; then
-                  echo "[DRY-RUN] Would delete $branch (PR #$PR_NUMBER state: $PR_STATE)"
-                else
-                  echo "Deleting $branch (PR #$PR_NUMBER state: $PR_STATE)"
-                  neonctl branches delete "$branch" --project-id "$NEON_PROJECT_ID"
-                fi
-                DELETED=$((DELETED + 1))
-              fi
-            else
-              echo "Skipping $branch (unknown format)"
-              SKIPPED=$((SKIPPED + 1))
-            fi
-          done
-
-          echo ""
-          echo "=== Neon Cleanup Summary ==="
-          echo "Deleted: $DELETED"
-          echo "Skipped: $SKIPPED"
+        run: python3 .github/scripts/runner/cleanup-neon.py --stale
 
   cleanup-github-deployments:
     if: inputs.runner-pr-numbers == ''

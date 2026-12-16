@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.2...runner-executor-v0.35.3) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.35.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.1...runner-executor-v0.35.2) (2026-12-16)
 
 ## [0.35.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.0...runner-executor-v0.35.1) (2026-12-16)

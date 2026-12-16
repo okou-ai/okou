@@ -327,6 +327,7 @@ export function customConnector(
   overrides: HttpFixtureOverrides = {},
 ): CustomConnectorHttpResponse {
   return httpConnectorFixture({
+    access: { owner: true, mode: "private" },
     kind: "http",
     id: "33333333-3333-4333-8333-333333333333",
     slug: "acme-search",
@@ -351,6 +352,7 @@ export function mcpCustomConnector(
   overrides: McpFixtureOverrides = {},
 ): CustomConnectorMcpResponse {
   return mcpConnectorFixture({
+    access: { owner: true, mode: "private" },
     kind: "mcp",
     id: "44444444-4444-4444-8444-444444444444",
     slug: "_acme-mcp",
