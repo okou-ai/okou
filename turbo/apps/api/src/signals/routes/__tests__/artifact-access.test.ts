@@ -13,8 +13,6 @@ import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { hostRoutes } from "../host";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { createStore } from "ccstate";
-import { http, HttpResponse } from "msw";
-import { server } from "../../../mocks/server";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -28,6 +26,7 @@ import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { setupResendHttp } from "./helpers/resend-http";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
@@ -256,23 +255,7 @@ async function seedMember(orgId?: string): Promise<ApiTestUser> {
   return user;
 }
 
-function acceptEmails() {
-  const emails: unknown[] = [];
-  context.mocks.resend.useRealClient.mockReturnValue(true);
-  server.use(
-    http.post("https://api.resend.com/emails", async ({ request }) => {
-      if (request.headers.get("authorization") !== "Bearer test-resend-key") {
-        return HttpResponse.json(
-          { message: "Invalid API key" },
-          { status: 401 },
-        );
-      }
-      emails.push(await request.json());
-      return HttpResponse.json({ id: randomUUID() });
-    }),
-  );
-  return emails;
-}
+const { acceptEmails, deliveries } = setupResendHttp();
 
 async function uploadPrivateFileArtifact(
   owner: ApiTestUser,
@@ -563,7 +546,7 @@ describe("Unified artifact access API", () => {
 
   it("claims a private file invitation only after verified-email sign-in and preserves the edited role", async () => {
     const storage = installFileStorage();
-    const emails = acceptEmails();
+    acceptEmails();
     const owner = await seedMember();
     const recipient = bdd.user({ orgId: null });
     const unrelated = await seedMember();
@@ -679,7 +662,7 @@ describe("Unified artifact access API", () => {
       [404],
     );
     await flushWaitUntilForTest();
-    expect(emails).toContainEqual(
+    expect(deliveries()).toContainEqual(
       expect.objectContaining({ to: recipient.email }),
     );
   });
