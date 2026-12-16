@@ -919,7 +919,7 @@ private fun ChatResourceRow(
     @androidx.annotation.DrawableRes icon: Int,
     position: SegmentedRowPosition,
     modifier: Modifier,
-    @androidx.annotation.DrawableRes trailingIcon: Int = UiR.drawable.ic_chevron_right,
+    @androidx.annotation.DrawableRes trailingIcon: Int = UiR.drawable.okou_ic_chevron_right,
     onClick: (() -> Unit)?,
 ) {
     WorkspaceToolDirectoryRow(

@@ -122,7 +122,7 @@ internal fun ConversationToolbarActions(
                         onFind?.let { find ->
                             WorkspaceMenuItem(
                                 stringResource(R.string.conversation_find),
-                                UiR.drawable.ic_search,
+                                UiR.drawable.okou_ic_search,
                             ) {
                                 menu = false
                                 find(restoreFocus)

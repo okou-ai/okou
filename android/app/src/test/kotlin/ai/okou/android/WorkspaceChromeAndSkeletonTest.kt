@@ -160,7 +160,7 @@ class WorkspaceChromeAndSkeletonTest {
                     showDivider = showDivider,
                     actions = {
                         IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
-                            Icon(painterResource(UiR.drawable.ic_search), "Action one")
+                            Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
                         }
                         IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
                             Icon(painterResource(R.drawable.ic_more_vert), "Action two")

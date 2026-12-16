@@ -937,7 +937,7 @@ internal fun MessageArtifactCard(
                     }
                 }
             },
-            trailing = { ConversationResourceCardTrailingIcon(UiR.drawable.ic_chevron_right) },
+            trailing = { ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_chevron_right) },
         ) {
             ConversationResourceCardTitle(title)
             Text(

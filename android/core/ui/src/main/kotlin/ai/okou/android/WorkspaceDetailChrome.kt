@@ -165,7 +165,7 @@ fun WorkspaceDetailTopBar(
     backLabel: String = stringResource(R.string.back),
     backEnabled: Boolean = true,
     backModifier: Modifier = Modifier,
-    backIcon: Int = R.drawable.ic_arrow_back,
+    backIcon: Int = R.drawable.okou_ic_arrow_back,
     horizontalInset: Dp = 12.dp,
     noBackTitleStartInset: Dp = horizontalInset,
     showDivider: Boolean = true,

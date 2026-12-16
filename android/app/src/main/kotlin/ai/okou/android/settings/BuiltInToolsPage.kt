@@ -77,7 +77,7 @@ internal fun BuiltInToolsPage(
             ToolSwitch(
                 webSearchTool,
                 stringResource(R.string.settings_tool_web_search),
-                UiR.drawable.ic_search,
+                UiR.drawable.okou_ic_search,
                 state,
                 model,
                 actionsEnabled,

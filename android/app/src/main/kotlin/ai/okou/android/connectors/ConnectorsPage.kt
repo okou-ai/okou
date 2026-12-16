@@ -926,7 +926,7 @@ internal fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>, acc
 
 @Composable
 internal fun ConnectorChevron() {
-    Icon(painterResource(UiR.drawable.ic_chevron_right), null)
+    Icon(painterResource(UiR.drawable.okou_ic_chevron_right), null)
 }
 
 @Composable

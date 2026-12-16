@@ -264,7 +264,7 @@ private fun QueueRow(
                         contentDescription = "$action, ${summary.ifBlank { metadata }}"
                     },
             ) {
-                Icon(painterResource(UiR.drawable.ic_close), null, Modifier.size(24.dp))
+                Icon(painterResource(UiR.drawable.okou_ic_close), null, Modifier.size(24.dp))
             }
         },
     ) {

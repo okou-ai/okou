@@ -184,7 +184,7 @@ private fun TriggerSourceLabel(
         )
         if (trailingChevron)
             Icon(
-                painterResource(UiR.drawable.ic_chevron_right),
+                painterResource(UiR.drawable.okou_ic_chevron_right),
                 null,
                 Modifier.size(16.dp),
                 tint = foreground,

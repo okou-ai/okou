@@ -241,7 +241,7 @@ private fun OpenSourceLicenseRow(
             Text(supporting, color = MaterialTheme.colorScheme.onSurfaceVariant)
         },
         trailingContent = {
-            Icon(painterResource(UiR.drawable.ic_chevron_right), null, Modifier.size(24.dp))
+            Icon(painterResource(UiR.drawable.okou_ic_chevron_right), null, Modifier.size(24.dp))
         },
         content = { Text(entry.name) },
     )

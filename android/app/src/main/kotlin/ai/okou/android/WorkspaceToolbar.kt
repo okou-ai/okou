@@ -153,7 +153,7 @@ internal fun WorkspaceToolbarActions(
                             add(
                                 WorkspaceMenuItem(
                                     stringResource(R.string.chat_filter),
-                                    UiR.drawable.ic_filter_list,
+                                    UiR.drawable.okou_ic_filter_list,
                                     enabled = canOpenFilter,
                                 ) {
                                     menu = WorkspaceMenuPage.Filter
@@ -245,7 +245,7 @@ internal fun WorkspaceToolbarActions(
                                 .semantics { stateDescription = currentFilter },
                     ) {
                         Icon(
-                            painterResource(UiR.drawable.ic_filter_list),
+                            painterResource(UiR.drawable.okou_ic_filter_list),
                             stringResource(R.string.chat_filter),
                         )
                     }

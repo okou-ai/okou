@@ -191,7 +191,7 @@ fun WorkspaceSearchBackButton(
         modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
     ) {
         Icon(
-            painterResource(R.drawable.ic_arrow_back),
+            painterResource(R.drawable.okou_ic_arrow_back),
             label,
             tint = MaterialTheme.colorScheme.onSurface,
         )
@@ -231,7 +231,7 @@ private fun SearchClearIconButton(onClear: () -> Unit, clearLabel: String, enabl
         modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
     ) {
         Icon(
-            painterResource(R.drawable.ic_close),
+            painterResource(R.drawable.okou_ic_close),
             clearLabel,
             modifier = Modifier.size(20.dp),
             tint =

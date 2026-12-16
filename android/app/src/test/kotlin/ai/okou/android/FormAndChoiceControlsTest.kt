@@ -961,7 +961,7 @@ class FormAndChoiceControlsTest {
                     Column {
                         SettingsRow(
                             title = "Disabled choice",
-                            leading = { SettingsIcon(UiR.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             value = "Choice value",
                             supportingText = "Choice detail",
                             modifier = Modifier.testTag("disabled_choice"),
@@ -970,14 +970,14 @@ class FormAndChoiceControlsTest {
                         )
                         SettingsSwitchRow(
                             title = "Disabled switch",
-                            leading = { SettingsIcon(UiR.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             checked = true,
                             onCheckedChange = null,
                             supportingText = "Switch detail",
                         )
                         SettingsRow(
                             title = "Read-only info",
-                            leading = { SettingsIcon(UiR.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             value = "Info value",
                         )
                     }

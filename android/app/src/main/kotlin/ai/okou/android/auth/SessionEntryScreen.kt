@@ -435,7 +435,7 @@ private fun SessionWorkspaceRow(
             style = MaterialTheme.typography.bodyLarge,
         )
         Icon(
-            painterResource(UiR.drawable.ic_chevron_right),
+            painterResource(UiR.drawable.okou_ic_chevron_right),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -443,7 +443,7 @@ private fun BrowserSwatch(hex: String, selected: Boolean = false) {
         if (selected) {
             val luminance = fill.luminance() + 0.05f
             Icon(
-                painterResource(UiR.drawable.ic_check),
+                painterResource(UiR.drawable.okou_ic_check),
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = if (luminance / 0.05f >= 1.05f / luminance) Color.Black else Color.White,

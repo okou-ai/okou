@@ -283,7 +283,8 @@ internal fun MailReviewCard(
                 else ConnectorMark(icon, 20.dp)
             },
             trailing = {
-                if (enabled) ConversationResourceCardTrailingIcon(UiR.drawable.ic_chevron_right)
+                if (enabled)
+                    ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_chevron_right)
             },
         ) {
             if (batchEntry == null && entry == null && !switchFailed) {

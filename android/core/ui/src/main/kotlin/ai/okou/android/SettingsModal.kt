@@ -342,7 +342,7 @@ fun CompactPanelTopAppBar(
                     enabled = backEnabled,
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_arrow_back),
+                        painterResource(R.drawable.okou_ic_arrow_back),
                         stringResource(R.string.back),
                     )
                 }

@@ -3199,7 +3199,8 @@ internal fun OkouApp(
                             R.string.artifact_return_preview
                         else UiR.string.back,
                     ),
-                backIcon = if (sharing) UiR.drawable.ic_close else UiR.drawable.ic_arrow_back,
+                backIcon =
+                    if (sharing) UiR.drawable.okou_ic_close else UiR.drawable.okou_ic_arrow_back,
                 backModifier = if (sharing) Modifier.focusRequester(shareCloseFocus) else Modifier,
                 horizontalInset = if (conversationTitle && window.width < 360) 8.dp else 12.dp,
                 noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,

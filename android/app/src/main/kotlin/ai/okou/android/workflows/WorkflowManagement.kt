@@ -880,7 +880,7 @@ private fun WorkflowWeekdayField(
                     enabled = enabled,
                     leadingIcon = {
                         Box(Modifier.size(FilterChipDefaults.IconSize)) {
-                            if (selected) Icon(painterResource(UiR.drawable.ic_check), null)
+                            if (selected) Icon(painterResource(UiR.drawable.okou_ic_check), null)
                         }
                     },
                 )

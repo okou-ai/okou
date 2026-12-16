@@ -193,7 +193,7 @@ private fun DestinationChip(
             leadingIcon = destination.icon?.let { icon -> { DestinationIcon(icon) } },
             trailingIcon =
                 if (select != null) {
-                    { DestinationIcon(UiR.drawable.ic_expand_more) }
+                    { DestinationIcon(UiR.drawable.okou_ic_expand_more) }
                 } else null,
             colors = colors,
         )

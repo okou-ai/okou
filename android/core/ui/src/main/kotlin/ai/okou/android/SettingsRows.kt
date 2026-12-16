@@ -173,7 +173,7 @@ fun SettingsRow(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     showChevron: Boolean = onClick != null,
-    @DrawableRes trailingIcon: Int = R.drawable.ic_chevron_right,
+    @DrawableRes trailingIcon: Int = R.drawable.okou_ic_chevron_right,
     valueMaxLines: Int = Int.MAX_VALUE,
     valueLeading: (@Composable () -> Unit)? = null,
     supportingText: String? = null,
@@ -631,7 +631,7 @@ fun SettingsChoiceRow(
                     if (selectionIndicator != null) selectionIndicator(foreground)
                     else if (selected)
                         Icon(
-                            painterResource(R.drawable.ic_check),
+                            painterResource(R.drawable.okou_ic_check),
                             contentDescription = null,
                             tint = foreground,
                         )

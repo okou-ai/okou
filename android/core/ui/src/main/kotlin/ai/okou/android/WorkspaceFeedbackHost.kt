@@ -244,7 +244,7 @@ private fun FeedbackActions(
                 Modifier.size(feedbackTouchTarget).updateFocusOutline(CircleShape, accent),
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_close),
+                    painterResource(R.drawable.okou_ic_close),
                     stringResource(R.string.chat_feedback_dismiss),
                     Modifier.size(24.dp),
                     tint = SnackbarDefaults.dismissActionContentColor,

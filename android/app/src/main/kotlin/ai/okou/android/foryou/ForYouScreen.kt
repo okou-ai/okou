@@ -589,7 +589,7 @@ private fun SuggestionActions(
                     else {
                         {
                             Icon(
-                                painterResource(UiR.drawable.ic_chevron_right),
+                                painterResource(UiR.drawable.okou_ic_chevron_right),
                                 contentDescription = null,
                             )
                         }
@@ -711,7 +711,7 @@ private fun ForYouDirectionEditor(
                 modifier = Modifier.size(width = closeSize, height = closeHeight),
             ) {
                 Icon(
-                    painterResource(UiR.drawable.ic_close),
+                    painterResource(UiR.drawable.okou_ic_close),
                     stringResource(R.string.for_you_hide_editor),
                 )
             }
@@ -796,7 +796,7 @@ private fun ForYouPager(
                 enabled = position < count && !state.pagingLocked,
             ) {
                 Icon(
-                    painterResource(UiR.drawable.ic_chevron_right),
+                    painterResource(UiR.drawable.okou_ic_chevron_right),
                     stringResource(R.string.for_you_next),
                 )
             }
@@ -835,7 +835,7 @@ private val feedbackChoices =
         FeedbackChoice(
             ForYouFeedbackRequestKind.DISMISSED,
             R.string.for_you_feedback_dismiss,
-            UiR.drawable.ic_close,
+            UiR.drawable.okou_ic_close,
         ),
     )
 

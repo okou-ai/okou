@@ -2,6 +2,7 @@ package ai.okou.android
 
 import android.content.ClipData
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ class LatestCopyJob {
     }
 }
 
+@get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
 val hasSystemClipboardFeedback: Boolean
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 

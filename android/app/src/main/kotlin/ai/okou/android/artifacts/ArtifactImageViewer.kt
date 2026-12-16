@@ -412,7 +412,7 @@ internal fun ImageViewerToolbar(
     ) {
         Box(Modifier.width(if (wide) 100.dp else 48.dp)) {
             ImageViewerButton(
-                UiR.drawable.ic_arrow_back,
+                UiR.drawable.okou_ic_arrow_back,
                 backLabel,
                 onBack,
                 modifier = startupBackFocus?.run { Modifier.restoreOnMount() } ?: Modifier,

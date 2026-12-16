@@ -524,7 +524,7 @@ private fun BucketDetailStrip(
                         modifier = Modifier.onFocusChanged { closeFocused = it.isFocused },
                     ) {
                         Icon(
-                            painterResource(UiR.drawable.ic_close),
+                            painterResource(UiR.drawable.okou_ic_close),
                             contentDescription = stringResource(R.string.updates_close),
                             tint = colors.onSurfaceVariant,
                         )

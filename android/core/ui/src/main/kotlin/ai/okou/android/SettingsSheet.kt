@@ -730,7 +730,7 @@ private fun <P : Any> PagedSettingsSheetHeader(
             ) {
                 if (rowEntry.hasBack) {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), null)
+                        Icon(painterResource(R.drawable.okou_ic_arrow_back), null)
                     }
                 }
                 SettingsSheetHeading(retainedRowTitle, Modifier.weight(1f), latestTitleMaxLines)
@@ -800,7 +800,7 @@ private fun SettingsSheetBackButton(
 ) {
     val focused = if (focus == null) Modifier else Modifier.focusRequester(focus)
     IconButton(onBack, focused.size(48.dp), enabled = enabled) {
-        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+        Icon(painterResource(R.drawable.okou_ic_arrow_back), stringResource(R.string.back))
     }
 }
 

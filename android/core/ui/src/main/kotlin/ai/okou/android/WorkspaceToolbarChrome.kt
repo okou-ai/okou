@@ -196,7 +196,7 @@ fun WorkspaceSearchField(
             leadingAction()
         } else {
             Icon(
-                painterResource(R.drawable.ic_search),
+                painterResource(R.drawable.okou_ic_search),
                 contentDescription = null,
                 modifier = Modifier.size(WorkspaceSearchIconSize),
                 tint = colors.onSurface,
@@ -345,7 +345,7 @@ fun WorkspaceToolFilterButton(
                     },
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_filter_list),
+                    painterResource(R.drawable.okou_ic_filter_list),
                     stringResource(contentDescription),
                 )
             }
@@ -591,7 +591,7 @@ private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focuse
         )
         if (selected == true) {
             Icon(
-                painterResource(R.drawable.ic_check),
+                painterResource(R.drawable.okou_ic_check),
                 null,
                 Modifier.size(24.dp),
                 tint = if (enabled) foreground else disabledColors.disabledTrailingIconColor,

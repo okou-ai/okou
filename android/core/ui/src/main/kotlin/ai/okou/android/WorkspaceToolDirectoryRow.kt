@@ -80,7 +80,7 @@ fun WorkspaceToolDirectoryRow(
     containerColor: Color = Color.Unspecified,
     segmented: SegmentedRowPosition? = null,
     topOffset: Dp = 0.dp,
-    @DrawableRes trailingIcon: Int = R.drawable.ic_chevron_right,
+    @DrawableRes trailingIcon: Int = R.drawable.okou_ic_chevron_right,
     leading: @Composable () -> Unit,
     supportingContent: @Composable (() -> Unit)? = null,
 ) {
