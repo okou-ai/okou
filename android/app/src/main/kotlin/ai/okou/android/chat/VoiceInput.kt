@@ -45,6 +45,7 @@ internal class VoiceInput(
     private val service: VoiceService,
     private val playback: VoicePlayback?,
     private val record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
+    private val onHoldToText: () -> Unit = {},
     private val send: () -> Boolean,
 ) {
     private val model = editor.model
@@ -122,7 +123,10 @@ internal class VoiceInput(
                 else result.action
             when (action) {
                 VoiceAction.Draft -> save(result.wav)
-                VoiceAction.Text -> dictate(input, result.wav, null)
+                VoiceAction.Text -> {
+                    if (session.holding) onHoldToText()
+                    dictate(input, result.wav, null)
+                }
                 VoiceAction.Send -> {
                     val key = save(result.wav) ?: return@launch
                     sendAfterUpload(key, input)
