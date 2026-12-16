@@ -851,6 +851,15 @@ class ConversationActionCardsTest {
             assertNull(cards.activeOverlay)
             assertFalse(cards.isMailReviewActive(mailReview))
 
+            // dismissOverlays clears stacked MailDraft and suspendedMailReview together.
+            assertTrue(cards.showMailReview(mailReview))
+            assertTrue(overlays.show(ConversationAuthorizationOwner.MailDraft))
+            cards.dismissOverlays()
+            assertNull(cards.activeOverlay)
+            assertNull(cards.overlayState.value.suspendedMailReview)
+            assertNull(cards.overlayState.value.focusReturnTarget)
+            assertFalse(cards.isMailReviewActive(mailReview))
+
             val recoveryReset = ConversationCardOverlay.RecoveryReset("reset-1")
             assertTrue(cards.showOverlay(recoveryReset))
             assertFalse(cards.showMailReview(mailReview))

@@ -45,9 +45,10 @@ internal fun BrowserSessionCard(
 ) {
     val model = LocalConversationActionCards.current?.browserSessions
     val waitingForModel = model == null && LocalConversationCardModelsPending.current
+    val screenshotWidthPx = remember { intArrayOf(0) }
     if (model != null) {
         LifecycleResumeEffect(model, block.threadId) {
-            model.activate(block.threadId)
+            model.activate(block.threadId, screenshotWidthPx[0])
             onPauseOrDispose { model.deactivate(block.threadId) }
         }
     }
@@ -115,7 +116,10 @@ internal fun BrowserSessionCard(
             }
             BrowserSessionScreenshot(
                 screenshot = entry.screenshot,
-                onWidthChanged = { widthPx -> model?.onScreenshotWidth(block.threadId, widthPx) },
+                onWidthChanged = { widthPx ->
+                    screenshotWidthPx[0] = widthPx
+                    model?.onScreenshotWidth(block.threadId, widthPx)
+                },
             )
         }
     }

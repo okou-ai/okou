@@ -1635,12 +1635,9 @@ internal fun ConversationRoute(
                 val mailOverlayActive =
                     visit != null &&
                         (actionCards == null ||
-                            overlayState?.active === visit.overlay ||
-                            overlayState?.suspendedMailReview === visit.overlay)
-                if (actionCards != null && visit != null) {
-                    DisposableEffect(actionCards, visit.overlay, missing, mailOverlayActive) {
-                        if (missing && mailOverlayActive) actionCards.closeMailReview(visit.overlay)
-                        if (!mailOverlayActive) mailReview = null
+                            (overlayState != null && actionCards.isMailReviewActive(visit.overlay)))
+                if (actionCards != null && visit != null && mailOverlayActive && !missing) {
+                    DisposableEffect(actionCards, visit.overlay) {
                         onDispose {
                             if (actionCards.isMailReviewActive(visit.overlay)) {
                                 actionCards.closeMailReview(visit.overlay)

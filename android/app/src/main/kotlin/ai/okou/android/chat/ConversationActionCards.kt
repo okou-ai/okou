@@ -360,15 +360,14 @@ private constructor(
     internal fun dismissOverlays() {
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
-        val target = overlays.active ?: return
-        when (target) {
+        when (val target = overlays.active) {
             is ConversationCardOverlay.Browser -> browserUserActions?.closeEditor(target.request)
             is ConversationCardOverlay.Form -> elicitationActions?.closeEditor(target.request)
             is ConversationCardOverlay.Banking -> bankingActions?.closeEditor(target.key)
             else -> Unit
         }
         validatedOverlay.update { null }
-        overlays.close(target)
+        overlays.clear()
     }
 
     override fun onCleared() {

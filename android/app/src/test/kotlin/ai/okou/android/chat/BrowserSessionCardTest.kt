@@ -640,6 +640,127 @@ class BrowserSessionCardTest {
         }
     }
 
+    @Test
+    fun screenshotLoadsWhenModelAttachesAndAfterSiblingActivationEvictsCachedWidth() {
+        val png =
+            Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                Base64.DEFAULT,
+            )
+        val siblingThread = "55555555-5555-4555-8555-555555555555"
+        MockWebServer().use { imageServer ->
+            imageServer.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        MockResponse()
+                            .setHeader("Content-Type", "image/png")
+                            .setBody(Buffer().write(png))
+                }
+            imageServer.start()
+            val shotUrl = imageServer.url("/retained-width.png?X-Amz-Signature=sig1").toString()
+            ChatListApiFixture().use { api ->
+                api.commandResponse = { request ->
+                    when (request.path) {
+                        "/api/chat-threads/$CHAT_PERSONAL/browser" ->
+                            jsonResponse(
+                                browserSessionWire(
+                                    name = "Primary browser",
+                                    screenshotUrl = shotUrl,
+                                ),
+                            )
+                        "/api/chat-threads/$siblingThread/browser" ->
+                            jsonResponse(
+                                browserSessionWire(threadId = siblingThread, name = "Sibling"),
+                            )
+                        else -> null
+                    }
+                }
+                val store = ViewModelStore()
+                val owner =
+                    object : ViewModelStoreOwner {
+                        override val viewModelStore = store
+                    }
+                val provideModel = mutableStateOf(false)
+                lateinit var browserModel: BrowserSessionModel
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
+                    ArtifactImageFiles(::testImageContext, transfers).use { images ->
+                        try {
+                            compose.setContent {
+                                val cards =
+                                    androidx.lifecycle.viewmodel.compose.viewModel(
+                                        viewModelStoreOwner = owner,
+                                    ) {
+                                        ConversationActionCards.forTesting { scope ->
+                                            ConversationActionCardStores(
+                                                browserSessions =
+                                                    BrowserSessionModel(
+                                                        checkNotNull(api.service.browserSessions),
+                                                        { throw it },
+                                                        scope,
+                                                        images,
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                browserModel = checkNotNull(cards.browserSessions)
+                                OkouTheme(dark = false) {
+                                    CompositionLocalProvider(
+                                        LocalConversationActionCards provides
+                                            cards.takeIf { provideModel.value },
+                                    ) {
+                                        BrowserSessionCard(
+                                            ConversationActionBlock.BrowserSession(
+                                                "/browsers/$CHAT_PERSONAL",
+                                                CHAT_PERSONAL,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            // Measure layout while model is null, then attach model without resize.
+                            compose.waitForIdle()
+                            compose.runOnIdle { provideModel.value = true }
+                            compose.waitUntilAtLeastOneExists(hasText("Primary browser"), 5_000)
+                            compose.waitUntil(5_000) {
+                                compose
+                                    .onAllNodesWithTag(
+                                        "browser-session-screenshot",
+                                        useUnmergedTree = true,
+                                    )
+                                    .fetchSemanticsNodes()
+                                    .isNotEmpty()
+                            }
+
+                            // Pause primary card, activate sibling to evict hidden width, then
+                            // resume primary card at the exact same layout size.
+                            compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+                            compose.runOnUiThread {
+                                browserModel.activate(siblingThread)
+                                browserModel.deactivate(siblingThread)
+                            }
+                            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+                            compose.waitUntilAtLeastOneExists(hasText("Primary browser"), 5_000)
+                            compose.waitUntil(5_000) {
+                                compose
+                                    .onAllNodesWithTag(
+                                        "browser-session-screenshot",
+                                        useUnmergedTree = true,
+                                    )
+                                    .fetchSemanticsNodes()
+                                    .isNotEmpty()
+                            }
+                            compose
+                                .onNodeWithTag("browser-session-screenshot", useUnmergedTree = true)
+                                .assertIsDisplayed()
+                        } finally {
+                            compose.runOnIdle { store.clear() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun assertStatusColor(label: String, expected: Color) {
         val layouts = mutableListOf<TextLayoutResult>()
         compose

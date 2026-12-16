@@ -104,8 +104,10 @@ internal constructor(
         }
     }
 
-    internal fun activate(threadId: String) {
+    internal fun activate(threadId: String, screenshotWidthPx: Int = 0) {
         if (cards.activate(threadId)) {
+            val edge = screenshotWidthPx.coerceAtMost(2048)
+            if (edge > 0) screenshotEdges[threadId] = edge
             // Retain foreground handoff content without accumulating hidden conversations.
             mutable.update { entries -> entries.filterKeys(cards::isVisible) }
             screenshotEdges.keys.retainAll(cards.visibleKeys)
