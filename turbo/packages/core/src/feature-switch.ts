@@ -15,7 +15,11 @@
  */
 
 import { FeatureSwitchKey } from "./feature-switch-key";
-import { STAFF_ORG_ID_HASHES, fnv1a } from "./identity-hash";
+import {
+  STAFF_ORG_ID_FINGERPRINTS,
+  STAFF_ORG_ID_HASHES,
+  fnv1a,
+} from "./identity-hash";
 
 export interface FeatureSwitch {
   readonly maintainer: string;
@@ -49,6 +53,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "With Proactive Suggestions on, let Okou write a personal reflection from Memory and show it when you finish For You.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ComposerImageCategories]: {
     maintainer: "bingjie@okou.ai",
@@ -399,6 +404,16 @@ function getFeatureSwitchRolloutStage(
     return "beta";
   }
   return "alpha";
+}
+
+/** SQL can match the registry's staff rollout using PostgreSQL's native SHA-256. */
+export function staffRolloutFingerprints(key: FeatureSwitchKey) {
+  const hashes = FEATURE_SWITCHES[key].enabledOrgIdHashes;
+  return STAFF_ORG_ID_FINGERPRINTS.filter(({ hash }) => {
+    return hashes?.includes(hash);
+  }).map(({ sha256 }) => {
+    return sha256;
+  });
 }
 
 /**

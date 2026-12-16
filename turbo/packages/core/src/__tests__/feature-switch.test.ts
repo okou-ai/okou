@@ -49,6 +49,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.WorkflowRecap,
+    FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.NewTemplate,
     FeatureSwitchKey.RunEstimate,

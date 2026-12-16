@@ -1,3 +1,4 @@
+import { staffRolloutFingerprints } from "@okouai/core/feature-switch";
 import { USER_PROFILE_PATH } from "@okouai/api-contracts/contracts/memory-reader";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { sql, type SQLWrapper } from "drizzle-orm";
@@ -10,16 +11,19 @@ Write in the member's preferred language. Use two or three short paragraphs (rou
 
 Return only the plain text note enclosed in <reflection> and </reflection>. If the profile is unavailable or too sparse to support a personal note, return only SKIP.`;
 
-// During Alpha only an explicit personal override opts this workspace member in.
-// Check live choices again at admission and publication, including queued work.
+// Bulk dispatch and admission must observe the same personal overrides as Lab,
+// including a member turning off the default for their staff workspace.
+const key = FeatureSwitchKey.ForYouReflection;
 export const reflectionOwners = sql`
-  SELECT flags.org_id,flags.user_id,prefs.timezone
-  FROM user_feature_switches flags JOIN org_members_metadata prefs USING (org_id,user_id)
-  WHERE flags.switches -> ${FeatureSwitchKey.ForYouReflection}::text = 'true'::jsonb
-    AND prefs.proactive_suggestions_enabled`;
+  SELECT prefs.org_id,prefs.user_id,prefs.timezone
+  FROM org_members_metadata prefs LEFT JOIN user_feature_switches flags USING (org_id,user_id)
+  WHERE prefs.proactive_suggestions_enabled AND coalesce(
+    flags.switches -> ${key}::text = 'true'::jsonb,
+    encode(sha256(convert_to(prefs.org_id, 'UTF8')), 'hex') = ANY(${sql.param(staffRolloutFingerprints(key))}::text[])
+  )`;
 
 export function reflectionEnabled(orgId: SQLWrapper, userId: SQLWrapper) {
-  return sql`EXISTS (${reflectionOwners} AND flags.org_id=${orgId} AND flags.user_id=${userId})`;
+  return sql`EXISTS (${reflectionOwners} AND prefs.org_id=${orgId} AND prefs.user_id=${userId})`;
 }
 
 // Runs can emit progress before the final message. Only publish an explicitly
