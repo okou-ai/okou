@@ -728,7 +728,7 @@ sends no messages, tool payloads or session files. It stops with the turn.
   assistant usage. The live transcript lacks a window size, so the panel
   omits the percentage. Subagents come from `local_agent` task frames on the
   stream-json output: the spawn description is the name and the subagent type
-  is the task label. When the Run carries the `codexLiveProgress` flag, the
+  is the task label. When the Run carries the `agentLiveProgress` flag, the
   guest loads TodoWrite, and `plan` carries the main-thread todo text and
   status under the Codex plan limits.
 - Antigravity reports ACP `usage_update.used` and `size`. Text counts cover

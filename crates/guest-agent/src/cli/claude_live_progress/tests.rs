@@ -125,6 +125,41 @@ fn tool_result(id: &str, is_error: bool) -> Value {
 }
 
 #[tokio::test]
+async fn background_launch_acknowledgments_leave_agents_running_until_notification() {
+    let (mut progress, mut lines) = publisher();
+    let mut background = started("a", "a-1", "toolu_a", "Review routes");
+    background["is_backgrounded"] = json!(true);
+    progress.observe(&background);
+    progress.observe(&tool_result("toolu_a", false));
+    progress.observe(&started("b", "b-1", "toolu_b", "Search docs"));
+    progress.observe(
+        &json!({"type":"system","subtype":"task_updated","task_id":"b",
+        "run_id":"b-1","patch":{"is_backgrounded":true}}),
+    );
+    progress.observe(&tool_result("toolu_b", false));
+    progress.observe(
+        &json!({"type":"system","subtype":"task_progress","task_id":"b",
+        "run_id":"b-1","last_tool_name":"Grep"}),
+    );
+    let active = next(&mut lines).await;
+    assert_eq!(active["subagents"][0]["status"], "running");
+    assert_eq!(active["subagents"][1]["status"], "running");
+    assert_eq!(active["subagents"][1]["activity"], "search");
+
+    progress.observe(
+        &json!({"type":"system","subtype":"task_notification","task_id":"a",
+        "run_id":"a-1","status":"completed"}),
+    );
+    progress.observe(
+        &json!({"type":"system","subtype":"task_notification","task_id":"b",
+        "run_id":"b-1","status":"failed"}),
+    );
+    let done = next(&mut lines).await;
+    assert_eq!(done["subagents"][0]["status"], "completed");
+    assert_eq!(done["subagents"][1]["status"], "failed");
+}
+
+#[tokio::test]
 async fn accepted_main_thread_todo_lists_replace_the_plan() {
     let (mut progress, mut lines) = publisher();
     let todos = json!([

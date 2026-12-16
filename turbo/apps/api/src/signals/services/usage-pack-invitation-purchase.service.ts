@@ -2074,25 +2074,6 @@ const failCheckoutPendingPurchase$ = command(
   },
 );
 
-const expireInvitationPurchasePreviewIfNeeded$ = command(
-  async (
-    { set },
-    purchase: UsagePackInvitationPurchaseRow,
-    signal?: AbortSignal,
-  ): Promise<boolean> => {
-    const expiresAt = purchase.stripeCheckoutExpiresAt;
-    if (expiresAt && expiresAt > nowDate()) {
-      return false;
-    }
-    await set(
-      failCheckoutPendingPurchase$,
-      { purchaseId: purchase.id, failureReason: "preview_expired" },
-      signal,
-    );
-    return true;
-  },
-);
-
 type InvitationPurchaseSubscriptionState =
   | {
       readonly status: "ready";
@@ -2276,7 +2257,15 @@ export const confirmUsagePackInvitationPurchase$ = command(
       );
     }
     const { purchase } = purchaseState;
-    if (await set(expireInvitationPurchasePreviewIfNeeded$, purchase, signal)) {
+    if (
+      !purchase.stripeCheckoutExpiresAt ||
+      purchase.stripeCheckoutExpiresAt <= nowDate()
+    ) {
+      await set(
+        failCheckoutPendingPurchase$,
+        { purchaseId: purchase.id, failureReason: "preview_expired" },
+        signal,
+      );
       return { status: "expired" };
     }
     if (

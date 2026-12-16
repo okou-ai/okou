@@ -1712,12 +1712,11 @@ describe("CHAT-02: generated follow-ups", () => {
         [200],
       );
       expect(thread.body).toMatchObject({ title: "Structured Context" });
-      const titleLabel = `${style.name} (illustration)`;
-      const followupTemplateLabel = `[Template: ${style.name}]`;
+      const templateLabel = `[Template: ${style.name}]`;
       expect(generated.title).toStrictEqual([
         expect.stringContaining("first structured request"),
       ]);
-      expect(generated.title[0]).toContain(titleLabel);
+      expect(generated.title[0]).toContain(templateLabel);
       expect(generated.followups).toHaveLength(1);
       const [followup] = generated.followups;
       for (const rule of [
@@ -1732,7 +1731,7 @@ describe("CHAT-02: generated follow-ups", () => {
         "first structured request",
         "second structured request",
         "second structured answer",
-        followupTemplateLabel,
+        templateLabel,
       ]) {
         expect(followup?.user).toContain(text);
       }

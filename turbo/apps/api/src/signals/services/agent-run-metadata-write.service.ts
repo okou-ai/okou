@@ -38,20 +38,12 @@ type RunMetadataInput = Readonly<
     Partial<Omit<RunMetadataValues, "triggerSource">>
 >;
 
-function normalizeRunModelMetadata(
+export function normalizeRunMetadata(
   input: RunMetadataInput,
-): Pick<
-  RunMetadataValues,
-  | "modelProvider"
-  | "modelProviderId"
-  | "modelProviderCredentialScope"
-  | "selectedModel"
-  | "modelRuntimeProvider"
-  | "modelRuntimeModel"
-  | "modelUsageProvider"
-  | "builtInModelKeyId"
-> {
+): RunMetadataValues {
   return {
+    triggerSource: input.triggerSource,
+    autonomyBudget: input.autonomyBudget ?? AUTONOMY_BUDGET_CEILING,
     modelProvider: isBuiltInModelProviderType(input.modelProvider)
       ? "built-in"
       : (input.modelProvider ?? null),
@@ -62,16 +54,6 @@ function normalizeRunModelMetadata(
     modelRuntimeModel: input.modelRuntimeModel ?? null,
     modelUsageProvider: input.modelUsageProvider ?? null,
     builtInModelKeyId: input.builtInModelKeyId ?? null,
-  };
-}
-
-export function normalizeRunMetadata(
-  input: RunMetadataInput,
-): RunMetadataValues {
-  return {
-    triggerSource: input.triggerSource,
-    autonomyBudget: input.autonomyBudget ?? AUTONOMY_BUDGET_CEILING,
-    ...normalizeRunModelMetadata(input),
     selectedImageModel: input.selectedImageModel ?? null,
     chatThreadId: input.chatThreadId ?? null,
     apiStartedAt: input.apiStartedAt ?? null,

@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -308,6 +309,7 @@ function customRuntimeSnapshotReadPlan(args: CustomRuntimeSnapshotInput) {
       .where(
         and(
           eq(orgCustomConnectors.orgId, args.scope.orgId),
+          customConnectorVisibleTo(args.scope.userId),
           eq(orgCustomConnectors.enabled, true),
           inArray(orgCustomConnectors.id, customConnectorIds),
         ),

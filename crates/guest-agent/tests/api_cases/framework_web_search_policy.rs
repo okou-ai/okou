@@ -221,7 +221,7 @@ async fn live_progress_flag_loads_todo_write_for_claude() -> TestResult {
             runtime
                 .config
                 .feature_flags
-                .insert("codexLiveProgress".to_string(), true);
+                .insert("agentLiveProgress".to_string(), true);
         }
 
         let result =

@@ -63,7 +63,16 @@ fn owns_private_socket(path: &std::path::Path, uid: u32) -> bool {
 #[cfg(target_os = "linux")]
 fn helper() -> io::Result<Command> {
     let mut cmd = Command::new("/usr/bin/python3");
-    cmd.args(["-I", "-u", "-c", include_str!("screen.py")]);
+    cmd.args([
+        "-I",
+        "-u",
+        "-c",
+        concat!(
+            include_str!("screen/pipewire.py"),
+            "\n",
+            include_str!("screen.py")
+        ),
+    ]);
     if let Some(socket) = greeter_socket() {
         cmd.args(["--seat", socket]);
     }
@@ -105,6 +114,25 @@ pub(super) fn clipboard_helper() -> io::Result<Command> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+fn decode_header(mut header: [u8; 5], flags: u8) -> io::Result<([u8; 5], Size, u8, bool)> {
+    // The high bit is private to the Linux helper. A portal may only
+    // offer an embedded pointer, fixed at consent for the whole session.
+    let embedded_only = cfg!(target_os = "linux") && header[4] & 0x80 != 0;
+    if embedded_only {
+        header[4] &= 0x7f;
+    }
+    let [a, b, c, d, codec] = header;
+    let size = (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]));
+    if !(1..=3840).contains(&size.0)
+        || !(1..=2160).contains(&size.1)
+        || !matches!(codec, AVC | HEVC)
+        || flags & codec == 0
+    {
+        return Err(invalid());
+    }
+    Ok((header, size, codec, !embedded_only))
+}
+
 pub(super) async fn serve(
     mut stream: DuplexStream,
     streams: mpsc::Receiver<super::session::TunnelStream>,
@@ -138,17 +166,9 @@ pub(super) async fn serve(
     input.write_all(format!("{flags}\n").as_bytes()).await?;
     let mut header = [0; 5];
     timeout(Duration::from_secs(90), output.read_exact(&mut header)).await??;
-    let [a, b, c, d, codec] = header;
-    let size = (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]));
-    if !(1..=3840).contains(&size.0)
-        || !(1..=2160).contains(&size.1)
-        || !matches!(codec, AVC | HEVC)
-        || flags & codec == 0
-    {
-        return Err(invalid());
-    }
+    let (header, size, codec, local_cursor) = decode_header(header, flags)?;
     stream.write_all(&header).await?;
-    stream.write_u8(u8::from(cfg!(target_os = "macos"))).await?;
+    stream.write_u8(u8::from(local_cursor)).await?;
     let video = timeout(
         Duration::from_secs(12),
         video::negotiate(&mut stream, codec),
@@ -343,12 +363,33 @@ mod tests {
         assert!(!owns_private_socket(&path, uid));
     }
 
+    #[test]
+    fn decode_header_maps_the_linux_embedded_cursor_bit_to_local_cursor_support() {
+        let (header, size, codec, local_cursor) =
+            decode_header([0x07, 0x80, 0x04, 0x38, AVC], AVC).unwrap();
+        assert_eq!(header, [0x07, 0x80, 0x04, 0x38, AVC]);
+        assert_eq!(size, (1920, 1080));
+        assert_eq!(codec, AVC);
+        assert!(local_cursor);
+
+        let embedded = decode_header([0x07, 0x80, 0x04, 0x38, AVC | 0x80], AVC);
+        if cfg!(target_os = "linux") {
+            let (header, size, codec, local_cursor) = embedded.unwrap();
+            assert_eq!(header, [0x07, 0x80, 0x04, 0x38, AVC]);
+            assert_eq!(size, (1920, 1080));
+            assert_eq!(codec, AVC);
+            assert!(!local_cursor);
+        } else {
+            assert_eq!(embedded.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        }
+    }
+
     #[tokio::test]
     async fn input_clamps_coordinates_and_rejects_unknown_commands() {
         let (host, mut client) = duplex(64);
         let (input, mut helper) = duplex(64);
         client
-            .write_all(&[2, 1, 0, 0, 255, 13, 3, 1, 0, 10, 0, 3, 99])
+            .write_all(&[1, 1, 2, 1, 0, 0, 255, 13, 3, 1, 0, 10, 0, 3, 1, 0, 99])
             .await
             .unwrap();
         assert_eq!(
@@ -367,7 +408,7 @@ mod tests {
         );
         let mut text = String::new();
         helper.read_to_string(&mut text).await.unwrap();
-        assert_eq!(text, "K 1 65293\nP 1 7 3\n");
+        assert_eq!(text, "C 1\nK 1 65293\nP 1 7 3\nC 0\n");
     }
 
     #[cfg(target_os = "macos")]

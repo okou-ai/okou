@@ -293,36 +293,6 @@ function createDomainNavigation(scope: DomainState) {
     copy$,
   };
 }
-const requestDomainChange$ = command(
-  (
-    { get },
-    args: {
-      readonly settings: Settings;
-      readonly domain: Settings["domains"][number] | undefined;
-      readonly action: DomainAction;
-      readonly hostname: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const { settings, domain, action, hostname } = args;
-    const api = get(apiClient$)(hostContract);
-    const params = { siteId: settings.siteId, domainId: domain?.id ?? "" };
-    const body = { expectedRevision: domain?.revision ?? "" };
-    return accept(
-      action === "create"
-        ? api.addSiteDomain({
-            params: { siteId: settings.siteId },
-            body: { hostname },
-            fetchOptions: { signal },
-          })
-        : action === "verify"
-          ? api.verifySiteDomain({ params, body, fetchOptions: { signal } })
-          : api.removeSiteDomain({ params, body, fetchOptions: { signal } }),
-      [200, 400, 402, 409, 503],
-      signal,
-    );
-  },
-);
 const applyDomainSettings$ = command(
   (
     { get, set },
@@ -374,49 +344,16 @@ const applyDomainSettings$ = command(
     }
   },
 );
-const handleDomainFailure$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly scope: DomainState;
-      readonly settings: Settings;
-      readonly action: DomainAction;
-      readonly domainId?: string;
-      readonly response: {
-        readonly status: number;
-        readonly body: { readonly error: { readonly message: string } };
-      };
-    },
-    signal: AbortSignal,
-  ) => {
-    const { scope, settings, action, domainId, response } = args;
-    const { saved$, selectedDomainId$, notice$ } = scope;
-    if (action === "remove" && response.status === 503) {
-      const current = await accept(
-        get(apiClient$)(hostContract).siteDomains({
-          params: { siteId: settings.siteId },
-          fetchOptions: { signal, cache: "no-store" },
-        }),
-        [200],
-        signal,
-      );
-      signal.throwIfAborted();
-      set(saved$, current.body);
-      if (get(selectedDomainId$) === domainId) {
-        set(selectedDomainId$, null);
-      }
-    }
-    if (response.status === 402) {
-      await set(openSettingsBillingPlansDialog$, "hosted_site_domain", signal);
-      signal.throwIfAborted();
-    } else {
-      set(notice$, response.body.error.message);
-    }
-  },
-);
 function createDomainMutations(scope: DomainState) {
-  const { settings$, managedDomainId$, hostname$, removalConfirmation$ } =
-    scope;
+  const {
+    settings$,
+    managedDomainId$,
+    hostname$,
+    removalConfirmation$,
+    saved$,
+    selectedDomainId$,
+    notice$,
+  } = scope;
   const mutate$ = command(
     async ({ get, set }, action: DomainAction, signal: AbortSignal) => {
       const settings = await get(settings$);
@@ -439,19 +376,49 @@ function createDomainMutations(scope: DomainState) {
       if (action !== "create" && !domain) {
         return;
       }
-      const response = await set(
-        requestDomainChange$,
-        { settings, domain, action, hostname: get(hostname$) },
+      const api = get(apiClient$)(hostContract);
+      const params = { siteId: settings.siteId, domainId: domain?.id ?? "" };
+      const body = { expectedRevision: domain?.revision ?? "" };
+      const response = await accept(
+        action === "create"
+          ? api.addSiteDomain({
+              params: { siteId: settings.siteId },
+              body: { hostname: get(hostname$) },
+              fetchOptions: { signal },
+            })
+          : action === "verify"
+            ? api.verifySiteDomain({ params, body, fetchOptions: { signal } })
+            : api.removeSiteDomain({ params, body, fetchOptions: { signal } }),
+        [200, 400, 402, 409, 503],
         signal,
       );
       signal.throwIfAborted();
       if (response.status !== 200) {
-        await set(
-          handleDomainFailure$,
-          { scope, settings, action, domainId: domain?.id, response },
-          signal,
-        );
-        signal.throwIfAborted();
+        if (action === "remove" && response.status === 503) {
+          const current = await accept(
+            api.siteDomains({
+              params: { siteId: settings.siteId },
+              fetchOptions: { signal, cache: "no-store" },
+            }),
+            [200],
+            signal,
+          );
+          signal.throwIfAborted();
+          set(saved$, current.body);
+          if (get(selectedDomainId$) === domain?.id) {
+            set(selectedDomainId$, null);
+          }
+        }
+        if (response.status === 402) {
+          await set(
+            openSettingsBillingPlansDialog$,
+            "hosted_site_domain",
+            signal,
+          );
+          signal.throwIfAborted();
+        } else {
+          set(notice$, response.body.error.message);
+        }
         return;
       }
       set(applyDomainSettings$, {

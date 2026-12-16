@@ -34,7 +34,7 @@ On Ubuntu, install the following packages.
 
 ```sh
 sudo apt install python3-gi python3-gst-1.0 gstreamer1.0-plugins-base \
-  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6 libxss1
+  gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6 libxss1 libxfixes3 gir1.2-gdkpixbuf-2.0
 ```
 
 A new connection requests display wake through X11 (including DPMS where
@@ -61,6 +61,14 @@ Linux requires H.264 support in the viewer and either `x264enc` or
 `openh264enc` on the host. The helper prefers `x264enc` from plugins-ugly.
 For OpenH264, use a distribution build of `gstreamer1.0-plugins-bad` with
 `openh264enc`. The node only spawns the helper for an authenticated session.
+
+When controlling with a mouse, the browser moves the pointer locally.
+X11 uses XFixes for the shape and hotspot. Wayland uses the screen cast
+portal’s cursor metadata with GStreamer 1.20 or newer, GdkPixbuf and
+`gdkpixbufoverlay`. The portal must support mapped RGB frames through
+PipeWire. Observers and touch clients see the pointer in the video.
+Portals that only provide an embedded pointer keep that mode. On those
+hosts an embedded pointer can trail the local arrow.
 
 ### Optional X11 login screen on a dedicated Ubuntu workstation
 
@@ -96,17 +104,16 @@ The user manager must have the current graphical environment. A Wayland
 greeter is unsupported. The node still uses the portal for a logged-in
 Wayland session.
 
-If the dashboard requests an update, update the installed node and restart
-the resident service. The browser requires the v2 screen protocol. A worker
-update alone cannot change the resident process's advertised capabilities.
+If the dashboard requests an update, run `okou-node update` locally.
+The service reconnects and advertises its updated screen capabilities.
 
 To revoke login screen access, run
 `sudo systemctl disable --now okou-gdm-screen.socket` and restart the user
 service. Removing the user service alone leaves system-level access in
 place. Disable lingering only if no other services need it.
 
-Run the login screen and clipboard tests on Ubuntu with the capture
-dependencies, `python3-dbus`, `dbus-daemon`, `xvfb`, `xauth`, `xclip`
+Run the Linux screen and clipboard tests on Ubuntu with the capture
+dependencies, `python3-dbus`, `dbus-daemon`, `xvfb`, `xauth`, `xclip`, `ffmpeg`
 and `gir1.2-gtk-3.0` installed.
 
 ```sh
@@ -180,6 +187,10 @@ can have an installed service file while the process is stopped.
   open for a foreground run. Stop the foreground node before installing a
   background service.
 
+`okou-node uninstall` stops and removes the user service. It keeps your CLI,
+enrollment and sharing settings. If the service manager fails to stop the job,
+the command reports the error and keeps the definition for troubleshooting.
+
 For configuration management, `install --no-start` writes the definition
 without contacting a service manager to start the node. When using a custom
 config path, configure the service environment explicitly.
@@ -211,9 +222,10 @@ refresh the bundle and helpers after an update. Full Desktop installations conti
 using **Okou.app**. When both hosts are active, doctor reports each independently.
 
 If doctor reports a LaunchAgent that starts the CLI, rerun `okou-node install`
-with the original options. Reinstalling writes the new definition and leaves
-the live connection intact. Reload the agent locally when idle (for an Aqua
-agent, sign out and back in), then run `okou-node doctor --fix`. A grant
+locally with the original options when idle. Reinstalling reloads the agent
+and interrupts current connections. If an old LaunchAgent runs in foreground
+mode, run `okou-node uninstall` first to unload it. Stop any separately started
+foreground process in its own terminal. After installing, run `okou-node doctor --fix`. A grant
 for the CLI does not transfer to the app. Review both permissions on
 **Okou Node.app**.
 
@@ -258,7 +270,7 @@ may use `okou-gateway.service` or `ai.okou.gateway`. Check the path in
 Standalone binaries support Linux (`x86_64`, `aarch64`) and macOS
 (`arm64`, `x86_64`). No Docker, `tar`, or Node.js is required.
 
-For upgrades, use the same install directory to preserve existing scripts and service definitions. Restart the service after installing. New installations use `~/.config/okou/node.json`. Existing installations reuse the previous configuration file and service name.
+For upgrades, use the same install directory to preserve existing scripts and service definitions. After replacing the binary with the shell installer, rerun `okou-node install`. New installations use `~/.config/okou/node.json`. Existing installations reuse the previous configuration file and service name.
 
 To pin a version or change the install directory, pass `--version` or `--dir` to the installer (or set `OKOU_NODE_VERSION` / `OKOU_NODE_INSTALL_DIR`). Release tags use `okou-node-v<version>` and assets use `okou-node-<os>-<arch>`.
 
@@ -274,30 +286,29 @@ install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 ## Updates
 
 The official unpinned installer enables background updates for the user service.
-For older versions, stop the old foreground process or unload the old
-service before running `okou-node install`. Older processes cannot report
-their connection to the new CLI. Reinstalling preserves active connections
-unless you opt into login screen setup. Pinned and custom-source
-installations default to manual updates. Foreground runs never replace themselves.
+Pinned and custom-source installations default to manual updates.
 
 ```sh
 okou-node update --check
-okou-node update           # request a live update, or install when stopped
+okou-node update           # apply now, interrupting active service connections
 okou-node update --disable
 okou-node update --enable
-okou-node status
+okou-node status           # compare CLI and running versions
 ```
 
-The service checks at startup and about every six hours. It verifies the
-GitHub Actions release workflow's Sigstore provenance and platform checksum,
-then probes the new worker before replacing the executable. Both versions
-need the same private worker protocol. Failure before promotion leaves the
-existing release in place. An unexpected worker exit routes future requests
-back to the resident version. Interrupted operations are never replayed.
+Run manual updates locally. The CLI verifies the GitHub Actions release
+workflow's Sigstore provenance and platform checksum, then probes the worker
+before replacing the executable. If the CLI is already current but the running
+service is older, it still restarts the service. A stopped service stays
+stopped. Restart foreground processes yourself.
 
-New tunnel requests for execution, files and resources use the new worker.
-Open streams finish on their original worker. Registration, transport, TCP and
-terminal sessions stay with the running supervisor
-until the next service start. A server minimum version can still require a
-full restart. Okou Desktop updates its signed bundle with Sparkle and waits
-for idle before an optional background relaunch.
+The user service checks about every six hours. Automatic updates wait for
+open tunnels, terminals and running commands to finish. An independent
+launchd job or systemd user unit handles the restart. Both manual and automatic
+updates check that a new process with the expected version and enrollment
+connects within 30 seconds. If activating a downloaded release fails, the
+updater restores the previous executable and checks the connection again.
+A concurrent external installation prevents rollback.
+
+A server minimum version can require an update before registration.
+Okou Desktop updates its bundled node separately through Sparkle.

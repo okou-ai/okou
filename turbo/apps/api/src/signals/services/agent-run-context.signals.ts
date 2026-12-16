@@ -63,7 +63,10 @@ import {
 } from "./connector-catalog-entries.service";
 import { warmRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 import { buildAgentRunVariables } from "./agent-run-variables";
-import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
+import {
+  AVAILABLE_PAID_TOOL_IDS,
+  type PaidToolId,
+} from "@okouai/api-contracts/contracts/paid-tools";
 import { createAuthorizedConnectors } from "./authorized-connectors.service";
 import type { ConnectorExecutionRuntimeSelection } from "./connector-catalog-runtime.service";
 import type { CustomConnectorExecutionDefinition } from "./custom-connector-definition-selection";
@@ -106,6 +109,7 @@ import {
 } from "./thread-connector-sources.service";
 import {
   executionCreditBalance,
+  hasSpendableCredits,
   type ExecutionCreditBalance,
 } from "./execution-credit-balance.service";
 import {
@@ -565,7 +569,16 @@ function createIdentityContext(
     preloadedEnvironment !== undefined &&
     foldedExecutionPackageSources$ !== undefined;
   const disabledPaidTools$ =
-    sharedMember?.disabledPaidTools$ ?? memberContext.disabledPaidTools$;
+    sharedMember?.disabledPaidTools$ ??
+    computed(async (get) => {
+      const [disabled, balance] = await Promise.all([
+        get(memberContext.disabledPaidTools$),
+        get(credits$),
+      ]);
+      return hasSpendableCredits(balance)
+        ? disabled
+        : [...new Set([...disabled, ...AVAILABLE_PAID_TOOL_IDS])];
+    });
   const context: AgentRunContextSignals = {
     [globalModelOwner]: globalReferences,
     [requestTemplateConfig]: templateConfig,

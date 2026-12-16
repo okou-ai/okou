@@ -149,7 +149,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           await readContext(
             response.body,
             signal,
-            flags[FeatureSwitchKey.CodexLiveProgress],
+            flags[FeatureSwitchKey.AgentLiveProgress],
             (value) => {
               if (!signal.aborted && get(liveRunId$) === runId) {
                 misses = 0;

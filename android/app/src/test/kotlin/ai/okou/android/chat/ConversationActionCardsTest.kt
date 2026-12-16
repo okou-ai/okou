@@ -23,13 +23,13 @@ import androidx.lifecycle.viewModelScope
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,12 +62,11 @@ class ConversationActionCardsTest {
         var ownerJob: Job? = null
         try {
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 8)
-            val history = MutableStateFlow(ConversationUiState())
             var featureSwitchReads = 0
             val switches =
                 WorkspaceFeatureSwitches({
                         featureSwitchReads++
-                        setOf("mailBatchSend", "mcpFormElicitation")
+                        setOf("mailBatchSend")
                     })
                     .also { store.put("switches", it) }
 
@@ -171,7 +170,6 @@ class ConversationActionCardsTest {
                         maxBytes: Long,
                     ) = error("Unexpected download")
                 }
-            val elicitationComposer = ElicitationTestComposer()
 
             val cards =
                 ConversationActionCards.forTesting(changes) { scope ->
@@ -211,15 +209,6 @@ class ConversationActionCardsTest {
                                 onSessionFailure = { throw it },
                                 scope = scope,
                             ),
-                        elicitationActions =
-                            ElicitationActionModel(
-                                elicitationComposer,
-                                switches,
-                                history,
-                                {},
-                                { throw it },
-                                scope = scope,
-                            ),
                     )
                 }
             ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
@@ -233,14 +222,15 @@ class ConversationActionCardsTest {
                     "https://app.link.com/activity/approve/example?signature=a%2Bb_",
                     threadId,
                 )
-            val elicitationReq = elicitationFixtureRequest()
 
             checkNotNull(cards.remoteDeviceActions).activate(remoteReq)
             checkNotNull(cards.codexResets).activate(codexReq)
             checkNotNull(cards.browserAuthorizations).activate(browserReq)
             checkNotNull(cards.conversationHandoffs).activate(handoffReq)
-            checkNotNull(cards.mailDrafts).activate(listOf(firstMailId))
-            checkNotNull(cards.elicitationActions).activate(elicitationReq)
+            val mail = checkNotNull(cards.mailDrafts)
+            mail.activate(listOf(firstMailId))
+            mail.mountSwitches()
+            mail.observeSwitches()
             runCurrent()
             fun readCounts() =
                 listOf(
@@ -307,10 +297,6 @@ class ConversationActionCardsTest {
                                 ),
                         )
                     val history = MutableStateFlow(ConversationUiState())
-                    val switches =
-                        WorkspaceFeatureSwitches({ setOf("mcpFormElicitation") }).also {
-                            store.put("switches", it)
-                        }
                     val cards = ConversationActionCards.forTesting { scope ->
                         ConversationActionCardStores(
                             browserUserActions =
@@ -324,7 +310,6 @@ class ConversationActionCardsTest {
                             elicitationActions =
                                 ElicitationActionModel(
                                     ElicitationTestComposer(),
-                                    switches,
                                     history,
                                     {},
                                     { throw it },
@@ -542,15 +527,9 @@ class ConversationActionCardsTest {
                                     ),
                                 ),
                         )
-                    val holdRead = CompletableDeferred<Unit>()
                     val composer = ElicitationTestComposer()
+                    composer.send = { awaitCancellation() }
                     val history = MutableStateFlow(ConversationUiState())
-                    val switches =
-                        WorkspaceFeatureSwitches({
-                                holdRead.await()
-                                setOf("mcpFormElicitation")
-                            })
-                            .also { store.put("switches", it) }
                     val cards = ConversationActionCards.forTesting { scope ->
                         ConversationActionCardStores(
                             browserUserActions =
@@ -564,7 +543,6 @@ class ConversationActionCardsTest {
                             elicitationActions =
                                 ElicitationActionModel(
                                     composer,
-                                    switches,
                                     history,
                                     {},
                                     { throw it },
@@ -582,10 +560,11 @@ class ConversationActionCardsTest {
                     val elicitationModel = checkNotNull(cards.elicitationActions)
                     val request = elicitationFixtureRequest()
                     elicitationModel.activate(request)
+                    elicitationModel.submit(request)
                     runCurrent()
                     assertEquals(
-                        ElicitationOperation.Reading,
-                        elicitationModel.observe(request).first().entry.operation,
+                        FollowupState.Sending,
+                        elicitationModel.observe(request).first().entry,
                     )
 
                     store.clear()
@@ -594,7 +573,7 @@ class ConversationActionCardsTest {
 
                     assertTrue(ownerJob.isCancelled)
                     assertEquals(
-                        ElicitationEntry(),
+                        FollowupState.Idle,
                         elicitationModel.observe(request).first().entry,
                     )
                     assertNull(elicitationModel.observe(request).first().editor)

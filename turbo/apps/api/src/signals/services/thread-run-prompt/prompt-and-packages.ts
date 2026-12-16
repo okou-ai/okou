@@ -37,10 +37,9 @@ import { now } from "../../../lib/time";
 
 export interface PreparedRunPrompt {
   readonly runContext: string;
-  readonly titleContext: string | undefined;
   readonly appendedSystemPrompt: string;
   readonly userPrompt: string;
-  readonly titlePrompt: string;
+  readonly estimatePrompt: string;
   readonly incompleteRequests: readonly string[];
   readonly userTimezone: string | undefined;
   readonly selectedImageModel: ImageModel | null;
@@ -196,9 +195,6 @@ function createSharedPromptSources(
   const disabledPaidTools$ = computed((get) => {
     return get(bootstrap.disabledPaidTools$);
   });
-  const plan$ = computed((get) => {
-    return get(bootstrap.plan$);
-  });
   const framework$ = createLaunchFramework(threadContext.modelRoute$);
   const contextType$ = computed(async (get) => {
     const event = await get(pickedEvent$);
@@ -276,7 +272,6 @@ function createSharedPromptSources(
   return {
     featureSwitches$,
     disabledPaidTools$,
-    plan$,
     framework$,
     contextType$,
     connectors$,
@@ -305,7 +300,6 @@ export function createPromptAndPackageSignals(
     connectors$,
     featureSwitches$,
     disabledPaidTools$,
-    plan$,
     framework$,
   } = shared;
   const actor = { orgId: bootstrap.orgId, userId: bootstrap.userId };
@@ -319,7 +313,7 @@ export function createPromptAndPackageSignals(
   const agentPrompt$ = createAgentPrompt(
     featureSwitches$,
     disabledPaidTools$,
-    plan$,
+    bootstrap,
     framework$,
     contextType$,
   );
@@ -397,10 +391,9 @@ export function createPromptAndPackageSignals(
     );
     return {
       runContext: prompts.runContext,
-      titleContext: prompts.titleContext,
       appendedSystemPrompt: prompts.systemPrompt,
       userPrompt: prompts.userPrompt,
-      titlePrompt: combined.userPromptVariables.message ?? "",
+      estimatePrompt: combined.userPromptVariables.message ?? "",
       incompleteRequests: continuation?.userRequests ?? [],
       // createUserPrompt already consumed this memoized member observation.
       userTimezone:

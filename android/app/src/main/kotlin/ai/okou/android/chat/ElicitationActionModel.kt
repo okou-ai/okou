@@ -2,8 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -34,32 +32,6 @@ internal val McpElicitationSchema.inlineChoice: Map.Entry<String, McpElicitation
                 field.kind.options.size <= ElicitationRadioLimit
         }
 
-internal enum class ElicitationReceipt {
-    Loading,
-    Pending,
-    Answered,
-    Unavailable,
-}
-
-internal enum class ElicitationOperation {
-    Reading,
-    Responding,
-}
-
-internal enum class ElicitationProblem {
-    ReadFailed,
-    WriteFailed,
-}
-
-internal data class ElicitationEntry(
-    val receipt: ElicitationReceipt = ElicitationReceipt.Loading,
-    val operation: ElicitationOperation? = null,
-    val problem: ElicitationProblem? = null,
-) {
-    val canRespond: Boolean
-        get() = receipt == ElicitationReceipt.Pending && operation == null
-}
-
 internal data class ElicitationEditor(
     val request: ElicitationActionRequest,
     val draft: Map<String, JsonElement>,
@@ -69,21 +41,20 @@ internal data class ElicitationEditor(
 }
 
 internal data class ElicitationCardState(
-    val entry: ElicitationEntry,
+    val entry: FollowupState,
     val editor: ElicitationEditor?,
 )
 
 class ElicitationActionModel
 internal constructor(
     composer: ChatComposerService,
-    private val featureSwitches: WorkspaceFeatureSwitches,
     private val history: StateFlow<ConversationUiState>,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     scope: CoroutineScope,
 ) {
     private data class State(
-        val entries: Map<ElicitationReceiptKey, ElicitationEntry> = emptyMap(),
+        val entries: Map<ElicitationReceiptKey, FollowupState> = emptyMap(),
         val editor: ElicitationEditor? = null,
     )
 
@@ -95,45 +66,36 @@ internal constructor(
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (retired || !changes.resync) return
-        for (key in cards.visibleKeys) refresh(key)
+        for (key in cards.visibleKeys) reconcileRecorded(key)
     }
 
-    private fun ElicitationEntry.reconciled(recorded: Boolean): ElicitationEntry =
-        if (
-            recorded &&
-                receipt != ElicitationReceipt.Unavailable &&
-                !(receipt == ElicitationReceipt.Loading &&
-                    operation == ElicitationOperation.Reading)
-        ) {
-            copy(receipt = ElicitationReceipt.Answered, problem = null)
-        } else {
-            this
-        }
+    private fun reconcileRecorded(key: ElicitationReceiptKey): Boolean {
+        val entry = effectiveEntry(key)
+        if (entry.isReceipt && entry != state.value.entries[key]) setEntry(key, entry)
+        return entry.isReceipt
+    }
 
     private fun project(
         request: ElicitationActionRequest,
         state: State,
         recorded: FollowupDelivery?,
     ): ElicitationCardState {
-        val rawEntry = state.entries[request.receiptKey] ?: ElicitationEntry()
-        val entry = rawEntry.reconciled(recorded != null)
+        val entry = effectiveEntry(request.receiptKey, state, recorded)
         return ElicitationCardState(
             entry,
-            if (entry.receipt == ElicitationReceipt.Answered) null
+            if (entry.isReceipt) null
             else state.editor?.takeIf { it.request.resourceKey == request.resourceKey },
         )
     }
 
-    private fun isRecorded(key: ElicitationReceiptKey): Boolean =
-        continuation.recorded(key.threadId, key.requestId) != null
-
     private fun effectiveEntry(
         key: ElicitationReceiptKey,
         current: State = state.value,
-    ): ElicitationEntry = (current.entries[key] ?: ElicitationEntry()).reconciled(isRecorded(key))
+        recorded: FollowupDelivery? = continuation.recorded(key.threadId, key.requestId),
+    ): FollowupState = (current.entries[key] ?: FollowupState.Idle).reconcile(recorded)
 
     private fun activeEditor(current: State = state.value): ElicitationEditor? =
-        current.editor?.takeUnless { isRecorded(it.request.receiptKey) }
+        current.editor?.takeUnless { effectiveEntry(it.request.receiptKey, current).isReceipt }
 
     internal fun currentCard(request: ElicitationActionRequest): ElicitationCardState =
         project(request, state.value, continuation.recorded(request.threadId, request.requestId))
@@ -150,22 +112,17 @@ internal constructor(
     internal fun activate(request: ElicitationActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (cards.activate(key)) refresh(key)
+        if (cards.activate(key)) reconcileRecorded(key)
     }
 
     internal fun deactivate(request: ElicitationActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (!cards.deactivate(key)) return
-        if (entry(key).operation == ElicitationOperation.Reading) {
-            cards.cancel(key)
-            update(key) { it.copy(operation = null) }
-        }
-        prune(key)
+        if (cards.deactivate(key)) prune(key)
     }
 
     internal fun open(request: ElicitationActionRequest): Boolean {
-        if (retired || activeEditor() != null || !effectiveEntry(request.receiptKey).canRespond) {
+        if (retired || activeEditor() != null || !effectiveEntry(request.receiptKey).canSend) {
             return false
         }
         val schema = request.payload.schema
@@ -177,7 +134,7 @@ internal constructor(
     }
 
     internal fun dismiss(request: ElicitationActionRequest): Boolean {
-        if (entry(request.receiptKey).operation == ElicitationOperation.Responding) return false
+        if (effectiveEntry(request.receiptKey) == FollowupState.Sending) return false
         closeEditor(request)
         return true
     }
@@ -221,7 +178,7 @@ internal constructor(
     ) {
         if (retired) return
         val key = request.receiptKey
-        if (!effectiveEntry(key).canRespond) return
+        if (!effectiveEntry(key).canSend) return
         val schema = request.payload.schema
         if (schema.fields.isEmpty() || schema.inlineChoice != null) {
             submitDraft(request, currentValues)
@@ -231,7 +188,7 @@ internal constructor(
         mutable.update { current ->
             val editor = activeEditor(current)
             val currentEntry = effectiveEntry(key, current)
-            if (!currentEntry.canRespond || editor?.request?.resourceKey != request.resourceKey) {
+            if (!currentEntry.canSend || editor?.request?.resourceKey != request.resourceKey) {
                 submittedDraft = null
                 current
             } else {
@@ -263,19 +220,13 @@ internal constructor(
         mutable.update { current ->
             val currentEntry = effectiveEntry(request.receiptKey, current)
             val editor = activeEditor(current)
-            if (
-                editor?.request?.resourceKey != request.resourceKey ||
-                    currentEntry.receipt != ElicitationReceipt.Pending ||
-                    currentEntry.operation == ElicitationOperation.Responding
-            ) {
+            if (editor?.request?.resourceKey != request.resourceKey || !currentEntry.canSend) {
                 current
             } else {
                 current.copy(editor = editor.copy(draft = transform(editor.draft)))
             }
         }
     }
-
-    private fun entry(key: ElicitationReceiptKey) = state.value.entries[key] ?: ElicitationEntry()
 
     internal fun closeEditor(request: ElicitationActionRequest) {
         if (retired || state.value.editor?.request?.resourceKey != request.resourceKey) return
@@ -289,12 +240,9 @@ internal constructor(
         ) {
             return
         }
-        val staleEditor = state.value.editor?.request?.receiptKey == key && isRecorded(key)
-        val evicted =
-            cards.keyToEvict(
-                key,
-                retain = effectiveEntry(key).receipt != ElicitationReceipt.Loading,
-            )
+        val staleEditor = state.value.editor?.request?.receiptKey == key
+        if (!staleEditor && key !in state.value.entries) return
+        val evicted = cards.keyToEvict(key, retain = key in state.value.entries)
         if (evicted == null && !staleEditor) return
         mutable.update { current ->
             current.copy(
@@ -306,103 +254,47 @@ internal constructor(
         }
     }
 
-    private fun update(key: ElicitationReceiptKey, change: (ElicitationEntry) -> ElicitationEntry) {
+    private fun setEntry(key: ElicitationReceiptKey, entry: FollowupState) {
         mutable.update {
-            it.copy(entries = it.entries + (key to change(it.entries[key] ?: ElicitationEntry())))
-        }
-    }
-
-    private fun settle(key: ElicitationReceiptKey, receipt: ElicitationReceipt) {
-        mutable.update {
-            val entry = it.entries[key] ?: ElicitationEntry()
             it.copy(
-                entries = it.entries + (key to entry.copy(receipt = receipt, problem = null)),
-                editor = it.editor?.takeUnless { editor -> editor.request.receiptKey == key },
+                entries = it.entries + (key to entry),
+                editor =
+                    it.editor?.takeUnless { editor ->
+                        entry.isReceipt && editor.request.receiptKey == key
+                    },
             )
-        }
-    }
-
-    private fun launchOperation(
-        key: ElicitationReceiptKey,
-        operation: ElicitationOperation,
-        work: suspend CoroutineScope.() -> Unit,
-    ) {
-        if (retired) return
-        cards.launchExclusive(
-            key = key,
-            onStarted = { update(key) { it.copy(operation = operation, problem = null) } },
-            onFinally = {
-                if (!retired) {
-                    update(key) { it.copy(operation = null) }
-                    prune(key)
-                    if (cards.takePending(key) && cards.isVisible(key)) refresh(key)
-                }
-            },
-            work = work,
-        )
-    }
-
-    private suspend fun isEnabled(): Boolean = "mcpFormElicitation" in featureSwitches.read()
-
-    private fun refresh(key: ElicitationReceiptKey) {
-        if (cards.hasJob(key)) {
-            cards.requestPending(key)
-            return
-        }
-        launchOperation(key, ElicitationOperation.Reading) {
-            try {
-                val enabled = readWithBoundedRetry({ cards.isVisible(key) }) { isEnabled() }
-                currentCoroutineContext().ensureActive()
-                if (!enabled) {
-                    settle(key, ElicitationReceipt.Unavailable)
-                } else if (entry(key).receipt == ElicitationReceipt.Answered || isRecorded(key)) {
-                    settle(key, ElicitationReceipt.Answered)
-                } else {
-                    update(key) { it.copy(receipt = ElicitationReceipt.Pending) }
-                }
-            } catch (error: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                readFailed(key, error)
-            }
         }
     }
 
     private fun respond(request: ElicitationActionRequest, response: ElicitationResponse) {
         val key = request.receiptKey
-        if (retired || !effectiveEntry(key).canRespond) return
-        launchOperation(key, ElicitationOperation.Responding) {
-            if (isRecorded(key)) {
-                settle(key, ElicitationReceipt.Answered)
-                return@launchOperation
-            }
+        if (retired || !effectiveEntry(key).canSend) return
+        cards.launchExclusive(
+            key = key,
+            onStarted = { setEntry(key, FollowupState.Sending) },
+            onFinally = {
+                if (!retired) {
+                    if (state.value.entries[key] == FollowupState.Sending) {
+                        setEntry(key, FollowupState.Idle)
+                    }
+                    prune(key)
+                }
+            },
+        ) {
+            if (reconcileRecorded(key)) return@launchExclusive
             val prompt = formatElicitationIntentMessage(request, response)
             try {
                 val delivery = continuation.send(key.threadId, key.requestId, prompt)
-                settle(key, ElicitationReceipt.Answered)
+                setEntry(key, delivery.toFollowupState())
                 if (delivery == FollowupDelivery.Sent) onAccepted(key.threadId)
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
-                if (effectiveEntry(key).receipt == ElicitationReceipt.Answered) {
-                    settle(key, ElicitationReceipt.Answered)
-                } else if (!error.isWorkspaceSessionFailure()) {
-                    update(key) { it.copy(problem = ElicitationProblem.WriteFailed) }
+                if (!reconcileRecorded(key) && !error.isWorkspaceSessionFailure()) {
+                    setEntry(key, FollowupState.Failed)
                 }
                 if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
             }
         }
-    }
-
-    private fun readFailed(key: ElicitationReceiptKey, error: ApiFailure) {
-        if (effectiveEntry(key).receipt == ElicitationReceipt.Answered) {
-            settle(key, ElicitationReceipt.Answered)
-        } else if (!error.isWorkspaceSessionFailure()) {
-            if (error is ApiFailure.Http && error.status in setOf(400, 403, 404)) {
-                settle(key, ElicitationReceipt.Unavailable)
-            } else {
-                update(key) { it.copy(problem = ElicitationProblem.ReadFailed) }
-            }
-        }
-        if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
     }
 
     internal fun clear() {

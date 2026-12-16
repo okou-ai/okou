@@ -117,6 +117,11 @@ jobs:
       - name: Restore native cache
         id: cache
         uses: ./.github/actions/setup-ios-build-cache
+        env: &cache-r2
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         with:
           skip-restore-on-hit: "true"
       - name: Reset oversized inherited compiler history
@@ -129,20 +134,13 @@ jobs:
         run: bash ios/scripts/ci-test.sh prepare
       - name: Save main SwiftPM cache
         id: save-dependencies
-        if: steps.cache.outputs.dependencies-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.dependencies-hit != 'true' || steps.cache.outputs.dependencies-refresh == 'true'
+        uses: ./.github/actions/setup-ios-build-cache/publish
+        env: *cache-r2
         with:
+          name: simulator-dependencies
           path: ${{ steps.cache.outputs.dependencies-path }}
           key: ${{ steps.cache.outputs.dependencies-key }}
-      - name: Verify main SwiftPM cache
-        id: verify-dependencies
-        if: steps.cache.outputs.dependencies-hit != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.cache.outputs.dependencies-path }}
-          key: ${{ steps.cache.outputs.dependencies-key }}
-          lookup-only: true
-          fail-on-cache-miss: true
       - name: Prepare compiler cache
         id: compile
         if: steps.cache.outputs.compilation-hit != 'true'
@@ -153,26 +151,20 @@ jobs:
           vm_stat
       - name: Save main Xcode compilation cache
         id: save-compilation
-        if: steps.cache.outputs.compilation-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.compilation-hit != 'true' || steps.cache.outputs.compilation-refresh == 'true'
+        uses: ./.github/actions/setup-ios-build-cache/publish
+        env: *cache-r2
         with:
+          name: simulator-compilation
           path: ${{ steps.cache.outputs.compilation-path }}
           key: ${{ steps.cache.outputs.compilation-key }}
-      - name: Verify main Xcode compilation cache
-        id: verify-compilation
-        if: steps.cache.outputs.compilation-hit != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.cache.outputs.compilation-path }}
-          key: ${{ steps.cache.outputs.compilation-key }}
-          lookup-only: true
-          fail-on-cache-miss: true
 
       # Use this trusted checkout and the remaining cold-seed budget. No PR
       # artifacts or signing inputs enter a shared Staging compiler cache.
       - name: Check main Staging compilation cache
         id: staging-cache
         uses: ./.github/actions/setup-ios-build-cache
+        env: *cache-r2
         with:
           target: staging
           toolchain-file: ${{ steps.cache.outputs.toolchain-file }}
@@ -188,20 +180,13 @@ jobs:
           bash ios/scripts/build-preview.sh
       - name: Save main Staging compilation cache
         id: save-staging
-        if: steps.staging-cache.outputs.compilation-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.staging-cache.outputs.compilation-hit != 'true' || steps.staging-cache.outputs.compilation-refresh == 'true'
+        uses: ./.github/actions/setup-ios-build-cache/publish
+        env: *cache-r2
         with:
+          name: staging-compilation
           path: ${{ steps.staging-cache.outputs.compilation-path }}
           key: ${{ steps.staging-cache.outputs.compilation-key }}
-      - name: Verify main Staging compilation cache
-        id: verify-staging
-        if: steps.staging-cache.outputs.compilation-hit != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.staging-cache.outputs.compilation-path }}
-          key: ${{ steps.staging-cache.outputs.compilation-key }}
-          lookup-only: true
-          fail-on-cache-miss: true
 
   warm-archive:
     needs: detect
@@ -224,3 +209,9 @@ jobs:
         run: echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
       - name: Refill missing Release archive caches
         uses: ./.github/actions/setup-ios-build-cache/seed-archive
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+        with:
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}

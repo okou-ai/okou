@@ -101,33 +101,6 @@ const TEAMS_BROWSER_CONNECT_PARAM_KEYS = [
   "botName",
 ] as const;
 
-function buildTeamsBrowserConnectUrl(args: {
-  readonly tenantId: string;
-  readonly tenantName?: string | null;
-  readonly teamsUserId?: string | null;
-  readonly teamsAadObjectId?: string | null;
-  readonly teamsUserDisplayName?: string | null;
-  readonly teamsUserPrincipalName?: string | null;
-  readonly teamId?: string | null;
-  readonly teamName?: string | null;
-  readonly serviceUrl?: string | null;
-  readonly conversationId?: string | null;
-  readonly conversationType?: string | null;
-  readonly activityId?: string | null;
-  readonly channelId?: string | null;
-  readonly threadId?: string | null;
-  readonly orgId?: string | null;
-  readonly botName?: string | null;
-}): string {
-  const params = new URLSearchParams({
-    tenantId: args.tenantId,
-  });
-  for (const key of TEAMS_BROWSER_CONNECT_PARAM_KEYS) {
-    setOptionalParam(params, key, args[key]);
-  }
-  return `${env("APP_URL")}${INTEGRATION_SETTINGS_PATHS.teams}?${params.toString()}`;
-}
-
 export function buildTeamsOauthConnectUrl(args: {
   readonly orgId: string;
   readonly userId: string;
@@ -175,8 +148,7 @@ export function buildTeamsConnectUrlForActivity(args: {
     return null;
   }
 
-  return buildTeamsBrowserConnectUrl({
-    tenantId: args.activity.tenantId,
+  const paramValues = {
     tenantName: args.activity.tenantName,
     teamsUserId: args.activity.sender.id,
     teamsAadObjectId: args.activity.sender.aadObjectId,
@@ -192,7 +164,14 @@ export function buildTeamsConnectUrlForActivity(args: {
     threadId: args.activity.threadId,
     orgId: args.installation?.orgId,
     botName: teamsBotDisplayName(args.installation?.botName),
+  };
+  const params = new URLSearchParams({
+    tenantId: args.activity.tenantId,
   });
+  for (const key of TEAMS_BROWSER_CONNECT_PARAM_KEYS) {
+    setOptionalParam(params, key, paramValues[key]);
+  }
+  return `${env("APP_URL")}${INTEGRATION_SETTINGS_PATHS.teams}?${params.toString()}`;
 }
 
 function teamsPermissionStatus(args: {

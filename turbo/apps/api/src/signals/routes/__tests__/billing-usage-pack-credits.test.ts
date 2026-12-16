@@ -80,7 +80,7 @@ describe("GET /api/billing/usage-pack-credits", () => {
         { userId: ws.memberId, usd: 20 },
         { userId: ws.otherId, usd: 50 },
       ],
-      { customerId: `cus_task_${ws.orgId}` },
+      { stripeTransport: "http", customerId: `cus_task_${ws.orgId}` },
     );
 
     const body = await readCredits(ws.memberId, ws.orgId, "org:member");
@@ -108,10 +108,15 @@ describe("GET /api/billing/usage-pack-credits", () => {
   it("billing-usage-pack-credits-005 shows an admin every member's active usage pack balance", async () => {
     const ws = workspace();
     mockNow(new Date("2026-08-10T00:00:00Z"));
-    await purchaseUsagePacks(context, { userId: ws.adminId, orgId: ws.orgId }, [
-      { userId: ws.adminId, usd: 20 },
-      { userId: ws.otherId, usd: 50 },
-    ]);
+    await purchaseUsagePacks(
+      context,
+      { userId: ws.adminId, orgId: ws.orgId },
+      [
+        { userId: ws.adminId, usd: 20 },
+        { userId: ws.otherId, usd: 50 },
+      ],
+      { stripeTransport: "http" },
+    );
 
     const body = await readCredits(ws.adminId, ws.orgId, "org:admin");
 

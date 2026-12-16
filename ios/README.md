@@ -466,7 +466,9 @@ the actual sampling interval is one second at 20 ms. Process enumeration allows
 Sampled compile-script entry, observer launch/readiness and compiler creation
 are separate milestones, so shell/Python startup is visible as well.
 
-`ios-build-cache.yml` refreshes shared caches after iOS changes reach main.
+`ios-build-cache.yml` refreshes shared SwiftPM and Xcode caches in R2 after
+iOS changes reach main. GitHub Actions Cache holds only their verification
+receipts. PRs and merge groups can restore these caches but never publish them.
 Same-repository runs that start `build-test` also refresh the simulator and
 Staging caches, including failed or cancelled builds. Only a merge group that
 reports missing locked sources or no compatible compiler cache requests a

@@ -4,6 +4,7 @@ import { Clock, ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useGet, useSet, useLastResolved } from "ccstate-react";
 import {
+  controlPolicy,
   deviceAccessAllowed,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
@@ -18,7 +19,7 @@ import { formatLocalDateTime } from "../../i18n/format.ts";
 import { ChatComposer } from "./composer.tsx";
 import { FolderDeviceMenu } from "../projects/folder-device-menu.tsx";
 import { useDeviceExpiry } from "./remote-device-directory.tsx";
-import { serviceSummary, consistent } from "./remote-service-permissions.tsx";
+import { serviceSummary } from "./remote-service-permissions.tsx";
 
 function DeviceAccess({ composer }: { readonly composer: ComposerSignals }) {
   const chips = useGet(composer.editor.deviceChips$);
@@ -64,26 +65,26 @@ function AccessRow({
   if (!connection) {
     return null;
   }
-  const mixed = device.services && !consistent(device.services, time);
-  const until = device.services?.[0]?.expiresAt ?? device.accessExpiresAt;
+  const until = device.services
+    ? controlPolicy(device.services, time)?.expiresAt
+    : device.accessExpiresAt;
   const allowed = deviceAccessAllowed(device, time);
-  const status =
-    mixed && device.services
-      ? serviceSummary(device.services, time)
-      : !allowed
-        ? t(($) => {
-            return $.remoteDevices.accessOff;
-          })
-        : until
-          ? t(
-              ($) => {
-                return $.remoteDevices.accessUntil;
-              },
-              { time: formatLocalDateTime(until) },
-            )
-          : t(($) => {
-              return $.remoteDevices.alwaysAllowed;
-            });
+  const status = device.services
+    ? serviceSummary(device.services, time)
+    : !allowed
+      ? t(($) => {
+          return $.remoteDevices.accessOff;
+        })
+      : until
+        ? t(
+            ($) => {
+              return $.remoteDevices.accessUntil;
+            },
+            { time: formatLocalDateTime(until) },
+          )
+        : t(($) => {
+            return $.remoteDevices.alwaysAllowed;
+          });
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
       <Clock size={15} aria-hidden />
@@ -102,7 +103,7 @@ function AccessRow({
             connectionId={connection.id}
           >
             <span className="inline-flex h-7 items-center gap-1 rounded-lg border border-control-border px-2 text-xs text-foreground hover:bg-state-hover">
-              {allowed && until && !mixed
+              {allowed && until
                 ? t(($) => {
                     return $.remoteDevices.extendAccess;
                   })

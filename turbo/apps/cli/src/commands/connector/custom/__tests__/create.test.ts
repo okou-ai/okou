@@ -677,6 +677,14 @@ describe("okou connector custom create", () => {
       customConnectorCommand.commands.map((command) => {
         return command.name();
       }),
-    ).toStrictEqual(["create", "update", "show", "delete", "list", "status"]);
+    ).toStrictEqual([
+      "create",
+      "update",
+      "share",
+      "show",
+      "delete",
+      "list",
+      "status",
+    ]);
   });
 });

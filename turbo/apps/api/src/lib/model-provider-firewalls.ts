@@ -273,6 +273,46 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
   },
 } as const satisfies Record<FirewallSupportedProvider, ExpandedFirewallConfig>;
 
+export const CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME =
+  "model-provider:claude-code-oauth-usage";
+export const CLAUDE_CODE_OAUTH_USAGE_PERMISSION = "claude-code:oauth-usage";
+export const CLAUDE_CODE_OAUTH_USAGE_FIREWALL_CONFIG = {
+  name: CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME,
+  apis: [
+    {
+      base: `${ANTHROPIC_API_BASE}/api/oauth/usage`,
+      auth: {
+        headers: {
+          Authorization: `Bearer \${{ secrets.${MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS["claude-code-oauth-token"].secretName} }}`,
+        },
+      },
+      permissions: [
+        {
+          name: CLAUDE_CODE_OAUTH_USAGE_PERMISSION,
+          description:
+            "Read the Claude Code account's subscription usage snapshot.",
+          rules: ["GET /"],
+        },
+      ],
+    },
+  ],
+  defaultPolicies: {
+    unknownPolicy: "deny",
+    deny: [CLAUDE_CODE_OAUTH_USAGE_PERMISSION],
+  },
+  placeholders: {
+    CLAUDE_CODE_OAUTH_TOKEN:
+      MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
+  },
+} as const satisfies ExpandedFirewallConfig;
+
+export function getRunnerModelProviderFirewalls(): readonly ExpandedFirewallConfig[] {
+  return [
+    ...Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS),
+    CLAUDE_CODE_OAUTH_USAGE_FIREWALL_CONFIG,
+  ];
+}
+
 function isFirewallSupported(
   type: ModelProviderType,
 ): type is FirewallSupportedProvider {

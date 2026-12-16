@@ -1,10 +1,10 @@
 """Bounded MITM JSON passthrough for running-sandbox subscription-usage reads.
 
 Observes exact provider quota/plan endpoints authorized by
-``model-provider:codex-oauth-token`` or ``model-provider:antigravity`` with
-unambiguous account-bound credentials injected by this proxy, and posts a
-bounded best-effort webhook to ``POST /api/webhooks/subscription-usage`` using
-the host-only ``firewallToken``.
+``model-provider:codex-oauth-token``, ``model-provider:antigravity``, or
+``model-provider:claude-code-oauth-usage`` with unambiguous account-bound
+credentials injected by this proxy, and posts a bounded best-effort webhook to
+``POST /api/webhooks/subscription-usage`` using the host-only ``firewallToken``.
 
 MITM performs no provider-specific schema parsing: it decodes up to
 ``MAX_DECODED_BYTES``, validates a UTF-8 JSON object compacting to at most
@@ -24,13 +24,12 @@ from dataclasses import dataclass, field
 
 from mitmproxy import http
 
-import body_decoding
-import content_encoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import platform_api
 import platform_http_transport
 import runtime_url_parsing
+from bounded_body_capture import BoundedBodyCapture
 from logging_utils import log_proxy_entry
 
 MAX_DECODED_BYTES = 64 * 1024
@@ -74,7 +73,7 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             method="GET",
             host="chatgpt.com",
             path="/backend-api/wham/usage",
-            endpoint="usage",
+            endpoint="codex_usage",
             body_statuses=frozenset({_HTTP_STATUS_OK}),
             optional_body_statuses=frozenset(),
             status_only_statuses=frozenset({_HTTP_STATUS_UNAUTHORIZED}),
@@ -89,7 +88,7 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             method="POST",
             host="daily-cloudcode-pa.googleapis.com",
             path="/v1internal:loadCodeAssist",
-            endpoint="load_code_assist",
+            endpoint="antigravity_load_code_assist",
             body_statuses=frozenset({_HTTP_STATUS_OK, _HTTP_STATUS_FORBIDDEN}),
             optional_body_statuses=frozenset({_HTTP_STATUS_FORBIDDEN}),
             status_only_statuses=frozenset(),
@@ -102,10 +101,25 @@ _TARGETS_BY_FIREWALL: dict[str, tuple[_TargetSpec, ...]] = {
             method="POST",
             host="daily-cloudcode-pa.googleapis.com",
             path="/v1internal:retrieveUserQuotaSummary",
-            endpoint="quota_summary",
+            endpoint="antigravity_quota_summary",
             body_statuses=frozenset({_HTTP_STATUS_OK, _HTTP_STATUS_FORBIDDEN}),
             optional_body_statuses=frozenset({_HTTP_STATUS_FORBIDDEN}),
             status_only_statuses=frozenset(),
+        ),
+    ),
+    "model-provider:claude-code-oauth-usage": (
+        _TargetSpec(
+            firewall_name="model-provider:claude-code-oauth-usage",
+            provider_type="claude-code-oauth-token",
+            required_secrets=frozenset({"CLAUDE_CODE_OAUTH_TOKEN"}),
+            require_metadata_map_entries=True,
+            method="GET",
+            host="api.anthropic.com",
+            path="/api/oauth/usage",
+            endpoint="claude_code_usage",
+            body_statuses=frozenset({_HTTP_STATUS_OK}),
+            optional_body_statuses=frozenset(),
+            status_only_statuses=frozenset({_HTTP_STATUS_UNAUTHORIZED, _HTTP_STATUS_FORBIDDEN}),
         ),
     ),
 }
@@ -118,20 +132,12 @@ class _FlowState:
     account_id: str = ""
     firewall_token: str = field(default="", repr=False)
     auth_injected: bool = False
-    stream_started: bool = False
-    stream_finished: bool = False
-    zstd_buffered: bool = False
-    body_invalid: bool = False
-    decoder: body_decoding.StreamDecodeSession | None = None
-    buf: bytearray = field(default_factory=bytearray)
-
-    def invalidate_body(self) -> None:
-        self.body_invalid = True
-        self.buf.clear()
-
-    def clear_buffer(self) -> None:
-        self.buf.clear()
-        self.decoder = None
+    capture: BoundedBodyCapture = field(
+        default_factory=lambda: BoundedBodyCapture(
+            max_raw_bytes=MAX_DECODED_BYTES,
+            max_decoded_bytes=MAX_DECODED_BYTES,
+        )
+    )
 
 
 def _valid_identifier(value: object) -> str | None:
@@ -305,117 +311,6 @@ def confirm_auth_injected(flow: http.HTTPFlow) -> None:
     state.auth_injected = True
 
 
-def _create_body_decoder(state: _FlowState, encoding: str | None) -> bool:
-    def feed_decoded(decoded: bytes) -> None:
-        if state.body_invalid:
-            return
-        if len(state.buf) + len(decoded) > MAX_DECODED_BYTES:
-            state.invalidate_body()
-            return
-        state.buf.extend(decoded)
-
-    decoder = body_decoding.create_stream_decode_session(
-        encoding,
-        feed_decoded,
-        should_continue=lambda: not state.body_invalid,
-    )
-    if decoder is None:
-        state.invalidate_body()
-        return False
-    state.decoder = decoder
-    return True
-
-
-def _finish_decoder(state: _FlowState) -> None:
-    if state.decoder is None or state.body_invalid:
-        return
-    state.decoder.feed(b"")
-    if state.decoder.finish_error() is not None:
-        state.invalidate_body()
-
-
-def _decode_buffered_zstd(raw_bytes: bytes, headers: http.Headers) -> bytes | None:
-    if len(raw_bytes) > MAX_DECODED_BYTES:
-        return None
-    decoded, error = body_decoding.decompress_json_usage_body(
-        raw_bytes,
-        headers,
-        max_output=MAX_DECODED_BYTES,
-    )
-    if error is not None:
-        return None
-    return decoded
-
-
-def _make_stream_observer(
-    state: _FlowState, response: http.Response
-) -> Callable[[bytes], None] | None:
-    if response.status_code not in state.target.body_statuses:
-        return None
-    encoding = content_encoding.read_folded(response.headers)
-    if encoding == "zstd":
-        state.zstd_buffered = True
-
-        def observe_zstd(chunk: bytes) -> None:
-            state.stream_started = True
-            if not chunk:
-                state.stream_finished = True
-                return
-            if state.body_invalid:
-                return
-            if len(state.buf) + len(chunk) > MAX_DECODED_BYTES:
-                state.invalidate_body()
-                return
-            state.buf.extend(chunk)
-
-        return observe_zstd
-
-    if not _create_body_decoder(state, encoding) or state.decoder is None:
-        return None
-
-    decoder = state.decoder
-
-    def observe(chunk: bytes) -> None:
-        state.stream_started = True
-        if not chunk:
-            state.stream_finished = True
-            _finish_decoder(state)
-            return
-        if not state.body_invalid:
-            decoder.feed(chunk)
-
-    return observe
-
-
-def _resolve_decoded_body(state: _FlowState, response: http.Response) -> bytes | None:
-    decoded_bytes: bytes | None = None
-    if not state.stream_started and not state.body_invalid:
-        raw_content = response.raw_content
-        encoding = content_encoding.read_folded(response.headers)
-        if raw_content is None:
-            state.invalidate_body()
-        elif encoding == "zstd":
-            decoded_bytes = _decode_buffered_zstd(raw_content, response.headers)
-            if decoded_bytes is None:
-                state.invalidate_body()
-        elif _create_body_decoder(state, encoding) and state.decoder:
-            state.decoder.feed(raw_content)
-            _finish_decoder(state)
-            decoded_bytes = bytes(state.buf)
-    elif state.zstd_buffered and not state.body_invalid:
-        decoded_bytes = _decode_buffered_zstd(bytes(state.buf), response.headers)
-        if decoded_bytes is None:
-            state.invalidate_body()
-    elif not state.body_invalid:
-        if state.stream_started and not state.stream_finished:
-            _finish_decoder(state)
-        decoded_bytes = bytes(state.buf)
-
-    if state.body_invalid or decoded_bytes is None:
-        return None
-    return decoded_bytes
-
-
 def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | None:
     """Return a bounded stream observer for eligible subscription-usage responses."""
     state = flow.metadata.get(_FLOW_STATE)
@@ -424,7 +319,9 @@ def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | N
     if not _auth_invariants_hold(flow, state):
         release_flow(flow)
         return None
-    return _make_stream_observer(state, flow.response)
+    if flow.response.status_code not in state.target.body_statuses:
+        return None
+    return state.capture.make_observer(flow.response)
 
 
 def _reject_constant(_value: str) -> object:
@@ -508,7 +405,7 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         status_code = flow.response.status_code
         response_body: str | None = None
         if status_code in state.target.body_statuses:
-            decoded_bytes = _resolve_decoded_body(state, flow.response)
+            decoded_bytes = state.capture.finish_bytes(flow.response, completed=True)
             if decoded_bytes is not None:
                 response_body = _compact_json_object(decoded_bytes)
             if response_body is None and status_code not in state.target.optional_body_statuses:
@@ -531,11 +428,11 @@ def finalize_response(flow: http.HTTPFlow) -> None:
             log_path=flow_metadata.proxy_log_path(flow.metadata),
         )
     finally:
-        state.clear_buffer()
+        state.capture.clear()
 
 
 def release_flow(flow: http.HTTPFlow) -> None:
     """Discard in-flight buffers without emitting a false observation."""
     state = flow.metadata.pop(_FLOW_STATE, None)
     if isinstance(state, _FlowState):
-        state.clear_buffer()
+        state.capture.clear()

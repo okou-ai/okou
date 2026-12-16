@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise native cache identity and main-only warm routing without cache writes."""
+"""Exercise iOS cache transport, identity and main-only warming against a local store."""
 
 import ast
 import json
@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from itertools import product
 from pathlib import Path
@@ -45,6 +46,227 @@ def compare_literals(expression):
     if isinstance(comparison.ops[0], ast.NotEq):
         return left != right
     raise ValueError("Unsupported cache-routing comparison")
+
+
+class R2CacheTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.env = os.environ | {
+            "RUNNER_TEMP": temp.name,
+            "GITHUB_OUTPUT": str(self.root / "output"),
+            "GITHUB_REF": "refs/heads/main",
+            "R2_ACCOUNT_ID": "a" * 32,
+            "R2_BUCKET_NAME": "fixture-dev",
+            "AWS_ACCESS_KEY_ID": "fixture-access",
+            "AWS_SECRET_ACCESS_KEY": "fixture-secret",
+            "PATH": f"{temp.name}:{os.environ['PATH']}",
+            "IOS_CACHE_TARGET": "simulator",
+            "SKIP_RESTORE_ON_HIT": "false",
+            "DEPENDENCIES_KEY": "swiftpm-toolchain-lock",
+            "DEPENDENCIES_PATH": str(self.root / "SourcePackages"),
+            "COMPILATION_KEY": "compiler-toolchain-lock-source",
+            "COMPILATION_PREFIX": "compiler-toolchain-",
+            "COMPILATION_PATH": str(self.root / "DerivedData/CompilationCache.noindex"),
+        }
+        # Replace only the S3 boundary. The reader uses real curl with file URLs.
+        aws = self.root / "aws"
+        aws.write_text("""#!/usr/bin/env python3
+import base64, hashlib, json, os, shutil, sys
+from pathlib import Path
+
+args = sys.argv
+root = Path(os.environ["RUNNER_TEMP"]) / "bucket"
+if args[1:3] == ["s3", "presign"]:
+    print((root / args[3].split("/", 3)[3]).as_uri())
+    sys.exit()
+obj = root / args[args.index("--key") + 1]
+if args[2] == "put-object":
+    obj.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(args[args.index("--body") + 1], obj)
+    if os.getenv("FAIL_AFTER_PUT"):
+        sys.exit(os.environ["AWS_SECRET_ACCESS_KEY"])
+    assert base64.b64encode(hashlib.md5(obj.read_bytes()).digest()).decode() == args[args.index("--content-md5") + 1]
+elif args[2] == "get-object":
+    shutil.copyfile(obj, args[-1])
+else:
+    assert args[2] == "head-object"
+print(json.dumps({"ContentLength": obj.stat().st_size, "ETag": hashlib.md5(obj.read_bytes()).hexdigest()}))
+""")
+        aws.chmod(0o755)
+
+    def cache(self, operation, **env):
+        return subprocess.run(
+            ["python3", "-I", ROOT / "ios/scripts/build-cache.py", operation],
+            env=self.env | env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    def publish(self, kind, data="contents", **env):
+        path = self.root / "build" / kind
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "payload").write_text(data)
+        return self.cache(
+            "publish",
+            CACHE_NAME=f"{self.env['IOS_CACHE_TARGET']}-{kind}",
+            CACHE_KEY=self.env[f"{kind.upper()}_KEY"],
+            CACHE_PATH=str(path),
+            **env,
+        )
+
+    def seed(self, *kinds):
+        for kind in kinds:
+            result = self.publish(kind)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def authorize(self, job):
+        steps = yaml(ROOT / ".github/workflows/ios.yml")["jobs"][job]["steps"]
+        subprocess.run(
+            ["bash", "-c", steps[0]["run"]],
+            env=self.env | {"GITHUB_JOB": job},
+            check=True,
+            capture_output=True,
+        )
+        self.env.update(
+            GITHUB_REF="refs/pull/1/merge",
+            AWS_ACCESS_KEY_ID="",
+            AWS_SECRET_ACCESS_KEY="",
+        )
+
+    def restore(self, **env):
+        output = Path(self.env["GITHUB_OUTPUT"])
+        output.write_text("")
+        result = self.cache("restore", **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+    def test_pr_reads_locked_sources_and_a_compatible_compiler_without_credentials(
+        self,
+    ):
+        self.seed("dependencies", "compilation")
+        self.authorize("test-packages")
+        hits = self.restore(COMPILATION_KEY="compiler-toolchain-new-source")
+        self.assertEqual(hits["dependencies-hit"], "true")
+        self.assertEqual(hits["compilation-hit"], "false")
+        self.assertEqual(hits["compilation-matched-key"], self.env["COMPILATION_KEY"])
+        for kind in ("DEPENDENCIES", "COMPILATION"):
+            path = Path(self.env[f"{kind}_PATH"])
+            self.assertEqual((path / "payload").read_text(), "contents")
+
+    def test_mismatched_lock_and_toolchain_stay_cold(self):
+        self.seed("dependencies", "compilation")
+        hits = self.restore(
+            DEPENDENCIES_KEY="swiftpm-toolchain-newlock",
+            COMPILATION_PREFIX="compiler-other-",
+            COMPILATION_KEY="compiler-other-lock-source",
+        )
+        self.assertEqual(hits["dependencies-hit"], "false")
+        self.assertEqual(hits["compilation-matched-key"], "")
+        for name in ("DEPENDENCIES_PATH", "COMPILATION_PATH"):
+            self.assertFalse(Path(self.env[name]).exists())
+
+    def test_warmer_skips_exact_downloads_and_recovers_an_evicted_object(self):
+        self.seed("dependencies", "compilation")
+        self.env["SKIP_RESTORE_ON_HIT"] = "true"
+        self.assertEqual(self.restore()["skipped"], "true")
+        for name in ("DEPENDENCIES_PATH", "COMPILATION_PATH"):
+            self.assertFalse(Path(self.env[name]).exists())
+        next(self.root.glob("bucket/**/simulator-compilation/*.zst")).unlink()
+        hits = self.restore()
+        self.assertEqual(hits["compilation-matched-key"], "")
+        self.assertEqual(hits["dependencies-hit"], "true")
+        self.assertTrue(Path(self.env["DEPENDENCIES_PATH"]).is_dir())
+
+    def test_release_repairs_only_missing_sources(self):
+        self.env["IOS_CACHE_TARGET"] = "archive"
+        self.seed("compilation")
+        hits = self.restore(SKIP_RESTORE_ON_HIT="true")
+        self.assertEqual(hits["dependencies-hit"], "false")
+        self.assertEqual(hits["compilation-hit"], "true")
+        self.assertFalse(Path(self.env["COMPILATION_PATH"]).exists())
+
+    def age(self, kind, days):
+        receipt = self.root / f"ios-r2-{self.env['IOS_CACHE_TARGET']}-{kind}.json"
+        entry = json.loads(receipt.read_text())
+        entry["uploaded"] = int(time.time()) - days * 86400
+        receipt.write_text(json.dumps(entry))
+
+    def test_warmer_renews_only_aging_exact_hits_without_rebuilding(self):
+        self.env.update(IOS_CACHE_TARGET="archive", SKIP_RESTORE_ON_HIT="true")
+        self.seed("dependencies", "compilation")
+        self.age("dependencies", 6)
+        self.age("compilation", 7)
+        hits = self.restore()
+        self.assertEqual(hits["skipped"], "false")
+        self.assertEqual(hits["dependencies-hit"], "true")
+        self.assertEqual(hits["dependencies-refresh"], "false")
+        self.assertEqual(hits["compilation-hit"], "true")
+        self.assertEqual(hits["compilation-refresh"], "true")
+        self.assertFalse(Path(self.env["DEPENDENCIES_PATH"]).exists())
+        result = self.cache(
+            "publish",
+            CACHE_NAME="archive-compilation",
+            CACHE_KEY=self.env["COMPILATION_KEY"],
+            CACHE_PATH=self.env["COMPILATION_PATH"],
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.restore()["skipped"], "true")
+        self.age("dependencies", 10)
+        hits = self.restore()
+        self.assertEqual(hits["dependencies-refresh"], "true")
+        self.assertEqual(hits["compilation-refresh"], "false")
+        path = Path(self.env["DEPENDENCIES_PATH"]) / "payload"
+        self.assertEqual(path.read_text(), "contents")
+
+    def test_aging_seed_is_read_only_for_pr_and_must_pass_integrity_for_renewal(self):
+        self.env.update(IOS_CACHE_TARGET="staging", DEPENDENCIES_KEY="")
+        self.seed("compilation")
+        self.age("compilation", 10)
+        obj = next(self.root.glob("bucket/**/staging-compilation/*.zst"))
+        original = obj.read_bytes()
+        obj.write_bytes(b"x" * len(original))
+        hits = self.restore(SKIP_RESTORE_ON_HIT="true")
+        self.assertEqual(hits["compilation-hit"], "false")
+        self.assertEqual(hits["compilation-refresh"], "false")
+        self.assertFalse(Path(self.env["COMPILATION_PATH"]).exists())
+        obj.write_bytes(original)
+        self.authorize("build-preview")
+        hits = self.restore()
+        self.assertEqual(hits["compilation-hit"], "true")
+        self.assertEqual(hits["compilation-refresh"], "false")
+
+    def test_wrong_digest_leaves_no_partial_checkout(self):
+        self.seed("dependencies", "compilation")
+        obj = next(self.root.glob("bucket/**/simulator-dependencies/*.zst"))
+        obj.write_bytes(b"x" * obj.stat().st_size)
+        self.authorize("build-test")
+        hits = self.restore()
+        self.assertEqual(hits["dependencies-hit"], "false")
+        self.assertFalse(Path(self.env["DEPENDENCIES_PATH"]).exists())
+        self.assertEqual(hits["compilation-hit"], "true")
+
+    def test_interrupted_replacement_keeps_the_last_published_slot_readable(self):
+        self.env.update(IOS_CACHE_TARGET="staging", DEPENDENCIES_KEY="")
+        self.seed("compilation")
+        failed = self.publish("compilation", "new", FAIL_AFTER_PUT="yes")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertNotIn("fixture-secret", failed.stdout + failed.stderr)
+        self.authorize("build-preview")
+        self.assertEqual(self.restore()["compilation-hit"], "true")
+        path = Path(self.env["COMPILATION_PATH"]) / "payload"
+        self.assertEqual(path.read_text(), "contents")
+
+    def test_only_main_can_publish_into_the_development_bucket(self):
+        for env in (
+            {"GITHUB_REF": "refs/pull/1/merge"},
+            {"R2_BUCKET_NAME": "production"},
+        ):
+            with self.subTest(env=env):
+                self.assertNotEqual(self.publish("compilation", **env).returncode, 0)
+                self.assertFalse((self.root / "bucket").exists())
 
 
 class BuildCacheTests(unittest.TestCase):
@@ -279,20 +501,18 @@ class BuildCacheTests(unittest.TestCase):
                 if "if" in step
             }
             for dependencies, compilation, staging in product(
-                ("true", "false", ""), repeat=3
+                ("fresh", "aging", "miss", ""), repeat=3
             ):
-                prepare = dependencies != "true" or compilation != "true"
+                missing = ("miss", "")
+                prepare = dependencies in missing or compilation in missing
                 needed = {
-                    "compile-staging": staging != "true",
-                    "save-staging": staging != "true",
-                    "verify-staging": staging != "true",
-                    "limit-compilation": compilation != "true",
+                    "compile-staging": staging in missing,
+                    "save-staging": staging != "fresh",
+                    "limit-compilation": compilation in missing,
                     "prepare": prepare,
-                    "save-dependencies": dependencies != "true",
-                    "verify-dependencies": dependencies != "true",
-                    "compile": compilation != "true",
-                    "save-compilation": compilation != "true",
-                    "verify-compilation": compilation != "true",
+                    "save-dependencies": dependencies != "fresh",
+                    "compile": compilation in missing,
+                    "save-compilation": compilation != "fresh",
                     "confirm": True,
                 }
                 for role, step in steps.items():
@@ -300,20 +520,24 @@ class BuildCacheTests(unittest.TestCase):
                         step["if"]
                         .replace("inputs.build-log", "''")
                         .replace("!cancelled()", "True == True")
-                        .replace("steps.prepare.outcome", "'success'")
-                        .replace("steps.compile.outcome", "'success'")
-                        .replace(
-                            "steps.staging-cache.outputs.compilation-hit", repr(staging)
-                        )
-                        .replace(
-                            "steps.cache.outputs.dependencies-hit",
-                            repr(dependencies),
-                        )
-                        .replace(
-                            "steps.cache.outputs.compilation-hit", repr(compilation)
-                        )
                     )
-                    self.assertEqual(compare_literals(condition), needed[role])
+                    for phase in ("prepare", "compile"):
+                        outcome = "success" if needed[phase] else "skipped"
+                        condition = condition.replace(
+                            f"steps.{phase}.outcome", repr(outcome)
+                        )
+                    for prefix, state in (
+                        ("steps.cache.outputs.dependencies", dependencies),
+                        ("steps.cache.outputs.compilation", compilation),
+                        ("steps.staging-cache.outputs.compilation", staging),
+                    ):
+                        hit = str(state != "miss").lower() if state else ""
+                        condition = condition.replace(
+                            f"{prefix}-hit", repr(hit)
+                        ).replace(
+                            f"{prefix}-refresh", repr(str(state == "aging").lower())
+                        )
+                    self.assertEqual(compare_literals(condition), needed[role], role)
 
     def test_release_publication_failure_does_not_discard_valid_compilations(self):
         workflow = yaml(ROOT / ".github/workflows/ios-build-cache.yml")
@@ -321,8 +545,8 @@ class BuildCacheTests(unittest.TestCase):
         self.assertLess(
             list(steps).index("save-dependencies"), list(steps).index("compile")
         )
-        self.assertFalse(steps["verify-dependencies"].get("continue-on-error", False))
-        for role in ("compile", "save-compilation", "verify-compilation"):
+        self.assertFalse(steps["save-dependencies"].get("continue-on-error", False))
+        for role in ("compile", "save-compilation"):
             # Without a status check, Actions implicitly requires all prior steps
             # (including dependency publication) to have succeeded.
             condition = steps[role]["if"]
@@ -333,6 +557,7 @@ class BuildCacheTests(unittest.TestCase):
                     .replace("steps.prepare.outcome", repr(prior))
                     .replace("steps.compile.outcome", repr(prior))
                     .replace("steps.cache.outputs.compilation-hit", "''")
+                    .replace("steps.cache.outputs.compilation-refresh", "'false'")
                     .replace("inputs.build-log", "''")
                 )
                 self.assertEqual(compare_literals(ready), prior == "success", role)
@@ -359,8 +584,10 @@ esac
         def build(*args, mutate="false"):
             return subprocess.run(
                 ["bash", ROOT / "ios/scripts/build-archive.sh", *args],
+                check=False,
                 cwd=self.repo,
-                env=self.env | {
+                env=self.env
+                | {
                     "IOS_ARCHIVE_DIR": str(work),
                     "LOCK": str(self.resolved),
                     "MUTATE": mutate,
@@ -376,88 +603,60 @@ esac
         self.assertEqual(build("compile"), 1)
         self.assertEqual(build(), 73)
 
-    def test_cache_lookups_skip_downloads_not_needed_by_the_selected_build(self):
-        inputs = self.action["inputs"]
-        self.assertEqual(inputs["skip-restore-on-hit"]["default"], "false")
-        steps = {
-            step["id"]: step for step in self.action["runs"]["steps"] if "id" in step
-        }
-        for role in ("dependencies", "compilation"):
-            lookup = steps[f"lookup-{role}"]
-            self.assertTrue(lookup["with"]["lookup-only"])
-            self.assertNotIn("restore-keys", lookup["with"])
-        options = ("true", "false")
-        hits = ("true", "false", "")
-        for target, skip, compiler, deps, compiled in product(
-            ("simulator", "archive", "staging"), options, options, hits, hits
-        ):
-            want_sources = target != "staging"
-            want_compiler = compiler == "true"
-            prepare = want_sources and deps != "true"
-            build = want_compiler and compiled != "true"
-            values = {
-                "inputs.target": target,
-                "inputs.skip-restore-on-hit": skip,
-                "inputs.restore-compilation": compiler,
-                "steps.lookup-dependencies.outputs.cache-hit": deps,
-                "steps.lookup-compilation.outputs.cache-hit": compiled,
-            }
-            for role, wanted in (
-                ("dependencies", want_sources),
-                ("compilation", want_compiler),
-            ):
-                condition = steps[role]["if"]
-                for name, value in values.items():
-                    condition = condition.replace(name, repr(value))
-                restore = skip != "true" or build or (
-                    prepare and (role == "dependencies" or target == "simulator")
-                )
-                self.assertEqual(compare_literals(condition), wanted and restore)
-
-    def test_producer_and_restore_paths_and_keys_match(self):
+    def test_writers_and_readers_share_receipt_scope_and_identity(self):
         workflow = yaml(ROOT / ".github/workflows/ios-build-cache.yml")
-        restores = {
-            step["id"]: step
-            for step in self.action["runs"]["steps"]
-            if step.get("id") in ("dependencies", "compilation")
-        }
-        for job_name in ("warm", "warm-archive"):
-            steps = writer_steps(workflow, job_name)
-            roles = (
-                ("dependencies", "compilation", "staging")
-                if job_name == "warm"
-                else ("dependencies", "compilation")
-            )
-            for role in roles:
-                source = "staging-cache" if role == "staging" else "cache"
-                restore = restores["compilation" if role == "staging" else role]
-                save = next(
-                    step
-                    for step in steps
-                    if step.get("id") == f"save-{role}"
+        action = yaml(ROOT / ".github/actions/setup-ios-build-cache/publish/action.yml")
+        save, verify = [s["with"] for s in action["runs"]["steps"] if "uses" in s]
+        self.assertEqual(verify["path"], save["path"])
+        self.assertEqual(verify["key"], save["key"])
+        self.assertTrue(verify["lookup-only"])
+        self.assertTrue(verify["fail-on-cache-miss"])
+        steps = self.action["runs"]["steps"]
+        reader = next(s["env"] for s in steps if s.get("id") == "restore")
+        for job in ("warm", "warm-archive"):
+            for step in writer_steps(workflow, job):
+                if not step.get("id", "").startswith("save-"):
+                    continue
+                inputs = step["with"]
+                source = "staging-cache" if step["id"] == "save-staging" else "cache"
+                target, kind = inputs["name"].split("-")
+                for field in ("key", "path"):
+                    self.assertEqual(
+                        inputs[field].replace(f"steps.{source}.", "steps.identity."),
+                        reader[f"{kind}_{field}".upper()],
+                    )
+                receipt = save["path"].replace("${{ inputs.name }}", inputs["name"])
+                key = save["key"].replace("${{ inputs.name }}", inputs["name"])
+                self.assertTrue(
+                    any(
+                        s["with"]["path"].replace("${{ inputs.target }}", target)
+                        == receipt
+                        and key.startswith(
+                            s["with"]["restore-keys"].replace(
+                                "${{ inputs.target }}", target
+                            )
+                        )
+                        for s in steps
+                        if "uses" in s
+                    )
                 )
-                self.assertEqual(
-                    save["with"]["path"].replace(
-                        f"steps.{source}.outputs.", "steps.identity.outputs."
-                    ),
-                    restore["with"]["path"],
+
+    def test_publication_requires_an_exact_receipt_even_if_the_lookup_exits_zero(self):
+        action = yaml(ROOT / ".github/actions/setup-ios-build-cache/publish/action.yml")
+        lookup, confirm = action["runs"]["steps"][-2:]
+        self.assertTrue(lookup["with"]["lookup-only"])
+        self.assertEqual(
+            confirm["env"]["CACHE_HIT"],
+            "${{ steps." + lookup["id"] + ".outputs.cache-hit }}",
+        )
+        for hit in ("true", "false", ""):
+            with self.subTest(hit=hit):
+                result = subprocess.run(
+                    ["bash", "-e", "-o", "pipefail", "-c", confirm["run"]],
+                    env=self.env | {"CACHE_HIT": hit},
+                    check=False,
                 )
-                self.assertEqual(
-                    save["with"]["key"].replace(
-                        f"steps.{source}.outputs.", "steps.identity.outputs."
-                    ),
-                    restore["with"]["key"],
-                )
-                verify = next(
-                    step
-                    for step in steps
-                    if step.get("id") == f"verify-{role}"
-                )
-                self.assertEqual(verify["with"]["path"], save["with"]["path"])
-                self.assertEqual(verify["with"]["key"], save["with"]["key"])
-                self.assertTrue(verify["with"]["lookup-only"])
-                self.assertTrue(verify["with"]["fail-on-cache-miss"])
-                self.assertNotIn("restore-keys", verify["with"])
+                self.assertEqual(result.returncode == 0, hit == "true")
 
     def test_completion_dispatches_only_main_and_preserves_api_failure(self):
         workflow = yaml(ROOT / ".github/workflows/ios-build-cache.yml")
@@ -573,7 +772,8 @@ esac
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(
-                    output, f"simulator={str(outcome != 'skipped').lower()}\narchive=false\n"
+                    output,
+                    f"simulator={str(outcome != 'skipped').lower()}\narchive=false\n",
                 )
                 self.assertTrue(requested)
         result, output, _ = self.warm_decision(
@@ -632,7 +832,9 @@ esac
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             repair = source == "merge_group" and not (dependencies and compiler)
-            self.assertEqual(output, f"simulator=false\narchive={str(repair).lower()}\n")
+            self.assertEqual(
+                output, f"simulator=false\narchive={str(repair).lower()}\n"
+            )
 
     def test_main_push_and_manual_dispatch_warm_without_reading_pr_jobs(self):
         for event in ("push", "workflow_dispatch"):

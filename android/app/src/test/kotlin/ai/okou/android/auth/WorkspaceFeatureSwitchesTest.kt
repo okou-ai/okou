@@ -1,6 +1,5 @@
 package ai.okou.android.auth
 
-import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.EnabledFeatureSwitches
@@ -8,13 +7,10 @@ import ai.okou.android.api.generated.FeatureSwitches
 import ai.okou.android.api.generated.LabFeatureSwitches
 import ai.okou.android.api.generated.LabFeatureSwitchesItemsItem
 import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
-import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ConversationActionCardStores
 import ai.okou.android.chat.ConversationActionCards
-import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.MailDraftService
-import ai.okou.android.chat.elicitationFixtureRequest
 import ai.okou.android.settings.ConversationSwitches
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsModel
@@ -69,7 +65,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                                 gate.await()
                                 setOf("_debug", "mailBatchSend")
                             }
-                            else -> setOf("mcpFormElicitation")
+                            else -> setOf("futureFeature")
                         }
                     },
                 )
@@ -85,9 +81,9 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             assertEquals(setOf("_debug", "mailBatchSend"), second.await())
             assertEquals(setOf("_debug", "mailBatchSend"), switches.snapshot.value.full)
 
-            assertEquals(setOf("mcpFormElicitation"), switches.read())
+            assertEquals(setOf("futureFeature"), switches.read())
             assertEquals(2, reads.get())
-            assertEquals(setOf("mcpFormElicitation"), switches.snapshot.value.full)
+            assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
         } finally {
             store.clearAndJoin()
             Dispatchers.resetMain()
@@ -167,7 +163,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                                 setOf(
                                     "mailBatchSend",
                                     "usageSubscriptionTokens",
-                                    "mcpFormElicitation",
+                                    "futureFeature",
                                 )
                             }
                             2 -> setOf("mailBatchSend")
@@ -194,14 +190,14 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             val resolved = stale.await()
             assertFalse("mailBatchSend" in resolved)
             assertFalse("usageSubscriptionTokens" in resolved)
-            assertTrue("mcpFormElicitation" in resolved)
+            assertTrue("futureFeature" in resolved)
             assertEquals(false, switches.snapshot.value["mailBatchSend"])
             assertEquals(false, switches.snapshot.value["usageSubscriptionTokens"])
-            assertEquals(true, switches.snapshot.value["mcpFormElicitation"])
+            assertEquals(true, switches.snapshot.value["futureFeature"])
 
             assertEquals(setOf("mailBatchSend"), switches.read())
             assertEquals(true, switches.snapshot.value["mailBatchSend"])
-            assertEquals(false, switches.snapshot.value["mcpFormElicitation"])
+            assertEquals(false, switches.snapshot.value["futureFeature"])
             assertEquals(false, switches.snapshot.value["_debug"])
 
             // Prior local mutations before a later read must not resurrect stale values when
@@ -245,7 +241,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                             else -> {
                                 secondEntered.complete(Unit)
                                 secondRelease.await()
-                                setOf("mailBatchSend", "mcpFormElicitation")
+                                setOf("mailBatchSend", "futureFeature")
                             }
                         }
                     },
@@ -267,8 +263,8 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             assertEquals(false, switches.snapshot.value["mailBatchSend"])
 
             secondRelease.complete(Unit)
-            assertEquals(setOf("mcpFormElicitation"), replacement.await())
-            assertEquals(setOf("mcpFormElicitation"), switches.snapshot.value.full)
+            assertEquals(setOf("futureFeature"), replacement.await())
+            assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
         } finally {
             store.clearAndJoin()
             Dispatchers.resetMain()
@@ -276,18 +272,12 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun sessionModelSharesFeatureSwitchesAcrossSettingsMailAndElicitation() {
+    fun sessionModelSharesFeatureSwitchesAcrossSettingsAndMail() {
         val reads = AtomicInteger()
         val firstReadEntered = CompletableDeferred<Unit>()
         val releaseFirstRead = CompletableDeferred<Unit>()
-        var serverEnabled =
-            setOf("_debug", "mailBatchSend", "mailBounceStatus", "mcpFormElicitation")
+        var serverEnabled = setOf("_debug", "mailBatchSend", "mailBounceStatus")
         check(
-            composerService =
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun observeInput(threadId: String, eventId: String) =
-                        InputObservation(threadId, eventId, null)
-                },
             configure = { resource ->
                 resource.enableMailDrafts()
                 resource.readFeatureSwitches = {
@@ -336,14 +326,11 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             val ready = checkNotNull(model.uiState.value.ready)
             val settings = ready.settings
             val mail = checkNotNull(ready.actionCards?.mailDrafts)
-            val elicitation = checkNotNull(ready.actionCards.elicitationActions)
             assertEquals(0, reads.get())
 
-            val request = elicitationFixtureRequest()
             settings.showConversation(true)
             mail.mountSwitches()
             mail.observeSwitches()
-            elicitation.activate(request)
             firstReadEntered.await()
             runCurrent()
             assertEquals(1, reads.get())
@@ -459,7 +446,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                                 "mailBatchSend",
                                 "mailBounceStatus",
                                 "usageSubscriptionTokens",
-                                "mcpFormElicitation",
+                                "futureFeature",
                             )
                         },
                     )
@@ -528,7 +515,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
 
                 // Changing unrelated switches must not clear mail failure, flip bounce on,
                 // or clear settings unavailable from the earlier full snapshot.
-                switches.markDisabled("mcpFormElicitation")
+                switches.markDisabled("futureFeature")
                 runCurrent()
                 assertTrue(mail.switches.value.failed)
                 assertFalse(mail.switches.value.bounceEnabled)

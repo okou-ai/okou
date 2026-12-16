@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
@@ -34,7 +35,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -66,7 +66,8 @@ internal class OkouNavDisplayTest {
 
     private val backInput = DirectNavigationEventInput()
     private var backStack by mutableStateOf(listOf(0))
-    private var viewport by mutableStateOf(IntSize(300, 240))
+    private var containerWidth by mutableStateOf(300.dp)
+    private var containerHeight by mutableStateOf(240.dp)
     private var label by mutableStateOf("Initial")
     private var pauseOnDrag by mutableStateOf(false)
     private var allowBack by mutableStateOf(true)
@@ -137,7 +138,8 @@ internal class OkouNavDisplayTest {
         backStack = listOf(0, 1)
         compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
 
-        // Normal Pop places the active destination above the exiting page.
+        // Normal Pop keeps the exiting page non-interactive and lets clicks reach the live
+        // destination beneath it immediately.
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle {
@@ -153,9 +155,11 @@ internal class OkouNavDisplayTest {
         }
         assertEquals(1, clicksByPage[0])
         assertEquals(null, clicksByPage[1])
+        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
 
-        // Predictive back commit keeps the exiting page on top, yet shares hits with the active
-        // destination beneath it even if the press starts before the exit finishes and lifts after.
+        // Predictive back commit keeps the exiting page visually on top while letting touches
+        // hit the returning destination beneath it without cancelling if the exit finishes
+        // mid-press.
         backStack = listOf(0, 1)
         compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
         drag(progress = 0.5f)
@@ -315,22 +319,23 @@ internal class OkouNavDisplayTest {
     }
 
     @Test
-    fun viewportChangeSnapsRouteTransitionThenRestoresAnimatedTransitions() {
+    fun containerResizePreservesCleanAnimatedTransitions() {
         render()
         compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
 
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle {
-                viewport = IntSize(600, 400)
+                containerWidth = 360.dp
+                containerHeight = 280.dp
                 backStack = listOf(0, 1)
                 Snapshot.sendApplyNotifications()
             }
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(300)
             compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
             compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
 
-            // Verify subsequent navigation animates once settledViewport has caught up.
+            // Verify subsequent navigation animates cleanly after container resize.
             compose.runOnIdle {
                 backStack = listOf(0)
                 Snapshot.sendApplyNotifications()
@@ -395,8 +400,8 @@ internal class OkouNavDisplayTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            // Mid-Push (0 -> 1): starting predictive back keeps page 1 as foreground and rewinds
-            // cleanly.
+            // Mid-Push (0 -> 1): starting predictive back keeps page 1 as foreground, shrinks it
+            // over a STARTED underlay, and cancels cleanly.
             compose.runOnIdle {
                 backStack = listOf(0, 1)
                 Snapshot.sendApplyNotifications()
@@ -412,7 +417,7 @@ internal class OkouNavDisplayTest {
                 )
                 Snapshot.sendApplyNotifications()
             }
-            compose.mainClock.advanceTimeBy(32)
+            compose.mainClock.advanceTimeBy(64)
             compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
             val midPushDragged = pageBounds("nav-page-1")
             assertTrue(
@@ -434,7 +439,7 @@ internal class OkouNavDisplayTest {
             assertEquals(listOf(0, 1), backStack)
 
             // Mid-Pop (2 -> 1): starting predictive back keeps page 1 as foreground instead of
-            // reverting to exiting page 2, and commits cleanly to page 0.
+            // reverting to exiting page 2, reveals page 0 at STARTED, and commits cleanly to 0.
             compose.runOnIdle {
                 backStack = listOf(0, 1, 2)
                 Snapshot.sendApplyNotifications()
@@ -457,13 +462,14 @@ internal class OkouNavDisplayTest {
                 )
                 Snapshot.sendApplyNotifications()
             }
-            compose.mainClock.advanceTimeBy(32)
+            compose.mainClock.advanceTimeBy(64)
             compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
             val midPopDragged = pageBounds("nav-page-1")
             assertTrue(
                 "Expected page 1 to shrink from $fullBounds during mid-pop back, saw $midPopDragged",
                 midPopDragged.width < fullBounds.width,
             )
+            assertEquals(Lifecycle.State.RESUMED, lifecycles[1])
             compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertExists()
             assertEquals(Lifecycle.State.STARTED, lifecycles[0])
@@ -476,6 +482,7 @@ internal class OkouNavDisplayTest {
             assertEquals(listOf(0), backStack)
             compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
             compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -532,7 +539,6 @@ internal class OkouNavDisplayTest {
                     OkouNavDisplay(
                         backStack = stack,
                         modifier = Modifier.fillMaxSize(),
-                        viewport = viewport,
                         onBack = if (current > 0) ::pop else null,
                         transition = { from, to ->
                             WorkspacePageTransition(
@@ -572,7 +578,6 @@ internal class OkouNavDisplayTest {
                     OkouNavDisplay(
                         backStack = duplicateStack,
                         modifier = Modifier.fillMaxSize(),
-                        viewport = viewport,
                         contentKey = { "shared" },
                         onBack = {
                             navBacks++
@@ -614,6 +619,356 @@ internal class OkouNavDisplayTest {
         compose.onNodeWithTag("dup-page-1").assertIsDisplayed()
     }
 
+    @Test
+    fun nonPrefixPopKeepsExitingPageVisibleOnBetweenFrameAndDraggedPredictiveCommits() {
+        var step by mutableIntStateOf(2)
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                val stack =
+                    when (step) {
+                        2 -> listOf(1, 2)
+                        1 -> listOf(0, 1)
+                        else -> listOf(-1, 0)
+                    }
+                Box(Modifier.size(300.dp, 240.dp).background(Color.White).testTag("non-prefix")) {
+                    OkouNavDisplay(
+                        backStack = stack,
+                        modifier = Modifier.fillMaxSize(),
+                        onBack = if (step > 0) ({ step = (step - 1).coerceAtLeast(0) }) else null,
+                        transition = { from, to ->
+                            WorkspacePageTransition(
+                                if (to > from) WorkspacePageDirection.Push
+                                else WorkspacePageDirection.Pop,
+                            )
+                        },
+                    ) { page ->
+                        val color =
+                            when (page) {
+                                0 -> Color.Green
+                                1 -> Color.Red
+                                else -> Color.Blue
+                            }
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(color)
+                                .testTag("non-prefix-page-$page"),
+                        ) {
+                            Text("Non-prefix $page")
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
+        compose.onNodeWithTag("non-prefix-page-2").assertIsDisplayed()
+
+        fun samplePixel(xFraction: Float, yFraction: Float = 0.5f): Color {
+            val frame = compose.onNodeWithTag("non-prefix").captureToImage().toPixelMap()
+            return frame[(frame.width * xFraction).toInt(), (frame.height * yFraction).toInt()]
+        }
+
+        // Between-frame predictive release on a non-prefix pop ([1, 2] -> [0, 1]) falls back to
+        // standard exit/enter timing so the opaque target does not occlude the exiting page.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                backInput.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f),
+                )
+                backInput.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("non-prefix-page-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeByFrame()
+            val midExitCenter = samplePixel(0.5f)
+            assertTrue(
+                "Expected exiting blue page to remain visible mid-exit, saw $midExitCenter",
+                midExitCenter.blue > 0.7f && midExitCenter.red < 0.5f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("non-prefix-page-1").assertIsDisplayed()
+            compose.onNodeWithTag("non-prefix-page-2", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Color.Red, samplePixel(0.5f))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        // A rendered interactive drag on the same non-prefix pop already placed the target below
+        // the exiting page in NavDisplay zIndices, so release keeps the shrinking page on top.
+        compose.runOnIdle { step = 2 }
+        compose.onNodeWithTag("non-prefix-page-2").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                backInput.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.6f),
+                )
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(64)
+            compose.runOnIdle {
+                backInput.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("non-prefix-page-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            val edge = samplePixel(0.02f)
+            val center = samplePixel(0.5f)
+            assertTrue(
+                "Expected red underlay at edge, saw $edge",
+                edge.red > 0.75f && edge.blue < 0.1f,
+            )
+            assertEquals(Color.Blue, center)
+            // Interrupting mid-exit with a between-frame non-prefix pop ([0, 1] -> [-1, 0]) must
+            // not reuse the prior drag's seeked state for the unseeked target scene.
+            compose.runOnIdle {
+                backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                backInput.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f),
+                )
+                backInput.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("non-prefix-page-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeByFrame()
+            // Page 2 is vertically scaled inside [~4%, ~96%] while exiting page 1 slides
+            // horizontally only, so bottom-center isolates exiting page 1 from both page 2 and
+            // page 1's rightward exit shift.
+            val chainedMidExitBottom = samplePixel(0.5f, 0.98f)
+            val chainedMidExitCenter = samplePixel(0.5f)
+            assertTrue(
+                "Expected exiting red page to remain visible at bottom edge, " +
+                    "saw $chainedMidExitBottom",
+                chainedMidExitBottom.red > 0.7f && chainedMidExitBottom.green < 0.5f,
+            )
+            assertTrue(
+                "Expected unseeked green target not to occlude center mid-exit, " +
+                    "saw $chainedMidExitCenter",
+                chainedMidExitCenter.green < 0.5f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("non-prefix-page-0").assertIsDisplayed()
+            compose.onNodeWithTag("non-prefix-page-1", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithTag("non-prefix-page-2", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Color.Green, samplePixel(0.5f))
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun nonPredictiveNavigationDuringRewindClearsStaleDragState() {
+        render()
+        backStack = listOf(0, 1)
+        compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+
+        drag(progress = 0.6f)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backCancelled()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+
+            // Non-predictive Push mid-rewind must clear drag-tracking state even before settling.
+            compose.runOnIdle {
+                backStack = listOf(0, 1, 2)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithTag("nav-page-2").assertIsDisplayed()
+
+            // Popping back to page 1 mid-push must not revive page 0 as a STARTED underlay.
+            compose.runOnIdle {
+                backStack = listOf(0, 1)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+            val page0Mounted =
+                compose
+                    .onAllNodesWithTag("nav-page-0", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            if (page0Mounted) {
+                assertEquals(Lifecycle.State.CREATED, lifecycles[0])
+            }
+
+            // Advance past page 2's 90ms exit and well into page 1's 90ms..250ms fade-in while
+            // keeping page 1 unsettled (page 2 still mounted in transition), then perform a
+            // programmatic non-drag Pop 1 -> 0; it must use standard exit/enter timing rather than
+            // the stale predictive pop scale-out with EnterTransition.None.
+            compose.mainClock.advanceTimeBy(176)
+            compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertExists()
+            compose.runOnIdle {
+                backStack = listOf(0)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("nav-page-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
+            compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
+            val frame = compose.onNodeWithTag("nav-container").captureToImage().toPixelMap()
+            val bottomCenter = frame[(frame.width * 0.5f).toInt(), (frame.height * 0.99f).toInt()]
+            assertTrue(
+                "Expected standard non-scaled exit of blue page 1 over hidden red page 0, " +
+                    "saw $bottomCenter",
+                bottomCenter.blue > 0.7f && bottomCenter.red < 0.5f && bottomCenter.green < 0.5f,
+            )
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
+        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(Lifecycle.State.RESUMED, lifecycles[0])
+    }
+
+    @Test
+    fun cancelledRewindToReusedSceneKeyRespectsInstantAndPushTransitions() {
+        var stack by mutableStateOf(listOf("detail:c1", "hub:c1"))
+        val routeLifecycles = mutableMapOf<String, Lifecycle.State>()
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                Box(Modifier.size(300.dp, 240.dp).testTag("rewind-reused-container")) {
+                    OkouNavDisplay(
+                        backStack = stack,
+                        modifier = Modifier.fillMaxSize(),
+                        contentKey = { route ->
+                            if (route.startsWith("hub:") || route.startsWith("start:")) "list"
+                            else "detail"
+                        },
+                        onBack =
+                            if (stack.size > 1) {
+                                { stack = stack.dropLast(1) }
+                            } else {
+                                null
+                            },
+                        transition = { from, to ->
+                            when {
+                                from == "hub:c1" && to == "detail:c1" ->
+                                    WorkspacePageTransition(WorkspacePageDirection.Pop)
+                                from == "hub:c1" && to == "detail:c2" -> null
+                                from == "detail:c2" && to == "start:c2" ->
+                                    WorkspacePageTransition(WorkspacePageDirection.Pop)
+                                from == "detail:c2" && to == "hub:c2" ->
+                                    WorkspacePageTransition(WorkspacePageDirection.Push)
+                                from == "hub:c2" && to == "detail:c2" ->
+                                    WorkspacePageTransition(WorkspacePageDirection.Pop)
+                                else -> null
+                            }
+                        },
+                    ) { route ->
+                        val owner = LocalLifecycleOwner.current
+                        DisposableEffect(owner, route) {
+                            routeLifecycles[route] = owner.lifecycle.currentState
+                            val observer = LifecycleEventObserver { _, _ ->
+                                routeLifecycles[route] = owner.lifecycle.currentState
+                            }
+                            owner.lifecycle.addObserver(observer)
+                            onDispose { owner.lifecycle.removeObserver(observer) }
+                        }
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(
+                                    if (route.startsWith("hub:")) Color.Blue else Color.Red,
+                                )
+                                .testTag("reused-$route"),
+                        ) {
+                            Text(route)
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
+        compose.onNodeWithTag("reused-hub:c1").assertIsDisplayed()
+
+        // 1) Cancelled back drag on hub:c1 (seeking "detail" / detail:c1) followed mid-rewind by
+        // an instant (null) switch to detail:c2 (same "detail" scene key) must snap immediately
+        // instead of playing a predictive-pop exit of hub:c1 over detail:c2.
+        drag(progress = 0.6f)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backCancelled()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("reused-detail:c1", useUnmergedTree = true).assertExists()
+
+            compose.runOnIdle {
+                stack = listOf("start:c2", "detail:c2")
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("reused-detail:c2").assertIsDisplayed()
+            compose.onNodeWithTag("reused-hub:c1", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Lifecycle.State.RESUMED, routeLifecycles["detail:c2"])
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+
+        // 2) Cancelled back drag on detail:c2 (seeking "list" / start:c2) followed mid-rewind by a
+        // forward Push to hub:c2 (same "list" scene key) must reset the seeked rewind instead of
+        // playing a backwards predictive-pop exit of detail:c2 over hub:c2.
+        drag(progress = 0.6f)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backCancelled()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("reused-start:c2", useUnmergedTree = true).assertExists()
+
+            compose.runOnIdle {
+                stack = listOf("detail:c2", "hub:c2")
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(32)
+            compose.onNodeWithTag("reused-hub:c2").assertIsDisplayed()
+            compose.onNodeWithTag("reused-detail:c2", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(Lifecycle.State.RESUMED, routeLifecycles["hub:c2"])
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+
+        // 3) A genuine predictive-back commit on the reused scene keys still finishes its exit.
+        drag(progress = 0.6f)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("reused-detail:c2").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("reused-hub:c2", useUnmergedTree = true).assertExists()
+            assertEquals(listOf("detail:c2"), stack)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("reused-detail:c2").assertIsDisplayed()
+        compose.onNodeWithTag("reused-hub:c2", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(Lifecycle.State.RESUMED, routeLifecycles["detail:c2"])
+    }
+
     private fun pageBounds(tag: String) =
         compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
@@ -621,11 +976,10 @@ internal class OkouNavDisplayTest {
         compose.setContent {
             MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
                 BackHandler { outerBacks++ }
-                Box(Modifier.size(300.dp, 240.dp)) {
+                Box(Modifier.size(containerWidth, containerHeight).testTag("nav-container")) {
                     OkouNavDisplay(
                         backStack = backStack,
                         modifier = Modifier.fillMaxSize(),
-                        viewport = viewport,
                         onBack =
                             if (allowBack && backStack.size > 1) {
                                 { backStack = backStack.dropLast(1) }

@@ -14,6 +14,79 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1304.0](https://github.com/okou-ai/okou/compare/app-v0.1303.0...app-v0.1304.0) (2026-12-16)
+
+
+### Features
+
+* **app:** toggle image generation from the composer model picker ([#56929](https://github.com/okou-ai/okou/issues/56929)) ([e4b5e42](https://github.com/okou-ai/okou/commit/e4b5e4297b02d81111b9bd78875f443e7b6c6a96))
+* **computer:** simplify agent access menus on web and macos ([#56927](https://github.com/okou-ai/okou/issues/56927)) ([6a245cd](https://github.com/okou-ai/okou/commit/6a245cd2d019440445591c6932bec8c6d8ce39de))
+* roll out mcp form elicitation and retire its feature switch ([#56923](https://github.com/okou-ai/okou/issues/56923)) ([af5df38](https://github.com/okou-ai/okou/commit/af5df385b2b7f37330d113602d2e6b8860657dd8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.978.0
+    * @okouai/ui bumped to 1.30.10
+
+## [0.1303.0](https://github.com/okou-ai/okou/compare/app-v0.1302.0...app-v0.1303.0) (2026-12-16)
+
+
+### Features
+
+* let members create and share custom connectors ([#56883](https://github.com/okou-ai/okou/issues/56883)) ([6e3d7a4](https://github.com/okou-ai/okou/commit/6e3d7a4fc6629e50444620a95366f9a45bf07377))
+
+
+### Bug Fixes
+
+* **app:** reveal custom connector icon removal on hover ([#56862](https://github.com/okou-ai/okou/issues/56862)) ([796db13](https://github.com/okou-ai/okou/commit/796db13977dbe89144cca5850618df49633479de))
+* render linux remote desktop cursors locally ([#56882](https://github.com/okou-ai/okou/issues/56882)) ([537a530](https://github.com/okou-ai/okou/commit/537a53012542646fdce90ad91e911798622516ec))
+* skip archived projects when moving sidebar projects ([#56904](https://github.com/okou-ai/okou/issues/56904)) ([2ca0bf0](https://github.com/okou-ai/okou/commit/2ca0bf0fe1410edb8ebca91315bf51debf9627aa))
+
+
+### Refactoring
+
+* remove whatsapp integration feature switch ([#56903](https://github.com/okou-ai/okou/issues/56903)) ([c4abd57](https://github.com/okou-ai/okou/commit/c4abd5704e48d605308a57971388ade18314bab4))
+* rename the live progress switch for all agents ([#56893](https://github.com/okou-ai/okou/issues/56893)) ([2f03766](https://github.com/okou-ai/okou/commit/2f037668b6b78f1b6ec751ee8ad5049beda3254e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.53.0
+    * @okouai/core bumped to 8.977.0
+    * @okouai/ui bumped to 1.30.9
+
+## [0.1302.0](https://github.com/okou-ai/okou/compare/app-v0.1301.2...app-v0.1302.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add mediterranean presentation template ([#56678](https://github.com/okou-ai/okou/issues/56678)) ([a7f05f3](https://github.com/okou-ai/okou/commit/a7f05f3abc6955727db8e2133e99a6804ab47492))
+
+
+### Bug Fixes
+
+* **app:** deduplicate folded remote approvals by action id ([#56847](https://github.com/okou-ai/okou/issues/56847)) ([97eacb9](https://github.com/okou-ai/okou/commit/97eacb94e337a74a23d8d8ed429dac20a242866f))
+* **app:** sync the chat bottom button when scrolling over html previews ([#56880](https://github.com/okou-ai/okou/issues/56880)) ([b589c85](https://github.com/okou-ai/okou/commit/b589c85036e282346777c69bf32d3fb0d08f1d0a))
+
+
+### Refactoring
+
+* eliminate redundant signal wrappers, forwarding layers, and fix G03 connector card refetch ([#56858](https://github.com/okou-ai/okou/issues/56858)) ([39f4c2f](https://github.com/okou-ai/okou/commit/39f4c2f5feac1eb2d15db1e94ca7c1839ea4f41f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.52.0
+    * @okouai/core bumped to 8.976.0
+    * @okouai/ui bumped to 1.30.8
+
 ## [0.1301.2](https://github.com/okou-ai/okou/compare/app-v0.1301.1...app-v0.1301.2) (2026-12-16)
 
 

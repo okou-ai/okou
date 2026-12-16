@@ -122,7 +122,7 @@ fn check_program(report: &mut Report, job: &str, cli: &std::path::Path) {
         report.lines.retain(|line| !line.starts_with("NEXT "));
         report.issue(
             "LaunchAgent",
-            "macOS attributes permissions to the CLI. Run okou-node install with your original options, then reload the LaunchAgent when idle and run okou-node doctor --fix.",
+            "macOS attributes permissions to the CLI. When idle, run okou-node install with your original options to reload the LaunchAgent, then run okou-node doctor --fix.",
         );
     }
 }

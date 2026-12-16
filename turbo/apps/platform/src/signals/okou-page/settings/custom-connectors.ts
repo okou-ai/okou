@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../external/feature-switch.ts";
 import { reverify$ } from "../../reverification.ts";
 import { command, computed, state } from "ccstate";
 import {
@@ -51,6 +53,23 @@ import { isOrgAdmin$ } from "../../org.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
 
 const internalReload$ = state(0);
+export const canCreateCustomConnector$ = computed(async (get) => {
+  return (
+    (await get(isOrgAdmin$)) ||
+    (await get(featureSwitches$))[FeatureSwitchKey.CustomConnectorSharing]
+  );
+});
+export function canEditCustomConnector(
+  connector: CustomConnectorResponse,
+  admin: boolean,
+) {
+  if (connector.definitionReadOnly) {
+    return false;
+  }
+  return connector.access
+    ? connector.access.owner || connector.access.mode === "editor"
+    : admin && !isIntegrationManagedCustomConnector(connector);
+}
 
 export type CustomConnectorAuthMethodType =
   "none" | "api" | "automatic" | "oauth2";
@@ -264,50 +283,6 @@ interface CustomConnectorAuthorizationArgs {
   readonly account: CustomConnectorAccountMutationIntent;
 }
 
-const startCustomConnectorAuthorization$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly id: string;
-      readonly account: PlatformConnectorAccountMutationIntent;
-    },
-    signal: AbortSignal,
-  ) => {
-    await set(reverify$, signal);
-    const client = get(apiClient$)(customConnectorOAuth2Contract, {
-      apiBase: "api",
-    });
-    const result = await accept(
-      client.start({
-        params: { id: args.id },
-        body: { account: args.account },
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-      {
-        expectedErrors: {
-          400: Object.values(
-            CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES,
-          ).filter((code) => {
-            return (
-              code !==
-              CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE
-            );
-          }),
-          502: [
-            CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE,
-          ],
-        },
-      },
-    );
-    return {
-      ...result,
-      body: startCustomConnectorOAuth2ResponseSchema.parse(result.body),
-    };
-  },
-);
-
 function openCustomConnectorAuthorizationWindow(signal: AbortSignal) {
   const authWindow = window.open(
     "about:blank",
@@ -372,17 +347,42 @@ const authorizeCustomConnector$ = command(
         signal,
       );
       signal.throwIfAborted();
-      const result = await set(
-        startCustomConnectorAuthorization$,
-        { id: args.id, account },
+      await set(reverify$, signal);
+      const result = await accept(
+        createClient(customConnectorOAuth2Contract, {
+          apiBase: "api",
+        }).start({
+          params: { id: args.id },
+          body: { account },
+          fetchOptions: { signal },
+        }),
+        [200],
         signal,
+        {
+          expectedErrors: {
+            400: Object.values(
+              CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES,
+            ).filter((code) => {
+              return (
+                code !==
+                CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE
+              );
+            }),
+            502: [
+              CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE,
+            ],
+          },
+        },
+      );
+      const startResult = startCustomConnectorOAuth2ResponseSchema.parse(
+        result.body,
       );
       signal.throwIfAborted();
-      if (result.body.result === "authorization") {
-        authWindow.location.href = result.body.authorizationUrl;
+      if (startResult.result === "authorization") {
+        authWindow.location.href = startResult.authorizationUrl;
         navigated = true;
       }
-      return { startResult: result.body, account };
+      return { startResult, account };
     };
     const { startResult, account } = await launch().finally(() => {
       if (!navigated) {
@@ -497,9 +497,57 @@ type DialogState =
   | { kind: "none" }
   | { kind: "create" }
   | { kind: "edit"; connector: CustomConnectorResponse }
+  | { kind: "share"; connector: CustomConnectorResponse; mode: AccessMode }
   | { kind: "delete"; connector: CustomConnectorResponse };
 
+type AccessMode = NonNullable<CustomConnectorResponse["access"]>["mode"];
 const internalDialog$ = state<DialogState>({ kind: "none" });
+export const openCustomConnectorShare$ = command(
+  ({ set }, connector: CustomConnectorResponse) => {
+    if (connector.access?.owner) {
+      set(internalDialog$, {
+        kind: "share",
+        connector,
+        mode: connector.access.mode,
+      });
+    }
+  },
+);
+export const changeCustomConnectorAccess$ = command(
+  ({ get, set }, mode: AccessMode) => {
+    const dialog = get(internalDialog$);
+    if (dialog.kind === "share" && dialog.connector.access?.owner) {
+      set(internalDialog$, { ...dialog, mode });
+    }
+  },
+);
+export const saveCustomConnectorAccess$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const dialog = get(internalDialog$);
+    if (
+      dialog.kind !== "share" ||
+      !dialog.connector.access?.owner ||
+      dialog.connector.access.mode === dialog.mode
+    ) {
+      return;
+    }
+    await accept(
+      get(apiClient$)(customConnectorByIdContract).share({
+        params: { id: dialog.connector.id },
+        body: { mode: dialog.mode },
+        fetchOptions: { signal },
+      }),
+      [204],
+    );
+    signal.throwIfAborted();
+    set(finishCustomConnectorMutation$, {
+      dialog,
+      toastMessage: i18n.t(($) => {
+        return $.connectors.custom.sharing.saved;
+      }),
+    });
+  },
+);
 const internalEditConfirmation$ = state<{
   readonly connector: CustomConnectorResponse;
   readonly body: UpdateCustomConnectorBody;
@@ -581,7 +629,7 @@ export const openLinkedCustomConnector$ = command(
     const dialog = get(internalDialog$);
     const admin = await get(isOrgAdmin$);
     signal.throwIfAborted();
-    if (!admin) {
+    if (!admin && !(await get(canCreateCustomConnector$))) {
       return;
     }
     const connectors = await get(customConnectors$);
@@ -595,7 +643,7 @@ export const openLinkedCustomConnector$ = command(
     const connector = connectors.find((item) => {
       return item.id === id;
     });
-    if (connector) {
+    if (connector && canEditCustomConnector(connector, admin)) {
       set(openCustomConnectorEditDialog$, connector);
     } else {
       toast.error(

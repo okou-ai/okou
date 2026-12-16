@@ -6,7 +6,7 @@ import {
   ProjectComputer,
   deviceLink,
 } from "../okou-page/remote-device-directory.tsx";
-import { ServiceDialogContent } from "../okou-page/remote-service-permissions.tsx";
+import { ServiceChoices } from "../okou-page/remote-service-permissions.tsx";
 import {
   projectIndicatorStates$,
   type ProjectIndicatorState,
@@ -33,8 +33,9 @@ import {
 import {
   Button,
   buttonVariants,
-  Dialog,
-  DialogTrigger,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -47,8 +48,8 @@ import {
 } from "@okouai/ui";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import {
-  projects$,
   setProjectArchived$,
+  unarchivedProjects$,
 } from "../../signals/projects/projects.ts";
 import {
   projectReorderEnabled$,
@@ -130,7 +131,7 @@ function ProjectFoldMenuItem({
 function ProjectMoveMenuItems({ project }: { project: Project }) {
   const { t } = useTranslation();
   const enabled = useGet(projectReorderEnabled$);
-  const projects = useGet(projects$);
+  const projects = useGet(unarchivedProjects$);
   const [moving, move] = useLoadableSet(stepProject$);
   const signal = useGet(pageSignal$);
   if (!enabled) {
@@ -201,12 +202,7 @@ export function ProjectMenuPopup({
 function LocalProjectMenu(props: ProjectPopupProps) {
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = projectDevice(devices, props.project.connectionId);
-  return (
-    <Dialog>
-      <ProjectMenuContent {...props} device={device} />
-      {device?.services && <ServiceDialogContent device={device} />}
-    </Dialog>
-  );
+  return <ProjectMenuContent {...props} device={device} />;
 }
 
 function ProjectPermissionsItem({
@@ -226,13 +222,14 @@ function ProjectPermissionsItem({
   return (
     <>
       {device.services ? (
-        <DialogTrigger
-          nativeButton={false}
-          role="menuitem"
-          render={<DropdownMenuItem disabled={!device.services.length} />}
-        >
-          {label}
-        </DialogTrigger>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger disabled={!device.services.length}>
+            {label}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-64">
+            <ServiceChoices device={device} />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
       ) : (
         <DropdownMenuItem
           render={

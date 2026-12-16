@@ -90,7 +90,7 @@
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
       let graph = CCState.Store()
       self.graph = graph
-      let featureSwitches = SidebarFeatureSwitches(enabled: ["mailBatchSend", "mcpFormElicitation"])
+      let featureSwitches = SidebarFeatureSwitches(enabled: ["mailBatchSend"])
       let confirmedSwitches = CCState.State(
         WorkspaceFeatureSwitches.Confirmed(switches: featureSwitches, revision: 1))
       let switchesComputed = Computed { try $0(confirmedSwitches) }

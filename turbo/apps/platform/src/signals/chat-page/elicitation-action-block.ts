@@ -1,5 +1,4 @@
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   MCP_ELICITATION_PATH_PREFIX,
   formatElicitationIntentMessage,
@@ -16,7 +15,6 @@ import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   type CardInputReceipts,
   runChatActionCallback$,
@@ -42,9 +40,6 @@ export interface ElicitationActionDescriptor {
 
 export type ElicitationCardReceiptState =
   "pending" | "submitted" | "unavailable";
-export const mcpFormElicitationEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.McpFormElicitation];
-});
 export type ElicitationInFlightAction = McpElicitationAction | null;
 
 export interface ElicitationActionSignals extends ElicitationActionDescriptor {
@@ -224,9 +219,6 @@ export function createElicitationActionSignals(
     async (get): Promise<ElicitationCardReceiptState> => {
       const answered = get(submitted$) || get(answeredInTranscript$);
       const client = get(apiClient$);
-      if (!(await get(mcpFormElicitationEnabled$))) {
-        return "unavailable";
-      }
       if (answered) {
         return "submitted";
       }
@@ -245,13 +237,10 @@ export function createElicitationActionSignals(
 
   const performSendOutcome$ = command(
     async (
-      { get, set },
+      { set },
       result: McpElicitationResult,
       signal: AbortSignal,
     ): Promise<void> => {
-      if (!(await get(mcpFormElicitationEnabled$))) {
-        return;
-      }
       signal.throwIfAborted();
 
       const callbackPrompt = formatElicitationIntentMessage({

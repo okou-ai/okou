@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.44.0...guest-contracts-v0.45.0) (2026-12-16)
+
+
+### Features
+
+* collect claude code subscription usage in sandbox ([#56803](https://github.com/okou-ai/okou/issues/56803)) ([46b48aa](https://github.com/okou-ai/okou/commit/46b48aa8afe28d209206aa19a5b0ddfc9ff38437))
+
 ## [0.44.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.43.1...guest-contracts-v0.44.0) (2026-12-15)
 
 

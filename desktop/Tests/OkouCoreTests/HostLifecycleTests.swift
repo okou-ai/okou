@@ -1350,7 +1350,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
         connection.replyData(try! JSONEncoder().encode(RemoteDeviceDirectory(devices: [device])), status: 200)
       } else if path == "/api/remote-devices/mac/service-access" {
         XCTAssertEqual(connection.request.httpMethod, "PUT")
-        XCTAssertEqual(connection.body, .object(["service": .string("fs"), "action": .string("deny")]))
+        XCTAssertEqual(connection.body, .object(["service": .string("control"), "action": .string("deny")]))
         saved.finish()
         connection.replyData(Data(), status: 204)
       } else if path.hasSuffix("/stop") {
@@ -1367,7 +1367,7 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
       })
     await runtime.start()
     await fulfillment(of: [loaded], timeout: 3)
-    let updated = try await runtime.updateAccess(.service(.fs, .deny))
+    let updated = try await runtime.updateAccess(.service(.control, .deny))
     XCTAssertEqual(updated.services?.map(\.action), [.allow, .deny])
     await runtime.stop()
   }

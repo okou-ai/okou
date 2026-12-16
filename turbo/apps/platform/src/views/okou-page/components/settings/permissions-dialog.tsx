@@ -240,7 +240,9 @@ export function permissionDurationLabel({
   );
 }
 
-function allowDurationMenuLabel(option: UserPermissionGrantExpiresIn): string {
+export function allowDurationMenuLabel(
+  option: UserPermissionGrantExpiresIn,
+): string {
   switch (option) {
     case "1h": {
       return i18n.t(($) => {

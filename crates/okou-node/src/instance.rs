@@ -1,7 +1,7 @@
 //! One standalone runtime per config. A leftover file is never proof of life.
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ pub enum Instance {
     Service,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Identity {
     pub name: String,
     pub enrollment: [u8; 32],
@@ -38,7 +38,20 @@ impl Identity {
     }
 }
 
+// The original record was just Identity. Old readers ignore the added field.
+#[derive(Serialize, Deserialize)]
+struct Runtime {
+    #[serde(flatten)]
+    identity: Identity,
+    version: Option<String>,
+}
+
 pub struct Status {
+    // Keep this inode allocated for the entire restart check, including
+    // when a service manager launches several short-lived processes.
+    _record: File,
+    pub generation: u64,
+    pub version: Option<String>,
     pub identity: Identity,
     pub instance: Instance,
     pub connected: bool,
@@ -77,7 +90,13 @@ impl RunningNode {
         let mut pending = tempfile::NamedTempFile::new_in(parent)?;
         // Only the first byte changes after publication.
         pending.write_all(&[instance.state(false)])?;
-        serde_json::to_writer(&mut pending, identity)?;
+        serde_json::to_writer(
+            &mut pending,
+            &Runtime {
+                identity: identity.clone(),
+                version: Some(crate::config::NODE_VERSION.to_owned()),
+            },
+        )?;
         pending.as_file().try_lock().map_err(io::Error::from)?;
         let file = pending.persist(config.with_added_extension("run"))?;
         Ok(Self {
@@ -126,9 +145,53 @@ pub fn status(config: &Path) -> io::Result<Option<Status>> {
         b's' | b'S' => Instance::Service,
         _ => return Err(io::Error::other("Invalid node runtime status")),
     };
+    let generation = file.metadata()?.ino();
+    let runtime: Runtime = serde_json::from_reader(&file)?;
     Ok(Some(Status {
-        identity: serde_json::from_reader(file)?,
+        _record: file,
+        generation,
+        version: runtime.version,
+        identity: runtime.identity,
         instance,
         connected: state.is_ascii_uppercase(),
     }))
+}
+
+/// A restart can return before the previous process has released its lock.
+pub async fn wait_connected(
+    config: &Path,
+    identity: &Identity,
+    previous: Option<&Status>,
+    version: &str,
+) -> io::Result<()> {
+    use tokio::time::{Duration, Instant, sleep};
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let state =
+            status(config)?.filter(|s| previous.is_none_or(|old| old.generation != s.generation));
+        if let Some(s) = &state {
+            if s.instance != Instance::Service || s.identity != *identity {
+                return Err(io::Error::other(
+                    "Unexpected node identity after service restart",
+                ));
+            }
+            if s.version.as_deref() != Some(version) {
+                return Err(io::Error::other(format!(
+                    "Expected service version {version}, found {}",
+                    s.version.as_deref().unwrap_or("unknown")
+                )));
+            }
+            if s.connected {
+                return Ok(());
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::other(if state.is_some() {
+                "Service running but not connected after 30s"
+            } else {
+                "New service did not report running after 30s"
+            }));
+        }
+        sleep(Duration::from_millis(200)).await;
+    }
 }

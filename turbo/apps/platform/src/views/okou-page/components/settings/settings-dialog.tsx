@@ -51,16 +51,16 @@ import { BillingSection } from "./sections/billing-section.tsx";
 import { ChatSection } from "./sections/chat-section.tsx";
 import { CreditBalanceSection } from "./sections/credit-balance-section.tsx";
 import { DebugSection } from "./sections/debug-section.tsx";
-import { GeneralSection } from "./sections/general-section.tsx";
-import { InvoicesSection } from "./sections/invoices-section.tsx";
-import { ModelSection } from "./sections/model-section.tsx";
 import { ToolsSection } from "./sections/paid-tools-section.tsx";
-import { PeopleSection } from "./sections/people-section.tsx";
 import { PreferenceSection } from "./sections/preference-section.tsx";
 import { WalletSection } from "./sections/wallet-section.tsx";
 import { UsageRecordsSection } from "./sections/usage-records-section.tsx";
 import { MyOkouSection } from "./sections/my-okou-section.tsx";
 import { AuditHistorySection } from "../../../audit-page/audit-history-page.tsx";
+import { OrgGeneralTab } from "../org-manage/org-general-tab.tsx";
+import { OrgInvoicesTab } from "../org-manage/org-invoices-tab.tsx";
+import { OrgMembersTab } from "../org-manage/org-members-tab.tsx";
+import { PersonalProvidersTab } from "../preferences/personal-providers-tab.tsx";
 
 type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
@@ -80,24 +80,22 @@ const SECTION_CONFIG = {
   "my-okou": { Component: MyOkouSection, icon: UserRound },
   chat: { Component: ChatSection, icon: MessageCircle },
   tools: { Component: ToolsSection, icon: Wrench },
-  model: { Component: ModelSection, icon: Cpu },
+  model: { Component: PersonalProvidersTab, icon: Cpu },
   debug: { Component: DebugSection, icon: Bug },
-  general: { Component: GeneralSection, icon: Building },
-  people: { Component: PeopleSection, icon: Users },
-  billing: {
-    Component: () => {
-      return <BillingSection />;
-    },
-    icon: CreditCard,
-  },
+  general: { Component: OrgGeneralTab, icon: Building },
+  people: { Component: OrgMembersTab, icon: Users },
+  billing: { Component: BillingSection, icon: CreditCard },
   usage: { Component: CreditBalanceSection, icon: Coins },
   "usage-records": { Component: UsageRecordsSection, icon: History },
-  invoices: { Component: InvoicesSection, icon: ReceiptText },
+  invoices: { Component: OrgInvoicesTab, icon: ReceiptText },
   wallet: { Component: WalletSection, icon: Wallet },
   "access-history": { Component: AuditHistorySection, icon: ShieldCheck },
 } as const satisfies Record<
   SettingsSection,
-  { readonly Component: () => ReactNode; readonly icon: NavIcon }
+  {
+    readonly Component: (props: Record<string, never>) => ReactNode;
+    readonly icon: NavIcon;
+  }
 >;
 
 const STATIC_SECTION_META = {

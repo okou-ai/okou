@@ -162,41 +162,13 @@ const loadSnapshotHeads$ = command(
 );
 
 /**
- * The newest visible event at or below a committed sequence position. A
- * sequence position is allocated in the same statement as its event, so every
- * event up to it is committed; an id conflict can still leave a gap at the tip.
- */
-const latestEventAtOrBelow$ = command(
-  async (
-    { get },
-    scope: ScopeKey,
-    seqId: number,
-  ): Promise<{ readonly id: string; readonly seqId: number } | undefined> => {
-    const db = get(db$);
-    const [event] = await db
-      .select({ id: chatThreadEvents.id, seqId: chatThreadEvents.seqId })
-      .from(chatThreadEvents)
-      .where(
-        and(
-          eq(chatThreadEvents.userId, scope.userId),
-          eq(chatThreadEvents.orgId, scope.orgId),
-          lte(chatThreadEvents.seqId, seqId),
-        ),
-      )
-      .orderBy(desc(chatThreadEvents.seqId))
-      .limit(1);
-    return event;
-  },
-);
-
-/**
  * A scope needs a new snapshot when it has a visible event past its position
  * or still has the retired inline payload. A sequence that only advanced over
  * an id-conflict gap needs nothing.
  */
 const toCandidate$ = command(
   async (
-    { set },
+    { get },
     scope: ScopeKey,
     lastSeqId: number,
     previous: SnapshotHead | undefined,
@@ -206,7 +178,18 @@ const toCandidate$ = command(
     if (hasObject && lastSeqId <= covered) {
       return null;
     }
-    const latest = await set(latestEventAtOrBelow$, scope, lastSeqId);
+    const [latest] = await get(db$)
+      .select({ id: chatThreadEvents.id, seqId: chatThreadEvents.seqId })
+      .from(chatThreadEvents)
+      .where(
+        and(
+          eq(chatThreadEvents.userId, scope.userId),
+          eq(chatThreadEvents.orgId, scope.orgId),
+          lte(chatThreadEvents.seqId, lastSeqId),
+        ),
+      )
+      .orderBy(desc(chatThreadEvents.seqId))
+      .limit(1);
     if (hasObject && (latest === undefined || latest.seqId <= covered)) {
       return null;
     }

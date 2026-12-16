@@ -23,7 +23,6 @@ import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.displayName
 import ai.okou.android.chat.sourceLink
-import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
@@ -50,7 +49,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,9 +112,9 @@ internal fun ChatArtifactResources(
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
     onOpenWorkflow: ((String, String) -> Unit)?,
-    viewport: IntSize = currentWindowSizeDp(),
     handleRootBack: Boolean = true,
     chatReturn: ArtifactChatReturnChannel? = null,
+    retainedPreviewVisit: ArtifactPreviewVisit? = null,
 ) {
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
     val state by
@@ -138,8 +136,11 @@ internal fun ChatArtifactResources(
                 failure == ArtifactCatalogFailure.Missing -> failure
             else -> null
         }
+    val interactive = LocalDestinationInteractive.current
     val selected = page.selectedId.takeIf { unavailable == null }
-    val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
+    val gallery =
+        (if (interactive) model.previewVisit else retainedPreviewVisit ?: model.previewVisit)
+            ?.takeIf { it.initialLink == selected }
     val refreshAnnouncements = remember(model, query) { PaneReadAnnouncements() }
     val references = history.transcript?.resources.takeIf { unavailable == null }
     val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
@@ -221,7 +222,6 @@ internal fun ChatArtifactResources(
     OkouNavDisplay<ResourcesPage>(
         backStack = backStack,
         modifier = Modifier.fillMaxSize(),
-        viewport = viewport,
         // Opening-kind metadata chooses motion without changing the preview's state identity.
         contentKey = { if (it is ResourcesPage.Preview) it.id else it },
         onBack = if (showingPreview) ::back else null,
@@ -265,6 +265,7 @@ internal fun ChatArtifactResources(
                     scopeTitle = stringResource(R.string.chat_resources),
                     openingMode = entry.openingMode,
                     chatReturn = chatReturn,
+                    retainedPreviewVisit = retainedPreviewVisit,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(

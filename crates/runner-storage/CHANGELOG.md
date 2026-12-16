@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.43](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.42...runner-storage-v0.13.43) (2026-12-16)
+
+
+### Performance Improvements
+
+* **runner-storage:** optimize foreground decoded cache batch lookup ([#56886](https://github.com/okou-ai/okou/issues/56886)) ([74b71b7](https://github.com/okou-ai/okou/commit/74b71b75926a964b9846e81ca47c099e8db838e3))
+
+## [0.13.42](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.41...runner-storage-v0.13.42) (2026-12-16)
+
 ## [0.13.41](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.40...runner-storage-v0.13.41) (2026-12-15)
 
 ## [0.13.40](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.39...runner-storage-v0.13.40) (2026-12-15)

@@ -51,7 +51,7 @@ pub fn render_systemd_unit(opts: &InstallOptions) -> io::Result<String> {
 // A LaunchAgent defaults to Aqua, which is unavailable on an SSH-only Mac.
 #[derive(Clone, Copy)]
 pub struct LaunchdSession {
-    session_type: &'static str,
+    pub(crate) session_type: &'static str,
     pub domain: &'static str,
 }
 
@@ -157,6 +157,10 @@ pub struct ServiceFile {
     pub name: &'static str,
 }
 
+pub fn default_config(home: &Path, path: &Path) -> bool {
+    path == home.join(".config/okou/node.json") || path == home.join(".config/okou/gateway.json")
+}
+
 pub fn service_file(home: &Path) -> io::Result<ServiceFile> {
     // Reuse an installed service. A lookup error must not create a second daemon.
     #[cfg(target_os = "macos")]
@@ -186,6 +190,34 @@ pub fn service_file(home: &Path) -> io::Result<ServiceFile> {
     Ok(current)
 }
 
+impl ServiceFile {
+    /// A second installation (for example a private test node) must never
+    /// restart the user's default service.
+    pub(crate) fn uses(&self, exe: &Path) -> io::Result<bool> {
+        let definition = fs::read_to_string(&self.path)?;
+        #[cfg(not(target_os = "macos"))]
+        return Ok(definition.lines().any(|line| {
+            line.starts_with(&format!(
+                "ExecStart={} run ",
+                systemd_quote(&exe.to_string_lossy())
+            ))
+        }));
+        #[cfg(target_os = "macos")]
+        {
+            let host = exe.with_file_name("Okou Node.app/Contents/MacOS/okou-node");
+            let first = definition
+                .split_once("<key>ProgramArguments</key>")
+                .and_then(|(_, rest)| rest.split_once("<string>"))
+                .and_then(|(_, rest)| rest.split_once("</string>"))
+                .map(|(program, _)| program);
+            // Only the canonical sibling refreshes the signed app (see
+            // mac_bundle::service_executable). A renamed CLI is independent.
+            let matches = |path: &Path| first == Some(xml_escape(&path.to_string_lossy()).as_str());
+            Ok(matches(exe) || (exe.ends_with("okou-node") && matches(&host)))
+        }
+    }
+}
+
 pub fn install_user_service(
     service: &ServiceFile,
     #[cfg(target_os = "macos")] home: &Path,
@@ -204,16 +236,11 @@ pub fn install_user_service(
     #[cfg(not(target_os = "macos"))]
     let content = render_systemd_unit(opts)?;
 
-    fs::write(&service.path, content)
-}
-
-pub fn uninstall_user_service(home: &Path) -> io::Result<Option<PathBuf>> {
-    let path = service_file(home)?.path;
-    match fs::remove_file(&path) {
-        Ok(()) => Ok(Some(path)),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err),
-    }
+    let mut staged =
+        tempfile::NamedTempFile::new_in(service.path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    std::io::Write::write_all(&mut staged, content.as_bytes())?;
+    staged.persist(&service.path).map_err(|e| e.error)?;
+    Ok(())
 }
 
 fn systemd_quote(value: &str) -> String {
@@ -224,7 +251,7 @@ fn systemd_quote(value: &str) -> String {
     format!("\"{escaped}\"")
 }
 
-fn xml_escape(value: &str) -> String {
+pub(crate) fn xml_escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -236,6 +263,31 @@ fn xml_escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn service_ownership_matches_the_exact_install_path() {
+        let home = tempfile::tempdir().unwrap();
+        let exe = home.path().join("a & b/okou-node");
+        let service = service_file(home.path()).unwrap();
+        install_user_service(
+            &service,
+            #[cfg(target_os = "macos")]
+            home.path(),
+            &InstallOptions {
+                #[cfg(target_os = "macos")]
+                executable: exe.with_file_name("Okou Node.app/Contents/MacOS/okou-node"),
+                #[cfg(not(target_os = "macos"))]
+                executable: exe.clone(),
+                host_name: Some("private".into()),
+            },
+            #[cfg(target_os = "macos")]
+            LaunchdSession::from_manager_name("Aqua").unwrap(),
+        )
+        .unwrap();
+        assert!(service.uses(&exe).unwrap());
+        assert!(!service.uses(&exe.with_file_name("okou-node-test")).unwrap());
+        assert!(!service.uses(&home.path().join("test/okou-node")).unwrap());
+    }
 
     #[test]
     fn renders_systemd_and_launchd_files() {

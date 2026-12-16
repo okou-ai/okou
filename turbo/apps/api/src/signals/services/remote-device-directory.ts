@@ -294,36 +294,6 @@ function directoryDevice(
   };
 }
 
-const inspectHost$ = command(
-  async (
-    { set },
-    host: Pick<
-      typeof computerUseHosts.$inferSelect,
-      keyof typeof hostAvailabilityFields
-    >,
-    signal: AbortSignal,
-  ): Promise<Pick<RemoteDeviceDirectoryItem, "status" | "ablyLatencyMs">> => {
-    const result = await settle(
-      set(computerUseHostAvailability$, host, nowDate(), signal),
-      signal,
-    );
-    if (!result.ok) {
-      // An unavailable presence provider must not make a host look offline.
-      if (
-        result.error instanceof HTTPException &&
-        result.error.status === 503
-      ) {
-        return {};
-      }
-      throw result.error;
-    }
-    return {
-      status: result.value.online ? "online" : "offline",
-      ablyLatencyMs: result.value.ablyLatencyMs,
-    };
-  },
-);
-
 function directoryFields(table: Connection, includeStatus: boolean) {
   return {
     ...connectionFields(table),
@@ -405,9 +375,26 @@ export const readRemoteDeviceDirectory$ = command(
         });
         // Each availability check revalidates host authority through the database.
         if (requested && host) {
-          const status = await set(inspectHost$, host, signal);
+          const result = await settle(
+            set(computerUseHostAvailability$, host, nowDate(), signal),
+            signal,
+          );
           signal.throwIfAborted();
-          devices.push({ ...device, ...status });
+          // An unavailable presence provider must not make a host look offline.
+          if (result.ok) {
+            devices.push({
+              ...device,
+              status: result.value.online ? "online" : "offline",
+              ablyLatencyMs: result.value.ablyLatencyMs,
+            });
+          } else if (
+            result.error instanceof HTTPException &&
+            result.error.status === 503
+          ) {
+            devices.push(device);
+          } else {
+            throw result.error;
+          }
         } else {
           devices.push(device);
         }

@@ -67,6 +67,7 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { readExecutionContentBundle } from "./helpers/execution-content-bundle";
 import { createRouteMocks } from "./helpers/route-test";
+import { postCreditPurchaseInvoicePaid } from "./helpers/stripe-billing-webhook";
 import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 
 type DispatchEnvelope = zInfer<typeof runnerDispatchEnvelopeSchema>;
@@ -1142,7 +1143,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-008 uses the executing member's paid tool preferences for a shared agent",
+    "run-lifecycle-runner-context.bdd-008 restores the executing member's paid tool preferences after a shared workspace top-up",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -1157,8 +1158,38 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         setPaidTool(colleague, "scrape", true),
       ]);
 
+      if (!colleague.orgId) {
+        throw new Error("Expected a workspace actor");
+      }
+      expect((await runs.readBillingStatus(colleague)).credits).toBe(0);
+      expect((await runs.readUsagePackCredits(colleague)).totalCredits).toBe(0);
+      const first = await setup.launchChatRun(colleague, {
+        prompt: "Research without credits",
+        model: CLAUDE_MODEL,
+      });
+      const env = first.execution.platformEnvironment;
+      expect(
+        [...parseDisabledPaidTools(env[DISABLED_PAID_TOOLS_ENV_VAR])].sort(),
+      ).toStrictEqual(["image-generation", "scrape", "web-search"]);
+      expect(env[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR]).toBe("true");
+      expect(first.execution.appendSystemPrompt).not.toContain(
+        "okou data tools",
+      );
+      expect(first.execution.appendSystemPrompt).not.toContain(
+        "# Built-in image model",
+      );
+      const settings = await accept(
+        paidToolsApi.get({ headers: SESSION_HEADERS }),
+        [200],
+      );
+      expect(settings.body.disabledTools).toStrictEqual(["scrape"]);
+
+      await postCreditPurchaseInvoicePaid(context.signal, {
+        orgId: colleague.orgId,
+        credits: 1000,
+      });
       const launched = await setup.launchChatRun(colleague, {
-        prompt: "Colleague run in shared workspace",
+        prompt: "Colleague run after adding credits",
         model: CLAUDE_MODEL,
       });
 
@@ -1167,6 +1198,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
           launched.execution.platformEnvironment[DISABLED_PAID_TOOLS_ENV_VAR],
         ),
       ).toStrictEqual(["scrape"]);
+      expect(launched.execution.appendSystemPrompt).toContain(
+        "# Built-in image model",
+      );
       expect(launched.execution.appendSystemPrompt ?? "").toContain(
         "okou data tools --family web-search",
       );
@@ -1184,11 +1218,11 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         model: CLAUDE_MODEL,
       });
       expect(
-        firstRun.execution.featureFlags?.[FeatureSwitchKey.CodexLiveProgress],
+        firstRun.execution.featureFlags?.[FeatureSwitchKey.AgentLiveProgress],
       ).toBeUndefined();
 
       await setFeatureSwitches(setup.actor, {
-        [FeatureSwitchKey.CodexLiveProgress]: true,
+        [FeatureSwitchKey.AgentLiveProgress]: true,
       });
 
       const secondRun = await setup.launchChatRun(setup.actor, {
@@ -1196,7 +1230,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         model: CLAUDE_MODEL,
       });
       expect(
-        secondRun.execution.featureFlags?.[FeatureSwitchKey.CodexLiveProgress],
+        secondRun.execution.featureFlags?.[FeatureSwitchKey.AgentLiveProgress],
       ).toBeTruthy();
     },
   );

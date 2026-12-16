@@ -66,6 +66,24 @@ function installExecutionBoundaries() {
   mockOptionalEnv("OPENROUTER_API_KEY", undefined);
 }
 
+async function setupFeedOwner() {
+  const owner = bdd.user();
+  if (!owner.orgId) {
+    throw new Error("Expected org-scoped owner");
+  }
+  const [runnerGroup] = await Promise.all([
+    runsApi.configureRunnerGroup(),
+    runsApi.grantProEntitlement(owner),
+  ]);
+  bdd.acceptStorageWrites();
+  installExecutionBoundaries();
+  onTestFinished(async () => {
+    await cleanupDispatchedRuns(owner, runnerGroup);
+    clearMockNow();
+  });
+  return owner;
+}
+
 async function cleanupDispatchedRuns(
   actor: ApiTestUser,
   runnerGroup: string,
@@ -156,19 +174,7 @@ describe("recurring automation auto-disable platform feed events", () => {
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(new Date(FIXED_TIME_ISO));
-      const { actor: owner } = await workflowsBdd.setupWorkflowOrg({
-        tier: "pro",
-      });
-      if (!owner.orgId) {
-        throw new Error("Expected org-scoped owner");
-      }
-      installExecutionBoundaries();
-      const runnerGroup = await runsApi.configureRunnerGroup();
-
-      onTestFinished(async () => {
-        await cleanupDispatchedRuns(owner, runnerGroup);
-        clearMockNow();
-      });
+      const owner = await setupFeedOwner();
       const workflowName = `cron-feed-${randomUUID().slice(0, 8)}`;
       const workflowId = await workflowsBdd.createWorkflow(owner, {
         name: workflowName,
@@ -325,19 +331,7 @@ describe("recurring automation auto-disable platform feed events", () => {
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(new Date(FIXED_TIME_ISO));
-      const { actor: owner } = await workflowsBdd.setupWorkflowOrg({
-        tier: "pro",
-      });
-      if (!owner.orgId) {
-        throw new Error("Expected org-scoped owner");
-      }
-      installExecutionBoundaries();
-      const runnerGroup = await runsApi.configureRunnerGroup();
-
-      onTestFinished(async () => {
-        await cleanupDispatchedRuns(owner, runnerGroup);
-        clearMockNow();
-      });
+      const owner = await setupFeedOwner();
       const workflowName = `loop-feed-${randomUUID().slice(0, 8)}`;
       const workflowDescription = "Syncs metrics every minute";
       const workflowId = await workflowsBdd.createWorkflow(owner, {
@@ -527,19 +521,7 @@ describe("recurring automation auto-disable platform feed events", () => {
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(new Date(FIXED_TIME_ISO));
-      const { actor: owner } = await workflowsBdd.setupWorkflowOrg({
-        tier: "pro",
-      });
-      if (!owner.orgId) {
-        throw new Error("Expected org-scoped owner");
-      }
-      installExecutionBoundaries();
-      const runnerGroup = await runsApi.configureRunnerGroup();
-
-      onTestFinished(async () => {
-        await cleanupDispatchedRuns(owner, runnerGroup);
-        clearMockNow();
-      });
+      const owner = await setupFeedOwner();
       const workflowName = `sys-updates-${randomUUID().slice(0, 8)}`;
       const workflowDescription = "Checks queue latency";
       const workflowId = await workflowsBdd.createWorkflow(owner, {
@@ -666,16 +648,7 @@ describe("recurring automation auto-disable platform feed events", () => {
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(new Date(FIXED_TIME_ISO));
-      const { actor: owner } = await workflowsBdd.setupWorkflowOrg({
-        tier: "pro",
-      });
-      installExecutionBoundaries();
-      const runnerGroup = await runsApi.configureRunnerGroup();
-
-      onTestFinished(async () => {
-        await cleanupDispatchedRuns(owner, runnerGroup);
-        clearMockNow();
-      });
+      const owner = await setupFeedOwner();
       const workflowId = await workflowsBdd.createWorkflow(owner, {
         name: `manual-disable-${randomUUID().slice(0, 8)}`,
         visibility: "private",

@@ -1,3 +1,5 @@
+import { stripeGet } from "./helpers/stripe-requests";
+import { deliverSignedStripeEvent } from "./helpers/signed-stripe-event";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
@@ -27,7 +29,7 @@ function nowSeconds(): number {
 }
 
 /** A workspace whose admin holds an active paid Pro Plan through Stripe. */
-async function proWorkspace() {
+async function proWorkspace(transport: "http" | "sdk" = "sdk") {
   const admin = bdd.user();
   await bdd.bootstrapLimitedFreeOnboarding(admin);
   const webhooks = createWebhookCallbackApi(context);
@@ -36,25 +38,44 @@ async function proWorkspace() {
   // #52077: the workspace already owns its Stripe customer.
   const customerId = apiTestStripeCustomerId(admin.orgId ?? "");
   const subscriptionId = stripeId("sub");
-  context.mocks.stripe.customers.retrieve.mockResolvedValue({
-    id: customerId,
-    metadata: { orgId: admin.orgId },
-  });
+  const customer = { id: customerId, metadata: { orgId: admin.orgId } };
+  if (transport === "http") {
+    stripeGet(`customers/${customerId}`, customer);
+    stripeGet("subscriptions", { data: [], has_more: false });
+    for (const id of [
+      "price_bdd_pro",
+      "price_bdd_concurrency",
+      RETIRED_PRICE,
+    ]) {
+      stripeGet(`prices/${id}`, {
+        id,
+        active: true,
+        currency: "usd",
+        unit_amount: 4200,
+        type: "recurring",
+        recurring: { interval: "month", interval_count: 1 },
+        product: { id: stripeId("prod"), object: "product", metadata: {} },
+      });
+    }
+  } else {
+    context.mocks.stripe.customers.retrieve.mockResolvedValue(customer);
+  }
 
   async function deliver(
     type: string,
     object: StripeObject,
     status: 200 | 500 = 200,
   ) {
-    const response = await webhooks.postStripeEvent(
-      {
-        id: stripeId("evt"),
-        type,
-        created: nowSeconds(),
-        data: { object },
-      },
-      [status],
-    );
+    const event = {
+      id: stripeId("evt"),
+      type,
+      created: nowSeconds(),
+      data: { object },
+    };
+    const response =
+      transport === "http"
+        ? await deliverSignedStripeEvent(context.signal, event, status)
+        : await webhooks.postStripeEvent(event, [status]);
     await flushWaitUntilForTest();
     return response.status;
   }
@@ -96,6 +117,7 @@ async function proWorkspace() {
     deliver,
     readStatus,
     subscriptionCalls,
+    transport,
   };
 }
 
@@ -291,16 +313,20 @@ function mixedPlanInvoice(
       }),
     },
   };
-  context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(subscription);
-  context.mocks.stripe.prices.retrieve.mockImplementation((priceId) => {
-    if (priceId === RETIRED_PRICE && options.retiredPriceLookup) {
-      return options.retiredPriceLookup();
-    }
-    return Promise.resolve({
-      id: priceId,
-      product: { id: stripeId("prod"), object: "product", metadata: {} },
+  if (workspace.transport === "http") {
+    stripeGet(`subscriptions/${workspace.subscriptionId}`, subscription);
+  } else {
+    context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(subscription);
+    context.mocks.stripe.prices.retrieve.mockImplementation((priceId) => {
+      if (priceId === RETIRED_PRICE && options.retiredPriceLookup) {
+        return options.retiredPriceLookup();
+      }
+      return Promise.resolve({
+        id: priceId,
+        product: { id: stripeId("prod"), object: "product", metadata: {} },
+      });
     });
-  });
+  }
   const invoice = {
     id: stripeId("in"),
     customer: workspace.customerId,
@@ -673,7 +699,12 @@ describe("Stripe billing purpose isolation", () => {
   it("settles a normal Plan renewal and its concurrency item with a registered one-time credit price on the invoice", async () => {
     const price = "price_mixed_single_credit";
     mockEnv("OKOU_PRICE_CREDIT_SINGLE", price);
-    const workspace = await proWorkspace();
+    const workspace = await proWorkspace("http");
+    stripeGet(`prices/${price}`, {
+      id: price,
+      type: "one_time",
+      product: { id: stripeId("prod"), metadata: {} },
+    });
     const { invoice, planEnd } = mixedPlanInvoice(workspace, {});
     const renewal = {
       ...invoice,

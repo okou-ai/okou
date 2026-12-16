@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.153.0](https://github.com/okou-ai/okou/compare/android-v0.152.1...android-v0.153.0) (2026-12-16)
+
+
+### Features
+
+* roll out mcp form elicitation and retire its feature switch ([#56923](https://github.com/okou-ai/okou/issues/56923)) ([af5df38](https://github.com/okou-ai/okou/commit/af5df385b2b7f37330d113602d2e6b8860657dd8))
+
+
+### Performance Improvements
+
+* **android:** publish separate gradle caches from test shards ([#56901](https://github.com/okou-ai/okou/issues/56901)) ([54e6f22](https://github.com/okou-ai/okou/commit/54e6f22a09930e604ec0aa14068d6952df0e8323))
+
+## [0.152.1](https://github.com/okou-ai/okou/compare/android-v0.152.0...android-v0.152.1) (2026-12-16)
+
+
+### Refactoring
+
+* **android:** adopt official navdisplay, real nav3 back stacks, and cross-thread back ([#56778](https://github.com/okou-ai/okou/issues/56778)) ([f96ad61](https://github.com/okou-ai/okou/commit/f96ad611c031a5bf5a892b430ee6a4b24aa810c7))
+
+## [0.152.0](https://github.com/okou-ai/okou/compare/android-v0.151.7...android-v0.152.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add mediterranean presentation template ([#56678](https://github.com/okou-ai/okou/issues/56678)) ([a7f05f3](https://github.com/okou-ai/okou/commit/a7f05f3abc6955727db8e2133e99a6804ab47492))
+
+
+### Refactoring
+
+* **android:** name the gradle dependency cache directory in r2 ([#56846](https://github.com/okou-ai/okou/issues/56846)) ([5e6bd90](https://github.com/okou-ai/okou/commit/5e6bd90d4d890467ecbdc40f2f587bb19020b3b1))
+
 ## [0.151.7](https://github.com/okou-ai/okou/compare/android-v0.151.6...android-v0.151.7) (2026-12-16)
 
 

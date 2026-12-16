@@ -7,9 +7,7 @@ import {
   type McpConnector,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { mcpElicitationConsumeSchema } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   mcpToolErrorContentSchema,
   type McpToolErrorIssue,
@@ -153,22 +151,6 @@ function resolveCurrentChatThreadId(): string {
     );
   }
   return parsed.data.toLowerCase();
-}
-
-async function requireFormElicitationEnabled(): Promise<void> {
-  const client = initClient(featureSwitchesContract, await getClientConfig());
-  const features = await client.enabled({});
-  if (features.status !== 200) {
-    handleError(features, "Unable to verify MCP form availability");
-  }
-  if (!features.body.enabled.includes(FeatureSwitchKey.McpFormElicitation)) {
-    throw new McpCallFailure(
-      "client",
-      "elicitation_disabled",
-      "MCP forms are not enabled for this account",
-      false,
-    );
-  }
 }
 
 function parseJsonObjectArg(
@@ -651,7 +633,6 @@ const elicitationUrlCommand = new Command()
   .action(
     withErrorHandler(async (options: ElicitationUrlOptions) => {
       const threadId = resolveCurrentChatThreadId();
-      await requireFormElicitationEnabled();
       const rawSchema = await readRawSchemaOption(options);
       const parsedPayload = mcpElicitationPayloadSchema.safeParse({
         v: 1,

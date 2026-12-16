@@ -397,7 +397,7 @@ async fn run_codex_app_server(
         });
         if runtime.should_trigger_codex_subscription_usage() {
             subscription_usage_trigger = Some(
-                crate::subscription_usage::BackgroundCodexUsageTrigger::start(
+                crate::subscription_usage::BackgroundUsageTrigger::start_codex(
                     workload_containment.cloned(),
                 ),
             );

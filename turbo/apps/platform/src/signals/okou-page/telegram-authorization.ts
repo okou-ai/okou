@@ -9,7 +9,7 @@ import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { telegramClient$ } from "./telegram-client.ts";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
-import { oauthBaseForNavigation$ } from "../fetch.ts";
+import { resolveApiBase } from "../api-base.ts";
 import { resetSignal, withCleanup } from "../utils.ts";
 import {
   openTelegramLoginTab,
@@ -153,7 +153,7 @@ const connectTelegramInTab$ = command(
           tab,
           loginBotId,
           bot: botId,
-          callbackBase: get(oauthBaseForNavigation$),
+          callbackBase: resolveApiBase(),
         },
         signal,
       );

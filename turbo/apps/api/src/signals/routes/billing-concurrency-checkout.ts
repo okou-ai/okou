@@ -369,44 +369,6 @@ const quoteConcurrency$ = command(
   },
 );
 
-const previewQuotedSlots$ = command(
-  async (
-    { set },
-    args: {
-      readonly target: ReadyConcurrencyPurchaseTarget;
-      readonly quantity: number;
-      readonly promotionCode?: string;
-      readonly baseToken?: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const { promotionCode, quantity, target, baseToken } = args;
-    if (baseToken && !hasScheduledChange(target)) {
-      const priced = await set(
-        quoteConcurrency$,
-        {
-          target,
-          baseToken,
-          quantity,
-          prorationTimestamp: Math.floor(nowDate().getTime() / 1000),
-          code: promotionCode,
-        },
-        signal,
-      );
-      if (priced) {
-        return { status: 200 as const, body: priced.body };
-      }
-    }
-    if (promotionCode) {
-      return badRequestMessage(
-        "Promotion code does not apply to these cloud computers",
-      );
-    }
-
-    return null;
-  },
-);
-
 const concurrencyCheckoutRouteOptions = {
   requiredCapability: "billing:write",
   adminMessage: "Only org admins can add cloud computers",
@@ -514,18 +476,29 @@ export const billingConcurrencyCheckoutRoutes: readonly RouteEntry[] = [
         );
       }
 
-      const promoted = await set(
-        previewQuotedSlots$,
-        {
-          target,
-          baseToken: paymentPreview.paymentMethodPreviewToken,
-          quantity: body.quantity,
-          promotionCode: body.promotionCode,
-        },
-        signal,
-      );
-      if (promoted) {
-        return promoted;
+      if (
+        paymentPreview.paymentMethodPreviewToken &&
+        !hasScheduledChange(target)
+      ) {
+        const priced = await set(
+          quoteConcurrency$,
+          {
+            target,
+            baseToken: paymentPreview.paymentMethodPreviewToken,
+            quantity: body.quantity,
+            prorationTimestamp: Math.floor(nowDate().getTime() / 1000),
+            code: body.promotionCode,
+          },
+          signal,
+        );
+        if (priced) {
+          return { status: 200 as const, body: priced.body };
+        }
+      }
+      if (body.promotionCode) {
+        return badRequestMessage(
+          "Promotion code does not apply to these cloud computers",
+        );
       }
       const result = target.existingSubscription
         ? await set(

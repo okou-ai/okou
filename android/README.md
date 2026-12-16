@@ -776,7 +776,7 @@ Android CI, screenshots and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
 `R2_SECRET_ACCESS_KEY`. Android objects are content-addressed and immutable at
-`android-gradle-dependencies/v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
+`android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
 and the bucket expires objects under `android-gradle-dependencies/` after 14
 days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
 online when build scripts change.
@@ -830,25 +830,38 @@ can be reused. Other tasks, including tests, lint and APK packaging, cannot
 load or store task results in this mode. Local, screenshot and signing builds
 keep their existing behavior.
 
-On a main push, `build` and `release-smoke` start with empty task stores.
-After their checks, each uploads one snapshot of hash-named files from
-`caches/build-cache-1` to the development bucket under
-`android-gradle-dependencies/build-v1/<debug|release>/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`.
-The same 14-day lifecycle applies. Only after all jobs and native coverage
-pass does `ci-gate-android` save both SHA-256 values in Actions cache. A
-failed upload or gate leaves the previous pair in place. No job republishes
-restored entries.
+Each job uses one snapshot of the task outputs from its own Gradle invocation.
+On main pushes the following jobs start with empty task stores and upload
+after their checks. The remaining test shards read the previous snapshots.
 
-Eligible validation jobs use the trusted dependency helper and credentials
-to fetch one snapshot, Release for smoke and Debug for other jobs. The
-helper checks the independent digest before staging files. The limits are
-256 MiB compressed and 512 MiB expanded per snapshot. An absent, expired,
-invalid or unavailable snapshot leaves Gradle to build normally. Dependency
-and task cache misses are independent.
+| Snapshot       | Main push writer          | Readers                      |
+| -------------- | ------------------------- | ---------------------------- |
+| `debug`        | `build`                   | `build`                      |
+| `unit-test`    | `build-test` shard 0      | All `build-test` shards      |
+| `android-test` | `instrumentation` shard 0 | All `instrumentation` shards |
+| `release`      | `release-smoke`           | `release-smoke`              |
+
+Writers upload the hash-named files from `caches/build-cache-1` to the
+development bucket under
+`android-gradle-dependencies/build-v1/<snapshot>/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`.
+The same 14-day lifecycle applies. Only after all jobs and native coverage
+pass does `ci-gate-android` save all four SHA-256 values together in Actions
+cache. A failed upload or gate leaves the previous set in place.
+
+On subsequent PRs with matching inputs, look for `FROM-CACHE` on
+`:app:compileDebugUnitTestKotlin` in JVM jobs and
+`:app:compileDebugAndroidTestKotlin` in device jobs. Each shard still runs
+its tests. Check the test reports alongside the cache hits.
+
+The trusted dependency helper checks the independent digest before staging
+files. Each snapshot is limited to 256 MiB compressed and 512 MiB expanded.
+An absent, expired, invalid or unavailable snapshot leaves Gradle to build
+normally. Dependency and task cache misses are independent.
 
 After rollout, compare `Android Build Cache` bytes and times, compilation
 tasks marked `FROM-CACHE`, test counts, total runner minutes and gate P50/P90
-on similar changes. Include cold main uploads. Revert this integration if
+on similar changes. Include the cost of compiling common modules on both
+cold test shards and uploading their snapshots. Revert this integration if
 the overhead outweighs reuse. No bucket or credential changes are needed.
 
 To check reuse across version bumps, run the following twice from `android/`

@@ -51,6 +51,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerImageToggle]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Turn image generation on or off from the composer image model picker.",
+    enabled: true,
+  },
   [FeatureSwitchKey.ComposerTrayCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -76,7 +82,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
     enabled: false,
   },
-  [FeatureSwitchKey.CodexLiveProgress]: {
+  [FeatureSwitchKey.AgentLiveProgress]: {
     maintainer: "ethan@okou.ai",
     description: "Receive live subagent and plan snapshots in Run diagnostics.",
     enabled: false,
@@ -112,17 +118,18 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.McpFormElicitation]: {
-    maintainer: "liangyou@okou.ai",
-    description: "Answer MCP tool forms in chat or on a standalone page.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.PresentationDeliveryActions]: {
     maintainer: "bingjie@okou.ai",
     description:
       "Show follow-up actions on delivered PowerPoint presentations.",
     enabled: true,
+  },
+  [FeatureSwitchKey.MediterraneanPresentationTemplate]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show the Mediterranean presentation template in the composer template shelf.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatResponseFeedback]: {
     maintainer: "bingjie@okou.ai",
@@ -196,6 +203,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description: "Test-only feature switch for flag system validation",
     enabled: true,
+  },
+  [FeatureSwitchKey.CustomConnectorSharing]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Let workspace members create custom connectors and share view or edit access.",
+    enabled: false,
   },
   [FeatureSwitchKey.DocuSignConnector]: {
     maintainer: "yuma@okou.ai",
@@ -284,13 +297,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Connect WeChat by QR code and chat with Okou in direct messages.",
     enabled: false,
     enabledOrgIdHashes: [...STAFF_ORG_ID_HASHES, "3043664c"],
-  },
-  [FeatureSwitchKey.WhatsappIntegration]: {
-    maintainer: "yuma@okou.ai",
-    description:
-      "Connect WhatsApp to Okou through the shared AgentPhone number.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.LarkOfficialBot]: {
     maintainer: "yuma@okou.ai",

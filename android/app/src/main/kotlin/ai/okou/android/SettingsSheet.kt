@@ -1,6 +1,9 @@
 package ai.okou.android
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
@@ -33,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -79,13 +83,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+
+private const val SettingsSheetCompactDistanceDp = 20
+private val SettingsSheetCompactExitFraction =
+    WorkspacePageExitMillis.toFloat() / OkouMotion.Medium1
 
 internal val SettingsSheetSidePadding = 16.dp
 
@@ -115,7 +126,145 @@ private data class SettingsSheetPage<P : Any>(
     val title: String,
     val hasBack: Boolean,
     val scrollHeader: Boolean,
+) {
+    val pageId: Pair<Any, Int>
+        get() = key to depth
+}
+
+private class SettingsSheetPageSegment<P : Any>(
+    val from: SettingsSheetPage<P>,
+    val to: SettingsSheetPage<P>,
+    val direction: WorkspacePageDirection,
+    val predictiveCommit: SettingsSheetBackCommit? = null,
+) {
+    val progress = Animatable(0f)
+}
+
+private class SettingsSheetPageFrame<P : Any>(
+    val target: SettingsSheetPage<P>,
+    val viewport: IntSize,
+    val segment: SettingsSheetPageSegment<P>? = null,
+    val outgoing: SettingsSheetPage<P>? = null,
 )
+
+@Composable
+private fun <P : Any> rememberSettingsSheetPageFrame(
+    target: SettingsSheetPage<P>,
+    viewport: IntSize,
+    enabled: Boolean,
+    predictiveBack: SettingsSheetBackState?,
+): SettingsSheetPageFrame<P> {
+    val animate = enabled && LocalDestinationInteractive.current && !rememberReducedMotion()
+    val targetId = target.pageId
+    var committed by remember { mutableStateOf(SettingsSheetPageFrame(target, viewport)) }
+    val dragging = predictiveBack?.dragging == true
+    val release = predictiveBack?.commit
+    val frame =
+        remember(committed, target, targetId, viewport, animate, dragging, release) {
+            val current = committed
+            val inFlight = current.segment
+            when {
+                current.viewport == viewport &&
+                    current.target == target &&
+                    (inFlight == null || animate && !dragging) -> current
+                current.viewport != viewport || !animate || dragging ->
+                    SettingsSheetPageFrame(target, viewport)
+                targetId == current.target.pageId ->
+                    SettingsSheetPageFrame(target, viewport, inFlight, current.outgoing)
+                else -> {
+                    val direction =
+                        when {
+                            current.target.scrollHeader || target.scrollHeader -> null
+                            current.target.depth < target.depth -> WorkspacePageDirection.Push
+                            current.target.depth > target.depth -> WorkspacePageDirection.Pop
+                            else -> null
+                        }
+                    val commit = release?.takeIf {
+                        direction == WorkspacePageDirection.Pop &&
+                            it.fromKey == current.target.pageId &&
+                            it.toKey == targetId &&
+                            it.startProgress > 0f
+                    }
+                    val segment =
+                        when {
+                            direction == null -> null
+                            commit == null &&
+                                inFlight != null &&
+                                inFlight.predictiveCommit == null &&
+                                targetId == current.outgoing?.pageId &&
+                                (direction == inFlight.direction) ==
+                                    (targetId == inFlight.to.pageId) -> inFlight
+                            else ->
+                                SettingsSheetPageSegment(current.target, target, direction, commit)
+                        }
+                    SettingsSheetPageFrame(
+                        target = target,
+                        viewport = viewport,
+                        segment = segment,
+                        outgoing = if (segment == null) null else current.target,
+                    )
+                }
+            }
+        }
+    if (frame !== committed) SideEffect { committed = frame }
+    val segment = frame.segment
+    if (segment != null) {
+        LaunchedEffect(segment, targetId) {
+            val end = if (targetId == segment.to.pageId) 1f else 0f
+            val remaining = abs(end - segment.progress.value)
+            val commit = segment.predictiveCommit
+            val duration = OkouMotion.Short4
+            segment.progress.animateTo(
+                end,
+                tween(
+                    if (commit == null) (duration * remaining).roundToInt()
+                    else
+                        ((1f - commit.startProgress) * duration)
+                            .roundToInt()
+                            .coerceIn(120, duration),
+                    easing = LinearEasing,
+                ),
+            )
+            val latest = committed
+            if (latest.segment === segment && latest.target.pageId == targetId) {
+                committed = SettingsSheetPageFrame(latest.target, viewport)
+            }
+        }
+    }
+    return frame
+}
+
+@Composable
+private fun <P : Any> Modifier.settingsSheetCompactLayer(
+    frame: SettingsSheetPageFrame<P>,
+    page: SettingsSheetPage<P>,
+): Modifier {
+    val segment = frame.segment ?: return this
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val exits = page.pageId == segment.from.pageId
+    return graphicsLayer {
+        val progress = segment.progress.value
+        val offset =
+            SettingsSheetCompactDistanceDp.dp.toPx() * segment.direction.sign * if (rtl) -1 else 1
+        val translation = OkouMotion.Standard.transform(progress)
+        if (exits) {
+            translationX = -offset * translation
+            alpha =
+                1f -
+                    OkouMotion.Exit.transform(
+                        (progress / SettingsSheetCompactExitFraction).coerceAtMost(1f),
+                    )
+        } else {
+            translationX = offset * (1f - translation)
+            alpha =
+                OkouMotion.Enter.transform(
+                    ((progress - SettingsSheetCompactExitFraction) /
+                            (1f - SettingsSheetCompactExitFraction))
+                        .coerceAtLeast(0f),
+                )
+        }
+    }
+}
 
 private data class SheetNoticeSize(val notice: SnackbarData, val height: Int)
 
@@ -300,8 +449,8 @@ internal fun <P : Any> SettingsSheet(
             @Composable
             (
                 compactBottomPadding: Dp,
-                pageFrame: WorkspacePageFrame<SettingsSheetPage<P>>?,
-                backGesture: WorkspacePredictiveBackState?,
+                pageFrame: SettingsSheetPageFrame<P>?,
+                backGesture: SettingsSheetBackState?,
             ) -> Unit =
             { compactBottomPadding, pageFrame, backGesture ->
                 Box(Modifier.fillMaxWidth().then(headerSidePadding)) {
@@ -426,7 +575,7 @@ internal fun <P : Any> SettingsSheet(
                     } else null
                 val pageFrame =
                     if (navigationDepth != null) {
-                        rememberWorkspacePageFrame(
+                        rememberSettingsSheetPageFrame(
                             SettingsSheetPage(
                                 page,
                                 contentKey,
@@ -437,20 +586,7 @@ internal fun <P : Any> SettingsSheet(
                             ),
                             window,
                             enabled = !scrollHeader,
-                            pageKey = { it.key to it.depth },
                             predictiveBack = backGesture,
-                            transition = { from, to ->
-                                val direction =
-                                    when {
-                                        from.scrollHeader || to.scrollHeader -> null
-                                        from.depth < to.depth -> WorkspacePageDirection.Push
-                                        from.depth > to.depth -> WorkspacePageDirection.Pop
-                                        else -> null
-                                    }
-                                direction?.let {
-                                    WorkspacePageTransition(it, WorkspacePageMotion.Compact)
-                                }
-                            },
                         )
                     } else null
                 val headerScrollState =
@@ -638,8 +774,8 @@ internal fun <P : Any> SettingsSheet(
 
 @Composable
 private fun <P : Any> PagedSettingsSheetHeader(
-    frame: WorkspacePageFrame<SettingsSheetPage<P>>,
-    backGesture: WorkspacePredictiveBackState?,
+    frame: SettingsSheetPageFrame<P>,
+    backGesture: SettingsSheetBackState?,
     onBack: () -> Unit,
     backEnabled: Boolean,
     backFocus: FocusRequester?,
@@ -658,7 +794,7 @@ private fun <P : Any> PagedSettingsSheetHeader(
             else {
                 {
                     Row(
-                        Modifier.workspacePageLayer(frame, outgoingRow, usePredictiveBack = false)
+                        Modifier.settingsSheetCompactLayer(frame, outgoingRow)
                             .then(rowModifier)
                             .clearAndSetSemantics { hideFromAccessibility() },
                         verticalAlignment = Alignment.CenterVertically,
@@ -683,7 +819,7 @@ private fun <P : Any> PagedSettingsSheetHeader(
     ) {
         Row(
             (if (outgoingRow == null) Modifier
-                else Modifier.workspacePageLayer(frame, target, usePredictiveBack = false))
+                else Modifier.settingsSheetCompactLayer(frame, target))
                 .then(rowModifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -704,11 +840,7 @@ private fun <P : Any> PagedSettingsSheetHeader(
                         {
                             SettingsSheetHeading(
                                 outgoingTitle.title,
-                                Modifier.workspacePageLayer(
-                                        frame,
-                                        outgoingTitle,
-                                        usePredictiveBack = false,
-                                    )
+                                Modifier.settingsSheetCompactLayer(frame, outgoingTitle)
                                     .clearAndSetSemantics { hideFromAccessibility() },
                                 titleMaxLines,
                             )
@@ -717,7 +849,7 @@ private fun <P : Any> PagedSettingsSheetHeader(
             ) {
                 val motion =
                     if (outgoingTitle == null) Modifier
-                    else Modifier.workspacePageLayer(frame, target, usePredictiveBack = false)
+                    else Modifier.settingsSheetCompactLayer(frame, target)
                 SettingsSheetHeading(
                     target.title,
                     motion.settingsSheetHeading(titleFocus),
@@ -832,8 +964,8 @@ private fun <P : Any> SettingsSheetBodyViewport(
     scrollTogether: Boolean,
     scrolledActions: (@Composable () -> Unit)?,
     actionGap: Dp,
-    pageFrame: WorkspacePageFrame<SettingsSheetPage<P>>?,
-    backGesture: WorkspacePredictiveBackState?,
+    pageFrame: SettingsSheetPageFrame<P>?,
+    backGesture: SettingsSheetBackState?,
     surfaceColor: Color,
     content: @Composable ColumnScope.(P) -> Unit,
 ) {
@@ -902,8 +1034,8 @@ private fun <P : Any> SettingsSheetBodyViewport(
 @Composable
 private fun <P : Any> SettingsSheetPageBody(
     modifier: Modifier,
-    frame: WorkspacePageFrame<SettingsSheetPage<P>>,
-    gesture: WorkspacePredictiveBackState?,
+    frame: SettingsSheetPageFrame<P>,
+    gesture: SettingsSheetBackState?,
     backParent: P?,
     pageKey: (P) -> Any,
     pageDepth: (P) -> Int?,
@@ -911,7 +1043,7 @@ private fun <P : Any> SettingsSheetPageBody(
     content: @Composable (P, Boolean) -> Unit,
 ) {
     val target = frame.target
-    val targetId = target.key to target.depth
+    val targetId = target.pageId
     val underlay =
         backParent
             ?.let { parent ->
@@ -922,12 +1054,11 @@ private fun <P : Any> SettingsSheetPageBody(
                     }
             }
             ?.takeIf { (parentId, _) -> parentId == gesture?.previousKey && parentId != targetId }
-    val outgoing = frame.outgoing?.takeIf { underlay == null && (it.key to it.depth) != targetId }
+    val outgoing = frame.outgoing?.takeIf { underlay == null && it.pageId != targetId }
     val segment = frame.segment
     val release = segment?.predictiveCommit
     val exitOnTop = release != null
-    var heldExitKey by remember(targetId) { mutableStateOf<Any?>(null) }
-    val otherId = underlay?.first ?: outgoing?.let { it.key to it.depth } ?: heldExitKey
+    val otherId = underlay?.first ?: outgoing?.pageId
     val otherPage = underlay?.second ?: outgoing?.page
     Layout(
         content = {
@@ -946,7 +1077,10 @@ private fun <P : Any> SettingsSheetPageBody(
                                     }
                             active ->
                                 Modifier.zIndex(if (exitOnTop) 0f else 1f)
-                                    .workspacePageLayer(frame, target)
+                                    .then(
+                                        if (exitOnTop) Modifier
+                                        else Modifier.settingsSheetCompactLayer(frame, target),
+                                    )
                             underlay != null ->
                                 Modifier.zIndex(0f).drawWithContent {
                                     if (gesture != null && gesture.progress() > 0f) drawContent()
@@ -958,28 +1092,27 @@ private fun <P : Any> SettingsSheetPageBody(
                                     }
                                     .drawBehind { drawRect(surfaceColor) }
                             outgoing != null ->
-                                Modifier.zIndex(0f).workspacePageLayer(frame, outgoing)
+                                Modifier.zIndex(0f).settingsSheetCompactLayer(frame, outgoing)
                             else -> Modifier
                         }
-                    val input =
-                        if (!active && (exitOnTop || entryPage == null)) {
-                            ShareLayerHits { pressed ->
-                                heldExitKey = if (pressed) entryKey else null
-                            }
-                        } else Modifier
                     val maxLifecycle =
                         when {
                             active -> Lifecycle.State.RESUMED
                             underlay != null -> Lifecycle.State.STARTED
                             else -> Lifecycle.State.CREATED
                         }
-                    LiveTransitionLayer(
-                        active = active,
-                        maxLifecycle = maxLifecycle,
-                        modifier = layer.then(input),
-                        content =
-                            entryPage?.let { entry -> @Composable { content(entry, active) } },
-                    )
+                    PassThroughExitingLayer(
+                        passThrough = !active && exitOnTop,
+                        modifier = layer,
+                    ) {
+                        LiveTransitionLayer(
+                            active = active,
+                            maxLifecycle = maxLifecycle,
+                            modifier = Modifier,
+                            content =
+                                entryPage?.let { entry -> @Composable { content(entry, active) } },
+                        )
+                    }
                 }
             }
         },
@@ -1007,7 +1140,7 @@ private fun Modifier.settingsSheetBackLayer(
     return graphicsLayer {
         val drag = OkouMotion.Standard.transform(progress())
         val exit = OkouMotion.Exit.transform(finish())
-        val distance = WorkspacePageMotion.Compact.distanceDp.dp.toPx() * direction
+        val distance = SettingsSheetCompactDistanceDp.dp.toPx() * direction
         translationX = distance * lerp(drag, 1f, exit)
         alpha = lerp(1f, 0.55f, drag) * (1f - exit)
     }

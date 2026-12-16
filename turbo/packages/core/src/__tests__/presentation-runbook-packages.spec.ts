@@ -5,13 +5,14 @@ import {
   findPresentationRunbookPackage,
   findPresentationRunbookResource,
   listPresentationRunbookPackages,
+  resolvePresentationRunbookColorToken,
+  resolvePresentationRunbookPackage,
 } from "../resource-registry";
 
 describe("presentation runbook packages", () => {
   it("keeps default HTML packages and picker style ids unchanged", () => {
     const packages = listPresentationRunbookPackages();
     expect(packages).toEqual(listPresentationRunbookPackages("html"));
-    expect(packages).toHaveLength(23);
     expect(
       packages
         .map((pkg) => {
@@ -31,7 +32,7 @@ describe("presentation runbook packages", () => {
     }
   });
 
-  it("resolves each picker style to an independent native package without a fabricated archive", () => {
+  it("lists native packages only for styles that publish PPTX", () => {
     const htmlPackages = listPresentationRunbookPackages("html");
     const pptxPackages = listPresentationRunbookPackages("pptx");
     expect(
@@ -39,9 +40,13 @@ describe("presentation runbook packages", () => {
         return pkg.templateId;
       }),
     ).toEqual(
-      htmlPackages.map((pkg) => {
-        return pkg.templateId;
-      }),
+      htmlPackages
+        .filter((pkg) => {
+          return !pkg.supportedFormats || pkg.supportedFormats.includes("pptx");
+        })
+        .map((pkg) => {
+          return pkg.templateId;
+        }),
     );
     for (const pkg of pptxPackages) {
       const htmlPackage = findPresentationRunbookPackage(pkg.templateId);
@@ -71,6 +76,43 @@ describe("presentation runbook packages", () => {
     expect(
       findPresentationRunbookResource("template:pptx-unknown-runbook"),
     ).toBeUndefined();
+  });
+
+  it("uses the HTML archive and converts the checked deck for an HTML-only style requested as PPTX", () => {
+    const style = {
+      templateId: "template:html-ppt-schoolhouse",
+      slug: "schoolhouse",
+      name: "Schoolhouse",
+      description: "Classroom presentation",
+      defaultColorSystem: "prism",
+      supportedFormats: ["html"],
+    } as const;
+    const html = resolvePresentationRunbookPackage(style, "html");
+    const pptx = resolvePresentationRunbookPackage(style, "pptx");
+    if (!html || !pptx) {
+      throw new Error("Both delivery formats should resolve");
+    }
+    expect(pptx).toEqual({ ...html, outputFormat: "pptx" });
+    const instructions = buildPresentationRunbookInstructionLines({
+      runbookPackage: pptx,
+      colorSystemToken: "bauhaus-primary",
+      imageGenerationEnabled: false,
+    }).join("\n");
+    expect(instructions).toContain("Color system token: bauhaus-primary");
+    expect(instructions).toContain(
+      "okou resource pull template:html-ppt-schoolhouse-runbook --dir ./generated/resources",
+    );
+    expect(instructions).toContain(
+      "./generated/resources/schoolhouse/SKILL.md",
+    );
+    expect(instructions).toContain(
+      "okou presentation convert --input <output-dir>/index.html --out deck.pptx --verify --json",
+    );
+    expect(instructions).toContain(
+      "okou presentation screenshot --input deck.pptx",
+    );
+    expect(instructions).toContain("Deliver the final .pptx");
+    expect(instructions).not.toContain("okou host");
   });
 
   it.each(["html", "pptx"] as const)(
@@ -117,4 +159,40 @@ describe("presentation runbook packages", () => {
       }
     },
   );
+
+  it("locks fixed-theme mediterranean packages to their built-in riviera palette", () => {
+    const htmlPkg = findPresentationRunbookPackage(
+      "template:html-ppt-mediterranean",
+      "html",
+    );
+    const pptxPkg = findPresentationRunbookPackage(
+      "template:html-ppt-mediterranean",
+      "pptx",
+    );
+    expect(htmlPkg?.fixedColorSystem).toBe(true);
+    expect(htmlPkg?.defaultColorSystem).toBe("riviera");
+    expect(pptxPkg?.fixedColorSystem).toBe(true);
+    expect(pptxPkg?.defaultColorSystem).toBe("riviera");
+    expect(resolvePresentationRunbookColorToken(htmlPkg!, undefined)).toEqual({
+      token: "riviera",
+    });
+    expect(
+      resolvePresentationRunbookColorToken(htmlPkg!, "color-system:riviera"),
+    ).toEqual({
+      token: "riviera",
+    });
+    expect(
+      resolvePresentationRunbookColorToken(htmlPkg!, "color-system:prism"),
+    ).toEqual({
+      token: "riviera",
+    });
+    expect(
+      resolvePresentationRunbookColorToken(
+        htmlPkg!,
+        "color-system:does-not-exist",
+      ),
+    ).toEqual({
+      error: "unknown-color-system",
+    });
+  });
 });

@@ -12,6 +12,7 @@ import { array, number, object, optional, string, union } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
+  TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
@@ -911,9 +912,12 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
     },
   ])(
     "stops a multipart Telegram reply after a $name and does not replay on duplicate completion",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    // The Bot API sender waits 1.1 seconds before attempting the second chunk.
+    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async ({ respond }) => {
-      const actor = await setupLinkedTelegramRunActor();
+      const actor = await setupLinkedTelegramRunActor(700, {
+        skipPersonalModel: true,
+      });
       await postOfficialTelegramWebhook(
         privateTelegramMessage({
           senderId: actor.senderId,

@@ -1026,8 +1026,8 @@ function RemoteDeviceDetails({
           <div className="grid gap-1.5">
             <span className="text-sm font-medium text-foreground">
               {t(($) => {
-                return device.ownerAccess || device.unifiedAccess
-                  ? $.remoteDevices.agentAccess
+                return device.services || device.ownerAccess
+                  ? $.remoteDevices.quickAccess
                   : $.activity.context.access;
               })}
             </span>
@@ -1036,11 +1036,6 @@ function RemoteDeviceDetails({
               enabled={allowed}
               fullWidth
             />
-            <p className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.remoteDevices.accessImmediateHelp;
-              })}
-            </p>
           </div>
           {links}
         </div>
@@ -1589,11 +1584,7 @@ function DeviceEntry({
   const sidebar = useLastResolved(computersEnabled$);
   const allowed = deviceAccessAllowed(device, time);
   const summary = device.services
-    ? serviceSummary(
-        device.services,
-        time,
-        device.batchAccess || device.unifiedAccess,
-      )
+    ? serviceSummary(device.services, time)
     : allowed
       ? device.accessExpiresAt
         ? remoteDeviceAccessUntilText(device.accessExpiresAt)

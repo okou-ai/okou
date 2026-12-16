@@ -10,6 +10,7 @@ import { safeSync, tapError } from "../utils";
 import { enqueueCreditLowBalanceAlert$ } from "./credit-low-balance-alert.service";
 import { triggerAutoRecharge$ } from "./credit-recharge.service";
 import { USAGE_SETTLEMENT_BATCH_SIZE } from "./credit-usage-batch";
+import { steerRunsLowOnCredits$ } from "./run-budget-input.service";
 import { settleOrgUsage$ } from "./credit-usage-settlement.service";
 import type { ProcessOrgUsageEventsResult } from "./credit-usage-pricing";
 const L = logger("CreditUsage");
@@ -103,6 +104,23 @@ export const completeProcessedOrgUsage$ = command(
       // its own errors (clearPendingFlag in catch); the await here is
       // bounded by the route handler's outer waitUntil envelope.
       await set(triggerAutoRecharge$, orgId, signal);
+      signal.throwIfAborted();
+    }
+
+    if (result.chargedRunIds.length > 0) {
+      await tapError(
+        set(
+          steerRunsLowOnCredits$,
+          { orgId, runIds: result.chargedRunIds },
+          signal,
+        ),
+        (error) => {
+          L.warn("Credit budget warning failed after settlement", {
+            orgId,
+            error,
+          });
+        },
+      );
       signal.throwIfAborted();
     }
 

@@ -1,3 +1,4 @@
+import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import {
   connectorHttpsReturnState,
@@ -99,7 +100,6 @@ import {
   type ConnectorConnectionMutationResolution,
   existingConnectorConnectionSelection,
   resolveConnectorConnectionMutation$,
-  type ConnectorConnectionMutationArgs,
   type ConnectorConnectionWriteArgs,
 } from "./connector-connection-write.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
@@ -114,7 +114,6 @@ import {
   customConnectorAutomaticOAuthBindingFromRow,
   retireCustomConnectorDcrRegistrationSql,
   type CustomConnectorAutomaticOAuthBinding,
-  type CustomConnectorAutomaticOAuthAuthorization,
   type CustomConnectorCanonicalAutomaticOAuthStateContext as PreparedCustomConnectorAutomaticOAuthStateContext,
 } from "./custom-connector-automatic-oauth.service";
 import {
@@ -745,6 +744,7 @@ const loadVerifiedCustomConnectorOAuthContract$ = command(
   async (
     { get, set },
     args: {
+      readonly userId: string;
       readonly orgId: string;
       readonly connectorId: string;
       readonly storageVersion: number;
@@ -777,6 +777,7 @@ const loadVerifiedCustomConnectorOAuthContract$ = command(
         and(
           eq(orgCustomConnectors.id, args.connectorId),
           eq(orgCustomConnectors.orgId, args.orgId),
+          customConnectorVisibleTo(args.userId),
         ),
       );
     const [definition] = await (
@@ -1037,6 +1038,7 @@ const commitAutomaticNoAuthConnection$ = command(
     const { connector, args } = context;
     const db = set(writeDb$);
     await set(loadVerifiedCustomConnectorOAuthContract$, {
+      userId: args.userId,
       orgId: args.orgId,
       connectorId: connector.id,
       storageVersion: connector.storageVersion,
@@ -1142,6 +1144,7 @@ export const startCustomConnectorOAuth2$ = command(
   ) => {
     const connector = await get(
       getCustomConnectorById({
+        userId: args.userId,
         orgId: args.orgId,
         connectorId: args.connectorId,
       }),
@@ -1271,37 +1274,6 @@ interface AutomaticOAuthReauthorizationArgs {
   readonly scopes: readonly string[];
 }
 
-function automaticOAuthReauthorizationStartValues(
-  args: AutomaticOAuthReauthorizationArgs,
-  connector: CustomConnectorRow,
-  prepared: CustomConnectorAutomaticOAuthAuthorization,
-  redirectUri: string,
-  state: string,
-): CustomConnectorOAuthStartPersistenceArgs {
-  return {
-    connector,
-    args: {
-      orgId: args.orgId,
-      userId: args.userId,
-      connectorId: args.connectorId,
-      redirectUri,
-      account: {
-        intent: "reconnect",
-        connectionId: args.connectionId,
-      },
-    },
-    prepared: {
-      authMode: "automatic",
-      redirectUri,
-      state,
-      authorizationUrl: prepared.authorizationUrl,
-      codeVerifier: prepared.codeVerifier,
-      oauthRequestedScopes: prepared.requestedScope,
-      context: prepared.context,
-    },
-  };
-}
-
 function automaticReauthorizationClient() {
   const clientMetadata = configuredOkouMcpOAuthClientMetadata();
   const [redirectUri] = clientMetadata.redirect_uris;
@@ -1330,6 +1302,7 @@ export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
   ) => {
     const connector = await get(
       getCustomConnectorById({
+        userId: args.userId,
         orgId: args.orgId,
         connectorId: args.connectorId,
       }),
@@ -1398,13 +1371,28 @@ export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
     const prepared = preparedResult.value;
     const persisted = await set(
       persistCustomConnectorOAuthStart$,
-      automaticOAuthReauthorizationStartValues(
-        args,
+      {
         connector,
-        prepared,
-        redirectUri,
-        state,
-      ),
+        args: {
+          orgId: args.orgId,
+          userId: args.userId,
+          connectorId: args.connectorId,
+          redirectUri,
+          account: {
+            intent: "reconnect",
+            connectionId: args.connectionId,
+          },
+        },
+        prepared: {
+          authMode: "automatic",
+          redirectUri,
+          state,
+          authorizationUrl: prepared.authorizationUrl,
+          codeVerifier: prepared.codeVerifier,
+          oauthRequestedScopes: prepared.requestedScope,
+          context: prepared.context,
+        },
+      },
       signal,
     );
     if (persisted.kind !== "ready") {
@@ -1588,6 +1576,7 @@ const replaceConnectionTokens$ = command(
                   and(
                     eq(orgCustomConnectors.id, connectors.customConnectorId),
                     eq(orgCustomConnectors.orgId, args.orgId),
+                    customConnectorVisibleTo(args.userId),
                     customConnectorNetworkPublicationCondition(args),
                   ),
                 ),
@@ -1707,50 +1696,6 @@ interface StoreCustomConnectorOAuth2ConnectionArgs {
   };
 }
 
-function customOAuth2CredentialContractRef(
-  args: Pick<
-    StoreCustomConnectorOAuth2ConnectionArgs,
-    "orgId" | "connectorId" | "storageVersion" | "automaticOAuthBinding"
-  >,
-) {
-  return {
-    orgId: args.orgId,
-    connectorId: args.connectorId,
-    storageVersion: args.storageVersion,
-    authMode: args.automaticOAuthBinding
-      ? ("automatic" as const)
-      : ("oauth" as const),
-  };
-}
-
-function customOAuthConnectionMutationValues(
-  args: Pick<
-    StoreCustomConnectorOAuth2ConnectionArgs,
-    | "orgId"
-    | "userId"
-    | "connectorId"
-    | "account"
-    | "token"
-    | "automaticOAuthBinding"
-  >,
-  contract: {
-    readonly providerAdapter: CustomConnectorOAuthProviderAdapter | null;
-  },
-): ConnectorConnectionMutationArgs {
-  return {
-    orgId: args.orgId,
-    userId: args.userId,
-    target: { kind: "custom", customConnectorId: args.connectorId },
-    mutation: args.account,
-    matchExternalIssuer: args.automaticOAuthBinding?.issuer,
-    matchExternalId:
-      args.account.intent === "add" ? args.token.userInfo?.id : undefined,
-    allowSiblings: !isIntegrationManagedCustomConnectorProviderAdapter(
-      contract.providerAdapter,
-    ),
-  };
-}
-
 type StoreCustomConnectorOAuth2ConnectionResult =
   | {
       readonly kind: "stored";
@@ -1772,15 +1717,34 @@ export const storeCustomConnectorOAuth2Connection$ = command(
   ): Promise<StoreCustomConnectorOAuth2ConnectionResult> {
     const encrypted = await encryptTokenValues(args);
     signal.throwIfAborted();
-    const contractRef = customOAuth2CredentialContractRef(args);
+    const contractRef = {
+      orgId: args.orgId,
+      connectorId: args.connectorId,
+      storageVersion: args.storageVersion,
+      authMode: args.automaticOAuthBinding
+        ? ("automatic" as const)
+        : ("oauth" as const),
+    };
     const contract = await set(loadVerifiedCustomConnectorOAuthContract$, {
       ...contractRef,
+      userId: args.userId,
       dbMode: "write",
     });
     signal.throwIfAborted();
     const { resolution, accountRevision } = await set(
       resolveConnectorConnectionMutation$,
-      customOAuthConnectionMutationValues(args, contract),
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        target: { kind: "custom", customConnectorId: args.connectorId },
+        mutation: args.account,
+        matchExternalIssuer: args.automaticOAuthBinding?.issuer,
+        matchExternalId:
+          args.account.intent === "add" ? args.token.userInfo?.id : undefined,
+        allowSiblings: !isIntegrationManagedCustomConnectorProviderAdapter(
+          contract.providerAdapter,
+        ),
+      },
       signal,
     );
     signal.throwIfAborted();
@@ -2320,6 +2284,7 @@ export const resolveCurrentCustomConnectorOAuth2AccessToken$ = command(
   ): Promise<CustomConnectorOAuth2AccessTokenResolution> => {
     const connector = await get(
       getCustomConnectorById({
+        userId: args.userId,
         orgId: args.orgId,
         connectorId: args.customConnectorId,
       }),

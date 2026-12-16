@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.24.2](https://github.com/okou-ai/okou/compare/okou-node-v1.24.1...okou-node-v1.24.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* render linux remote desktop cursors locally ([#56882](https://github.com/okou-ai/okou/issues/56882)) ([537a530](https://github.com/okou-ai/okou/commit/537a53012542646fdce90ad91e911798622516ec))
+* stop okou-node on uninstall and restart the managed service on update ([#56892](https://github.com/okou-ai/okou/issues/56892)) ([2798d92](https://github.com/okou-ai/okou/commit/2798d928da4a334e562bb5243650aed9e6bea066))
+
 ## [1.24.1](https://github.com/okou-ai/okou/compare/okou-node-v1.24.0...okou-node-v1.24.1) (2026-12-16)
 
 

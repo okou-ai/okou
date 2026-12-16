@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
 import { expect, test } from "vitest";
 
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
@@ -24,6 +26,7 @@ import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
 const { bdd, runs, workspace, deliver } = createInvoiceGrantFixture(context);
+const stripeApi = "https://api.stripe.com/v1";
 
 test("settles a plan and its separately discounted member credits once when the credits arrive first", async () => {
   const w = await workspace();
@@ -469,37 +472,57 @@ test.each(["amount", "line"] as const)(
 
     const paymentIntentId = `pi_${randomUUID()}`;
     const refundId = `re_${randomUUID()}`;
-    context.mocks.stripe.creditNotes.preview.mockResolvedValue({
-      pre_payment_amount: 0,
-      post_payment_amount: invoice.amount_paid,
-    });
-    context.mocks.stripe.invoices.retrieve.mockResolvedValue({
-      ...invoice,
-      payments: {
-        data: [
-          {
-            status: "paid",
-            amount_paid: invoice.amount_paid,
-            payment: {
-              type: "payment_intent",
-              payment_intent: paymentIntentId,
-            },
+    const refunds: { key: string | null; body: Record<string, string> }[] = [];
+    const notes: typeof refunds = [];
+    server.use(
+      http.get(`${stripeApi}/credit_notes/preview`, () => {
+        return HttpResponse.json({
+          pre_payment_amount: 0,
+          post_payment_amount: invoice.amount_paid,
+        });
+      }),
+      http.get(`${stripeApi}/invoices/${invoice.id}`, () => {
+        return HttpResponse.json({
+          ...invoice,
+          payments: {
+            data: [
+              {
+                status: "paid",
+                amount_paid: invoice.amount_paid,
+                payment: {
+                  type: "payment_intent",
+                  payment_intent: paymentIntentId,
+                },
+              },
+            ],
           },
-        ],
-      },
-    });
-    context.mocks.stripe.refunds.create.mockResolvedValue({
-      id: refundId,
-      status: "succeeded",
-      amount: invoice.amount_paid,
-      payment_intent: paymentIntentId,
-    });
-    context.mocks.stripe.creditNotes.create.mockResolvedValue({
-      id: `cn_${randomUUID()}`,
-      status: "issued",
-      post_payment_amount: invoice.amount_paid,
-      refunds: [{ refund: refundId, amount_refunded: invoice.amount_paid }],
-    });
+        });
+      }),
+      http.post(`${stripeApi}/refunds`, async ({ request }) => {
+        refunds.push({
+          key: request.headers.get("idempotency-key"),
+          body: Object.fromEntries(new URLSearchParams(await request.text())),
+        });
+        return HttpResponse.json({
+          id: refundId,
+          status: "succeeded",
+          amount: invoice.amount_paid,
+          payment_intent: paymentIntentId,
+        });
+      }),
+      http.post(`${stripeApi}/credit_notes`, async ({ request }) => {
+        notes.push({
+          key: request.headers.get("idempotency-key"),
+          body: Object.fromEntries(new URLSearchParams(await request.text())),
+        });
+        return HttpResponse.json({
+          id: `cn_${randomUUID()}`,
+          status: "issued",
+          post_payment_amount: invoice.amount_paid,
+          refunds: [{ refund: refundId, amount_refunded: invoice.amount_paid }],
+        });
+      }),
+    );
     const remaining = `user_${randomUUID()}`;
     context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
       {
@@ -526,29 +549,33 @@ test.each(["amount", "line"] as const)(
     await webhooks.requestClerkWebhook(JSON.stringify(removed), {}, [200]);
     await flushWaitUntilForTest();
 
-    expect(context.mocks.stripe.refunds.create).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        payment_intent: paymentIntentId,
-        amount: invoice.amount_paid,
-      }),
-      expect.objectContaining({ idempotencyKey: expect.any(String) }),
-    );
+    expect(refunds).toMatchObject([
+      {
+        key: expect.stringMatching(/.+/),
+        body: {
+          payment_intent: paymentIntentId,
+          amount: String(invoice.amount_paid),
+        },
+      },
+    ]);
+    expect(notes).toMatchObject([
+      {
+        key: expect.stringMatching(/.+/),
+        body: {
+          invoice: invoice.id,
+          "lines[0][type]": "invoice_line_item",
+          "lines[0][invoice_line_item]": invoice.lines.data[0]?.id,
+          "lines[0][amount]": String(invoice.amount_paid),
+          "refunds[0][refund]": refundId,
+          "refunds[0][amount_refunded]": String(invoice.amount_paid),
+        },
+      },
+    ]);
     expect(
-      context.mocks.stripe.creditNotes.create,
-    ).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        invoice: invoice.id,
-        lines: invoice.lines.data.map((line) => {
-          return {
-            type: "invoice_line_item",
-            invoice_line_item: line.id,
-            amount: invoice.amount_paid,
-          };
-        }),
-        refunds: [{ refund: refundId, amount_refunded: invoice.amount_paid }],
+      Object.keys(notes[0]?.body ?? {}).filter((key) => {
+        return /^(lines|refunds)\[([1-9]\d*)\]/.test(key);
       }),
-      expect.objectContaining({ idempotencyKey: expect.any(String) }),
-    );
+    ).toStrictEqual([]);
   },
 );
 
@@ -577,10 +604,11 @@ test("ignores an unknown credit price and a registered credit price for another 
   const otherOrg = `org_${randomUUID()}`;
   await bdd.bootstrapLimitedFreeOnboarding(bdd.user({ orgId: otherOrg }));
   const other = apiTestStripeCustomerId(otherOrg);
-  context.mocks.stripe.customers.retrieve.mockResolvedValue({
-    id: other,
-    metadata: { orgId: otherOrg },
-  });
+  server.use(
+    http.get(`${stripeApi}/customers/${other}`, () => {
+      return HttpResponse.json({ id: other, metadata: { orgId: otherOrg } });
+    }),
+  );
   await deliver(
     "invoice.paid",
     grantInvoice(other, singleCreditPrice, 100, metadata),
@@ -597,6 +625,7 @@ test.each([
   async ({ paidTier, otherGift, sameGift }) => {
     const w = await workspace();
     const paid = await runs.grantProEntitlement(w.admin, {
+      stripeTransport: "http",
       tier: paidTier,
       customerId: w.customer,
     });
@@ -610,7 +639,7 @@ test.each([
       grantInvoice(w.customer, sameGift, 1, metadata),
     );
     await expect(w.status()).resolves.toStrictEqual(before);
-    expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    expect(w.cancellations).toStrictEqual([]);
     await deliver("customer.subscription.deleted", {
       id: paid.subscriptionId,
       customer: w.customer,
@@ -644,18 +673,51 @@ test.each(["active", "trialing", "past_due"] as const)(
     const w = await workspace();
     const before = await w.status();
     const subscriptionId = `sub_${randomUUID()}`;
-    context.mocks.stripe.subscriptions.list.mockResolvedValue({
-      data: [
-        {
-          id: subscriptionId,
-          customer: w.customer,
-          status,
-          metadata: {},
-          items: { data: [{ price: { id: "price_bdd_pro" } }] },
-        },
-      ],
-      has_more: false,
-    });
+    const pages: string[] = [];
+    const addonId = `sub_${randomUUID()}`;
+    server.use(
+      http.get(`${stripeApi}/subscriptions`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        const cursor = query.get("starting_after") ?? "";
+        pages.push(cursor);
+        if (
+          query.get("customer") !== w.customer ||
+          query.get("limit") !== "100" ||
+          query.get("status") !== "all"
+        ) {
+          return HttpResponse.json(
+            { error: { message: "Invalid subscription query" } },
+            { status: 400 },
+          );
+        }
+        if (!cursor) {
+          return HttpResponse.json({
+            data: [
+              {
+                id: addonId,
+                customer: w.customer,
+                status: "active",
+                metadata: {},
+                items: { data: [{ price: { id: "price_bdd_concurrency" } }] },
+              },
+            ],
+            has_more: true,
+          });
+        }
+        return HttpResponse.json({
+          data: [
+            {
+              id: subscriptionId,
+              customer: w.customer,
+              status,
+              metadata: {},
+              items: { data: [{ price: { id: "price_bdd_pro" } }] },
+            },
+          ],
+          has_more: false,
+        });
+      }),
+    );
     await deliver(
       "invoice.paid",
       grantInvoice(w.customer, teamPrice, 1, {
@@ -663,9 +725,11 @@ test.each(["active", "trialing", "past_due"] as const)(
         planExpiresAt: ends,
       }),
     );
+    expect(pages).toStrictEqual(["", addonId]);
     await expect(w.status()).resolves.toStrictEqual(before);
-    expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    expect(w.cancellations).toStrictEqual([]);
     await runs.grantProEntitlement(w.admin, {
+      stripeTransport: "http",
       customerId: w.customer,
       subscriptionId,
     });
@@ -683,28 +747,41 @@ test("retries an unavailable Stripe subscription check and grants when the custo
     orgId: w.orgId,
     planExpiresAt: ends,
   });
-  context.mocks.stripe.subscriptions.list.mockRejectedValueOnce(
-    new Error("Stripe is temporarily unavailable"),
+  server.use(
+    http.get(
+      `${stripeApi}/subscriptions`,
+      () => {
+        return HttpResponse.json(
+          { error: { message: "Stripe temporarily unavailable" } },
+          { status: 503 },
+        );
+      },
+      { once: true },
+    ),
   );
   await deliver("invoice.paid", invoice, 500);
   await expect(w.status()).resolves.toStrictEqual(before);
-  context.mocks.stripe.subscriptions.list.mockResolvedValue({
-    data: [
-      {
-        id: `sub_${randomUUID()}`,
-        customer: w.customer,
-        status: "active",
-        metadata: {},
-        items: { data: [{ price: { id: "price_bdd_concurrency" } }] },
-      },
-    ],
-    has_more: false,
-  });
+  server.use(
+    http.get(`${stripeApi}/subscriptions`, () => {
+      return HttpResponse.json({
+        data: [
+          {
+            id: `sub_${randomUUID()}`,
+            customer: w.customer,
+            status: "active",
+            metadata: {},
+            items: { data: [{ price: { id: "price_bdd_concurrency" } }] },
+          },
+        ],
+        has_more: false,
+      });
+    }),
+  );
   await deliver("invoice.paid", invoice);
   await expect(w.status()).resolves.toMatchObject({
     tier: "team",
     hasSubscription: false,
     currentPeriodEnd: ends,
   });
-  expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+  expect(w.cancellations).toStrictEqual([]);
 });

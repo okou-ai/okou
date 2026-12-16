@@ -1,6 +1,6 @@
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
-import { createStore } from "ccstate";
+import { setupMembershipStore } from "./helpers/membership-store";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import {
   createCipheriv,
@@ -18,7 +18,8 @@ import {
 import { larkOfficialReadContract } from "@okouai/api-contracts/contracts/lark-official-read";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { useClerkMembershipHttp } from "./helpers/clerk-http";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
@@ -41,7 +42,9 @@ import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 
 const context = testContext();
-const memberships = createStore();
+const memberships = setupMembershipStore();
+
+beforeEach(useClerkMembershipHttp);
 
 const LARK_API = "https://open.larksuite.com";
 const OFFICIAL = {
@@ -57,7 +60,7 @@ interface Member {
 }
 
 async function signIn(member: Member): Promise<{ authorization: string }> {
-  await memberships.set(
+  await memberships().set(
     seedOrgMembership$,
     { ...member, role: "member" },
     context.signal,
@@ -493,7 +496,11 @@ describe("Okou Official Lark bot", () => {
       const { tenantKey } = await connectedMember();
       const orgId = `org_official_external_${randomUUID()}`;
       const actor = { ...createBddApi(context).user({ orgId }), orgId };
-      const executing = await publicChatActor(context, { actor });
+      await signIn(actor);
+      const executing = await publicChatActor(context, {
+        actor,
+        skipPersonalModel: true,
+      });
       executing.ownsFeatureSwitches();
       await updateFeatureSwitchesForUser(context, actor, {
         [FeatureSwitchKey.LarkOfficialBot]: true,

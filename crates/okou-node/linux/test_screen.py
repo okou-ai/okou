@@ -1,5 +1,7 @@
 """Run with dbus-run-session -- xvfb-run -a /usr/bin/python3 -I linux/test_screen.py."""
 
+import ctypes
+import importlib.util
 import os
 import select
 import socket
@@ -68,7 +70,37 @@ class MutterDisplay(dbus.service.Object):
         self.mode = value
 
 
+class PortalRequest(dbus.service.Object):
+    @dbus.service.signal("org.freedesktop.portal.Request", signature="ua{sv}")
+    def Response(self, code, result):
+        pass
+
+
 class PendingPortal(dbus.service.Object):
+    @dbus.service.method(PROPS, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        return {"AvailableCursorModes": dbus.UInt32(self.modes)}
+
+    def request(self, options, sender, response, code=0):
+        client = sender[1:].replace(".", "_")
+        path = f"/org/freedesktop/portal/desktop/request/{client}/{options['handle_token']}"
+        if self.modes is None:
+            self.pending.set()
+        else:
+            GLib.idle_add(PortalRequest(self.connection, path).Response, code, response)
+        return path
+
+    @dbus.service.method("org.freedesktop.portal.RemoteDesktop", in_signature="oa{sv}",
+                         out_signature="o", sender_keyword="sender")
+    def SelectDevices(self, session, options, sender):
+        return self.request(options, sender, {})
+
+    @dbus.service.method("org.freedesktop.portal.ScreenCast", in_signature="oa{sv}",
+                         out_signature="o", sender_keyword="sender")
+    def SelectSources(self, session, options, sender):
+        self.selected = options["cursor_mode"]
+        return self.request(options, sender, {}, code=1)
+
     @dbus.service.method("org.freedesktop.portal.Inhibit", in_signature="sua{sv}",
                          out_signature="o", sender_keyword="sender")
     def Inhibit(self, window, flags, options, sender):
@@ -84,9 +116,7 @@ class PendingPortal(dbus.service.Object):
         sender_keyword="sender",
     )
     def CreateSession(self, options, sender):
-        self.pending.set()
-        client = sender[1:].replace(".", "_")
-        return f"/org/freedesktop/portal/desktop/request/{client}/{options['handle_token']}"
+        return self.request(options, sender, {"session_handle": dbus.ObjectPath("/session")})
 
 
 class ScreenTest(unittest.TestCase):
@@ -118,6 +148,7 @@ class ScreenTest(unittest.TestCase):
 
     def setUp(self):
         self.portal.holds = {}
+        self.portal.modes = None
         self.portal.inhibit_error = None
         self.idle.reader = None
         self.display.mode = 3
@@ -130,7 +161,7 @@ class ScreenTest(unittest.TestCase):
             "User": (dbus.UInt32(os.getuid()), dbus.ObjectPath("/")),
         }
 
-    def helper(self, *args, channel=subprocess.PIPE):
+    def helper(self, *args, channel=subprocess.PIPE, prefix=""):
         env = dict(
             os.environ, DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"]
         )
@@ -138,8 +169,9 @@ class ScreenTest(unittest.TestCase):
             env["XDG_RUNTIME_DIR"] = "/nonexistent"
             env.pop("DISPLAY")
             env.pop("XAUTHORITY")
+        script = prefix + (SCREEN.parent / "screen/pipewire.py").read_text() + "\n" + SCREEN.read_text()
         proc = subprocess.Popen(
-            ["/usr/bin/python3", "-I", "-u", str(SCREEN), *args],
+            ["/usr/bin/python3", "-I", "-u", "-c", script, *args],
             stdin=channel,
             stdout=channel,
             stderr=subprocess.PIPE,
@@ -205,6 +237,265 @@ class ScreenTest(unittest.TestCase):
         self.clip_read(proc, 10)
         proc.stdin.write(struct.pack(">BI", 1, len(text)) + text)
         self.clip_read(proc, 7)
+
+    def test_controller_gets_cursor_shapes_and_observer_gets_the_pointer_in_video(self):
+        node = self.helper()
+        node.stdin.write(b"1\nR\n")
+        node.stdin.flush()
+        width, height, _ = struct.unpack(">HHB", node.stdout.read(5))
+        frames = bytearray()
+        shapes = []
+
+        def capture(count):
+            while count:
+                kind, size = struct.unpack(">BI", node.stdout.read(5))
+                payload = node.stdout.read(size)
+                if kind == 3:
+                    self.assertTrue(payload[2:].startswith(b"\x89PNG\r\n\x1a\n"))
+                    w, h = struct.unpack_from(">II", payload, 18)
+                    self.assertLess(payload[0], w)
+                    self.assertLess(payload[1], h)
+                    shapes.append(payload)
+                else:
+                    frames.extend(payload)
+                    count -= 1
+
+        capture(3)
+        self.assertEqual(shapes, [])
+        node.stdin.write(b"C 1\n")
+        node.stdin.flush()
+        capture(12)
+        self.assertEqual(len(shapes), 1)
+
+        # Change shape without moving the mouse. Keep the display open while
+        # the server owns the cursor, then restore the original root pointer.
+        x = ctypes.CDLL("libX11.so.6")
+        x.XOpenDisplay.restype = ctypes.c_void_p
+        display = ctypes.c_void_p(x.XOpenDisplay(None))
+        root = x.XDefaultRootWindow(display)
+        try:
+            x.XDefineCursor(display, root, x.XCreateFontCursor(display, 152))  # XC_xterm
+            x.XSync(display, 0)
+            capture(12)
+            self.assertEqual(len(shapes), 2)
+            self.assertNotEqual(shapes[0], shapes[1])
+            node.stdin.write(b"C 0\n")
+            node.stdin.flush()
+            capture(12)
+            self.assertEqual(len(shapes), 2)
+            node.stdin.write(b"C 1\n")
+            node.stdin.flush()
+            capture(12)
+            self.assertEqual(len(shapes), 3)
+            self.assertEqual(shapes[2], shapes[1])
+        finally:
+            x.XUndefineCursor(display, root)
+            x.XCloseDisplay(display)
+
+        # Inspect the decoded Xvfb desktop, including the original embedded
+        # cursor, to catch double pointers and missing observer feedback.
+        pixels = subprocess.check_output([
+            "ffmpeg", "-loglevel", "error", "-f", "h264", "-i", "-",
+            "-vf", r"select=eq(mod(n\,12)\,2),scale=out_range=full", "-fps_mode", "passthrough",
+            "-pix_fmt", "gray", "-f", "rawvideo", "-",
+        ], input=frames, timeout=10)
+        size = width * height
+        for index, visible in enumerate([True, False, False, True, False]):
+            self.assertEqual(max(pixels[index * size:(index + 1) * size]) > 128, visible)
+
+    def test_x11_without_xfixes_still_hides_embedded_pointer_during_control(self):
+        hide_xfixes = (
+            "import ctypes as _c\n"
+            "_orig_cdll = _c.CDLL\n"
+            "def _no_xfixes(name, *a, **kw):\n"
+            "    if name == 'libXfixes.so.3':\n"
+            "        raise OSError('missing libXfixes')\n"
+            "    return _orig_cdll(name, *a, **kw)\n"
+            "_c.CDLL = _no_xfixes\n"
+        )
+        node = self.helper(prefix=hide_xfixes)
+        node.stdin.write(b"1\nR\n")
+        node.stdin.flush()
+        width, height, codec = struct.unpack(">HHB", node.stdout.read(5))
+        self.assertEqual(codec, 1)
+        frames = bytearray()
+        shapes = []
+
+        def capture(count):
+            while count:
+                kind, size = struct.unpack(">BI", node.stdout.read(5))
+                payload = node.stdout.read(size)
+                if kind == 3:
+                    shapes.append(payload)
+                else:
+                    frames.extend(payload)
+                    count -= 1
+
+        capture(3)
+        node.stdin.write(b"C 1\n")
+        node.stdin.flush()
+        capture(12)
+        node.stdin.write(b"C 0\n")
+        node.stdin.flush()
+        capture(12)
+        self.assertEqual(shapes, [])
+
+        pixels = subprocess.check_output([
+            "ffmpeg", "-loglevel", "error", "-f", "h264", "-i", "-",
+            "-vf", r"select=eq(mod(n\,12)\,2),scale=out_range=full", "-fps_mode", "passthrough",
+            "-pix_fmt", "gray", "-f", "rawvideo", "-",
+        ], input=frames, timeout=10)
+        size = width * height
+        for index, visible in enumerate([True, False, True]):
+            self.assertEqual(max(pixels[index * size:(index + 1) * size]) > 128, visible)
+
+    def test_pipewire_separates_cursor_for_controllers_and_composites_for_observers(self):
+        script = (SCREEN.parent / "screen/pipewire.py").read_text() + "\n" + SCREEN.read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            mod_path = Path(tmp) / "okou_screen.py"
+            mod_path.write_text(script)
+            spec = importlib.util.spec_from_file_location("okou_screen", mod_path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        mod.Gst.init(None)
+
+        fixed_pod = mod.pod(
+            0x40003, 4,
+            (0x20001, 3, mod.BGRX),
+            (0x20003, 10, 1280, 720),
+        )
+        fixed_buf = ctypes.create_string_buffer(fixed_pod)
+        self.assertEqual(mod.video_format(ctypes.addressof(fixed_buf)), ("BGRx", 1280, 720))
+
+        choice_pod = mod.pod(
+            0x40003, 4,
+            (0x20001, 19, 3, 0, 4, 3, mod.RGBA, mod.RGBA),
+            (0x20003, 10, 64, 64),
+        )
+        choice_buf = ctypes.create_string_buffer(choice_pod)
+        self.assertEqual(mod.video_format(ctypes.addressof(choice_buf)), ("RGBA", 64, 64))
+
+        r_fd, w_fd = os.pipe()
+        reader = os.fdopen(r_fd, "rb", 0)
+        writer = os.fdopen(w_fd, "wb", 0)
+        self.addCleanup(reader.close)
+        self.addCleanup(writer.close)
+        mod.sys = type("S", (), {"stdout": type("O", (), {"buffer": writer})()})()
+
+        pw = object.__new__(mod.PipeWire)
+        pw.enabled = False
+        pw.w = 64
+        pw.h = 64
+        pw.frame = pw.shape = pw.sent = pw.position = None
+        pipe = mod.pipeline(mod.PipeWire.source, 64, 64, pw)
+        pw.src = pipe.get_by_name("capture")
+        pw.overlay = pipe.get_by_name("pointer")
+        pw.src.set_property("caps", mod.Gst.Caps.from_string(
+            "video/x-raw,format=BGRx,width=64,height=64,framerate=60/1"))
+        self.assertNotEqual(pipe.set_state(mod.Gst.State.PLAYING), mod.Gst.StateChangeReturn.FAILURE)
+        self.addCleanup(pipe.set_state, mod.Gst.State.NULL)
+
+        frames = bytearray()
+        shapes = []
+
+        def read_exact(n):
+            out = bytearray()
+            while len(out) < n:
+                self.assertTrue(select.select([reader], [], [], 5)[0], "timed out waiting for frame")
+                chunk = reader.read(n - len(out))
+                self.assertTrue(chunk, "unexpected EOF")
+                out.extend(chunk)
+            return bytes(out)
+
+        def read_video_frame():
+            while True:
+                kind, size = struct.unpack(">BI", read_exact(5))
+                payload = read_exact(size)
+                if kind == 3:
+                    self.assertTrue(payload[2:].startswith(b"\x89PNG\r\n\x1a\n"))
+                    shapes.append(payload)
+                else:
+                    frames.extend(payload)
+                    return
+
+        def make_cursor(ident, x, y, hx, hy, rgba_bytes=None):
+            header = struct.pack("IIiiiiI", ident, 0, x, y, hx, hy, 28 if rgba_bytes else 0)
+            if not rgba_bytes:
+                return header
+            bitmap = struct.pack("IIIiI", mod.BGRA, 8, 8, 32, 20) + rgba_bytes
+            return header + bitmap
+
+        def feed(frame_bytes, cursor_bytes, chunk_size, chunk_flags=0):
+            frame_c = ctypes.create_string_buffer(frame_bytes)
+            cursor_c = ctypes.create_string_buffer(cursor_bytes)
+            chunk = mod.Chunk(offset=0, size=chunk_size, stride=64 * 4, flags=chunk_flags)
+            data = mod.Data(
+                type=2, flags=0, fd=-1, mapoffset=0, maxsize=len(frame_bytes),
+                data=ctypes.addressof(frame_c), chunk=ctypes.pointer(chunk),
+            )
+            meta = mod.Meta(type=mod.CURSOR, size=len(cursor_bytes), data=ctypes.addressof(cursor_c))
+            buf = mod.Buffer(n_metas=1, n_datas=1, metas=ctypes.pointer(meta), datas=ctypes.pointer(data))
+            pw.receive(buf)
+
+        black = bytes(64 * 64 * 4)
+        white_square = bytes([255, 255, 255, 255] * 64)
+        half_square = bytes([255, 255, 255, 255] * 32 + [0, 0, 0, 0] * 32)
+
+        # Observer receives composited pointer on initial video frame.
+        feed(black, make_cursor(1, 20, 20, 3, 1, white_square), len(black))
+        read_video_frame()
+        self.assertEqual(shapes, [])
+
+        # Observer receives pointer motion even when chunk sets SPA_CHUNK_FLAG_EMPTY with non-zero size.
+        feed(black, make_cursor(1, 40, 40, 0, 0), len(black), chunk_flags=2)
+        read_video_frame()
+        self.assertEqual(shapes, [])
+
+        # Controller separates pointer from video and receives the current shape and hotspot.
+        pw.enabled = True
+        pw.sent = None
+        pw.draw()
+        read_video_frame()
+        self.assertEqual(len(shapes), 1)
+        self.assertEqual((shapes[0][0], shapes[0][1]), (3, 1))
+
+        # Controller receives a shape update carried on an SPA_CHUNK_FLAG_EMPTY buffer.
+        feed(black, make_cursor(2, 40, 40, 1, 2, half_square), len(black), chunk_flags=2)
+        read_video_frame()
+        self.assertEqual(len(shapes), 2)
+        self.assertEqual((shapes[1][0], shapes[1][1]), (1, 2))
+        self.assertNotEqual(shapes[0], shapes[1])
+
+        # Controller position-only move does not push a frame, then observer sees the moved pointer.
+        feed(black, make_cursor(2, 50, 50, 0, 0), len(black), chunk_flags=2)
+        pw.enabled = False
+        pw.sent = None
+        pw.draw()
+        read_video_frame()
+        self.assertEqual(len(shapes), 2)
+
+        pixels = subprocess.check_output([
+            "ffmpeg", "-loglevel", "error", "-f", "h264", "-i", "-",
+            "-vf", "scale=out_range=full", "-fps_mode", "passthrough",
+            "-pix_fmt", "gray", "-f", "rawvideo", "-",
+        ], input=bytes(frames), timeout=10)
+        self.assertEqual(len(pixels), 5 * 64 * 64)
+
+        def peak(frame_index, x0, y0, x1, y1):
+            base = frame_index * 64 * 64
+            return max(pixels[base + y * 64 + x] for y in range(y0, y1) for x in range(x0, x1))
+
+        # Frame 0: observer pointer at (17..25, 19..27).
+        self.assertGreater(peak(0, 16, 18, 26, 28), 128)
+        self.assertLessEqual(peak(0, 36, 38, 46, 48), 128)
+        # Frame 1: observer pointer moved to (37..45, 39..47) via SPA_CHUNK_FLAG_EMPTY.
+        self.assertLessEqual(peak(1, 16, 18, 26, 28), 128)
+        self.assertGreater(peak(1, 36, 38, 46, 48), 128)
+        # Frames 2 and 3: controller video has no embedded pointer.
+        self.assertLessEqual(peak(2, 0, 0, 64, 64), 128)
+        self.assertLessEqual(peak(3, 0, 0, 64, 64), 128)
+        # Frame 4: observer pointer restored at (49..57, 48..56).
+        self.assertGreater(peak(4, 48, 47, 58, 57), 128)
 
     def test_capture_limits_keep_the_source_aspect_ratio(self):
         for flags, source, expected in [
@@ -305,6 +596,18 @@ class ScreenTest(unittest.TestCase):
         self.assertTrue(bus.name_has_owner(b))
         second.communicate(timeout=5)
         self.assertFalse(bus.name_has_owner(b))
+
+    def test_wayland_prefers_cursor_metadata_and_respects_portal_refusal(self):
+        self.session.properties.update(Class="user", Type="wayland")
+        for modes, expected in [(7, 4), (3, 2)]:
+            with self.subTest(modes=modes):
+                self.portal.modes = modes
+                self.portal.selected = None
+                node = self.helper("--seat", "/unavailable")
+                output, error = node.communicate(b"1\nR\n", timeout=5)
+                self.assertEqual(output, b"")
+                self.assertIn(b"Remote desktop request declined", error)
+                self.assertEqual(self.portal.selected, expected)
 
     def test_seat_change_cancels_pending_wayland_portal(self):
         self.session.properties.update(Class="user", Type="wayland")

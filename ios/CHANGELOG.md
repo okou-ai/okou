@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.101.0](https://github.com/okou-ai/okou/compare/ios-v0.100.0...ios-v0.101.0) (2026-12-16)
+
+
+### Features
+
+* roll out mcp form elicitation and retire its feature switch ([#56923](https://github.com/okou-ai/okou/issues/56923)) ([af5df38](https://github.com/okou-ai/okou/commit/af5df385b2b7f37330d113602d2e6b8860657dd8))
+
+
+### CI
+
+* move ios swiftpm and xcode build caches to r2 ([#56888](https://github.com/okou-ai/okou/issues/56888)) ([92067c5](https://github.com/okou-ai/okou/commit/92067c56c4970cf02594fa1cd546b4f55247d30a))
+
+## [0.100.0](https://github.com/okou-ai/okou/compare/ios-v0.99.1...ios-v0.100.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add mediterranean presentation template ([#56678](https://github.com/okou-ai/okou/issues/56678)) ([a7f05f3](https://github.com/okou-ai/okou/commit/a7f05f3abc6955727db8e2133e99a6804ab47492))
+
 ## [0.99.1](https://github.com/okou-ai/okou/compare/ios-v0.99.0...ios-v0.99.1) (2026-12-15)
 
 
