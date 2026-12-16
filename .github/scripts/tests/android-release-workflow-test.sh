@@ -593,14 +593,15 @@ assert 'continue-on-error' not in jvm_step
 assert {'build', 'build-test'} <= set(android['ci-gate-android']['needs'])
 build_step, = (step for step in build_steps if step.get('name') == 'Run source checks and lint')
 assert 'continue-on-error' not in build_step
-core_count_step, = (step for step in build_steps if step.get('name') == 'Check core JVM test class size')
+core_count_step, = (step for step in build_steps if step.get('name') == 'Check core and feature JVM test class size')
 assert core_count_step['run'] == (
     'python3 android/scripts/check-jvm-test-counts.py '
     'android/core/api/build/test-results/test '
     'android/core/auth/build/test-results/testDebugUnitTest '
     'android/core/markdown/build/test-results/testDebugUnitTest '
     'android/core/push/build/test-results/testDebugUnitTest '
-    'android/core/ui/build/test-results/testDebugUnitTest'
+    'android/core/ui/build/test-results/testDebugUnitTest '
+    'android/feature/connectors/build/test-results/testDebugUnitTest'
 )
 assert build_steps.index(build_step) < build_steps.index(core_count_step)
 device_steps = android['instrumentation']['steps']

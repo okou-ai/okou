@@ -95,6 +95,8 @@ private object FixtureTrust {
             .addTrustedCertificate(certificate.certificate)
             .build()
             .trustManager
+    // Android API 28..32 lacks Provider(String, String, String).
+    @Suppress("DEPRECATION")
     private val provider =
         object : Provider("OkouFixtureTLS", 1.0, "Native test HTTPS fixture trust") {
             init {

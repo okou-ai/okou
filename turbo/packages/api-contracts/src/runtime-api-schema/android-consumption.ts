@@ -47,8 +47,10 @@ export async function checkAndroidConsumption(
     })) {
       if (
         !sourceSet.isDirectory() ||
-        // Gradle registers sharedTest/kotlin only with test and androidTest.
-        ["test", "androidTest", "sharedTest"].includes(sourceSet.name)
+        // Gradle registers sharedTest/kotlin and testFixtures/kotlin only for tests.
+        ["test", "androidTest", "sharedTest", "testFixtures"].includes(
+          sourceSet.name,
+        )
       )
         continue;
       const directory = join(moduleSources, sourceSet.name);
