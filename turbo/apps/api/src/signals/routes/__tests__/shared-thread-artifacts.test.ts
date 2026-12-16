@@ -1,3 +1,4 @@
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { hostRoutes } from "../host";
@@ -1650,6 +1651,7 @@ describe("shared-thread-artifacts", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { member, sendVisibleMessage } = await setupProMember();
+      installArtifactStorageHttp(context);
       const host = createHostBddApi(context);
       const bodies = new Map([
         ["/index.html", "<h1>Snapshot home</h1>"],
@@ -1721,6 +1723,9 @@ describe("shared-thread-artifacts", () => {
           file.path,
         );
         expect(file.size).toBe(Buffer.byteLength(bodies.get(file.path)!));
+        expect(file.sha256).toBe(
+          hostedTextFile(file.path, bodies.get(file.path)!).sha256,
+        );
       }
       await accept(
         app(artifactAccessContract).updateVisibility({

@@ -220,6 +220,8 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "51e83fa99ace1efecc4a9377fc568b5e0019570b0c41d07bc7e91b8dd23134fd",
   "template:html-ppt-lumina-runbook":
     "eb6caf4fef7a9c9a090619adaa9d519cfa07853ccf0187c606845f2ff45a05c2",
+  "template:html-ppt-mediterranean-runbook":
+    "fe5ce0928a16ba4a4648f6747ae799af84be0f168eb3d6d9df10005f24061dcc",
   "template:html-ppt-meridian-runbook":
     "0a2640e872d20da93b749b47fa530d910ae3767372de7a539e1da08fb9a86d0a",
   "template:html-ppt-mosaic-geometric-runbook":

@@ -32,37 +32,6 @@ function githubConnectStartUrl(origin: string): string {
   return new URL("/api/github/oauth/connect", origin).toString();
 }
 
-const githubInstallUrl$ = command(
-  async (
-    { set },
-    args: {
-      readonly userId: string;
-      readonly orgId: string;
-      readonly callbackOrigin: string;
-      readonly providerCallbackOrigin: string;
-    },
-    signal: AbortSignal,
-  ): Promise<string | null> => {
-    const appSlug = optionalEnv("GITHUB_APP_SLUG");
-    if (!appSlug) {
-      return null;
-    }
-
-    return await set(
-      buildGithubAppInstallUrl$,
-      {
-        appSlug,
-        userId: args.userId,
-        orgId: args.orgId,
-        callbackOrigin: args.callbackOrigin,
-        providerCallbackOrigin: args.providerCallbackOrigin,
-        secretsEncryptionKey: env("SECRETS_ENCRYPTION_KEY"),
-      },
-      signal,
-    );
-  },
-);
-
 async function publishGithubChanged(userIds: readonly string[]): Promise<void> {
   const uniqueUserIds = Array.from(new Set(userIds));
   if (uniqueUserIds.length === 0) {
@@ -234,14 +203,19 @@ export const getGithubInstallation$ = command(
     signal.throwIfAborted();
 
     if (!installation) {
-      const installUrl = canManageInstallation({ orgRole: auth.orgRole })
+      const appSlug = canManageInstallation({ orgRole: auth.orgRole })
+        ? optionalEnv("GITHUB_APP_SLUG")
+        : undefined;
+      const installUrl = appSlug
         ? await set(
-            githubInstallUrl$,
+            buildGithubAppInstallUrl$,
             {
+              appSlug,
               userId: auth.userId,
               orgId: auth.orgId,
               callbackOrigin,
               providerCallbackOrigin,
+              secretsEncryptionKey: env("SECRETS_ENCRYPTION_KEY"),
             },
             signal,
           )

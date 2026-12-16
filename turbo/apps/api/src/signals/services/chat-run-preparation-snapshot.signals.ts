@@ -545,16 +545,17 @@ export const enqueuedChatPreparationSchema = object({
   ).nullable(),
 });
 
-/** Scalar read owned by normal input publication, whose CTEs share one snapshot. */
-export function enqueuedChatPreparationSql(
+/**
+ * Shared claim gate for normal input publication. Winning the idle lease and
+ * matching snapshot last_seq_id + 1 proves no concurrent append or earlier head
+ * was hidden by that snapshot; checking active runs and earlier queued inputs
+ * here lets both preparation and folded environment reads short-circuit.
+ */
+export function enqueuedChatClaimGateSql(
   input: EnqueuedChatInputFacts,
   claimId: string,
-) {
+): SQL {
   const query = new QueryBuilder();
-  const activeCount = query
-    .select({ count: count() })
-    .from(activeAgentRuns)
-    .where(occupiesOrgSlot(input.orgId));
   const activeRun = query
     .select({ runId: activeAgentRuns.runId })
     .from(activeAgentRuns)
@@ -567,6 +568,26 @@ export function enqueuedChatPreparationSql(
     .select({ lastSeqId: chatEventSequences.lastSeqId })
     .from(chatEventSequences)
     .where(eq(chatEventSequences.chatThreadId, input.chatThreadId));
+  return sql`SELECT 1 WHERE CASE
+    WHEN (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid THEN
+      CASE
+        WHEN COALESCE((${snapshotLastSeqId}), 0) + 1 = (SELECT seq_id FROM inserted)
+        THEN ${and(notExists(activeRun), notExists(earlierQueuedInputs))}
+        ELSE false
+      END
+    ELSE false
+  END`;
+}
+
+/** Scalar preparation read gated by `enqueuedChatClaimGateSql` in one snapshot. */
+export function enqueuedChatPreparationFactsSql(
+  input: EnqueuedChatInputFacts,
+): SQL {
+  const query = new QueryBuilder();
+  const activeCount = query
+    .select({ count: count() })
+    .from(activeAgentRuns)
+    .where(occupiesOrgSlot(input.orgId));
   const { memory, revision, archiveCache } = memberMemoryHeadFields;
   const facts = query
     .select({
@@ -605,17 +626,9 @@ export function enqueuedChatPreparationSql(
         eq(chatThreads.id, input.chatThreadId),
         eq(chatThreads.orgId, input.orgId),
         eq(chatThreads.userId, input.userId),
-        notExists(activeRun),
-        notExists(earlierQueuedInputs),
       ),
     );
-  // The sequence reservation observes concurrent appends even when this
-  // statement's snapshot cannot see them. Winning the idle lease and matching
-  // snapshot last_seq_id + 1 proves no concurrent append or earlier head was
-  // hidden by that snapshot.
-  return sql`CASE WHEN (SELECT claim_id FROM normal_send_queue) = ${claimId}::uuid
-    AND COALESCE((${snapshotLastSeqId}), 0) + 1 = (SELECT seq_id FROM inserted)
-    THEN (${facts}) END`;
+  return sql`(${facts})`;
 }
 
 export type EnqueuedChatPreparation = ReturnType<

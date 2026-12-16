@@ -170,35 +170,6 @@ function sidebarDragLayout(
   return result(desired, geometry.listWidth - (desired - maxWithList), false);
 }
 
-const resizeSidebar$ = command(
-  (
-    { get, set },
-    key: string,
-    next: SidebarDragResult,
-    initialListWidth: number,
-    signal: AbortSignal,
-  ) => {
-    if (initialListWidth > 0) {
-      set(setStoredChatListHidden$, next.listHidden, signal);
-      set(
-        setLiveChatListWidth$,
-        next.listWidth === initialListWidth ? null : next.listWidth,
-        signal,
-      );
-    }
-    const width = Math.round(next.width);
-    const live = get(internalLiveSidebarWidth$);
-    if (!live || live.key !== key || live.width !== width) {
-      set(internalLiveSidebarWidth$, { key, width });
-      detach(
-        set(refreshWorkspaceLayout$, signal),
-        Reason.DomCallback,
-        "live utility sidebar width layout",
-      );
-    }
-  },
-);
-
 /** Width the panel renders at before any resize, as the shell's CSS does. */
 function defaultSidebarWidth(containerWidth: number, key: string): number {
   return Math.max(
@@ -299,7 +270,24 @@ const startChatThreadSidebarResize$ = command(
             : next.atMin
               ? "w-resize"
               : "col-resize";
-          set(resizeSidebar$, widthKey, next, geometry.listWidth, dragSignal);
+          if (geometry.listWidth > 0) {
+            set(setStoredChatListHidden$, next.listHidden, dragSignal);
+            set(
+              setLiveChatListWidth$,
+              next.listWidth === geometry.listWidth ? null : next.listWidth,
+              dragSignal,
+            );
+          }
+          const width = Math.round(next.width);
+          const live = get(internalLiveSidebarWidth$);
+          if (!live || live.key !== widthKey || live.width !== width) {
+            set(internalLiveSidebarWidth$, { key: widthKey, width });
+            detach(
+              set(refreshWorkspaceLayout$, dragSignal),
+              Reason.DomCallback,
+              "live utility sidebar width layout",
+            );
+          }
         },
         finish: () => {
           return set(finishChatThreadSidebarResize$, dragSignal, ownerSignal);

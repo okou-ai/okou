@@ -21,10 +21,7 @@ import {
   optimisticChatThreadCreateUnsettled,
   registerOptimisticChatThreadEvent$,
 } from "./chat-thread-event-sourcing.ts";
-import {
-  registerActiveChatEventSignals$,
-  type SyncChatEventsOptions,
-} from "./chat-event-signal-registry.ts";
+import { registerActiveChatEventSignals$ } from "./chat-event-signal-registry.ts";
 import { withSelectedModelAnnotation } from "./model-selection-request.ts";
 
 export interface ChatRunSource {
@@ -140,62 +137,48 @@ function createSendInputChatEvent({
   );
 }
 
-function createSendRevokeChatEvent({
-  threadId,
-  appendOptimisticEvent$,
-}: SendChatEventDependencies): Command<
-  Promise<void>,
-  [SendRevokeChatEvent, AbortSignal]
-> {
+function createSendChatEvent(
+  dependencies: SendChatEventDependencies,
+): Command<Promise<void>, [SendChatEventInput, AbortSignal]> {
+  const { threadId, appendOptimisticEvent$ } = dependencies;
+  const sendInput$ = createSendInputChatEvent(dependencies);
   return command(
-    async ({ get, set }, input: SendRevokeChatEvent, signal: AbortSignal) => {
+    async ({ get, set }, input: SendChatEventInput, signal: AbortSignal) => {
+      if (input.kind === "input") {
+        return await set(sendInput$, input, signal);
+      }
       signal.throwIfAborted();
       const clientEventId = crypto.randomUUID();
-      await Promise.all([
-        set(
-          appendOptimisticEvent$,
-          {
-            threadId,
-            event: {
-              id: clientEventId,
+      if (input.kind === "revoke") {
+        await Promise.all([
+          set(
+            appendOptimisticEvent$,
+            {
               threadId,
-              eventType: "control.revoke",
-              content: null,
-              revokesEventId: input.revokesEventId,
-              createdAt: nowDate().toISOString(),
+              event: {
+                id: clientEventId,
+                threadId,
+                eventType: "control.revoke",
+                content: null,
+                revokesEventId: input.revokesEventId,
+                createdAt: nowDate().toISOString(),
+              },
             },
-          },
-          signal,
-        ),
-        sendChatEvent(
-          get(apiClient$),
-          {
-            threadId,
-            revokesEventId: input.revokesEventId,
-            clientEventId,
-          },
-          signal,
-        ),
-      ]);
-    },
-  );
-}
-
-function createSendInterruptChatEvent({
-  threadId,
-  appendOptimisticEvent$,
-}: SendChatEventDependencies): Command<
-  Promise<void>,
-  [SendInterruptChatEvent, AbortSignal]
-> {
-  return command(
-    async (
-      { get, set },
-      input: SendInterruptChatEvent,
-      signal: AbortSignal,
-    ) => {
-      signal.throwIfAborted();
-      const clientEventId = crypto.randomUUID();
+            signal,
+          ),
+          sendChatEvent(
+            get(apiClient$),
+            {
+              threadId,
+              revokesEventId: input.revokesEventId,
+              clientEventId,
+            },
+            signal,
+          ),
+        ]);
+        signal.throwIfAborted();
+        return;
+      }
       await Promise.all([
         set(
           appendOptimisticEvent$,
@@ -226,67 +209,6 @@ function createSendInterruptChatEvent({
   );
 }
 
-function createSendChatEvent(
-  dependencies: SendChatEventDependencies,
-): Command<Promise<void>, [SendChatEventInput, AbortSignal]> {
-  const sendInput$ = createSendInputChatEvent(dependencies);
-  const sendRevoke$ = createSendRevokeChatEvent(dependencies);
-  const sendInterrupt$ = createSendInterruptChatEvent(dependencies);
-  return command(
-    async ({ set }, input: SendChatEventInput, signal: AbortSignal) => {
-      switch (input.kind) {
-        case "input": {
-          return await set(sendInput$, input, signal);
-        }
-        case "revoke": {
-          return await set(sendRevoke$, input, signal);
-        }
-        case "interrupt": {
-          return await set(sendInterrupt$, input, signal);
-        }
-      }
-    },
-  );
-}
-
-function createChatEventSetup({
-  threadId,
-  initializeIndexedDbEvents$,
-  syncRemoteEvents$,
-}: {
-  readonly threadId: string;
-  readonly initializeIndexedDbEvents$: Command<Promise<void>, [AbortSignal]>;
-  readonly syncRemoteEvents$: Command<
-    Promise<void>,
-    [SyncChatEventsOptions | undefined, AbortSignal]
-  >;
-}): {
-  readonly setup$: Command<Promise<void>, [AbortSignal]>;
-  readonly catchUp$: Command<Promise<void>, [AbortSignal]>;
-} {
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
-
-  const setup$ = command(
-    async ({ set }, signal: AbortSignal): Promise<void> => {
-      set(registerActiveChatEventSignals$, threadId, syncRemoteEvents$, signal);
-      await set(initializeIndexedDbEvents$, signal);
-      signal.throwIfAborted();
-    },
-  );
-  const catchUp$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
-      signal.throwIfAborted();
-      if (get(optimisticCreateUnsettled$)) {
-        return;
-      }
-      await set(syncRemoteEvents$, undefined, signal);
-    },
-  );
-
-  return { setup$, catchUp$ };
-}
-
 export interface ChatEventSignals extends ChatEventProjectionSignals {
   readonly threadId: string;
   readonly chatEvents$: Computed<ChatEvent[]>;
@@ -308,11 +230,29 @@ export function createChatEventSignals(threadId: string): ChatEventSignals {
     threadId,
     appendOptimisticEvent$: events.appendOptimisticEvent$,
   });
-  const setup = createChatEventSetup({
-    threadId,
-    initializeIndexedDbEvents$: events.initializeIndexedDbEvents$,
-    syncRemoteEvents$: events.syncRemoteEvents$,
-  });
+  const optimisticCreateUnsettled$ =
+    optimisticChatThreadCreateUnsettled(threadId);
+  const setup$ = command(
+    async ({ set }, signal: AbortSignal): Promise<void> => {
+      set(
+        registerActiveChatEventSignals$,
+        threadId,
+        events.syncRemoteEvents$,
+        signal,
+      );
+      await set(events.initializeIndexedDbEvents$, signal);
+      signal.throwIfAborted();
+    },
+  );
+  const catchUp$ = command(
+    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+      signal.throwIfAborted();
+      if (get(optimisticCreateUnsettled$)) {
+        return;
+      }
+      await set(events.syncRemoteEvents$, undefined, signal);
+    },
+  );
   return {
     threadId,
     chatEvents$: events.chatEvents$,
@@ -324,7 +264,8 @@ export function createChatEventSignals(threadId: string): ChatEventSignals {
     ),
     hasOptimisticUserMessage$: events.hasOptimisticUserMessage$,
     persistedIds$: events.persistedIds$,
-    ...setup,
+    setup$,
+    catchUp$,
     sendEvent$,
   };
 }

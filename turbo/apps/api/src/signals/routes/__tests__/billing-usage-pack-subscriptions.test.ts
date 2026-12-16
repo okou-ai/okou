@@ -1,3 +1,4 @@
+import { serveClerkInvitations } from "./helpers/clerk-http";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { useStripeHttp } from "./helpers/stripe-http";
@@ -336,10 +337,8 @@ function invite() {
 describe("member invitations", () => {
   it("billing-usage-pack-subscriptions-035 invites a member to a Limited Free workspace without a Checkout session and blocks paid package purchases", async () => {
     const owner = bdd.user();
+    const invitations = serveClerkInvitations(owner, { trackLimit: true });
     await bdd.bootstrapLimitedFreeOnboarding(owner);
-    context.mocks.clerk.organizations.createOrganizationInvitation.mockResolvedValue(
-      { id: `orginv_${randomUUID()}` },
-    );
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const expectedPurchaseForbidden = {
       error: {
@@ -375,6 +374,13 @@ describe("member invitations", () => {
       [403],
     );
 
+    expect(invitations.limits).toStrictEqual([3]);
+    expect(invitations.created).toStrictEqual([
+      expect.objectContaining({
+        email_address: "limited-free-1@example.test",
+        role: "org:member",
+      }),
+    ]);
     expect(invited.body.message).toContain("limited-free-1@example.test");
     expect(purchase.body).toStrictEqual(expectedPurchaseForbidden);
     expect(confirmed.body).toStrictEqual(expectedPurchaseForbidden);
@@ -388,9 +394,7 @@ describe("member invitations", () => {
     await purchaseUsagePacks(context, owner, [
       { userId: owner.userId, usd: 20 },
     ]);
-    context.mocks.clerk.organizations.createOrganizationInvitation.mockResolvedValue(
-      { id: `orginv_${randomUUID()}` },
-    );
+    const invitations = serveClerkInvitations(owner);
     signIn(owner);
 
     const invited = await accept(
@@ -402,12 +406,9 @@ describe("member invitations", () => {
     );
 
     expect(invited.body.message).toContain("paid@example.test");
-    expect(
-      context.mocks.clerk.organizations.createOrganizationInvitation,
-    ).toHaveBeenCalledWith(
+    expect(invitations.created).toContainEqual(
       expect.objectContaining({
-        organizationId: owner.orgId,
-        emailAddress: "paid@example.test",
+        email_address: "paid@example.test",
         role: "org:member",
       }),
     );

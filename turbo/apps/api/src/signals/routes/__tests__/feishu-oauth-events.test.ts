@@ -1,4 +1,4 @@
-import { createStore } from "ccstate";
+import { setupMembershipStore } from "./helpers/membership-store";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import {
   createCipheriv,
@@ -27,7 +27,8 @@ import {
 } from "@okouai/api-contracts/contracts/feishu-oauth";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { useClerkMembershipHttp } from "./helpers/clerk-http";
+import { beforeEach, describe, expect, it } from "vitest";
 import { boolean, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -46,7 +47,9 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const memberships = createStore();
+const memberships = setupMembershipStore();
+
+beforeEach(useClerkMembershipHttp);
 
 const FEISHU_API = "https://open.feishu.cn";
 
@@ -78,7 +81,7 @@ interface Actor {
 }
 
 async function signIn(actor: Actor): Promise<{ authorization: string }> {
-  await memberships.set(
+  await memberships().set(
     seedOrgMembership$,
     { ...actor, role: actor.role === "org:member" ? "member" : "admin" },
     context.signal,

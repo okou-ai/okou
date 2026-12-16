@@ -1,4 +1,5 @@
 import { command, computed, state, type Command, type Computed } from "ccstate";
+import { HtmlPreviewWheelEvent } from "../../lib/markdown/html-preview-bridge.ts";
 import { logger } from "../log.ts";
 import {
   onDomEventFn,
@@ -767,6 +768,97 @@ function listenForScrollInput(
   });
 }
 
+function listenForReaderScroll(
+  container: HTMLElement,
+  signal: AbortSignal,
+  runtime: ScrollRuntime,
+  syncReaderScroll: () => void | Promise<void>,
+) {
+  const passive = { passive: true, signal };
+  let previousTop = container.scrollTop;
+  const start = (direction: number) => {
+    // A wheel callback may already see the compositor's new offset.
+    if (
+      previousTop === container.scrollTop &&
+      ((direction < 0 && container.scrollTop <= 0) ||
+        (direction > 0 &&
+          container.scrollTop >=
+            container.scrollHeight - container.clientHeight))
+    ) {
+      return;
+    }
+    runtime.readerScroll = {
+      direction,
+      until: performance.now() + READER_SCROLL_IDLE_MS,
+    };
+  };
+  listenForScrollInput(container, signal, start);
+
+  // The iframe's postMessage can arrive after both scroll and scrollend.
+  // Match only a movement that followed that gesture in this viewport.
+  let unmatched: { direction: number; at: number } | null = null;
+  const handlePreviewWheel = onDomEventFn((event: Event) => {
+    if (!(event instanceof HtmlPreviewWheelEvent)) {
+      return;
+    }
+    const now = performance.timeOrigin + performance.now();
+    if (
+      now - event.startedAt > READER_SCROLL_IDLE_MS ||
+      !container.clientHeight
+    ) {
+      return;
+    }
+    if (
+      unmatched?.direction === event.direction &&
+      unmatched.at >= event.startedAt &&
+      previousTop === container.scrollTop
+    ) {
+      unmatched = null;
+      return syncReaderScroll();
+    }
+    start(event.direction);
+  });
+  const handleScroll = onDomEventFn((event: Event) => {
+    if (event.target !== container) {
+      return;
+    }
+    const direction = Math.sign(container.scrollTop - previousTop);
+    previousTop = container.scrollTop;
+    unmatched = null;
+    if (
+      !direction ||
+      container.clientHeight <= 0 ||
+      (!runtime.initialized && !scrollAnchors(container).length)
+    ) {
+      return;
+    }
+    const reader = runtime.readerScroll;
+    if (
+      !reader ||
+      !readerIsScrolling(runtime) ||
+      (reader.direction !== 0 && reader.direction !== direction)
+    ) {
+      unmatched = { direction, at: performance.timeOrigin + event.timeStamp };
+      return;
+    }
+    reader.until = performance.now() + READER_SCROLL_IDLE_MS;
+    return syncReaderScroll();
+  });
+  const handleScrollEnd = (event: Event) => {
+    if (event.target === container) {
+      runtime.readerScroll = null;
+      runtime.programmaticSmoothScrollTop = null;
+    }
+  };
+  container.addEventListener(
+    "okou:html-preview-wheel",
+    handlePreviewWheel,
+    passive,
+  );
+  container.addEventListener("scroll", handleScroll, passive);
+  container.addEventListener("scrollend", handleScrollEnd, passive);
+}
+
 function createAttachScrollContainer(
   threadId: string,
   scroll: InternalScrollSignals,
@@ -780,44 +872,8 @@ function createAttachScrollContainer(
       initialized: runtime.initialized,
     });
 
-    const passive = { passive: true, signal };
-    let previousTop = container.scrollTop;
-    const start = (direction: number) => {
-      // A wheel callback may already see the compositor's new offset.
-      if (
-        previousTop === container.scrollTop &&
-        ((direction < 0 && container.scrollTop <= 0) ||
-          (direction > 0 &&
-            container.scrollTop >=
-              container.scrollHeight - container.clientHeight))
-      ) {
-        return;
-      }
-      runtime.readerScroll = {
-        direction,
-        until: performance.now() + READER_SCROLL_IDLE_MS,
-      };
-    };
-    listenForScrollInput(container, signal, start);
-    const handleScroll = onDomEventFn((event: Event) => {
-      if (event.target !== container) {
-        return;
-      }
-      const direction = Math.sign(container.scrollTop - previousTop);
-      previousTop = container.scrollTop;
-      const reader = runtime.readerScroll;
-      if (
-        !reader ||
-        !readerIsScrolling(runtime) ||
-        !direction ||
-        (reader.direction !== 0 && reader.direction !== direction) ||
-        container.clientHeight <= 0 ||
-        (!runtime.initialized && !scrollAnchors(container).length)
-      ) {
-        return;
-      }
+    listenForReaderScroll(container, signal, runtime, () => {
       runtime.hiddenLayout = null;
-      reader.until = performance.now() + READER_SCROLL_IDLE_MS;
       runtime.pendingScroll = null;
       runtime.programmaticSmoothScrollTop = null;
       runtime.initialized = true;
@@ -838,16 +894,8 @@ function createAttachScrollContainer(
         signal,
       );
     });
-    const handleScrollEnd = (event: Event) => {
-      if (event.target === container) {
-        runtime.readerScroll = null;
-        runtime.programmaticSmoothScrollTop = null;
-      }
-    };
     const view = container.ownerDocument.defaultView;
 
-    container.addEventListener("scroll", handleScroll, passive);
-    container.addEventListener("scrollend", handleScrollEnd, passive);
     view?.addEventListener("resize", restoreLayout, { signal });
     view?.visualViewport?.addEventListener("resize", restoreLayout, {
       signal,

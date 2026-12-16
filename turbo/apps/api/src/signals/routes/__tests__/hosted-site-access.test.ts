@@ -1,3 +1,5 @@
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og";
@@ -107,6 +109,9 @@ async function publishSite(
     artifactKind: "hosted-site",
     spaFallback: false,
     files: [htmlFile(options.content ?? "<h1>Hello</h1>")],
+  });
+  await uploadHostedTextFiles(prepared, {
+    "/index.html": options.content ?? "<h1>Hello</h1>",
   });
   await host.completeHostedSite(owner, prepared.deploymentId);
   return {
@@ -409,7 +414,7 @@ async function siteSession(viewer: ApiTestUser, site: Published) {
 
 describe("hosted site access", () => {
   it("hosted-site-access-001 creates a private site when visibility is omitted", async () => {
-    host.captureHostedSitesS3();
+    installArtifactStorageHttp(context);
     const member = bdd.user();
     const prepared = await host.prepareHostedSite(member, {
       site: `site-${randomUUID().slice(0, 8)}`,
@@ -429,6 +434,7 @@ describe("hosted site access", () => {
     await expect(anonymousAccess(site)).resolves.toMatchObject({
       decision: "authenticate",
     });
+    await uploadHostedTextFiles(prepared, { "/index.html": "<h1>Hello</h1>" });
     await host.completeHostedSite(member, prepared.deploymentId);
 
     const current = await readVisibility(member, prepared.siteId);
@@ -439,7 +445,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-004 creates a public site when public visibility is requested", async () => {
-    host.captureHostedSitesS3();
+    installArtifactStorageHttp(context);
     const member = bdd.user();
     const prepared = await host.prepareHostedSite(member, {
       site: `site-${randomUUID().slice(0, 8)}`,
@@ -460,6 +466,7 @@ describe("hosted site access", () => {
     await expect(anonymousAccess(site)).resolves.toMatchObject({
       decision: "allow",
     });
+    await uploadHostedTextFiles(prepared, { "/index.html": "<h1>Hello</h1>" });
     await host.completeHostedSite(member, prepared.deploymentId);
 
     const current = await readVisibility(member, prepared.siteId);
@@ -470,7 +477,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-005 keeps a public site public across a redeployment", async () => {
-    host.captureHostedSitesS3();
+    installArtifactStorageHttp(context);
     const owner = bdd.user();
     const first = await publishSite(owner, { visibility: "public" });
 
@@ -481,6 +488,9 @@ describe("hosted site access", () => {
       spaFallback: false,
       files: [htmlFile("<h1>Updated</h1>")],
     });
+    await uploadHostedTextFiles(redeployed, {
+      "/index.html": "<h1>Updated</h1>",
+    });
     await host.completeHostedSite(owner, redeployed.deploymentId);
 
     expect(redeployed.visibility).toBe("public");
@@ -490,7 +500,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-008 hides banner management from other members and presentation from anonymous viewers", async () => {
-    const storage = host.captureHostedSitesS3();
+    const storage = installArtifactStorageHttp(context);
     const owner = bdd.user();
     const peer = bdd.user({ orgId: owner.orgId, orgRole: "org:member" });
     const site = await publishSite(owner, { visibility: "public" });
@@ -521,7 +531,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-012 keeps an explicit private policy for immutable addresses after redeployment", async () => {
-    const storage = host.captureHostedSitesS3();
+    const storage = installArtifactStorageHttp(context);
     const owner = bdd.user();
     const first = await publishSite(owner, { visibility: "public" });
     await makePrivate(owner, first.siteId);
@@ -532,6 +542,9 @@ describe("hosted site access", () => {
       artifactKind: "hosted-site",
       spaFallback: false,
       files: [htmlFile("<h1>Updated</h1>")],
+    });
+    await uploadHostedTextFiles(redeployed, {
+      "/index.html": "<h1>Updated</h1>",
     });
     await host.completeHostedSite(owner, redeployed.deploymentId);
 
@@ -546,7 +559,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-016 stops anonymous OG metadata once a site becomes private", async () => {
-    host.captureHostedSitesS3();
+    installArtifactStorageHttp(context);
     const owner = bdd.user();
     const site = await publishSite(owner, { visibility: "public" });
     const og = setupApp({ context, routes: artifactOgRoutes })(
@@ -567,7 +580,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-028 gives owners a preview capability and strangers the public address", async () => {
-    host.captureHostedSitesS3();
+    installArtifactStorageHttp(context);
     const owner = bdd.user();
     const stranger = bdd.user();
     const site = await publishSite(owner, { visibility: "public" });
@@ -599,7 +612,7 @@ describe("hosted site access", () => {
     });
   });
   it("hosted-site-access-010 lets only the owner change visibility and rejects stale edits", async () => {
-    const storage = host.captureHostedSitesS3();
+    const storage = installArtifactStorageHttp(context);
     const owner = bdd.user();
     const outsider = bdd.user();
     const site = await publishSite(owner, { visibility: "public" });
@@ -663,7 +676,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-018 accepts an authorization code once with the right proof, site and origin", async () => {
-    host.captureHostedSitesS3();
+    installArtifactStorageHttp(context);
     const owner = bdd.user();
     const site = await publishSite(owner, { visibility: "public" });
     const grant = await authorizationCode(owner, site);
@@ -720,7 +733,7 @@ describe("hosted site access", () => {
   it("hosted-site-access-027 reuses a restricted preview until it nears expiry and only after current access checks", async () => {
     const issuedAt = Date.parse("2026-10-22T00:00:00Z");
     mockNow(issuedAt);
-    host.captureHostedSitesS3();
+    installArtifactStorageHttp(context);
     const owner = bdd.user();
     const outsider = bdd.user();
     const site = await publishSite(owner, { visibility: "public" });
@@ -777,7 +790,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-011 grants organization access only while Clerk lists the viewer as a member", async () => {
-    const storage = host.captureHostedSitesS3();
+    const storage = installArtifactStorageHttp(context);
     const owner = bdd.user();
     const viewer = bdd.user();
     const site = await publishSite(owner, { visibility: "public" });
@@ -815,7 +828,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-029 collects a workspace-shared site in that workspace from its banner", async () => {
-    const storage = host.captureHostedSitesS3();
+    const storage = installArtifactStorageHttp(context);
     const owner = bdd.user();
     const viewer = bdd.user();
     const siteWorkspace = owner.orgId ?? "";
@@ -864,7 +877,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-030 collects a personally shared site in the viewer's open workspace", async () => {
-    const storage = host.captureHostedSitesS3();
+    const storage = installArtifactStorageHttp(context);
     const owner = bdd.user();
     const viewer = bdd.user();
     const siteWorkspace = owner.orgId ?? "";
@@ -914,7 +927,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-031 collects the owner's own site in its workspace while another is open", async () => {
-    const storage = host.captureHostedSitesS3();
+    const storage = installArtifactStorageHttp(context);
     const owner = bdd.user();
     const siteWorkspace = owner.orgId ?? "";
     // The owner has another of their workspaces open in the App.
@@ -938,7 +951,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-013 stops honoring an issued download grant after the policy revision changes", async () => {
-    host.captureHostedSitesS3();
+    installArtifactStorageHttp(context);
     const owner = await proOwner();
     const site = await publishSite(owner, { visibility: "public" });
     await setVisibility(owner, site.siteId, "public");
@@ -954,7 +967,7 @@ describe("hosted site access", () => {
   });
 
   it("hosted-site-access-017 keeps private downloads bound to their deployment and path until deletion", async () => {
-    host.captureHostedSitesS3();
+    installArtifactStorageHttp(context);
     const owner = await proOwner();
     const site = await publishSite(owner, { visibility: "public" });
     await makePrivate(owner, site.siteId);
@@ -974,7 +987,7 @@ describe("hosted site access", () => {
     ).resolves.toBeNull();
   });
   it("lists only anonymously readable original files and re-authorizes renewal after expiry", async () => {
-    host.captureHostedSitesS3();
+    installArtifactStorageHttp(context);
     const owner = await proOwner();
     const site = await publishSite(owner);
     const read = () => {

@@ -205,37 +205,6 @@ const resolveSiteAccessTarget$ = command(
   },
 );
 
-const resolveFileAccessTarget$ = command(
-  async (
-    { set },
-    row: OwnedArtifactRow,
-    kind: ArtifactAccessKind,
-    signal: AbortSignal,
-  ): Promise<ResolvedArtifactAccessTarget | null> => {
-    if (row.logicalKey.startsWith("shared-thread:")) {
-      return null;
-    }
-    const fileId = await set(
-      resolveCatalogFileId$,
-      row.kind,
-      row.entityId,
-      signal,
-    );
-    return fileId
-      ? {
-          artifactId: row.id,
-          kind,
-          orgId: row.orgId,
-          userId: row.authorUserId,
-          targetKind: "file",
-          fileId,
-          currentVisibility: row.visibility,
-          audienceRole: row.audienceRole,
-        }
-      : null;
-  },
-);
-
 const findOwnedArtifactBySiteId$ = command(
   async (
     { get },
@@ -430,7 +399,27 @@ export const resolveOwnedArtifactAccessTarget$ = command(
       return await set(resolveSiteAccessTarget$, row, kind, signal);
     }
     if (row.kind === "file" || row.kind === "image") {
-      return await set(resolveFileAccessTarget$, row, kind, signal);
+      if (row.logicalKey.startsWith("shared-thread:")) {
+        return null;
+      }
+      const fileId = await set(
+        resolveCatalogFileId$,
+        row.kind,
+        row.entityId,
+        signal,
+      );
+      return fileId
+        ? {
+            artifactId: row.id,
+            kind,
+            orgId: row.orgId,
+            userId: row.authorUserId,
+            targetKind: "file",
+            fileId,
+            currentVisibility: row.visibility,
+            audienceRole: row.audienceRole,
+          }
+        : null;
     }
     return null;
   },

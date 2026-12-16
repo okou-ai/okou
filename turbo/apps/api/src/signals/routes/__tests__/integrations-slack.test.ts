@@ -59,31 +59,24 @@ function serveSlackFiles(files: readonly SlackFileServed[]) {
         },
       });
     }),
-  );
-  context.mocks.slack.fetchFile.mockImplementation((...args: unknown[]) => {
-    const [url, token] = args;
-    if (typeof url !== "string") {
-      throw new Error("Expected a Slack download URL");
-    }
-    const path = new URL(url).pathname;
-    fetches.push({ path, token: typeof token === "string" ? token : null });
-    const file = files.find((candidate) => {
-      return path.startsWith(`/files-pri/${candidate.id}/`);
-    });
-    if (!file) {
-      throw new Error(`Unexpected Slack file download ${url}`);
-    }
-    const body = new TextEncoder().encode(file.bytes);
-    return Promise.resolve(
-      new Response(body, {
-        status: 200,
+    http.get("https://files.slack.com/*", ({ request }) => {
+      const path = new URL(request.url).pathname;
+      fetches.push({ path, token: request.headers.get("authorization") });
+      const file = files.find((candidate) => {
+        return path.startsWith(`/files-pri/${candidate.id}/`);
+      });
+      if (!file) {
+        throw new Error(`Unexpected Slack file download ${request.url}`);
+      }
+      const body = new TextEncoder().encode(file.bytes);
+      return HttpResponse.arrayBuffer(body.buffer, {
         headers: {
           "content-type": file.mimetype,
           "content-length": String(body.byteLength),
         },
-      }),
-    );
-  });
+      });
+    }),
+  );
   return { infoRequests, fetches };
 }
 
@@ -386,8 +379,8 @@ describe("GET /api/integrations/slack/download-file", () => {
       { fileId: "F_GRAPH_2", token: bearer },
     ]);
     expect(provider.fetches).toStrictEqual([
-      { path: "/files-pri/F_GRAPH_0/pic.png", token: first.botToken },
-      { path: "/files-pri/F_GRAPH_2/pic.png", token: first.botToken },
+      { path: "/files-pri/F_GRAPH_0/pic.png", token: bearer },
+      { path: "/files-pri/F_GRAPH_2/pic.png", token: bearer },
     ]);
   });
 

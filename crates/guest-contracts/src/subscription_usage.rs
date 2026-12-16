@@ -11,6 +11,8 @@ pub const SUBSCRIPTION_USAGE_COMMAND: &str = "subscription-usage";
 pub const SUBSCRIPTION_USAGE_CODEX_PROVIDER: &str = "codex";
 /// CLI provider selector for Google AI / Antigravity subscriptions.
 pub const SUBSCRIPTION_USAGE_ANTIGRAVITY_PROVIDER: &str = "antigravity";
+/// CLI provider selector for Anthropic Claude Code subscriptions.
+pub const SUBSCRIPTION_USAGE_CLAUDE_PROVIDER: &str = "claude";
 
 /// CLI flag supplying the selected workspace/account identifier.
 pub const SUBSCRIPTION_USAGE_FLAG_ACCOUNT_ID: &str = "--account-id";
@@ -48,6 +50,8 @@ pub enum SubscriptionUsageProvider {
     Codex,
     /// Google AI / Antigravity subscription via official `agy usage --json`.
     Antigravity,
+    /// Anthropic Claude Code subscription via official `claude -p /usage`.
+    Claude,
 }
 
 impl SubscriptionUsageProvider {
@@ -57,6 +61,7 @@ impl SubscriptionUsageProvider {
         match value {
             SUBSCRIPTION_USAGE_CODEX_PROVIDER => Some(Self::Codex),
             SUBSCRIPTION_USAGE_ANTIGRAVITY_PROVIDER => Some(Self::Antigravity),
+            SUBSCRIPTION_USAGE_CLAUDE_PROVIDER => Some(Self::Claude),
             _ => None,
         }
     }
@@ -92,6 +97,10 @@ mod tests {
         assert_eq!(
             SubscriptionUsageProvider::parse("antigravity"),
             Some(SubscriptionUsageProvider::Antigravity)
+        );
+        assert_eq!(
+            SubscriptionUsageProvider::parse("claude"),
+            Some(SubscriptionUsageProvider::Claude)
         );
         assert_eq!(SubscriptionUsageProvider::parse("unknown"), None);
     }

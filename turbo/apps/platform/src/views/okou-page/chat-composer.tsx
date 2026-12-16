@@ -126,6 +126,8 @@ import {
   userModels$,
 } from "../../signals/external/user-models.ts";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { RestorableAttachment } from "../../signals/okou-page/chat-draft.ts";
 import { readChatMessageFromClipboard } from "../../signals/okou-page/clipboard.ts";
 import type {
@@ -190,6 +192,7 @@ import {
 } from "./template-card.tsx";
 import {
   defaultPresentationTemplateThemeId,
+  hasPresentationTemplateThemes,
   presentationTemplateColorSystemId,
   toDocumentGenerationTemplate,
   toPresentationGenerationTemplate,
@@ -209,7 +212,9 @@ import {
   TEMPLATE_DETAIL_BODY,
   TEMPLATE_DETAIL_FOOTER,
   TEMPLATE_DETAIL_GRID,
+  TEMPLATE_DETAIL_GRID_SINGLE_COLUMN,
   TEMPLATE_DETAIL_STAGE,
+  TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN,
   TemplateDetailFilmstrip,
   TemplateDetailSideColumn,
   TemplateDetailStageControls,
@@ -257,7 +262,6 @@ const TEMPLATE_DETAIL_THUMBNAIL_PREVIEW_SIZE = {
 } as const;
 const PRESENTATION_GALLERY_PREVIEW_BASE_URL =
   "https://static.okou.io/web/assets/presentation-gallery/2026-07-04";
-const PRESENTATION_GALLERY_SLIDE_COUNT = 15;
 const SELECTED_TEMPLATE_CHIP_PREVIEW_SIZE = {
   width: 40,
   height: 40,
@@ -483,7 +487,7 @@ function presentationTemplateGallerySlideUrl(
 ): string {
   const safeIndex = Math.max(
     0,
-    Math.min(index, PRESENTATION_GALLERY_SLIDE_COUNT - 1),
+    Math.min(index, presentationTemplateSlideCount(item) - 1),
   );
   const slideNumber = String(safeIndex + 1).padStart(3, "0");
   return `${PRESENTATION_GALLERY_PREVIEW_BASE_URL}/${item.slug}/slide-${slideNumber}.webp`;
@@ -492,7 +496,7 @@ function presentationTemplateGallerySlideUrl(
 function presentationTemplateDetailSlideImageSource(
   item: PresentationTemplateItem,
   index: number,
-  theme: PresentationTemplateThemeOption,
+  theme: PresentationTemplateThemeOption | undefined,
   htmlPreviewFailed: boolean,
 ): string {
   if (index === 0) {
@@ -1157,9 +1161,15 @@ function TemplatePreviewPage({
   )
     ? detailPreview
     : null;
+  const hasThemes = hasPresentationTemplateThemes(item);
   const selectedThemeId =
     visibleDetailPreview?.themeId ?? defaultPresentationTemplateThemeId(item);
-  const selectedTheme = findPresentationTemplateTheme(selectedThemeId);
+  const selectedTheme = hasThemes
+    ? findPresentationTemplateTheme(selectedThemeId)
+    : undefined;
+  const selectedThemeCss = selectedTheme
+    ? presentationTemplateThemeCss(selectedTheme)
+    : "";
   const loadedTemplate =
     template.state === "hasData" && template.data?.item.slug === item.slug
       ? template.data
@@ -1189,8 +1199,8 @@ function TemplatePreviewPage({
     selectDetailPreview({
       item,
       index: Math.max(0, Math.min(detailSlideCount - 1, index)),
-      themeCss: presentationTemplateThemeCss(selectedTheme),
-      themeId: selectedTheme.id,
+      themeCss: selectedThemeCss,
+      themeId: selectedTheme?.id ?? defaultPresentationTemplateThemeId(item),
     });
   };
 
@@ -1235,9 +1245,16 @@ function TemplatePreviewPage({
         </DialogTitle>
       </DialogHeader>
       <div className={TEMPLATE_DETAIL_BODY}>
-        <div className={TEMPLATE_DETAIL_GRID}>
+        <div
+          className={
+            hasThemes
+              ? TEMPLATE_DETAIL_GRID
+              : TEMPLATE_DETAIL_GRID_SINGLE_COLUMN
+          }
+        >
           <TemplateDetailStage
             title={item.title}
+            singleColumn={!hasThemes}
             focusRef={focusPreview}
             frameRef={setThemedFrameRef}
             activeSlideIndex={activeSlideIndex}
@@ -1288,13 +1305,15 @@ function TemplatePreviewPage({
               );
             }}
           />
-          <TemplateDetailSideColumn>
-            <TemplateDetailThemeList
-              item={item}
-              selectedTheme={selectedTheme}
-              onSelect={selectDetailTheme}
-            />
-          </TemplateDetailSideColumn>
+          {selectedTheme === undefined ? null : (
+            <TemplateDetailSideColumn>
+              <TemplateDetailThemeList
+                item={item}
+                selectedTheme={selectedTheme}
+                onSelect={selectDetailTheme}
+              />
+            </TemplateDetailSideColumn>
+          )}
         </div>
       </div>
       <div className={TEMPLATE_DETAIL_FOOTER}>
@@ -1310,8 +1329,15 @@ function TemplatePreviewPage({
             },
           )}
           onClick={() => {
-            setTheme(item.slug, selectedTheme.id);
-            onSelect(item, presentationTemplateColorSystemId(selectedTheme.id));
+            if (selectedTheme) {
+              setTheme(item.slug, selectedTheme.id);
+              onSelect(
+                item,
+                presentationTemplateColorSystemId(selectedTheme.id),
+              );
+            } else {
+              onSelect(item);
+            }
           }}
         >
           {t(($) => {
@@ -1325,6 +1351,7 @@ function TemplatePreviewPage({
 
 function TemplateDetailStage({
   title,
+  singleColumn = false,
   focusRef,
   frameRef,
   activeSlideIndex,
@@ -1336,6 +1363,7 @@ function TemplateDetailStage({
   onKeyDown,
 }: {
   readonly title: string;
+  readonly singleColumn?: boolean;
   readonly focusRef: RefCallback<HTMLDivElement>;
   readonly frameRef: RefCallback<HTMLIFrameElement>;
   readonly activeSlideIndex: number;
@@ -1360,7 +1388,11 @@ function TemplateDetailStage({
       )}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      className={TEMPLATE_DETAIL_STAGE}
+      className={
+        singleColumn
+          ? TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN
+          : TEMPLATE_DETAIL_STAGE
+      }
     >
       <ProgressiveTemplatePreviewImage
         dataTestId={`${title} detail image preview`}
@@ -1690,7 +1722,12 @@ export function ComposerPresentationRecommendations({
   const custom = useCustomTemplateRecommendations(signals, "presentation");
   const { catalog: builtinCatalog, isLoading: builtinLoading } =
     useBuiltinTemplateCatalog();
-  const builtIn = builtinCatalog?.presentations ?? [];
+  const switches = useLastResolved(featureSwitches$);
+  const showMediterranean =
+    switches?.[FeatureSwitchKey.MediterraneanPresentationTemplate] ?? false;
+  const builtIn = (builtinCatalog?.presentations ?? []).filter((item) => {
+    return showMediterranean || item.slug !== "mediterranean";
+  });
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
   const presentationSelection =
     usePresentationTemplatePreviewSelection(signals);
@@ -1855,6 +1892,14 @@ function usePresentationTemplatePreviewSelection(signals: ComposerSignals) {
     signals.template.presentationTemplateThemeIdBySlug$,
   );
   return (item: PresentationTemplateItem, slideIndex = 0) => {
+    if (!hasPresentationTemplateThemes(item)) {
+      return {
+        index: Math.max(0, Math.floor(slideIndex)),
+        item,
+        themeCss: "",
+        themeId: defaultPresentationTemplateThemeId(item),
+      };
+    }
     const selectedTheme = findPresentationTemplateTheme(
       themeIdBySlug[item.slug] ?? defaultPresentationTemplateThemeId(item),
     );
@@ -1884,10 +1929,12 @@ function selectedComposerTemplateAttachment(
       ? builtinCatalog?.findPresentationByTemplateId(value.selection.templateId)
       : undefined;
   if (presentationItem && value?.type === "presentation") {
-    const selectedTheme = findPresentationTemplateTheme(
-      value.selection.colorSystemId?.replace("color-system:", "") ??
-        defaultPresentationTemplateThemeId(presentationItem),
-    );
+    const selectedTheme = hasPresentationTemplateThemes(presentationItem)
+      ? findPresentationTemplateTheme(
+          value.selection.colorSystemId?.replace("color-system:", "") ??
+            defaultPresentationTemplateThemeId(presentationItem),
+        )
+      : undefined;
     return {
       type: "presentation",
       title: presentationItem.title,

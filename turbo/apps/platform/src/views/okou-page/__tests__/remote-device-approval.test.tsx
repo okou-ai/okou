@@ -67,12 +67,13 @@ test("the reply carries only missing device requests and keeps each one actionab
     "a0000000-0000-4000-8000-000000000003",
     "Check the desktop.",
   );
+  const callback = `${second}&threadId=${context.resourceId}&callbackPrompt=`;
   installMessageExperienceChat({
     threadId: context.resourceId,
     chatEvents: [
       `Checking the device.\n\n${first}`,
-      `${first}\n\n${second}`,
-      `Waiting for approval.\n\n${second}`,
+      `${first}\n\n${callback}Resum`,
+      `Waiting for approval.\n\n${callback}Resume`,
     ].map((content, index) => {
       return {
         id: `request-${index}`,

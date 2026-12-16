@@ -236,8 +236,15 @@ describe("presentation template items", () => {
   it("defines themed first-slide card preview assets for picker thumbnails", () => {
     for (const item of PRESENTATION_TEMPLATE_PICKER_ITEMS) {
       expect(item.cardPreviewImagesByTheme, item.slug).toBeDefined();
+      const themeKeys = Object.keys(item.cardPreviewImagesByTheme);
+      if (themeKeys.length === 0) {
+        expect(item.cardPreviewImage, item.slug).toMatch(
+          /^https:\/\/static\.vm0\.io\/vm0\/artifact-templates\/presentation\/.+-480x270\.jpg$/u,
+        );
+        continue;
+      }
 
-      expect(Object.keys(item.cardPreviewImagesByTheme).sort()).toEqual(
+      expect(themeKeys.sort()).toEqual(
         [...PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_THEMES].sort(),
       );
       for (const themeId of PRESENTATION_TEMPLATE_PICKER_CARD_PREVIEW_THEMES) {
@@ -257,17 +264,21 @@ describe("presentation template items", () => {
 
   it("defines slide counts for picker presentation scrub previews", () => {
     for (const item of PRESENTATION_TEMPLATE_PICKER_ITEMS) {
-      expect(item.slideCount, item.slug).toBe(15);
+      expect(item.slideCount, item.slug).toBe(
+        item.slug === "mediterranean" ? 10 : 15,
+      );
     }
   });
 
   it("resolves picker items to runbook packages and color systems", () => {
     for (const item of PRESENTATION_TEMPLATE_PICKER_ITEMS) {
-      expect(
-        findPresentationRunbookPackage(item.templateId),
-        item.templateId,
-      ).toBeDefined();
-      expect(findColorSystem(item.colorSystemId)).toBeDefined();
+      const pkg = findPresentationRunbookPackage(item.templateId);
+      expect(pkg, item.templateId).toBeDefined();
+      if (pkg?.fixedColorSystem) {
+        expect(Object.keys(item.cardPreviewImagesByTheme)).toHaveLength(0);
+      } else {
+        expect(findColorSystem(item.colorSystemId)).toBeDefined();
+      }
     }
   });
 
@@ -392,6 +403,30 @@ describe("presentation template items", () => {
         item.templateId,
       ).toBeDefined();
     }
+  });
+
+  it("keeps the mediterranean fixed-theme picker item aligned with static assets", () => {
+    const item = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((candidate) => {
+      return candidate.slug === "mediterranean";
+    });
+
+    expect(item).toBeDefined();
+    if (!item) {
+      throw new Error("missing mediterranean picker item");
+    }
+    expect(item.templateId).toBe("template:html-ppt-mediterranean");
+    expect(item.colorSystemId).toBe("color-system:riviera");
+    expect(item.cardPreviewImagesByTheme).toEqual({});
+    expect(item.slideCount).toBe(10);
+    expect(item.previewImages.length).toBe(1);
+    expect(item.previewImage).toBe(item.previewImages[0]);
+    expect(item.embedUrl).toMatch(
+      /^https:\/\/static\.vm0\.io\/vm0\/artifact-templates\/presentation\/.+\/mediterranean\.html$/,
+    );
+    expectStaticPreviewImages(item);
+    expect(
+      findPresentationRunbookPackage(item.templateId)?.fixedColorSystem,
+    ).toBe(true);
   });
 
   it("keeps the botane picker item aligned with static assets", () => {
