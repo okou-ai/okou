@@ -6,6 +6,7 @@ import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
+import ai.okou.android.core.ui.R as UiR
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
@@ -138,7 +139,7 @@ internal fun ConnectorPolicyMenuRow(
                 segmented = segmented,
                 supportingContent = supportingContent,
                 trailingContent = {
-                    if (showExpandIcon) Icon(painterResource(R.drawable.ic_expand_more), null)
+                    if (showExpandIcon) Icon(painterResource(UiR.drawable.ic_expand_more), null)
                     else Spacer(Modifier.size(24.dp))
                 },
                 content = title,

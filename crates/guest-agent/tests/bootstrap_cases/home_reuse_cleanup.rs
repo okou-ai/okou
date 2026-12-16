@@ -6,10 +6,6 @@ use std::time::Duration;
 
 use guest_contracts::home_cache_history::TerminalHomeCachePreparationReport;
 use guest_contracts::reuse_preparation::{ReusePreparationReport, ReusePreparationRequest};
-use guest_contracts::session_history_identity::{
-    SessionHistoryFramework, SessionHistoryIdentity, SessionHistoryRefKind, SessionHistorySourceRef,
-};
-use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
 use super::reuse_preparation_helper::ContainmentFixture;
@@ -33,7 +29,7 @@ mkdir -p "$OKOU_HOME/.vm0/guest-agent/runs/current" \
     "$OKOU_HOME/.npm/_cacache" "$OKOU_HOME/.npm/_logs" \
     "$OKOU_HOME/.npm/_npx/tool" "$OKOU_HOME/.cache/ms-playwright" \
     "$OKOU_HOME/.cache/uv/archive-v0/package" "$OKOU_HOME/workspace"
-printf '%s' "$OKOU_METADATA" > "$OKOU_HOME/.vm0/guest-agent/runs/current/final-session-history-identity.json"
+printf '%s' "$OKOU_METADATA" > "$OKOU_HOME/.vm0/guest-agent/runs/current/run-context.json"
 printf reader > "$OKOU_HOME/.vm0/guest-agent/runs/retained/reader"
 printf history > "$OKOU_HOME/.claude/projects/-home-user-workspace/session-1.jsonl"
 printf session > "$OKOU_HOME/.codex/sessions/keep.jsonl"
@@ -44,7 +40,7 @@ printf browser > "$OKOU_HOME/.cache/ms-playwright/browser"
 printf package > "$OKOU_HOME/.cache/uv/archive-v0/package/module.py"
 ln -s "$OKOU_HOME/.cache/uv/archive-v0/package" "$OKOU_HOME/workspace/installed"
 printf cache > "$OKOU_HOME/.npm/_cacache/payload"
-test "$(cat "$OKOU_HOME/.vm0/guest-agent/runs/current/final-session-history-identity.json")" = "$OKOU_METADATA"
+test "$(cat "$OKOU_HOME/.vm0/guest-agent/runs/current/run-context.json")" = "$OKOU_METADATA"
 test "$(cat "$OKOU_HOME/.claude/projects/-home-user-workspace/session-1.jsonl")" = history
 if [ "$OKOU_PRESSURE" = unsafe ]; then
     ln -s "$OKOU_HOME/workspace" "$OKOU_HOME/.cache/pip"
@@ -62,23 +58,11 @@ case "$OKOU_PRESSURE" in
         dd if=/dev/zero of="$OKOU_HOME/.npm/_cacache/payload" bs=1M count=96 2>/dev/null
         ;;
     insufficient)
-        printf stale > "$OKOU_HOME/.vm0/home-cache/session-history-proof.json"
         dd if=/dev/zero of="$OKOU_HOME/workspace/large-output" bs=1M count=96 2>/dev/null
         dd if=/dev/zero of="$OKOU_HOME/.npm/_cacache/payload" bs=1M count=4 2>/dev/null
         ;;
     runtime)
         dd if=/dev/zero of="$OKOU_HOME/.vm0/guest-agent/runs/stale/output" bs=1M count=96 2>/dev/null
-        ;;
-    proof-boundary)
-        available=$(stat -f -c %a "$OKOU_HOME")
-        auth=$(stat -c %b "$OKOU_HOME/.codex/auth.json")
-        current=$(stat -c %b "$OKOU_HOME/.vm0/guest-agent/runs/current/final-session-history-identity.json")
-        retained=$(stat -c %b "$OKOU_HOME/.vm0/guest-agent/runs/retained/reader")
-        # Managed cleanup leaves exactly 64 MiB. Proof persistence then uses
-        # one block, so the final capacity check must still reclaim the cache.
-        released=$(((auth+current+retained)*512/4096))
-        count=$((available-16384+released))
-        dd if=/dev/zero of="$OKOU_HOME/workspace/large-output" bs=4096 count="$count" 2>/dev/null
         ;;
 esac
 case "$OKOU_PRESSURE" in
@@ -110,7 +94,7 @@ case "$OKOU_PRESSURE" in
     *) test ! -e "$OKOU_HOME/.npm/_cacache/payload" ;;
 esac
 if [ "$OKOU_PREPARATION" = prepare-for-reuse ]; then
-    test -f "$OKOU_HOME/.vm0/guest-agent/runs/current/final-session-history-identity.json"
+    test -f "$OKOU_HOME/.vm0/guest-agent/runs/current/run-context.json"
     test "$(cat "$OKOU_HOME/.vm0/guest-agent/runs/retained/reader")" = reader
 else
     test ! -e "$OKOU_HOME/.vm0/guest-agent/runs/current"
@@ -119,9 +103,7 @@ fi
 test ! -e "$OKOU_HOME/.codex/auth.json"
 if [ "$OKOU_PRESSURE" = insufficient ]; then
     test "$(stat -c %s "$OKOU_HOME/workspace/large-output")" -eq 100663296
-    if [ "$OKOU_PREPARATION" = prepare-for-cache ]; then
-        test ! -e "$OKOU_HOME/.vm0/home-cache/session-history-proof.json"
-    fi
+
 fi
 cat "$OKOU_REPORT"
 "#;
@@ -146,13 +128,11 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
         current_runtime_dir: current.to_string_lossy().into_owned(),
         retained_runtime_dir: Some(retained.to_string_lossy().into_owned()),
     };
-    let identity = history_identity(home)?;
     let request = if terminal {
         serde_json::to_vec(
             &guest_contracts::home_cache_history::TerminalHomeCachePreparationRequest {
                 current_runtime_dir: request.current_runtime_dir,
                 retained_runtime_dir: request.retained_runtime_dir,
-                generation: "74b68da0-6e0a-4adc-a68e-65a04c4885c4".into(),
             },
         )?
     } else {
@@ -166,7 +146,7 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
         .env("OKOU_HOME", home)
         .env("OKOU_FIXTURE_HOME", &mounted_home)
         .env("OKOU_ORIGINAL_HOME", &original_home)
-        .env("OKOU_METADATA", String::from_utf8(identity.to_json_vec()?)?)
+        .env("OKOU_METADATA", "private metadata")
         .env("OKOU_PRESSURE", pressure)
         .env("OKOU_REPORT", root.path().join("report.json"))
         .env("OKOU_HELPER", helper)
@@ -190,10 +170,6 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
         )
         .env("OKOU_TEST_HOME_CAPACITY_ROOT", home)
         .env("OKOU_TEST_DISK_CLEANUP_ROOT", root.path())
-        .env(
-            "OKOU_TEST_HOME_CACHE_HISTORY_PROOF_PATH",
-            home.join(".vm0/home-cache/session-history-proof.json"),
-        )
         .args([
             "--user",
             "--map-root-user",
@@ -211,22 +187,7 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
     .await?)
 }
 
-fn history_identity(home: &Path) -> TestResult<SessionHistoryIdentity> {
-    Ok(SessionHistoryIdentity::new(
-        SessionHistoryFramework::ClaudeCode,
-        hex::encode(Sha256::digest(b"session-1")),
-        SessionHistoryRefKind::Blob,
-        hex::encode(Sha256::digest(b"history")),
-        7,
-        SessionHistorySourceRef::ClaudeCode {
-            config_dir: home.join(".claude").to_string_lossy().into_owned(),
-            working_dir: "/home/user/workspace".into(),
-            session_id: "session-1".into(),
-        },
-    )?)
-}
-
-fn report(output: &Output, terminal: bool, usable: bool) -> TestResult<ReusePreparationReport> {
+fn report(output: &Output, terminal: bool) -> TestResult<ReusePreparationReport> {
     assert!(
         output.status.success(),
         "{}",
@@ -234,14 +195,6 @@ fn report(output: &Output, terminal: bool, usable: bool) -> TestResult<ReusePrep
     );
     if terminal {
         let report: TerminalHomeCachePreparationReport = serde_json::from_slice(&output.stdout)?;
-        assert_eq!(report.history_proof.is_some(), usable);
-        if let Some(proof) = report.history_proof {
-            proof.validate()?;
-            assert_eq!(
-                proof.proof.generation,
-                "74b68da0-6e0a-4adc-a68e-65a04c4885c4"
-            );
-        }
         Ok(report.cleanup)
     } else {
         Ok(serde_json::from_slice(&output.stdout)?)
@@ -250,11 +203,11 @@ fn report(output: &Output, terminal: bool, usable: bool) -> TestResult<ReusePrep
 
 #[tokio::test]
 #[ignore = "requires mount namespaces; selected by guest-home-cleanup-test CI"]
-async fn exhausted_home_recovers_bytes_inodes_and_terminal_proof() -> TestResult {
+async fn exhausted_home_recovers_bytes_and_inodes() -> TestResult {
     for terminal in [false, true] {
         for pressure in ["bytes", "inodes", "both"] {
             let output = run_preparation(pressure, terminal).await?;
-            let report = report(&output, terminal, true)?;
+            let report = report(&output, terminal)?;
             assert_eq!(
                 report.home.home_rejection_reason(),
                 None,
@@ -272,9 +225,7 @@ async fn healthy_or_privately_recovered_home_retains_package_caches() -> TestRes
         for pressure in ["healthy", "runtime"] {
             let output = run_preparation(pressure, terminal).await?;
             assert_eq!(
-                report(&output, terminal, true)?
-                    .home
-                    .home_rejection_reason(),
+                report(&output, terminal)?.home.home_rejection_reason(),
                 None
             );
         }
@@ -284,24 +235,11 @@ async fn healthy_or_privately_recovered_home_retains_package_caches() -> TestRes
 
 #[tokio::test]
 #[ignore = "requires mount namespaces; selected by guest-home-cleanup-test CI"]
-async fn terminal_proof_writes_are_included_in_the_final_capacity_check() -> TestResult {
-    let output = run_preparation("proof-boundary", true).await?;
-    assert_eq!(
-        report(&output, true, true)?.home.home_rejection_reason(),
-        None
-    );
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires mount namespaces; selected by guest-home-cleanup-test CI"]
 async fn insufficient_reclamation_reports_unusable_home_and_retains_outputs() -> TestResult {
     for terminal in [false, true] {
         let output = run_preparation("insufficient", terminal).await?;
         assert_eq!(
-            report(&output, terminal, false)?
-                .home
-                .home_rejection_reason(),
+            report(&output, terminal)?.home.home_rejection_reason(),
             Some("home_low_bytes")
         );
     }
@@ -314,9 +252,7 @@ async fn sufficient_cache_reclamation_does_not_visit_an_unsafe_later_candidate()
     for terminal in [false, true] {
         let output = run_preparation("unsafe", terminal).await?;
         assert_eq!(
-            report(&output, terminal, true)?
-                .home
-                .home_rejection_reason(),
+            report(&output, terminal)?.home.home_rejection_reason(),
             None
         );
     }

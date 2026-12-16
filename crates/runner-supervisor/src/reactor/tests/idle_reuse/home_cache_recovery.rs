@@ -59,7 +59,6 @@ async fn publish_held(
         .into_promotion_context(HomeImagePromotionRequest {
             run_id,
             sandbox_id,
-            restored_session_identity: None,
             terminal_status: HomeCacheTerminalStatus::Success,
             completed_at: "2026-10-19T10:00:00Z".into(),
             storage_fingerprints: StorageFingerprints::default(),

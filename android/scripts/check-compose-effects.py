@@ -12,15 +12,15 @@ ROOT_SKIP_DIRS = frozenset({"design", "gradle", "screenshots", "scripts"})
 
 BACK_HANDLER_ALLOWED = frozenset(
     {
-        Path("app/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt"),
         Path("app/src/main/kotlin/ai/okou/android/SettingsModal.kt"),
     }
 )
 
 NAVIGATION_BACK_HANDLER_ALLOWED = frozenset(
     {
-        Path("app/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/WorkspaceSearchMotion.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceSearchMotion.kt"),
         Path("app/src/main/kotlin/ai/okou/android/WorkspaceToolbar.kt"),
     }
 )

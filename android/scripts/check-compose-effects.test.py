@@ -33,8 +33,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "import androidx.activity.compose.BackHandler as RawBack\n"
                 "fun Screen() { androidx.activity.compose.BackHandler {} }\n",
             )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt",
+                "fun LegacyBoundary() { BackHandler {} }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(2, len(findings))
+            self.assertEqual(3, len(findings))
             self.assertTrue(all("LiveDestinationBackHandler" in item for item in findings))
 
     def test_allows_raw_back_handler_in_boundary_files_and_named_wrappers(self) -> None:
@@ -42,7 +47,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             root = Path(tmp)
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt",
+                "core/ui/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt",
                 "import androidx.activity.compose.BackHandler\n"
                 "fun LiveDestinationBackHandler() { BackHandler {} }\n",
             )
@@ -58,7 +63,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             root = Path(tmp)
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt",
+                "core/ui/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt",
                 "import androidx.navigationevent.compose.NavigationBackHandler\n"
                 "fun Host() { NavigationBackHandler(state, onBackCompleted = {}) }\n",
             )
@@ -106,7 +111,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             root = Path(tmp)
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt",
+                "core/ui/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt",
                 "fun InteractiveLifecycleStartEffect() {}\n",
             )
             findings = MODULE.violations(root)

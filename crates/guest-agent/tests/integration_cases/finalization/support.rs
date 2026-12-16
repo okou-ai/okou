@@ -72,8 +72,9 @@ pub(super) async fn run_finalization_child(
 
 pub(super) async fn create_native_finalization(
     runtime: &guest_agent::run_context::GuestRuntime,
+    session_id: &str,
 ) -> Result<(), guest_agent::error::AgentError> {
-    let metadata = finalization_session_metadata(runtime);
+    let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(session_id);
     let prepared =
         guest_agent::finalization::prepare_finalization_for_runtime(runtime, &metadata).await?;
     report_prepared_finalization(runtime, 0, prepared).await
@@ -81,8 +82,9 @@ pub(super) async fn create_native_finalization(
 
 pub(super) async fn create_native_recovery_finalization(
     runtime: &guest_agent::run_context::GuestRuntime,
+    session_id: &str,
 ) -> Result<(), guest_agent::error::AgentError> {
-    let metadata = finalization_session_metadata(runtime);
+    let metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(session_id);
     let prepared =
         guest_agent::finalization::prepare_recovery_finalization_for_runtime(runtime, &metadata)
             .await?;
@@ -105,54 +107,6 @@ pub(super) async fn report_prepared_finalization(
     .await
 }
 
-pub(super) fn finalization_session_metadata(
-    runtime: &guest_agent::run_context::GuestRuntime,
-) -> guest_agent::session_metadata::CapturedSessionMetadata {
-    let session_id = std::fs::read_to_string(runtime.paths.session_id_file())
-        .unwrap_or_default()
-        .trim()
-        .to_string();
-    let source = match runtime.config.framework {
-        guest_agent::env::Framework::ClaudeCode => Some(
-            guest_contracts::session_history_identity::SessionHistorySourceRef::ClaudeCode {
-                config_dir: runtime.config.claude_config_dir.clone(),
-                working_dir: guest_agent::paths::CANONICAL_WORKING_DIR.to_string(),
-                session_id: session_id.clone(),
-            },
-        ),
-        guest_agent::env::Framework::Codex => Some(
-            guest_contracts::session_history_identity::SessionHistorySourceRef::Codex {
-                sessions_dir: std::path::Path::new(&runtime.config.codex_home_dir)
-                    .join("sessions")
-                    .to_string_lossy()
-                    .into_owned(),
-                thread_id: session_id.clone(),
-            },
-        ),
-        guest_agent::env::Framework::Pi => Some(
-            guest_contracts::session_history_identity::SessionHistorySourceRef::Pi {
-                session_path: format!(
-                    "{}/restored-{session_id}.jsonl",
-                    api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DIR,
-                ),
-                session_id: session_id.clone(),
-            },
-        ),
-        guest_agent::env::Framework::Antigravity => Some(
-            guest_contracts::session_history_identity::SessionHistorySourceRef::Antigravity {
-                conversations_dir: std::path::Path::new(&runtime.config.home_dir)
-                    .join(".gemini")
-                    .join("antigravity-cli")
-                    .join("conversations")
-                    .to_string_lossy()
-                    .into_owned(),
-                session_id: session_id.clone(),
-            },
-        ),
-    };
-    guest_agent::session_metadata::CapturedSessionMetadata::for_test(session_id, source)
-}
-
 pub(super) fn use_test_codex_home(
     runtime: &mut guest_agent::run_context::GuestRuntime,
     parent: &std::path::Path,
@@ -160,16 +114,11 @@ pub(super) fn use_test_codex_home(
     runtime.config.codex_home_dir = parent.join(".codex").to_string_lossy().into_owned();
 }
 
-pub(super) fn session_id_file() -> String {
-    shared_guest_paths().session_id_file().to_string()
-}
-
 pub(super) fn write_retained_session_history(
     runtime: &mut guest_agent::run_context::GuestRuntime,
     session_id: &str,
     history: &[u8],
 ) -> Result<tempfile::TempDir, String> {
-    let session_id_file = session_id_file();
     let dir = tempfile::tempdir_in(CANONICAL_GUEST_HOME_DIR)
         .map_err(|e| format!("create retained history directory: {e}"))?;
     runtime.config.claude_config_dir = dir.path().to_string_lossy().into_owned();
@@ -181,8 +130,6 @@ pub(super) fn write_retained_session_history(
         .map_err(|e| format!("create history directory: {e}"))?;
     std::fs::write(&history_path, history)
         .map_err(|e| format!("write history {}: {e}", history_path.display()))?;
-    guest_agent::paths::write_private(&session_id_file, session_id)
-        .map_err(|e| format!("write session id: {e}"))?;
     Ok(dir)
 }
 

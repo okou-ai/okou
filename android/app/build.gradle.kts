@@ -267,31 +267,6 @@ abstract class GenerateBuildCommitSha : DefaultTask() {
 }
 
 @CacheableTask
-abstract class PrepareBrandFonts : DefaultTask() {
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract val sourceFiles: ConfigurableFileCollection
-
-    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
-    @get:Inject abstract val fileSystem: FileSystemOperations
-
-    @TaskAction
-    fun prepare() {
-        fileSystem.sync {
-            from(sourceFiles)
-            into(outputDirectory.dir("font"))
-            rename { if (it == "Geist.ttf") "geist.ttf" else it }
-        }
-    }
-}
-
-val generateBrandFonts =
-    tasks.register<PrepareBrandFonts>("generateBrandFonts") {
-        sourceFiles.from("../../ios/Okou/Resources/Fonts/Geist.ttf")
-        outputDirectory.set(layout.buildDirectory.dir("generated/brand/res"))
-    }
-
-@CacheableTask
 abstract class GenerateOpenSourceLicenses : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
@@ -523,7 +498,6 @@ androidComponents.onVariants { variant ->
     checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(generateBuildCommitSha) {
         it.outputDirectory
     }
-    variant.sources.res?.addGeneratedSourceDirectory(generateBrandFonts) { it.outputDirectory }
     val runtime = variant.runtimeConfiguration.incoming
     val licenseArtifacts =
         runtime.artifactView { componentFilter { it !is ProjectComponentIdentifier } }.artifacts
@@ -626,6 +600,7 @@ dependencies {
     implementation(project(":core:api"))
     implementation(project(":core:auth"))
     implementation(project(":core:database"))
+    implementation(project(":core:ui"))
     implementation(libs.datastore.preferences.core)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

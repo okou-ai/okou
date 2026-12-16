@@ -119,6 +119,38 @@ impl AppServerState {
         Ok(ServerAction::Continue)
     }
 
+    pub(super) fn handle_thread_list<W: Write>(
+        &mut self,
+        id: Value,
+        params: &Value,
+        output: &mut W,
+    ) -> io::Result<ServerAction> {
+        let mut latest = None;
+        for path in crate::session::session_files(&crate::session::codex_home())? {
+            let records = crate::session::read_session_file(&path)?;
+            let Some(meta) = records.first().and_then(|row| row.get("payload")) else {
+                continue;
+            };
+            if let (Some(cwd), Some(filter)) = (meta.get("cwd"), params.get("cwd"))
+                && cwd != filter
+            {
+                continue;
+            }
+            let modified = path.metadata()?.modified()?;
+            if let Some(id) = meta.get("id")
+                && latest.as_ref().is_none_or(|(time, _)| modified > *time)
+            {
+                latest = Some((modified, json!({"id":id})));
+            }
+        }
+        let data = latest
+            .map(|(_, entry)| entry)
+            .into_iter()
+            .collect::<Vec<_>>();
+        write_success(output, id, json!({"data":data}))?;
+        Ok(ServerAction::Continue)
+    }
+
     pub(super) fn handle_thread_start<W: Write>(
         &mut self,
         id: Value,

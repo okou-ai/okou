@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.updateFocusOutline
 import android.content.res.Resources
@@ -185,7 +186,7 @@ private fun ReplySummaryLabel(
         if (expanded != null) {
             Icon(
                 painterResource(
-                    if (expanded) R.drawable.ic_expand_more else R.drawable.ic_chevron_right,
+                    if (expanded) UiR.drawable.ic_expand_more else R.drawable.ic_chevron_right,
                 ),
                 null,
                 Modifier.size(16.dp),

@@ -11,7 +11,7 @@ use crate::env;
 use super::{CliRuntimeConfig, LOG_TAG};
 
 pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -> Vec<String> {
-    build_claude_command_with_config(
+    let mut command = build_claude_command_with_config(
         runtime.use_mock_claude,
         runtime.mock_claude_path.as_ref(),
         ClaudeArgsConfig {
@@ -22,7 +22,14 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
                 .then_some(runtime.claude_append_system_prompt_file.as_ref()),
             disallowed_tools: runtime.disallowed_tools.as_ref(),
         },
-    )
+    );
+    command.push("--settings".into());
+    let memory = std::path::Path::new(runtime.home_dir.as_ref()).join(".agents/memory");
+    command.push(serde_json::json!({"autoMemoryDirectory": memory}).to_string());
+    if runtime.continue_session {
+        command.push("--continue".into());
+    }
+    command
 }
 
 fn push_disallowed_tools(args: &mut Vec<String>, values: &str) {
