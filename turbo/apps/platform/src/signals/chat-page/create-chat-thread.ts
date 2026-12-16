@@ -1846,7 +1846,7 @@ function createChatThreadMessagePipeline({
   const initialEventsReadyView$ = computed((get): boolean => {
     return get(initialEventsReady$);
   });
-  const run = createRunActivitySync(chatEvents, activity);
+  const run = createRunActivitySync(chatEvents);
   const renderWindow = createChatRenderWindow({
     syncRun$: run.syncRun$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
