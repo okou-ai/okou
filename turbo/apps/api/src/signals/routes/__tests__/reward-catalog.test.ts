@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
+import { useStripeHttp } from "./helpers/stripe-http";
 import { expect, test } from "vitest";
 import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { testContext } from "../../../__tests__/test-context";
@@ -13,7 +16,7 @@ const { runs, workspace } = createInvoiceGrantFixture(context);
 function product() {
   const id = "prod_catalog_" + randomUUID().replaceAll("-", "");
   mockEnv("OKOU_REWARD_CATALOG_PRODUCT_ID", id);
-  const value = {
+  return {
     id,
     name: "Reward catalog v1",
     metadata: {
@@ -35,13 +38,22 @@ function product() {
       checkin_credits: "137",
     },
   };
-  context.mocks.stripe.products.retrieve.mockResolvedValue(value);
-  return value;
 }
+function serveProduct(p: { id: string; metadata: object }) {
+  const requests: string[] = [];
+  server.use(
+    http.get(`https://api.stripe.com/v1/products/${p.id}`, ({ request }) => {
+      requests.push(request.url);
+      return HttpResponse.json(p);
+    }),
+  );
+  return requests;
+}
+
 test("shows cached Stripe reward amounts before any invoice exists, including daily check-in", async () => {
   const w = await workspace();
-  await runs.grantProEntitlement(w.admin);
-  const p = product();
+  await runs.grantProEntitlement(w.admin, { stripeTransport: "http" });
+  const requests = serveProduct(product());
   await expect(
     taskProgress(context, w.admin, "checkin"),
   ).resolves.toMatchObject({ rewardAmount: 137, limit: null });
@@ -54,11 +66,7 @@ test("shows cached Stripe reward amounts before any invoice exists, including da
   await expect(taskProgress(context, w.admin, "invite")).resolves.toMatchObject(
     { limit: 8 },
   );
-  expect(
-    context.mocks.stripe.products.retrieve.mock.calls.filter(([id]) => {
-      return id === p.id;
-    }),
-  ).toHaveLength(1);
+  expect(requests).toHaveLength(1);
 });
 test.each([
   ["missing", {}],
@@ -82,11 +90,13 @@ test.each([
   "returns provider unavailable when the reward catalog is %s",
   async (configuration, overrides) => {
     const w = await workspace();
+    await useStripeHttp(context.signal);
     const p = product();
+    let requests: string[] = [];
     if (configuration === "missing") {
       mockEnv("OKOU_REWARD_CATALOG_PRODUCT_ID", undefined);
     } else {
-      context.mocks.stripe.products.retrieve.mockResolvedValue({
+      requests = serveProduct({
         ...p,
         metadata: { ...p.metadata, ...overrides },
       });
@@ -100,5 +110,6 @@ test.each([
       getStartedContract,
     ).status({ headers: { authorization: "Bearer clerk-session" } });
     expect(response.status).toBe(503);
+    expect(requests).toHaveLength(configuration === "missing" ? 0 : 1);
   },
 );
