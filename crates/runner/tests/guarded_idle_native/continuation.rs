@@ -352,7 +352,7 @@ impl Fixture {
                 let probe_path = format!("/home/user/native-continuation-{run}.json");
                 let probe = fixture::exec(&**sandbox, &format!("cat {}", quote_shell_arg(&probe_path))).await?;
                 let probe: Value = serde_json::from_slice(&probe)?;
-                let thread = uuid::Uuid::parse_str(probe["thread"].as_str().ok_or_else(|| io::Error::other("missing native thread"))?)?;
+                let thread = uuid::Uuid::parse_str(probe.get("thread").and_then(Value::as_str).ok_or_else(|| io::Error::other("missing native thread"))?)?;
                 let command = format!("python3 -I -c {}", quote_shell_arg(&format!("import pathlib,subprocess,sys; files=list(pathlib.Path('/home/user/.codex/sessions/2026/06/04').glob('*{thread}.jsonl*')); assert len(files)==1; p=files[0]; sys.stdout.buffer.write(p.read_bytes() if p.suffix!='.zst' else subprocess.check_output(['zstd','-d','--stdout',str(p)]))")));
                 let complete = fixture::exec(&**sandbox, &command).await?;
                 if !complete.starts_with(&history) {
@@ -419,9 +419,8 @@ impl Fixture {
 
     pub async fn continue_and_save(self: &Arc<Self>, request: Saving<'_>) -> TestResult<()> {
         let mut history = request.history.to_vec();
-        // Reopen the resulting saved image through Executor too. A read-only
-        // Guest has no new verified identity and would erase the final cache
-        // binding when its consumed image is promoted.
+        // Reopen the saved Home twice and compare the thread observed by each CLI.
+        let mut continued_thread = None;
         for generation in 0..2 {
             let lease = ResourceBudget::try_reserve_lease(request.budget, 2, 4096)
                 .ok_or_else(|| io::Error::other("continued native full lease unavailable"))?;
@@ -449,6 +448,9 @@ impl Fixture {
             };
             let checked: TestResult<()> = async {
                 fixture::verify_saved_guest(&*prepared.sandbox, request.original).await?;
+                if continued_thread.replace(prepared.thread).is_some_and(|id| id != prepared.thread) {
+                    return Err(io::Error::other("saved Home reopened a different native thread").into());
+                }
                 if prepared.history.len() <= history.len() {
                     return Err(io::Error::other("native continuation did not extend complete history").into());
                 }

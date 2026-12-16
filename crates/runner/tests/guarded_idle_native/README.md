@@ -996,7 +996,7 @@ python3 crates/runner/tests/guarded_idle_native/continuation_report.py <p1-direc
 
 The strict report preserves original terminal phase/wait/tail requirements and
 binds complete input/original/continued history and home hashes, distinct run and
-Guest identities, actual policy/observation and final identity/cache/saving proof.
+Guest identities, actual policy observations and evidence of Home reuse and saving.
 It rejects incomplete, duplicated, mixed, truncated, stale or mismatched evidence.
 The original lease has a non-owning test-support witness which survives an atomic
 one-for-one same-shape substitution. An unrelated reservation cannot replace it.
@@ -1004,8 +1004,8 @@ Production builds allocate no witness and change no memory policy or protocol.
 
 Default Crates CI runs the ordinary Rust wrapper and ten real-file/CLI report
 regressions, the resource-budget lifetime/transfer regressions, and the synthetic
-peer's complete-history prepare/upload/completion round trip through its separate
-Guest and loopback Host listeners. A separate peer regression requires rejection
+peer's completion check through its loopback Host listener. A separate peer
+regression requires rejection
 as soon as a chunked request exceeds 4 MiB, before its terminating chunk or EOF;
 the peer enforces this bound while reading, before buffering the complete request.
 Actual KVM/NBD

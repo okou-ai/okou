@@ -123,7 +123,8 @@ impl Api {
             || state
                 .completions
                 .get(run)
-                .and_then(|value| value["exitCode"].as_i64())
+                .and_then(|value| value.get("exitCode"))
+                .and_then(Value::as_i64)
                 != Some(exit_code.into())
         {
             return Err(io::Error::other("native completion missing or unexpected").into());
@@ -192,7 +193,7 @@ async fn respond(
         uuid::Uuid::parse_str(&run)?;
         match path {
             "/api/webhooks/run/complete" => {
-                if !value["completion"].is_object() || !value.get("exitCode").is_some_and(Value::is_i64) {
+                if !value.get("completion").is_some_and(Value::is_object) || !value.get("exitCode").is_some_and(Value::is_i64) {
                     return Err(io::Error::other("native completion is missing output metadata").into());
                 }
                 let status = if value.get("exitCode").and_then(Value::as_i64) == Some(0) {"completed"} else {"failed"};
