@@ -13,7 +13,7 @@ import ai.okou.android.OkouMotion
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
-import ai.okou.android.SettingsTrigger
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -134,30 +134,36 @@ internal fun ConnectorPermissionsScreen(
                 if (!editable) null
                 else
                     ({
-                        SettingsTrigger(
-                            enabled = !saving,
-                            content = { dismiss ->
-                                WorkspaceMenu(
-                                    listOf(
-                                        WorkspaceMenuItem(
-                                            stringResource(
-                                                R.string.connector_permissions_reset,
-                                            ),
-                                            enabled = canReset,
-                                        ) {
-                                            dismiss()
-                                            model.resetPermissions()
-                                        },
-                                    ),
-                                    close = dismiss,
-                                )
-                            },
-                        ) { trigger, open ->
-                            IconButton(open, modifier = trigger, enabled = !saving) {
-                                Icon(
-                                    painterResource(R.drawable.ic_more_horiz),
-                                    stringResource(R.string.chat_more_actions),
-                                )
+                        Box {
+                            SettingsMenuTrigger(
+                                enabled = !saving,
+                                menu = { menuExpanded, dismiss ->
+                                    WorkspaceMenu(
+                                        expanded = menuExpanded,
+                                        items =
+                                            if (!menuExpanded) emptyList()
+                                            else
+                                                listOf(
+                                                    WorkspaceMenuItem(
+                                                        stringResource(
+                                                            R.string.connector_permissions_reset,
+                                                        ),
+                                                        enabled = canReset,
+                                                    ) {
+                                                        dismiss()
+                                                        model.resetPermissions()
+                                                    },
+                                                ),
+                                        close = dismiss,
+                                    )
+                                },
+                            ) { trigger, open ->
+                                IconButton(open, modifier = trigger, enabled = !saving) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_more_horiz),
+                                        stringResource(R.string.chat_more_actions),
+                                    )
+                                }
                             }
                         }
                     }),
@@ -513,21 +519,26 @@ private fun PermissionGroupHeader(
             Text(title)
         }
         if (!readOnly) {
-            SettingsTrigger(
-                enabled = editingEnabled,
-                content = { dismiss ->
-                    WorkspaceMenu(
-                        permissionMenuItems(dismiss, null, batch),
-                        close = dismiss,
-                        separatorBefore = ConnectorFirewallChoice.Deny.ordinal,
-                    )
-                },
-            ) { trigger, open ->
-                IconButton(open, modifier = trigger, enabled = editingEnabled) {
-                    Icon(
-                        painterResource(R.drawable.ic_more_horiz),
-                        stringResource(R.string.connector_permissions_group_actions, title),
-                    )
+            Box {
+                SettingsMenuTrigger(
+                    enabled = editingEnabled,
+                    menu = { menuExpanded, dismiss ->
+                        WorkspaceMenu(
+                            expanded = menuExpanded,
+                            items =
+                                if (menuExpanded) permissionMenuItems(dismiss, null, batch)
+                                else emptyList(),
+                            close = dismiss,
+                            separatorBefore = ConnectorFirewallChoice.Deny.ordinal,
+                        )
+                    },
+                ) { trigger, open ->
+                    IconButton(open, modifier = trigger, enabled = editingEnabled) {
+                        Icon(
+                            painterResource(R.drawable.ic_more_horiz),
+                            stringResource(R.string.connector_permissions_group_actions, title),
+                        )
+                    }
                 }
             }
         }

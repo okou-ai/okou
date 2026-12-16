@@ -1373,32 +1373,58 @@ internal fun ChatComposerField(
                             )
                         }
                 }
-                if (workflowOpen) {
-                    ComposerWorkflowPopup(
-                        workflowAnchor,
-                        workflowHeight,
-                        displayedWorkflowState,
-                        workflowCandidates,
-                        workflowPosition,
-                        highlightedWorkflow,
-                    ) {
-                        chooseWorkflow(it, workflowToken)
+                val activeSuggestion =
+                    when {
+                        workflowOpen ->
+                            ActiveComposerSuggestion.Workflow(
+                                heightLimit = workflowHeight,
+                                state = displayedWorkflowState,
+                                candidates = workflowCandidates,
+                                position = workflowPosition,
+                                highlighted = highlightedWorkflow,
+                                token = workflowToken,
+                            )
+                        mentionOpen && mentionSource != null && mentionPosition != null ->
+                            ActiveComposerSuggestion.Mention(
+                                heightLimit = mentionHeight,
+                                source = mentionSource,
+                                candidates = mentionCandidates,
+                                position = mentionPosition,
+                                highlighted = highlightedMention,
+                                token = mentionToken,
+                            )
+                        else -> null
                     }
-                }
-                if (mentionOpen && mentionSource != null && mentionPosition != null) {
+                key(target.key) {
                     ComposerSuggestionPopup(
-                        workflowAnchor,
-                        mentionHeight,
-                        "composer-mention-popup",
-                    ) {
-                        ComposerMentionRows(
-                            mentionSource,
-                            mentionCandidates,
-                            mentionPosition,
-                            highlightedMention,
-                            focusableRows = false,
-                        ) {
-                            chooseMention(it, mentionToken)
+                        state = activeSuggestion,
+                        anchor = workflowAnchor,
+                        heightLimit = activeSuggestion?.heightLimit,
+                        tag = ActiveComposerSuggestion::tag,
+                    ) { suggestion, interactive ->
+                        when (suggestion) {
+                            is ActiveComposerSuggestion.Workflow ->
+                                ComposerWorkflowRows(
+                                    suggestion.state,
+                                    suggestion.candidates,
+                                    suggestion.position,
+                                    suggestion.highlighted,
+                                    focusableRows = false,
+                                    interactive = interactive,
+                                ) {
+                                    chooseWorkflow(it, suggestion.token)
+                                }
+                            is ActiveComposerSuggestion.Mention ->
+                                ComposerMentionRows(
+                                    suggestion.source,
+                                    suggestion.candidates,
+                                    suggestion.position,
+                                    suggestion.highlighted,
+                                    focusableRows = false,
+                                    interactive = interactive,
+                                ) {
+                                    chooseMention(it, suggestion.token)
+                                }
                         }
                     }
                 }
@@ -1594,6 +1620,33 @@ internal fun insertConversationFollowup(text: String, prompt: String): ComposerD
 }
 
 internal val ChatComposerTopInset = 4.dp
+
+private sealed interface ActiveComposerSuggestion {
+    val heightLimit: Int
+    val tag: String
+
+    data class Workflow(
+        override val heightLimit: Int,
+        val state: ComposerWorkflowState,
+        val candidates: WorkflowCandidates,
+        val position: LazyListState,
+        val highlighted: String?,
+        val token: WorkflowToken,
+    ) : ActiveComposerSuggestion {
+        override val tag: String = "composer-workflow-popup"
+    }
+
+    data class Mention(
+        override val heightLimit: Int,
+        val source: ComposerMentionSource,
+        val candidates: List<MentionCandidate>,
+        val position: LazyListState,
+        val highlighted: ComposerMentionTarget?,
+        val token: MentionToken,
+    ) : ActiveComposerSuggestion {
+        override val tag: String = "composer-mention-popup"
+    }
+}
 
 private enum class AttachmentDisplay {
     Inline,

@@ -528,7 +528,12 @@ roles and 2dp focus outline for keyboard highlight, and default ripple.
 Status copy uses 12/16sp supporting tone and 8dp side / 12dp vertical
 padding. Use `Loading workflows`, `No workflows available`, `No matching workflows`, or
 `Workflows are temporarily unavailable` as applicable. Retry boundedly and continue matching
-usable data. Open, close and update the candidates in place. Suppress read jump
+usable data. Open and close with the shared
+[composer suggestion popup motion](../shared/components.md#in-place-motion)
+(150ms bottom-anchored 6dp lift, 96%–100% scale, and fade, settling directly at
+zero animation scale and dropping immediately on pause), updating query results
+and `/` ↔ `@` switches in place while keeping the editor focused and retaining
+the exiting rows non-interactively through dismissal. Suppress read jump
 while candidates are open and give Snackbar precedence. Closing preserves text
 and reading position.
 

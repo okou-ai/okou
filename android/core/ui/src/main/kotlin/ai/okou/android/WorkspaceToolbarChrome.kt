@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import android.view.WindowManager
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Transition
@@ -29,6 +30,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +50,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -58,6 +63,7 @@ import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -72,6 +78,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
@@ -81,8 +89,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -350,17 +356,17 @@ fun WorkspaceToolFilterButton(
                 )
             }
         }
-        if (menu && enabled) {
-            fun close() {
-                menu = false
-                restoreFocus = true
-            }
-            WorkspaceMenu(
-                menuItems(::close),
-                close = ::close,
-                separatorBefore = separatorBefore,
-            )
+        val menuOpen = menu && enabled
+        fun close() {
+            menu = false
+            restoreFocus = true
         }
+        WorkspaceMenu(
+            expanded = menuOpen,
+            items = if (menuOpen) menuItems(::close) else emptyList(),
+            close = ::close,
+            separatorBefore = separatorBefore,
+        )
     }
     LaunchedWhenInteractive(menu, restoreFocus, enabled) {
         if (!menu && restoreFocus) {
@@ -370,8 +376,33 @@ fun WorkspaceToolFilterButton(
     }
 }
 
+private val WorkspaceMenuOpenProperties = PopupProperties(focusable = true)
+
+private val WorkspaceMenuExitingProperties =
+    PopupProperties(
+        flags =
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
+    )
+
+private data class WorkspaceMenuSnapshot(
+    val items: List<WorkspaceMenuItem>,
+    val filter: Boolean,
+    val separatorBefore: Int?,
+    val showSelectedOnOpen: Boolean,
+)
+
+private class WorkspaceMenuState {
+    var snapshot: WorkspaceMenuSnapshot? = null
+    var wasOpen = false
+    var visit = 0
+}
+
 @Composable
 fun WorkspaceMenu(
+    expanded: Boolean,
     items: List<WorkspaceMenuItem>,
     close: () -> Unit,
     filter: Boolean = false,
@@ -379,7 +410,29 @@ fun WorkspaceMenu(
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
-    if (items.isEmpty() || !rememberDestinationResumed()) return
+    val resumed = rememberDestinationResumed()
+    val reducedMotion = rememberReducedMotion()
+    val open = resumed && expanded && items.isNotEmpty()
+    val menuState = remember { WorkspaceMenuState() }
+    val latestOpen = rememberUpdatedState(open)
+    if (!resumed || (reducedMotion && !open)) {
+        SideEffect {
+            menuState.snapshot = null
+            menuState.wasOpen = false
+        }
+        return
+    }
+    val currentSnapshot =
+        if (open) WorkspaceMenuSnapshot(items, filter, separatorBefore, showSelectedOnOpen)
+        else null
+    val rendered = currentSnapshot ?: menuState.snapshot
+    val visit = if (open && !menuState.wasOpen) menuState.visit + 1 else menuState.visit
+    SideEffect {
+        if (currentSnapshot != null) menuState.snapshot = currentSnapshot
+        menuState.wasOpen = open
+        menuState.visit = visit
+    }
+    if (rendered == null) return
     val window = currentWindowSizeDp()
     val density = LocalDensity.current
     val position =
@@ -388,27 +441,48 @@ fun WorkspaceMenu(
                 WorkspaceMenuPosition(12.dp.roundToPx(), 8.dp.roundToPx(), 4.dp.roundToPx())
             }
         }
-    Popup(
+    DropdownMenuPopup(
+        expanded = open,
+        onDismissRequest = { if (latestOpen.value) close() },
         popupPositionProvider = position,
-        onDismissRequest = close,
-        properties = PopupProperties(focusable = true),
+        properties = if (open) WorkspaceMenuOpenProperties else WorkspaceMenuExitingProperties,
     ) {
-        NavigationBackHandler(
-            rememberNavigationEventState(NavigationEventInfo.None),
-            onBackCompleted = back,
-        )
+        DisposableEffect(Unit) {
+            onDispose {
+                if (!latestOpen.value) {
+                    menuState.snapshot = null
+                }
+            }
+        }
+        if (open) {
+            NavigationBackHandler(
+                rememberNavigationEventState(NavigationEventInfo.None),
+                onBackCompleted = back,
+            )
+        }
         Surface(
             modifier =
                 Modifier.width((window.width - 24).coerceIn(1, 244).dp)
                     .heightIn(max = (window.height - 80).coerceAtLeast(48).dp)
-                    .testTag("workspace_popup"),
+                    .then(
+                        if (open) Modifier.testTag("workspace_popup")
+                        else Modifier.clearAndSetSemantics { hideFromAccessibility() },
+                    ),
             shape = MenuDefaults.shape,
             color = MenuDefaults.containerColor,
             tonalElevation = MenuDefaults.TonalElevation,
             shadowElevation = MenuDefaults.ShadowElevation,
         ) {
-            key(filter) {
-                WorkspaceMenuItems(items, filter, close, back, separatorBefore, showSelectedOnOpen)
+            key(visit, rendered.filter) {
+                WorkspaceMenuItems(
+                    rendered.items,
+                    rendered.filter,
+                    close,
+                    back,
+                    rendered.separatorBefore,
+                    rendered.showSelectedOnOpen,
+                    interactive = open,
+                )
             }
         }
     }
@@ -422,6 +496,7 @@ private fun WorkspaceMenuItems(
     back: () -> Unit,
     separatorBefore: Int?,
     showSelectedOnOpen: Boolean,
+    interactive: Boolean,
 ) {
     val inputMode = LocalInputModeManager.current.inputMode
     val popupFocus = remember { FocusRequester() }
@@ -455,15 +530,17 @@ private fun WorkspaceMenuItems(
     var selectionPositioned by remember { mutableStateOf(openingKey == null) }
     val waitingForOpeningPlacement = !selectionPositioned && openingIndex >= 0
     val containerFocusable =
-        inputMode == InputMode.Touch || enabled.isEmpty() || waitingForOpeningPlacement
-    LaunchedEffect(selectedTop) {
-        if (selectedTop >= 0) {
+        interactive &&
+            (inputMode == InputMode.Touch || enabled.isEmpty() || waitingForOpeningPlacement)
+    LaunchedEffect(interactive, selectedTop) {
+        if (interactive && selectedTop >= 0) {
             // Position a long menu before asking its selected item to take keyboard focus.
             scroll.scrollTo(selectedTop)
             selectionPositioned = true
         }
     }
-    LaunchedEffect(containerFocusable, itemKeys, enabled) {
+    LaunchedEffect(interactive, containerFocusable, itemKeys, enabled) {
+        if (!interactive) return@LaunchedEffect
         if (containerFocusable) {
             // The popup can receive Back even before an option is available.
             popupFocus.requestFocus()
@@ -480,6 +557,7 @@ private fun WorkspaceMenuItems(
 
     Column(
         Modifier.onPreviewKeyEvent { event ->
+                if (!interactive) return@onPreviewKeyEvent false
                 when (event.key) {
                     Key.Escape -> {
                         if (event.type == KeyEventType.KeyUp && !event.nativeKeyEvent.isCanceled)
@@ -521,7 +599,7 @@ private fun WorkspaceMenuItems(
         val row: @Composable (Int) -> Unit = { index ->
             val itemKey = itemKeys[index]
             val openAtItem =
-                if (itemKey == openingKey) {
+                if (interactive && itemKey == openingKey) {
                     Modifier.onPlaced {
                         if (selectedTop < 0) {
                             selectedTop = it.positionInParent().y.roundToInt().coerceAtLeast(0)
@@ -534,7 +612,8 @@ private fun WorkspaceMenuItems(
                     if (it.isFocused) focusedKey = itemKey
                     else if (focusedKey == itemKey) focusedKey = null
                 },
-                focused = inputMode == InputMode.Keyboard && focusedKey == itemKey,
+                focused = interactive && inputMode == InputMode.Keyboard && focusedKey == itemKey,
+                interactive = interactive,
             )
         }
         if (filter) {
@@ -556,11 +635,20 @@ private fun WorkspaceMenuItems(
 }
 
 @Composable
-private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focused: Boolean) {
+private fun WorkspaceMenuRow(
+    item: WorkspaceMenuItem,
+    modifier: Modifier,
+    focused: Boolean,
+    interactive: Boolean,
+) {
     val (label, icon, selected, enabled, destructive, _, onClick) = item
     val gesture =
-        if (selected == null) Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
-        else Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
+        when {
+            !interactive -> Modifier
+            selected == null -> Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
+            else ->
+                Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
+        }
     val colors = MaterialTheme.colorScheme
     val foreground = if (destructive) colors.error else colors.onSurface
     val disabledColors = MenuDefaults.itemColors()
@@ -600,11 +688,45 @@ private fun WorkspaceMenuRow(item: WorkspaceMenuItem, modifier: Modifier, focuse
     }
 }
 
+internal fun calculateMenuTransformOrigin(
+    anchorBounds: IntRect,
+    menuBounds: IntRect,
+): TransformOrigin {
+    val pivotX =
+        when {
+            menuBounds.left >= anchorBounds.right -> 0f
+            menuBounds.right <= anchorBounds.left -> 1f
+            menuBounds.width == 0 -> 0f
+            else -> {
+                val intersectionCenter =
+                    (maxOf(anchorBounds.left, menuBounds.left) +
+                        minOf(anchorBounds.right, menuBounds.right)) / 2
+                (intersectionCenter - menuBounds.left).toFloat() / menuBounds.width
+            }
+        }
+    val pivotY =
+        when {
+            menuBounds.top >= anchorBounds.bottom -> 0f
+            menuBounds.bottom <= anchorBounds.top -> 1f
+            menuBounds.height == 0 -> 0f
+            else -> {
+                val intersectionCenter =
+                    (maxOf(anchorBounds.top, menuBounds.top) +
+                        minOf(anchorBounds.bottom, menuBounds.bottom)) / 2
+                (intersectionCenter - menuBounds.top).toFloat() / menuBounds.height
+            }
+        }
+    return TransformOrigin(pivotX, pivotY)
+}
+
 private class WorkspaceMenuPosition(
     private val edge: Int,
     private val topEdge: Int,
     private val gap: Int,
-) : PopupPositionProvider {
+) : DropdownMenuPopupPositionProvider {
+    override var transformOrigin by mutableStateOf(TransformOrigin.Center)
+        private set
+
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
@@ -619,9 +741,13 @@ private class WorkspaceMenuPosition(
         val below = anchorBounds.bottom + gap
         val bottom = windowSize.height - edge - height
         val vertical = if (below <= bottom) below else anchorBounds.top - gap - height
-        return IntOffset(
-            endAligned.coerceIn(edge, maxOf(edge, windowSize.width - edge - width)),
-            vertical.coerceIn(topEdge, maxOf(topEdge, bottom)),
-        )
+        val offset =
+            IntOffset(
+                endAligned.coerceIn(edge, maxOf(edge, windowSize.width - edge - width)),
+                vertical.coerceIn(topEdge, maxOf(topEdge, bottom)),
+            )
+        transformOrigin =
+            calculateMenuTransformOrigin(anchorBounds, IntRect(offset, popupContentSize))
+        return offset
     }
 }

@@ -21,6 +21,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.searchClearAction
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -61,23 +62,30 @@ internal fun FeatureSwitchToolbar(
     var menu by remember(model) { mutableStateOf(false) }
     var confirm by remember(model) { mutableStateOf(false) }
     val canChange = enabled && state.catalog.value != null && state.pending == null
-    IconButton(
-        onClick = { menu = true },
-        modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
-    ) {
-        Icon(painterResource(R.drawable.ic_more_horiz), stringResource(R.string.chat_more_actions))
-    }
-    if (menu) {
+    Box {
+        IconButton(
+            onClick = { menu = true },
+            modifier = Modifier.workspaceSearchFocusOutline(CircleShape),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_more_horiz),
+                stringResource(R.string.chat_more_actions),
+            )
+        }
         WorkspaceMenu(
-            listOf(
-                WorkspaceMenuItem(
-                    stringResource(R.string.settings_feature_switches_reset),
-                    enabled = canChange,
-                ) {
-                    menu = false
-                    confirm = true
-                },
-            ),
+            expanded = menu,
+            items =
+                if (!menu) emptyList()
+                else
+                    listOf(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.settings_feature_switches_reset),
+                            enabled = canChange,
+                        ) {
+                            menu = false
+                            confirm = true
+                        },
+                    ),
             close = { menu = false },
         )
     }

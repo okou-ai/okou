@@ -398,6 +398,29 @@ fun SettingsTrigger(
     content: @Composable (dismiss: () -> Unit) -> Unit,
     trigger: @Composable (Modifier, open: () -> Unit) -> Unit,
 ) {
+    SettingsMenuTrigger(
+        enabled = enabled,
+        visible = visible,
+        fallbackFocus = fallbackFocus,
+        awaitFallbackFocus = awaitFallbackFocus,
+        keepOpenWhenHidden = keepOpenWhenHidden,
+        dismissToken = dismissToken,
+        menu = { expanded, dismiss -> if (expanded) content(dismiss) },
+        trigger = trigger,
+    )
+}
+
+@Composable
+fun SettingsMenuTrigger(
+    enabled: Boolean = true,
+    visible: Boolean = true,
+    fallbackFocus: FocusRequester? = null,
+    awaitFallbackFocus: Boolean = false,
+    keepOpenWhenHidden: Boolean = false,
+    dismissToken: Int = 0,
+    menu: @Composable (expanded: Boolean, dismiss: () -> Unit) -> Unit,
+    trigger: @Composable (Modifier, open: () -> Unit) -> Unit,
+) {
     var open by rememberSettingsFlag()
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSettingsFlag()
@@ -439,7 +462,7 @@ fun SettingsTrigger(
         }
     }
     val activated = rememberDestinationActivated(showContent)
-    if (showContent && LocalDestinationInteractive.current && activated) content { open = false }
+    menu(showContent && LocalDestinationInteractive.current && activated) { open = false }
     LaunchedWhenInteractive(
         open,
         enabled,

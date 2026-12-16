@@ -2,7 +2,7 @@ package ai.okou.android.connectors
 
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
-import ai.okou.android.SettingsTrigger
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
@@ -121,11 +121,12 @@ internal fun ConnectorPolicyMenuRow(
     title: @Composable () -> Unit,
 ) {
     Box {
-        SettingsTrigger(
+        SettingsMenuTrigger(
             enabled = enabled,
-            content = { close ->
+            menu = { expanded, close ->
                 WorkspaceMenu(
-                    items = items(close),
+                    expanded = expanded,
+                    items = if (expanded) items(close) else emptyList(),
                     close = close,
                     separatorBefore = separatorBefore,
                     showSelectedOnOpen = true,

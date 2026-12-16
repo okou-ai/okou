@@ -116,8 +116,9 @@ internal fun ConversationToolbarActions(
                         .onFocusChanged { keyboardFocused = it.isFocused }
                         .workspaceSearchFocusOutline(CircleShape),
             )
-            if (menu) {
-                val readingActions =
+            val readingActions =
+                if (!menu) emptyList()
+                else
                     listOfNotNull(
                         onFind?.let { find ->
                             WorkspaceMenuItem(
@@ -152,8 +153,11 @@ internal fun ConversationToolbarActions(
                                 }
                             },
                     )
-                WorkspaceMenu(
-                    items =
+            WorkspaceMenu(
+                expanded = menu,
+                items =
+                    if (!menu) emptyList()
+                    else
                         readingActions +
                             actions.map { action ->
                                 WorkspaceMenuItem(
@@ -175,10 +179,9 @@ internal fun ConversationToolbarActions(
                                     }
                                 }
                             },
-                    close = { menu = false },
-                    separatorBefore = readingActions.size.takeIf { onFind != null },
-                )
-            }
+                close = { menu = false },
+                separatorBefore = readingActions.size.takeIf { menu && onFind != null },
+            )
         }
         if (delete && thread != null)
             DeleteChatDialog(

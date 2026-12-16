@@ -1972,13 +1972,15 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val page = mutableStateOf(2)
         compose.setContent {
             OkouTheme {
-                if (page.value != 0) {
-                    WorkspaceMenu(
-                        listOf(WorkspaceMenuItem(if (page.value == 2) "Filter" else "More") {}),
-                        close = { page.value = 0 },
-                        back = { page.value -= 1 },
-                    )
-                }
+                WorkspaceMenu(
+                    expanded = page.value != 0,
+                    items =
+                        if (page.value != 0)
+                            listOf(WorkspaceMenuItem(if (page.value == 2) "Filter" else "More") {})
+                        else emptyList(),
+                    close = { page.value = 0 },
+                    back = { page.value -= 1 },
+                )
             }
         }
         val popup = compose.onNodeWithTag("workspace_popup")
@@ -2034,6 +2036,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             CompositionLocalProvider(LocalInputModeManager provides mode) {
                 OkouTheme {
                     WorkspaceMenu(
+                        expanded = true,
                         items =
                             buildList {
                                 if (prependExtra.value) {
@@ -2094,6 +2097,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             CompositionLocalProvider(LocalInputModeManager provides mode) {
                 OkouTheme {
                     WorkspaceMenu(
+                        expanded = true,
                         items =
                             buildList {
                                 add(WorkspaceMenuItem("Item 0", enabled = firstEnabled.value) {})
