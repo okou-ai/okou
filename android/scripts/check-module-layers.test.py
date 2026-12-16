@@ -169,6 +169,12 @@ class CheckModuleLayersTest(unittest.TestCase):
                         '// implementation(project(":checks"))\n'
                         'val note = "project(\\":checks\\") projects.feature.x"\n'
                         'val raw = """project(":checks") apply(from = "x.gradle.kts")"""\n'
+                        'val nestedTemplate = "hint: ${listOf("apply(x)", "project(\\":checks\\")").joinToString(", ")}"\n'
+                        'val multilineTemplate = "items=${\n'
+                        '    listOf("a", "b").joinToString(", ")\n'
+                        '}"\n'
+                        'val isolatedIdent = "${project}"\n'
+                        '(1 + 2)\n'
                         "val quote = '('\n"
                         "val ok = mutableListOf<String>().apply { add(\"ok\") }\n"
                         'val script = project.file("../scripts/check-auth-manifest.py")\n'
@@ -366,6 +372,39 @@ class CheckModuleLayersTest(unittest.TestCase):
                 any("core/api/build.gradle.kts:5: :core:api (core) must not depend on :feature:settings (feature)" in e for e in errors),
                 errors,
             )
+
+    def test_scans_kotlin_string_template_expressions_and_qualified_apply(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_project(
+                root,
+                {
+                    ":core:api": (
+                        'val a = "${dependencies { implementation(project(":feature:settings")) }}"\n'
+                        'val b = """${dependencies { implementation(project(":checks")) }}"""\n'
+                        'project.apply(from = "extra.gradle.kts")\n'
+                        'this.apply(from = "extra2.gradle.kts")\n'
+                    ),
+                    ":checks": "",
+                    ":feature:settings": "",
+                },
+                settings=(
+                    'include(":core:api", ":checks", ":feature:settings")\n'
+                    'settings.apply(from = "more.gradle.kts")\n'
+                ),
+            )
+            errors = MODULE.violations(root)
+            self.assertTrue(
+                any("core/api/build.gradle.kts:1: :core:api (core) must not depend on :feature:settings (feature)" in e for e in errors),
+                errors,
+            )
+            self.assertTrue(
+                any("core/api/build.gradle.kts:2: :core:api (core) must not depend on :checks (checks)" in e for e in errors),
+                errors,
+            )
+            self.assertTrue(any("core/api/build.gradle.kts:3: apply(...) script plugins" in e for e in errors), errors)
+            self.assertTrue(any("core/api/build.gradle.kts:4: apply(...) script plugins" in e for e in errors), errors)
+            self.assertTrue(any("settings.gradle.kts:2: apply(...) script plugins" in e for e in errors), errors)
 
     def test_cli_exit_codes_and_output(self) -> None:
         android_root = Path(__file__).resolve().parent.parent

@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 
 ALWAYS_SKIP_DIRS = frozenset({"build", ".gradle", "node_modules"})
-ROOT_SKIP_DIRS = frozenset({"design", "gradle", "screenshots", "scripts"})
+ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
 SEGMENT_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 IDENT_START_RE = re.compile(r"[A-Za-z_]")
 IDENT_CONT_RE = re.compile(r"[A-Za-z0-9_]")
@@ -61,13 +61,20 @@ def normalize_module_path(raw: str, *, require_leading_colon: bool) -> str | Non
     return ":" + ":".join(parts)
 
 
-def tokenize(source: str, relative_path: str) -> tuple[list[Token], list[str]]:
-    """Tokenize Kotlin Gradle DSL, stripping comments while keeping string literals."""
+def _tokenize_segment(
+    source: str,
+    start: int,
+    line: int,
+    relative_path: str,
+    *,
+    stop_at_rbrace: bool,
+) -> tuple[list[Token], list[str], int, int, bool]:
+    """Tokenize Kotlin Gradle DSL, optionally stopping at the matching '}' of a ${...} template."""
     tokens: list[Token] = []
     errors: list[str] = []
-    i = 0
-    line = 1
+    i = start
     length = len(source)
+    brace_depth = 0
 
     while i < length:
         ch = source[i]
@@ -103,26 +110,63 @@ def tokenize(source: str, relative_path: str) -> tuple[list[Token], list[str]]:
         if source.startswith('"""', i):
             start_line = line
             i += 3
-            content_start = i
-            end = source.find('"""', i)
-            if end < 0:
-                errors.append(f"{relative_path}:{start_line}: unterminated multiline string")
+            chars: list[str] = []
+            embedded: list[Token] = []
+            interpolated = False
+            closed = False
+            template_error = False
+            while i < length:
+                if source.startswith('"""', i):
+                    close_end = i + 3
+                    while close_end < length and source[close_end] == '"':
+                        close_end += 1
+                    extra = close_end - (i + 3)
+                    if extra:
+                        chars.append('"' * extra)
+                    i = close_end
+                    closed = True
+                    break
+                c = source[i]
+                if c == "$" and i + 1 < length and source[i + 1] == "{":
+                    interpolated = True
+                    expr_line = line
+                    inner_tokens, inner_errors, i, line, expr_closed = _tokenize_segment(
+                        source, i + 2, line, relative_path, stop_at_rbrace=True
+                    )
+                    errors.extend(inner_errors)
+                    if not expr_closed:
+                        errors.append(
+                            f"{relative_path}:{expr_line}: unterminated string template expression"
+                        )
+                        template_error = True
+                        break
+                    embedded.append(Token("PUNCT", "{", expr_line))
+                    embedded.extend(inner_tokens)
+                    embedded.append(Token("PUNCT", "}", line))
+                    continue
+                if c == "$" and i + 1 < length and (
+                    IDENT_START_RE.match(source[i + 1]) or source[i + 1] == "`"
+                ):
+                    interpolated = True
+                if c == "\n":
+                    line += 1
+                chars.append(c)
+                i += 1
+            if not closed:
+                if not template_error:
+                    errors.append(f"{relative_path}:{start_line}: unterminated multiline string")
                 break
-            close_end = end + 3
-            while close_end < length and source[close_end] == '"':
-                close_end += 1
-            content = source[content_start : close_end - 3]
-            line += content.count("\n")
-            interpolated = bool(re.search(r"\$(?:[A-Za-z_{])", content))
-            tokens.append(Token("STRING", content, start_line, interpolated=interpolated))
-            i = close_end
+            tokens.append(Token("STRING", "".join(chars), start_line, interpolated=interpolated))
+            tokens.extend(embedded)
             continue
         if ch == '"':
             start_line = line
             i += 1
-            chars: list[str] = []
+            chars = []
+            embedded = []
             interpolated = False
             closed = False
+            template_error = False
             while i < length:
                 c = source[i]
                 if c == "\n":
@@ -150,16 +194,35 @@ def tokenize(source: str, relative_path: str) -> tuple[list[Token], list[str]]:
                     i += 1
                     closed = True
                     break
+                if c == "$" and i + 1 < length and source[i + 1] == "{":
+                    interpolated = True
+                    expr_line = line
+                    inner_tokens, inner_errors, i, line, expr_closed = _tokenize_segment(
+                        source, i + 2, line, relative_path, stop_at_rbrace=True
+                    )
+                    errors.extend(inner_errors)
+                    if not expr_closed:
+                        errors.append(
+                            f"{relative_path}:{expr_line}: unterminated string template expression"
+                        )
+                        template_error = True
+                        break
+                    embedded.append(Token("PUNCT", "{", expr_line))
+                    embedded.extend(inner_tokens)
+                    embedded.append(Token("PUNCT", "}", line))
+                    continue
                 if c == "$" and i + 1 < length and (
-                    source[i + 1] == "{" or IDENT_START_RE.match(source[i + 1])
+                    IDENT_START_RE.match(source[i + 1]) or source[i + 1] == "`"
                 ):
                     interpolated = True
                 chars.append(c)
                 i += 1
             if not closed:
-                errors.append(f"{relative_path}:{start_line}: unterminated string literal")
+                if not template_error:
+                    errors.append(f"{relative_path}:{start_line}: unterminated string literal")
                 continue
             tokens.append(Token("STRING", "".join(chars), start_line, interpolated=interpolated))
+            tokens.extend(embedded)
             continue
         if ch == "'":
             start_line = line
@@ -197,19 +260,34 @@ def tokenize(source: str, relative_path: str) -> tuple[list[Token], list[str]]:
             i = end + 1
             continue
         if IDENT_START_RE.match(ch):
-            start = i
+            start_ident = i
             i += 1
             while i < length and IDENT_CONT_RE.match(source[i]):
                 i += 1
-            tokens.append(Token("IDENT", source[start:i], line))
+            tokens.append(Token("IDENT", source[start_ident:i], line))
             continue
         if ch in "(),=.{}":
+            if stop_at_rbrace:
+                if ch == "{":
+                    brace_depth += 1
+                elif ch == "}":
+                    if brace_depth == 0:
+                        return tokens, errors, i + 1, line, True
+                    brace_depth -= 1
             tokens.append(Token("PUNCT", ch, line))
             i += 1
             continue
         tokens.append(Token("OTHER", ch, line))
         i += 1
 
+    return tokens, errors, i, line, False
+
+
+def tokenize(source: str, relative_path: str) -> tuple[list[Token], list[str]]:
+    """Tokenize Kotlin Gradle DSL, stripping comments while keeping string literals."""
+    tokens, errors, _, _, _ = _tokenize_segment(
+        source, 0, 1, relative_path, stop_at_rbrace=False
+    )
     return tokens, errors
 
 
@@ -257,6 +335,16 @@ def is_dot_preceded(tokens: list[Token], index: int) -> bool:
     return index > 0 and tokens[index - 1].kind == "PUNCT" and tokens[index - 1].value == "."
 
 
+def is_script_apply_call(tokens: list[Token], index: int) -> bool:
+    if not is_dot_preceded(tokens, index):
+        return True
+    return (
+        index >= 2
+        and tokens[index - 2].kind == "IDENT"
+        and tokens[index - 2].value in ("this", "project", "settings")
+    )
+
+
 def parse_settings(root: Path) -> tuple[dict[str, int], list[str]]:
     errors: list[str] = []
     modules: dict[str, int] = {}
@@ -297,7 +385,7 @@ def parse_settings(root: Path) -> tuple[dict[str, int], list[str]]:
                 errors.append(
                     f"settings.gradle.kts:{tok.line}: custom projectDir remapping in settings.gradle.kts is unsupported"
                 )
-            elif tok.value == "apply" and next_is_call and not is_dot_preceded(tokens, i):
+            elif tok.value == "apply" and next_is_call and is_script_apply_call(tokens, i):
                 errors.append(
                     f"settings.gradle.kts:{tok.line}: apply(...) script plugins in settings.gradle.kts are unsupported"
                 )
@@ -468,7 +556,7 @@ def scan_build_script(
                 and tokens[i + 1].kind == "PUNCT"
                 and tokens[i + 1].value == "("
             )
-            if tok.value == "apply" and next_is_call and not is_dot_preceded(tokens, i):
+            if tok.value == "apply" and next_is_call and is_script_apply_call(tokens, i):
                 errors.append(
                     f"{relative_path}:{tok.line}: apply(...) script plugins are unsupported by module layering check"
                 )
