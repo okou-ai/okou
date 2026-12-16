@@ -22,7 +22,6 @@ export interface AdmittedExecutionFacts {
   readonly continueSession: boolean;
   readonly featureFlags: {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
-    readonly [FeatureSwitchKey.SandboxSubscriptionUsage]: boolean;
     // Runner protocol field controlled by the chatRunActivity switch.
     readonly agentLiveProgress: boolean;
   };

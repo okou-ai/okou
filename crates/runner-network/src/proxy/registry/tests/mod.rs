@@ -98,55 +98,6 @@ async fn registration_preserves_captured_pi_model_config() {
 }
 
 #[tokio::test]
-async fn register_run_serializes_observe_subscription_usage_only_when_enabled() {
-    let fixture = RegistryHarness::new().await;
-    fixture
-        .handle
-        .register_run(
-            "10.200.0.2",
-            &base_registration(),
-            &mut UnobservedRegistration,
-            false,
-            false,
-        )
-        .await
-        .unwrap();
-    let disabled_json: serde_json::Value = serde_json::from_str(
-        &tokio::fs::read_to_string(fixture.registry_path())
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert!(
-        disabled_json["sandboxes"]["10.200.0.2"]
-            .get("observeSubscriptionUsage")
-            .is_none()
-    );
-
-    fixture
-        .handle
-        .register_run(
-            "10.200.0.2",
-            &base_registration(),
-            &mut UnobservedRegistration,
-            false,
-            true,
-        )
-        .await
-        .unwrap();
-    let enabled_json: serde_json::Value = serde_json::from_str(
-        &tokio::fs::read_to_string(fixture.registry_path())
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        enabled_json["sandboxes"]["10.200.0.2"]["observeSubscriptionUsage"],
-        serde_json::json!(true)
-    );
-}
-
-#[tokio::test]
 async fn registration_preserves_original_usage_generation_across_restart() {
     let fixture = RegistryHarness::new().await;
     fixture.handle.set_control_target_for_test(
@@ -370,7 +321,6 @@ async fn registry_register_and_unregister() {
             registered_at: 1000,
             usage_generation: None,
             run_diagnostics: false,
-            observe_subscription_usage: false,
             network_log_path: "/tmp/network-test-run.jsonl".to_string(),
             proxy_log_path: "/tmp/proxy-test-run.jsonl".to_string(),
             firewalls: None,

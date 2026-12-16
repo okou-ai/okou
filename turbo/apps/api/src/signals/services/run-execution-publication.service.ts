@@ -3,7 +3,6 @@ import type {
   ExecutionContext,
   PreparedExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { generateFirewallToken, generateSandboxToken } from "../auth/tokens";
@@ -101,22 +100,10 @@ export function buildExecutionContext(args: {
     featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
-  const sandboxSubscriptionUsage =
-    Boolean(preparedFeatureFlags[FeatureSwitchKey.SandboxSubscriptionUsage]) &&
-    (args.subscriptionAccount?.providerType === "codex-oauth-token" ||
-      args.subscriptionAccount?.providerType === "antigravity");
-  const runnerFeatureFlags = {
-    ...(sandboxSubscriptionUsage
-      ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }
-      : {}),
-    ...(preparedFeatureFlags.agentLiveProgress
-      ? { agentLiveProgress: true }
-      : {}),
-  };
   return {
     ...runnerContext,
-    ...(Object.keys(runnerFeatureFlags).length
-      ? { featureFlags: runnerFeatureFlags }
+    ...(preparedFeatureFlags.agentLiveProgress
+      ? { featureFlags: { agentLiveProgress: true } }
       : {}),
     startupInputs: {
       memory,

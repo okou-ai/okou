@@ -130,9 +130,7 @@ def _valid_identifier(value: object) -> str | None:
 
 
 def _extract_provider_binding(sandbox: dict, target: _TargetSpec) -> tuple[str, str, str] | None:
-    """Return ``(run_id, account_id, firewall_token)`` for opted-in provider runs."""
-    if sandbox.get("observeSubscriptionUsage") is not True:
-        return None
+    """Return ``(run_id, account_id, firewall_token)`` for personal subscription runs."""
     run_id = _valid_identifier(sandbox.get("runId"))
     if run_id is None:
         return None
