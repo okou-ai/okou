@@ -207,6 +207,51 @@ class PreviewChromePrimitivesTest {
     }
 
     @Test
+    fun artifactStartupPlaceholderSuppressesLiveRegionWhenNotInteractive() {
+        val interactive = mutableStateOf(true)
+        val mode = mutableStateOf(ArtifactPreviewMode.Image)
+        val scale = mutableFloatStateOf(0f)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides interactive.value,
+                LocalPlatformAnimationScale provides scale,
+            ) {
+                OkouTheme(dark = false) {
+                    ArtifactStartupPlaceholder(
+                        mode = mode.value,
+                        loading = true,
+                        modifier = Modifier.size(320.dp, 300.dp),
+                    )
+                }
+            }
+        }
+
+        val cases =
+            listOf(
+                ArtifactPreviewMode.Image to "artifact_image_loading_skeleton",
+                ArtifactPreviewMode.Video to "artifact_video_loading_skeleton",
+                ArtifactPreviewMode.Pdf to "artifact_pdf_loading_skeleton",
+                ArtifactPreviewMode.Presentation to "artifact_preview_loading",
+            )
+        for ((previewMode, tag) in cases) {
+            compose.runOnIdle {
+                mode.value = previewMode
+                interactive.value = true
+            }
+            compose
+                .onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))
+
+            compose.runOnIdle { interactive.value = false }
+            compose
+                .onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        }
+    }
+
+    @Test
     fun viewportPagingFocusRestoresFocusAndAllowsFocusToLeave() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)

@@ -10,10 +10,9 @@ import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.copyLocalFileToOutput
-import ai.okou.android.artifacts.extractDocumentResultUri
-import ai.okou.android.artifacts.launchDocumentPicker
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.openDocumentOutputStream
+import ai.okou.android.artifacts.rememberLocalDocumentSave
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -21,13 +20,10 @@ import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
 import ai.okou.android.state.rememberLocalFileSaveTarget
-import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.text.format.Formatter
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -620,36 +616,25 @@ internal fun ChatAttachmentFilePreview(
     val loading = !tooLarge && file is LocalFileState.Loading
     val unavailable = !tooLarge && (file is LocalFileState.Unavailable || exportFailed)
     val pickerTargetState = rememberLocalFileSaveTarget()
-    var writing by remember { mutableStateOf(false) }
-    val saveLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            response ->
-            if (pickerTargetState.value == null) return@rememberLauncherForActivityResult
-            pickerTargetState.value = null
-            if (response.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-            val uri = extractDocumentResultUri(response)
-            val targetFile = currentReadyFile
-            if (uri == null || targetFile == null) {
-                exportFailed = true
-                return@rememberLauncherForActivityResult
-            }
-            writing = true
-            scope.launch {
-                val outcome =
-                    try {
-                        copyLocalFileToOutput(targetFile) {
-                            context.contentResolver.openDocumentOutputStream(uri)
-                        }
-                    } finally {
-                        writing = false
-                    }
+    val documentSave =
+        rememberLocalDocumentSave(
+            pickerTarget = pickerTargetState,
+            writeSave = { _, uri ->
+                val targetFile =
+                    currentReadyFile ?: return@rememberLocalDocumentSave ArtifactSaveResult.Failed
+                copyLocalFileToOutput(targetFile) {
+                    context.contentResolver.openDocumentOutputStream(uri)
+                }
+            },
+            onInvalidDestination = { exportFailed = true },
+            onOutcome = { _, outcome ->
                 exportFailed = outcome != ArtifactSaveResult.Saved
                 if (outcome == ArtifactSaveResult.Saved) {
-                    snackbar.showFeedbackResult(savedMessage)
+                    scope.launch { snackbar.showFeedbackResult(savedMessage) }
                 }
-            }
-        }
-    val saveEnabled = !writing && pickerTargetState.value == null
+            },
+        )
+    val saveEnabled = !documentSave.busy
     SettingsSheet(
         title = filename,
         onDismiss = close,
@@ -672,17 +657,11 @@ internal fun ChatAttachmentFilePreview(
                 readyFile?.let { targetFile ->
                     TextButton(
                         onClick = {
-                            if (
-                                writing ||
-                                    pickerTargetState.value != null ||
-                                    currentReadyFile == null
-                            ) {
-                                return@TextButton
-                            }
+                            if (documentSave.busy || currentReadyFile == null) return@TextButton
                             snackbar.currentSnackbarData?.dismiss()
-                            pickerTargetState.value = AttachmentExportKey
-                            if (!launchDocumentPicker(saveLauncher, safeFilename, mediaType)) {
-                                pickerTargetState.value = null
+                            if (
+                                !documentSave.launch(AttachmentExportKey, safeFilename, mediaType)
+                            ) {
                                 exportFailed = true
                             }
                         },

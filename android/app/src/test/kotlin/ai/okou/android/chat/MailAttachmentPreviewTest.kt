@@ -15,6 +15,7 @@ import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -538,6 +539,9 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             assertTrue(tempFile.exists())
 
             compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()
+            compose
+                .onNodeWithTag("artifact_preview_scope_title")
+                .assertTextEquals(compose.activity.getString(R.string.chat_attachments))
             compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             compose
                 .onNodeWithContentDescription(

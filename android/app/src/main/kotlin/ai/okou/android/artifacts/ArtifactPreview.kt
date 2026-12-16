@@ -9,6 +9,7 @@ import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneFeedbackResult
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.rememberContentReadSkeleton
@@ -488,19 +489,14 @@ private fun PreviewContent(
             )
         }
         content is ArtifactContent.Text ->
-            SelectionContainer(surface) {
-                val style = MaterialTheme.typography.bodyLarge
-                val markup = content.markdown
-                if (markup != null) {
-                    documentState.SaveableStateProvider("markdown") {
-                        CompositionLocalProvider(
-                            LocalDestinationInteractive provides interactiveActive,
-                        ) {
-                            markup.Content(style, documentActions)
-                        }
-                    }
-                } else Text(content.text, Modifier.fillMaxWidth(), style = style)
-            }
+            ArtifactTextPreviewBody(
+                text = content.text,
+                markdown = content.markdown,
+                interactiveActive = interactiveActive,
+                documentActions = documentActions,
+                modifier = surface,
+                wrapMarkdown = { body -> documentState.SaveableStateProvider("markdown", body) },
+            )
         content is ArtifactContent.Image ->
             Image(
                 remember(content) { content.bitmap.asImageBitmap() },
@@ -544,16 +540,42 @@ private fun PreviewContent(
                                 Modifier.height(AudioPreviewHeight)
                             else Modifier.aspectRatio(PreviewAspectRatio),
                         ),
-                    announce = interactiveActive,
+                    announce = interactiveActive && waited,
                 )
             }
     }
 }
 
 @Composable
-internal fun PreviewLoading(modifier: Modifier, announce: Boolean = true) {
+internal fun ArtifactTextPreviewBody(
+    text: String,
+    markdown: ArtifactMarkdownDocument?,
+    interactiveActive: Boolean,
+    documentActions: ArtifactDocumentActions?,
+    modifier: Modifier = Modifier,
+    wrapMarkdown: @Composable (@Composable () -> Unit) -> Unit = { it() },
+) {
+    SelectionContainer(modifier) {
+        val style = MaterialTheme.typography.bodyLarge
+        if (markdown != null) {
+            wrapMarkdown {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactiveActive) {
+                    markdown.Content(style, documentActions)
+                }
+            }
+        } else {
+            Text(text, Modifier.fillMaxWidth(), style = style)
+        }
+    }
+}
+
+@Composable
+internal fun PreviewLoading(
+    modifier: Modifier,
+    announce: Boolean = LocalDestinationInteractive.current,
+) {
     val accessibility =
-        if (announce) {
+        if (announce && LocalDestinationInteractive.current) {
             val label = stringResource(R.string.artifact_preview_loading)
             Modifier.semantics {
                     contentDescription = label
@@ -599,7 +621,7 @@ internal fun ArtifactProblem.previewLabel(): Int =
     }
 
 @Composable
-private fun AudioMediaPreview(
+internal fun AudioMediaPreview(
     source: ViewerMediaSource,
     active: Boolean,
     paging: Boolean,
@@ -608,11 +630,12 @@ private fun AudioMediaPreview(
     modifier: Modifier,
 ) {
     val content = (source.preview?.content as? ArtifactContent.Media)?.takeIf { !it.video }
+    val localFile = (source as? ViewerMediaSource.Local)?.file
     val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
     val position = mediaState?.position ?: rememberArtifactMediaPosition()
     val currentRead by rememberUpdatedState(content)
     var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
-    var failedWithoutRemote by remember { mutableStateOf(false) }
+    var failedWithoutRemote by remember(localFile) { mutableStateOf(false) }
     LaunchedEffect(content) {
         if (content != null && content !== failedRead) failedWithoutRemote = false
     }

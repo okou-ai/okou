@@ -656,7 +656,8 @@ internal fun BoxWithConstraintsScope.ViewerLoadingSkeleton(
             }
             Modifier.graphicsLayer { alpha = opacity }
         }
-    val label = if (announce) stringResource(loadingLabel) else null
+    val label =
+        if (announce && LocalDestinationInteractive.current) stringResource(loadingLabel) else null
     Box(
         Modifier.sizeIn(minWidth = width, minHeight = width / ratio, maxWidth = 260.dp)
             .then(fade)

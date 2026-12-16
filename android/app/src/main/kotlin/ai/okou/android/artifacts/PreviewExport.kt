@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
 import android.app.Activity
@@ -92,6 +93,17 @@ internal suspend fun copyLocalFileToOutput(
         }
     }
 
+internal suspend fun executeExportShare(
+    performShare: suspend () -> ArtifactSaveResult,
+): ArtifactSaveResult =
+    try {
+        performShare()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        ArtifactSaveResult.Failed
+    }
+
 @StringRes
 internal fun ArtifactSaveResult.toShareFailureMessageRes(): Int? =
     when (this) {
@@ -102,6 +114,81 @@ internal fun ArtifactSaveResult.toShareFailureMessageRes(): Int? =
     }
 
 @Stable
+internal class LocalDocumentSave(
+    val writingKey: String?,
+    val picking: Boolean,
+    private val launchAction: (key: String, filename: String, contentType: String) -> Boolean,
+) {
+    val busy: Boolean
+        get() = writingKey != null || picking
+
+    fun launch(key: String, filename: String, contentType: String): Boolean =
+        launchAction(key, filename, contentType)
+}
+
+@Composable
+internal fun rememberLocalDocumentSave(
+    pickerTarget: MutableState<String?>,
+    acceptDestination: (key: String) -> Boolean = { true },
+    writeSave: suspend (key: String, uri: Uri) -> ArtifactSaveResult,
+    onOutcome: (key: String, outcome: ArtifactSaveResult) -> Unit,
+    onInvalidDestination: (key: String) -> Unit = { onOutcome(it, ArtifactSaveResult.Failed) },
+    onWriteStarted: (key: String) -> Unit = {},
+): LocalDocumentSave {
+    val scope = rememberCoroutineScope()
+    var writingKey by remember { mutableStateOf<String?>(null) }
+
+    val currentAcceptDestination by rememberUpdatedState(acceptDestination)
+    val currentWriteSave by rememberUpdatedState(writeSave)
+    val currentOnOutcome by rememberUpdatedState(onOutcome)
+    val currentOnInvalidDestination by rememberUpdatedState(onInvalidDestination)
+    val currentOnWriteStarted by rememberUpdatedState(onWriteStarted)
+
+    val saveLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            response ->
+            val key = pickerTarget.value ?: return@rememberLauncherForActivityResult
+            pickerTarget.value = null
+            if (response.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+            val uri = extractDocumentResultUri(response)
+            if (uri == null) {
+                currentOnInvalidDestination(key)
+                return@rememberLauncherForActivityResult
+            }
+            if (!currentAcceptDestination(key)) return@rememberLauncherForActivityResult
+            writingKey = key
+            currentOnWriteStarted(key)
+            scope.launch {
+                val outcome =
+                    try {
+                        currentWriteSave(key, uri)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        ArtifactSaveResult.Failed
+                    } finally {
+                        writingKey = null
+                    }
+                currentOnOutcome(key, outcome)
+            }
+        }
+
+    return LocalDocumentSave(
+        writingKey = writingKey,
+        picking = pickerTarget.value != null,
+        launchAction = { key, filename, contentType ->
+            pickerTarget.value = key
+            if (launchDocumentPicker(saveLauncher, filename, contentType)) {
+                true
+            } else {
+                pickerTarget.value = null
+                false
+            }
+        },
+    )
+}
+
+@Stable
 internal class LocalPreviewExport(
     val snackbar: SnackbarHostState,
     val enabled: Boolean,
@@ -109,6 +196,7 @@ internal class LocalPreviewExport(
     private val saveResult: Pair<String, ArtifactSaveResult>?,
     private val saveAction: (key: String, filename: String, contentType: String) -> Unit,
     private val shareAction: (key: String, performShare: suspend () -> ArtifactSaveResult) -> Unit,
+    private val feedbackAction: (CopyFeedbackNotice) -> Unit,
 ) {
     fun saveResultFor(key: String): ArtifactSaveResult? =
         saveResult?.second?.takeIf { saveResult.first == key }
@@ -120,6 +208,8 @@ internal class LocalPreviewExport(
 
     fun share(key: String, performShare: suspend () -> ArtifactSaveResult) =
         shareAction(key, performShare)
+
+    fun reportFeedback(notice: CopyFeedbackNotice) = feedbackAction(notice)
 }
 
 @Composable
@@ -138,51 +228,30 @@ internal fun rememberLocalPreviewExport(
     val scope = rememberCoroutineScope()
     val snackbar = remember(feedbackKey) { SnackbarHostState() }
     val actionFailures = remember(feedbackKey) { mutableStateListOf<FeedbackReceipt<Int>>() }
-    var writingKey by remember { mutableStateOf<String?>(null) }
+    var copyResult by remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
     var sharingKey by remember { mutableStateOf<String?>(null) }
     var saveResult by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
 
     val currentActionFailures by rememberUpdatedState(actionFailures)
     val currentCanStartExport by rememberUpdatedState(canStartExport)
-    val currentAcceptSaveDestination by rememberUpdatedState(acceptSaveDestination)
-    val currentWriteSave by rememberUpdatedState(writeSave)
     val currentShouldPublishSaveResult by rememberUpdatedState(shouldPublishSaveResult)
     val currentShouldReportShareFailure by rememberUpdatedState(shouldReportShareFailure)
 
-    val saveLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            response ->
-            val key = pickerTarget.value ?: return@rememberLauncherForActivityResult
-            pickerTarget.value = null
-            if (response.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
-            val uri = extractDocumentResultUri(response)
-            if (uri == null) {
-                if (currentShouldPublishSaveResult(key, ArtifactSaveResult.Failed)) {
-                    saveResult = key to ArtifactSaveResult.Failed
-                }
-                return@rememberLauncherForActivityResult
-            }
-            if (!currentAcceptSaveDestination(key)) return@rememberLauncherForActivityResult
-            writingKey = key
-            saveResult = null
-            scope.launch {
-                val outcome =
-                    try {
-                        currentWriteSave(key, uri)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        ArtifactSaveResult.Failed
-                    } finally {
-                        writingKey = null
-                    }
+    val documentSave =
+        rememberLocalDocumentSave(
+            pickerTarget = pickerTarget,
+            acceptDestination = acceptSaveDestination,
+            writeSave = writeSave,
+            onWriteStarted = { saveResult = null },
+            onOutcome = { key, outcome ->
                 if (currentShouldPublishSaveResult(key, outcome)) {
                     saveResult = key to outcome
                 }
-            }
-        }
+            },
+        )
 
-    val effectiveSaveResult = writingKey?.let { it to ArtifactSaveResult.Saving } ?: saveResult
+    val effectiveSaveResult =
+        documentSave.writingKey?.let { it to ArtifactSaveResult.Saving } ?: saveResult
 
     ArtifactExportFeedback(
         snackbar = snackbar,
@@ -190,10 +259,11 @@ internal fun rememberLocalPreviewExport(
         dismissFailure = { actionFailures.remove(it) },
         saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
         dismissSaved = { consumed -> if (saveResult === consumed) saveResult = null },
+        copyResult = copyResult,
+        dismissCopied = { if (copyResult === it) copyResult = null },
     )
 
-    fun isBusyNow(): Boolean =
-        writingKey != null || sharingKey != null || pickerTarget.value != null
+    fun isBusyNow(): Boolean = documentSave.busy || sharingKey != null
 
     return LocalPreviewExport(
         snackbar = snackbar,
@@ -203,10 +273,9 @@ internal fun rememberLocalPreviewExport(
         saveAction = { key, filename, contentType ->
             if (!isBusyNow() && currentCanStartExport(key)) {
                 saveResult = null
+                copyResult = null
                 currentActionFailures.clear()
-                pickerTarget.value = key
-                if (!launchDocumentPicker(saveLauncher, filename, contentType)) {
-                    pickerTarget.value = null
+                if (!documentSave.launch(key, filename, contentType)) {
                     if (currentShouldPublishSaveResult(key, ArtifactSaveResult.Failed)) {
                         saveResult = key to ArtifactSaveResult.Failed
                     }
@@ -216,16 +285,13 @@ internal fun rememberLocalPreviewExport(
         shareAction = { key, performShare ->
             if (!isBusyNow() && currentCanStartExport(key)) {
                 saveResult = null
+                copyResult = null
                 currentActionFailures.clear()
                 sharingKey = key
                 scope.launch {
                     val outcome =
                         try {
-                            performShare()
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            ArtifactSaveResult.Failed
+                            executeExportShare(performShare)
                         } finally {
                             sharingKey = null
                         }
@@ -234,6 +300,15 @@ internal fun rememberLocalPreviewExport(
                         currentActionFailures.add(FeedbackReceipt(message))
                     }
                 }
+            }
+        },
+        feedbackAction = { notice ->
+            if (notice.isError) {
+                copyResult = null
+                if (saveResult?.second == ArtifactSaveResult.Saved) saveResult = null
+                currentActionFailures.add(FeedbackReceipt(notice.message))
+            } else {
+                copyResult = FeedbackReceipt(notice.message)
             }
         },
     )
