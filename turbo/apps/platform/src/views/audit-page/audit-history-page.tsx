@@ -376,7 +376,6 @@ export function AuditHistorySection() {
   const displayFormatters = useLastResolved(displayAuditFormatters$);
   const formatters = displayFormatters ?? browserFormatters;
   const currentLoadable = useLoadable(auditPage$);
-  const settledLoadable = useLastLoadable(auditPage$);
   const appended = useGet(auditAppendedPage$);
   const org = useLastResolved(org$);
   const preview: AuditPreview | null =
@@ -394,23 +393,14 @@ export function AuditHistorySection() {
     filters.type,
   );
   const isLoading = currentLoadable.state === "loading";
-  const isError = settledLoadable.state === "hasError" && !isLoading;
+  const isError = currentLoadable.state === "hasError";
   const pageData =
-    settledLoadable.state === "hasData" ? settledLoadable.data : null;
-  // A filter change keeps the previous rows until the new ones land; they
-  // fade back only if the request takes long enough to notice.
-  const refreshing = isLoading && pageData !== null;
+    currentLoadable.state === "hasData" ? currentLoadable.data : null;
 
   return (
     <div ref={mount} className="flex flex-col gap-6">
       <AuditToolbar filters={filters} resourceOptions={resourceOptions} />
-      <div
-        aria-busy={isLoading}
-        className={cn(
-          "motion-safe:transition-opacity motion-safe:duration-150",
-          refreshing && "opacity-60 motion-safe:delay-150",
-        )}
-      >
+      <div aria-busy={isLoading}>
         <AuditHistoryBody
           pageData={pageData}
           appended={appended}
