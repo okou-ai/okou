@@ -339,8 +339,47 @@ describe("Rust node ↔ TypeScript client", () => {
           operations: ["meta", "exec"],
         }),
       );
-      notify("accessRevoked", "control");
-      await agent.closed;
+      // Restore Network and exercise revocation in the opposite order.
+      const restored = await connectNode(
+        ticket({ scope: ["svc:network"], operations: ["tcp"] }),
+      );
+      const echo = createServer((connection) => {
+        connection.on("error", () => {
+          connection.destroy();
+        });
+        connection.pipe(connection);
+      });
+      try {
+        await new Promise<void>((resolve) => {
+          echo.listen(0, "127.0.0.1", resolve);
+        });
+        const listener = echo.address();
+        if (!listener || typeof listener === "string")
+          throw new Error("Missing echo port");
+        const destination = "tcp://127.0.0.1:" + listener.port;
+        const [left, right] = await Promise.all([
+          restored.openStream(destination),
+          restored.openStream(destination),
+        ]);
+        const roundTrip = async (tcp: typeof left, value: string) => {
+          const writer = tcp.writable.getWriter();
+          await writer.write(encoder.encode(value));
+          writer.releaseLock();
+          const reader = tcp.readable.getReader();
+          const reply = await reader.read();
+          reader.releaseLock();
+          expect(reply.value).toStrictEqual(encoder.encode(value));
+        };
+        await Promise.all([roundTrip(left, "A"), roundTrip(right, "B")]);
+        left.reset("cancelled", "First listener closed");
+        notify("accessRevoked", "control");
+        await agent.closed;
+        await roundTrip(right, "C");
+        right.reset("cancelled", "Done");
+      } finally {
+        restored.close();
+        echo.close();
+      }
       stream.reset("cancelled", "Close one view");
       const meta = await nodeTunnelFetch(control, "svc:meta", {
         method: "GET",
