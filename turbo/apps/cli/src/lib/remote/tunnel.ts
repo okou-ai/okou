@@ -1,4 +1,5 @@
 import { uuid } from "zod";
+import { recordComputer } from "./run-computers";
 import { decodeSandboxTokenPayload } from "../api/config";
 import { dialGuestRelay } from "@okouai/core/node-tunnel/guest-relay";
 import { openWokenRelayTunnel } from "@okouai/core/node-tunnel/index";
@@ -105,6 +106,9 @@ export async function openCliTunnel(options: {
     },
   });
 
+  if (runId && session.welcome.kind !== "sandbox") {
+    await recordComputer(runId, options.connectionId);
+  }
   return manageTunnel(
     session,
     issued,

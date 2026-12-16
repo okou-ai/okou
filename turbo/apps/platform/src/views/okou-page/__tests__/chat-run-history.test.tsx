@@ -1,3 +1,6 @@
+import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
+import { customConnector } from "./connector-page-test-helpers.ts";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
@@ -837,6 +840,34 @@ test("wide chat follows the active plan and run files until the pane narrows or 
       }
     },
   );
+  const custom = customConnector();
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [custom] });
+  });
+  const computer = crypto.randomUUID();
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [computer, crypto.randomUUID()].map((id) => {
+        const displayName = id === computer ? "Build Mac" : "Other Mac";
+        return {
+          id,
+          displayName,
+          ownerAccess: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id,
+              kind: "desktop" as const,
+              displayName,
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+        };
+      }),
+    });
+  });
   const service = createChatRunFixtures(context).installRunChat({
     chatEvents: [
       input(run, 1, "Check launch"),
@@ -887,11 +918,27 @@ test("wide chat follows the active plan and run files until the pane narrows or 
       tasks: [
         { id: "research", label: "Review source data", status: "inProgress" },
       ],
-      connectors: ["Slack"],
-      connections: [],
+      connectors: [
+        "retired-connector",
+        "slack",
+        `custom:${crypto.randomUUID()}`,
+        "slack",
+        `custom:${custom.id}`,
+      ],
+      connections: [computer, computer],
     },
   });
-  await rail.findByText("Slack");
+  const slack = await rail.findByRole("img", { name: "Slack" });
+  const acme = await rail.findByRole("img", { name: "Acme Search" });
+  expect(rail.getAllByRole("img")).toStrictEqual([slack, acme]);
+  expect(rail.queryByText("Slack")).toBeNull();
+  expect(rail.queryByText("Acme Search")).toBeNull();
+  const user = userEvent.setup();
+  await user.hover(slack);
+  await expect(screen.findByText("Slack")).resolves.toBeVisible();
+  await user.unhover(slack);
+  await rail.findByText("Build Mac");
+  expect(rail.queryByText("Other Mac")).toBeNull();
   expect(rail.queryByText("old.xlsx")).toBeNull();
   expect(rail.queryByText("Review source data")).toBeNull();
   send({ plan: { steps: [], truncated: false } });
