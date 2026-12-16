@@ -627,6 +627,28 @@ export function createRunsApi(context: TestContext) {
     return identity;
   }
 
+  async function createPersonalModelProvider(
+    actor: ApiTestUser,
+    body: UpsertModelProviderRequest,
+  ) {
+    const response = await accept(
+      runApp(context)(personalModelProvidersMainContract).upsert({
+        headers: authenticate(context, actor),
+        body,
+      }),
+      [200, 201],
+    );
+    return { providerId: response.body.provider.id };
+  }
+
+  async function connectClaudeSubscription(actor: ApiTestUser) {
+    mockClaudeCodeTokenEndpoint();
+    return await createPersonalModelProvider(actor, {
+      type: "claude-code-oauth-token",
+      secret: "bdd-personal-claude-token",
+    });
+  }
+
   return {
     registerDirectRunner,
     async configureRunnerGroup(
@@ -1100,30 +1122,14 @@ export function createRunsApi(context: TestContext) {
       return response.body;
     },
 
-    async createPersonalModelProvider(
-      actor: ApiTestUser,
-      body: UpsertModelProviderRequest,
-    ) {
-      const response = await accept(
-        runApp(context)(personalModelProvidersMainContract).upsert({
-          headers: authenticate(context, actor),
-          body,
-        }),
-        [200, 201],
-      );
-      return { providerId: response.body.provider.id };
-    },
+    createPersonalModelProvider,
+    connectClaudeSubscription,
 
-    /** Native Runner prerequisites come from a connected personal subscription. */
     async ensurePersonalSubscriptionModel(
       actor: ApiTestUser,
       options: { readonly model?: RunModel } = {},
     ) {
-      mockClaudeCodeTokenEndpoint();
-      const { providerId } = await this.createPersonalModelProvider(actor, {
-        type: "claude-code-oauth-token",
-        secret: "bdd-personal-claude-token",
-      });
+      const { providerId } = await connectClaudeSubscription(actor);
       const model = options.model ?? "claude-fable-5-1";
       await this.updateUserModelPreference(actor, model);
       return { providerId, model };
