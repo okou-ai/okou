@@ -1,4 +1,11 @@
-import { command, computed, state, type Computed, type State } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import {
   chatThreadDateDividers,
   type ChatDateDivider,
@@ -312,7 +319,7 @@ function createChatThreadRow(
 
 /**
  * The render window's rows with stable signal identities. Rows are derived
- * from the window in `computed`; `syncVisibleRows$` only reconciles that
+ * from the window in `computed`; `syncVisibleRows$` reconciles that
  * derivation into the rows, so the list changes when rows are added, removed
  * or reordered, and each row changes only when its own content does.
  *
@@ -320,11 +327,13 @@ function createChatThreadRow(
  * resources. Retained rows keep their identity when the window slides.
  */
 export function createChatThreadRows({
+  syncRun$,
   includesTail$,
   hasLaterReply$,
   renderedGroups$,
   threadScrollPosition$,
 }: {
+  readonly syncRun$: Command<void, [boolean]>;
   readonly includesTail$: Computed<boolean>;
   readonly hasLaterReply$: Computed<boolean>;
   readonly renderedGroups$: Computed<readonly ChatEventGroup[]>;
@@ -411,6 +420,8 @@ export function createChatThreadRows({
       );
       set(internalVisibleRows$, rows);
     }
+    // A queued input can acquire a run without changing any visible row keys.
+    set(syncRun$, get(includesTail$));
   });
 
   return { visibleRows$, syncVisibleRows$ };
