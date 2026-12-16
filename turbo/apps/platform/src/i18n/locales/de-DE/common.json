@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Nur Hintergrund",
       "fullPreview": "Vollständige Vorschau der Website {{title}}",
       "htmlPreview": "{{title}} HTML-Vorschau",
       "importDeck": "Eigenes Deck importieren",
@@ -510,6 +511,7 @@
       "previousSlide": "Vorschau der vorherigen Folie",
       "selectStyle": "Stil auswählen {{style}}",
       "selectTemplate": "Wählen Sie die Vorlage {{title}} aus.",
+      "showContent": "Inhalt zeigen",
       "singleAccent": "Einzelakzent",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} Folienvorschau",
@@ -590,11 +592,16 @@
       "permissionChanged": "Berechtigung aktualisiert",
       "requestCompleted": "Konnektor-Anfrage abgeschlossen",
       "sessionEnded": "Remote-Sitzung beendet",
-      "sessionStarted": "Remote-Sitzung gestartet"
+      "sessionStarted": "Remote-Sitzung gestartet",
+      "verificationChecked": "Identitätsprüfung"
     },
     "actors": {
       "system": "System",
       "user": "Sie"
+    },
+    "compactTabs": {
+      "all": "Alle",
+      "devices": "Geräte"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -602,12 +609,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "Keine aktiven Berechtigungen",
+      "error": "Berechtigungen konnten nicht geladen werden",
+      "noActions": "Keine Aktionen ohne Genehmigung erlaubt"
+    },
     "dates": {
       "today": "Heute, {{date}}",
       "yesterday": "Gestern, {{date}}"
     },
     "deletedMarker": "Gelöscht",
-    "description": "Konnektor-Berechtigungen, Konten und Geräte, denen du Zugriff gewährt hast. Es wird nur Ihre Aktivität in diesem Arbeitsbereich angezeigt.",
+    "description": "Deine Identitätsprüfungen, Connector-Berechtigungen, Konten und Gerätezugriffe in diesem Arbeitsbereich.",
     "detail": {
       "access": "Zugriff",
       "accessAllowed": "Zugelassen",
@@ -652,7 +664,9 @@
       "permissionGranted": "Berechtigung erteilt",
       "permissionsGranted": "{{total}} Berechtigungen erteilt",
       "requestBlocked": "Konnektor-Anfrage blockiert",
-      "requestFailed": "Konnektor-Anfrage fehlgeschlagen"
+      "requestFailed": "Konnektor-Anfrage fehlgeschlagen",
+      "verificationRequired": "Bestätigung erforderlich",
+      "verified": "Identität bestätigt"
     },
     "fallbacks": {
       "connector": "Konnektor",
@@ -696,6 +710,7 @@
     "tabs": {
       "all": "Alle Aktivitäten",
       "connectors": "Konnektoren",
+      "permissions": "Aktuelle Berechtigungen",
       "remoteDevices": "Remote-Geräte"
     },
     "timeRanges": {
@@ -704,12 +719,27 @@
       "last30Days": "Letzte 30 Tage",
       "last7Days": "Letzte 7 Tage"
     },
-    "title": "Zugriffsverlauf",
+    "title": "Auditprotokolle",
     "upgrade": {
       "action": "Auf Team upgraden",
       "description": "Dein Tarif zeigt nur die letzten 3 Ereignisse.",
       "memberHint": "Bitte einen Workspace-Admin um ein Upgrade auf Team.",
-      "title": "Vollständigen Zugriffsverlauf ansehen"
+      "title": "Alle Auditprotokolle anzeigen"
+    },
+    "verification": {
+      "accountAccess": "Kontozugriff",
+      "bankingGrant": "Bankautorisierung",
+      "cliApproval": "CLI-Gerätefreigabe",
+      "connectionApproval": "Verbindungsfreigabe",
+      "connectorAuthorization": "Connector-Autorisierung",
+      "connectorPermissions": "Connector-Berechtigungen",
+      "deviceAccess": "Gerätezugriff",
+      "deviceSharing": "Gerätefreigabe",
+      "disableVerification": "Identitätsprüfung deaktivieren",
+      "oauthConsent": "OAuth-Zustimmungsseite",
+      "remoteDesktop": "Remotedesktop",
+      "serviceAccess": "Gerätedienstzugriff",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -2407,6 +2437,9 @@
       "unsupported": "Manuelles Zurücksetzen wird nicht unterstützt; die Nutzung erholt sich automatisch."
     },
     "taskChips": {
+      "colorPlay": "Farbenspiel",
+      "inMotion": "In Bewegung",
+      "motionBadge": "Animiert",
       "presentationTemplates": "Präsentationsvorlagen",
       "removeTask": "{{task}} entfernen",
       "shelf": {
@@ -2416,6 +2449,7 @@
         "previousPage": "Vorherige Seite",
         "website": "Website-Vorlagen"
       },
+      "signatureStyles": "Stilauswahl",
       "tasks": {
         "document": "Dokument",
         "image": "Bild",
@@ -2847,6 +2881,7 @@
     "active": "Meine aktiven Chats",
     "busy": "Alle Okou-Computer sind belegt",
     "buy": "Limit erhöhen · {{price}}/Monat",
+    "capacityDescription": "Okou Computer können in der Cloud im Web surfen und Code ausführen. Nur laufende Aufgaben belegen einen Computer. Sobald eine Aufgabe abgeschlossen ist, wird der Computer automatisch freigegeben.",
     "cloud": "Okou-Computer",
     "connect": "Computer verbinden",
     "description": "Okou kann in der Cloud arbeiten oder Apps und Dateien auf einem verbundenen Computer nutzen.",
@@ -5143,6 +5178,8 @@
     "allowOneHour": "Für 1 Stunde erlauben",
     "alwaysAllowed": "Immer erlaubt",
     "approval": "Zugriff auf ein Remote-Gerät",
+    "approvalReason": "Grund für den Zugriff",
+    "approvalReasonFull": "Volltext",
     "approvalTitle": "Zugriff auf {{device}} erlauben?",
     "approved": "Gerätezugriff gewährt",
     "ask": "Jedes Mal fragen",

@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "아바타",
+      "backgroundOnly": "배경만 보기",
       "fullPreview": "{{title}} 웹사이트 전체 미리보기",
       "htmlPreview": "{{title}} HTML 미리보기",
       "importDeck": "내 덱 가져오기",
@@ -509,6 +510,7 @@
       "previousSlide": "이전 슬라이드 미리보기",
       "selectStyle": "스타일 선택 {{style}}",
       "selectTemplate": "템플릿 선택 {{title}}",
+      "showContent": "내용 표시",
       "singleAccent": "단일 악센트",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} 슬라이드 미리보기",
@@ -589,11 +591,16 @@
       "permissionChanged": "권한 업데이트됨",
       "requestCompleted": "커넥터 요청 완료",
       "sessionEnded": "원격 세션 종료됨",
-      "sessionStarted": "원격 세션 시작됨"
+      "sessionStarted": "원격 세션 시작됨",
+      "verificationChecked": "본인 인증"
     },
     "actors": {
       "system": "시스템",
       "user": "나"
+    },
+    "compactTabs": {
+      "all": "전체",
+      "devices": "기기"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -601,12 +608,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "활성 권한이 없습니다",
+      "error": "권한을 불러올 수 없습니다",
+      "noActions": "승인 없이 허용되는 작업이 없습니다"
+    },
     "dates": {
       "today": "오늘, {{date}}",
       "yesterday": "어제, {{date}}"
     },
     "deletedMarker": "삭제됨",
-    "description": "접근을 허용한 커넥터 권한, 계정, 기기입니다. 이 워크스페이스에서의 내 활동만 표시됩니다.",
+    "description": "이 워크스페이스에서의 본인 인증, 커넥터 권한, 계정 및 기기 접근 기록입니다.",
     "detail": {
       "access": "액세스",
       "accessAllowed": "허용됨",
@@ -651,7 +663,9 @@
       "permissionGranted": "권한 부여됨",
       "permissionsGranted": "권한 {{total}}개 부여됨",
       "requestBlocked": "커넥터 요청 차단됨",
-      "requestFailed": "커넥터 요청 실패"
+      "requestFailed": "커넥터 요청 실패",
+      "verificationRequired": "인증 필요",
+      "verified": "본인 인증 완료"
     },
     "fallbacks": {
       "connector": "커넥터",
@@ -695,6 +709,7 @@
     "tabs": {
       "all": "전체 활동",
       "connectors": "커넥터",
+      "permissions": "현재 권한",
       "remoteDevices": "원격 기기"
     },
     "timeRanges": {
@@ -703,12 +718,27 @@
       "last30Days": "지난 30일",
       "last7Days": "지난 7일"
     },
-    "title": "접근 권한 기록",
+    "title": "감사 로그",
     "upgrade": {
       "action": "Team으로 업그레이드",
       "description": "현재 요금제에서는 최근 이벤트 3개만 표시됩니다.",
       "memberHint": "워크스페이스 관리자에게 Team으로 업그레이드해 달라고 요청하세요.",
-      "title": "전체 접근 권한 기록 보기"
+      "title": "모든 감사 로그 보기"
+    },
+    "verification": {
+      "accountAccess": "계정 접근",
+      "bankingGrant": "뱅킹 승인",
+      "cliApproval": "CLI 기기 승인",
+      "connectionApproval": "연결 승인",
+      "connectorAuthorization": "커넥터 승인",
+      "connectorPermissions": "커넥터 권한",
+      "deviceAccess": "기기 접근",
+      "deviceSharing": "기기 공유",
+      "disableVerification": "본인 인증 끄기",
+      "oauthConsent": "OAuth 동의 화면",
+      "remoteDesktop": "원격 데스크톱",
+      "serviceAccess": "기기 서비스 접근",
+      "terminal": "터미널"
     }
   },
   "auth": {
@@ -2384,6 +2414,9 @@
       "unsupported": "수동 초기화는 지원되지 않으며 사용량은 자동으로 복구됩니다."
     },
     "taskChips": {
+      "colorPlay": "컬러 플레이",
+      "inMotion": "움직이는 빛",
+      "motionBadge": "모션",
       "presentationTemplates": "프레젠테이션 템플릿",
       "removeTask": "{{task}} 제거",
       "shelf": {
@@ -2393,6 +2426,7 @@
         "previousPage": "이전 페이지",
         "website": "웹사이트 템플릿"
       },
+      "signatureStyles": "엄선한 스타일",
       "tasks": {
         "document": "문서",
         "image": "이미지",
@@ -2824,6 +2858,7 @@
     "active": "내 활성 채팅",
     "busy": "모든 Okou 컴퓨터가 사용 중입니다",
     "buy": "동시 사용 한도 늘리기 · {{price}}/월",
+    "capacityDescription": "Okou 컴퓨터는 클라우드에서 웹을 탐색하고 코드를 실행할 수 있습니다. 실행 중인 작업만 컴퓨터를 사용합니다. 작업이 끝나면 컴퓨터가 자동으로 반환됩니다.",
     "cloud": "Okou 클라우드 컴퓨터",
     "connect": "컴퓨터 연결",
     "description": "Okou는 클라우드에서 작업하거나 연결한 컴퓨터의 앱과 파일을 사용할 수 있습니다.",
@@ -5112,6 +5147,8 @@
     "allowOneHour": "1시간 동안 허용",
     "alwaysAllowed": "항상 허용",
     "approval": "원격 기기 액세스",
+    "approvalReason": "접근 사유",
+    "approvalReasonFull": "전체 보기",
     "approvalTitle": "{{device}}에 대한 액세스를 허용할까요?",
     "approved": "기기 액세스가 허용되었습니다",
     "ask": "매번 묻기",

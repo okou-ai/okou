@@ -16,7 +16,6 @@ import {
 import { Button, buttonVariants, cn } from "@okouai/ui";
 import type { SuggestionOption } from "@okouai/api-contracts/contracts/feed";
 import {
-  agentSuggestionEntries$,
   suggestionDirectionItemId$,
   type AgentSuggestionEntry,
   closeSettledSuggestion$,
@@ -237,8 +236,12 @@ function SuggestionSaveError({
   );
 }
 
-export function SuggestionSaveErrors() {
-  return useGet(agentSuggestionEntries$).map((entry) => {
+export function SuggestionSaveErrors({
+  entries,
+}: {
+  readonly entries: readonly AgentSuggestionEntry[];
+}) {
+  return entries.map((entry) => {
     return <SuggestionSaveError key={entry.item.id} entry={entry} />;
   });
 }
@@ -557,7 +560,6 @@ function SuggestionFeedback({
   readonly entry: AgentSuggestionEntry;
 }) {
   const { t } = useTranslation();
-  const { item } = entry;
   const signal = useGet(pageSignal$);
   const submitFeedback = useSet(submitSuggestionFeedbackWithUndo$);
   const feedbackActions = [
@@ -604,7 +606,7 @@ function SuggestionFeedback({
             key={kind}
             icon={Icon}
             onClick={() => {
-              detach(submitFeedback(item.id, kind, signal), Reason.DomCallback);
+              detach(submitFeedback(entry, kind, signal), Reason.DomCallback);
             }}
           >
             {label}

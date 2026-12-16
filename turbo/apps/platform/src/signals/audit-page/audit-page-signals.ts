@@ -40,6 +40,10 @@ interface AuditLaterPages {
 // The filters outlive the section: the device menu sets them before Settings
 // mounts it, and a remount reads the same ones.
 const internalFilters$ = state<AuditFilters>(DEFAULT_AUDIT_FILTERS);
+const internalShowPermissions$ = state(false);
+export const showAuditPermissions$ = computed((get) => {
+  return get(internalShowPermissions$);
+});
 const internalAnchorMs$ = state(0);
 const internalObservedSession$ = state<string | null>(null);
 const internalObservedResources$ = state<
@@ -177,6 +181,7 @@ const applyFilters$ = command(
 );
 
 const cancelAuditPageWork$ = command(({ set }) => {
+  set(internalShowPermissions$, false);
   set(resetFetchSignal$);
 });
 
@@ -205,16 +210,25 @@ export const openAuditHistory$ = command(
     filters: Partial<AuditFilters>,
     signal: AbortSignal,
   ): Promise<void> => {
+    set(internalShowPermissions$, false);
     set(internalFilters$, { ...DEFAULT_AUDIT_FILTERS, ...filters });
     await set(openSettingsDialogAt$, "access-history", signal);
   },
 );
 
-export const setAuditTypeFilter$ = command(
-  ({ get, set }, type: AuditTypeFilter, signal: AbortSignal) => {
+export const selectAuditTab$ = command(
+  (
+    { get, set },
+    type: AuditTypeFilter | "permissions",
+    signal: AbortSignal,
+  ) => {
+    set(internalShowPermissions$, type === "permissions");
+    if (type === "permissions") {
+      return Promise.resolve();
+    }
     const current = get(internalFilters$);
     if (current.type === type) {
-      return Promise.resolve(get(internalPageRequest$));
+      return Promise.resolve();
     }
     return set(
       applyFilters$,

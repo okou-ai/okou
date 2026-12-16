@@ -53,6 +53,14 @@ export const artifactDownloadsContract = c.router({
     summary:
       "List original members of a public hosted artifact or conversation snapshot",
   },
+  attachment: {
+    method: "GET",
+    path: "/api/artifact-references/:reference/attachment",
+    headers: authHeadersSchema,
+    pathParams,
+    responses: { 302: c.noBody(), ...errors },
+    summary: "Navigate to an authorized single-file download",
+  },
   download: {
     method: "GET",
     path: "/api/artifact-references/:reference/download",

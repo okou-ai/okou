@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Background only",
       "fullPreview": "{{title}} website full preview",
       "htmlPreview": "{{title}} HTML preview",
       "importDeck": "Import your own deck",
@@ -510,6 +511,7 @@
       "previousSlide": "Preview previous slide",
       "selectStyle": "Select style {{style}}",
       "selectTemplate": "Select template {{title}}",
+      "showContent": "Show content",
       "singleAccent": "Single-accent",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} slide preview",
@@ -590,11 +592,16 @@
       "permissionChanged": "Permission updated",
       "requestCompleted": "Connector request completed",
       "sessionEnded": "Remote session ended",
-      "sessionStarted": "Remote session started"
+      "sessionStarted": "Remote session started",
+      "verificationChecked": "Identity check"
     },
     "actors": {
       "system": "System",
       "user": "You"
+    },
+    "compactTabs": {
+      "all": "All",
+      "devices": "Devices"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -602,12 +609,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "No active permissions",
+      "error": "Couldn’t load permissions",
+      "noActions": "No actions allowed without approval"
+    },
     "dates": {
       "today": "Today, {{date}}",
       "yesterday": "Yesterday, {{date}}"
     },
     "deletedMarker": "Deleted",
-    "description": "Connector permissions, accounts and devices you've given access to. Only your activity in this workspace is shown.",
+    "description": "Your identity checks, connector permissions, accounts and device access in this workspace.",
     "detail": {
       "access": "Access",
       "accessAllowed": "Allowed",
@@ -652,7 +664,9 @@
       "permissionGranted": "Permission granted",
       "permissionsGranted": "{{total}} permissions granted",
       "requestBlocked": "Connector request blocked",
-      "requestFailed": "Connector request failed"
+      "requestFailed": "Connector request failed",
+      "verificationRequired": "Verification required",
+      "verified": "Identity check passed"
     },
     "fallbacks": {
       "connector": "Connector",
@@ -696,6 +710,7 @@
     "tabs": {
       "all": "All activity",
       "connectors": "Connectors",
+      "permissions": "Current permissions",
       "remoteDevices": "Remote devices"
     },
     "timeRanges": {
@@ -704,12 +719,27 @@
       "last30Days": "Last 30 days",
       "last7Days": "Last 7 days"
     },
-    "title": "Access history",
+    "title": "Audit Logs",
     "upgrade": {
       "action": "Upgrade to Team",
       "description": "Your plan shows only the 3 most recent events.",
       "memberHint": "Ask a workspace admin to upgrade to Team.",
-      "title": "See your full access history"
+      "title": "See all audit logs"
+    },
+    "verification": {
+      "accountAccess": "Account access",
+      "bankingGrant": "Banking authorization",
+      "cliApproval": "CLI device approval",
+      "connectionApproval": "Connection approval",
+      "connectorAuthorization": "Connector authorization",
+      "connectorPermissions": "Connector permissions",
+      "deviceAccess": "Device access",
+      "deviceSharing": "Device sharing",
+      "disableVerification": "Disable identity verification",
+      "oauthConsent": "OAuth consent page",
+      "remoteDesktop": "Remote desktop",
+      "serviceAccess": "Device service access",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -2407,6 +2437,9 @@
       "unsupported": "Manual reset is not supported; usage recovers naturally."
     },
     "taskChips": {
+      "colorPlay": "Color Play",
+      "inMotion": "In Motion",
+      "motionBadge": "Motion",
       "presentationTemplates": "Presentation templates",
       "removeTask": "Remove {{task}}",
       "shelf": {
@@ -2416,6 +2449,7 @@
         "previousPage": "Previous page",
         "website": "Website templates"
       },
+      "signatureStyles": "Signature Styles",
       "tasks": {
         "document": "Document",
         "image": "Image",
@@ -2847,6 +2881,7 @@
     "active": "My active chats",
     "busy": "All Okou Computers are busy",
     "buy": "Increase active limit · {{price}}/month",
+    "capacityDescription": "Okou Computers can browse the web and run code in the cloud. Only running tasks use a computer. When a task finishes, the computer is automatically freed up.",
     "cloud": "Okou computers",
     "connect": "Connect computer",
     "description": "Okou can work in the cloud or use the apps and files on a computer you connect.",
@@ -5141,6 +5176,8 @@
     "allowOneHour": "Allow for 1 hour",
     "alwaysAllowed": "Always allowed",
     "approval": "Remote device access",
+    "approvalReason": "Reason for access",
+    "approvalReasonFull": "Full text",
     "approvalTitle": "Allow access to {{device}}?",
     "approved": "Device access granted",
     "ask": "Ask every time",

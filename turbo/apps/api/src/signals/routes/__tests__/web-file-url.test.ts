@@ -143,6 +143,20 @@ describe("GET /api/web/file-url", () => {
         expiresIn: 172_800,
         signingDate: new Date("2026-09-09T12:00:00.123Z"),
       });
+      createRouteMocks(context).clerk.session(
+        member.userId,
+        member.orgId,
+        member.orgRole,
+      );
+      const native = await accept(
+        webFiles.attachment({
+          extraHeaders: { cookie: "__session=clerk-session" },
+          query: { file_id: fileId },
+        }),
+        [302],
+      );
+      expect(native.headers.get("location")).toBe(PRESIGNED_URL);
+      expect(native.headers.get("cache-control")).toBe("private, no-store");
     },
   );
 

@@ -47,9 +47,7 @@ import {
 
 const context = testContext();
 test("agent-suggestions-039 the empty For you destination reports zero remaining items", async () => {
-  context.mocks.api(feedContract.list, ({ respond }) => {
-    return respond(200, { items: [] });
-  });
+  summary(null);
   await setupPage({
     context,
     path: "/for-you",
@@ -109,7 +107,14 @@ function proposal(title: string, priority = 10): SuggestionCard {
   };
 }
 
+function summary(firstItem: SuggestionCard | null) {
+  context.mocks.api(feedContract.summary, ({ respond }) => {
+    return respond(200, { firstItem, unreadCount: 0, hasUnread: false });
+  });
+}
+
 function feed(items: SuggestionCard[]) {
+  summary(items[0] ?? null);
   context.mocks.api(feedContract.list, ({ respond }) => {
     return respond(200, { items });
   });
@@ -636,6 +641,7 @@ test("agent-suggestions-025 a withdrawn second choice refreshes the pool and pre
   let withdrawn = false;
   const staleMessage =
     "Suggestion is no longer available. Refresh your suggestions.";
+  summary(one);
   context.mocks.api(feedContract.list, async ({ respond }) => {
     if (withdrawn && !refresh.settled()) {
       refresh.resolve();
@@ -817,6 +823,14 @@ test("a repeated tap on an acknowledged credit reminder does not handle the sugg
       remainingCredits: 1250,
     },
   } as const satisfies PlatformEvent;
+  context.mocks.api(feedContract.summary, ({ respond }) => {
+    return respond(200, {
+      firstCreditExpiryReminder: credit,
+      firstItem: null,
+      unreadCount: 0,
+      hasUnread: false,
+    });
+  });
   context.mocks.api(feedContract.list, ({ respond }) => {
     return respond(200, {
       items: [next],
@@ -879,6 +893,7 @@ test("agent-suggestions-041 declining a suggestion leaves the disabled automatio
   };
   let consumed = false,
     dismissed = false;
+  summary(first);
   context.mocks.api(feedContract.list, ({ respond }) => {
     return respond(200, {
       items: [...(consumed ? [] : [first]), ...(dismissed ? [] : [event])],
@@ -994,13 +1009,16 @@ test("A previously visited suggestion becomes available again after its fresh fe
   const loading = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
   let reopening = false;
-  context.mocks.api(feedContract.list, async ({ respond }) => {
+  context.mocks.api(feedContract.summary, async ({ respond }) => {
     if (reopening) {
       if (!loading.settled()) {
         loading.resolve();
       }
       await release.promise;
     }
+    return respond(200, { firstItem: saved, unreadCount: 0, hasUnread: false });
+  });
+  context.mocks.api(feedContract.list, ({ respond }) => {
     return respond(200, { items: [saved] });
   });
   await setupPage({ context: first, path: "/for-you" });
@@ -1117,6 +1135,175 @@ function prefetchReadSummary(firstItem: SuggestionCard | null) {
     { once: true },
   );
 }
+
+test("A cached empty summary opens For you without mounting the loading card", async () => {
+  prefetchReadSummary(null);
+  await openDeck("/");
+  const row = await findFastControl("link", /For you/);
+  const loading = '[aria-label="Loading suggestions"]';
+  let displayed = false;
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (
+          node instanceof Element &&
+          (node.matches(loading) || node.querySelector(loading))
+        ) {
+          displayed = true;
+        }
+      }
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  try {
+    click(row);
+    await screen.findByText("All caught up");
+    expect(displayed).toBeFalsy();
+  } finally {
+    observer.disconnect();
+  }
+});
+
+test("An empty For you stays visible during delivery and shows the first card before the list", async () => {
+  const item = proposal("Review the channel schedule");
+  const refreshing = context.mocks.deferred<void>();
+  const delivery = context.mocks.deferred<void>();
+  const releaseList = context.mocks.deferred<void>();
+  let delivered = false;
+  context.mocks.api(feedContract.summary, async ({ respond }) => {
+    if (delivered && !refreshing.settled()) {
+      refreshing.resolve();
+      await delivery.promise;
+    }
+    return respond(200, {
+      unreadCount: 0,
+      hasUnread: false,
+      firstItem: delivered ? item : null,
+    });
+  });
+  context.mocks.api(feedContract.list, async ({ respond }) => {
+    await releaseList.promise;
+    return respond(200, { items: [item] });
+  });
+  try {
+    await openDeck();
+    await screen.findByText("All caught up");
+    await waitFor(() => {
+      expect(
+        context.mocks.ably.hasSubscription("agentSuggestionsChanged"),
+      ).toBeTruthy();
+    });
+    delivered = true;
+    context.mocks.ably.trigger("agentSuggestionsChanged");
+    await refreshing.promise;
+    expect(screen.getByText("All caught up")).toBeVisible();
+    expect(screen.queryByLabelText("Loading suggestions")).toBeNull();
+    delivery.resolve();
+    await expect(activeCard(item)).resolves.toBeVisible();
+    expect(screen.queryByText("All caught up")).toBeNull();
+  } finally {
+    if (!delivery.settled()) {
+      delivery.resolve();
+    }
+    releaseList.resolve();
+  }
+  await screen.findByText("1 to go");
+});
+
+test("A badge refresh cannot clear the preview while the first list is pending", async () => {
+  const first = proposal("Check the harbor forecast");
+  const release = context.mocks.deferred<void>();
+  const marked = context.mocks.deferred<void>();
+  let read = false;
+  context.mocks.api(feedContract.summary, ({ respond }) => {
+    return respond(200, {
+      unreadCount: read ? 0 : 1,
+      hasUnread: !read,
+      firstItem: read ? null : first,
+    });
+  });
+  context.mocks.api(feedContract.markRead, async ({ respond }) => {
+    await marked.promise;
+    read = true;
+    return respond(200, { readAt: nowDate().toISOString() });
+  });
+  context.mocks.api(feedContract.list, async ({ respond }) => {
+    await release.promise;
+    return respond(200, { items: [] });
+  });
+  try {
+    await openDeck();
+    const row = await findFastControl("link", /For you/);
+    await within(row).findByText("Unread");
+    await activeCard(first);
+    marked.resolve();
+    await waitFor(() => {
+      expect(within(row).queryByText("Unread")).toBeNull();
+    });
+    expect(
+      screen.getByRole("article", { name: first.content.title }),
+    ).toBeVisible();
+    expect(screen.queryByText("All caught up")).toBeNull();
+  } finally {
+    if (!marked.settled()) {
+      marked.resolve();
+    }
+    release.resolve();
+  }
+  await screen.findByText("All caught up");
+});
+
+test("A pending action stays hidden across a live update only for this visit", async () => {
+  const first = proposal("Check the lighthouse", 20);
+  const next = proposal("Reserve a ferry");
+  const updated = proposal("Prepare the crossing");
+  const release = context.mocks.deferred<void>();
+  const refreshing = context.mocks.deferred<void>();
+  const releaseList = context.mocks.deferred<void>();
+  let changed = false;
+  summary(first);
+  context.mocks.api(feedContract.list, async ({ respond }) => {
+    if (changed && !refreshing.settled()) {
+      refreshing.resolve();
+      await releaseList.promise;
+    }
+    return respond(200, { items: changed ? [first, updated] : [first, next] });
+  });
+  context.mocks.api(feedContract.feedback, async ({ respond }) => {
+    await release.promise;
+    return respond(200, { restored: false });
+  });
+  try {
+    await openDeck();
+    await screen.findByText("2 to go");
+    click(await findFastControl("button", "Done", await activeCard(first)));
+    await expect(activeCard(next)).resolves.toBeVisible();
+    changed = true;
+    await act(async () => {
+      context.mocks.ably.trigger("agentSuggestionsChanged");
+      await refreshing.promise;
+    });
+    expect(
+      screen.getByRole("article", { name: next.content.title }),
+    ).toBeVisible();
+    expect(screen.getByText("1 to go")).toBeVisible();
+    releaseList.resolve();
+    await expect(activeCard(updated)).resolves.toBeVisible();
+    expect(
+      screen.queryByRole("article", { name: first.content.title }),
+    ).toBeNull();
+    click(await findFastControl("link", "Okou"));
+    await screen.findByRole("textbox", { name: /message/i });
+    click(await findFastControl("link", /For you/));
+    await expect(activeCard(first)).resolves.toBeVisible();
+    await screen.findByText("2 to go");
+  } finally {
+    if (!releaseList.settled()) {
+      releaseList.resolve();
+    }
+    release.resolve();
+  }
+});
 
 test("The For you entry shows a prefetched read card and follows live feed changes", async () => {
   const first = proposal("Check the harbor lights");
@@ -1329,6 +1516,11 @@ test("agent-suggestions-007 a member returning to For you sees only the selected
     [`Bearer ${acme.id}`, first],
     [`Bearer ${design.id}`, second],
   ]);
+  context.mocks.api(feedContract.summary, ({ request, respond }) => {
+    const firstItem =
+      feeds.get(request.headers.get("authorization") ?? "") ?? null;
+    return respond(200, { firstItem, unreadCount: 0, hasUnread: false });
+  });
   context.mocks.api(feedContract.list, ({ request, respond }) => {
     const card = feeds.get(request.headers.get("authorization") ?? "");
     if (!card) {
@@ -1659,17 +1851,24 @@ test("Retrying a failed list preserves feedback and Undo from the preview", asyn
   const first = proposal("Review the bridge inspection");
   const next = proposal("Confirm the ferry slot", 1);
   const release = context.mocks.deferred<void>();
-  let attempts = 0;
+  const refreshing = context.mocks.deferred<void>();
+  const releaseList = context.mocks.deferred<void>();
+  const updated = proposal("Review the revised timetable", 1);
+  let delivered = false;
   context.mocks.api(feedContract.summary, ({ respond }) => {
     return respond(200, { unreadCount: 1, hasUnread: true, firstItem: first });
   });
   context.mocks.api(feedContract.list, async ({ respond }) => {
-    attempts++;
-    if (attempts === 1) {
+    if (!release.settled()) {
       await release.promise;
       return respond(503, {
         error: { code: "UNAVAILABLE", message: "Feed unavailable" },
       });
+    }
+    if (delivered) {
+      refreshing.resolve();
+      await releaseList.promise;
+      return respond(200, { items: [updated] });
     }
     return respond(200, { items: [next] });
   });
@@ -1687,9 +1886,23 @@ test("Retrying a failed list preserves feedback and Undo from the preview", asyn
   const alert = await screen.findByRole("alert");
   click(await findFastControl("button", "Try again", alert));
   await activeCard(next);
+  try {
+    delivered = true;
+    await act(async () => {
+      context.mocks.ably.trigger("agentSuggestionsChanged");
+      await refreshing.promise;
+    });
+    expect(
+      screen.getByRole("article", { name: next.content.title }),
+    ).toBeVisible();
+    expect(screen.getByText("1 to go")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  } finally {
+    releaseList.resolve();
+  }
+  await activeCard(updated);
   click(await findFastControl("button", "Undo"));
   await expect(activeCard(first)).resolves.toBeVisible();
-  expect(attempts).toBe(2);
 });
 
 async function openDirectLinkInCappedFeed() {

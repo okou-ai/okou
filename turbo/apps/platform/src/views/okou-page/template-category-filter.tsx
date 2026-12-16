@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Tabs, TabsList, TabsTrigger } from "@okouai/ui";
+import { cn, Tabs, TabsList, TabsTrigger } from "@okouai/ui";
 
 /**
  * A category is the shared plain tab, with the type, radius and selected
@@ -43,6 +43,7 @@ export function TemplateCategoryFilter<Value extends string>({
   readonly categories: readonly {
     readonly value: Value;
     readonly label: string;
+    readonly count?: number;
   }[];
   readonly value?: Value;
   readonly defaultValue?: Value;
@@ -70,9 +71,17 @@ export function TemplateCategoryFilter<Value extends string>({
               <TabsTrigger
                 key={category.value}
                 value={category.value}
-                className={CATEGORY_TAB}
+                className={cn(
+                  CATEGORY_TAB,
+                  category.count !== undefined && "@max-sm:px-2",
+                )}
               >
                 {category.label}
+                {category.count !== undefined && (
+                  <span className="text-xs text-muted-foreground tabular-nums @max-xs:hidden">
+                    {category.count}
+                  </span>
+                )}
               </TabsTrigger>
             );
           })}
