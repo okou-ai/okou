@@ -44,9 +44,16 @@ blocks while copying, so run it outside the async executor.
 
 Codex identifies a thread by the first UUID in
 `rollout-<timestamp>-<thread>[_<rollout>].jsonl[.zst]`. A separate rollout
-UUID can follow a revert. The first `session_meta` must identify the observed
-thread. A fork can include its parent's metadata in the same file. Follow
-only the declared `forked_from_id` chain. An absent `history_mode` means
+UUID can follow a revert. Codex skips records it cannot decode. Check each
+record for a string timestamp and, if present, a null or unsigned integer
+ordinal. The first `session_meta` must identify the observed thread and
+match the Guest workspace used by `thread/list`. Its payload needs string
+fields `timestamp`, `cwd`, `originator` and `cli_version`. Older rollouts
+can omit `session_id`. When present, it identifies the root thread and
+can differ from `id`.
+
+A fork can include its parent's metadata from another directory in the same
+file. Follow only the declared `forked_from_id` chain. An absent `history_mode` means
 `legacy`. Accept `legacy` and `paginated`, and reject an unknown mode or a
 non-null `history_base` that would require a separate history file.
 

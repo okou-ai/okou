@@ -3,19 +3,42 @@ use crate::env::Framework;
 use crate::events::capture_session;
 use crate::session_metadata::SessionMetadataStore;
 use rusqlite::Connection;
+use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::symlink;
 
 const ID: &str = "cf2018b1-3f81-43fe-911f-0599b57bfec9";
 const CODEX: &str =
     ".codex/sessions/2026/12/14/rollout-2026-12-14T10-00-00-cf2018b13f8143fe911f0599b57bfec9.jsonl";
-const ROLLOUT: &[u8] =
-    br#"{"type":"session_meta","payload":{"id":"cf2018b1-3f81-43fe-911f-0599b57bfec9"}}
-{"type":"response_item","payload":{"type":"message","id":null,"content":[{"text":"hello"}]}}
-"#;
+const STAMP: &str = "2026-12-14T10:00:00.000Z";
 const CLAUDE: &str = ".claude/projects/-home-user-workspace/current.jsonl";
 const PI: &str = ".pi/agent/sessions/--home-user-workspace--/active.jsonl";
 const DB: &str = ".gemini/antigravity-cli/conversations/cf2018b1-3f81-43fe-911f-0599b57bfec9.db";
+
+fn codex_header(id: &str) -> Value {
+    json!({
+        "timestamp": STAMP,
+        "type": "session_meta",
+        "payload": {
+            "id": id,
+            "timestamp": STAMP,
+            "cwd": "/home/user/workspace",
+            "originator": "codex_cli_rs",
+            "cli_version": "0.178.0"
+        }
+    })
+}
+
+fn codex_rollout() -> String {
+    let message = json!({
+        "timestamp": STAMP, "type": "response_item",
+        "payload": {
+            "type": "message", "id": null, "role": "user",
+            "content": [{"type": "input_text", "text": "hello"}]
+        }
+    });
+    format!("{}\n{message}\n", codex_header(ID))
+}
 
 fn write(home: &TempDir, path: &str, bytes: &[u8]) -> PathBuf {
     let file = home.path().join(path);
@@ -54,19 +77,20 @@ fn observed_id_selects_raw_or_zstd_rollout_without_an_identity_file() {
         capture_session(
             &metadata,
             Framework::Codex,
-            &serde_json::json!({"type":"thread.started","thread_id":id}),
+            &json!({"type":"thread.started","thread_id":id}),
         );
     }
     let source = metadata.captured().unwrap().source().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let raw = write(&home, CODEX, ROLLOUT);
+    let rollout = codex_rollout();
+    let raw = write(&home, CODEX, rollout.as_bytes());
     write(
         &home,
         ".codex/sessions/2026/12/14/newer.jsonl",
         b"unrelated",
     );
-    check_copy(&home, source, CODEX, ROLLOUT);
-    let zstd = zstd::stream::encode_all(ROLLOUT, 1).unwrap();
+    check_copy(&home, source, CODEX, rollout.as_bytes());
+    let zstd = zstd::stream::encode_all(rollout.as_bytes(), 1).unwrap();
     let compressed = format!("{CODEX}.zst");
     write(&home, &compressed, &zstd);
     let out = tempfile::tempdir().unwrap();
@@ -83,17 +107,26 @@ fn codex_matches_the_thread_in_a_discoverable_rollout_name() {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     let source = SessionSource::Codex(ID.into());
+    let rollout = codex_rollout();
     let day = ".codex/sessions/2026/12/14";
     let other = "8b1866dc-afc8-46b6-a718-a897379857f7";
-    write(&home, &format!("{day}/backup-{ID}.jsonl"), ROLLOUT);
+    write(
+        &home,
+        &format!("{day}/backup-{ID}.jsonl"),
+        rollout.as_bytes(),
+    );
     assert!(source.copy_to(home.path(), out.path()).is_err());
 
     let prefix = format!("{day}/rollout-2026-12-14T10-00-00");
     // Reverted threads can have a separate rollout UUID after the underscore.
-    write(&home, &format!("{prefix}-{other}_{ID}.jsonl"), ROLLOUT);
+    write(
+        &home,
+        &format!("{prefix}-{other}_{ID}.jsonl"),
+        rollout.as_bytes(),
+    );
     let active = format!("{prefix}-{ID}_{other}.jsonl");
-    write(&home, &active, ROLLOUT);
-    check_copy(&home, &source, &active, ROLLOUT);
+    write(&home, &active, rollout.as_bytes());
+    check_copy(&home, &source, &active, rollout.as_bytes());
 }
 
 #[test]
@@ -102,21 +135,19 @@ fn codex_preserves_embedded_fork_history_only_for_the_observed_thread() {
     let out = tempfile::tempdir().unwrap();
     let source = SessionSource::Codex(ID.into());
     let parent = "8b1866dc-afc8-46b6-a718-a897379857f7";
-    let mut header = serde_json::json!({
-        "type": "session_meta",
-        "payload": {"id": ID, "forked_from_id": parent, "history_mode": "legacy"}
-    });
-    let inherited = serde_json::json!({"type":"session_meta","payload":{"id":parent}});
-    let event = r#"{"type":"event_msg","payload":{"type":"task_complete"}}"#;
+    let mut header = codex_header(ID);
+    header["payload"]["session_id"] = json!(parent);
+    header["payload"]["forked_from_id"] = json!(parent);
+    header["payload"]["history_mode"] = json!("legacy");
+    let mut inherited = codex_header(parent);
+    inherited["payload"]["cwd"] = json!("/parent");
+    let event = json!({"timestamp":STAMP,"type":"event_msg","payload":{"type":"task_complete"}});
     let history = format!("{header}\n{event}\n{inherited}\n");
     write(&home, CODEX, history.as_bytes());
     check_copy(&home, &source, CODEX, history.as_bytes());
 
     // An inherited header cannot establish ownership or introduce an unrelated ID.
-    let other = serde_json::json!({
-        "type": "session_meta",
-        "payload": {"id": "cda6f446-fafe-4c2a-96f1-3a90355ed1b5"}
-    });
+    let other = codex_header("cda6f446-fafe-4c2a-96f1-3a90355ed1b5");
     for bad in [
         format!("{inherited}\n{header}\n"),
         format!("{header}\n{other}\n"),
@@ -124,8 +155,64 @@ fn codex_preserves_embedded_fork_history_only_for_the_observed_thread() {
         write(&home, CODEX, bad.as_bytes());
         assert!(source.copy_to(home.path(), out.path()).is_err());
     }
-    header["payload"]["forked_from_id"] = serde_json::json!("broken");
+    header["payload"]["forked_from_id"] = json!("broken");
     write(&home, CODEX, header.to_string().as_bytes());
+    assert!(source.copy_to(home.path(), out.path()).is_err());
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn codex_rejects_unreadable_or_off_workspace_headers() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let source = SessionSource::Codex(ID.into());
+    let reject = |header: Value| {
+        write(&home, CODEX, header.to_string().as_bytes());
+        assert!(source.copy_to(home.path(), out.path()).is_err(), "{header}");
+        assert_eq!(out.path().read_dir().unwrap().count(), 0);
+    };
+    for key in ["timestamp", "cwd", "originator", "cli_version"] {
+        let mut header = codex_header(ID);
+        header["payload"].as_object_mut().unwrap().remove(key);
+        reject(header);
+    }
+    let mut header = codex_header(ID);
+    header.as_object_mut().unwrap().remove("timestamp");
+    reject(header);
+    for (key, value) in [
+        ("session_id", json!("invalid")),
+        ("session_id", Value::Null),
+        ("cwd", json!("/home/user/workspace/other")),
+        ("originator", json!(123)),
+    ] {
+        let mut header = codex_header(ID);
+        header["payload"][key] = value;
+        reject(header);
+    }
+    let mut header = codex_header(ID);
+    header["ordinal"] = json!("0");
+    reject(header);
+}
+
+#[test]
+fn codex_requires_a_readable_envelope_for_user_messages() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let source = SessionSource::Codex(ID.into());
+    let path = format!("{CODEX}.zst");
+    let mut message = json!({
+        "timestamp": STAMP, "ordinal": 1, "type":"event_msg",
+        "payload": {"type":"user_message","message":"hello","images":[],"local_images":[],"text_elements":[]}
+    });
+    let stage = |event: &Value| {
+        let contents = format!("{}\n{event}\n", codex_header(ID));
+        let bytes = zstd::stream::encode_all(contents.as_bytes(), 1).unwrap();
+        write(&home, &path, &bytes);
+        bytes
+    };
+    check_copy(&home, &source, &path, &stage(&message));
+    message.as_object_mut().unwrap().remove("timestamp");
+    stage(&message);
     assert!(source.copy_to(home.path(), out.path()).is_err());
     assert_eq!(out.path().read_dir().unwrap().count(), 0);
 }
@@ -135,14 +222,13 @@ fn codex_rejects_an_unknown_history_mode() {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     let source = SessionSource::Codex(ID.into());
-    let mut header = serde_json::json!({
-        "type": "session_meta",
-        "payload": {"id": ID, "history_mode": "paginated", "history_base": null}
-    });
+    let mut header = codex_header(ID);
+    header["payload"]["history_mode"] = json!("paginated");
+    header["payload"]["history_base"] = Value::Null;
     let valid = header.to_string();
     write(&home, CODEX, valid.as_bytes());
     check_copy(&home, &source, CODEX, valid.as_bytes());
-    header["payload"]["history_mode"] = serde_json::json!("future");
+    header["payload"]["history_mode"] = json!("future");
     write(&home, CODEX, header.to_string().as_bytes());
     assert!(source.copy_to(home.path(), out.path()).is_err());
     assert_eq!(out.path().read_dir().unwrap().count(), 0);
@@ -152,17 +238,12 @@ fn codex_rejects_an_unknown_history_mode() {
 fn codex_does_not_publish_a_rollout_missing_its_inherited_history() {
     let home = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
-    let header = serde_json::json!({
-        "type": "session_meta",
-        "payload": {
-            "id": ID,
-            "history_mode": "paginated",
-            "history_base": {
-                "thread_id": "8b1866dc-afc8-46b6-a718-a897379857f7",
-                "end_ordinal_exclusive": 2,
-                "end_byte_offset": 512
-            }
-        }
+    let mut header = codex_header(ID);
+    header["payload"]["history_mode"] = json!("paginated");
+    header["payload"]["history_base"] = json!({
+        "thread_id": "8b1866dc-afc8-46b6-a718-a897379857f7",
+        "end_ordinal_exclusive": 2,
+        "end_byte_offset": 512
     });
     write(&home, CODEX, header.to_string().as_bytes());
     assert!(
@@ -266,7 +347,8 @@ fn jsonl_requires_line_feeds_between_records_even_after_decompression() {
     let out = tempfile::tempdir().unwrap();
     let source = SessionSource::Codex(ID.into());
     let path = format!("{CODEX}.zst");
-    let history = std::str::from_utf8(ROLLOUT).unwrap().trim_end();
+    let rollout = codex_rollout();
+    let history = rollout.trim_end();
     let crlf = zstd::stream::encode_all(history.replace('\n', "\r\n").as_bytes(), 1).unwrap();
     write(&home, &path, &crlf);
     check_copy(&home, &source, &path, &crlf);
@@ -293,11 +375,7 @@ fn malformed_or_unrelated_history_never_returns_a_partial_copy() {
         write(&home, CLAUDE, bad.as_bytes());
         assert!(claude.copy_to(home.path(), out.path()).is_err(), "{bad}");
     }
-    write(
-        &home,
-        CODEX,
-        br#"{"type":"session_meta","payload":{"id":"wrong"}}"#,
-    );
+    write(&home, CODEX, codex_header("wrong").to_string().as_bytes());
     assert!(
         SessionSource::Codex(ID.into())
             .copy_to(home.path(), out.path())
@@ -496,7 +574,7 @@ fn wal_only_commits_survive_without_modifying_the_original() {
     capture_session(
         &metadata,
         Framework::Antigravity,
-        &serde_json::json!({"type":"system","subtype":"init","session_id":ID}),
+        &json!({"type":"system","subtype":"init","session_id":ID}),
     );
     let source = metadata.captured().unwrap().source().unwrap();
     let copy = source.copy_to(home.path(), out.path()).unwrap();
