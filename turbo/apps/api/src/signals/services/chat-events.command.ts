@@ -2862,11 +2862,8 @@ const startSpareIdleAdmitPrefetches$ = command(
       );
     }
     return {
-      claimForPublication(options) {
+      claimForPublication() {
         publicationStarted = true;
-        if (options?.folded) {
-          return "folded";
-        }
         return preloaded ? "preloaded" : remainingReads();
       },
     };
