@@ -809,8 +809,9 @@ internal fun ChatComposerField(
             !workspacePreparing &&
             dismissOverlaysToken == 0 &&
             !dismissChatOptions
+    val chatComposer = target.fork == null && target.suggestionId == null
     val voice =
-        if (target.fork == null && target.suggestionId == null) {
+        if (chatComposer) {
             rememberVoiceControls(controller, draftKey, voiceAvailable) { send(null) }
         } else null
     val voiceBusy = voice?.input?.busy == true
@@ -931,17 +932,30 @@ internal fun ChatComposerField(
             )
         val textSpace = viewport - cardVerticalPadding * 2
         val recording = voice?.input?.capture?.holding == false
+        val voiceStatus =
+            recording || voice?.input?.converting == true || (voice?.input?.error ?: 0) != 0
         val layout =
-            composerAttachmentLayout(
-                textSpace = textSpace,
-                minimumTextHeight = minimumTextHeight,
-                lineHeight = lineHeight,
-                compact = compactAttachments,
-                hasFiles = attachments.isNotEmpty(),
-                clips = clips.size,
-                recording = recording,
-            )
-        val showAttachmentCount = layout.display == AttachmentDisplay.Count
+            // For You and fork editors already have a dedicated compact mode. In regular
+            // height their image thumbnails must remain directly accessible above the IME.
+            if (!chatComposer && clips.isEmpty()) {
+                val display =
+                    if (compactAttachments && attachments.isNotEmpty()) AttachmentDisplay.Count
+                    else AttachmentDisplay.Inline
+                ComposerAttachmentLayout(display, textSpace)
+            } else
+                composerAttachmentLayout(
+                    textSpace = textSpace,
+                    minimumTextHeight = minimumTextHeight,
+                    lineHeight = lineHeight,
+                    compact = compactAttachments,
+                    hasFiles = attachments.isNotEmpty(),
+                    clips = clips.size,
+                    voiceStatus = voiceStatus,
+                )
+        // If only one row fits above the text, let the live recorder replace the
+        // summary until Stop. In compact mode the count already has a permanent slot.
+        val showAttachmentCount =
+            layout.display == AttachmentDisplay.Count && (!recording || compactAttachments)
         val availableTextHeight =
             minOf(maximumTextHeight, layout.textSpace).coerceAtLeast(minimumTextHeight)
         ComposerScroll(
@@ -1245,8 +1259,18 @@ internal fun ChatComposerField(
                             textStyle = textStyle,
                             cursorBrush = SolidColor(colors.onSurface),
                             lineLimits =
-                                if (shortWindow) TextFieldLineLimits.SingleLine
-                                else TextFieldLineLimits.MultiLine(),
+                                when {
+                                    shortWindow -> TextFieldLineLimits.SingleLine
+                                    chatComposer ->
+                                        TextFieldLineLimits.MultiLine(
+                                            maxHeightInLines =
+                                                ((availableTextHeight - textPadding * 2) /
+                                                        lineHeight)
+                                                    .toInt()
+                                                    .coerceAtLeast(1),
+                                        )
+                                    else -> TextFieldLineLimits.MultiLine()
+                                },
                             outputTransformation = draftDisplay,
                             decorator = { editor ->
                                 Box(
@@ -1534,25 +1558,25 @@ internal fun insertConversationFollowup(text: String, prompt: String): ComposerD
 
 internal val ChatComposerTopInset = 4.dp
 
-internal enum class AttachmentDisplay {
+private enum class AttachmentDisplay {
     Inline,
     Summary,
     Count,
 }
 
-internal data class ComposerAttachmentLayout(val display: AttachmentDisplay, val textSpace: Dp)
+private data class ComposerAttachmentLayout(val display: AttachmentDisplay, val textSpace: Dp)
 
-internal fun composerAttachmentLayout(
+private fun composerAttachmentLayout(
     textSpace: Dp,
     minimumTextHeight: Dp,
     lineHeight: Dp,
     compact: Boolean,
     hasFiles: Boolean,
     clips: Int,
-    recording: Boolean,
+    voiceStatus: Boolean,
 ): ComposerAttachmentLayout {
-    // Recording always has a full row. Keep a line of text even in compact windows.
-    val available = if (recording) textSpace - 48.dp else textSpace
+    // Keep the recorder, conversion progress or error within reach above the text.
+    val available = if (voiceStatus) textSpace - 48.dp else textSpace
     if (!hasFiles && clips == 0)
         return ComposerAttachmentLayout(AttachmentDisplay.Inline, available)
     val room = available - minimumTextHeight

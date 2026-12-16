@@ -63,16 +63,21 @@ Follow the union of keyboard and navigation insets with the platform
 animation. Preserve the horizontal frame bounds when the keyboard opens.
 Keep the composer mode and text height cap. In New Chat, reserve the
 destination's touch area and gap below the top bar even as the keyboard
-rises. Give an inline recording its own 48dp row before sizing the editor.
-When the attachment and voice rows cannot fit above two text lines, or
-there are more than two clips, show one full-width 48dp summary above the
-editor. Show file and voice counts separately with Material folder and
-microphone symbols. Open the existing attachment sheet for all clips in
+rises. Size the scrolling text area in whole lines within the cap. Reserve
+a row for recording, transcription or errors. When only one row fits
+above the text, let the recorder replace the summary until recording
+stops. Keep the text width stable.
+In New Chat and conversation replies, show a full-width 48dp summary
+above the editor if there are more than two clips or the attachment rows
+would leave less than two lines of text. Show file and voice counts
+separately with Material folder and microphone symbols. Open the existing
+attachment sheet for all clips in
 order and the ordinary file strip. Keep the sheet open across IME changes.
 In short windows or with less than one row to spare, use the existing
 attachment-count button beside the editor for the combined draft instead.
-Allow scrolling when even the minimum input cannot fit. Messages use
-remaining height. When the user
+For You and reply forks keep their existing thumbnail strip in regular
+height and their existing compact attachment button. Allow scrolling when
+even the minimum input cannot fit. Messages use remaining height. When the user
 is at the end, keep following. During older reading keep its anchor.
 Jump placement follows [reading and live history](conversation.md#reading-and-live-history).
 Stop stays in the [conversation activity row](conversation.md#activity-and-stop).
