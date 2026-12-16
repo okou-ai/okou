@@ -140,7 +140,7 @@ internal abstract class ConversationHistoryTestFixture {
         recentTimelineBudget: Long? = null,
         runUsageService: ConversationRunUsageService? = null,
         block: suspend (ConversationHistoryModel, ChatCacheStore.Lease) -> Unit,
-    ) {
+    ): ConversationHistoryModel {
         val dispatcher = StandardTestDispatcher(testScheduler)
         var model: ConversationHistoryModel? = null
         try {
@@ -179,6 +179,7 @@ internal abstract class ConversationHistoryTestFixture {
             model?.close()
             lease.close()
         }
+        return checkNotNull(model)
     }
 
     protected suspend fun ConversationHistoryModel.openReady(

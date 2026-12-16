@@ -66,25 +66,31 @@ internal class SingleShotChatReadRetryTest {
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
-        val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
-        val lease = cache.open(identity) { true }
-        val model =
-            ConversationHistoryModel(
-                service,
-                lease,
-                backgroundScope,
-                { true },
-                {},
-                {},
-                dispatcher,
-            )
+        var cache: ChatCacheStore? = null
+        var lease: ChatCacheStore.Lease? = null
+        var model: ConversationHistoryModel? = null
         try {
-            block(model, dispatcher)
+            val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+            val activeCache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
+            cache = activeCache
+            val activeLease = activeCache.open(identity) { true }
+            lease = activeLease
+            val activeModel =
+                ConversationHistoryModel(
+                    service,
+                    activeLease,
+                    backgroundScope,
+                    { true },
+                    {},
+                    {},
+                    dispatcher,
+                )
+            model = activeModel
+            block(activeModel, dispatcher)
         } finally {
-            model.close()
-            lease.close()
-            cache.close()
+            model?.close()
+            lease?.close()
+            cache?.close()
             Dispatchers.resetMain()
         }
     }
