@@ -216,12 +216,12 @@ class PipeWire:
         for i in range(buf.n_metas):
             if buf.metas[i].type == CURSOR:
                 self.update_cursor(buf.metas[i])
-        if buf.n_datas and buf.datas[0].chunk and buf.datas[0].chunk.contents.size:
-            data = buf.datas[0]
-            chunk = data.chunk.contents
+        data = buf.datas[0] if buf.n_datas else None
+        chunk = data.chunk.contents if data and data.chunk else None
+        if chunk and chunk.size and not (chunk.flags & 2):
             row = self.w * 4
             size = (self.h - 1) * chunk.stride + row
-            if (data.type != 2 or not data.data or chunk.flags & 3 or chunk.stride < row
+            if (data.type != 2 or not data.data or chunk.flags & 1 or chunk.stride < row
                     or size > chunk.size or chunk.offset + size > data.maxsize):
                 return
             # The portal reuses mapped memory as soon as the buffer is returned.

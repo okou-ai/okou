@@ -214,21 +214,23 @@ def cursor_pixbuf(rgba, width, height):
 
 
 class XCursor:
-    def __init__(self, desktop, fixes, event):
+    def __init__(self, desktop, fixes=None, event=0):
         self.enabled = False
         self.desktop = desktop
         self.fixes = fixes
         self.event = event
         self.initial = False
         self.event_buffer = (ctypes.c_long * 24)()  # XEvent
-        fixes.XFixesGetCursorImage.restype = ctypes.POINTER(CursorImage)
-        desktop.x.XDefaultRootWindow.restype = ctypes.c_ulong
-        self.root = ctypes.c_ulong(desktop.x.XDefaultRootWindow(desktop.d))
+        if fixes is not None:
+            fixes.XFixesGetCursorImage.restype = ctypes.POINTER(CursorImage)
+            desktop.x.XDefaultRootWindow.restype = ctypes.c_ulong
+            self.root = ctypes.c_ulong(desktop.x.XDefaultRootWindow(desktop.d))
 
     def control(self, pipe, enabled):
-        mask = int(enabled and GdkPixbuf is not None)  # XFixesDisplayCursorNotifyMask
-        self.fixes.XFixesSelectCursorInput(self.desktop.d, self.root, mask)
-        self.desktop.x.XFlush(self.desktop.d)
+        if self.fixes is not None:
+            mask = int(enabled and GdkPixbuf is not None)  # XFixesDisplayCursorNotifyMask
+            self.fixes.XFixesSelectCursorInput(self.desktop.d, self.root, mask)
+            self.desktop.x.XFlush(self.desktop.d)
         self.initial = enabled
         self.enabled = enabled
         pipe.get_by_name("capture").set_property("show-pointer", not enabled)
@@ -236,7 +238,7 @@ class XCursor:
     def changed(self):
         # Drain shape notifications, never fetch pixels just because the mouse moved.
         display = self.desktop.d
-        if not GdkPixbuf:
+        if not GdkPixbuf or self.fixes is None:
             return None
         dirty = self.initial
         self.initial = False
@@ -283,14 +285,17 @@ class X11:
         self.size = self.x.XDisplayWidth(self.d, self.screen), self.x.XDisplayHeight(self.d, self.screen)
         self.x.XKeysymToKeycode.restype = ctypes.c_ubyte
         self.wake_display()
-        self.cursor = None
+        fixes = None
+        event = 0
         try:
-            fixes = ctypes.CDLL("libXfixes.so.3")
+            candidate = ctypes.CDLL("libXfixes.so.3")
         except OSError:
-            return
-        base, error = ctypes.c_int(), ctypes.c_int()
-        if fixes.XFixesQueryExtension(self.d, ctypes.byref(base), ctypes.byref(error)):
-            self.cursor = XCursor(self, fixes, base.value + 1)  # XFixesCursorNotify
+            candidate = None
+        if candidate is not None:
+            base, error = ctypes.c_int(), ctypes.c_int()
+            if candidate.XFixesQueryExtension(self.d, ctypes.byref(base), ctypes.byref(error)):
+                fixes, event = candidate, base.value + 1  # XFixesCursorNotify
+        self.cursor = XCursor(self, fixes, event)
 
     def wake_display(self):
         self.x.XResetScreenSaver(self.d)

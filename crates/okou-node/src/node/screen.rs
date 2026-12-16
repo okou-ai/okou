@@ -114,6 +114,25 @@ pub(super) fn clipboard_helper() -> io::Result<Command> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+fn decode_header(mut header: [u8; 5], flags: u8) -> io::Result<([u8; 5], Size, u8, bool)> {
+    // The high bit is private to the Linux helper. A portal may only
+    // offer an embedded pointer, fixed at consent for the whole session.
+    let embedded_only = cfg!(target_os = "linux") && header[4] & 0x80 != 0;
+    if embedded_only {
+        header[4] &= 0x7f;
+    }
+    let [a, b, c, d, codec] = header;
+    let size = (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]));
+    if !(1..=3840).contains(&size.0)
+        || !(1..=2160).contains(&size.1)
+        || !matches!(codec, AVC | HEVC)
+        || flags & codec == 0
+    {
+        return Err(invalid());
+    }
+    Ok((header, size, codec, !embedded_only))
+}
+
 pub(super) async fn serve(
     mut stream: DuplexStream,
     streams: mpsc::Receiver<super::session::TunnelStream>,
@@ -147,23 +166,9 @@ pub(super) async fn serve(
     input.write_all(format!("{flags}\n").as_bytes()).await?;
     let mut header = [0; 5];
     timeout(Duration::from_secs(90), output.read_exact(&mut header)).await??;
-    // The high bit is private to the Linux helper. A portal may only
-    // offer an embedded pointer, fixed at consent for the whole session.
-    let embedded_only = cfg!(target_os = "linux") && header[4] & 0x80 != 0;
-    if embedded_only {
-        header[4] &= 0x7f;
-    }
-    let [a, b, c, d, codec] = header;
-    let size = (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]));
-    if !(1..=3840).contains(&size.0)
-        || !(1..=2160).contains(&size.1)
-        || !matches!(codec, AVC | HEVC)
-        || flags & codec == 0
-    {
-        return Err(invalid());
-    }
+    let (header, size, codec, local_cursor) = decode_header(header, flags)?;
     stream.write_all(&header).await?;
-    stream.write_u8(u8::from(!embedded_only)).await?;
+    stream.write_u8(u8::from(local_cursor)).await?;
     let video = timeout(
         Duration::from_secs(12),
         video::negotiate(&mut stream, codec),
@@ -356,6 +361,27 @@ mod tests {
         assert!(!owns_private_socket(&link, uid));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o660)).unwrap();
         assert!(!owns_private_socket(&path, uid));
+    }
+
+    #[test]
+    fn decode_header_maps_the_linux_embedded_cursor_bit_to_local_cursor_support() {
+        let (header, size, codec, local_cursor) =
+            decode_header([0x07, 0x80, 0x04, 0x38, AVC], AVC).unwrap();
+        assert_eq!(header, [0x07, 0x80, 0x04, 0x38, AVC]);
+        assert_eq!(size, (1920, 1080));
+        assert_eq!(codec, AVC);
+        assert!(local_cursor);
+
+        let embedded = decode_header([0x07, 0x80, 0x04, 0x38, AVC | 0x80], AVC);
+        if cfg!(target_os = "linux") {
+            let (header, size, codec, local_cursor) = embedded.unwrap();
+            assert_eq!(header, [0x07, 0x80, 0x04, 0x38, AVC]);
+            assert_eq!(size, (1920, 1080));
+            assert_eq!(codec, AVC);
+            assert!(!local_cursor);
+        } else {
+            assert_eq!(embedded.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        }
     }
 
     #[tokio::test]
