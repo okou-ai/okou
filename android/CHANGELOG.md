@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.153.0](https://github.com/okou-ai/okou/compare/android-v0.152.1...android-v0.153.0) (2026-12-16)
+
+
+### Features
+
+* roll out mcp form elicitation and retire its feature switch ([#56923](https://github.com/okou-ai/okou/issues/56923)) ([af5df38](https://github.com/okou-ai/okou/commit/af5df385b2b7f37330d113602d2e6b8860657dd8))
+
+
+### Performance Improvements
+
+* **android:** publish separate gradle caches from test shards ([#56901](https://github.com/okou-ai/okou/issues/56901)) ([54e6f22](https://github.com/okou-ai/okou/commit/54e6f22a09930e604ec0aa14068d6952df0e8323))
+
 ## [0.152.1](https://github.com/okou-ai/okou/compare/android-v0.152.0...android-v0.152.1) (2026-12-16)
 
 

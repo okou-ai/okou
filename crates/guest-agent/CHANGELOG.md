@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.132.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.131.1...guest-agent-v0.132.0) (2026-12-16)
+
+
+### Features
+
+* **guest-agent:** enable bounded claude code background tasks ([#56881](https://github.com/okou-ai/okou/issues/56881)) ([ef54eca](https://github.com/okou-ai/okou/commit/ef54ecaf8bcba1e63f1cb52199ae242ce895d33c))
+
+
+### Refactoring
+
+* simplify running-sandbox subscription usage collection and shared guest probes ([#56900](https://github.com/okou-ai/okou/issues/56900)) ([e11e666](https://github.com/okou-ai/okou/commit/e11e6667c3abab3e3edb925e361557f9cbbd4d26))
+
 ## [0.131.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.131.0...guest-agent-v0.131.1) (2026-12-16)
 
 

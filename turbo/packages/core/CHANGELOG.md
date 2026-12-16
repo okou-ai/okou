@@ -17,6 +17,14 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.978.0](https://github.com/okou-ai/okou/compare/core-v8.977.0...core-v8.978.0) (2026-12-16)
+
+
+### Features
+
+* **app:** toggle image generation from the composer model picker ([#56929](https://github.com/okou-ai/okou/issues/56929)) ([e4b5e42](https://github.com/okou-ai/okou/commit/e4b5e4297b02d81111b9bd78875f443e7b6c6a96))
+* roll out mcp form elicitation and retire its feature switch ([#56923](https://github.com/okou-ai/okou/issues/56923)) ([af5df38](https://github.com/okou-ai/okou/commit/af5df385b2b7f37330d113602d2e6b8860657dd8))
+
 ## [8.977.0](https://github.com/okou-ai/okou/compare/core-v8.976.0...core-v8.977.0) (2026-12-16)
 
 

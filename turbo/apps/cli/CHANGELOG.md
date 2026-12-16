@@ -1,5 +1,20 @@
 # Changelog
 
+## [11.31.0](https://github.com/okou-ai/okou/compare/cli-v11.30.0...cli-v11.31.0) (2026-12-16)
+
+
+### Features
+
+* roll out mcp form elicitation and retire its feature switch ([#56923](https://github.com/okou-ai/okou/issues/56923)) ([af5df38](https://github.com/okou-ai/okou/commit/af5df385b2b7f37330d113602d2e6b8860657dd8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.978.0
+    * @okouai/pi-agent-runtime bumped to 1.57.8
+
 ## [11.30.0](https://github.com/okou-ai/okou/compare/cli-v11.29.6...cli-v11.30.0) (2026-12-16)
 
 
