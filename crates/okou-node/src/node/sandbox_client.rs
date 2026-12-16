@@ -10,7 +10,8 @@ use super::{
     iroh::{
         TUNNEL_V3_ALPN,
         endpoint::{
-            IrohEndpointConfig, build_endpoint, build_endpoint_addr, describe_connection_path,
+            IrohEndpointConfig, build_endpoint_addr_with_allowlist, build_endpoint_with_allowlist,
+            describe_connection_path,
         },
         identity::IrohIdentity,
         stream::IrohBiStream,
@@ -30,6 +31,7 @@ pub(super) struct DialV3Target {
     pub endpoint_id: String,
     pub relay_urls: Vec<String>,
     pub direct_addrs: Vec<String>,
+    pub allowed_relay_origins: Vec<String>,
 }
 
 /// Dials a target node over native `iroh` QUIC (Okou Tunnel v3) and maps every
@@ -39,7 +41,7 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
     let target_id = EndpointId::from_str(&target.endpoint_id)
         .map_err(|err| format!("Invalid target endpoint ID '{}': {err}", target.endpoint_id))?;
     let identity = IrohIdentity::ephemeral();
-    let endpoint = build_endpoint(
+    let endpoint = build_endpoint_with_allowlist(
         &identity,
         &IrohEndpointConfig {
             relay_urls: target.relay_urls.clone(),
@@ -47,6 +49,7 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
             bind_addr: None,
             accept_inbound: false,
         },
+        &target.allowed_relay_origins,
     )
     .await?;
 
@@ -54,7 +57,12 @@ pub(super) async fn dial_v3(mut control: UnixStream, target: DialV3Target) -> Re
         let _ = tokio::time::timeout(Duration::from_secs(5), endpoint.online()).await;
     }
 
-    let addr = build_endpoint_addr(target_id, &target.relay_urls, &target.direct_addrs)?;
+    let addr = build_endpoint_addr_with_allowlist(
+        target_id,
+        &target.relay_urls,
+        &target.direct_addrs,
+        &target.allowed_relay_origins,
+    )?;
     let conn = tokio::select! {
         _ = control.read_u8() => {
             let _ = tokio::time::timeout(Duration::from_secs(1), endpoint.close()).await;

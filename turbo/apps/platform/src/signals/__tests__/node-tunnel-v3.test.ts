@@ -145,6 +145,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     [403, "FORBIDDEN"],
     [404, "NOT_FOUND"],
     [409, "HOST_OFFLINE"],
+    [503, "IROH_TRANSPORT_UNAVAILABLE"],
     [503, "SERVICE_UNAVAILABLE"],
   ] as const)(
     "fails closed without V2 fallback when connectV3 returns %s (%s)",
@@ -199,6 +200,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
           relayUrls: ["https://relay.okou.ai"],
           directAddrs: [],
         },
+        allowedRelayOrigins: ["https://relay.enterprise.example"],
         localBridges: [],
       });
     });
@@ -250,6 +252,11 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     );
     expect(pairedTerminal?.status).toBe(200);
     expect(dialer).toHaveBeenCalledTimes(1);
+    expect(dialer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        allowedRelayOrigins: ["https://relay.enterprise.example"],
+      }),
+    );
     expect(openedStreams).toContainEqual(
       expect.objectContaining({
         target: "svc:control",
@@ -291,6 +298,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
           relayUrls: ["https://relay.okou.ai"],
           directAddrs: [],
         },
+        allowedRelayOrigins: ["https://relay.enterprise.example"],
         localBridges: [],
       });
     });

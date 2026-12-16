@@ -77,6 +77,9 @@ export async function openSandboxTunnel(
   const session = v3
     ? await (options?.dialV3 ?? dialGuestIrohV3(source.data))({
         target: v3.target,
+        ...(v3.allowedRelayOrigins
+          ? { allowedRelayOrigins: v3.allowedRelayOrigins }
+          : {}),
         ticket: authorization.ticket,
         expectedNodeId: authorization.nodeId,
         client: CLIENT,
@@ -122,6 +125,9 @@ async function openCliTunnelV3(options: {
     options.dialV3 ?? (runId ? dialGuestIrohV3(runId) : dialProcessIrohV3());
   const session = await dialV3({
     target: issuedV3.target,
+    ...(issuedV3.allowedRelayOrigins
+      ? { allowedRelayOrigins: issuedV3.allowedRelayOrigins }
+      : {}),
     ticket: issuedV3.ticket,
     expectedNodeId: issuedV3.target.nodeId,
     client: CLIENT,

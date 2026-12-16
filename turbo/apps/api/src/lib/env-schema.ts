@@ -83,6 +83,7 @@ function coreEnvSchema() {
     POSTHOG_HOST: httpsOrigin.default("https://j.okou.io"),
     OKOU_PIPE_RELAY_URL: pipeRelayOrigin.default("wss://pipe.okou.site"),
     OKOU_IROH_RELAY_URL: httpsOrigin.optional(),
+    OKOU_IROH_RELAY_URLS: string().optional(),
     OKOU_IROH_RELAY_ALLOWLIST: string().optional(),
     OKOU_TUNNEL_V3_ENABLED: zEnum(["true", "false"]).default("false"),
     GIT_COMMIT_SHA: string(),

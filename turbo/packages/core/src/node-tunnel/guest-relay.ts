@@ -161,6 +161,7 @@ export interface IrohV3Target {
 
 export interface IrohV3DialOptions {
   readonly target: IrohV3Target;
+  readonly allowedRelayOrigins?: readonly string[];
   readonly ticket: string;
   readonly expectedNodeId: string;
   readonly client: NodeTunnelClientInfo;
@@ -216,6 +217,10 @@ export function dialGuestIrohV3(runId: string): IrohV3Dial {
         endpointId: options.target.endpointId,
         relayUrls: [...options.target.relayUrls],
         directAddrs: [...options.target.directAddrs],
+        ...(options.allowedRelayOrigins &&
+        options.allowedRelayOrigins.length > 0
+          ? { allowedRelayOrigins: [...options.allowedRelayOrigins] }
+          : {}),
       });
       const { path } = object({ path: string() }).parse(
         await channel.readHeader(),
@@ -264,6 +269,9 @@ export function dialProcessIrohV3(binaryPath?: string): IrohV3Dial {
     }
     for (const relay of options.target.relayUrls) {
       args.push("--relay", relay);
+    }
+    for (const origin of options.allowedRelayOrigins ?? []) {
+      args.push("--allowed-relay-origin", origin);
     }
     const child = spawn(command, args, {
       stdio: ["pipe", "pipe", "pipe"],

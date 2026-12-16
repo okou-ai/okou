@@ -37,7 +37,9 @@ use tokio_util::sync::CancellationToken;
 use super::auth::BridgeAuth;
 use super::dial_iroh_target;
 use super::mux::{INITIAL_STREAM_WINDOW, MAX_MUX_PAYLOAD, MuxFrame};
-use crate::node::iroh::endpoint::{build_endpoint_addr, describe_connection_path};
+use crate::node::iroh::endpoint::{
+    apply_relay_urls, build_endpoint_addr_with_allowlist, describe_connection_path,
+};
 use crate::node::iroh::identity::IrohIdentity;
 
 const BRIDGE_PATH: &str = "/bridge";
@@ -286,8 +288,12 @@ async fn handle_connection(
         }
     };
 
-    let target_addr = match build_endpoint_addr(target_id, &claims.relay_urls, &claims.direct_addrs)
-    {
+    let target_addr = match build_endpoint_addr_with_allowlist(
+        target_id,
+        &claims.relay_urls,
+        &claims.direct_addrs,
+        &claims.relay_urls,
+    ) {
         Ok(addr) => addr,
         Err(err) => {
             let _ = send_handshake(
@@ -302,6 +308,9 @@ async fn handle_connection(
             return;
         }
     };
+    if !claims.relay_urls.is_empty() {
+        let _ = apply_relay_urls(&iroh_endpoint, &claims.relay_urls, &claims.relay_urls).await;
+    }
 
     let (iroh_conn, loopback_ep) = match timeout(
         DIAL_TIMEOUT,

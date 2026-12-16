@@ -25,6 +25,8 @@ use okou_node::node::bridge::{BridgeConfig, LocalBridge};
 use okou_node::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use okou_node::node::frame::{ClientInfo, Control, OpenPayload, read_json, write_json};
 use okou_node::node::iroh::client::IrohSession;
+#[cfg(feature = "dev-relay")]
+use okou_node::node::iroh::endpoint::apply_relay_urls;
 use okou_node::node::iroh::endpoint::{
     IrohEndpointConfig, build_endpoint, build_endpoint_addr, endpoint_direct_addrs,
 };
@@ -1054,8 +1056,152 @@ async fn desktop_node_defaults_v3_off_and_emits_iroh_transport_when_enabled() {
 
     session.close();
     client_ep.close().await;
+
+    // Request an on-demand proof refresh and verify fresh proofTimestamp emission.
+    let initial_ts = transport["proofTimestamp"].as_u64().unwrap();
+    v3_stdin
+        .write_all(b"{\"type\":\"refreshIrohTransport\"}\n")
+        .await
+        .unwrap();
+    v3_stdin.flush().await.unwrap();
+    let refreshed_line = tokio::time::timeout(Duration::from_secs(5), v3_lines.next_line())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let refreshed_msg: Value = serde_json::from_str(&refreshed_line).unwrap();
+    assert_eq!(refreshed_msg["type"], "irohTransport");
+    let refreshed_ts = refreshed_msg["irohTransport"]["proofTimestamp"]
+        .as_u64()
+        .unwrap();
+    assert!(refreshed_ts >= initial_ts);
+
+    // Deliver a local loopback relay dynamically via Configure.irohRelays and verify
+    // desktop activates the relay and re-emits irohTransport with relayUrls populated.
+    #[cfg(feature = "dev-relay")]
+    {
+        let local_relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
+            .await
+            .unwrap();
+        let relay_cfg = serde_json::json!({
+            "type": "configure",
+            "hostId": "desktop-v3-on",
+            "installationId": "install-desktop-v3",
+            "workspaces": [],
+            "permissions": { "accessibility": false, "screenRecording": false },
+            "nativeScreen": false,
+            "irohRelays": [local_relay.url()],
+        });
+        v3_stdin
+            .write_all(format!("{relay_cfg}\n").as_bytes())
+            .await
+            .unwrap();
+        v3_stdin.flush().await.unwrap();
+        let relay_transport_line =
+            tokio::time::timeout(Duration::from_secs(10), v3_lines.next_line())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+        let relay_transport_msg: Value = serde_json::from_str(&relay_transport_line).unwrap();
+        assert_eq!(relay_transport_msg["type"], "irohTransport");
+        let advertised_relays: Vec<String> = relay_transport_msg["irohTransport"]["relayUrls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+        assert_eq!(advertised_relays, vec![local_relay.url().to_string()]);
+        let _ = local_relay.shutdown().await;
+    }
+
     drop(v3_stdin);
     let _ = tokio::time::timeout(Duration::from_secs(5), v3_child.wait()).await;
+}
+
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
+    ensure_crypto_provider();
+    let signer = TestSigner::new([88u8; 32], "k-dyn-relay");
+    let temp = tempfile::tempdir().unwrap();
+    let relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
+        .await
+        .unwrap();
+
+    // Host starts with NO local relay URLs (default empty), then dynamically applies
+    // API-delivered relay URL via `apply_relay_urls`.
+    let server_id = IrohIdentity::ephemeral();
+    let ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-dyn-relay".into()),
+    });
+    ctx.update_state(|s| s.endpoint_id = Some(server_id.endpoint_id_hex()));
+    let server_ep = build_endpoint(
+        &server_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![],
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    let applied = apply_relay_urls(
+        &server_ep,
+        &[relay.url().to_string()],
+        &[relay.url().to_string()],
+    )
+    .await
+    .unwrap();
+    assert_eq!(applied, vec![relay.url().to_string()]);
+    tokio::time::timeout(Duration::from_secs(5), server_ep.online())
+        .await
+        .expect("server endpoint must connect to dynamically inserted relay");
+
+    let shutdown = CancellationToken::new();
+    let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
+
+    // Relay-only client dials the host strictly via the dynamically attached relay (no direct addrs!).
+    let client_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![relay.url().to_string()],
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), client_ep.online())
+        .await
+        .expect("relay-only client must come online");
+    let addr = build_endpoint_addr(server_ep.id(), &[relay.url().to_string()], &[]).unwrap();
+    let ticket = signer.sign_node_ticket(
+        "node-dyn-relay",
+        Some(&server_id.endpoint_id_hex()),
+        &[SCOPE_META],
+    );
+    let session = IrohSession::connect(&client_ep, addr, &ticket, "web")
+        .await
+        .unwrap();
+    let (status, _) = session
+        .http_request("svc:meta", "GET", "/v1/meta", &ticket, None, None)
+        .await
+        .unwrap();
+    assert_eq!(status, 200);
+
+    session.close();
+    shutdown.cancel();
+    server.shutdown().await;
+    client_ep.close().await;
+    server_ep.close().await;
+    let _ = relay.shutdown().await;
 }
 
 #[tokio::test]

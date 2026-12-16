@@ -42,6 +42,8 @@ import {
 } from "../services/node-ticket";
 import { listLocalBridgeHosts$ } from "../services/computer-use.service";
 import {
+  configuredExtraRelayOrigins,
+  configuredIrohRelayUrls,
   isTunnelV3Enabled,
   resolveTargetRelayUrls,
   verifySandboxIrohTransport,
@@ -146,6 +148,7 @@ const buildSandboxV3Connect$ = command(
       return undefined;
     }
     const relayUrls = resolveTargetRelayUrls(transport.relayUrls);
+    const allowedRelayOrigins = configuredExtraRelayOrigins();
     const directAddrs = [...transport.directAddrs];
     const bridgeHosts =
       includeLocalBridges && auth.tokenType === "session"
@@ -185,6 +188,7 @@ const buildSandboxV3Connect$ = command(
         directAddrs,
       },
       localBridges,
+      ...(allowedRelayOrigins.length > 0 ? { allowedRelayOrigins } : {}),
     };
   },
 );
@@ -286,6 +290,7 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!result.rowCount) {
     return occupied;
   }
+  const irohRelays = configuredIrohRelayUrls();
   return {
     status: 200 as const,
     body: {
@@ -302,6 +307,7 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
         exp,
         relayUrl: pipeRelayUrl(),
       },
+      ...(irohRelays.length > 0 ? { irohRelays } : {}),
     },
   };
 });

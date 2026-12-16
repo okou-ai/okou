@@ -409,6 +409,72 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertFalse(clearedV3)
     XCTAssertNil(clearedTransport)
   }
+
+  func testFreshIrohTransportRefreshesStaleProofAndAvoidsSpuriousObserverStorms() async throws {
+    let recorder = NodeLaunchRecorder(automaticallyReady: false)
+    let manager = makeManager(recorder)
+    let changes = LockedCounter()
+    await manager.setReadinessObserver { changes.increment() }
+
+    await manager.setInstallationId("11111111-1111-4111-8111-111111111111")
+    let starting = Task { await manager.start() }
+    await waitUntil { !recorder.processes.isEmpty }
+    let node = try XCTUnwrap(recorder.processes.first)
+
+    node.output(#"{"type":"ready","protocol":{"min":2,"max":2},"tunnelV3":true,"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#)
+    _ = await starting.value
+
+    // Initial fresh irohTransport fires the observer once.
+    let nowSec = Int(Date().timeIntervalSince1970)
+    let beforeInitial = changes.value
+    node.output(
+      #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"proof-1","proofTimestamp":\#(nowSec),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
+    )
+    await waitUntil { await manager.irohTransport != nil }
+    await waitUntil { changes.value > beforeInitial }
+    let afterInitial = changes.value
+
+    // Proof-only refresh (new timestamp + proof, identical structural fields) updates cached
+    // irohTransport WITHOUT re-triggering readinessObserver.
+    node.output(
+      #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"proof-2","proofTimestamp":\#(nowSec + 1),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
+    )
+    await waitUntil { await manager.irohTransport?["endpointProof"].string == "proof-2" }
+    try? await Task.sleep(for: .milliseconds(50))
+    XCTAssertEqual(changes.value, afterInitial)
+
+    // Fresh proof returns immediately without sending refreshIrohTransport.
+    let immediate = await manager.freshIrohTransport(maxAgeSeconds: 120, timeout: .seconds(1))
+    XCTAssertEqual(immediate?["endpointProof"].string, "proof-2")
+    XCTAssertFalse(node.messageTypes.contains("refreshIrohTransport"))
+
+    // Stale proof (> 300 s old, e.g. after sleep/wake) triggers refreshIrohTransport on stdin.
+    let staleSec = nowSec - 600
+    node.output(
+      #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"stale-proof","proofTimestamp":\#(staleSec),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
+    )
+    await waitUntil { await manager.irohTransport?["endpointProof"].string == "stale-proof" }
+
+    let refreshTask = Task {
+      await manager.freshIrohTransport(maxAgeSeconds: 120, timeout: .seconds(2))
+    }
+    await waitUntil { node.messageTypes.contains("refreshIrohTransport") }
+    let renewedSec = Int(Date().timeIntervalSince1970)
+    node.output(
+      #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"fresh-after-wake","proofTimestamp":\#(renewedSec),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
+    )
+    let refreshed = await refreshTask.value
+    XCTAssertEqual(refreshed?["endpointProof"].string, "fresh-after-wake")
+    XCTAssertEqual(refreshed?["proofTimestamp"].number, Double(renewedSec))
+
+    // API-delivered irohRelays are encoded in configure and omitted when empty.
+    await manager.setIrohRelays(["https://relay.okou.ai"])
+    let lastConfigure = try XCTUnwrap(node.messages.last)
+    XCTAssertEqual(lastConfigure["type"].string, "configure")
+    XCTAssertEqual(lastConfigure["irohRelays"].array?.compactMap(\.string), ["https://relay.okou.ai"])
+
+    await manager.stop()
+  }
 }
 
 private final class LockedLines: @unchecked Sendable {

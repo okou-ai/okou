@@ -17,7 +17,10 @@ import {
 } from "../validators/workspaces";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import { irohHostTransportSchema } from "./node-tunnel";
+import {
+  irohHostTransportSchema,
+  irohRelayUrlSchema,
+} from "./node-tunnel";
 import {
   ablyTokenRequestSchema,
   computerUseCommandNotificationsSchema,
@@ -261,6 +264,8 @@ export const computerUseSessionHostsContract = c.router({
         rendezvous: boolean().optional(),
         livenessMode: zEnum(["heartbeat", "presence"]).optional(),
         presenceOnly: boolean().optional(),
+        /** Server-configured self-hosted Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
+        irohRelays: array(irohRelayUrlSchema).optional(),
       }),
       426: desktopUpgradeRequiredSchema,
       ...sessionHostResponses,

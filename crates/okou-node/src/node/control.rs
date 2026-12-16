@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use crate::directories::DirectoryBrowser;
 use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
-use crate::node::iroh::endpoint::{IrohEndpointConfig, build_endpoint};
+use crate::node::iroh::endpoint::{IrohEndpointConfig, apply_relay_urls, build_endpoint};
 use crate::node::iroh::identity::IrohIdentity;
 use crate::node::iroh::server::{IrohServerHandle, spawn_server};
 use crate::node::session::PROTOCOL_VERSION;
@@ -26,6 +26,9 @@ use crate::runtime::{NodeIrohOptions, build_iroh_registration, resolve_iroh_rela
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
+/// Periodically re-signs the Ed25519 endpoint proof well inside the API's 300 s
+/// clock-skew window so Okou Desktop state/heartbeat calls never fail with 403.
+const IROH_PROOF_REFRESH_INTERVAL: Duration = Duration::from_secs(120);
 
 pub struct NodeCommandOptions {
     pub api_url: Option<String>,
@@ -53,7 +56,10 @@ enum ControlMessage {
         permissions: Permissions,
         #[serde(default)]
         native_screen: bool,
+        #[serde(default)]
+        iroh_relays: Vec<String>,
     },
+    RefreshIrohTransport,
     PipeWake {
         payload: serde_json::Value,
     },
@@ -107,7 +113,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         }
     }
 
-    let iroh_runtime = if options.iroh.enabled {
+    let mut iroh_runtime = if options.iroh.enabled {
         let relay_urls = resolve_iroh_relay_urls(&options.iroh.relay_urls);
         let identity_path = options.home.join(".okou").join("iroh-identity.key");
         let identity = IrohIdentity::load_or_create(&identity_path)
@@ -237,8 +243,20 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let mut preparing = false;
     let mut update_ready = false;
     let mut retry = tokio::time::interval(Duration::from_secs(1));
+    let mut proof_refresh = tokio::time::interval(IROH_PROOF_REFRESH_INTERVAL);
+    proof_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // Skip the immediate tick; initial transport is emitted above once installation_id is set.
+    proof_refresh.tick().await;
     loop {
         let line = tokio::select! {
+            _ = proof_refresh.tick(), if iroh_runtime.is_some() && installation_id.is_some() => {
+                if let (Some(rt), Some(install_id)) = (&iroh_runtime, installation_id.as_deref()) {
+                    let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
+                    stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+                    stdout.flush().await.map_err(|e| e.to_string())?;
+                }
+                continue;
+            }
             rotated = async {
                 match &mut bridge_rx {
                     Some(rx) => rx.changed().await.is_ok(),
@@ -307,6 +325,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 workspaces,
                 permissions,
                 native_screen,
+                iroh_relays,
             } => {
                 let enabled =
                     native_screen && permissions.screen_recording && permissions.accessibility;
@@ -322,21 +341,63 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     state.workspaces = workspaces;
                     state.permissions = Some(permissions);
                 });
+                let mut should_emit_transport = false;
                 if let Some(new_id) = configured_install_id
                     && !new_id.is_empty()
                     && installation_id.as_deref() != Some(new_id.as_str())
                 {
                     installation_id = Some(new_id);
-                    if let (Some(rt), Some(install_id)) =
-                        (&iroh_runtime, installation_id.as_deref())
-                    {
-                        let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
-                        stdout
-                            .write_all(format!("{msg}\n").as_bytes())
-                            .await
-                            .map_err(|e| e.to_string())?;
-                        stdout.flush().await.map_err(|e| e.to_string())?;
+                    should_emit_transport = true;
+                }
+                if !iroh_relays.is_empty()
+                    && let Some(rt) = iroh_runtime.as_mut()
+                {
+                    match apply_relay_urls(&rt.endpoint, &iroh_relays, &iroh_relays).await {
+                        Ok(applied) => {
+                            let mut relays_changed = false;
+                            for relay in applied {
+                                if !rt.relay_urls.contains(&relay) {
+                                    rt.relay_urls.push(relay);
+                                    relays_changed = true;
+                                }
+                            }
+                            if relays_changed {
+                                let _ = tokio::time::timeout(
+                                    Duration::from_secs(2),
+                                    rt.endpoint.online(),
+                                )
+                                .await;
+                                should_emit_transport = true;
+                            }
+                        }
+                        Err(err) => {
+                            tracing::warn!(
+                                error = %err,
+                                "Ignoring invalid API-delivered iroh relay URLs in desktop configure"
+                            );
+                        }
                     }
+                }
+                if should_emit_transport
+                    && let (Some(rt), Some(install_id)) =
+                        (&iroh_runtime, installation_id.as_deref())
+                {
+                    let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
+                    stdout
+                        .write_all(format!("{msg}\n").as_bytes())
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    stdout.flush().await.map_err(|e| e.to_string())?;
+                }
+            }
+            ControlMessage::RefreshIrohTransport => {
+                if let (Some(rt), Some(install_id)) = (&iroh_runtime, installation_id.as_deref()) {
+                    let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
+                    stdout
+                        .write_all(format!("{msg}\n").as_bytes())
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    stdout.flush().await.map_err(|e| e.to_string())?;
                 }
             }
             ControlMessage::Rendezvous { credentials } => {

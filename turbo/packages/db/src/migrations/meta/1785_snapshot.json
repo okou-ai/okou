@@ -1,5 +1,5 @@
 {
-  "id": "0df3fcd1-a835-4c67-ad91-64c5a4389b04",
+  "id": "bb7044ba-e366-48db-9c50-5ee0ab53a7ce",
   "prevId": "b2c6983c-e987-4d84-8b87-324b5a0ff41e",
   "version": "7",
   "dialect": "postgresql",
@@ -27676,6 +27676,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "iroh_transport": {
+          "name": "iroh_transport",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "claimed": {
           "name": "claimed",
           "type": "boolean",
@@ -27757,6 +27763,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "iroh_transport": {
+          "name": "iroh_transport",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "claimed": {
           "name": "claimed",

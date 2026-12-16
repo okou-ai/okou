@@ -33,6 +33,7 @@ import {
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
 import {
+  configuredExtraRelayOrigins,
   isTunnelV3Enabled,
   resolveTargetRelayUrls,
 } from "../services/iroh-transport";
@@ -450,11 +451,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  if (
-    !isTunnelV3Enabled(featureFlags) ||
-    !access.v3 ||
-    !access.irohTransport?.endpointId
-  ) {
+  if (!isTunnelV3Enabled(featureFlags) || !access.v3) {
     return {
       status: 409 as const,
       body: {
@@ -465,9 +462,21 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
     };
   }
+  if (!access.irohTransport?.endpointId) {
+    return {
+      status: 503 as const,
+      body: {
+        error: {
+          code: "IROH_TRANSPORT_UNAVAILABLE",
+          message: `This computer advertises ${NODE_TUNNEL_V3_CAPABILITY}, but its verified iroh transport registration is unavailable.`,
+        },
+      },
+    };
+  }
 
   const targetEndpointId = access.irohTransport.endpointId;
   const relayUrls = resolveTargetRelayUrls(access.irohTransport.relayUrls);
+  const allowedRelayOrigins = configuredExtraRelayOrigins();
   const directAddrs = [...access.irohTransport.directAddrs];
   const managed = access.managed === true;
   const thread =
@@ -539,6 +548,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
         directAddrs,
       },
       localBridges,
+      ...(allowedRelayOrigins.length > 0 ? { allowedRelayOrigins } : {}),
       ...(managed ? { managed: true as const } : {}),
       ...(thread ? { threadId: thread.threadId } : {}),
       ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),

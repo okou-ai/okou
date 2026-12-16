@@ -162,6 +162,8 @@ pub struct HostRegisterResponse {
     pub liveness_mode: Option<String>,
     #[serde(default)]
     pub presence_only: Option<bool>,
+    #[serde(default)]
+    pub iroh_relays: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

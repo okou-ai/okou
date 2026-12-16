@@ -108,6 +108,8 @@ export const nodeTunnelV3TargetSchema = object({
 export const sandboxV3ConnectSchema = object({
   target: nodeTunnelV3TargetSchema,
   localBridges: array(nodeTunnelV3LocalBridgeCandidateSchema),
+  /** Enterprise self-hosted HTTPS relay origins authorized by this API deployment. */
+  allowedRelayOrigins: array(irohRelayUrlSchema).optional(),
 });
 
 export const nodeTunnelV3ConnectResponseSchema = object({
@@ -116,6 +118,8 @@ export const nodeTunnelV3ConnectResponseSchema = object({
   ticketExp: number().int().positive(),
   target: nodeTunnelV3TargetSchema,
   localBridges: array(nodeTunnelV3LocalBridgeCandidateSchema),
+  /** Enterprise self-hosted HTTPS relay origins authorized by this API deployment. */
+  allowedRelayOrigins: array(irohRelayUrlSchema).optional(),
   managed: literal(true).optional(),
   /** Chat thread of the calling run; the CLI labels activity log records with it. */
   threadId: string().optional(),
@@ -207,6 +211,8 @@ const sandboxOfferSchema = object({
   grant: nodeTunnelPipeGrantSchema
     .omit({ clientSig: true })
     .extend({ hostSig: pipeTokenSchema }),
+  /** Server-configured self-hosted Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
+  irohRelays: array(irohRelayUrlSchema).optional(),
 });
 
 export const nodeTunnelContract = initContract().router({

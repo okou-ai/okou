@@ -1,10 +1,13 @@
 //! Hardened zero-n0 `iroh::Endpoint` construction and path inspection.
 
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, QuicTransportConfig, VarInt, presets};
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, TransportAddr};
+use iroh::{
+    Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr,
+};
 use serde::Serialize;
 
 use super::TUNNEL_V3_ALPN;
@@ -90,6 +93,27 @@ fn is_forbidden_relay_host(host: &str) -> bool {
         .any(|domain| host_matches_domain(host, domain))
 }
 
+fn parse_allowed_https_origin(entry: &str) -> Option<String> {
+    let parsed = url::Url::parse(entry.trim()).ok()?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || (!parsed.path().is_empty() && parsed.path() != "/")
+    {
+        return None;
+    }
+    let host = parsed
+        .host_str()?
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host.is_empty() || is_forbidden_relay_host(&host) {
+        return None;
+    }
+    normalized_origin(&parsed)
+}
+
 fn env_extra_allowed_relay_origins() -> Vec<String> {
     std::env::var("OKOU_IROH_RELAY_ALLOWLIST")
         .ok()
@@ -97,41 +121,27 @@ fn env_extra_allowed_relay_origins() -> Vec<String> {
             raw.split(',')
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .filter_map(|entry| {
-                    let parsed = url::Url::parse(entry).ok()?;
-                    if parsed.scheme() != "https"
-                        || !parsed.username().is_empty()
-                        || parsed.password().is_some()
-                        || parsed.query().is_some()
-                        || parsed.fragment().is_some()
-                    {
-                        return None;
-                    }
-                    let host = parsed
-                        .host_str()?
-                        .trim_end_matches('.')
-                        .to_ascii_lowercase();
-                    if is_forbidden_relay_host(&host) {
-                        return None;
-                    }
-                    normalized_origin(&parsed)
-                })
+                .filter_map(parse_allowed_https_origin)
                 .collect()
         })
         .unwrap_or_default()
 }
 
-/// Validates a single `iroh-relay` URL against Okou's strict allowlist.
+/// Validates a single `iroh-relay` URL against Okou's unified allowlist policy.
 ///
 /// - Unconditionally rejects public n0 domains (`*.iroh.link`, `*.n0.computer`, `*.n0.network`).
-/// - Rejects credentials, queries, and fragments.
+/// - Rejects credentials, non-root paths, queries, and fragments.
 /// - Production builds require `https://` matching an Okou relay domain
 ///   (`relay.okou.ai`, `*.relay.okou.ai`, `relay.okou.site`, `*.relay.okou.site`)
-///   or an explicit `https://` origin in `OKOU_IROH_RELAY_ALLOWLIST`.
+///   or an explicit `https://` origin in `OKOU_IROH_RELAY_ALLOWLIST` or `extra_allowed_origins`
+///   (supplied by the authenticated Okou API control plane for enterprise self-hosted relays).
 /// - Only `test` / `dev-relay` builds permit loopback `http://127.0.0.1:<port>` or `http://[::1]:<port>`.
-pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
-    let url =
-        url::Url::parse(raw).map_err(|err| format!("Invalid iroh relay URL '{raw}': {err}"))?;
+pub fn validate_relay_url_with_allowlist(
+    raw: &str,
+    extra_allowed_origins: &[String],
+) -> Result<url::Url, String> {
+    let url = url::Url::parse(raw.trim())
+        .map_err(|err| format!("Invalid iroh relay URL '{raw}': {err}"))?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err(format!(
             "Invalid iroh relay URL '{raw}': credentials are not permitted"
@@ -140,6 +150,11 @@ pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
     if url.query().is_some() || url.fragment().is_some() {
         return Err(format!(
             "Invalid iroh relay URL '{raw}': query or fragment is not permitted"
+        ));
+    }
+    if !url.path().is_empty() && url.path() != "/" {
+        return Err(format!(
+            "Invalid iroh relay URL '{raw}': non-root path is not permitted"
         ));
     }
     let host_raw = url
@@ -189,6 +204,10 @@ pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
     if env_extra_allowed_relay_origins()
         .iter()
         .any(|allowed| allowed == &origin)
+        || extra_allowed_origins
+            .iter()
+            .filter_map(|entry| parse_allowed_https_origin(entry))
+            .any(|allowed| allowed == origin)
     {
         return Ok(url);
     }
@@ -198,33 +217,79 @@ pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
     ))
 }
 
-/// Parses validated relay URLs into an `iroh::RelayMap`.
-pub fn parse_relay_map(urls: &[String]) -> Result<Option<RelayMap>, String> {
+/// Validates a single `iroh-relay` URL against default Okou domains and `OKOU_IROH_RELAY_ALLOWLIST`.
+pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
+    validate_relay_url_with_allowlist(raw, &[])
+}
+
+/// Parses validated relay URLs into an `iroh::RelayMap` using the unified allowlist.
+pub fn parse_relay_map_with_allowlist(
+    urls: &[String],
+    extra_allowed_origins: &[String],
+) -> Result<Option<RelayMap>, String> {
     if urls.is_empty() {
         return Ok(None);
     }
     let mut parsed = Vec::with_capacity(urls.len());
     for raw in urls {
-        let url = validate_relay_url(raw)?;
+        let url = validate_relay_url_with_allowlist(raw, extra_allowed_origins)?;
         parsed.push(RelayUrl::from(url));
     }
     Ok(Some(RelayMap::from_iter(parsed)))
 }
 
+/// Parses validated relay URLs into an `iroh::RelayMap`.
+pub fn parse_relay_map(urls: &[String]) -> Result<Option<RelayMap>, String> {
+    parse_relay_map_with_allowlist(urls, &[])
+}
+
+/// Dynamically validates and inserts Okou/enterprise relay URLs into a running `iroh::Endpoint`.
+///
+/// Returns the deduplicated, normalized relay origin URLs that were inserted.
+pub async fn apply_relay_urls(
+    endpoint: &Endpoint,
+    urls: &[String],
+    extra_allowed_origins: &[String],
+) -> Result<Vec<String>, String> {
+    let mut normalized = Vec::with_capacity(urls.len());
+    for raw in urls {
+        let url = validate_relay_url_with_allowlist(raw, extra_allowed_origins)?;
+        let origin = normalized_origin(&url)
+            .ok_or_else(|| format!("Invalid iroh relay URL '{raw}': missing origin"))?;
+        if normalized.iter().any(|existing| existing == &origin) {
+            continue;
+        }
+        let relay_url = RelayUrl::from(url);
+        endpoint
+            .insert_relay(relay_url.clone(), Arc::new(RelayConfig::from(relay_url)))
+            .await;
+        normalized.push(origin);
+    }
+    Ok(normalized)
+}
+
 /// Builds a hardened `iroh::Endpoint` with ZERO n0 relays, ZERO PKARR, ZERO DHT, and ZERO n0 DNS.
-pub async fn build_endpoint(
+///
+/// When `config.relay_urls` is empty (and `relay_only` is false), binds with an empty
+/// `RelayMode::Custom(RelayMap::empty())` so relays delivered later by the Okou API can be
+/// activated dynamically via [`apply_relay_urls`] without restarting the QUIC endpoint.
+pub async fn build_endpoint_with_allowlist(
     identity: &IrohIdentity,
     config: &IrohEndpointConfig,
+    extra_allowed_origins: &[String],
 ) -> Result<Endpoint, String> {
-    let relay_mode = match parse_relay_map(&config.relay_urls)? {
-        Some(map) => RelayMode::Custom(map),
-        None => {
-            if config.relay_only {
-                return Err("--iroh-relay-only requires at least one --iroh-relay URL".to_string());
+    let relay_mode =
+        match parse_relay_map_with_allowlist(&config.relay_urls, extra_allowed_origins)? {
+            Some(map) => RelayMode::Custom(map),
+            None => {
+                if config.relay_only {
+                    return Err(
+                        "--iroh-relay-only requires at least one --iroh-relay URL".to_string()
+                    );
+                }
+                RelayMode::Custom(RelayMap::empty())
             }
-            RelayMode::Disabled
-        }
-    };
+        };
 
     // `presets::Minimal` configures `aws-lc-rs` TLS with NO n0 relays, NO DNS discovery, NO PKARR.
     let mut builder = Endpoint::builder(presets::Minimal)
@@ -252,15 +317,24 @@ pub async fn build_endpoint(
         .map_err(|err| format!("Failed to bind iroh endpoint: {err}"))
 }
 
-/// Constructs an explicit `EndpointAddr` from verified control-plane hints (no public DHT/PKARR).
-pub fn build_endpoint_addr(
+/// Builds a hardened `iroh::Endpoint` with ZERO n0 relays, ZERO PKARR, ZERO DHT, and ZERO n0 DNS.
+pub async fn build_endpoint(
+    identity: &IrohIdentity,
+    config: &IrohEndpointConfig,
+) -> Result<Endpoint, String> {
+    build_endpoint_with_allowlist(identity, config, &[]).await
+}
+
+/// Constructs an explicit `EndpointAddr` from verified control-plane hints using the unified allowlist.
+pub fn build_endpoint_addr_with_allowlist(
     endpoint_id: EndpointId,
     relay_urls: &[String],
     direct_addrs: &[String],
+    extra_allowed_origins: &[String],
 ) -> Result<EndpointAddr, String> {
     let mut addrs = Vec::with_capacity(relay_urls.len() + direct_addrs.len());
     for raw in relay_urls {
-        let url = validate_relay_url(raw)?;
+        let url = validate_relay_url_with_allowlist(raw, extra_allowed_origins)?;
         addrs.push(TransportAddr::Relay(RelayUrl::from(url)));
     }
     for raw in direct_addrs {
@@ -270,6 +344,15 @@ pub fn build_endpoint_addr(
         addrs.push(TransportAddr::Ip(sock));
     }
     Ok(EndpointAddr::from_parts(endpoint_id, addrs))
+}
+
+/// Constructs an explicit `EndpointAddr` from verified control-plane hints (no public DHT/PKARR).
+pub fn build_endpoint_addr(
+    endpoint_id: EndpointId,
+    relay_urls: &[String],
+    direct_addrs: &[String],
+) -> Result<EndpointAddr, String> {
+    build_endpoint_addr_with_allowlist(endpoint_id, relay_urls, direct_addrs, &[])
 }
 
 /// Collects usable IP socket addresses from a bound `Endpoint` for registration with the Okou API.
@@ -358,6 +441,7 @@ mod tests {
             "https://user:pass@relay.okou.ai",
             "https://relay.okou.ai/?foo=bar",
             "https://relay.okou.ai/#frag",
+            "https://relay.okou.ai/custom-path",
             "wss://relay.okou.ai",
         ] {
             assert!(
@@ -365,6 +449,30 @@ mod tests {
                 "expected relay URL to be rejected: {bad}"
             );
         }
+
+        // Enterprise self-hosted HTTPS relay origin allowed when explicitly allowlisted,
+        // while public n0 and unlisted hosts remain unconditionally rejected.
+        let enterprise = vec![
+            "https://relay.acme-corp.internal:8443".to_string(),
+            "https://relay.iroh.link".to_string(),
+            "http://plaintext.acme-corp.internal".to_string(),
+        ];
+        assert!(
+            validate_relay_url_with_allowlist(
+                "https://relay.acme-corp.internal:8443/",
+                &enterprise
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_relay_url_with_allowlist("https://other.acme-corp.internal", &enterprise)
+                .is_err()
+        );
+        assert!(validate_relay_url_with_allowlist("https://relay.iroh.link", &enterprise).is_err());
+        assert!(
+            validate_relay_url_with_allowlist("http://plaintext.acme-corp.internal", &enterprise)
+                .is_err()
+        );
 
         // Loopback http:// is allowed ONLY in test / dev-relay builds.
         assert!(validate_relay_url("http://127.0.0.1:3340").is_ok());

@@ -398,7 +398,26 @@ type ControlSessionEntry = {
   ticketExp: number;
 };
 
-const defaultPureBrowserIrohDialer = createIrohWasmDialer();
+function parseBrowserRelayAllowlist(): readonly string[] {
+  const raw: unknown = (
+    import.meta as unknown as { env?: Record<string, unknown> }
+  ).env?.VITE_OKOU_IROH_RELAY_ALLOWLIST;
+  if (typeof raw !== "string" || !raw.trim()) {
+    return [];
+  }
+  return raw
+    .split(",")
+    .map((entry) => {
+      return entry.trim();
+    })
+    .filter((entry) => {
+      return entry.length > 0;
+    });
+}
+
+const defaultPureBrowserIrohDialer = createIrohWasmDialer({
+  allowedRelayOrigins: parseBrowserRelayAllowlist(),
+});
 const pureBrowserIrohDialerState$ = state<{
   readonly dial: PureBrowserIrohDialer;
 }>({

@@ -49,6 +49,7 @@ import {
   stopComputerUseHost$,
   claimNextComputerUseHostCommand$,
 } from "../services/computer-use.service";
+import { configuredIrohRelayUrls } from "../services/iroh-transport";
 import {
   listHostWorkspaceTargets$,
   syncOwnedSkills$,
@@ -396,6 +397,7 @@ const register$ = command(
     if (result.status === "invalid_iroh_transport") {
       return invalidIrohTransport;
     }
+    const irohRelays = configuredIrohRelayUrls();
     return {
       status: 200 as const,
       body: {
@@ -408,6 +410,7 @@ const register$ = command(
           : {}),
         connectionGeneration: result.connectionGeneration,
         ...(rendezvous ? { rendezvous: true } : {}),
+        ...(irohRelays.length > 0 ? { irohRelays } : {}),
         commandNotifications: {
           channelName: computerUseHostChannelName(
             auth.identity.userId,

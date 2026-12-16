@@ -1035,9 +1035,7 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
     host.supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY),
   );
   const irohTransport = host.irohTransport ?? null;
-  const v3 =
-    host.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY) &&
-    Boolean(irohTransport?.endpointId);
+  const v3 = host.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY);
   return {
     ownerId: host.userId,
     serviceSessions: supportsServiceSessions(host.supportedCapabilities),

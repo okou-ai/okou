@@ -25,7 +25,7 @@ import { literal, number, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
-import { mockOptionalEnv } from "../../../lib/env";
+import { mockEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { computerUseRoutes } from "../computer-use";
 import { featureSwitchesRoutes } from "../feature-switches";
@@ -1158,8 +1158,7 @@ describe("node tunnel routes", () => {
     });
     expect(evilRelay.body.error.code).toBe("INVALID_IROH_TRANSPORT");
 
-    // Explicit OKOU_IROH_RELAY_ALLOWLIST rejects unlisted Okou subdomains (403 INVALID_IROH_TRANSPORT).
-    mockOptionalEnv("OKOU_IROH_RELAY_ALLOWLIST", "https://relay.okou.ai");
+    // Unlisted non-relay okou.ai subdomains are rejected under default policy.
     const disallowedOkou = await computerUse.registerComputerUseHostRejected(
       owner,
       {
@@ -1172,6 +1171,13 @@ describe("node tunnel routes", () => {
       },
     );
     expect(disallowedOkou.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+
+    // Public n0 relays are still rejected at schema & allowlist layers even if
+    // listed in OKOU_IROH_RELAY_ALLOWLIST (400 at schema layer).
+    mockEnv(
+      "OKOU_IROH_RELAY_ALLOWLIST",
+      "https://relay.n0.computer,https://relay.enterprise.example",
+    );
 
     // Contract schema rejects plaintext HTTP and public n0 relay domains (400).
     const rawRegister = setupRawAppRequest({
@@ -1249,5 +1255,123 @@ describe("node tunnel routes", () => {
       },
     });
     expect(staleRes.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+  });
+
+  it("returns 503 IROH_TRANSPORT_UNAVAILABLE when a V3 host lacks verified irohTransport, delivers RelayMap and enterprise allowlist, and keeps heartbeats valid past 5 minutes", async () => {
+    const brokenOwner = member();
+    const healthyOwner = member();
+    const computerUse = createComputerUseBddApi(context);
+    mockEnv("OKOU_IROH_RELAY_URL", "https://relay.okou.ai");
+    mockEnv(
+      "OKOU_IROH_RELAY_URLS",
+      "https://relay.enterprise.example,https://relay.n0.computer",
+    );
+
+    // 1. Host advertises node.tunnel.v3 without irohTransport -> connectV3 MUST
+    // return 503 IROH_TRANSPORT_UNAVAILABLE (never 409 HOST_UNSUPPORTED, which
+    // would let CLI silently fall back to V2).
+    const brokenV3Host = await computerUse.startComputerUseHost(brokenOwner, {
+      hostName: "Broken V3 Host",
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+    });
+    expect(brokenV3Host.irohRelays).toStrictEqual([
+      "https://relay.okou.ai",
+      "https://relay.enterprise.example",
+    ]);
+
+    createRouteMocks(context).clerk.session(
+      brokenOwner.userId,
+      brokenOwner.orgId,
+    );
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+
+    const unavailable = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: {
+          connectionId: brokenV3Host.hostId,
+          services: ["svc:meta", "svc:fs"],
+        },
+      }),
+      [503],
+    );
+    expect(unavailable.body.error.code).toBe("IROH_TRANSPORT_UNAVAILABLE");
+
+    // 2. Healthy V3 host using enterprise self-hosted relay succeeds and
+    // receives API-configured irohRelays + allowedRelayOrigins on /v3/connect.
+    const installId = randomUUID();
+    const enterpriseIdentity = makeIrohTransport(installId, {
+      withBridge: false,
+    });
+    const healthyV3Host = await computerUse.startComputerUseHost(healthyOwner, {
+      installationId: installId,
+      hostName: "Enterprise V3 Mac",
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...enterpriseIdentity.transport,
+        relayUrls: ["https://relay.enterprise.example"],
+      },
+    });
+    expect(healthyV3Host.irohRelays).toStrictEqual([
+      "https://relay.okou.ai",
+      "https://relay.enterprise.example",
+    ]);
+
+    createRouteMocks(context).clerk.session(
+      healthyOwner.userId,
+      healthyOwner.orgId,
+    );
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+
+    // 3. More than 5 minutes later (> 300s proof skew window), heartbeats
+    // omitting irohTransport succeed and keep the verified irohTransport live.
+    await withMockNowForTest(now() + 600_000, async () => {
+      const hb = await computerUse.heartbeatComputerUseHost(
+        healthyV3Host.connection,
+        {
+          installationId: installId,
+          hostName: "Enterprise V3 Mac",
+          supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        },
+      );
+      expect(hb.ok).toBe(true);
+
+      createRouteMocks(context).clerk.session(
+        healthyOwner.userId,
+        healthyOwner.orgId,
+      );
+      const connected = await accept(
+        nodeTunnelApi.connectV3({
+          headers,
+          body: {
+            connectionId: healthyV3Host.hostId,
+            services: ["svc:meta", "svc:fs"],
+          },
+        }),
+        [200],
+      );
+      expect(connected.body.target.endpointId).toBe(
+        enterpriseIdentity.endpointId,
+      );
+      expect(connected.body.target.relayUrls).toStrictEqual([
+        "https://relay.enterprise.example",
+        "https://relay.okou.ai",
+      ]);
+      expect(connected.body.allowedRelayOrigins).toStrictEqual([
+        "https://relay.enterprise.example",
+      ]);
+    });
   });
 });

@@ -185,11 +185,20 @@ public actor HostRuntime {
   public func refreshAdvertisement() async {
     guard let connection, connection.usesPresence, running, acceptingCommands else { return }
     let current = generation
-    if await body() != lastAdvertisedState {
+    if advertisedFingerprint(await body(refreshIrohProof: false)) != lastAdvertisedState {
       requestStateRefresh(generation: current, connection: connection)
     }
   }
-  private func body() async -> JSONValue {
+  private func advertisedFingerprint(_ payload: JSONValue) -> JSONValue {
+    guard case .object(var fields) = payload else { return payload }
+    if let transport = fields["irohTransport"],
+      let structural = NodeProcessManager.irohTransportStructuralDescriptor(transport)
+    {
+      fields["irohTransport"] = structural
+    }
+    return .object(fields)
+  }
+  private func body(refreshIrohProof: Bool = true) async -> JSONValue {
     var capabilities = await executor.supportedCapabilities()
     if requestUpdate != nil { capabilities.append("node.update.v1") }
     // Pin the selected transport across child restarts until the next registration.
@@ -201,7 +210,11 @@ public actor HostRuntime {
       "supportedCapabilities": .strings(capabilities),
       "permissions": permissions,
     ]
-    if let irohTransport = await executor.node.irohTransport {
+    let irohTransport: JSONValue? =
+      refreshIrohProof
+      ? await executor.node.freshIrohTransport()
+      : await executor.node.irohTransport
+    if let irohTransport {
       fields["irohTransport"] = irohTransport
     }
     return .object(fields)
@@ -330,7 +343,10 @@ public actor HostRuntime {
     }
     self.connection = connection
     await executor.node.setHostId(connection.hostId)
-    lastAdvertisedState = advertised
+    if let relays = registration.irohRelays, !relays.isEmpty {
+      await executor.node.setIrohRelays(relays)
+    }
+    lastAdvertisedState = advertisedFingerprint(advertised)
     let notifications = registration.commandNotifications
     state.hostId = connection.hostId
     state.usesPresence = connection.usesPresence
@@ -486,7 +502,7 @@ public actor HostRuntime {
         stateDiagnostics.finish(outcome: .recovered, requests: operation.requests, operation: operation)
         await notifications.setAvailable(true, channelName: connection.channelName)
         guard running, generation == current else { return }
-        lastAdvertisedState = advertised
+        lastAdvertisedState = advertisedFingerprint(advertised)
         state.lastHeartbeat = Date()
         clearRecovery(.state)
         await publish()

@@ -40,6 +40,7 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let rendezvous: Bool?
   public let livenessMode: LivenessMode?
   public let presenceOnly: Bool?
+  public let irohRelays: [String]?
 
   public init(
     connectionGeneration: Int,
@@ -47,7 +48,8 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
     commandNotifications: CommandNotifications,
     rendezvous: Bool? = nil,
     livenessMode: LivenessMode? = nil,
-    presenceOnly: Bool? = nil
+    presenceOnly: Bool? = nil,
+    irohRelays: [String]? = nil
   ) {
     self.connectionGeneration = connectionGeneration
     self.hostId = hostId
@@ -55,6 +57,7 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
     self.rendezvous = rendezvous
     self.livenessMode = livenessMode
     self.presenceOnly = presenceOnly
+    self.irohRelays = irohRelays
   }
 }
 

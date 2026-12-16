@@ -98,6 +98,7 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
             relayUrls: ["https://relay.okou.ai"],
             directAddrs: ["192.168.1.50:51820"],
           },
+          allowedRelayOrigins: ["https://relay.enterprise.example"],
           localBridges: [],
         });
       }),
@@ -133,6 +134,7 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
           relayUrls: ["https://relay.okou.ai"],
           directAddrs: ["192.168.1.50:51820"],
         },
+        allowedRelayOrigins: ["https://relay.enterprise.example"],
       }),
     );
     expect(tunnel.ticket()).toBe("v3-eid-bound-ticket");
@@ -142,6 +144,11 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
   it.each([
     [403, "FORBIDDEN", "Access denied"],
     [409, "HOST_OFFLINE", "Host is offline"],
+    [
+      503,
+      "IROH_TRANSPORT_UNAVAILABLE",
+      "Host advertises Tunnel v3 without a verified iroh transport",
+    ],
     [503, "SERVICE_UNAVAILABLE", "Relay unavailable"],
   ])(
     "fails closed without V2 fallback when connectV3 returns %s %s",
@@ -243,6 +250,7 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
               relayUrls: ["https://relay.okou.ai"],
               directAddrs: ["127.0.0.1:41234"],
             },
+            allowedRelayOrigins: ["https://relay.enterprise.example"],
             localBridges: [],
           },
         });
@@ -255,6 +263,11 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
 
     tunnel = await openSandboxTunnel(TARGET_RUN_ID, 8080, { dialV3 });
     expect(dialV3).toHaveBeenCalledTimes(1);
+    expect(dialV3).toHaveBeenCalledWith(
+      expect.objectContaining({
+        allowedRelayOrigins: ["https://relay.enterprise.example"],
+      }),
+    );
     expect(tunnel.ticket()).toBe("sandbox-v3-ticket");
 
     // If V3 dial fails, openSandboxTunnel must throw rather than falling back to V2 dialGuestRelay.

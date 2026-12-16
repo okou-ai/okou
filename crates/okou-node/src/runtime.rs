@@ -16,7 +16,9 @@ use crate::node::NODE_TUNNEL_CAPABILITY;
 use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::iroh::NODE_TUNNEL_V3_CAPABILITY;
-use crate::node::iroh::endpoint::{IrohEndpointConfig, build_endpoint, endpoint_direct_addrs};
+use crate::node::iroh::endpoint::{
+    IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
+};
 use crate::node::iroh::identity::{
     IrohIdentity, IrohTransportRegistration, SignedBridgeDescriptor,
 };
@@ -139,7 +141,7 @@ pub async fn run_node_service(
         }
     }
 
-    let iroh_runtime = if options.iroh.enabled {
+    let mut iroh_runtime = if options.iroh.enabled {
         let iroh_relay_urls = resolve_iroh_relay_urls(&options.iroh.relay_urls);
         let iroh_identity_path = options
             .config_path
@@ -248,30 +250,35 @@ pub async fn run_node_service(
         }
     };
 
-    let initial_iroh_transport = iroh_runtime.as_ref().map(|rt| {
-        let bridge_desc = rt.bridge.as_ref().map(LocalBridge::signed_descriptor);
-        build_iroh_registration(
-            &rt.identity,
-            &options.installation_id,
-            &rt.endpoint,
-            &rt.relay_urls,
-            bridge_desc,
-        )
-    });
-    let register_body = HostRegisterBody {
-        installation_id: options.installation_id.clone(),
-        liveness_mode: "presence",
-        presence_only: true,
-        host_name: options.host_name.clone(),
-        app_version: NODE_VERSION.to_string(),
-        os_version: os_version.clone(),
-        supported_capabilities: capabilities.clone(),
-        permissions: permissions.clone(),
-        iroh_transport: initial_iroh_transport,
-    };
-
-    let registration =
-        register_with_retry(&api, &register_body, &shutdown, service.as_deref()).await;
+    let registration = register_with_retry(
+        &api,
+        || {
+            let iroh_transport = iroh_runtime.as_ref().map(|rt| {
+                let bridge_desc = rt.bridge.as_ref().map(LocalBridge::signed_descriptor);
+                build_iroh_registration(
+                    &rt.identity,
+                    &options.installation_id,
+                    &rt.endpoint,
+                    &rt.relay_urls,
+                    bridge_desc,
+                )
+            });
+            HostRegisterBody {
+                installation_id: options.installation_id.clone(),
+                liveness_mode: "presence",
+                presence_only: true,
+                host_name: options.host_name.clone(),
+                app_version: NODE_VERSION.to_string(),
+                os_version: os_version.clone(),
+                supported_capabilities: capabilities.clone(),
+                permissions: permissions.clone(),
+                iroh_transport,
+            }
+        },
+        &shutdown,
+        service.as_deref(),
+    )
+    .await;
     let registration = match registration {
         Ok(registration) => registration,
         Err(err) => {
@@ -309,6 +316,62 @@ pub async fn run_node_service(
 
     if registration.rendezvous {
         capabilities.push("node.rendezvous.v1".to_string());
+    }
+
+    if let Some(rt) = iroh_runtime.as_mut()
+        && !registration.iroh_relays.is_empty()
+    {
+        match apply_relay_urls(
+            &rt.endpoint,
+            &registration.iroh_relays,
+            &registration.iroh_relays,
+        )
+        .await
+        {
+            Ok(applied) => {
+                let mut changed = false;
+                for relay in applied {
+                    if !rt.relay_urls.contains(&relay) {
+                        rt.relay_urls.push(relay);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    let _ =
+                        tokio::time::timeout(Duration::from_secs(3), rt.endpoint.online()).await;
+                    let bridge_desc = rt.bridge.as_ref().map(LocalBridge::signed_descriptor);
+                    let updated_transport = build_iroh_registration(
+                        &rt.identity,
+                        &options.installation_id,
+                        &rt.endpoint,
+                        &rt.relay_urls,
+                        bridge_desc,
+                    );
+                    let state_body = HostRuntimeBody {
+                        installation_id: options.installation_id.clone(),
+                        connection_generation: generation,
+                        host_name: options.host_name.clone(),
+                        app_version: node.node_version(),
+                        os_version: os_version.clone(),
+                        supported_capabilities: capabilities.clone(),
+                        permissions: permissions.clone(),
+                        iroh_transport: Some(updated_transport),
+                    };
+                    if let Err(err) = api.publish_state(&host_id, &state_body).await {
+                        tracing::warn!(
+                            error = %err,
+                            "Failed to publish API-delivered iroh relay state immediately"
+                        );
+                    }
+                }
+            }
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    "Ignoring invalid API-delivered iroh relay URLs"
+                );
+            }
+        }
     }
     // Retire legacy registration after pre-rendezvous APIs stop serving
     // and are excluded from production rollback.
@@ -633,7 +696,7 @@ pub fn supported_capabilities() -> Vec<String> {
 
 async fn register_with_retry(
     api: &ApiClient,
-    body: &HostRegisterBody,
+    mut build_body: impl FnMut() -> HostRegisterBody,
     shutdown: &CancellationToken,
     service: Option<&std::path::Path>,
 ) -> Result<Option<HostRegisterResponse>, String> {
@@ -642,7 +705,8 @@ async fn register_with_retry(
         if shutdown.is_cancelled() {
             return Ok(None);
         }
-        match api.register_host(body).await {
+        let body = build_body();
+        match api.register_host(&body).await {
             Ok(resp) => return Ok(Some(resp)),
             Err(err) if is_fatal_authority(&err) => {
                 if let (

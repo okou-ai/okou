@@ -63,6 +63,24 @@ function parseHttpsOrigin(raw: string): {
   return "ok" in result ? result.ok : null;
 }
 
+function parseRelayOriginList(raw: string | undefined): string[] {
+  if (!raw) {
+    return [];
+  }
+  const origins: string[] = [];
+  for (const entry of raw.split(",")) {
+    const trimmed = entry.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const parsed = parseHttpsOrigin(trimmed);
+    if (parsed) {
+      origins.push(parsed.origin);
+    }
+  }
+  return [...new Set(origins)];
+}
+
 function extraAllowedRelayOrigins(): ReadonlySet<string> {
   const origins = new Set<string>();
   const primary = env("OKOU_IROH_RELAY_URL");
@@ -72,20 +90,39 @@ function extraAllowedRelayOrigins(): ReadonlySet<string> {
       origins.add(parsed.origin);
     }
   }
-  const allowlist = env("OKOU_IROH_RELAY_ALLOWLIST");
-  if (allowlist) {
-    for (const entry of allowlist.split(",")) {
-      const trimmed = entry.trim();
-      if (!trimmed) {
-        continue;
-      }
-      const parsed = parseHttpsOrigin(trimmed);
-      if (parsed) {
-        origins.add(parsed.origin);
-      }
-    }
+  for (const origin of parseRelayOriginList(env("OKOU_IROH_RELAY_URLS"))) {
+    origins.add(origin);
+  }
+  for (const origin of parseRelayOriginList(env("OKOU_IROH_RELAY_ALLOWLIST"))) {
+    origins.add(origin);
   }
   return origins;
+}
+
+/**
+ * Returns deployment-configured extra self-hosted HTTPS relay origins
+ * (beyond default `relay.okou.ai` / `relay.okou.site` domains) so browsers
+ * using `iroh-wasm` enforce the exact same enterprise allowlist as the API.
+ */
+export function configuredExtraRelayOrigins(): string[] {
+  const extra: string[] = [];
+  for (const origin of extraAllowedRelayOrigins()) {
+    const parsed = parseHttpsOrigin(origin);
+    if (!parsed) {
+      continue;
+    }
+    const matchesDefaultDomain = DEFAULT_ALLOWED_RELAY_SUFFIXES.some(
+      (suffix) => {
+        return (
+          parsed.hostname === suffix || parsed.hostname.endsWith(`.${suffix}`)
+        );
+      },
+    );
+    if (!matchesDefaultDomain) {
+      extra.push(parsed.origin);
+    }
+  }
+  return extra;
 }
 
 /**
@@ -250,14 +287,27 @@ export function verifySandboxIrohTransport(
   };
 }
 
-/** Returns globally configured self-hosted `iroh-relay` URLs (never public n0 relays). */
+/**
+ * Returns globally configured self-hosted `iroh-relay` URLs (RelayMap) from
+ * `OKOU_IROH_RELAY_URL` and/or comma-separated `OKOU_IROH_RELAY_URLS`
+ * (never public n0 relays).
+ */
 export function configuredIrohRelayUrls(): string[] {
-  const configured = env("OKOU_IROH_RELAY_URL");
-  if (!configured) {
-    return [];
+  const urls: string[] = [];
+  const primary = env("OKOU_IROH_RELAY_URL");
+  if (primary) {
+    const allowed = normalizeAllowedIrohRelayUrl(primary);
+    if (allowed) {
+      urls.push(allowed);
+    }
   }
-  const allowed = normalizeAllowedIrohRelayUrl(configured);
-  return allowed ? [allowed] : [];
+  for (const candidate of parseRelayOriginList(env("OKOU_IROH_RELAY_URLS"))) {
+    const allowed = normalizeAllowedIrohRelayUrl(candidate);
+    if (allowed) {
+      urls.push(allowed);
+    }
+  }
+  return [...new Set(urls)];
 }
 
 /**

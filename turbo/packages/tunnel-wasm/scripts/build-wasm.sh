@@ -4,14 +4,55 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PKG_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$(cd "$PKG_DIR/../../.." && pwd)"
-OUT_TMP="${TMPDIR:-/tmp}/okou-tunnel-wasm-bindgen"
 
-rm -rf "$OUT_TMP"
-mkdir -p "$OUT_TMP" "$PKG_DIR/dist"
+EXPECTED_WASM_BINDGEN_VERSION="$(
+  awk '
+    $0 == "name = \"wasm-bindgen\"" { found = 1; next }
+    found && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
+  ' "$REPO_ROOT/crates/Cargo.lock"
+)"
+EXPECTED_WASM_OPT_VERSION="123"
+
+if [[ -z "$EXPECTED_WASM_BINDGEN_VERSION" ]]; then
+  echo "Failed to determine pinned wasm-bindgen version from crates/Cargo.lock" >&2
+  exit 1
+fi
+
+ACTUAL_WASM_BINDGEN_VERSION="$(wasm-bindgen --version | awk '{print $2}')"
+if [[ "$ACTUAL_WASM_BINDGEN_VERSION" != "$EXPECTED_WASM_BINDGEN_VERSION" ]]; then
+  echo "wasm-bindgen version mismatch: expected $EXPECTED_WASM_BINDGEN_VERSION (from crates/Cargo.lock), got $ACTUAL_WASM_BINDGEN_VERSION" >&2
+  exit 1
+fi
+
+ACTUAL_WASM_OPT_VERSION="$(wasm-opt --version | awk '{print $3}')"
+if [[ "$ACTUAL_WASM_OPT_VERSION" != "$EXPECTED_WASM_OPT_VERSION" ]]; then
+  echo "wasm-opt version mismatch: expected $EXPECTED_WASM_OPT_VERSION, got $ACTUAL_WASM_OPT_VERSION" >&2
+  exit 1
+fi
+
+OUT_TMP="$(mktemp -d "${TMPDIR:-/tmp}/okou-tunnel-wasm-bindgen.XXXXXX")"
+trap 'rm -rf "$OUT_TMP"' EXIT
+mkdir -p "$PKG_DIR/dist"
+
+CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
+SYSROOT_DIR="${WASM_SYSROOT:-$(rustc --print sysroot)}"
+
+WASM_RUSTFLAGS="--cfg getrandom_backend=\"wasm_js\""
+WASM_RUSTFLAGS+=" --remap-path-prefix=${REPO_ROOT}=/workspace"
+WASM_RUSTFLAGS+=" --remap-path-prefix=${CARGO_HOME_DIR}=/cargo"
+WASM_RUSTFLAGS+=" --remap-path-prefix=${SYSROOT_DIR}=/rustup"
+if [[ -n "${HOME:-}" ]]; then
+  WASM_RUSTFLAGS+=" --remap-path-prefix=${HOME}=/home"
+fi
+if [[ -n "${WASM_SYSROOT:-}" ]]; then
+  WASM_RUSTFLAGS+=" --sysroot ${WASM_SYSROOT}"
+fi
 
 (
   cd "$REPO_ROOT/crates"
-  RUSTFLAGS="${RUSTFLAGS:-} --cfg getrandom_backend=\"wasm_js\"" \
+  CARGO_INCREMENTAL=0 \
+  SOURCE_DATE_EPOCH=0 \
+  RUSTFLAGS="$WASM_RUSTFLAGS" \
     cargo build --locked -p okou-tunnel-wasm --release --target wasm32-unknown-unknown \
       --config 'profile.release.opt-level="z"' \
       --config 'profile.release.lto=true' \
@@ -27,6 +68,8 @@ wasm-bindgen \
   "$WASM_INPUT"
 
 wasm-opt -Oz \
+  --strip-debug \
+  --strip-producers \
   --enable-bulk-memory \
   --enable-sign-ext \
   --enable-mutable-globals \
@@ -37,6 +80,9 @@ wasm-opt -Oz \
 gzip -9 -n -c "$OUT_TMP/okou_tunnel_wasm_bg.opt.wasm" > "$PKG_DIR/dist/okou_tunnel_wasm_bg.wasm.gz"
 cp "$OUT_TMP/okou_tunnel_wasm.js" "$PKG_DIR/dist/okou_tunnel_wasm.js"
 cp "$OUT_TMP/okou_tunnel_wasm.d.ts" "$PKG_DIR/dist/okou_tunnel_wasm.d.ts"
-rm -rf "$OUT_TMP"
 
 ls -lh "$PKG_DIR/dist"
+sha256sum \
+  "$PKG_DIR/dist/okou_tunnel_wasm_bg.wasm.gz" \
+  "$PKG_DIR/dist/okou_tunnel_wasm.js" \
+  "$PKG_DIR/dist/okou_tunnel_wasm.d.ts"
