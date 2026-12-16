@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.132.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.2...guest-agent-v0.132.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **guest-agent:** disable claude code background tasks again ([#57134](https://github.com/okou-ai/okou/issues/57134)) ([585236f](https://github.com/okou-ai/okou/commit/585236ffb8d6b4fbc46eb584d9bd338a00e7444a))
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
 ## [0.132.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.1...guest-agent-v0.132.2) (2026-12-16)
 
 

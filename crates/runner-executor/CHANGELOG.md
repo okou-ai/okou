@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.5...runner-executor-v0.35.6) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
 ## [0.35.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.4...runner-executor-v0.35.5) (2026-12-16)
 
 ## [0.35.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.3...runner-executor-v0.35.4) (2026-12-16)

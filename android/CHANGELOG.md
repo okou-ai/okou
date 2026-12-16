@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.157.0](https://github.com/okou-ai/okou/compare/android-v0.156.1...android-v0.157.0) (2026-12-16)
+
+
+### Features
+
+* **android:** add chat dictation and voice messages ([#56920](https://github.com/okou-ai/okou/issues/56920)) ([e299d23](https://github.com/okou-ai/okou/commit/e299d233336fd266dfb84e5acaea3141a1ccf151))
+
 ## [0.156.1](https://github.com/okou-ai/okou/compare/android-v0.156.0...android-v0.156.1) (2026-12-16)
 
 
