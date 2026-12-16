@@ -31,7 +31,7 @@ private class ElicitationTextEditor(val initial: String, present: Boolean) {
 
 @Composable
 internal fun ElicitationActionSheet(
-    entry: ElicitationEntry,
+    entry: FollowupState,
     editor: ElicitationEditor,
     model: ElicitationActionModel,
     onDismiss: () -> Unit = { model.dismiss(editor.request) },
@@ -74,7 +74,7 @@ internal fun ElicitationActionSheet(
         if (editor.showValidation)
             validateElicitationDraft(schema, editor.draft + currentText()).issues
         else emptyMap()
-    val locked = entry.operation == ElicitationOperation.Responding
+    val locked = entry == FollowupState.Sending
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(R.string.elicitation_submitting)
     SettingsSheet(
@@ -95,10 +95,10 @@ internal fun ElicitationActionSheet(
                     confirmLabel = if (locked) submitting else submit,
                     confirm = { model.submit(request, currentText()) },
                     cancel = onDismiss,
-                    confirmEnabled = entry.canRespond,
+                    confirmEnabled = entry.canSend,
                     cancelEnabled = !locked,
                     confirmLayoutLabels = listOf(submit, submitting),
-                    keepConfirmFocusWhilePending = entry.operation != null,
+                    keepConfirmFocusWhilePending = locked,
                 )
             }
         },
@@ -113,7 +113,7 @@ internal fun ElicitationActionSheet(
                     value = editor.draft[name],
                     text = inputs[name]?.state,
                     required = name in schema.required,
-                    enabled = entry.receipt == ElicitationReceipt.Pending && !locked,
+                    enabled = entry.canSend,
                     issue = issues[name],
                     change = { model.edit(request, name, it) },
                     toggleOption = { option, checked ->
@@ -125,8 +125,4 @@ internal fun ElicitationActionSheet(
     }
 }
 
-private val elicitationFormStatusLabels =
-    listOf(
-        R.string.conversation_action_check_failed,
-        R.string.elicitation_write_failed,
-    )
+private val elicitationFormStatusLabels = listOf(R.string.elicitation_write_failed)

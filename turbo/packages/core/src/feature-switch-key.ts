@@ -12,7 +12,6 @@ export enum FeatureSwitchKey {
   AuditEvents = "auditEvents",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",
-  McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",
   MediterraneanPresentationTemplate = "mediterraneanPresentationTemplate",
   ChatResponseFeedback = "chatResponseFeedback",

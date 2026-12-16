@@ -33,13 +33,9 @@ internal fun ElicitationActionCard(
         rememberCardOverlayFocus(
             cards,
             request,
-            busy = entry.operation != null,
-            enabled = state.editor == null && entry.canRespond,
+            busy = entry == FollowupState.Sending,
+            enabled = state.editor == null && entry.canSend,
         )
-    if (entry.receipt == ElicitationReceipt.Unavailable) {
-        ConversationUnavailableActionCard(modifier)
-        return
-    }
 
     val schema = request.payload.schema
     val form = schema.fields.isNotEmpty()
@@ -57,12 +53,8 @@ internal fun ElicitationActionCard(
     ) {
         request.payload.source?.let { ConversationActionText(it) }
         ConversationActionText(request.payload.message)
-        if (entry.receipt == ElicitationReceipt.Loading && entry.problem == null) {
-            ConversationActionSkeleton(request.receiptKey, "elicitation-action-skeleton")
-        } else {
-            ElicitationStatus(entry)
-        }
-        if (state.editor == null && entry.receipt == ElicitationReceipt.Pending) {
+        ElicitationStatus(entry)
+        if (state.editor == null && !entry.isReceipt) {
             if (choice != null) {
                 ElicitationActionField(
                     key = choice.key,
@@ -70,7 +62,7 @@ internal fun ElicitationActionCard(
                     value = answer[choice.key],
                     text = null,
                     required = true,
-                    enabled = entry.canRespond,
+                    enabled = entry.canSend,
                     issue = null,
                     change = { value ->
                         answer = if (value == null) emptyMap() else mapOf(choice.key to value)
@@ -85,7 +77,7 @@ internal fun ElicitationActionCard(
                         else model.submit(request, answer)
                     },
                     modifier = Modifier.focusRequester(focus.requester),
-                    enabled = entry.canRespond && (choice == null || answer.isNotEmpty()),
+                    enabled = entry.canSend && (choice == null || answer.isNotEmpty()),
                 ) {
                     Text(
                         stringResource(
@@ -94,7 +86,7 @@ internal fun ElicitationActionCard(
                         ),
                     )
                 }
-                OutlinedButton({ model.decline(request) }, enabled = entry.canRespond) {
+                OutlinedButton({ model.decline(request) }, enabled = entry.canSend) {
                     Text(
                         stringResource(
                             if (form) R.string.elicitation_decline_answer
@@ -102,7 +94,7 @@ internal fun ElicitationActionCard(
                         ),
                     )
                 }
-                TextButton({ model.cancelRequest(request) }, enabled = entry.canRespond) {
+                TextButton({ model.cancelRequest(request) }, enabled = entry.canSend) {
                     Text(stringResource(R.string.elicitation_cancel_request))
                 }
             }
@@ -125,16 +117,12 @@ internal fun ElicitationActionModel.activeCard(
 }
 
 @Composable
-internal fun ElicitationStatus(entry: ElicitationEntry) {
+internal fun ElicitationStatus(entry: FollowupState) {
     val status =
         when {
-            entry.receipt == ElicitationReceipt.Answered ->
-                ActionStatusNote(R.string.elicitation_submitted)
-            entry.operation == ElicitationOperation.Responding ->
-                ActionStatusNote(R.string.elicitation_submitting)
-            entry.problem == ElicitationProblem.ReadFailed ->
-                ActionStatusNote(R.string.conversation_action_check_failed)
-            entry.problem == ElicitationProblem.WriteFailed ->
+            entry.isReceipt -> ActionStatusNote(R.string.elicitation_submitted)
+            entry == FollowupState.Sending -> ActionStatusNote(R.string.elicitation_submitting)
+            entry == FollowupState.Failed ->
                 ActionStatusNote(R.string.elicitation_write_failed, error = true)
             else -> null
         }

@@ -267,9 +267,9 @@ role group may contain many messages, and backward expansion grows the suffix.
   skip rebuilding their renderer.
 - Prepared content is tied to its source. Cancelled/recycled row tasks cannot
   install an old result into a newer message.
-- A finished assistant message can present a trusted, current-thread MCP form
-  when `mcpFormElicitation` is enabled. Confirmations and one required choice
-  of up to four options stay inline. Other fields open the native approval sheet.
+- A finished assistant message can present a trusted, current-thread MCP form.
+  Confirmations and one required choice of up to four options stay inline.
+  Other fields open the native approval sheet.
   Edits, defaults and sheet dismissal never send. Submit includes validated values,
   while Decline to answer and Cancel request send distinct actions without values.
 - The approval registry shares one form draft and operation per request ID.

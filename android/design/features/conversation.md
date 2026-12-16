@@ -1998,8 +1998,8 @@ feedback and actions reachable.
 
 Promote a valid MCP form request from the current conversation to an inline
 [action card](#conversation-action-cards). Keep table links inline. Show Action
-unavailable for invalid, cross-conversation or disabled requests. Show the
-request title, source when supplied, and message.
+unavailable for invalid or cross-conversation requests. Show the request title,
+source when supplied, and message.
 
 For a confirmation without fields, use Submit and Decline on the card. For a
 single required choice with up to four options, show the labeled native radio
@@ -2026,9 +2026,7 @@ Declining explicitly refuses the request. Cancelling dismisses it without
 making a choice. Neither sends any field values. Show `Response submitted` after a successful submission or matching transcript
 event, including answers from another client. If submission fails, end the
 local attempt, keep the draft and actions usable, and report the failure so the
-user can retry under the same deterministic request ID. An ordinary read
-failure recovers automatically when the conversation is revisited or refreshed.
-Preserve a known request during refresh.
+user can retry under the same deterministic request ID.
 
 Verify editing a choice before submission, refusal and cancellation with an
 unfinished draft, local sheet dismissal, field validation, retry after a failed

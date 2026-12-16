@@ -8,12 +8,10 @@ import {
   type ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq } from "drizzle-orm";
 
-import { conflict, notFound, resourceUnavailable } from "../../lib/error";
+import { conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -27,7 +25,6 @@ import {
   chatConnectorExecutionFromRows,
 } from "../services/chat-connector-execution";
 import { runMcpConnectorList } from "../services/run-mcp-connectors.service";
-import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   consumeMcpElicitation$,
   createMcpElicitation$,
@@ -91,13 +88,7 @@ const builtinMcpScope$ = computed(async (get) => {
 const runMcpConnectors$ = runMcpConnectorList(runMcpScope$);
 const builtinMcpConnectors$ = runMcpConnectorList(builtinMcpScope$);
 
-const mcpElicitationFeatureContext$ =
-  createUserFeatureSwitchContext(runMcpAuth$);
 const mcpElicitationAccess$ = computed(async (get) => {
-  const context = await get(mcpElicitationFeatureContext$);
-  if (!isFeatureEnabled(FeatureSwitchKey.McpFormElicitation, context)) {
-    return { kind: "disabled" as const };
-  }
   const { orgId, userId, runId } = get(runMcpAuth$);
   const [run] = await get(db$)
     .select({ chatThreadId: activeAgentRuns.chatThreadId })
@@ -151,9 +142,6 @@ const saveMcpElicitationInner$ = command(
     }
     const access = await get(mcpElicitationAccess$);
     signal.throwIfAborted();
-    if (access.kind === "disabled") {
-      return resourceUnavailable("MCP forms are not enabled for this account");
-    }
     return access.kind === "available" &&
       canUseElicitationConnector(access.connectors, body.data.invocation)
       ? set(createMcpElicitation$, access.owner, body.data, signal)
@@ -173,9 +161,6 @@ const consumeMcpElicitationInner$ = command(
     }
     const access = await get(mcpElicitationAccess$);
     signal.throwIfAborted();
-    if (access.kind === "disabled") {
-      return resourceUnavailable("MCP forms are not enabled for this account");
-    }
     return access.kind === "available" &&
       canUseElicitationConnector(access.connectors, body.data.binding)
       ? set(consumeMcpElicitation$, access.owner, body.data, signal)

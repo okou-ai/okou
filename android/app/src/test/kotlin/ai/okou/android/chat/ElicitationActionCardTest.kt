@@ -5,7 +5,6 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyColumn
@@ -317,15 +316,6 @@ class ElicitationActionCardTest {
     }
 
     @Test
-    fun disabledFeatureShowsUnavailableCard() {
-        render(enabled = { false }) {
-            ElicitationActionCard(elicitationFixtureRequest())
-        }
-        await("Action unavailable")
-        compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
-    }
-
-    @Test
     fun passiveReceiptClosingSheetUnblocksOpeningAnotherFormAfterChatSwitch() {
         val formA =
             elicitationFixtureRequest(
@@ -356,21 +346,14 @@ class ElicitationActionCardTest {
     }
 
     private fun render(
-        enabled: suspend () -> Boolean = { true },
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         content: @Composable () -> Unit,
     ) {
-        val switches =
-            WorkspaceFeatureSwitches({
-                if (enabled()) setOf("mcpFormElicitation") else emptySet()
-            })
-        store.put("switches", switches)
         val cards = ConversationActionCards.forTesting { scope ->
             ConversationActionCardStores(
                 elicitationActions =
                     ElicitationActionModel(
                         api,
-                        switches,
                         history,
                         {},
                         { throw it },
