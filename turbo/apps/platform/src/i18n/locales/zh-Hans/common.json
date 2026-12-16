@@ -31,6 +31,13 @@
     }
   },
   "agentContext": {
+    "activity": {
+      "artifacts": "本轮期间更新的产物",
+      "computers": "正在访问的电脑",
+      "connectors": "已用连接器",
+      "tasks": "任务",
+      "title": "任务动态"
+    },
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",

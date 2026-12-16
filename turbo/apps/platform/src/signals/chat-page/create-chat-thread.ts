@@ -1,3 +1,4 @@
+import { createRunActivity } from "./run-activity.ts";
 import { createLiveDiagnostics } from "../agent-context.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
@@ -2714,6 +2715,7 @@ function createThinkingIndicatorSignals() {
 
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
+    runActivity: events.runActivity,
     diagnostics: events.diagnostics,
     latestRunFinishCreatedAt$: events.latestRunFinishCreatedAt$,
     visibleRows$: events.visibleRows$,
@@ -3015,7 +3017,10 @@ export function createChatPanelSignals(
     liveRunId$: messagePipeline.liveRunId$,
     sendEvent$: chatEvents.sendEvent$,
   });
-  const messages: MessageListSignals = messagePipeline;
+  const messages: MessageListSignals = {
+    ...messagePipeline,
+    runActivity: createRunActivity(chatEvents, messagePipeline, activity),
+  };
   const threadOwned = {
     headerAutomations: createHeaderAutomationSignals(
       threadId,

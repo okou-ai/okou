@@ -31,6 +31,13 @@
     }
   },
   "agentContext": {
+    "activity": {
+      "artifacts": "Diperbarui selama proses ini",
+      "computers": "Komputer aktif",
+      "connectors": "Konektor yang digunakan",
+      "tasks": "Tugas",
+      "title": "Aktivitas saat ini"
+    },
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",

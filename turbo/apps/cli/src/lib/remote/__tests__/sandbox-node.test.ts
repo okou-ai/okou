@@ -1,8 +1,11 @@
+import { publishSandbox } from "../sandbox-node";
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import { piControlFixture } from "../../../test/fixtures/pi-control";
 import { PassThrough } from "node:stream";
 import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
 import {
@@ -16,7 +19,7 @@ import {
   acpContextService,
 } from "../agent-context";
 import { testContext } from "../../../test/cli-context";
-testContext();
+const fixture = testContext();
 
 async function withContextStream(
   context: ContextSource,
@@ -615,3 +618,84 @@ it("streams Antigravity live subagents and plan only to opted-in viewers and rej
     await writing.catch(() => {});
   }
 });
+
+it(
+  "shares one lazy five-second activity feed and replays the last panel to a new viewer",
+  { timeout: 12000 },
+  async () => {
+    const node = await piControlFixture();
+    vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+    const requests: unknown[] = [];
+    const panel = {
+      tasks: [{ id: "collect", label: "Collect data", status: "inProgress" }],
+      connectors: [],
+      connections: [],
+    };
+    const current = {
+      revision: "a",
+      nativePlan: false,
+      applied: { sequence: 1, index: 0 },
+      panel,
+    };
+    fixture.use(
+      http.post(
+        "https://api.okou.ai/api/node-tunnel/sandbox/activity",
+        async ({ request }) => {
+          requests.push(await request.json());
+          return HttpResponse.json({
+            current: requests.length === 1 ? current : null,
+          });
+        },
+      ),
+    );
+    const lifetime = new AbortController();
+    const publishing = publishSandbox(
+      {
+        ports: [],
+        context: piContextService(() => {
+          return {
+            systemPrompt: "",
+            messages: [],
+            tokens: 1,
+            contextWindow: 128,
+          };
+        }),
+        log: console.error,
+        ready: () => {
+          return undefined;
+        },
+      },
+      lifetime.signal,
+    );
+    try {
+      await node.register();
+      const popover = node.connect("S");
+      expect((await popover.next(undefined)).panel).toBeUndefined();
+      expect(requests).toHaveLength(0);
+      const first = node.connect("T");
+      async function readPanel(viewer: typeof first) {
+        for (;;) {
+          const frame = await viewer.next(undefined);
+          if (frame.panel) return frame.panel;
+        }
+      }
+      expect(await readPanel(first)).toStrictEqual(panel);
+      const second = node.connect("T");
+      expect(await readPanel(second)).toStrictEqual(panel);
+      expect(requests).toHaveLength(1);
+      first.socket.destroy();
+      expect(await readPanel(second)).toStrictEqual(panel);
+      expect(requests).toStrictEqual([
+        { nativePlan: false },
+        { nativePlan: false, previous: current },
+      ]);
+      second.socket.destroy();
+    } finally {
+      lifetime.abort();
+      await publishing.catch((error: unknown) => {
+        if (!(error instanceof Error && error.name === "AbortError"))
+          throw error;
+      });
+    }
+  },
+);

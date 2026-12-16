@@ -232,7 +232,7 @@ function Plan({ plan }: { plan: NonNullable<LiveRunDiagnostics["plan"]> }) {
   );
 }
 
-function Subagents({
+export function Subagents({
   agents,
 }: {
   agents: NonNullable<LiveRunDiagnostics["subagents"]>;

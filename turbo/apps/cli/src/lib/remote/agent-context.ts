@@ -22,6 +22,7 @@ import { object, uuid } from "zod";
 
 export interface ContextSource {
   readonly control?: PiAgentControl;
+  hasPlan(): boolean;
   start(signal: AbortSignal): void;
   stream(
     signal: AbortSignal,
@@ -226,6 +227,9 @@ function publisher(
   }
   let viewers = 0;
   return {
+    hasPlan() {
+      return Boolean(progress?.plan?.steps.length);
+    },
     async stream(signal, write, wantsProgress) {
       viewers++;
       try {

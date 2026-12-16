@@ -1,3 +1,4 @@
+import { RunActivity } from "./run-activity.tsx";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
 import { ThinkingUsageRow } from "./agent-context.tsx";
@@ -3081,6 +3082,7 @@ function ChatThreadBody({ thread }: { thread: ChatPanelSignals }) {
       >
         <ChatThreadMainContent thread={thread}>
           <ChatThreadEventsPane thread={thread} />
+          <RunActivity thread={thread} />
         </ChatThreadMainContent>
       </ChatPageLayout>
       <ChatThreadFeedbackSlot thread={thread} />

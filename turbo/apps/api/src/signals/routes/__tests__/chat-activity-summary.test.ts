@@ -1,3 +1,7 @@
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import { sandboxNodeRoutes } from "../sandbox-node";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
@@ -42,6 +46,9 @@ describe("thread activity summary", () => {
   const context = testContext();
   const webhooks = createWebhookCallbackApi(context);
   const fixture = createChatEventsFixture(context);
+  const sandbox = setupAppWithRoutes({ context, routes: sandboxNodeRoutes })(
+    nodeTunnelContract,
+  );
   const summaryClient = setupAppWithRoutes({
     context,
     routes: chatThreadActivitySummaryRoutes,
@@ -154,6 +161,210 @@ describe("thread activity summary", () => {
       statuses,
     );
   }
+
+  it("returns a scoped task snapshot for the wide chat Beta without forwarding command text", async () => {
+    const run = await startTrackedRun();
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: run.actor.userId, orgId: run.actor.orgId! },
+      { [FeatureSwitchKey.ChatRunActivity]: true },
+    );
+    const tasks = [
+      { id: "search", label: "Check release notes", status: "inProgress" },
+    ];
+    const requests: string[] = [];
+    const connectionId = randomUUID();
+    let ready = false;
+    server.use(
+      http.get(
+        `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+        () => {
+          if (!ready) {
+            return HttpResponse.json({ revision: "empty", entries: [] });
+          }
+          return HttpResponse.json({
+            revision: "live-panel",
+            entries: [
+              {
+                sequence: 1,
+                index: 0,
+                kind: "tool",
+                name: "Bash",
+                callId: "a",
+                excerpt: JSON.stringify({
+                  command: "okou slack search private-pattern",
+                }),
+              },
+              {
+                sequence: 2,
+                index: 0,
+                kind: "result",
+                name: "",
+                callId: "a",
+                excerpt: "private-pattern okou discord list",
+              },
+              {
+                sequence: 3,
+                index: 0,
+                kind: "tool",
+                name: "command",
+                callId: "codex",
+                excerpt: "/bin/bash -lc 'gh pr list --json title'",
+              },
+              {
+                sequence: 4,
+                index: 0,
+                kind: "tool",
+                name: "exec_command",
+                callId: "b",
+                excerpt: JSON.stringify({
+                  cmd: `okou remote exec --connection-id ${connectionId} ls`,
+                }),
+              },
+            ],
+          });
+        },
+      ),
+      http.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        async ({ request }) => {
+          requests.push(await request.text());
+          return HttpResponse.json({
+            choices: [{ message: { content: JSON.stringify({ tasks }) } }],
+          });
+        },
+      ),
+    );
+    const headers = {
+      authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
+    };
+    const body = { nativePlan: false };
+    const empty = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    expect(empty.body.current).toBeNull();
+    expect(requests).toHaveLength(0);
+    ready = true;
+    const response = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    const current = response.body.current;
+    expect(current?.panel).toStrictEqual({
+      tasks,
+      connectors: ["Slack", "GitHub"],
+      connections: [connectionId],
+    });
+    expect(requests[0]).toContain("deepseek/deepseek-v4.1-flash-1214");
+    expect(requests[0]).not.toContain("private-pattern");
+    const unchanged = await accept(
+      sandbox.sandboxActivity({
+        headers,
+        body: { ...body, previous: current ?? undefined },
+      }),
+      [200],
+    );
+    expect(unchanged.body.current).toBeNull();
+    const native = await accept(
+      sandbox.sandboxActivity({ headers, body: { nativePlan: true } }),
+      [200],
+    );
+    expect(native.body.current?.panel.tasks).toStrictEqual([]);
+    await accept(
+      sandbox.sandboxActivity({
+        headers: fixture.sessionHeaders(run.actor),
+        body,
+      }),
+      [403, 401],
+    );
+    expect(requests).toHaveLength(1);
+  });
+
+  it("spends one inference per revision after a native plan clears and respects disabling the Beta", async () => {
+    const run = await startTrackedRun();
+    const actor = { userId: run.actor.userId, orgId: run.actor.orgId! };
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.ChatRunActivity]: true,
+    });
+    const headers = {
+      authorization: `Bearer ${run.execution.platformEnvironment.OKOU_TOKEN}`,
+    };
+    let revision = 1;
+    let attempts = 0;
+    const tasks = [
+      { id: "verify", label: "Verify the release", status: "inProgress" },
+    ];
+    server.use(
+      http.get(
+        `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+        () => {
+          return HttpResponse.json({
+            revision: String(revision),
+            entries: [
+              {
+                sequence: revision,
+                index: 0,
+                kind: "message",
+                name: "",
+                callId: "",
+                excerpt:
+                  revision === 1
+                    ? "Inspecting the release"
+                    : "Checking release notes",
+              },
+            ],
+          });
+        },
+      ),
+      http.post("https://openrouter.ai/api/v1/chat/completions", () => {
+        attempts++;
+        return HttpResponse.json({
+          choices: [
+            {
+              message: {
+                content: attempts === 1 ? "invalid" : JSON.stringify({ tasks }),
+              },
+            },
+          ],
+        });
+      }),
+    );
+    const plan = await accept(
+      sandbox.sandboxActivity({ headers, body: { nativePlan: true } }),
+      [200],
+    );
+    expect(plan.body.current?.panel.tasks).toStrictEqual([]);
+    const failed = await accept(
+      sandbox.sandboxActivity({
+        headers,
+        body: { nativePlan: false, previous: plan.body.current ?? undefined },
+      }),
+      [200],
+    );
+    expect(failed.body.current?.panel.tasks).toStrictEqual([]);
+    const body = {
+      nativePlan: false,
+      previous: failed.body.current ?? undefined,
+    };
+    const unchanged = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    expect(unchanged.body.current).toBeNull();
+    expect(attempts).toBe(1);
+    revision++;
+    const updated = await accept(
+      sandbox.sandboxActivity({ headers, body }),
+      [200],
+    );
+    expect(updated.body.current?.panel.tasks).toStrictEqual(tasks);
+    await updateFeatureSwitchesForUser(context, actor, {
+      [FeatureSwitchKey.ChatRunActivity]: false,
+    });
+    await accept(sandbox.sandboxActivity({ headers, body }), [404]);
+    expect(attempts).toBe(2);
+  });
 
   it(
     "chat-activity-summary-004 rejects a superseded run identity before cached or model output",

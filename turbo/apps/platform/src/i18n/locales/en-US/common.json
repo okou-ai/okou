@@ -31,6 +31,13 @@
     }
   },
   "agentContext": {
+    "activity": {
+      "artifacts": "Updated during this run",
+      "computers": "Active computers",
+      "connectors": "Connectors used",
+      "tasks": "Tasks",
+      "title": "Run activity"
+    },
     "averageRate": "Average speed",
     "averageTtft": "Average TTFT",
     "calls": "Tool calls",

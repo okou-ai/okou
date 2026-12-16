@@ -31,6 +31,13 @@
     }
   },
   "agentContext": {
+    "activity": {
+      "artifacts": "本輪期間更新的成果",
+      "computers": "正在存取的電腦",
+      "connectors": "已用連接器",
+      "tasks": "任務",
+      "title": "任務動態"
+    },
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗時",
     "calls": "工具呼叫",
