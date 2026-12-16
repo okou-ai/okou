@@ -191,6 +191,8 @@ scroll and keyboard across resize, Back and returns from other surfaces.
   Cross-client synchronization is silent as well.
   Coalesce writes and bind confirmation to the submitted version. Sync
   inline Project references and Chat references without an attached run.
+  Restore files whether they precede the body on Web or follow it on Android.
+  Keep file order, recording order and inline mention positions across edits.
   Keep remote drafts containing forwarded runs, annotations, or other
   unsupported parts untouched on the server and suspend synchronization for
   that draft while Android cannot edit it.

@@ -12,6 +12,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +38,62 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
         override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int) =
             transcript
     }
+
+    @Test
+    fun webVoiceDraftWithFilesBeforeTheBodySurvivesEditingAndFirstSend() =
+        check { service, _, create ->
+            val target = ComposerTarget()
+            val remote = ServerDraftTarget()
+            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
+            val file =
+                ChatAttachmentReference(
+                    "22222222-2222-4222-8222-222222222222",
+                    "Notes.txt",
+                    "text/plain",
+                    4L,
+                    "/notes",
+                )
+            service.drafts[remote] =
+                Json.parseToJsonElement(
+                        """
+                        {
+                          "draftUserMessage":{"version":1,"parts":[
+                            {"type":"voice","clips":[{"fileId":"${clip.id}"}]},
+                            {"type":"file","fileId":"${file.id}","filenameSnapshot":"Notes.txt","contentType":"text/plain"},
+                            {"type":"text","text":"See "},
+                            {"type":"chat_thread","threadId":"$CHAT_PERSONAL","titleSnapshot":"Chat"}
+                          ]},
+                          "draftAttachments":[
+                            {"id":"${file.id}","filename":"Notes.txt","contentType":"text/plain","size":4,"url":"/notes"}
+                          ]
+                        }
+                        """,
+                    )
+                    .jsonObject
+            val model = create(false, identity)
+            model.open(target)
+            advanceUntilIdle()
+            val mentions =
+                listOf(
+                    ComposerInlineMention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat")),
+                )
+            val attachments = listOf(file, clip)
+            val state = model.uiState.value
+            assertEquals("See @Chat", state.entry(target).text)
+            assertEquals(mentions, state.mentions(target))
+            assertEquals(attachments, state.attachments(target).map { it.reference })
+
+            model.edit(target, "See @Chat!", mentions)
+            advanceUntilIdle()
+            val saved = plainDraftDocument("See @Chat!", attachments, mentions = mentions)
+            assertEquals(saved, service.drafts[remote])
+            model.send(target)
+            advanceUntilIdle()
+            assertEquals(
+                wireMessage(checkNotNull(saved.messageParts())),
+                service.firstInputs.single().userMessage,
+            )
+        }
 
     @Test
     fun suggestionPreservesRepeatedClipsAndAnOrdinaryFileWithTheSameId() =
@@ -218,7 +276,7 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
         assertEquals(true, request.hasTextContent)
         val blocks =
             projectUserMessageBlocks(
-                kotlinx.serialization.json.Json.encodeToJsonElement(
+                Json.encodeToJsonElement(
                     ai.okou.android.api.generated.SendRequestVariant1UserMessage.serializer(),
                     request.userMessage,
                 ),

@@ -100,7 +100,7 @@ private fun hydrateEditableDraftParts(
         for (part in parts) {
             when (part["type"]) {
                 JsonPrimitive("text") -> {
-                    if (fileIndex != 0 || part.keys != setOf("type", "text")) return null
+                    if (part.keys != setOf("type", "text")) return null
                     append(part.stringField("text") ?: return null)
                 }
                 JsonPrimitive("voice") -> {
@@ -114,7 +114,6 @@ private fun hydrateEditableDraftParts(
                 }
                 JsonPrimitive("chat_thread"),
                 JsonPrimitive("project") -> {
-                    if (fileIndex != 0) return null
                     val target = part.mentionTarget() ?: return null
                     val start = length
                     append(target.displayToken())
