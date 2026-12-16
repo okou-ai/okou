@@ -176,7 +176,8 @@ the outgoing glyph from 100% to 75% and the incoming glyph from 75% to
 100%. Reverse from the current frame on rapid edits. Keep the circle and
 hit area steady. Only the current action accepts input and has an
 accessibility label. At zero animation scale, apply all final states
-immediately and use static progress.
+immediately and use static progress. Re-enabling animations must leave
+a dismissed recording surface closed.
 
 ## Draft persistence
 

@@ -265,11 +265,13 @@ private object VoiceWindowPosition : PopupPositionProvider {
 
 @Composable
 internal fun VoiceOverlay(held: VoiceCapture?, micOnScreen: Offset) {
-    val capture = retainLivePageContent(held != null, held) ?: return
     val reduced = rememberReducedMotion()
+    // Only an animated exit needs the previous recording.
+    val capture = if (reduced) held else retainLivePageContent(held != null, held)
+    if (capture == null) return
     val opacity = remember { Animatable(0f) }
     val visible by remember { derivedStateOf { opacity.value > 0f } }
-    if (held == null && (!visible || reduced)) return
+    if (held == null && !visible) return
     val keyboard = LocalSoftwareKeyboardController.current
     // Keep input focus and the gesture stream on the original mic through the entire hold.
     Popup(

@@ -29,6 +29,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -80,7 +81,10 @@ class VoiceGestureTest {
     private fun holdMic(accepted: Boolean = true): SemanticsNodeInteraction {
         compose.setContent {
             OkouTheme(false) {
-                CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                CompositionLocalProvider(
+                    LocalSoftwareKeyboardController provides keyboard,
+                    LocalPlatformAnimationScale provides scale,
+                ) {
                     Box(
                         Modifier.fillMaxSize().padding(bottom = inset.dp),
                         contentAlignment = Alignment.BottomEnd,
@@ -115,6 +119,27 @@ class VoiceGestureTest {
         compose.runOnIdle {
             assertEquals(listOf(true), requests)
             assertEquals(0, hides)
+        }
+    }
+
+    @Test
+    fun finishedHoldStaysDismissedWhenAnimationsAreReenabled() {
+        scale.floatValue = 0f
+        val mic = holdMic()
+        val overlay = compose.onNode(isPopup())
+        overlay.assertIsDisplayed()
+        mic.performTouchInput { up() }
+        compose.runOnIdle { recording = null }
+        overlay.assertDoesNotExist()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { scale.floatValue = 1f }
+            // Sample inside the exit fade so a replay cannot finish before the assertion.
+            compose.mainClock.advanceTimeBy(80)
+            overlay.assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
     }
 
