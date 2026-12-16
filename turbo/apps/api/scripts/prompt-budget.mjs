@@ -59,7 +59,6 @@ function measure(surface, framework, limited, phone, folder) {
         artifactThreePointTimingEnabled: true,
         markdownHtmlPreviewEnabled: true,
       },
-      framework,
       limited,
       channel,
     ),
