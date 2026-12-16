@@ -5180,7 +5180,6 @@
     "alwaysAllowed": "हमेशा अनुमति है",
     "approval": "रिमोट डिवाइस की पहुँच",
     "approvalReason": "ऐक्सेस का कारण",
-    "approvalReasonFull": "पूरा पढ़ें",
     "approvalTitle": "क्या {{device}} की पहुँच दें?",
     "approved": "डिवाइस की पहुँच दी गई",
     "ask": "हर बार पूछें",
