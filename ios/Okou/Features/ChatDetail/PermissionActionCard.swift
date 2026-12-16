@@ -125,6 +125,7 @@ struct PermissionActionDetails: View {
 }
 
 private struct PermissionActionDetailsContent: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let store: PermissionActionStore
   let phase: Loadable<ChatPermissionSnapshot>
   @LoadableValue private var presentation: Loadable<PermissionActionStore.Presentation>
@@ -271,7 +272,7 @@ private struct PermissionActionDetailsContent: View {
           .multilineTextAlignment(.center)
       }
       Button {
-        Task { [snapshot] in await store.confirm(reviewing: snapshot) }
+        requireAIDataSharing { Task { [snapshot] in await store.confirm(reviewing: snapshot) } }
       } label: {
         ChatSettingsActionLabel(title: confirmationTitle, isBusy: current.isSaving)
       }

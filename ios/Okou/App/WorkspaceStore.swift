@@ -50,6 +50,9 @@ final class WorkspaceStore {
   private let commands: ChatCommands
   private let conversationLimit: Int
   private let readRetrySleep: @Sendable (Duration) async throws -> Void
+  /// Whether the account allows sharing with AI services. Requests that share chat content on
+  /// their own wait for it; tests and previews share freely.
+  private let sharesContent: @MainActor () async -> Bool
   private let historyWarmingSleep: @Sendable (Duration) async throws -> Void
   private let didRefreshReadState: @MainActor () -> Void
   // Change detection for synchronization, not presentation.
@@ -207,6 +210,7 @@ final class WorkspaceStore {
     projectBootstrap: WorkspaceReadBootstrap? = nil,
     indicatorsBootstrap: WorkspaceReadBootstrap? = nil,
     createRealtime: RealtimeService.ClientFactory? = nil,
+    sharesContent: @escaping @MainActor () async -> Bool = { true },
     didRefreshReadState: @escaping @MainActor () -> Void = {}
   ) {
     let lifecycleTasks = LifecycleTasks()
@@ -233,6 +237,7 @@ final class WorkspaceStore {
       projectBootstrap: projectBootstrap,
       lifecycleTasks: lifecycleTasks)
     self.readRetrySleep = readRetrySleep
+    self.sharesContent = sharesContent
     self.historyWarmingSleep = historyWarmingSleep
     self.didRefreshReadState = didRefreshReadState
     self.draftStorage = draftStorage
@@ -286,7 +291,8 @@ final class WorkspaceStore {
         },
         measurementScope: measurementScope,
         didRequestNewChat: { [weak self] in self?.startNewChat() },
-        readRetrySleep: readRetrySleep, lifecycleTasks: lifecycleTasks)
+        readRetrySleep: readRetrySleep, sharesContent: sharesContent,
+        lifecycleTasks: lifecycleTasks)
       conversation.composer.setScenePhase(synchronization.scenePhase)
       conversation.runOutput = { [weak self] runID, handler in
         self?.realtime?.subscribeRunOutput(runID: runID, handler: handler)

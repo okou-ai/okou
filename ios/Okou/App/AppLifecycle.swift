@@ -224,8 +224,9 @@ final class WorkspaceLifecycle {
     self.data = data
     self.authentication = authentication
     self.notifications = notifications
-    aiDataSharingConsent = AIDataSharingConsent(
+    let consent = AIDataSharingConsent(
       storage: AIDataSharingConsentStorage(apiBaseURL: configuration.apiURL, userID: data.userID))
+    aiDataSharingConsent = consent
     let cacheScope = ChatCacheScope(
       apiBaseURL: configuration.apiURL, userID: data.userID, workspaceID: data.workspaceID)
     store = WorkspaceStore(
@@ -236,6 +237,7 @@ final class WorkspaceLifecycle {
       modelBootstrap: WorkspaceReadBootstrap(),
       projectBootstrap: WorkspaceReadBootstrap(),
       indicatorsBootstrap: WorkspaceReadBootstrap(),
+      sharesContent: { await consent.isGranted() },
       didRefreshReadState: { notifications.requestNotificationStateRefresh() })
   }
 

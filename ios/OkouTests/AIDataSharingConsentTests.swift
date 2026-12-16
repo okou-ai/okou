@@ -39,6 +39,52 @@ final class AIDataSharingConsentTests: XCTestCase {
     XCTAssertFalse(reopened)
   }
 
+  func testAnAccountThatAllowedSharingIsNotAskedAgain() async {
+    let allowed = consent(user: "user-a", directory: temporaryDirectory())
+    allowed.grant()
+    let shares = await AIDataSharingGate(consent: allowed).allows(asking: {
+      XCTFail("An account that allowed sharing must not be asked again")
+      return false
+    })
+    XCTAssertTrue(shares)
+  }
+
+  func testDontAllowSharesNothingAndTheNextAttemptAsksAgain() async {
+    let directory = temporaryDirectory()
+    let account = consent(user: "user-a", directory: directory)
+    let gate = AIDataSharingGate(consent: account)
+    let asked = expectation(description: "Each attempt after Don't Allow asks again")
+    asked.expectedFulfillmentCount = 2
+
+    let first = await gate.allows(asking: {
+      asked.fulfill()
+      return false
+    })
+    let second = await gate.allows(asking: {
+      asked.fulfill()
+      return false
+    })
+    XCTAssertFalse(first)
+    XCTAssertFalse(second)
+    await fulfillment(of: [asked], timeout: 1)
+    await account.close().value
+
+    let reopened = await consent(user: "user-a", directory: directory).isGranted()
+    XCTAssertFalse(reopened)
+  }
+
+  func testAllowSharesAndTheAccountKeepsTheAnswer() async {
+    let directory = temporaryDirectory()
+    let account = consent(user: "user-a", directory: directory)
+
+    let shares = await AIDataSharingGate(consent: account).allows(asking: { true })
+    XCTAssertTrue(shares)
+    await account.close().value
+
+    let reopened = await consent(user: "user-a", directory: directory).isGranted()
+    XCTAssertTrue(reopened)
+  }
+
   private func temporaryDirectory() -> URL {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     addTeardownBlock {

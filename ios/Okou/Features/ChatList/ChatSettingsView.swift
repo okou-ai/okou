@@ -37,7 +37,7 @@ struct ChatSettingsView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.aiDataSharingConsent) private var aiDataSharingConsent
+  @Environment(\.aiDataSharingGate) private var aiDataSharingGate
   @AppStorage(OkouAppearancePreference.storageKey) private var appearance =
     OkouAppearancePreference.system.rawValue
   @State private var signingOut = false
@@ -118,8 +118,8 @@ struct ChatSettingsView: View {
         StoreProvider(store.settingsResources.store) {
           SettingsModelsSection(models: store.modelStore)
         }
-        if let aiDataSharingConsent {
-          SettingsAIDataSharingSection(consent: aiDataSharingConsent)
+        if let consent = aiDataSharingGate.consent {
+          SettingsAIDataSharingSection(consent: consent)
         }
         Section {
           Link(destination: URL(string: "mailto:\(Self.supportEmail)")!) {
@@ -345,7 +345,7 @@ private struct SettingsAIDataSharingSection: View {
       // On, the switch says enough. Off, the note says what turning it on shares.
       if granted == false {
         Text(
-          "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, Anthropic, OpenAI, Google and fal.ai. Nothing is sent unless you allow it.",
+          "To reply and complete your tasks, Okou sends your messages, attachments, voice recordings and content from connected apps to third-party AI services: OpenRouter and the model providers it uses, fal.ai and the image model providers it uses, Anthropic, OpenAI, Google and Perplexity. Nothing is sent unless you allow it.",
           tableName: "AIDataSharing"
         )
         .okouSectionNote()

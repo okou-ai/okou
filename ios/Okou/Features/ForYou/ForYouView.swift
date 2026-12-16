@@ -10,6 +10,7 @@ import SwiftUI
 /// the deck into its place. Nothing pages to another card, so the reader settles each one in
 /// turn.
 struct ForYouView: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let workspace: WorkspaceStore
   let showChat: () -> Void
   let goBack: () -> Void
@@ -372,16 +373,22 @@ struct ForYouView: View {
         openSource: { id in run { await store.openSource(id) } },
         choose: { option in
           guard !store.busy else { return }
-          pendingOptionID = option.id
-          run {
-            defer { pendingOptionID = nil }
-            if await store.choose(card, option: option) { showChat() }
+          let choose = {
+            pendingOptionID = option.id
+            run {
+              defer { pendingOptionID = nil }
+              if await store.choose(card, option: option) { showChat() }
+            }
           }
+          // An option without a chat sends its draft; one with a chat only fills that composer.
+          if option.threadId == nil { requireAIDataSharing(choose) } else { choose() }
         })
     case .automation(let event):
       ForYouAutomationView(
         event: event, height: height,
-        enable: { run { await store.resolve(card, event: event, enable: true) } },
+        enable: {
+          requireAIDataSharing { run { await store.resolve(card, event: event, enable: true) } }
+        },
         dismiss: { run { await store.resolve(card, event: event, enable: false) } })
     case .creditExpiry(let event):
       ForYouCardLayout(height: height, spacing: OkouSpace.lg) {
