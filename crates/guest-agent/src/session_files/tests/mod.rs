@@ -124,6 +124,9 @@ fn observed_id_selects_raw_or_zstd_rollout_without_an_identity_file() {
 async fn packaged_codex_preserves_listing_and_readback() -> Result<(), Box<dyn std::error::Error>> {
     use crate::cli::codex_app_server::{CodexAppServerClient, CodexAppServerConfig};
     use api_contracts::generated::constants::runners::paths::CANONICAL_WORKING_DIR;
+    use tokio::time::{Duration, timeout};
+
+    const CLIENT_TIMEOUT: Duration = Duration::from_secs(5);
 
     async fn inspect(home: &Path) -> Result<(bool, Value), Box<dyn std::error::Error>> {
         let config = CodexAppServerConfig::new("/usr/bin/codex", home.join(".codex"))
@@ -192,12 +195,13 @@ async fn packaged_codex_preserves_listing_and_readback() -> Result<(), Box<dyn s
             let home = tempfile::tempdir()?;
             write(&home, &path, &bytes);
             let copy = source.copy_to(home.path(), out.path())?;
-            let original = inspect(home.path()).await?;
+            let original = timeout(CLIENT_TIMEOUT, inspect(home.path())).await??;
             if history == standard {
                 assert!(original.0);
                 assert_eq!(original.1[0]["items"][0]["content"][0]["text"], "hello");
             }
-            assert_eq!(inspect(copy.home.path()).await?, original);
+            let copied = timeout(CLIENT_TIMEOUT, inspect(copy.home.path())).await??;
+            assert_eq!(copied, original);
         }
     }
     Ok(())
