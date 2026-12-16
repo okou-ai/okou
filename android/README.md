@@ -406,7 +406,9 @@ reuse the local Gradle daemon and size the daemon heap to available host/cgroup 
 `-Dorg.gradle.jvmargs=...` argument to override it, and run `bash android/scripts/gradle.sh --stop`
 before switching to unrelated heavy toolchains in a small sandbox. CI passes `--no-daemon`
 explicitly with a 4 GiB workflow heap and also verifies generated palettes using the pinned
-Node and pnpm toolchain.
+Node and pnpm toolchain. The CI source checks job calls `check.sh` with `--app-lint-first`
+as its first argument and passes `--parallel` to Gradle. This lets Gradle schedule app lint
+dependencies alongside independent checks within the same two-worker limit.
 
 If no Android SDK is installed locally, do not install it just to run local checks: skip
 `check.sh`, Android Gradle verification tasks, and SDK-backed script tests such as

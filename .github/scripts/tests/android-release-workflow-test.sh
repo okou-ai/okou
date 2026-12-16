@@ -755,12 +755,12 @@ fi
     assert result.stdout.splitlines() == [
         'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
-        'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
+        ':app:lintDebug', 'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
         ':core:markdown:testDebugUnitTest', ':core:push:testDebugUnitTest',
         ':core:ui:testDebugUnitTest', ':app:testDebugUnitTest',
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:push:lintDebug', ':core:ui:lintDebug', ':app:lintDebug', ':app:assembleDebug',
-        '--no-daemon',
+        ':core:push:lintDebug', ':core:ui:lintDebug', ':app:assembleDebug',
+        '--no-daemon', '--parallel',
         '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
     ], result.stdout
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
