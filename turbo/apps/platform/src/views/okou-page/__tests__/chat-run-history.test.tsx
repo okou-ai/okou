@@ -848,6 +848,11 @@ test("wide chat follows the active plan and run files until the pane narrows or 
     return respond(200, {
       artifacts: [
         {
+          ...artifactSummary(crypto.randomUUID(), "file", "H08-refs.zip"),
+          sourceUrl: "/artifacts/abcdef1234.zip",
+          updatedAt: "2026-08-01T10:00:03Z",
+        },
+        {
           ...artifactSummary(crypto.randomUUID(), "file", "launch.xlsx"),
           updatedAt: "2026-08-01T10:00:03Z",
         },
@@ -869,7 +874,13 @@ test("wide chat follows the active plan and run files until the pane narrows or 
     await screen.findByRole("complementary", { name: "Run activity" }),
   );
   await rail.findByText("Collect launch data");
-  await rail.findByText("launch.xlsx");
+  const workbook = await rail.findByText("launch.xlsx");
+  expect(workbook.closest("button")).toBeInTheDocument();
+  const archive = await rail.findByText("H08-refs.zip");
+  expect(archive.closest("a")).toHaveAttribute(
+    "href",
+    "https://api.okou.ai/api/artifact-references/abcdef1234.zip/attachment",
+  );
   const send = await stream.promise;
   send({
     panel: {

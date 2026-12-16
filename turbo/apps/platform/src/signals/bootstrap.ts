@@ -1,3 +1,4 @@
+import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
 import { setupEmailConnectPage$ } from "./okou-page/email-connect-page.ts";
 import {
   captureFriendReferral$,
@@ -184,6 +185,11 @@ const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const ROUTE_CONFIG = [
+  {
+    path: ROUTES.attachmentDownload,
+    setup: setupAuthPageWrapper(setupAttachmentNavigation$),
+    analytics: false,
+  },
   {
     path: ROUTES.sharedArtifact,
     setup: setupPageWrapper(setupSharedArtifact$),

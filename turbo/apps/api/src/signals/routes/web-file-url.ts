@@ -1,3 +1,4 @@
+import { attachmentRedirect, resumeAttachment } from "./attachment-redirect";
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
@@ -67,16 +68,52 @@ const fileUrlInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const fileAuth = {
+  requireOrganization: false,
+  missingOrganizationStatus: 401,
+  requiredCapability: "file:read",
+} as const;
+
+const download$ = authRoute(
+  fileAuth,
+  command(async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(authContext$);
+    const { file_id: fileId } = get(queryOf(webFilesContract.attachment));
+    const file = await set(
+      uploadedArtifactObject$,
+      {
+        userId: auth.userId,
+        orgId: auth.orgId,
+        id: fileId,
+        resolvePrivateUrl: false,
+      },
+      signal,
+    );
+    if (!file) {
+      return notFound("File not found");
+    }
+    const url = await set(resolveArtifactDownloadUrl$, file, signal);
+    signal.throwIfAborted();
+    return attachmentRedirect(url);
+  }),
+);
+
 export const webFileUrlRoutes: readonly RouteEntry[] = [
   {
+    route: webFilesContract.attachment,
+    handler: command(async ({ get, set }, signal: AbortSignal) => {
+      const result = await set(download$, signal);
+      if (result.status === 401) {
+        return resumeAttachment(
+          "upload",
+          get(queryOf(webFilesContract.attachment)).file_id,
+        );
+      }
+      return result;
+    }),
+  },
+  {
     route: webFilesContract.fileUrl,
-    handler: authRoute(
-      {
-        requireOrganization: false,
-        missingOrganizationStatus: 401,
-        requiredCapability: "file:read",
-      },
-      fileUrlInner$,
-    ),
+    handler: authRoute(fileAuth, fileUrlInner$),
   },
 ];

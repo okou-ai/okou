@@ -429,8 +429,7 @@ test("artifact-download-type-005 the direct download classifies the resolved wor
     "forecast.bin",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   );
-  const sink = context.mocks.posthog(),
-    browser = context.mocks.browser.blobDownload();
+  const sink = context.mocks.posthog();
   serveReference(context, file);
   await conversation(context, {
     chatEvents: [assistantRow("[forecast.bin](" + file.path + ")")],
@@ -443,11 +442,6 @@ test("artifact-download-type-005 the direct download classifies the resolved wor
     ],
   });
   click(await findAction("link", "forecast.bin"));
-  await waitFor(() => {
-    return expect(browser.downloads).toStrictEqual([
-      { url: file.url, filename: file.filename, blob: null },
-    ]);
-  });
   expect(sink.events).toContainEqual(
     expect.objectContaining({
       name: "artifact_action_clicked",
