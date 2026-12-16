@@ -188,7 +188,8 @@ internal class LocalFileViewerTest {
                 },
             ) { _, _ ->
                 compose.onNodeWithContentDescription("demo.mp4").performClick()
-                compose.waitUntilExactlyOneExists(hasTestTag("artifact_video_controls"), 5_000)
+                compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 5_000)
+                compose.onNodeWithTag("artifact_video_controls").assertIsDisplayed()
                 compose
                     .onNodeWithTag("artifact_video_play_overlay", useUnmergedTree = true)
                     .assertIsDisplayed()

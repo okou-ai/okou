@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.core.ui.R as UiR
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -145,7 +146,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasContentDescription(expandLabel), 10_000)
             compose.onNodeWithTag("chat_list").assertIsDisplayed()
 
-            compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
+            compose.onNodeWithContentDescription(app.getString(UiR.string.back)).performClick()
             compose.waitUntil(10_000) {
                 compose
                     .onAllNodes(hasTestTag("artifact_preview_title"))
