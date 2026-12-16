@@ -11,12 +11,10 @@ from typing import NamedTuple
 from mitmproxy import http
 
 import billing_body
-import body_decoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import matching
 import request_streaming
-import stream_capture
 from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
 from logging_utils import log_proxy_entry
 from runtime_url_parsing import runtime_url_path
@@ -42,7 +40,6 @@ from .x_resources import resource_event
 from .x_response_inspection import (
     as_non_negative_response_count,
     is_stream_path,
-    parse_json_response_fields_from_body,
 )
 from .x_response_inspection import (
     create_response_parser as create_x_response_parser,
@@ -343,69 +340,15 @@ def _parse_request_query_fallback_hints(original_url: str, *, original_path: str
     return {"request_ids_count": ids_count or None, "max_results": max_results}
 
 
-def _parse_response_metadata(flow: http.HTTPFlow) -> dict:
-    """Extract billing-relevant fields from an X API response body.
+def _response_metadata(flow: http.HTTPFlow) -> dict:
+    """Read X parser observations for the terminal usage report.
 
-    Returns a dict with at least ``body_parsed`` and ``body_truncated``
-    markers, plus optional fields when the JSON is parseable:
-
-      - ``response_data_count``: int — ``len(data)`` for a list payload,
-        ``1`` for a single object payload.
-      - ``response_includes``: dict[str, int] — counts per ``includes.<key>``.
-      - ``response_result_count``: int — ``meta.result_count`` from search
-        / paginated endpoints.
-      - ``response_total_tweet_count``: int — ``meta.total_tweet_count``
-        from ``/2/tweets/counts/*`` endpoints, where ``data`` carries time
-        buckets, not tweets.
-
-    For X NDJSON streaming endpoints with a configured parser, the shared
-    response streaming wrapper feeds an incremental parser that populates
-    ``flow.metadata[metadata_keys.X_NDJSON_STATE]`` as response bytes arrive.
-    When that state is present we return its accumulated counters directly
-    (``body_format: "ndjson"``) and skip the legacy buffered fallback, since
-    forensic stream buffers are capped at ``STREAM_BUFFER_LIMIT`` and don't
-    contain the full response. For streams, ``body_truncated`` is always
-    ``False`` because NDJSON billing does not parse from that capped capture
-    buffer; decoder/parser completeness is reported separately from forensic
-    buffer truncation.
-
-    Ordinary X JSON responses handled by the incremental decoder/parser path
-    publish ``flow.metadata[metadata_keys.X_JSON_STATE]`` at normal response
-    finalization. When present, that state is authoritative over the capped
-    forensic buffer and buffered fallback because this path is fed decoded
-    response chunks independently of that buffer. Its
-    ``body_truncated=False`` therefore means billing inspection was not capped
-    by the forensic buffer; it does not mean the optional forensic capture
-    retained the full response. Parser and decoder failures are reported
-    separately through ``parse_error``.
-
-    Only when neither incremental state is present does the buffered JSON
-    fallback parse the captured response stream body. On that path,
-    ``body_truncated`` retains the capture owner's truncation flag because the
-    capped buffer is the billing input. Buffered fallback failures (truncated
-    buffer, malformed JSON, unexpected shape) leave ``body_parsed=False`` and
-    emit no count fields, so analysis can distinguish "field absent in
-    response" from "we couldn't parse it". NDJSON stream parser failures are
-    reported through ``ndjson_lines_failed``.
-
-    Focused coverage is
-    ``test_forensic_buffer_truncation_does_not_stop_x_json_parser`` for complete
-    incremental state after capture truncation,
-    ``test_response_logs_x_json_parse_error_after_forensic_buffer_truncates``
-    for incremental parse-error state after capture truncation, and
-    ``test_truncated_buffer_with_no_hints_skips_billing`` for the buffered
-    fallback branch.
+    Streamed JSON and bounded zstd inspection both publish finalized JSON state.
+    Only buffered inspection can lose billing input to capture truncation.
+    Without parser state, leave the body unparsed so the usual request hints
+    and visibility diagnostics apply independently of diagnostic capture.
     """
     result: dict = {"body_parsed": False, "body_truncated": False}
-
-    # Streaming branch: NDJSON parser accumulated counts in flow.metadata
-    # during response chunks.  Use those directly — the stream_buffer is
-    # intentionally tiny (64 KB) for streams and does NOT hold the body.
-    #
-    # Keep body_truncated False: the capture truncation flag reflects only
-    # the forensic cap, while NDJSON billing uses parser state instead of
-    # the retained bytes. Reporting body_truncated=True here
-    # would misleadingly tie billing reliability to capture truncation.
     ndjson_state = flow.metadata.get(metadata_keys.X_NDJSON_STATE)
     if ndjson_state is not None:
         result["body_parsed"] = True
@@ -422,26 +365,7 @@ def _parse_response_metadata(flow: http.HTTPFlow) -> dict:
 
     json_state = flow.metadata.get(metadata_keys.X_JSON_STATE)
     if isinstance(json_state, dict):
-        return {**result, **json_state}
-
-    captured_body = stream_capture.captured_response_stream_body(flow)
-    if captured_body is None:
-        return result
-    result["body_truncated"] = captured_body.truncated
-    if not flow.response:
-        return result
-    body, decode_error = body_decoding.decode_captured_json_usage_body(
-        captured_body, flow.response.headers
-    )
-    if decode_error is not None:
-        result["parse_error"] = decode_error
-        return result
-    fields = parse_json_response_fields_from_body(body)
-    if fields is None:
-        return result
-
-    result["body_parsed"] = True
-    result.update(fields)
+        result.update(json_state)
     return result
 
 
@@ -716,7 +640,7 @@ def _report_usage(
     if original_path is None:
         original_path = runtime_url_path(original_url)
     is_count_endpoint = original_path in _COUNT_ENDPOINTS
-    resp_meta = response if response is not None else _parse_response_metadata(flow)
+    resp_meta = response if response is not None else _response_metadata(flow)
     # Query-derived request hints are not general request metadata.  They are
     # merged only when billing lost response visibility for a non-count GET.
     req_meta = (
