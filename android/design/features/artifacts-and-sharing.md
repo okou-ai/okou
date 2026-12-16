@@ -177,6 +177,20 @@ the end of a long file. Preserve expanded diagrams and the reading position
 when a document leaves the neighboring pages and loads again. Show local
 times on the first layout so they do not move the opener after Back.
 
+When `markdownHtmlPreview` is enabled for the workspace, render closed
+`html-preview` fences in workspace Markdown reports (catalog, search, chat
+resources, inline message previews and linked document overlays) using the
+conversation static HTML preview engine, resolving authorized managed images
+under the document's inline image scope. Defer WebView startup, image loading
+and mounting until a block is visible on the active resumed page and neither
+vertical scrolling nor horizontal paging is in progress, while keeping matching
+placeholder or cached height geometry on passive neighbor pages and Back
+underlays. Retain measured heights across overlay returns, pager eviction and
+document revisits at the same revision, width, scale and theme ink. Keep
+unclosed fences, ordinary `html` blocks, unsent local Markdown drafts, disabled
+previews and unavailable or failed previews readable as standard code cards,
+falling back immediately when the switch turns off.
+
 Browse inline images and videos together in document order, excluding
 media with an active outer link. Full Code, Mermaid diagrams, inline media
 galleries and linked artifacts open in a single terminal overlay level without

@@ -362,15 +362,17 @@ private fun RestoreMarkdownFocus(
                 onRestoreLinkReply?.invoke()
         }
     }
+    val htmlPreviewActive = LocalHtmlViewport.current != null
     val returningCode =
         code?.reader?.returning?.target?.takeIf {
             it.messageId == code.messageId && it.bodyIndex == code.index
         }
     if (code != null && returningCode != null) {
-        LaunchedEffect(returningCode, blocks) {
+        LaunchedEffect(returningCode, blocks, htmlPreviewActive) {
             val restored = blocks.codeAt(returningCode.path)
             if (
                 restored == null ||
+                    (restored.htmlPreview && htmlPreviewActive) ||
                     restored.source.lineCount <= ConversationCodePreviewLines ||
                     code.reader.open == null
             ) {
@@ -422,6 +424,7 @@ private fun HistoryMarkdownBlocks(
     messageBlock: String = focusPrefix,
     code: ConversationCodeBody? = null,
     parentHighlighted: Boolean = false,
+    htmlBlockScope: String = messageBlock,
 ) {
     val showCards = artifacts != null && !compactReply
     val showInlineImages = artifacts?.images != null
@@ -465,7 +468,7 @@ private fun HistoryMarkdownBlocks(
                     if (block.htmlPreview)
                         ConversationHtmlPreview(
                             block.source,
-                            "$messageBlock/$blockPath",
+                            "$htmlBlockScope/$blockPath",
                             artifacts,
                             blockModifier,
                             source,
@@ -499,6 +502,7 @@ private fun HistoryMarkdownBlocks(
                             messageBlock,
                             code,
                             blockHighlighted,
+                            htmlBlockScope,
                         )
                     } else {
                         val borderColor =
@@ -539,6 +543,7 @@ private fun HistoryMarkdownBlocks(
                                     messageBlock = messageBlock,
                                     code = code,
                                     parentHighlighted = blockHighlighted,
+                                    htmlBlockScope = htmlBlockScope,
                                 )
                             }
                         }
@@ -653,6 +658,7 @@ private fun HistoryMarkdownBlocks(
                                     messageBlock = messageBlock,
                                     code = code,
                                     parentHighlighted = blockHighlighted,
+                                    htmlBlockScope = htmlBlockScope,
                                 )
                             }
                         }
@@ -1235,6 +1241,15 @@ private fun List<HistoryMarkdownBlock>.codeAt(path: String): HistoryMarkdownBloc
     }
 }
 
+private fun List<HistoryMarkdownBlock>.hasHtmlPreview(): Boolean = any { block ->
+    when (block) {
+        is HistoryMarkdownBlock.Code -> block.htmlPreview
+        is HistoryMarkdownBlock.Quote -> block.blocks.hasHtmlPreview()
+        is HistoryMarkdownBlock.ListItems -> block.items.any { it.blocks.hasHtmlPreview() }
+        else -> false
+    }
+}
+
 private fun HistoryMarkdownBlock.indexedImages(
     path: String,
 ): Sequence<Pair<String, MarkdownImage>> =
@@ -1561,6 +1576,7 @@ private fun historyMarkdownBlocks(
     actionContext: ConversationActionContext? = null,
     readOnlyImageLabel: String? = null,
     timeFormat: MarkdownTimeFormat? = null,
+    htmlPreview: Boolean = actionContext?.htmlPreviewEnabled == true,
 ): List<HistoryMarkdownBlock> {
     val needsCodeSpans =
         showCode && ("~~~" in source || "```" in source || "    " in source || '\t' in source)
@@ -1591,6 +1607,7 @@ private fun historyMarkdownBlocks(
                 requireUrlTerminator,
                 actionContext,
                 readOnlyImageLabel,
+                htmlPreview,
             )
         }
         .toList()
@@ -1604,6 +1621,7 @@ private fun Node.historyMarkdownBlock(
     requireUrlTerminator: Boolean,
     actionContext: ConversationActionContext?,
     readOnlyImageLabel: String?,
+    htmlPreview: Boolean = actionContext?.htmlPreviewEnabled == true,
 ): HistoryMarkdownBlock {
     if (this is FencedCodeBlock || this is IndentedCodeBlock) {
         if (this is FencedCodeBlock && isMathFence()) {
@@ -1617,9 +1635,10 @@ private fun Node.historyMarkdownBlock(
         // An open fence is a placeholder only in the transient assistant message.
         if (
             this is FencedCodeBlock &&
-                actionContext?.htmlPreviewEnabled == true &&
+                htmlPreview &&
                 info?.trim() == "html-preview" &&
-                (closingFenceLength != null || requireUrlTerminator)
+                (closingFenceLength != null || requireUrlTerminator) &&
+                (literal.isNotEmpty() || closingFenceLength == null)
         ) {
             val source =
                 reply.lineEndings?.let { conversationCodeSource(it.value) }
@@ -1650,6 +1669,7 @@ private fun Node.historyMarkdownBlock(
                             requireUrlTerminator,
                             actionContext,
                             readOnlyImageLabel,
+                            htmlPreview,
                         )
                     }
                     .toList(),
@@ -1694,6 +1714,7 @@ private fun Node.historyMarkdownBlock(
                                         requireUrlTerminator,
                                         actionContext,
                                         readOnlyImageLabel,
+                                        htmlPreview,
                                     )
                                 }
                                 .toList(),
@@ -2200,6 +2221,7 @@ internal class ArtifactMarkdownDocument(
             inlineImages = inlineImages,
             showCode = true,
             timeFormat = format,
+            htmlPreview = inlineImages,
         )
 
     // Restore the scroll offset against the localized text on the first measure.
@@ -2212,6 +2234,7 @@ internal class ArtifactMarkdownDocument(
     // A linked image is still loaded inline even though it has no gallery entry.
     val hasInlineMedia =
         images.isNotEmpty() || blocks.galleryInserts().any { it.second is MarkdownImage }
+    val hasHtmlPreviews = blocks.hasHtmlPreview()
 
     fun codeAt(target: ConversationCodeTarget) = blocks.codeAt(target.path)?.source
 
@@ -2257,6 +2280,7 @@ internal class ArtifactMarkdownDocument(
                 modifier = Modifier.fillMaxWidth(),
                 links = links,
                 code = code,
+                htmlBlockScope = "document/${revision.hex()}",
             )
         }
     }
