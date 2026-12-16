@@ -1439,6 +1439,48 @@ export const workflowChatThreadResponseSchema = object({
 const workflowIdParams = object({ workflowId: uuid() });
 
 export const workflowsCollectionContract = c.router({
+  ownedSummaries: {
+    method: "GET",
+    path: "/api/workflows/owned-summaries",
+    headers: authHeadersSchema,
+    query: object({
+      id: uuid().optional(),
+      q: string().trim().max(100).optional(),
+      limit: string()
+        .regex(/^(?:[1-9]|[1-4][0-9]|50)$/u)
+        .optional(),
+      cursor: uuid().optional(),
+    })
+      .strict()
+      .refine(({ id, q, cursor, limit }) => {
+        return !id || (q === undefined && !cursor && !limit);
+      }),
+    responses: {
+      200: object({
+        items: array(
+          object({
+            id: uuid(),
+            title: string(),
+            description: string().nullable(),
+            updatedAt: iso.datetime(),
+            hasRecap: boolean(),
+            recap: object({
+              steps: array(object({ title: string() })),
+              outputs: array(string()),
+            })
+              .nullable()
+              .optional(),
+          }),
+        ),
+        nextCursor: uuid().nullable(),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Search summaries owned by the current workspace member",
+  },
   list: {
     method: "GET",
     path: "/api/workflows",

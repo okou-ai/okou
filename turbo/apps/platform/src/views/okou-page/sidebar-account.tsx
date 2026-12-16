@@ -65,6 +65,7 @@ import { ThumbnailPlaceholder, UserAvatar } from "../components/avatar.tsx";
 import { i18n } from "../../i18n/index.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
 import { SidebarSubscriptionUsage } from "./sidebar-subscription-entry.tsx";
+import { EmbeddedGuide } from "./embedded-guide.tsx";
 import { AccountHelpMenu } from "./account-help-menu.tsx";
 import { SubscriptionLinkingMenuItem } from "./subscription-linking.tsx";
 import { subscriptionLinkingEnabled$ } from "../../signals/okou-page/subscription-linking.ts";
@@ -819,6 +820,7 @@ export function AccountDropdown({
 
   return (
     <>
+      <EmbeddedGuide />
       {showSubscriptionEntry && (
         <SidebarSubscriptionUsage resetPending={resetAction.actionPending} />
       )}
