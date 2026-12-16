@@ -16,7 +16,7 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { command, computed, type Computed } from "ccstate";
-import { and, asc, eq, exists, gt, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, exists, gt, isNull, or } from "drizzle-orm";
 import { object, uuid } from "zod";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
@@ -188,13 +188,17 @@ const customPermissionNames$ = command(
   },
 );
 
-const builtinPermissionNames$ = command(
+interface PermissionRules {
+  presets: ReadonlySet<string> | undefined;
+  canEditPersonal?: (name: string) => boolean;
+}
+
+const builtinPermissionRules$ = command(
   async (
     { get },
     owner: ConnectorAccessOwner,
-    apply: ApplyConnectorPermissions,
     signal: AbortSignal,
-  ) => {
+  ): Promise<PermissionRules | undefined> => {
     if (owner.target.kind !== "builtin") {
       return undefined;
     }
@@ -219,16 +223,18 @@ const builtinPermissionNames$ = command(
       return undefined;
     }
     if (firewall.kind === "none") {
-      return new Set([UNKNOWN_PERMISSION_GRANT]);
+      return { presets: new Set([UNKNOWN_PERMISSION_GRANT]) };
     }
     if (firewall.kind !== "mcp") {
-      return new Set(
-        deriveConnectorCatalogFirewallPermissions(firewall.config.apis)
-          .map(({ name }) => {
-            return name;
-          })
-          .concat(UNKNOWN_PERMISSION_GRANT),
-      );
+      return {
+        presets: new Set(
+          deriveConnectorCatalogFirewallPermissions(firewall.config.apis)
+            .map(({ name }) => {
+              return name;
+            })
+            .concat(UNKNOWN_PERMISSION_GRANT),
+        ),
+      };
     }
     const names = new Set(
       eligiblePresets(slug, firewall).map(([name]) => {
@@ -239,31 +245,15 @@ const builtinPermissionNames$ = command(
     if (firewall.http) {
       names.add(UNKNOWN_PERMISSION_GRANT);
     }
-    // Only a confirmed request can introduce a custom name. A reset removes
-    // that name from both the editor and the set of editable permissions.
-    const custom = apply.grants.flatMap(({ permission }) => {
-      return names.has(permission) ||
-        permission === UNKNOWN_PERMISSION_GRANT ||
-        Object.hasOwn(firewall.permissions, permission)
-        ? []
-        : [permission];
-    });
-    if (custom.length) {
-      const existing = await db
-        .select({ name: connectorPermissionGrants.permission })
-        .from(connectorPermissionGrants)
-        .where(
-          and(
-            connectorPermissionGrantOwner(owner),
-            inArray(connectorPermissionGrants.permission, custom),
-          ),
+    return {
+      presets: names,
+      canEditPersonal(name) {
+        return (
+          name !== UNKNOWN_PERMISSION_GRANT &&
+          !Object.hasOwn(firewall.permissions, name)
         );
-      signal.throwIfAborted();
-      for (const { name } of existing) {
-        names.add(name);
-      }
-    }
-    return names;
+      },
+    };
   },
 );
 
@@ -284,25 +274,37 @@ export const applyConnectorPermissions$ = command(
     if (!account) {
       return "not_found" as const;
     }
+    const personal = new Set<string>();
     if (apply.grants.length) {
-      const names =
+      const rules: PermissionRules | undefined =
         owner.target.kind === "builtin"
-          ? await set(builtinPermissionNames$, owner, apply, signal)
-          : await set(customPermissionNames$, owner, signal);
+          ? await set(builtinPermissionRules$, owner, signal)
+          : { presets: await set(customPermissionNames$, owner, signal) };
       signal.throwIfAborted();
-      if (
-        apply.grants.some(({ permission }) => {
-          return !names?.has(permission);
-        })
-      ) {
-        return "Unknown connector permission";
+      for (const { permission } of apply.grants) {
+        if (rules?.presets?.has(permission)) {
+          continue;
+        }
+        if (!rules?.canEditPersonal?.(permission)) {
+          return "Unknown connector permission";
+        }
+        personal.add(permission);
       }
     }
     const rows = parseRawRows(
       object({ id: uuid() }),
-      await db.execute(connectorPermissionMutationSql(owner, apply, nowDate())),
+      await db.execute(
+        connectorPermissionMutationSql(
+          owner,
+          { ...apply, personal },
+          nowDate(),
+        ),
+      ),
     );
     signal.throwIfAborted();
+    if (rows.length === 0 && personal.size) {
+      return "Unknown connector permission";
+    }
     return rows.length > 0 ? ("updated" as const) : ("not_found" as const);
   },
 );

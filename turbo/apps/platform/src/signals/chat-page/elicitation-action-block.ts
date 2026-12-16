@@ -269,7 +269,9 @@ function createElicitationCallbackSignals(descriptor: ElicitationForm) {
         }
       }
       if (form.source === "okou" && result.action === "accept") {
-        await set(reverify$, signal);
+        if (!(await set(reverify$, signal))) {
+          return null;
+        }
         signal.throwIfAborted();
       }
       set(answerUnconfirmed$, true);

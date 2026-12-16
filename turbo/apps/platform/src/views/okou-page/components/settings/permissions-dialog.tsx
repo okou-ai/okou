@@ -1,6 +1,11 @@
 import { LoadingSkeleton } from "../../../components/loading-skeleton.tsx";
 import { useTranslation } from "react-i18next";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import {
+  useGet,
+  useLastLoadable,
+  useLoadableState,
+  useSet,
+} from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
   Dialog,
@@ -23,7 +28,6 @@ import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts
 import { groupFirewallMetadataPermissionsByCategory } from "@okouai/connectors/firewall-metadata/policy";
 import {
   UNKNOWN_PERMISSION_GRANT,
-  type FirewallPolicies,
   type FirewallPolicyValue,
 } from "@okouai/connectors/firewall-contracts";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
@@ -34,12 +38,9 @@ import type {
 import { ConnectorIcon } from "./connector-icons.tsx";
 import {
   createPermissionDraftContext,
-  explicitGrantStateKey,
   hasAnyPermissionDraftChange,
   hasPermissionDraftResetPersistedEffect,
   isPermissionDraftPristine,
-  permissionDraftInitialPolicyKey,
-  permissionDraftMetadataKey,
   resolvePermissionDraftExpiration,
   resolvePermissionDraftGroupConfiguration,
   resolvePermissionDraftListPolicy,
@@ -60,7 +61,10 @@ import {
   togglePermissionDrawerGroup$,
   editPermissionDrawerDraft$,
 } from "../../../../signals/okou-page/settings/permissions-dialog.ts";
-import type { PermissionDrawerSession } from "../../../../signals/okou-page/settings/permission-drawer-session.ts";
+import type {
+  PermissionDrawerSession,
+  PermissionDrawerSnapshot,
+} from "../../../../signals/okou-page/settings/permission-drawer-session.ts";
 import { activeUserPermissionGrantSnapshot } from "../../../../signals/user-permission-grants.ts";
 import type { PermissionPolicy } from "../../../../signals/okou-page/settings/permissions.ts";
 import { ChevronRight, Clock, ChevronDown, Search, X } from "lucide-react";
@@ -87,11 +91,6 @@ interface PermissionsDrawerProps {
   connectorLabel: string;
   /** Owns the grants the drawer edits, their save, and the drawer's close. */
   session: PermissionDrawerSession;
-}
-
-interface InitialPermissionDrawerState {
-  readonly explicitGrants: Map<string, PlatformUserPermissionGrant>;
-  readonly initialPolicyKey: string;
 }
 
 const PERMISSION_PAGE_SIZE = 100;
@@ -154,26 +153,6 @@ function filterPermissionsForSearch(
         false)
     );
   });
-}
-
-function buildInitialPermissionDrawerState(args: {
-  readonly scopeKey: string;
-  readonly connectorSlug: ConnectorSlug;
-  readonly metadata: PlatformConnectorPermissionMetadata;
-  readonly initialPolicies: FirewallPolicies;
-  readonly initialGrants: readonly PlatformUserPermissionGrant[];
-}): InitialPermissionDrawerState {
-  const explicitGrants = new Map<string, PlatformUserPermissionGrant>();
-  for (const grant of args.initialGrants) {
-    if (grant.connectorSlug === args.connectorSlug) {
-      explicitGrants.set(grant.permission, grant);
-    }
-  }
-  const context = createPermissionDraftContext(args);
-  return {
-    explicitGrants,
-    initialPolicyKey: `${args.scopeKey}\u0000${args.connectorSlug}\u0000${permissionDraftMetadataKey(args.metadata)}\u0000${permissionDraftInitialPolicyKey(context)}\u0000${explicitGrantStateKey(explicitGrants)}`,
-  };
 }
 
 function compactGrantExpirationText(expiresAt: string | null): string | null {
@@ -416,7 +395,7 @@ function PermissionGroupHeader({
   readOnly,
   saving,
 }: {
-  stateKey: string;
+  stateKey: PermissionDrawerSnapshot;
   context: PermissionDraftContext;
   draft: PermissionDraftIntent;
   category: string;
@@ -504,7 +483,7 @@ function PermissionRow({
   readOnly,
   saving,
 }: {
-  stateKey: string;
+  stateKey: PermissionDrawerSnapshot;
   context: PermissionDraftContext;
   draft: PermissionDraftIntent;
   permission: ConnectorPermission;
@@ -604,7 +583,7 @@ function PermissionRowSlice({
   saving,
   indent,
 }: {
-  stateKey: string;
+  stateKey: PermissionDrawerSnapshot;
   listKey: string;
   context: PermissionDraftContext;
   draft: PermissionDraftIntent;
@@ -703,7 +682,7 @@ function PermissionsSearchBar({
   draft,
   permissions,
 }: {
-  stateKey: string;
+  stateKey: PermissionDrawerSnapshot;
   search: string;
   scrolled: boolean;
   showSelectAll: boolean;
@@ -802,7 +781,7 @@ function UnknownEndpointsToggle({
   readOnly,
   saving,
 }: {
-  stateKey: string;
+  stateKey: PermissionDrawerSnapshot;
   context: PermissionDraftContext;
   draft: PermissionDraftIntent;
   explicitGrants: Map<string, PlatformUserPermissionGrant>;
@@ -937,7 +916,7 @@ function PermissionsScrollList({
   saving,
   search,
 }: {
-  stateKey: string;
+  stateKey: PermissionDrawerSnapshot;
   context: PermissionDraftContext;
   draft: PermissionDraftIntent;
   displayedGroups:
@@ -1024,18 +1003,21 @@ function PermissionsScrollList({
 
 function LoadedPermissionsDrawerContent({
   session,
-  initialPolicies,
-  readOnly,
-  metadata,
-  initialState,
+  stateKey,
 }: {
   readonly session: PermissionDrawerSession;
-  readonly initialPolicies: FirewallPolicies;
-  readonly readOnly: boolean;
-  readonly metadata: PlatformConnectorPermissionMetadata;
-  readonly initialState: InitialPermissionDrawerState;
+  readonly stateKey: PermissionDrawerSnapshot;
 }) {
-  const { explicitGrants, initialPolicyKey: stateKey } = initialState;
+  const { metadata, grants } = stateKey;
+  const snapshot = activeUserPermissionGrantSnapshot(grants ?? []);
+  const initialPolicies = snapshot.policies ?? {};
+  const explicitGrants = new Map(
+    snapshot.grants.map((grant) => {
+      return [grant.permission, grant];
+    }),
+  );
+  const readOnly = grants === null;
+  const refreshing = useLoadableState(session.snapshot$) === "loading";
   const uiState = permissionDrawerUiStateForKey(
     useGet(permissionDrawerUiState$),
     stateKey,
@@ -1047,6 +1029,7 @@ function LoadedPermissionsDrawerContent({
   const context = createPermissionDraftContext({ metadata, initialPolicies });
   const { draft, scrolled, expandedGroups, visibleCounts, search } = uiState;
   const saving = applyLoadable.state === "loading";
+  const busy = saving || refreshing;
 
   const effectiveExplicitGrants = draft.resetPending
     ? new Map<string, PlatformUserPermissionGrant>()
@@ -1075,7 +1058,7 @@ function LoadedPermissionsDrawerContent({
           scrolled={scrolled}
           showSelectAll={!groups && !searchActive}
           readOnly={readOnly}
-          saving={saving}
+          saving={busy}
           context={context}
           draft={draft}
           permissions={permissions}
@@ -1090,7 +1073,7 @@ function LoadedPermissionsDrawerContent({
           visibleCounts={visibleCounts}
           explicitGrants={effectiveExplicitGrants}
           readOnly={readOnly}
-          saving={saving}
+          saving={busy}
           search={search}
         />
         {context.supportsUnknownEndpoints && (
@@ -1100,18 +1083,16 @@ function LoadedPermissionsDrawerContent({
             draft={draft}
             explicitGrants={effectiveExplicitGrants}
             readOnly={readOnly}
-            saving={saving}
+            saving={busy}
           />
         )}
       </div>
 
       <PermissionsDrawerFooter
         readOnly={readOnly}
-        resetAvailable={resetAvailable}
+        resetAvailable={resetAvailable && !refreshing}
         saving={saving}
-        canApply={
-          metadata.permissionCount > 0 && !saving && hasPermissionChanges
-        }
+        canApply={metadata.permissionCount > 0 && !busy && hasPermissionChanges}
         onReset={() => {
           editDraft(stateKey, { kind: "restore-connector" });
         }}
@@ -1119,9 +1100,9 @@ function LoadedPermissionsDrawerContent({
           dismissDrawer(session);
         }}
         onApply={() => {
-          if (!saving) {
+          if (!busy) {
             detach(
-              applyDrawer(session, stateKey, metadata, pageSignal),
+              applyDrawer(session, stateKey, pageSignal),
               Reason.DomCallback,
             );
           }
@@ -1139,34 +1120,11 @@ function PermissionsContent({
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const metadataLoadable = useLoadable(props.session.metadata$);
-  // The drawer edits the grants it shows, so it opens only on loaded ones.
-  const grantsLoadable = useLoadable(props.session.grants$);
-  const loadedMetadata =
-    metadataLoadable.state === "hasData" ? metadataLoadable.data : null;
-  const loadedGrants =
-    grantsLoadable.state === "hasData" ? grantsLoadable.data : undefined;
-  // `null` grants: the owner has nothing to edit, so the rules are read-only.
-  const snapshot =
-    loadedGrants === undefined
-      ? null
-      : activeUserPermissionGrantSnapshot(loadedGrants ?? []);
-  const readOnly = loadedGrants === null;
-  const initialPolicies = snapshot?.policies ?? {};
-  const loadedInitialState =
-    loadedMetadata && snapshot
-      ? buildInitialPermissionDrawerState({
-          scopeKey: props.scopeKey,
-          connectorSlug: props.connectorSlug,
-          metadata: loadedMetadata,
-          initialPolicies,
-          initialGrants: snapshot.grants,
-        })
-      : null;
-  const loading =
-    metadataLoadable.state === "loading" || grantsLoadable.state === "loading";
+  const catalog = useLastLoadable(props.session.snapshot$);
+  const snapshot = catalog.state === "hasData" ? catalog.data : null;
+  const loading = catalog.state === "loading";
   const message =
-    metadataLoadable.state === "hasError" || grantsLoadable.state === "hasError"
+    catalog.state === "hasError"
       ? t(($) => {
           return $.connectors.permissions.loadError;
         })
@@ -1180,18 +1138,14 @@ function PermissionsContent({
   return (
     <>
       <PermissionsDrawerHeader
-        icon={loadedMetadata?.icon}
+        icon={snapshot?.metadata.icon}
         connectorLabel={props.connectorLabel}
       />
 
-      {loadedMetadata && loadedInitialState ? (
+      {snapshot ? (
         <LoadedPermissionsDrawerContent
-          key={loadedInitialState.initialPolicyKey}
           session={props.session}
-          initialPolicies={initialPolicies}
-          readOnly={readOnly}
-          metadata={loadedMetadata}
-          initialState={loadedInitialState}
+          stateKey={snapshot}
         />
       ) : (
         <>
@@ -1210,13 +1164,9 @@ function PermissionsContent({
 
           <DialogFooter>
             <Button variant="outline" onClick={onClose}>
-              {readOnly
-                ? t(($) => {
-                    return $.connectors.actions.close;
-                  })
-                : t(($) => {
-                    return $.connectors.actions.cancel;
-                  })}
+              {t(($) => {
+                return $.connectors.actions.cancel;
+              })}
             </Button>
           </DialogFooter>
         </>
@@ -1246,7 +1196,11 @@ export function PermissionsDialog(props: PermissionsDrawerProps) {
         height={720}
         contentClassName="flex flex-col overflow-hidden"
       >
-        <PermissionsContent props={props} onClose={handleClose} />
+        <PermissionsContent
+          key={props.scopeKey}
+          props={props}
+          onClose={handleClose}
+        />
       </DialogContent>
     </Dialog>
   );

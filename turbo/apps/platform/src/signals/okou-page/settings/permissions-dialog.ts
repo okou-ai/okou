@@ -1,7 +1,16 @@
 import { command, computed, state } from "ccstate";
-import { activeUserPermissionGrantSnapshot } from "../../user-permission-grants.ts";
+import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
+import {
+  UNKNOWN_PERMISSION_GRANT,
+  type FirewallPolicyValue,
+} from "@okouai/connectors/firewall-contracts";
+import { connectorPermissionDraftChanges } from "./permission-grant-save.ts";
+import {
+  activeUserPermissionGrantSnapshot,
+  supportsUnknownEndpoints,
+} from "../../user-permission-grants.ts";
 import type {
-  PermissionDrawerChanges,
+  PermissionDrawerSnapshot,
   PermissionDrawerSession,
 } from "./permission-drawer-session.ts";
 import {
@@ -19,7 +28,7 @@ import {
 } from "./permission-draft-intent.ts";
 
 interface PermissionDrawerUiState {
-  readonly key: string | null;
+  readonly key: PermissionDrawerSnapshot | null;
   readonly draft: PermissionDraftIntent;
   readonly expandedGroups: ReadonlySet<string>;
   readonly visibleCounts: Readonly<Record<string, number>>;
@@ -33,7 +42,7 @@ interface InitialPermissionDrawerUiState {
 }
 
 function emptyPermissionDrawerUiState(
-  key: string | null,
+  key: PermissionDrawerSnapshot | null,
   initial?: InitialPermissionDrawerUiState,
 ): PermissionDrawerUiState {
   return {
@@ -48,7 +57,7 @@ function emptyPermissionDrawerUiState(
 
 export function permissionDrawerUiStateForKey(
   current: PermissionDrawerUiState,
-  key: string,
+  key: PermissionDrawerSnapshot,
   initial?: InitialPermissionDrawerUiState,
 ): PermissionDrawerUiState {
   return current.key === key
@@ -67,7 +76,7 @@ export const permissionDrawerUiState$ = computed((get) => {
 const updatePermissionDrawerState$ = command(
   (
     { get, set },
-    key: string,
+    key: PermissionDrawerSnapshot,
     initial: InitialPermissionDrawerUiState | undefined,
     updater: (
       current: PermissionDrawerUiState,
@@ -153,7 +162,7 @@ function applyPermissionDrawerDraftEdit(
 export const editPermissionDrawerDraft$ = command(
   (
     { set },
-    key: string,
+    key: PermissionDrawerSnapshot,
     edit: PermissionDrawerDraftEdit,
     initial?: InitialPermissionDrawerUiState,
   ) => {
@@ -166,7 +175,7 @@ export const editPermissionDrawerDraft$ = command(
 export const togglePermissionDrawerGroup$ = command(
   (
     { set },
-    key: string,
+    key: PermissionDrawerSnapshot,
     category: string,
     initial?: InitialPermissionDrawerUiState,
   ) => {
@@ -185,7 +194,7 @@ export const togglePermissionDrawerGroup$ = command(
 export const showMorePermissionDrawerRows$ = command(
   (
     { set },
-    key: string,
+    key: PermissionDrawerSnapshot,
     rowKey: string,
     pageSize: number,
     initial?: InitialPermissionDrawerUiState,
@@ -204,7 +213,7 @@ export const showMorePermissionDrawerRows$ = command(
 export const setPermissionDrawerSearch$ = command(
   (
     { set },
-    key: string,
+    key: PermissionDrawerSnapshot,
     search: string,
     initial?: InitialPermissionDrawerUiState,
   ) => {
@@ -219,7 +228,7 @@ export const setPermissionDrawerSearch$ = command(
 export const setPermissionDrawerScrolled$ = command(
   (
     { set },
-    key: string,
+    key: PermissionDrawerSnapshot,
     scrolled: boolean,
     initial?: InitialPermissionDrawerUiState,
   ) => {
@@ -241,38 +250,85 @@ export const dismissPermissionDrawer$ = command(
   },
 );
 
-/**
- * Save against the catalog the member saw. Resolving it again after a refresh
- * could apply an old draft to a new permission with the same name.
- */
+function drawerChanges(
+  { metadata, grants }: PermissionDrawerSnapshot,
+  intent: PermissionDraftIntent,
+) {
+  const snapshot = activeUserPermissionGrantSnapshot(grants ?? []);
+  return {
+    metadata,
+    initialPolicies: snapshot.policies ?? {},
+    initialGrants: snapshot.grants,
+    intent,
+  };
+}
+
+// Resolve bulk edits against the names the member saw. Never extend an old
+// group or connector edit to a tool that arrived during the refresh.
+export const refreshPermissionDrawer$ = command(
+  ({ get, set }, after: PermissionDrawerSnapshot) => {
+    const current = get(internalPermissionDrawerUiState$);
+    const before = current.key;
+    if (!before || before.owner !== after.owner) {
+      return;
+    }
+    const changes = connectorPermissionDraftChanges(
+      drawerChanges(before, current.draft),
+    );
+    const names = new Set(
+      after.metadata.permissions.map(({ name }) => {
+        return name;
+      }),
+    );
+    const permissionPolicies: Record<string, FirewallPolicyValue> = {};
+    const permissionExpirations: Record<string, UserPermissionGrantExpiresIn> =
+      {};
+    let unknownPolicy: PermissionDraftIntent["unknownPolicy"];
+    let unknownExpiration: PermissionDraftIntent["unknownExpiration"];
+    for (const grant of changes.grants) {
+      if (
+        grant.permission === UNKNOWN_PERMISSION_GRANT &&
+        supportsUnknownEndpoints(after.metadata)
+      ) {
+        unknownPolicy = grant.action;
+        unknownExpiration = grant.expiresIn;
+      } else if (names.has(grant.permission)) {
+        permissionPolicies[grant.permission] = grant.action;
+        if (grant.expiresIn) {
+          permissionExpirations[grant.permission] = grant.expiresIn;
+        }
+      }
+    }
+    set(internalPermissionDrawerUiState$, {
+      ...current,
+      key: after,
+      draft: {
+        ...createEmptyPermissionDraftIntent(),
+        resetPending: current.draft.resetPending,
+        permissionPolicies,
+        permissionExpirations,
+        unknownPolicy,
+        unknownExpiration,
+      },
+    });
+  },
+);
+
 export const applyPermissionDrawer$ = command(
   async (
     { get, set },
     session: PermissionDrawerSession,
-    key: string,
-    metadata: PermissionDrawerChanges["metadata"],
+    key: PermissionDrawerSnapshot,
     signal: AbortSignal,
   ): Promise<void> => {
+    if (!key.grants) {
+      throw new Error("Permission drawer has no grants to save against");
+    }
     const intent = permissionDrawerUiStateForKey(
       get(internalPermissionDrawerUiState$),
       key,
     ).draft;
-    const grants = await get(session.grants$);
-    signal.throwIfAborted();
-    if (!grants) {
-      throw new Error("Permission drawer has no grants to save against");
-    }
-    const snapshot = activeUserPermissionGrantSnapshot(grants);
-    const saved = await set(
-      session.save$,
-      {
-        metadata,
-        initialPolicies: snapshot.policies ?? {},
-        initialGrants: snapshot.grants,
-        intent,
-      },
-      signal,
-    );
+    const saved = await set(session.save$, drawerChanges(key, intent), signal);
     signal.throwIfAborted();
     if (saved) {
       set(dismissPermissionDrawer$, session);

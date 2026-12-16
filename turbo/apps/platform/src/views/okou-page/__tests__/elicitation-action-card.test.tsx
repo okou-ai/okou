@@ -1,3 +1,4 @@
+import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
@@ -6,7 +7,7 @@ import {
   buildElicitationActionUrl,
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import {
@@ -16,6 +17,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
 import {
   assistantEvent,
@@ -540,6 +542,64 @@ test.each(["provider", "okou"] as const)(
     await expectSubmitted(view);
   },
 );
+
+test("dismissed verification leaves a member approval unanswered and ready to retry", async () => {
+  const requestId = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  mockAuthorizationCallbackThread(context, threadId);
+  mockElicitationReceipt(requestId);
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  verifySession.mockRejectedValueOnce(
+    new ClerkRuntimeError("User cancelled attempted verification", {
+      code: "reverification_cancelled",
+    }),
+  );
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "okou",
+      payload: googleApprovalPayload(),
+    });
+  });
+  const answers: unknown[] = [];
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body.answer);
+      return respond(200, { message: "Resume " + requestId, refused: false });
+    },
+  );
+  const messages: unknown[] = [];
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    messages.push(body.prompt);
+    return respond(201, { threadId });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, threadId),
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  click(await view.findByText("Allow once"));
+  click(await findEnabledButton("Submit", card));
+  await waitFor(() => {
+    expect(verifySession).toHaveBeenCalledTimes(1);
+  });
+  const retry = await findEnabledButton("Submit", card);
+  expect(answers).toStrictEqual([]);
+  expect(messages).toStrictEqual([]);
+
+  click(retry);
+  await expectSubmitted(view);
+  expect(verifySession).toHaveBeenCalledTimes(2);
+  expect(answers).toStrictEqual([
+    { action: "accept", content: { decision: "allow" } },
+  ]);
+  expect(messages).toStrictEqual(["Resume " + requestId]);
+});
 
 test("an interrupted Chat notification retries the saved approval without answering twice", async () => {
   const requestId = crypto.randomUUID();

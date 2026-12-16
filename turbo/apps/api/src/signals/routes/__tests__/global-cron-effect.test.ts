@@ -1457,6 +1457,37 @@ describe("Connector tool catalog promotion", () => {
     expect(beforeReset.body.connector.permissionSummary.permissionCount).toBe(
       4,
     );
+    // An editor on another device can still be saving a personal rule when
+    // the member restores defaults and keeps only one exception.
+    await Promise.all([
+      accept(
+        grants.apply({
+          headers,
+          body: {
+            target,
+            mode: "replace",
+            grants: [{ permission: "messages.read", action: "deny" }],
+          },
+        }),
+        [200],
+      ),
+      accept(
+        grants.apply({
+          headers,
+          body: {
+            target,
+            mode: "patch",
+            grants: [
+              { permission: "create_filter", action: "allow", expiresIn: "1h" },
+            ],
+          },
+        }),
+        [200, 400],
+      ),
+    ]);
+    expect((await read()).grants).toStrictEqual([
+      { permission: "messages.read", action: "deny", expiresAt: null },
+    ]);
     await accept(
       grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
       [200],
@@ -2036,18 +2067,6 @@ describe("Connector tool catalog promotion", () => {
     expect(body.grants).toMatchObject([
       { permission: "create_filter", action: "allow" },
     ]);
-    const presetOverride = await accept(
-      grants.apply({
-        headers,
-        body: {
-          target,
-          mode: "patch",
-          grants: [{ permission: "search_threads", action: "deny" }],
-        },
-      }),
-      [200],
-    );
-    expect(presetOverride.body.grants).toHaveLength(2);
     const grantedAgain = await accept(
       grants.apply({
         headers,
@@ -2055,6 +2074,7 @@ describe("Connector tool catalog promotion", () => {
           target,
           mode: "patch",
           grants: [
+            { permission: "search_threads", action: "deny" },
             { permission: "create_filter", action: "allow", expiresIn: "7d" },
           ],
         },
@@ -2065,6 +2085,36 @@ describe("Connector tool catalog promotion", () => {
     if (!deadline) {
       throw new Error("Expected a grant deadline");
     }
+    const retained = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [{ permission: "create_filter", action: "allow" }],
+        },
+      }),
+      [200],
+    );
+    expect(retained.body.grants).toStrictEqual(grantedAgain.body.grants);
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const history = await accept(
+      audit.list({ headers, query: { action: "permission.changed" } }),
+      [200],
+    );
+    expect(
+      history.body.events.flatMap(({ details }) => {
+        return (
+          details.permissions?.filter((grant) => {
+            return grant.expiresAt === deadline;
+          }) ?? []
+        );
+      }),
+    ).toStrictEqual([
+      { permission: "create_filter", action: "allow", expiresAt: deadline },
+    ]);
     mockNow(Date.parse(deadline) - 1);
     expect(
       (await accept(grants.get({ headers, query: target }), [200])).body.grants,

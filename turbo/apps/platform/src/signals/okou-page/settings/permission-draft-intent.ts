@@ -145,49 +145,6 @@ export function createPermissionDraftContext({
   };
 }
 
-export function permissionDraftMetadataKey(
-  metadata: PlatformConnectorPermissionMetadata,
-): string {
-  return JSON.stringify({
-    connectorSlug: metadata.connectorSlug,
-    supportsUnknownEndpoints: supportsUnknownEndpoints(metadata),
-    permissions: metadata.permissions.map((permission) => {
-      return permission.name;
-    }),
-    permissionCount: metadata.permissionCount,
-    defaultPolicy: metadata.defaultPolicy,
-    categories: metadata.categories,
-  });
-}
-
-export function permissionDraftInitialPolicyKey(
-  context: PermissionDraftContext,
-): string {
-  return JSON.stringify({
-    unknownPolicy: context.initialResolver.unknown(),
-    permissions: context.metadata.permissions.map((permission) => {
-      return [
-        permission.name,
-        context.initialResolver.permission(permission.name),
-      ] as const;
-    }),
-  });
-}
-
-export function explicitGrantStateKey(
-  grants: Map<string, PlatformUserPermissionGrant>,
-): string {
-  return JSON.stringify(
-    [...grants.entries()]
-      .map(([permission, grant]) => {
-        return [permission, grant.action, grant.expiresAt] as const;
-      })
-      .sort((a, b) => {
-        return a[0].localeCompare(b[0]);
-      }),
-  );
-}
-
 export function resolvePermissionDraftPolicy({
   context,
   draft,
