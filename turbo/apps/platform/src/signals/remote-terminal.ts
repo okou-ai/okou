@@ -46,6 +46,7 @@ function initial(): View {
   return { phase: "connecting", ids: [], control: false };
 }
 interface TerminalNavigation {
+  dashboard: ReturnType<typeof createResourceMonitor>;
   active$: Computed<boolean>;
   empty$: Command<void, []>;
 }
@@ -172,7 +173,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
 
   return {
     ...controls,
-    resources: createResourceMonitor(),
+    resources: sidebar?.dashboard ?? createResourceMonitor(),
     mountTerminal$,
   };
 }

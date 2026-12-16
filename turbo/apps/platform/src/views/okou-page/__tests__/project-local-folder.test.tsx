@@ -838,8 +838,8 @@ test.each(["project", "chat"])(
     );
     const node = await screen.findByRole("region", { name: "Build Mac" });
     await expect(
-      findFastControl("button", "Dashboard", node),
-    ).resolves.toHaveAttribute("aria-pressed", "true");
+      findFastControl("tab", "Dashboard", node),
+    ).resolves.toHaveAttribute("aria-selected", "true");
     expect(location.pathname).toBe(path);
   },
 );

@@ -56,7 +56,7 @@ export function RemoteSessionBar({
         return $.remoteDesktop.options;
       });
   return (
-    <header className="flex min-h-11 shrink-0 items-center gap-2 bg-background px-2 py-1.5 @md:px-4">
+    <header className="relative z-10 flex min-h-11 shrink-0 items-center gap-2 bg-background px-2 py-1.5 @md:px-4">
       <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground @md:text-sm">
         <Users
           size={16}
@@ -85,7 +85,7 @@ export function RemoteSessionBar({
       </div>
       <div
         className={cn(
-          "relative z-10 ml-auto shrink-0",
+          "ml-auto shrink-0",
           terminal ? "@[40rem]:hidden" : "@[60rem]:hidden",
         )}
       >

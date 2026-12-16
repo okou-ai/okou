@@ -223,7 +223,10 @@ function createClipboardSignals(
     clipboardProgress$: computed((get) => {
       return get(percent$);
     }),
-    cancelTransfer$: syncClipboard$,
+    clipboardConnected$: computed((get) => {
+      return get(controls$) !== undefined;
+    }),
+    restartClipboard$: syncClipboard$,
     confirmClipboard$: command(({ get }, action: ClipboardAction) => {
       return get(controls$)?.confirm(action);
     }),
@@ -298,6 +301,17 @@ export function createDesktopSignals() {
     ),
     generation$: computed((get) => {
       return get(attempt$);
+    }),
+    manualResolution$: computed((get) => {
+      const preference = get(preference$);
+      return preference?.resolution ? preference.connectionId : undefined;
+    }),
+    retryAutomatic$: command(({ get, set }) => {
+      const preference = get(preference$);
+      if (preference) {
+        set(preference$, { ...preference, resolution: 0 });
+        set(retry$);
+      }
     }),
     retry$,
     toggle$: command(({ get }) => {

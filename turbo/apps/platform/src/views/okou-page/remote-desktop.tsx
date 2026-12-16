@@ -3,6 +3,7 @@ import { captureHeights } from "../../signals/remote-desktop-client.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
   Button,
+  Card,
   ToggleButton,
   DropdownMenu,
   DropdownMenuTrigger,
@@ -23,7 +24,9 @@ import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import {
   Activity,
+  ChevronDown,
   ChevronRight,
+  CircleAlert,
   ExternalLink,
   LogOut,
   Maximize,
@@ -46,21 +49,44 @@ import {
 } from "./remote-desktop-statistics.tsx";
 import { RemoteSessionBar } from "./remote-session-bar.tsx";
 
-function DesktopPrompt({ signals }: { readonly signals: DesktopSignals }) {
+function DesktopPrompt({
+  signals,
+  connectionId,
+}: Pick<DesktopProps, "signals" | "connectionId">) {
   const { t } = useTranslation();
   const phase = useGet(signals.phase$);
   const retry = useSet(signals.retry$);
+  const retryAutomatic = useSet(signals.retryAutomatic$);
+  const manual = useGet(signals.manualResolution$) === connectionId;
+  const offerAutomatic =
+    manual &&
+    (phase === "nativeUnavailable" ||
+      phase === "disconnected" ||
+      phase === "connectionFailed");
   if (phase === "watching" || phase === "controlling") {
     return null;
   }
   return (
-    <div className="grid max-w-xs justify-items-center gap-4 text-center">
+    <div className="grid w-full max-w-xs justify-items-center gap-4 text-center">
       <Monitor className="text-muted-foreground" size={26} aria-hidden />
       <p role="status" className="text-sm text-muted-foreground">
         {t(($) => {
-          return $.remoteDesktop[phase];
+          return manual && phase === "nativeUnavailable"
+            ? $.remoteDesktop.resolutionFailed
+            : $.remoteDesktop[phase];
         })}
       </p>
+      {offerAutomatic && (
+        <Button
+          size="sm"
+          className="h-auto min-h-8 whitespace-normal"
+          onClick={retryAutomatic}
+        >
+          {t(($) => {
+            return $.remoteDesktop.retryAutomatic;
+          })}
+        </Button>
+      )}
       {phase !== "connecting" && (
         <Button variant="outline" size="sm" onClick={retry}>
           {t(($) => {
@@ -186,6 +212,7 @@ function CaptureResolution({
       >
         <Monitor size={16} aria-hidden />
         {format(current)}
+        <ChevronDown aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" localPortal>
         {choices}
@@ -264,7 +291,8 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
   const operation = useLoadable(signals.clipboardOperation$);
   const percent = useGet(signals.clipboardProgress$);
   const confirm = useSet(signals.confirmClipboard$);
-  const cancel = useSet(signals.cancelTransfer$);
+  const restart = useSet(signals.restartClipboard$);
+  const connected = useGet(signals.clipboardConnected$);
   const dismiss = useSet(signals.dismissNotice$);
   const notice = operation.state === "hasData" ? operation.data : null;
   if (operation.state === "hasData" && !notice) {
@@ -272,9 +300,9 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
   }
   return (
     <div className="absolute inset-x-2 bottom-2 flex justify-center pointer-events-none">
-      <div
-        role="status"
-        className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm shadow-sm"
+      <Card
+        role={operation.state === "hasError" ? "alert" : "status"}
+        className="pointer-events-auto flex min-w-0 max-w-md items-center gap-2 p-3 text-sm"
       >
         {operation.state === "loading" && (
           <>
@@ -288,7 +316,7 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
               size="sm"
               variant="outline"
               onClick={() => {
-                cancel();
+                restart();
               }}
             >
               {t(($) => {
@@ -297,12 +325,42 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
             </Button>
           </>
         )}
-        {operation.state === "hasError" &&
-          t(($) => {
-            return operation.error instanceof ClipboardSizeError
-              ? $.remoteDesktop.clipTooLarge
-              : $.remoteDesktop.clipFailed;
-          })}
+        {operation.state === "hasError" && (
+          <>
+            <CircleAlert
+              size={16}
+              aria-hidden
+              className="shrink-0 text-destructive"
+            />
+            <div className="min-w-0">
+              <p className="font-medium">
+                {t(($) => {
+                  return !connected
+                    ? $.remoteDesktop.clipDisconnected
+                    : operation.error instanceof ClipboardSizeError
+                      ? $.remoteDesktop.clipTooLarge
+                      : $.remoteDesktop.clipFailed;
+                })}
+              </p>
+              {connected && (
+                <p className="text-xs text-muted-foreground">
+                  {t(($) => {
+                    return operation.error instanceof ClipboardSizeError
+                      ? $.remoteDesktop.clipLimits
+                      : $.remoteDesktop.clipTryAgain;
+                  })}
+                </p>
+              )}
+            </div>
+            {!connected && (
+              <Button size="sm" variant="outline" onClick={restart}>
+                {t(($) => {
+                  return $.remoteDesktop.retry;
+                })}
+              </Button>
+            )}
+          </>
+        )}
         {notice?.kind === "download" && (
           <bdi className="truncate">{notice.name}</bdi>
         )}
@@ -316,7 +374,7 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
           >
             {notice.kind === "download"
               ? t(($) => {
-                  return $.remoteDesktop.download;
+                  return $.artifacts.actions.download;
                 })
               : notice.kind === "paste"
                 ? t(($) => {
@@ -332,8 +390,8 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
             aria-label={t(($) => {
               return $.actions.close;
             })}
-            size="sm"
-            variant="ghost"
+            size="icon-sm"
+            variant="quiet"
             onClick={() => {
               dismiss();
             }}
@@ -341,7 +399,7 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
             <X size={14} />
           </Button>
         )}
-      </div>
+      </Card>
     </div>
   );
 }
@@ -429,7 +487,7 @@ export function RemoteDesktop({
         {phase === "controlling" && <ClipboardBar signals={signals} />}
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">
-            <DesktopPrompt signals={signals} />
+            <DesktopPrompt signals={signals} connectionId={connectionId} />
           </div>
         )}
       </div>

@@ -332,6 +332,70 @@ test("changing the capture limit pairs a new desktop without taking control", as
   );
 });
 
+test("capture preferences survive tab changes only until the computer sidebar closes", async () => {
+  const requests: number[] = [];
+  mockDevice(crypto.randomUUID());
+  context.mocks.browser.secureContext();
+  context.mocks.browser.visibilityState("visible");
+  context.mocks.browser.canvasRendering();
+  arrangeDesktop(undefined, (stream) => {
+    return openScreen(stream, undefined, requests);
+  });
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  click(await findFastControl("link", "Desktop"));
+  click(await screen.findByLabelText("Capture resolution"));
+  click(within(await screen.findByRole("menu")).getByText("4K"));
+  await waitFor(() => {
+    expect(screen.getByLabelText("Capture resolution")).toHaveTextContent("4K");
+  });
+  click(await findFastControl("tab", "Dashboard"));
+  click(await findFastControl("tab", "Desktop"));
+  expect(screen.getByLabelText("Capture resolution")).toHaveTextContent("4K");
+  const sidebar = screen.getByRole("region", { name: "Build Mac" });
+  click(await findFastControl("button", "Disconnect", sidebar));
+  await waitFor(() => {
+    expect(sidebar).not.toBeInTheDocument();
+  });
+  click(await findFastControl("link", "Desktop"));
+  await expect(
+    screen.findByLabelText("Capture resolution"),
+  ).resolves.toHaveTextContent("Automatic");
+  expect(requests).toStrictEqual([0, 3, 0]);
+});
+
+test("a failed manual resolution can reconnect automatically without taking control", async () => {
+  context.mocks.browser.secureContext();
+  const requests: number[] = [];
+  arrangeDesktop(undefined, async (stream) => {
+    if (requests.length !== 1) {
+      return openScreen(stream, undefined, requests);
+    }
+    const peer = await pairStream(stream, "okou-screen-v2");
+    await peer.send(Buffer.from("OKS2"));
+    await expect(peer.receive()).resolves.toStrictEqual(Buffer.of(25));
+    requests.push(3);
+    stream.reset();
+    return undefined;
+  });
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  click(await screen.findByLabelText("Remote input"));
+  click(screen.getByLabelText("Capture resolution"));
+  click(within(await screen.findByRole("menu")).getByText("4K"));
+  click(await findFastControl("button", "Reconnect with automatic resolution"));
+  await expect(screen.findByLabelText("Remote input")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  expect(requests).toStrictEqual([0, 3, 0]);
+});
+
 test("a Mac receives frame acknowledgments and restores its pointer when control ends", async () => {
   context.mocks.browser.secureContext();
   context.mocks.browser.canvasRendering();
@@ -672,11 +736,11 @@ test("switching away from the desktop shortcut releases control without discardi
   expect(notice).toBeVisible();
   click(input);
   expect(input).toHaveAttribute("aria-pressed", "true");
-  click(await findFastControl("button", "Dashboard"));
+  click(await findFastControl("tab", "Dashboard"));
   await waitFor(() => {
     expect(input).toHaveAttribute("aria-pressed", "false");
   });
-  click(await findFastControl("button", "Desktop"));
+  click(await findFastControl("tab", "Desktop"));
   await expect(screen.findByLabelText("Remote input")).resolves.toBe(input);
 });
 
@@ -744,7 +808,7 @@ test.each([true, false])(
     );
     click(await findFastControl("link", /Build Mac/));
     const label = existing ? "Build" : "Terminal";
-    const tab = await findFastControl("button", label);
+    const tab = await findFastControl("tab", label);
     expect(tab).not.toHaveAttribute("aria-haspopup");
     expect(requests).toStrictEqual([]);
     click(tab);
@@ -756,12 +820,12 @@ test.each([true, false])(
     if (!existing) {
       return;
     }
-    click(await findFastControl("button", label));
+    click(await findFastControl("tab", label));
     click(await findFastControl("menuitem", "Logs"));
     await waitFor(() => {
       expect(requests.at(-1)).toStrictEqual({ type: "attach", id: ids[1] });
     });
-    click(await findFastControl("button", label));
+    click(await findFastControl("tab", label));
     click(await findFastControl("menuitem", "New terminal"));
     await waitFor(() => {
       expect(requests.at(-1)).toStrictEqual({ type: "create" });
@@ -787,7 +851,7 @@ test("when shells exit the sidebar follows the remaining session then returns to
     },
   });
   click(await findFastControl("link", /Build Mac/));
-  click(await findFastControl("button", "Build"));
+  click(await findFastControl("tab", "Build"));
   await waitFor(() => {
     expect(requests).toStrictEqual([
       { type: "attach", id: first },
@@ -795,8 +859,8 @@ test("when shells exit the sidebar follows the remaining session then returns to
     ]);
   });
   await waitFor(() => {
-    expect(queryFastControl("button", "Dashboard")).toHaveAttribute(
-      "aria-pressed",
+    expect(queryFastControl("tab", "Dashboard")).toHaveAttribute(
+      "aria-selected",
       "true",
     );
   });
@@ -979,6 +1043,21 @@ test("desktop only fetches the offered file on request and clears the offer in v
   await expect(screen.findByText("notes.txt")).resolves.toBeInTheDocument();
   click(screen.getByLabelText("Remote input"));
   expect(screen.queryByText("notes.txt")).not.toBeInTheDocument();
+});
+
+test("reconnecting a failed clipboard leaves the desktop session in place", async () => {
+  const reopened = context.mocks.deferred<ClipboardPeer>();
+  const { display, send } = await desktopWithClipboard(reopened.resolve);
+  await send(clipPacket(99));
+  const notice = await screen.findByText("Clipboard disconnected");
+  click(await findFastControl("button", "Reconnect"));
+  const next = await reopened.promise;
+  await next.send(
+    clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")])),
+  );
+  await screen.findByText("ready.txt");
+  expect(notice).not.toBeInTheDocument();
+  expect(screen.getByRole("application")).toBe(display);
 });
 
 test("cancelling an unacknowledged paste replaces only the clipboard stream", async () => {

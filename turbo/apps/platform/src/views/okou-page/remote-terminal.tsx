@@ -1,6 +1,7 @@
 import { RemoteSessionBar } from "./remote-session-bar.tsx";
 import {
   Button,
+  ToggleButton,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -194,33 +195,29 @@ function Sessions({
   return (
     <>
       {!embedded && multiple && (
-        <div className="flex h-9 shrink-0 items-center gap-1 bg-[#141416] px-2 text-[13px] text-white/70">
+        <div className="relative z-20 flex shrink-0 items-center gap-1 border-b border-divider px-2 py-1">
           <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
             {tabs.map(({ id, title, select }) => {
               return (
-                <button
+                <ToggleButton
                   key={id}
-                  type="button"
                   title={title}
-                  aria-pressed={id === current}
+                  selected={id === current}
                   onClick={select}
-                  className={cn(
-                    "flex h-8 max-w-44 shrink-0 items-center gap-2 rounded-t-lg border-t-2 border-transparent px-3 hover:bg-white/10",
-                    id === current &&
-                      "mt-1 border-t-blue-300 bg-[#1e1e1e] text-white",
-                  )}
+                  className="h-8 max-w-44 shrink-0 gap-2 px-3 py-0"
                 >
                   <Terminal size={14} aria-hidden />
                   <span className="truncate" dir="auto">
                     {title}
                   </span>
-                </button>
+                </ToggleButton>
               );
             })}
           </div>
-          <button
-            type="button"
-            className="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-white/10"
+          <Button
+            variant="quiet"
+            size="icon-sm"
+            className="shrink-0"
             aria-label={create}
             title={create}
             onClick={() => {
@@ -228,17 +225,20 @@ function Sessions({
             }}
           >
             <Plus size={16} />
-          </button>
+          </Button>
           <DropdownMenu defaultOpen={!current}>
             <DropdownMenuTrigger
-              className="ml-auto grid size-8 shrink-0 place-items-center rounded-lg hover:bg-white/10"
+              className={cn(
+                buttonVariants({ variant: "quiet", size: "icon-sm" }),
+                "ml-auto shrink-0",
+              )}
               aria-label={t(($) => {
                 return $.webTerminal.choose;
               })}
             >
               <ChevronDown size={16} />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuContent align="end" localPortal className="w-64">
               {tabs.map(({ id, title, select }) => {
                 return (
                   <DropdownMenuItem key={id} onClick={select}>

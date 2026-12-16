@@ -340,7 +340,7 @@ export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
         ) : node ? (
           <RemoteNodeSidebar
             key={node.connectionId + node.type}
-            panel={workspaceNode}
+            slot={workspaceNode}
             initial={node.type}
             name={node.name}
             connectionId={node.connectionId}
