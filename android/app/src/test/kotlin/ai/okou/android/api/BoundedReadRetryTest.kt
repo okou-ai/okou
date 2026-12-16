@@ -2,6 +2,7 @@ package ai.okou.android.api
 
 import ai.okou.android.artifacts.retryArtifactOperation
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -232,5 +233,43 @@ class BoundedReadRetryTest {
         advanceTimeBy(1_000)
         job.join()
         assertEquals(1, attempts)
+    }
+
+    @Test
+    fun boundedTransportRetryDelayMillisRejectsPermanentAndSizeErrorsAndFallsBackOnInvalidHeader() {
+        assertNull(HttpRejection(400, null, null).boundedTransportRetryDelayMillis(0))
+        assertNull(ResponseLimitExceeded().boundedTransportRetryDelayMillis(0))
+        assertEquals(1_000L, HttpRejection(429, "1", null).boundedTransportRetryDelayMillis(0))
+        assertEquals(3_000L, HttpRejection(503, "-1", null).boundedTransportRetryDelayMillis(1))
+        assertEquals(3_000L, IOException("timeout").boundedTransportRetryDelayMillis(0))
+        assertNull(IOException("timeout").boundedTransportRetryDelayMillis(2))
+    }
+
+    @Test
+    fun readWithBoundedRetryHonorsRetryAfterAndCancelsWhenCanReadBecomesFalse() = runTest {
+        val attempts = mutableListOf<Long>()
+        var canRead = true
+        val job = async {
+            runCatching {
+                readWithBoundedRetry({ canRead }) {
+                    attempts += testScheduler.currentTime
+                    throw ApiFailure.Http(429, null, null, 1)
+                }
+            }
+        }
+        runCurrent()
+        assertEquals(listOf(0L), attempts)
+        advanceTimeBy(999)
+        runCurrent()
+        assertEquals(listOf(0L), attempts)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(0L, 1_000L), attempts)
+
+        canRead = false
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf(0L, 1_000L), attempts)
+        assertTrue(job.await().exceptionOrNull() is CancellationException)
     }
 }

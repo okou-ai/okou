@@ -6,15 +6,12 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.FeatureSwitches
 import ai.okou.android.api.generated.LabFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
-import java.net.ConnectException
 import java.net.SocketTimeoutException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -224,61 +221,6 @@ class FeatureSwitchSettingsTest {
                 state.catalog.value?.items?.any { it.key == "futureFeature" && it.enabled } == true
             }
             assertEquals(1, fixture.featureWrites.size)
-        }
-    }
-
-    @Test
-    fun knownUnexecutedWritesUseTheBoundedBudgetAndThenClearPending() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = SettingsApiFixture(api)
-            val writes = mutableListOf<Pair<Long, Map<String, Boolean>>>()
-            val notices = mutableListOf<SettingsNotice>()
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun updateFeatureSwitches(
-                        switches: Map<String, Boolean>,
-                    ): FeatureSwitches {
-                        writes += currentTime to switches
-                        if (writes.size == 1) throw ApiFailure.Network(ConnectException("offline"))
-                        throw ApiFailure.Http(429, null, null, retryAfterSeconds = 7)
-                    }
-                }
-            val model =
-                FeatureSwitchSettings(
-                    backgroundScope,
-                    service,
-                    { true },
-                    {},
-                    notices::add,
-                    {},
-                    clock = TestTimeSource(),
-                )
-            model.show()
-            val confirmed = model.state.first { it.catalog.value != null }.catalog.value
-            val started = currentTime
-            fixture.labReadStatus = 400
-            model.toggle("futureFeature", true)
-            runCurrent()
-            assertNotNull(model.state.value.pending)
-            advanceTimeBy(3_000)
-            runCurrent()
-            assertEquals(listOf(started, started + 3_000), writes.map { it.first })
-            advanceTimeBy(6_999)
-            runCurrent()
-            assertEquals(2, writes.size)
-            assertNotNull(model.state.value.pending)
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(
-                listOf(started, started + 3_000, started + 10_000),
-                writes.map { it.first },
-            )
-            assertTrue(writes.all { it.second == mapOf("futureFeature" to true) })
-            assertNull(model.state.value.pending)
-            assertEquals(confirmed, model.state.value.catalog.value)
-            assertEquals(listOf(SettingsNotice.FeatureSwitchSaveFailed), notices)
-            assertEquals(1, fixture.labReads.get())
-            model.hide()
         }
     }
 

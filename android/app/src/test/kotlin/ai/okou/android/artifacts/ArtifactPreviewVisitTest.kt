@@ -9,6 +9,7 @@ import ai.okou.android.jsonResponse
 import ai.okou.android.state.rememberArtifactPageHolder
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
@@ -55,16 +56,7 @@ class ArtifactPreviewVisitTest {
     fun aShorterVisitStartsAtItsOwnPageAndTheOriginalResumesWhereItSettled() {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
+            val model = createModel(api)
             val first =
                 ArtifactItem(fixture.checklist.id, fixture.checklist.title, ArtifactKind.File, null)
             val second =
@@ -129,16 +121,7 @@ class ArtifactPreviewVisitTest {
                     )
                 } else previous(request)
             }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
+            val model = createModel(api)
             val clipboard = PendingClipboard()
             val visit =
                 ArtifactPreviewVisit(
@@ -154,10 +137,7 @@ class ArtifactPreviewVisitTest {
                     }
                 }
             }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                model.observePreview(first.id).value?.linkSource != null
-            }
+            waitOnMain { model.observePreview(first.id).value?.linkSource != null }
             compose.onNodeWithContentDescription("More actions").performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodes(hasText("Copy link")).fetchSemanticsNodes().isNotEmpty()
@@ -192,31 +172,10 @@ class ArtifactPreviewVisitTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
+            val model = createModel(api)
             val clipboard = PendingClipboard()
-            compose.setContent {
-                CompositionLocalProvider(LocalClipboard provides clipboard) {
-                    OkouTheme(dark = false) {
-                        ChatArtifactLinkPreview(
-                            model = model,
-                            link = fixture.summary.id,
-                            wide = false,
-                            onClose = {},
-                        )
-                    }
-                }
-            }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            setLinkPreview(model, fixture.summary.id, clipboard)
+            waitOnMain {
                 visibilityReads.get() == 1 &&
                     compose.onAllNodes(hasText("Checklist")).fetchSemanticsNodes().isNotEmpty()
             }
@@ -228,19 +187,12 @@ class ArtifactPreviewVisitTest {
             compose.waitUntil(5_000) { clipboard.started.isCompleted }
 
             compose.onNodeWithText("Checklist").performFirstLinkClick()
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                compose
-                    .onAllNodes(hasText("Check the release notes"))
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
+            waitForText("Check the release notes")
             compose.waitUntil(5_000) { clipboard.cancelled.isCompleted }
             compose.onNodeWithText("Couldn’t copy link.").assertDoesNotExist()
 
             compose.onNodeWithContentDescription("Back to artifact preview").performClick()
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitOnMain {
                 visibilityReads.get() == 2 &&
                     compose.onAllNodes(hasText("Checklist")).fetchSemanticsNodes().isNotEmpty()
             }
@@ -251,16 +203,7 @@ class ArtifactPreviewVisitTest {
     fun sourceDetourRestoresVisitAndSwitchingSelectionClearsOverlay() {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
+            val model = createModel(api)
             val summary =
                 ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, null)
             val checklist =
@@ -316,33 +259,11 @@ class ArtifactPreviewVisitTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ChatArtifactLinkPreview(
-                        model = model,
-                        link = fixture.summary.id,
-                        wide = false,
-                        onClose = {},
-                    )
-                }
-            }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                compose.onAllNodes(hasText("View full code")).fetchSemanticsNodes().isNotEmpty()
-            }
+            val model = createModel(api)
+            setLinkPreview(model, fixture.summary.id)
+            waitForText("View full code")
             compose.onNodeWithText("View full code").performScrollTo().performClick()
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitOnMain {
                 compose
                     .onAllNodes(hasTestTag("conversation_full_code"))
                     .fetchSemanticsNodes()
@@ -355,8 +276,7 @@ class ArtifactPreviewVisitTest {
                 model.resume()
             }
             val unavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitOnMain(10_000) {
                 model.previewStore.documentOverlay == null &&
                     compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty()
             }
@@ -383,33 +303,11 @@ class ArtifactPreviewVisitTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ChatArtifactLinkPreview(
-                        model = model,
-                        link = fixture.summary.id,
-                        wide = false,
-                        onClose = {},
-                    )
-                }
-            }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                compose.onAllNodes(hasText("View full code")).fetchSemanticsNodes().isNotEmpty()
-            }
+            val model = createModel(api)
+            setLinkPreview(model, fixture.summary.id)
+            waitForText("View full code")
             compose.onNodeWithText("View full code").performScrollTo().performClick()
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitOnMain {
                 compose
                     .onAllNodes(hasTestTag("conversation_full_code"))
                     .fetchSemanticsNodes()
@@ -421,8 +319,7 @@ class ArtifactPreviewVisitTest {
                 model.pause()
                 model.resume()
             }
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitOnMain(10_000) {
                 model.observePreview(fixture.summary.id).value?.problem == ArtifactProblem.Temporary
             }
             assertTrue(model.previewStore.documentOverlay is ArtifactDocumentOverlay.FullCode)
@@ -458,38 +355,11 @@ class ArtifactPreviewVisitTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ChatArtifactLinkPreview(
-                        model = model,
-                        link = fixture.summary.id,
-                        wide = false,
-                        onClose = {},
-                    )
-                }
-            }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                compose.onAllNodes(hasText("Checklist")).fetchSemanticsNodes().isNotEmpty()
-            }
+            val model = createModel(api)
+            setLinkPreview(model, fixture.summary.id)
+            waitForText("Checklist")
             compose.onNodeWithText("Checklist").performFirstLinkClick()
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                compose
-                    .onAllNodes(hasText("Check the release notes"))
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
+            waitForText("Check the release notes")
 
             failReplacement.set(true)
             compose.runOnIdle {
@@ -497,8 +367,7 @@ class ArtifactPreviewVisitTest {
                 model.resume()
             }
             val unavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitOnMain(10_000) {
                 model.previewStore.documentOverlay == null &&
                     compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty()
             }
@@ -526,41 +395,59 @@ class ArtifactPreviewVisitTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    ChatArtifactLinkPreview(
-                        model = model,
-                        link = fixture.summary.id,
-                        wide = false,
-                        onClose = {},
-                    )
-                }
-            }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                compose.onAllNodes(hasText("Published notes")).fetchSemanticsNodes().isNotEmpty()
-            }
+            val model = createModel(api)
+            setLinkPreview(model, fixture.summary.id)
+            waitForText("Published notes")
             compose.onNodeWithText("Published notes").performFirstLinkClick()
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                compose
-                    .onAllNodes(hasText("Published file body"))
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
+            waitForText("Published file body")
             compose
                 .onNodeWithText(compose.activity.getString(R.string.artifact_link_unavailable))
                 .assertDoesNotExist()
+        }
+    }
+
+    private fun createModel(api: ChatListApiFixture): ArtifactCatalogModel = compose.runOnUiThread {
+        ViewModelProvider(
+            compose.activity,
+            viewModelFactory {
+                initializer { ArtifactCatalogModel(api.service.artifacts, sessionFailure = {}) }
+            },
+        )[ArtifactCatalogModel::class.java]
+    }
+
+    private fun setLinkPreview(
+        model: ArtifactCatalogModel,
+        link: String,
+        clipboard: Clipboard? = null,
+    ) {
+        compose.setContent {
+            if (clipboard != null) {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    LinkPreviewContent(model, link)
+                }
+            } else {
+                LinkPreviewContent(model, link)
+            }
+        }
+    }
+
+    @Composable
+    private fun LinkPreviewContent(model: ArtifactCatalogModel, link: String) {
+        OkouTheme(dark = false) {
+            ChatArtifactLinkPreview(model = model, link = link, wide = false, onClose = {})
+        }
+    }
+
+    private fun waitOnMain(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
+        compose.waitUntil(timeoutMillis) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
+    }
+
+    private fun waitForText(text: String, timeoutMillis: Long = 5_000) {
+        waitOnMain(timeoutMillis) {
+            compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

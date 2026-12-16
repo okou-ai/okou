@@ -670,59 +670,6 @@ class ConnectorReadTest {
     }
 
     @Test
-    fun serverDelayCanBeLongerOrShorterThanTheDefault() = runTest {
-        val attempts = mutableListOf<Long>()
-        var result: ConnectorRead<String>? = null
-        val read = launch {
-            retryConnectorRead(
-                read = {
-                    attempts += testScheduler.currentTime
-                    when (attempts.size) {
-                        1 -> throw ApiFailure.Http(429, null, null, 8)
-                        2 -> throw ApiFailure.Http(408, null, null, 1)
-                        else -> "ready"
-                    }
-                },
-                canRead = { true },
-                onError = {},
-                publish = { result = it },
-            )
-        }
-
-        advanceTimeBy(7_999)
-        runCurrent()
-        assertEquals(listOf(0L), attempts)
-        advanceTimeBy(1_001)
-        runCurrent()
-        read.join()
-        assertEquals(listOf(0L, 8_000L, 9_000L), attempts)
-        assertEquals(ConnectorRead("ready"), result)
-    }
-
-    @Test
-    fun cancellingTheRetryWaitStopsAttemptsAndPublication() = runTest {
-        var attempts = 0
-        var result: ConnectorRead<String>? = null
-        val read = launch {
-            retryConnectorRead<String>(
-                read = {
-                    attempts++
-                    throw unavailable()
-                },
-                canRead = { true },
-                onError = {},
-                publish = { result = it },
-            )
-        }
-
-        runCurrent()
-        read.cancelAndJoin()
-        advanceTimeBy(30_000)
-        assertEquals(1, attempts)
-        assertNull(result)
-    }
-
-    @Test
     fun authorizationAndIncompatibleResponsesAreTerminal() = runTest {
         val failures =
             listOf(
@@ -745,30 +692,6 @@ class ConnectorReadTest {
             assertEquals(listOf(ConnectorRead<String>(failure = expected)), published)
             assertEquals(startedAt, testScheduler.currentTime)
         }
-    }
-
-    @Test
-    fun retiringTheReadScopeStopsRetriesAndPublication() = runTest {
-        var current = true
-        var attempts = 0
-        var result: ConnectorRead<String>? = null
-        val read = launch {
-            retryConnectorRead<String>(
-                read = {
-                    attempts++
-                    throw unavailable()
-                },
-                canRead = { current },
-                onError = {},
-                publish = { result = it },
-            )
-        }
-        runCurrent()
-        current = false
-        advanceTimeBy(3_000)
-        read.join()
-        assertEquals(1, attempts)
-        assertNull(result)
     }
 
     private suspend fun ChatConnectorOptions.openCalendar() {
