@@ -89,6 +89,7 @@ function context(event = "pull_request", sameRepo = true) {
     ]),
   );
   needs.prepare.outputs["job-ref"] = event === "push" ? "staging" : "pr-123";
+  needs["settle-ci"] = { outputs: { ready: "true" } };
   return {
     needs,
     vars: {},
@@ -647,6 +648,40 @@ test("API temporary environment cleanup always removes both owned files", () => 
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("PR cleanup requires a successful handoff from trusted close code", () => {
+  const settle = cleanupJobs["settle-ci"];
+  const data = context("pull_request_target");
+  data.startsWith = (value, prefix) => value.startsWith(prefix);
+  assert.equal(evaluate(field(settle, "if"), data), true);
+  assert.match(settle, /ref: \$\{\{ github.event.repository.default_branch \}\}/);
+  assert.match(settle, /persist-credentials: false/);
+  assert.match(settle, /actions: write/);
+  assert.match(settle, /run: python3 \.github\/scripts\/runner\/settle-pr-ci\.py/);
+  assert.equal(
+    render(field(settle, "ready", 6), {
+      steps: { settle: { outputs: { ready: "true" } } },
+    }),
+    "true",
+  );
+  for (const name of [
+    "cleanup-runner",
+    "cleanup-api-worker",
+    "cleanup-database",
+    "cleanup-deployments",
+  ]) {
+    const job = cleanupJobs[name];
+    assert.ok(dependencies(job).includes("settle-ci"));
+    assert.doesNotMatch(job, /actions: write/);
+    const condition = field(job, "if");
+    data.needs["settle-ci"].outputs.ready = "";
+    assert.equal(evaluate(condition, data), false, name);
+    data.needs["settle-ci"].outputs.ready = "true";
+    assert.equal(evaluate(condition, data), true, name);
+  }
+  data.github.event.action = "reopened";
+  assert.equal(evaluate(field(settle, "if"), data), false);
 });
 
 test("trusted closed-PR cleanup shares the API preview lock without database credentials", () => {

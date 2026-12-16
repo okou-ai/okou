@@ -12,10 +12,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  settle-ci:
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    outputs:
+      ready: ${{ steps.settle.outputs.ready }}
+    steps:
+      # pull_request_target can write Actions. Only run trusted base code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Settle active PR checks before cleanup
+        id: settle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/runner/settle-pr-ci.py
+
   cleanup-runner:
+    needs: [settle-ci]
     timeout-minutes: 15
     # Skip for release-please PRs (only version bumps and changelogs)
-    if: "github.event.action == 'closed' && !startsWith(github.head_ref || '', 'release-please--branches--')"
+    if: >-
+      needs.settle-ci.outputs.ready == 'true' && github.event.action == 'closed' &&
+      !startsWith(github.head_ref || '', 'release-please--branches--')
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -64,7 +89,9 @@ jobs:
 
   # Worker cleanup never deletes the shared Neon branch; cleanup-database owns it.
   cleanup-api-worker:
+    needs: [settle-ci]
     if: >-
+      needs.settle-ci.outputs.ready == 'true' &&
       github.event_name == 'pull_request_target' && github.event.action == 'closed' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -94,13 +121,21 @@ jobs:
         run: node .github/scripts/api-worker-preview.cjs cleanup
 
   cleanup-database:
+    needs: [settle-ci]
     # Skip for release-please PRs (only version bumps and changelogs)
-    if: "github.event.action == 'closed' && !startsWith(github.head_ref || '', 'release-please--branches--')"
+    if: >-
+      needs.settle-ci.outputs.ready == 'true' && github.event.action == 'closed' &&
+      !startsWith(github.head_ref || '', 'release-please--branches--')
     runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
         with:
@@ -115,11 +150,15 @@ jobs:
           action: "cleanup"
 
   cleanup-deployments:
+    needs: [settle-ci]
     # Skip for release-please PRs (only version bumps and changelogs)
-    if: "github.event.action == 'closed' && !startsWith(github.head_ref || '', 'release-please--branches--')"
+    if: >-
+      needs.settle-ci.outputs.ready == 'true' && github.event.action == 'closed' &&
+      !startsWith(github.head_ref || '', 'release-please--branches--')
     runs-on: ubuntu-latest
     permissions:
       deployments: write
+      pull-requests: read
     steps:
       - name: Delete PR Deployments
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -138,6 +177,11 @@ jobs:
               repo: context.repo.repo,
               per_page: 100
             });
+
+            const { data: current } = await github.rest.pulls.get({
+              ...context.repo, pull_number: prNumber
+            });
+            if (current.state !== 'closed' || current.closed_at !== context.payload.pull_request.closed_at) return;
 
             // Filter deployments that belong to this PR
             const branchDeployments = allDeployments.data.filter(deployment => {
