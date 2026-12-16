@@ -131,19 +131,19 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "f23a7edd4705fcf7b8086da55553a601194bcd857be15de7072128ff916a03ad",
   "color-system:warm-sand":
     "e9ea329a25491e347cb3c1156735201a4ff7f8a299dd8990b024d31854b49050",
-  // Poster packages from okou-ai/okou-skills@779f5da.
+  // Poster packages from okou-ai/okou-skills@3cb6341.
   "image-style:swiss-modernism-poster":
-    "af2841e48d8d644ab304b1d62ca4e32f20e78b8988ccf2e28da2b8c0e6ae64f3",
+    "fa4261ce0de945767e4f699f6d249a1d2fe0f99aa8e10ca561e72d51600fd9c8",
   "image-style:bauhaus-poster":
-    "a781ec520dca577718890ab49134e1339ae28ab10522d870fcec378152c9908d",
+    "1f2f7cbcd671ec74d4df0f31184d7e9fed377a57057b3c61e5254036c5301cd0",
   "image-style:brutalist-design-poster":
-    "31a34dd04bc946042546058d13b2172fdcd020c1700d9564529e4be63f21ee42",
+    "99c1458755e7da1fd6fa33946e7ef27b258fdc4084837f82691dd4008c46d64a",
   "image-style:risograph-poster":
-    "eebfc6a19bbc788371b6acb443158d3bae3c5153d0aae395c0355b63207c2ca5",
+    "0d7c8efa88c1fea0a2afc405ceff1a3d6462babb11f026d877af328b22d61295",
   "image-style:art-deco-poster":
-    "7ba35a3d9e9eaea744844ae2a8ffc7fd6dd873b8593225e06e76eeb5b3d26f0f",
+    "ac1db9de9fc0851a7b9b890a253ee07d5fa50fd41e260db818fdecc4d99d0fa4",
   "image-style:mid-century-modern-poster":
-    "d6d982328af21385b1322fadf7dc6c5cb2e47684795354c139fef781bef32007",
+    "459488a6782530f1264d4faf6d4789079c30c547646ae80adc800e33c1ac5853",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",
