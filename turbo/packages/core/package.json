@@ -1,6 +1,6 @@
 {
   "name": "@okouai/core",
-  "version": "8.980.0",
+  "version": "8.981.0",
   "private": true,
   "type": "module",
   "exports": {
