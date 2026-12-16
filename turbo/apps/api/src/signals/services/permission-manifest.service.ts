@@ -203,23 +203,22 @@ export function modelProviderPermissionManifest(
   const permissionNames = collectPermissionNames(firewall.apis);
   const denySet = new Set(firewall.defaultPolicies?.deny ?? []);
   const askSet = new Set(firewall.defaultPolicies?.ask ?? []);
-  const networkPolicies: NetworkPolicies = {
-    [firewall.name]: {
-      allow: permissionNames.filter((name) => {
-        return !denySet.has(name) && !askSet.has(name);
-      }),
-      deny: [...denySet],
-      ask: [...askSet],
-      unknownPolicy: firewall.defaultPolicies?.unknownPolicy ?? "allow",
-    },
-  };
   return {
     firewalls: [builtinFirewallEntry(firewall, vars)],
     environmentSecretPlaceholders: firewallSecretPlaceholdersFromFirewalls([
       firewall,
     ]),
     billableFirewalls: [],
-    networkPolicies,
+    networkPolicies: {
+      [firewall.name]: {
+        allow: permissionNames.filter((name) => {
+          return !denySet.has(name) && !askSet.has(name);
+        }),
+        deny: [...denySet],
+        ask: [...askSet],
+        unknownPolicy: firewall.defaultPolicies?.unknownPolicy ?? "allow",
+      },
+    },
   };
 }
 

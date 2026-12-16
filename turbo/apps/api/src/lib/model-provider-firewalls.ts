@@ -46,10 +46,6 @@ const antigravityCloudCodePermission = {
   name: "antigravity:cloud-code",
   description: "Use the Antigravity bootstrap and model API.",
 } as const;
-const antigravityQuotaSummaryPermission = {
-  name: "antigravity:quota-summary",
-  description: "Read the Antigravity account's subscription quota summary.",
-} as const;
 const antigravityCloudCodeExtendedPermission = {
   name: "antigravity:cloud-code-extended",
   description:
@@ -150,14 +146,11 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
               "POST /v1internal:loadCodeAssist",
               "POST /v1internal:fetchAvailableModels",
               "POST /v1internal:fetchUserInfo",
+              "POST /v1internal:retrieveUserQuotaSummary",
               // Pure inference endpoints.
               "POST /v1internal:generateContent",
               "POST /v1internal:streamGenerateContent",
             ],
-          },
-          {
-            ...antigravityQuotaSummaryPermission,
-            rules: ["POST /v1internal:retrieveUserQuotaSummary"],
           },
           {
             ...antigravityCloudCodeExtendedPermission,

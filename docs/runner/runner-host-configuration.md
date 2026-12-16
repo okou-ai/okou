@@ -62,7 +62,7 @@ inflation policy or available-memory threshold that a workload must cross
 before regaining its configured capacity.
 
 This can increase active Firecracker RSS, particularly for file-cache-heavy
-workloads. Foreground Run admission accounts for profile memory and applies
+workloads. Run admission accounts for profile memory and applies
 `concurrency_factor`; it does not measure RSS or reserve host memory overhead.
 Overcommit therefore has no worst-case resident-memory safety guarantee.
 Size concurrency against the full active profile working set plus host/Runner

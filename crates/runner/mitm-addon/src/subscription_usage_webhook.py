@@ -1,4 +1,4 @@
-"""Bounded MITM JSON passthrough for running-sandbox subscription-usage reads.
+"""Bounded MITM JSON passthrough for subscription-usage reads.
 
 Observes exact provider quota/plan endpoints authorized by
 ``model-provider:codex-oauth-token`` or ``model-provider:antigravity`` with
@@ -37,15 +37,15 @@ MAX_COMPACT_JSON_BYTES = 16 * 1024
 
 _WEBHOOK_PATH = "/api/webhooks/subscription-usage"
 _FORWARD_TIMEOUT_SECONDS = 5.0
-_MAX_IN_FLIGHT_RUN_FORWARDS = 4
-_FLOW_STATE = "_codex_subscription_usage_state"
+_MAX_IN_FLIGHT_FORWARDS = 4
+_FLOW_STATE = "_subscription_usage_webhook_state"
 _HTTPS_PORT = 443
 _HTTP_STATUS_OK = 200
 _HTTP_STATUS_UNAUTHORIZED = 401
 _HTTP_STATUS_FORBIDDEN = 403
 _IDENTIFIER_RE = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
 
-_run_forward_tasks: set[asyncio.Task[None]] = set()
+_forward_tasks: set[asyncio.Task[None]] = set()
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,10 +118,7 @@ class _FlowState:
     firewall_token: str = field(default="", repr=False)
     auth_injected: bool = False
     capture: BoundedBodyCapture = field(
-        default_factory=lambda: BoundedBodyCapture(
-            max_raw_bytes=MAX_DECODED_BYTES,
-            max_decoded_bytes=MAX_DECODED_BYTES,
-        )
+        default_factory=lambda: BoundedBodyCapture(max_bytes=MAX_DECODED_BYTES)
     )
 
 
@@ -352,23 +349,23 @@ async def _forward_observation(token: str, body: bytes, *, log_path: str = "") -
             )
 
 
-def _schedule_run_forward(token: str, body: bytes, *, log_path: str) -> None:
-    if len(_run_forward_tasks) >= _MAX_IN_FLIGHT_RUN_FORWARDS:
+def _schedule_forward(token: str, body: bytes, *, log_path: str) -> None:
+    if len(_forward_tasks) >= _MAX_IN_FLIGHT_FORWARDS:
         return
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
     task = loop.create_task(_forward_observation(token, body, log_path=log_path))
-    _run_forward_tasks.add(task)
-    task.add_done_callback(_run_forward_tasks.discard)
+    _forward_tasks.add(task)
+    task.add_done_callback(_forward_tasks.discard)
 
 
 def shutdown() -> None:
     """Cancel any pending subscription-usage forwards on addon exit."""
-    for task in tuple(_run_forward_tasks):
+    for task in tuple(_forward_tasks):
         task.cancel()
-    _run_forward_tasks.clear()
+    _forward_tasks.clear()
 
 
 def finalize_response(flow: http.HTTPFlow) -> None:
@@ -405,7 +402,7 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         if response_body is not None:
             payload["responseBody"] = response_body
         encoded = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
-        _schedule_run_forward(
+        _schedule_forward(
             state.firewall_token,
             encoded,
             log_path=flow_metadata.proxy_log_path(flow.metadata),

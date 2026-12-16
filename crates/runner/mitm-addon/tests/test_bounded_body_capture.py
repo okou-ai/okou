@@ -23,7 +23,7 @@ def _make_response(
 
 def test_eof_decode_overflow_does_not_raise_and_fails_closed() -> None:
     """Flushing overflowing bytes during EOF feed(b'') must fail closed without raising."""
-    capture = BoundedBodyCapture(max_raw_bytes=1024, max_decoded_bytes=8)
+    capture = BoundedBodyCapture(max_bytes=8)
     response = _make_response(headers=[(b"content-encoding", b"gzip")])
 
     def fake_create_session(encoding, feed, *, should_continue=None):
@@ -31,7 +31,7 @@ def test_eof_decode_overflow_does_not_raise_and_fails_closed() -> None:
             if chunk:
                 feed(b"1234")
             else:
-                # EOF flush overflows max_decoded_bytes and clears capture.decoder inside feed().
+                # EOF flush overflows max_bytes and clears capture.decoder inside feed().
                 feed(b"56789")
 
         return body_decoding.StreamDecodeSession(
@@ -45,7 +45,7 @@ def test_eof_decode_overflow_does_not_raise_and_fails_closed() -> None:
     ):
         observer = capture.make_observer(response)
         assert observer is not None
-        observer(b"wire-bytes")
+        observer(b"wire")
         assert not capture.failed
         assert capture.decoder is not None
         observer(b"")
@@ -64,7 +64,7 @@ def test_rejects_repeated_identical_oversized_content_length_upfront() -> None:
             (b"content-length", b"999999999"),
         ],
     )
-    capture = BoundedBodyCapture(max_raw_bytes=1024, max_decoded_bytes=512)
+    capture = BoundedBodyCapture(max_bytes=512)
     assert capture.make_observer(response) is None
     assert capture.failed
     assert capture.finish_bytes(response) is None
@@ -76,7 +76,7 @@ def test_rejects_repeated_identical_oversized_content_length_upfront() -> None:
             (b"transfer-encoding", b"chunked"),
         ],
     )
-    chunked_capture = BoundedBodyCapture(max_raw_bytes=1024, max_decoded_bytes=512)
+    chunked_capture = BoundedBodyCapture(max_bytes=512)
     observer = chunked_capture.make_observer(chunked_response)
     assert observer is not None
     observer(b'{"ok":true}')
@@ -86,7 +86,7 @@ def test_rejects_repeated_identical_oversized_content_length_upfront() -> None:
 
 def test_truncated_stream_without_eof_fails_closed() -> None:
     response = _make_response(content=b'{"stale":"buffered"}')
-    capture = BoundedBodyCapture(max_raw_bytes=1024, max_decoded_bytes=512)
+    capture = BoundedBodyCapture(max_bytes=512)
     observer = capture.make_observer(response)
     assert observer is not None
     observer(b'{"partial":')
@@ -103,7 +103,7 @@ def test_brotli_streaming_success_and_overflow() -> None:
     compressed = brotli.compress(payload)
     response = _make_response(headers=[(b"content-encoding", b"br")])
 
-    ok_capture = BoundedBodyCapture(max_raw_bytes=1024, max_decoded_bytes=512)
+    ok_capture = BoundedBodyCapture(max_bytes=512)
     observer = ok_capture.make_observer(response)
     assert observer is not None
     observer(compressed[:8])
@@ -113,8 +113,8 @@ def test_brotli_streaming_success_and_overflow() -> None:
 
     oversized_payload = b'{"pad":"' + b"a" * 2048 + b'"}'
     oversized_br = brotli.compress(oversized_payload)
-    assert len(oversized_br) < 1024
-    overflow_capture = BoundedBodyCapture(max_raw_bytes=1024, max_decoded_bytes=512)
+    assert len(oversized_br) < 512
+    overflow_capture = BoundedBodyCapture(max_bytes=512)
     overflow_observer = overflow_capture.make_observer(response)
     assert overflow_observer is not None
     overflow_observer(oversized_br)

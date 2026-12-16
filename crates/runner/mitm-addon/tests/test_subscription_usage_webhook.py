@@ -1,4 +1,4 @@
-"""Tests for bounded MITM JSON passthrough of Codex subscription-usage reads."""
+"""Tests for bounded MITM JSON passthrough of subscription-usage reads."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ from unittest.mock import patch
 import pytest
 from mitmproxy.test import tflow
 
-import codex_subscription_usage
 import flow_metadata_keys as metadata_keys
 import platform_http_transport
+import subscription_usage_webhook
 
 RUN_ID = "11111111-1111-4111-8111-111111111111"
 ACCOUNT_ID = "22222222-2222-4222-8222-222222222222"
@@ -28,7 +28,7 @@ DEFAULT_VALID_BODY = b'{"plan_type": "pro"}'
 
 def _ok_response() -> platform_http_transport.HttpResponse:
     return platform_http_transport.HttpResponse(
-        status=200, reason="OK", headers=Message(), body=b'{"status":"updated"}'
+        status=200, reason="OK", headers=Message(), body=b'{"status":"published"}'
     )
 
 
@@ -130,27 +130,29 @@ async def _run_and_capture(
 
     with (
         patch.object(
-            codex_subscription_usage.platform_api, "get_api_url", return_value="https://api.okou.ai"
+            subscription_usage_webhook.platform_api,
+            "get_api_url",
+            return_value="https://api.okou.ai",
         ),
         patch.object(
-            codex_subscription_usage.platform_http_transport, "send", side_effect=fake_send
+            subscription_usage_webhook.platform_http_transport, "send", side_effect=fake_send
         ),
     ):
-        codex_subscription_usage.prepare_flow(
+        subscription_usage_webhook.prepare_flow(
             flow, firewall_name, sandbox if sandbox is not None else _sandbox()
         )
         if confirm_auth:
-            codex_subscription_usage.confirm_auth_injected(flow)
+            subscription_usage_webhook.confirm_auth_injected(flow)
         if stream_chunks is not None:
-            observer = codex_subscription_usage.response_stream_observer(flow)
+            observer = subscription_usage_webhook.response_stream_observer(flow)
             if observer is not None:
                 for chunk in stream_chunks:
                     observer(chunk)
         if release_before_finalize:
-            codex_subscription_usage.release_flow(flow)
-        codex_subscription_usage.finalize_response(flow)
-        if codex_subscription_usage._run_forward_tasks:
-            await asyncio.gather(*tuple(codex_subscription_usage._run_forward_tasks))
+            subscription_usage_webhook.release_flow(flow)
+        subscription_usage_webhook.finalize_response(flow)
+        if subscription_usage_webhook._forward_tasks:
+            await asyncio.gather(*tuple(subscription_usage_webhook._forward_tasks))
 
     return sent
 
@@ -190,9 +192,9 @@ async def test_skips_observation_when_missing_token_or_personal_identity() -> No
         _sandbox(firewall_token=""),
     ):
         flow = _make_flow()
-        codex_subscription_usage.prepare_flow(flow, FIREWALL, sandbox)
-        codex_subscription_usage.confirm_auth_injected(flow)
-        assert codex_subscription_usage.response_stream_observer(flow) is None
+        subscription_usage_webhook.prepare_flow(flow, FIREWALL, sandbox)
+        subscription_usage_webhook.confirm_auth_injected(flow)
+        assert subscription_usage_webhook.response_stream_observer(flow) is None
         assert await _run_and_capture(_make_flow(), sandbox=sandbox) == []
 
 
@@ -234,7 +236,9 @@ async def test_streams_gzip_zstd_and_rejects_overflow_bombs_and_oversized_compac
     assert await _run_and_capture(truncated, stream_chunks=[zstd_compressed[:-3], b""]) == []
 
     # Decoded size > 64 KiB (plain or zstd bomb) is discarded.
-    oversized = b'{"plan_type":"' + b"a" * (codex_subscription_usage.MAX_DECODED_BYTES + 64) + b'"}'
+    oversized = (
+        b'{"plan_type":"' + b"a" * (subscription_usage_webhook.MAX_DECODED_BYTES + 64) + b'"}'
+    )
     assert (
         await _run_and_capture(
             _make_flow(content=b""), stream_chunks=[oversized[:32768], oversized[32768:], b""]
@@ -242,7 +246,7 @@ async def test_streams_gzip_zstd_and_rejects_overflow_bombs_and_oversized_compac
         == []
     )
     bomb = zstd.compress(oversized)
-    assert len(bomb) < codex_subscription_usage.MAX_DECODED_BYTES
+    assert len(bomb) < subscription_usage_webhook.MAX_DECODED_BYTES
     assert (
         await _run_and_capture(
             _make_flow(content=b"", headers={"content-encoding": "zstd"}),
@@ -253,9 +257,9 @@ async def test_streams_gzip_zstd_and_rejects_overflow_bombs_and_oversized_compac
 
     # Decoded <= 64 KiB but compact JSON > 16 KiB is discarded.
     over_compact = (
-        b'{"pad":"' + b"x" * (codex_subscription_usage.MAX_COMPACT_JSON_BYTES + 1) + b'"}'
+        b'{"pad":"' + b"x" * (subscription_usage_webhook.MAX_COMPACT_JSON_BYTES + 1) + b'"}'
     )
-    assert len(over_compact) <= codex_subscription_usage.MAX_DECODED_BYTES
+    assert len(over_compact) <= subscription_usage_webhook.MAX_DECODED_BYTES
     assert await _run_and_capture(_make_flow(content=over_compact)) == []
 
     # Unsupported encoding fails in response_stream_observer and must not re-decode in finalize.
@@ -318,12 +322,12 @@ async def test_rejects_scoped_ipv6_post_auth_mutation_ambiguous_auth_and_release
 
     # Post-auth mutation before finalize must be rejected.
     flow_mutated = _make_flow()
-    with patch.object(codex_subscription_usage.platform_http_transport, "send") as send_mock:
-        codex_subscription_usage.prepare_flow(flow_mutated, FIREWALL, _sandbox())
-        codex_subscription_usage.confirm_auth_injected(flow_mutated)
+    with patch.object(subscription_usage_webhook.platform_http_transport, "send") as send_mock:
+        subscription_usage_webhook.prepare_flow(flow_mutated, FIREWALL, _sandbox())
+        subscription_usage_webhook.confirm_auth_injected(flow_mutated)
         flow_mutated.request.path = "/backend-api/wham/usage?mutated=1"
-        codex_subscription_usage.finalize_response(flow_mutated)
-        assert not codex_subscription_usage._run_forward_tasks
+        subscription_usage_webhook.finalize_response(flow_mutated)
+        assert not subscription_usage_webhook._forward_tasks
         send_mock.assert_not_called()
 
     assert await _run_and_capture(_make_flow(), release_before_finalize=True) == []
@@ -519,7 +523,7 @@ async def test_antigravity_forwards_403_with_optional_body_and_ignores_401() -> 
     assert sent_403_html[0][2]["httpStatus"] == 403
     assert "responseBody" not in sent_403_html[0][2]
 
-    # Running-sandbox Antigravity 401 is handled by MITM auth cache invalidation, not usage webhook.
+    # Antigravity 401 is handled by MITM auth cache invalidation, not usage webhook.
     assert (
         await _run_and_capture(
             _make_antigravity_flow(status_code=401, content=b'{"error":"unauthenticated"}'),

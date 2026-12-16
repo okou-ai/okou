@@ -51,7 +51,6 @@ import aws_sigv4_hash_executor
 import builtin_connector_diagnostics
 import builtin_host_policy
 import codex_model_catalog_cache
-import codex_subscription_usage
 import connection_endpoints
 import connector_diagnostics
 import connector_intent
@@ -86,6 +85,7 @@ import run_usage
 import runner_control
 import runner_flush_lifecycle
 import subscription_usage
+import subscription_usage_webhook
 import tcp_logging
 import terminal_usage
 import upstream_admission
@@ -1887,7 +1887,7 @@ async def request(flow: http.HTTPFlow) -> None:
         aws_sigv4_body_admission.release_from_flow(flow)
         public_destination_body_admission.release_from_flow(flow)
         managed_openrouter.release_from_flow(flow)
-        codex_subscription_usage.release_flow(flow)
+        subscription_usage_webhook.release_flow(flow)
         terminal_usage.release_tracked_flow(flow)
         raise
     finally:
@@ -1942,7 +1942,7 @@ def _release_terminal_flow_state(
     request_streaming.release_request_stream_state(flow)
     connector_diagnostics.release_flow_state(flow)
     codex_model_catalog_cache.release_flow_state(flow)
-    codex_subscription_usage.release_flow(flow)
+    subscription_usage_webhook.release_flow(flow)
     response_streaming.release_response_stream_state(flow)
     auth_base_forwarder.release_forward_request_admission_from_flow(flow)
     public_destination_body_admission.release_from_flow(flow)
@@ -2154,7 +2154,7 @@ def _finish_response_handling(
     if not model_websocket_usage.is_enabled(flow):
         run_usage.observe_terminal_http(flow)
         subscription_usage.report_http(flow, latency_ms=latency_ms)
-    codex_subscription_usage.finalize_response(flow)
+    subscription_usage_webhook.finalize_response(flow)
 
     terminal_usage.report_model_provider_usage_once(flow, run_id)
 
@@ -2307,7 +2307,7 @@ def done():
 
 
 def _drain_addon_workers() -> None:
-    codex_subscription_usage.shutdown()
+    subscription_usage_webhook.shutdown()
     platform_http_transport.close_transport()
     managed_upload.close_all()
     try:

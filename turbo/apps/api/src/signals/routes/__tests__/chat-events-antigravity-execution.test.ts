@@ -307,11 +307,7 @@ describe("Antigravity execution", () => {
         expect(
           execution.networkPolicies?.["model-provider:antigravity"],
         ).toStrictEqual({
-          allow: [
-            "antigravity:cloud-code",
-            "antigravity:quota-summary",
-            "antigravity:userinfo",
-          ],
+          allow: ["antigravity:cloud-code", "antigravity:userinfo"],
           deny: [
             "antigravity:cloud-code-extended",
             "antigravity:aicode-shadow",
