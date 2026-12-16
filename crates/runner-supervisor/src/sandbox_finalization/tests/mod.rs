@@ -83,7 +83,7 @@ fn test_active_runs() -> ActiveRuns {
 }
 
 async fn prepare_and_publish_home_image(
-    sandbox: &dyn Sandbox,
+    sandbox: &mut dyn Sandbox,
     promotion: HomeImagePromotionContext,
 ) -> bool {
     prepare_home_image_from_active_sandbox(sandbox, Some(promotion), "test")
@@ -448,6 +448,7 @@ async fn finalizer_emits_joined_severe_memory_retention_warning() {
     let run_id = RunId::new_v4();
     let sandbox_id = SandboxId::new_v4();
     let report = ReusePreparationReport {
+        home_cleanup_attempted: false,
         before: FilesystemCapacity {
             available_bytes: 256 * 1024 * 1024,
             available_inodes: 2048,
@@ -592,6 +593,7 @@ async fn finalizer_preserves_success_when_reuse_preparation_rejects_guest() {
         pattern: "prepare-for-reuse".into(),
         exit_code: 0,
         stdout: serde_json::to_vec(&ReusePreparationReport {
+            home_cleanup_attempted: false,
             before: FilesystemCapacity {
                 available_bytes: 64 * 1024 * 1024,
                 available_inodes: 4096,
@@ -645,6 +647,133 @@ async fn finalizer_preserves_success_when_reuse_preparation_rejects_guest() {
         "parked sandbox rejected by idle capacity admission, destroying instead of reusing",
     );
     assert_eq!(lifecycle_event.level, Level::INFO);
+}
+
+#[tokio::test]
+async fn full_home_retirement_replaces_only_after_copy_and_drops_old_storage_hints() {
+    use guest_contracts::home_cache_history::{
+        SessionRecoveryReport, TerminalHomeCachePreparationReport,
+    };
+    for (bytes, inodes, installed) in [(0, 4096, true), (256 << 20, 0, true), (0, 0, false)] {
+        let (_budget, lease) = test_budget_lease();
+        let fixture = FinalizeTestFixture::new().await;
+        let run_id = RunId::new_v4();
+        let sandbox_id = SandboxId::new_v4();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = RunnerPaths::new(dir.path().join("runner"));
+        tokio::fs::create_dir_all(paths.base_dir()).await.unwrap();
+        let cache = HomeImageCache::new(paths.clone());
+        let key = "thread:full-home";
+        let mut context = fixture.finalize_context(
+            run_id,
+            sandbox_id,
+            key,
+            fixture.network_log_session().await,
+            RunCancellationHandle::new(),
+        );
+        context.home_image =
+            Some(prepare_test_home_image_lease(&paths, &cache, run_id, sandbox_id, key).await);
+        context.home_image_size_bytes = TEST_HOME_IMAGE_SIZE as u64;
+        context.storage_fingerprints.storages.insert(
+            "/home/user/storage".into(),
+            StorageFingerprint::new("data", "v1"),
+        );
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        let mut cleanup =
+            runner_lifecycle::idle_reuse_preparation::healthy_reuse_preparation_report();
+        let healthy = cleanup.home;
+        cleanup.home = FilesystemCapacity {
+            available_bytes: bytes,
+            available_inodes: inodes,
+        };
+        cleanup.home_cleanup_attempted = true;
+        overrides.add_exec_result_matcher(
+            "prepare-for-reuse",
+            ExecResult::new(0, serde_json::to_vec(&cleanup).unwrap(), vec![]),
+        );
+        cleanup.home_cleanup_attempted = false;
+        overrides.add_exec_result_matcher(
+            "prepare-for-cache",
+            ExecResult::new(
+                0,
+                serde_json::to_vec(&TerminalHomeCachePreparationReport { cleanup }).unwrap(),
+                vec![],
+            ),
+        );
+        overrides.add_exec_result_matcher(
+            "stage-home-session",
+            ExecResult::new(
+                0,
+                serde_json::to_vec(&SessionRecoveryReport::Staged).unwrap(),
+                vec![],
+            ),
+        );
+        overrides.add_exec_result_matcher(
+            "install-home-session",
+            if installed {
+                ExecResult::new(
+                    0,
+                    serde_json::to_vec(&SessionRecoveryReport::Installed(healthy)).unwrap(),
+                    vec![],
+                )
+            } else {
+                ExecResult::new(1, vec![], b"private Session content".to_vec())
+            },
+        );
+        let (factory, sandbox) = sandbox_with_overrides(sandbox_id, overrides.clone()).await;
+        context.factory = factory;
+        let cleanup_state = context.cleanup_state.clone();
+        let (_, events) = capture_async_log_events(finalize_sandbox_for_completion(
+            Some(sandbox),
+            ActiveBudgetLease::new(lease),
+            context,
+        ))
+        .await;
+        assert_eq!(
+            cleanup_state.disposition(),
+            RunCleanupDisposition::DestroyCompleted
+        );
+        assert_eq!(overrides.destroy_call_count(), 1);
+        assert!(fixture.idle_pool.lock().await.is_empty());
+        let replacements = overrides.home_drive_replacements();
+        assert_eq!(replacements.len(), 1);
+        assert!(replacements[0].seed_image.is_none());
+        let calls = overrides.exec_calls();
+        let migration: Vec<_> = calls
+            .iter()
+            .filter(|call| call.cmd.ends_with("-home-session"))
+            .collect();
+        assert_eq!(migration.len(), 2);
+        assert!(migration[0].cmd.ends_with("stage-home-session"));
+        assert!(migration[1].cmd.ends_with("install-home-session"));
+        for call in migration {
+            assert_eq!(
+                call.stdin_bytes.as_deref(),
+                Some(run_id.to_string().as_bytes())
+            );
+            assert!(call.sudo);
+        }
+        assert_eq!(
+            calls.iter().any(|call| call.cmd.contains("--freeze")),
+            installed
+        );
+        assert!(!format!("{events:?}").contains("private Session content"));
+        let next = prepare_test_home_image_lease(
+            &paths,
+            &cache,
+            RunId::new_v4(),
+            SandboxId::new_v4(),
+            key,
+        )
+        .await;
+        assert_eq!(next.is_cache_hit(), installed);
+        if installed {
+            assert_eq!(
+                next.previous_storage(),
+                Some(&StorageFingerprints::default())
+            );
+        }
+    }
 }
 
 #[tokio::test]
@@ -743,7 +872,7 @@ async fn home_promotion_freezes_and_promotes_cache_entry() {
     let sandbox_id = SandboxId::new_v4();
     let lease =
         prepare_test_home_image_lease(&paths, &cache, run_id, sandbox_id, "sess-promote").await;
-    let sandbox = cache_sandbox("home-promotion");
+    let mut sandbox = cache_sandbox("home-promotion");
     let promotion = test_promotion_context(
         lease,
         run_id,
@@ -752,7 +881,7 @@ async fn home_promotion_freezes_and_promotes_cache_entry() {
         runner_storage::storage_fingerprints::StorageFingerprints::default(),
     );
 
-    let promoted = prepare_and_publish_home_image(&sandbox, promotion).await;
+    let promoted = prepare_and_publish_home_image(&mut sandbox, promotion).await;
 
     assert!(promoted);
     let states = cache.held_home_states().await;
@@ -821,7 +950,7 @@ async fn non_success_home_promotion_preserves_affected_paths_across_cache_source
             let (sandbox_id, lease) = if publish_seed {
                 assert!(
                     prepare_and_publish_home_image(
-                        &cache_sandbox(format!("home-seed-{session_id}")),
+                        &mut cache_sandbox(format!("home-seed-{session_id}")),
                         seed_promotion,
                     )
                     .await
@@ -850,7 +979,7 @@ async fn non_success_home_promotion_preserves_affected_paths_across_cache_source
             };
             assert_eq!(lease.previous_storage(), Some(&previous_storage));
 
-            let sandbox = cache_sandbox(format!("home-promotion-{session_id}"));
+            let mut sandbox = cache_sandbox(format!("home-promotion-{session_id}"));
             let current_manifest = StorageManifest {
                 storages: vec![StorageEntry {
                     template_guidance: None,
@@ -880,7 +1009,7 @@ async fn non_success_home_promotion_preserves_affected_paths_across_cache_source
                 StorageFingerprints::from_manifest(&current_manifest),
             );
 
-            let promoted = prepare_and_publish_home_image(&sandbox, promotion).await;
+            let promoted = prepare_and_publish_home_image(&mut sandbox, promotion).await;
 
             assert!(promoted);
             let exec_calls = sandbox.exec_calls();
@@ -961,7 +1090,7 @@ async fn home_promotion_skips_cache_when_guest_freeze_fails() {
     let sandbox_id = SandboxId::new_v4();
     let lease =
         prepare_test_home_image_lease(&paths, &cache, run_id, sandbox_id, "sess-failed").await;
-    let sandbox = cache_sandbox("home-promotion-fail");
+    let mut sandbox = cache_sandbox("home-promotion-fail");
     sandbox.push_exec_result(Ok(ExecResult::new(64, Vec::new(), b"not mounted".to_vec())));
     let promotion = test_promotion_context(
         lease,
@@ -971,7 +1100,8 @@ async fn home_promotion_skips_cache_when_guest_freeze_fails() {
         runner_storage::storage_fingerprints::StorageFingerprints::default(),
     );
 
-    let prepared = prepare_home_image_from_active_sandbox(&sandbox, Some(promotion), "test").await;
+    let prepared =
+        prepare_home_image_from_active_sandbox(&mut sandbox, Some(promotion), "test").await;
 
     assert!(prepared.is_none());
     assert!(

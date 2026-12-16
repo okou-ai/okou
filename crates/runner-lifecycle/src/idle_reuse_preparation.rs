@@ -226,6 +226,7 @@ pub fn healthy_reuse_preparation_report() -> ReusePreparationReport {
     use guest_contracts::reuse_preparation::FilesystemCapacity;
 
     ReusePreparationReport {
+        home_cleanup_attempted: false,
         before: FilesystemCapacity {
             available_bytes: 256 * 1024 * 1024,
             available_inodes: 2048,
@@ -353,6 +354,7 @@ fn log_report(
             removed_entries = report.removed_entries,
             before_available_bytes = report.before.available_bytes,
             after_available_bytes = report.after.available_bytes,
+            home_cleanup_attempted = report.home_cleanup_attempted,
             home_available_bytes = report.home.available_bytes,
             home_available_inodes = report.home.available_inodes,
             reclaimed_bytes,
@@ -370,6 +372,7 @@ fn log_report(
             removed_entries = report.removed_entries,
             before_available_bytes = report.before.available_bytes,
             after_available_bytes = report.after.available_bytes,
+            home_cleanup_attempted = report.home_cleanup_attempted,
             home_available_bytes = report.home.available_bytes,
             home_available_inodes = report.home.available_inodes,
             reclaimed_bytes,

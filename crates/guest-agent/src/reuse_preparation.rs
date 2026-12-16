@@ -342,7 +342,7 @@ fn prepare(
             )));
         }
     }
-    let home = prepare_home_capacity(&mut false)?;
+    let (home, home_cleanup_attempted) = prepare_home_capacity(current_name)?;
     let after = rootfs_capacity().map_err(ReusePreparationError::Inspection)?;
     Ok(
         guest_contracts::home_cache_history::TerminalHomeCachePreparationReport {
@@ -350,6 +350,7 @@ fn prepare(
                 before,
                 after,
                 home,
+                home_cleanup_attempted,
                 removed_entries,
             },
         },
@@ -357,16 +358,43 @@ fn prepare(
 }
 
 fn prepare_home_capacity(
-    reclaimed: &mut bool,
-) -> Result<FilesystemCapacity, ReusePreparationError> {
+    run_id: &OsStr,
+) -> Result<(FilesystemCapacity, bool), ReusePreparationError> {
+    use guest_contracts::disk_cleanup::DiskCleanupFilesystem;
+    use guest_contracts::runtime_paths::{
+        PrivateFileReplacementTarget, read_private_bounded, replace_private_atomic_ephemeral,
+    };
+
     let home = home_capacity().map_err(ReusePreparationError::Inspection)?;
-    if home.home_rejection_reason().is_none() || *reclaimed {
-        return Ok(home);
+    if home.home_rejection_reason().is_none() {
+        return Ok((home, false));
     }
-    *reclaimed = true;
-    crate::disk_cleanup::recover(guest_contracts::disk_cleanup::DiskCleanupFilesystem::Home)
+    // Idle rejection and terminal cleanup run in different processes. Keep a
+    // single Run marker outside Home so a full Home cannot force a second pass.
+    let marker = crate::disk_cleanup::filesystem_root(DiskCleanupFilesystem::Rootfs)
+        .join("run/okou-home-cleanup/attempt");
+    if read_private_bounded(&marker, 255)
+        .map_err(ReusePreparationError::Inspection)?
+        .as_deref()
+        == Some(run_id.as_bytes())
+    {
+        return Ok((home, false));
+    }
+    replace_private_atomic_ephemeral(
+        &marker,
+        run_id.as_bytes(),
+        PrivateFileReplacementTarget::PrivateFileOrMissing,
+    )
+    .map_err(ReusePreparationError::Cleanup)?;
+    let report = crate::disk_cleanup::recover(DiskCleanupFilesystem::Home)
         .map_err(ReusePreparationError::Cleanup)?;
-    home_capacity().map_err(ReusePreparationError::Inspection)
+    Ok((
+        FilesystemCapacity {
+            available_bytes: report.available_bytes_after,
+            available_inodes: report.available_inodes_after,
+        },
+        true,
+    ))
 }
 
 fn cache_runtime_parent() -> PathBuf {
@@ -817,7 +845,7 @@ fn rootfs_capacity() -> io::Result<FilesystemCapacity> {
     })
 }
 
-fn home_capacity() -> io::Result<FilesystemCapacity> {
+pub(crate) fn home_capacity() -> io::Result<FilesystemCapacity> {
     let home = Dir::open_absolute(&home_path())?;
     let (available_bytes, available_inodes) = home.available_capacity()?;
     Ok(FilesystemCapacity {

@@ -11,7 +11,7 @@ fn terminal_report() -> TerminalHomeCachePreparationReport {
 }
 
 #[tokio::test]
-async fn successful_run_with_full_home_is_not_frozen_published_or_advertised() {
+async fn full_home_without_a_valid_copy_is_not_replaced_frozen_or_published() {
     for (bytes, inodes) in [(0, 2048), (256 * 1024 * 1024, 0), (0, 0)] {
         let fixture = HomePromotionFixture::new("thread:full-home").await;
         let mut report = terminal_report();
@@ -22,17 +22,66 @@ async fn successful_run_with_full_home_is_not_frozen_published_or_advertised() {
             "prepare-for-cache",
             ExecResult::new(0, serde_json::to_vec(&report).unwrap(), Vec::new()),
         );
-        let sandbox =
+        overrides.add_exec_result_matcher(
+            "stage-home-session",
+            ExecResult::new(1, Vec::new(), Vec::new()),
+        );
+        let mut sandbox =
             MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides.clone());
         assert!(
-            prepare_home_image_from_active_sandbox(&sandbox, Some(fixture.promotion), "test")
+            prepare_home_image_from_active_sandbox(&mut sandbox, Some(fixture.promotion), "test")
                 .await
                 .is_none()
         );
+        assert_eq!(overrides.exec_calls().len(), 2);
+        assert!(overrides.home_drive_replacements().is_empty());
+        assert!(fixture.cache.held_home_states().await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn failed_drive_change_or_insufficient_replacement_never_freezes() {
+    for reject_mount in [true, false] {
+        let fixture = HomePromotionFixture::new("thread:invalid-replacement").await;
+        let mut report = terminal_report();
+        report.cleanup.home.available_inodes = 0;
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.add_exec_result_matcher(
+            "prepare-for-cache",
+            ExecResult::new(0, serde_json::to_vec(&report).unwrap(), vec![]),
+        );
+        overrides.add_exec_result_matcher(
+            "stage-home-session",
+            ExecResult::new(
+                0,
+                serde_json::to_vec(&SessionRecoveryReport::Staged).unwrap(),
+                vec![],
+            ),
+        );
+        if reject_mount {
+            overrides.push_home_drive_mount_result(Ok(ExecResult::new(0, vec![], vec![])));
+            overrides.push_home_drive_mount_result(Ok(ExecResult::new(1, vec![], vec![])));
+        } else {
+            overrides.add_exec_result_matcher(
+                "install-home-session",
+                ExecResult::new(
+                    0,
+                    serde_json::to_vec(&SessionRecoveryReport::Installed(report.cleanup.home))
+                        .unwrap(),
+                    vec![],
+                ),
+            );
+        }
+        let mut sandbox =
+            MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides.clone());
+        let prepared =
+            prepare_home_image_from_active_sandbox(&mut sandbox, Some(fixture.promotion), "test")
+                .await;
+        assert!(prepared.is_none());
+        assert_eq!(overrides.home_drive_replacements().len(), 1);
         assert_eq!(
             overrides.exec_calls().len(),
-            1,
-            "unusable home must not be frozen"
+            if reject_mount { 2 } else { 3 }
         );
         assert!(fixture.cache.held_home_states().await.is_empty());
     }
@@ -49,9 +98,10 @@ async fn changed_terminal_home_mount_rejects_before_cleanup_freeze_or_publicatio
         Vec::new(),
         b"same-device subtree is not the home mount".to_vec(),
     )));
-    let sandbox = MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides.clone());
+    let mut sandbox =
+        MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides.clone());
     assert!(
-        prepare_home_image_from_active_sandbox(&sandbox, Some(fixture.promotion), "test")
+        prepare_home_image_from_active_sandbox(&mut sandbox, Some(fixture.promotion), "test")
             .await
             .is_none()
     );
@@ -124,10 +174,10 @@ async fn unsupported_malformed_truncated_or_cancelled_cleanup_never_freezes_or_p
         let cache = fixture.cache.clone();
         let overrides = Arc::new(MockSandboxOverrides::new());
         overrides.add_exec_result_matcher("prepare-for-cache", result);
-        let sandbox =
+        let mut sandbox =
             MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides.clone());
         assert!(
-            prepare_home_image_from_active_sandbox(&sandbox, Some(fixture.promotion), "test")
+            prepare_home_image_from_active_sandbox(&mut sandbox, Some(fixture.promotion), "test")
                 .await
                 .is_none()
         );
@@ -149,7 +199,7 @@ async fn terminal_cleanup_admits_publication_independently_of_idle_capacity() {
     );
     let mut sandbox = MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides);
     let prepared =
-        prepare_home_image_from_active_sandbox(&sandbox, Some(fixture.promotion), "test")
+        prepare_home_image_from_active_sandbox(&mut sandbox, Some(fixture.promotion), "test")
             .await
             .unwrap();
     sandbox.stop().await.unwrap();
@@ -197,20 +247,20 @@ async fn preparation_panic_and_abandoned_frozen_home_do_not_publish() {
     let cache = fixture.cache.clone();
     let overrides = Arc::new(MockSandboxOverrides::new());
     overrides.add_exec_panic_matcher("prepare-for-cache", "synthetic helper panic");
-    let sandbox = MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides);
+    let mut sandbox = MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides);
     assert!(
-        prepare_home_image_from_active_sandbox(&sandbox, Some(fixture.promotion), "test")
+        prepare_home_image_from_active_sandbox(&mut sandbox, Some(fixture.promotion), "test")
             .await
             .is_none()
     );
     assert!(cache.held_home_states().await.is_empty());
     let fixture = HomePromotionFixture::new("thread:abandoned-frozen").await;
     let cache = fixture.cache.clone();
-    let sandbox = super::test_support::mock_sandbox_ready_for_cache_preparation(
+    let mut sandbox = super::test_support::mock_sandbox_ready_for_cache_preparation(
         fixture.sandbox_id.to_string(),
     );
     let prepared =
-        prepare_home_image_from_active_sandbox(&sandbox, Some(fixture.promotion), "test")
+        prepare_home_image_from_active_sandbox(&mut sandbox, Some(fixture.promotion), "test")
             .await
             .unwrap();
     prepared.abandon("termination-unconfirmed").await;
@@ -225,11 +275,11 @@ async fn active_sandbox_preparation_keeps_reclamation_active_until_publication_r
     let producer = fixture.promotion.run_id();
     let cache = fixture.cache.clone();
     let reuse_key = fixture.reuse_key.clone();
-    let sandbox = super::test_support::mock_sandbox_ready_for_cache_preparation(
+    let mut sandbox = super::test_support::mock_sandbox_ready_for_cache_preparation(
         fixture.sandbox_id.to_string(),
     );
     let prepared =
-        prepare_home_image_from_active_sandbox(&sandbox, Some(fixture.promotion), "test")
+        prepare_home_image_from_active_sandbox(&mut sandbox, Some(fixture.promotion), "test")
             .await
             .unwrap();
 

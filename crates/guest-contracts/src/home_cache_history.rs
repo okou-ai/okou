@@ -1,5 +1,5 @@
 //! Terminal preparation for a whole Home image.
-use crate::reuse_preparation::ReusePreparationReport;
+use crate::reuse_preparation::{FilesystemCapacity, ReusePreparationReport};
 use serde::{Deserialize, Serialize};
 /// Bound the cleanup helper response.
 pub const HOME_CACHE_HISTORY_HELPER_MAX_BYTES: usize = 64 * 1024;
@@ -19,4 +19,14 @@ pub struct TerminalHomeCachePreparationRequest {
 pub struct TerminalHomeCachePreparationReport {
     /// Existing cleanup contract (not idle-capacity admission).
     pub cleanup: ReusePreparationReport,
+}
+
+/// Evidence emitted by fixed terminal helpers on opposite sides of the drive switch.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub enum SessionRecoveryReport {
+    /// A validated private copy is available off the original Home.
+    Staged,
+    /// The selected Session is intact on the replacement mount.
+    Installed(FilesystemCapacity),
 }

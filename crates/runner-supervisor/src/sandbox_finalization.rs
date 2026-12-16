@@ -1290,7 +1290,7 @@ async fn stop_and_destroy_sandbox(
     mut context: ActiveCleanupContext<'_>,
 ) -> ActiveDestroyResult {
     let prepared_promotion =
-        prepare_home_image_from_active_sandbox(sandbox.as_ref(), home_promotion, context.reason)
+        prepare_home_image_from_active_sandbox(sandbox.as_mut(), home_promotion, context.reason)
             .await;
     let mut uncertain = false;
     let timing = prepared_promotion

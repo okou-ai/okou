@@ -77,7 +77,7 @@
 //! ```
 //!
 //! This terminal helper accepts a generation-owned terminal request and returns
-//! cleanup plus optional surviving proof, with the existing exit-code categories.
+//! a cleanup and capacity report with the existing exit-code categories.
 //! It accepts only the canonical managed runtime parent
 //! `/home/user/.vm0/guest-agent/runs`. Both requested anchors must pass the existing
 //! containment, no-follow, mount and identity checks before mutation. Once required
@@ -85,10 +85,11 @@
 //! children (including current/retained anchors) and the managed Codex and Antigravity
 //! login files. Ordinary user files and framework histories/catalogs survive. After
 //! managed cleanup, a below-reserve home gets one fixed npm/pip cache reclamation attempt,
-//! shared with idle preparation. Healthy homes retain package caches. History
-//! facts are captured in memory before runtime deletion and their proof is
-//! persisted only when reclaimed home capacity permits publication; final
-//! capacity includes proof writes. The existing helper deadline bounds cleanup.
+//! shared with idle preparation. Healthy homes retain package caches. If either
+//! reserve still fails, the terminal owner can invoke `stage-home-session`
+//! and `install-home-session` on opposite sides of a fixed drive replacement.
+//! These Linux helpers use the Run ID on stdin and the observed native source
+//! in Guest memory. Session content stays inside the Guest.
 //! Unlike idle preparation, Runner does not apply a rootfs-reserve gate to its
 //! report. Failure rejects optional publication; successful deletion is not a
 //! forensic block-erasure guarantee. Runner invokes it from
@@ -149,6 +150,8 @@ pub mod run_context;
 #[cfg(target_os = "linux")]
 pub mod session_files;
 pub mod session_metadata;
+#[cfg(target_os = "linux")]
+pub mod session_recovery;
 mod steered_inputs;
 pub mod telemetry;
 pub mod timing;

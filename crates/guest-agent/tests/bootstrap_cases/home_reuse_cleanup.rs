@@ -57,7 +57,7 @@ case "$OKOU_PRESSURE" in
     unsafe)
         dd if=/dev/zero of="$OKOU_HOME/.npm/_cacache/payload" bs=1M count=96 2>/dev/null
         ;;
-    insufficient)
+    insufficient|idle-then-terminal)
         dd if=/dev/zero of="$OKOU_HOME/workspace/large-output" bs=1M count=96 2>/dev/null
         dd if=/dev/zero of="$OKOU_HOME/.npm/_cacache/payload" bs=1M count=4 2>/dev/null
         ;;
@@ -66,6 +66,13 @@ case "$OKOU_PRESSURE" in
         ;;
 esac
 case "$OKOU_PRESSURE" in
+    insufficient-inodes)
+        i=0
+        while touch "$OKOU_HOME/workspace/entry-$i" 2>/dev/null; do
+            i=$((i+1))
+        done
+        test "$(stat -f -c %d "$OKOU_HOME")" -eq 0
+        ;;
     inodes|both)
         i=0
         while touch "$OKOU_HOME/.npm/_cacache/entry-$i" 2>/dev/null; do
@@ -74,6 +81,13 @@ case "$OKOU_PRESSURE" in
         test "$(stat -f -c %d "$OKOU_HOME")" -eq 0
         ;;
 esac
+if [ "$OKOU_PRESSURE" = idle-then-terminal ]; then
+    cat > "$OKOU_REQUEST"
+    "$OKOU_HELPER" prepare-for-reuse < "$OKOU_REQUEST" > "$OKOU_REPORT"
+    test ! -e "$OKOU_HOME/.npm/_cacache/payload"
+    printf second > "$OKOU_HOME/.npm/_cacache/after-idle"
+    exec < "$OKOU_REQUEST"
+fi
 set +e
 "$OKOU_HELPER" "$OKOU_PREPARATION" > "$OKOU_REPORT"
 status=$?
@@ -93,6 +107,9 @@ case "$OKOU_PRESSURE" in
     inodes) : ;; # Enough free inodes need not empty the entire cache.
     *) test ! -e "$OKOU_HOME/.npm/_cacache/payload" ;;
 esac
+if [ "$OKOU_PRESSURE" = idle-then-terminal ]; then
+    test "$(cat "$OKOU_HOME/.npm/_cacache/after-idle")" = second
+fi
 if [ "$OKOU_PREPARATION" = prepare-for-reuse ]; then
     test -f "$OKOU_HOME/.vm0/guest-agent/runs/current/run-context.json"
     test "$(cat "$OKOU_HOME/.vm0/guest-agent/runs/retained/reader")" = reader
@@ -103,7 +120,19 @@ fi
 test ! -e "$OKOU_HOME/.codex/auth.json"
 if [ "$OKOU_PRESSURE" = insufficient ]; then
     test "$(stat -c %s "$OKOU_HOME/workspace/large-output")" -eq 100663296
-
+fi
+if [ "$OKOU_PRESSURE" = idle-then-terminal ]; then
+    run_id=15b3b232-9719-4a87-86b1-1397c81d63ec
+    history=.claude/projects/-home-user-workspace/session-1.jsonl
+    mkdir -p "$OKOU_TEST_DISK_CLEANUP_ROOT/dev/shm"
+    printf '["%s",{"ClaudeCode":"session-1"}]' "$run_id" > "$OKOU_TEST_DISK_CLEANUP_ROOT/dev/shm/.okou-current-session"
+    printf '%s' '{"sessionId":"session-1","body":"intact"}' > "$OKOU_HOME/$history"
+    stage=$(printf %s "$run_id" | "$OKOU_HELPER" stage-home-session)
+    test "$stage" = '"staged"'
+    /usr/bin/mount -t tmpfs -o size=128m,nr_inodes=512 tmpfs "$OKOU_HOME"
+    printf %s "$run_id" | "$OKOU_HELPER" install-home-session > "$OKOU_INSTALL_REPORT"
+    test "$(cat "$OKOU_HOME/$history")" = '{"sessionId":"session-1","body":"intact"}'
+    test ! -e "$OKOU_HOME/workspace/keep"
 fi
 cat "$OKOU_REPORT"
 "#;
@@ -149,6 +178,8 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
         .env("OKOU_METADATA", "private metadata")
         .env("OKOU_PRESSURE", pressure)
         .env("OKOU_REPORT", root.path().join("report.json"))
+        .env("OKOU_INSTALL_REPORT", root.path().join("install.json"))
+        .env("OKOU_REQUEST", root.path().join("request.json"))
         .env("OKOU_HELPER", helper)
         .env(
             "OKOU_PREPARATION",
@@ -178,13 +209,22 @@ async fn run_preparation(pressure: &str, terminal: bool) -> TestResult<Output> {
             "-c",
             PREPARE_ON_TMPFS,
         ]);
-    Ok(common::command_output_with_stdin_timeout(
+    let output = common::command_output_with_stdin_timeout(
         &mut command,
         &request,
         Duration::from_secs(30),
         "constrained-home preparation exceeded its test budget",
     )
-    .await?)
+    .await?;
+    if pressure == "idle-then-terminal" && output.status.success() {
+        use guest_contracts::home_cache_history::SessionRecoveryReport;
+        let report = std::fs::read(root.path().join("install.json"))?;
+        assert!(matches!(
+            serde_json::from_slice::<SessionRecoveryReport>(&report)?,
+            SessionRecoveryReport::Installed(home) if home.home_rejection_reason().is_none()
+        ));
+    }
+    Ok(output)
 }
 
 fn report(output: &Output, terminal: bool) -> TestResult<ReusePreparationReport> {
@@ -208,6 +248,7 @@ async fn exhausted_home_recovers_bytes_and_inodes() -> TestResult {
         for pressure in ["bytes", "inodes", "both"] {
             let output = run_preparation(pressure, terminal).await?;
             let report = report(&output, terminal)?;
+            assert!(report.home_cleanup_attempted);
             assert_eq!(
                 report.home.home_rejection_reason(),
                 None,
@@ -237,12 +278,23 @@ async fn healthy_or_privately_recovered_home_retains_package_caches() -> TestRes
 #[ignore = "requires mount namespaces; selected by guest-home-cleanup-test CI"]
 async fn insufficient_reclamation_reports_unusable_home_and_retains_outputs() -> TestResult {
     for terminal in [false, true] {
-        let output = run_preparation("insufficient", terminal).await?;
-        assert_eq!(
-            report(&output, terminal)?.home.home_rejection_reason(),
-            Some("home_low_bytes")
-        );
+        for (pressure, reason) in [
+            ("insufficient", "home_low_bytes"),
+            ("insufficient-inodes", "home_low_inodes"),
+        ] {
+            let output = run_preparation(pressure, terminal).await?;
+            let report = report(&output, terminal)?;
+            assert!(report.home_cleanup_attempted);
+            assert_eq!(report.home.home_rejection_reason(), Some(reason));
+        }
     }
+    let output = run_preparation("idle-then-terminal", true).await?;
+    let terminal = report(&output, true)?;
+    assert!(!terminal.home_cleanup_attempted);
+    assert_eq!(
+        terminal.home.home_rejection_reason(),
+        Some("home_low_bytes")
+    );
     Ok(())
 }
 

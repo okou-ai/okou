@@ -110,6 +110,20 @@ fn helper_exit_code_from_args() -> Option<i32> {
                 }
             })
         }
+        #[cfg(target_os = "linux")]
+        action @ ("stage-home-session" | "install-home-session") => {
+            if args.next().is_some() {
+                return Some(2);
+            }
+            // Never report a path, a native ID or a parser error from a Session.
+            Some(match guest_agent::session_recovery::run_helper(action) {
+                Ok(report) => {
+                    println!("{report}");
+                    0
+                }
+                Err(_) => 1,
+            })
+        }
         "prepare-for-reuse" | "prepare-for-cache" => {
             if args.next().is_some() {
                 return Some(
@@ -388,6 +402,17 @@ async fn execute(
         start,
     )
     .await;
+    #[cfg(target_os = "linux")]
+    if let Some(source) = session_metadata.captured().and_then(|facts| facts.source())
+        && guest_agent::session_recovery::remember(
+            &config.run_id,
+            runtime_paths.runtime_dir(),
+            source,
+        )
+        .is_err()
+    {
+        log_warn!(LOG_TAG, "Session recovery observation unavailable");
+    }
     if let Some(codex_startup) = codex_startup.as_ref() {
         codex_startup.record_failure();
     }

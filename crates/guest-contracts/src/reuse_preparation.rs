@@ -68,6 +68,8 @@ pub struct ReusePreparationReport {
     pub after: FilesystemCapacity,
     /// Home capacity observed after cleanup, independent of rootfs capacity.
     pub home: FilesystemCapacity,
+    /// Whether this invocation reclaimed disposable package caches.
+    pub home_cleanup_attempted: bool,
     /// Number of unprotected entries removed directly below the runtime parent.
     pub removed_entries: u64,
 }

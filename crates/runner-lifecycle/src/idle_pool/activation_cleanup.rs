@@ -719,7 +719,7 @@ async fn cleanup_phases(
         let home_ready = prepare_terminal_cache_runtime(
             owner
                 .sandbox
-                .as_deref()
+                .as_deref_mut()
                 .ok_or("required cleanup resource consumed")?,
             owner
                 .promotion
@@ -729,7 +729,7 @@ async fn cleanup_phases(
         .await
         .map_err(|e| e.to_string())?;
         if !home_ready {
-            return Err("required home publication rejected below reuse reserve".into());
+            return Err("required home publication could not recover capacity".into());
         }
         revalidate!();
         owner.state = IdleActivationState::Uncertain;
