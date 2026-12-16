@@ -20,7 +20,7 @@ import type {
 } from "./image-generation.service";
 
 // Explicitly listed as an image-tool mainline model in the provider guide.
-export const MAINLINE_MODEL = "gpt-4.1";
+export const MAINLINE_MODEL = "gpt-6-luna";
 const RESPONSES_URL = "https://api.openai.com/v1/responses";
 
 export interface OpenAiImageResponseError {
@@ -308,6 +308,7 @@ export async function submitOpenAiImageResponse(
         headers: headers(apiKey),
         body: JSON.stringify({
           model: MAINLINE_MODEL,
+          reasoning: { effort: "none" },
           background: true,
           store: true,
           metadata: { generation_id: generationId },

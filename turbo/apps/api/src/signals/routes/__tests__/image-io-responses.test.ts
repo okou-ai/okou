@@ -245,7 +245,8 @@ test("image-io-responses-004 (1/2) submits the background Responses request and 
 
   const submission = openAi.submission();
   expect(submission.body).toMatchObject({
-    model: "gpt-4.1",
+    model: "gpt-6-luna",
+    reasoning: { effort: "none" },
     background: true,
     store: true,
     metadata: { generation_id: generationId },
