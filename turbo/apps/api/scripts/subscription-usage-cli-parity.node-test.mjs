@@ -74,10 +74,14 @@ function syntheticCodexIdToken() {
 
 async function readBuildTemplateCliVersions() {
   const script = await readFile(buildTemplatePath, "utf8");
+  const lines = script.split(/\r?\n/);
   const extract = (name) => {
-    const match = script.match(new RegExp(`^${name}="([^"]+)"$`, "m"));
-    assert.ok(match, `Expected ${name} in ${buildTemplatePath}`);
-    return match[1];
+    const prefix = `${name}="`;
+    const line = lines.find((candidate) => {
+      return candidate.startsWith(prefix) && candidate.endsWith('"');
+    });
+    assert.ok(line, `Expected ${name} in ${buildTemplatePath}`);
+    return line.slice(prefix.length, -1);
   };
   return {
     claudeCodeVersion: extract("CLAUDE_CODE_VERSION"),
@@ -514,6 +518,94 @@ async function stopChild(child) {
   }
 }
 
+function createCodexRpcClient(child, signal) {
+  let stderr = "";
+  let fatalError = null;
+  const pendingResponses = new Map();
+  const failPending = (error) => {
+    fatalError ??= error;
+    for (const waiter of pendingResponses.values()) {
+      waiter.reject(fatalError);
+    }
+    pendingResponses.clear();
+  };
+
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk.toString("utf8");
+  });
+  child.once("error", (error) => {
+    failPending(
+      new Error(`codex app-server failed to spawn: ${error.message}`),
+    );
+  });
+  child.once("exit", (code, exitSignal) => {
+    failPending(
+      new Error(
+        `codex app-server exited unexpectedly (code=${code}, signal=${exitSignal}): ${stderr}`,
+      ),
+    );
+  });
+
+  const rl = createInterface({ input: child.stdout });
+  rl.on("line", (line) => {
+    if (!line.trim()) {
+      return;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(line);
+    } catch (error) {
+      failPending(
+        new Error(
+          `Invalid JSON from codex app-server: ${error instanceof Error ? error.message : String(error)}; line=${line}`,
+        ),
+      );
+      return;
+    }
+    if (parsed.id !== undefined && pendingResponses.has(parsed.id)) {
+      const waiter = pendingResponses.get(parsed.id);
+      pendingResponses.delete(parsed.id);
+      waiter.resolve(parsed);
+    }
+  });
+
+  const rpc = async (id, method, params) => {
+    if (fatalError) {
+      throw fatalError;
+    }
+    const deferred = Promise.withResolvers();
+    pendingResponses.set(id, deferred);
+    const onAbort = () => {
+      pendingResponses.delete(id);
+      deferred.reject(
+        new Error(`Timed out waiting for codex RPC ${method}: ${stderr}`),
+      );
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`,
+    );
+    try {
+      const response = await deferred.promise;
+      assert.equal(
+        response.error,
+        undefined,
+        `Codex app-server RPC ${method} returned error: ${JSON.stringify(response.error)}`,
+      );
+      return response;
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
+  };
+
+  return {
+    rpc,
+    close() {
+      rl.close();
+    },
+  };
+}
+
 async function captureCodexCliRequests(
   proxy,
   tlsMaterial,
@@ -556,66 +648,24 @@ async function captureCodexCliRequests(
     stdio: ["pipe", "pipe", "pipe"],
   });
 
-  let stderr = "";
-  child.stderr.on("data", (chunk) => {
-    stderr += chunk.toString("utf8");
-  });
-
-  const pendingResponses = new Map();
-  const rl = createInterface({ input: child.stdout });
-  rl.on("line", (line) => {
-    if (!line.trim()) {
-      return;
-    }
-    const parsed = JSON.parse(line);
-    if (parsed.id !== undefined && pendingResponses.has(parsed.id)) {
-      const waiter = pendingResponses.get(parsed.id);
-      pendingResponses.delete(parsed.id);
-      waiter.resolve(parsed);
-    }
-  });
-
-  const rpc = async (id, method, params) => {
-    const deferred = Promise.withResolvers();
-    pendingResponses.set(id, deferred);
-    const onAbort = () => {
-      deferred.reject(
-        new Error(`Timed out waiting for codex RPC ${method}: ${stderr}`),
-      );
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    child.stdin.write(
-      `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`,
-    );
-    try {
-      const response = await deferred.promise;
-      assert.equal(
-        response.error,
-        undefined,
-        `Codex app-server RPC ${method} returned error: ${JSON.stringify(response.error)}`,
-      );
-      return response;
-    } finally {
-      signal.removeEventListener("abort", onAbort);
-    }
-  };
+  const client = createCodexRpcClient(child, signal);
 
   try {
-    await rpc(1, "initialize", {
+    await client.rpc(1, "initialize", {
       clientInfo: { name: "codex_cli_rs", version: codexCliVersion },
     });
     child.stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", method: "initialized", params: {} })}\n`,
     );
-    await rpc(2, "account/rateLimits/read", {});
-    await rpc(3, "account/rateLimitResetCredit/consume", {
+    await client.rpc(2, "account/rateLimits/read", {});
+    await client.rpc(3, "account/rateLimitResetCredit/consume", {
       idempotencyKey: DUMMY_CODEX_IDEMPOTENCY_KEY,
     });
     child.stdin.end();
     await stopChild(child);
     return proxy.takeCaptured();
   } finally {
-    rl.close();
+    client.close();
     await stopChild(child);
     await rm(home, { recursive: true, force: true });
   }

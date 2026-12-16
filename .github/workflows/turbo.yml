@@ -1032,31 +1032,22 @@ jobs:
         with:
           version: 10.33.4
       - uses: ./.github/actions/toolchain-init
-      - name: Compute subscription usage CLI cache key
-        id: cli-cache-key
-        run: |
-          set -euo pipefail
-          extract_var() {
-            sed -n "s/^${1}=\"\([^\"]*\)\"$/\1/p" crates/runner/scripts/build-template.sh | head -n 1
-          }
-          claude_ver="$(extract_var CLAUDE_CODE_VERSION)"
-          codex_ver="$(extract_var CODEX_CLI_VERSION)"
-          agy_ver="$(extract_var AGY_VERSION)"
-          agy_build="$(extract_var AGY_BUILD)"
-          arch="$(dpkg --print-architecture)"
-          installer_hash="$(sha256sum .github/scripts/checks/install-subscription-usage-clis.sh | awk '{print $1}' | cut -c1-12)"
-          echo "key=subscription-usage-clis-${arch}-claude-${claude_ver}-codex-${codex_ver}-agy-${agy_ver}-${agy_build}-${installer_hash}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore pinned subscription usage CLIs
+        id: cli-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/subscription-usage-clis
-          key: ${{ steps.cli-cache-key.outputs.key }}
+          path: ${{ runner.temp }}/subscription-usage-clis
+          key: subscription-usage-clis-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/runner/scripts/build-template.sh', '.github/scripts/checks/install-subscription-usage-clis.sh') }}
       - name: Install pinned subscription usage CLIs
-        run: |
-          set -euo pipefail
-          bash .github/scripts/checks/install-subscription-usage-clis.sh "$HOME/.cache/subscription-usage-clis"
-          echo "$HOME/.cache/subscription-usage-clis/bin" >> "$GITHUB_PATH"
+        run: bash .github/scripts/checks/install-subscription-usage-clis.sh "$RUNNER_TEMP/subscription-usage-clis"
       - name: Test subscription usage CLI wire parity
-        run: pnpm --dir turbo -F api test:subscription-usage-cli-parity
+        run: PATH="$RUNNER_TEMP/subscription-usage-clis/bin:$PATH" pnpm --dir turbo -F api test:subscription-usage-cli-parity
+      - name: Save pinned subscription usage CLIs
+        if: github.event_name == 'merge_group' && steps.cli-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/subscription-usage-clis
+          key: ${{ steps.cli-cache.outputs.cache-primary-key }}
 
   test-discord-gateway:
     needs: [detect-turbo-ts-checks]
