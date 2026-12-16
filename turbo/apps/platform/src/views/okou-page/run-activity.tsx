@@ -13,7 +13,6 @@ import {
   Files,
   ListChecks,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import {
   Button,
   buttonVariants,
@@ -27,7 +26,6 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { Subagents } from "./agent-context.tsx";
@@ -48,13 +46,8 @@ type ActivityConnector = Awaited<
   ReturnType<Activity["connectors$"]["read"]>
 >[number];
 
-function ConnectorLogo({
-  label,
-  children,
-}: {
-  label: string;
-  children?: ReactNode;
-}) {
+function ConnectorLogo({ connector }: { connector: ActivityConnector }) {
+  const { label } = connector;
   return (
     <li>
       <Tooltip>
@@ -62,53 +55,20 @@ function ConnectorLogo({
           render={<span role="img" aria-label={label} />}
           className="flex size-7 items-center justify-center overflow-hidden rounded-full border border-surface-border bg-background"
         >
-          {children ?? <CustomConnectorIcon id={label} displayName={label} />}
+          {connector.customId ? (
+            <CustomConnectorIcon
+              id={connector.customId}
+              displayName={label}
+              iconDataUrl={connector.iconDataUrl}
+              size={connector.iconDataUrl ? 18 : 28}
+            />
+          ) : (
+            <ConnectorIcon icon={connector.icon} size={18} />
+          )}
         </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>
       </Tooltip>
     </li>
-  );
-}
-
-function BuiltinLogo({
-  id,
-  item$,
-}: {
-  id: string;
-  item$: NonNullable<ActivityConnector["item$"]>;
-}) {
-  const result = useLoadable(item$);
-  const item = result.state === "hasData" ? result.data : null;
-  return (
-    <ConnectorLogo label={item?.label ?? id}>
-      {item?.icon && <ConnectorIcon icon={item.icon} size={18} />}
-    </ConnectorLogo>
-  );
-}
-
-function CustomLogo({ id }: { id: string }) {
-  const { t } = useTranslation();
-  const result = useLoadable(customConnectors$);
-  const item =
-    result.state === "hasData"
-      ? result.data.find((candidate) => {
-          return candidate.id === id;
-        })
-      : null;
-  const label =
-    item?.displayName ??
-    t(($) => {
-      return $.chat.connectorAccountApproval.customConnector;
-    });
-  return (
-    <ConnectorLogo label={label}>
-      <CustomConnectorIcon
-        id={id}
-        displayName={label}
-        iconDataUrl={item?.iconDataUrl}
-        size={item?.iconDataUrl ? 18 : 28}
-      />
-    </ConnectorLogo>
   );
 }
 
@@ -147,14 +107,10 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
             </h3>
             <TooltipProvider>
               <ul className="flex flex-wrap gap-1.5">
-                {connectors.map(({ id, item$, customId }) => {
-                  if (customId) {
-                    return <CustomLogo key={id} id={customId} />;
-                  }
-                  if (item$) {
-                    return <BuiltinLogo key={id} id={id} item$={item$} />;
-                  }
-                  return <ConnectorLogo key={id} label={id} />;
+                {connectors.map((connector) => {
+                  return (
+                    <ConnectorLogo key={connector.id} connector={connector} />
+                  );
                 })}
               </ul>
             </TooltipProvider>

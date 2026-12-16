@@ -918,12 +918,19 @@ test("wide chat follows the active plan and run files until the pane narrows or 
       tasks: [
         { id: "research", label: "Review source data", status: "inProgress" },
       ],
-      connectors: ["slack", "slack", `custom:${custom.id}`],
+      connectors: [
+        "retired-connector",
+        "slack",
+        `custom:${crypto.randomUUID()}`,
+        "slack",
+        `custom:${custom.id}`,
+      ],
       connections: [computer, computer],
     },
   });
   const slack = await rail.findByRole("img", { name: "Slack" });
-  await rail.findByRole("img", { name: "Acme Search" });
+  const acme = await rail.findByRole("img", { name: "Acme Search" });
+  expect(rail.getAllByRole("img")).toStrictEqual([slack, acme]);
   expect(rail.queryByText("Slack")).toBeNull();
   expect(rail.queryByText("Acme Search")).toBeNull();
   const user = userEvent.setup();
