@@ -722,7 +722,7 @@ describe("POST /api/chat-threads", () => {
   );
 
   it(
-    "chat-threads-create-017 replays one thread when a create request is delivered twice",
+    "chat-threads-create-017 publishes one event for concurrent creates and a later replay",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();
@@ -738,17 +738,18 @@ describe("POST /api/chat-threads", () => {
         model: "claude-opus-5-5",
       };
 
-      const first = await accept(
-        runThreadsApi.create({ headers: tokenHeaders, body: requestBody }),
-        [201],
-      );
-      const second = await accept(
-        runThreadsApi.create({ headers: tokenHeaders, body: requestBody }),
-        [201],
-      );
+      const deliver = () => {
+        return accept(
+          runThreadsApi.create({ headers: tokenHeaders, body: requestBody }),
+          [201],
+        );
+      };
+      const [first, second] = await Promise.all([deliver(), deliver()]);
+      const replay = await deliver();
 
       expect(first.body.id).toBe(clientThreadId);
       expect(second.body).toStrictEqual(first.body);
+      expect(replay.body).toStrictEqual(first.body);
       const createdEvents = await createdEventsFor(
         tokenHeaders,
         clientThreadId,

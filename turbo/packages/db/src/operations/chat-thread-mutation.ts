@@ -92,9 +92,11 @@ function threadWrite(input: Publication | RuntimeUpdate) {
     const parameters = entries.map(({ value }) => {
       return value;
     });
+    // A concurrent delivery can hit either the PK or (id, user_id). Let
+    // both arbitrate the thread insert. Event inserts remain strict.
     return sql`INSERT INTO ${chatThreads} (${sql.join(names, sql`, `)})
       SELECT ${sql.join(parameters, sql`, `)} ${input.source ?? sql.empty()}
-      ${input.ignoreExisting ? sql`ON CONFLICT (id) DO NOTHING` : sql.empty()}`;
+      ${input.ignoreExisting ? sql`ON CONFLICT DO NOTHING` : sql.empty()}`;
   }
   return new PgDialect().buildUpdateQuery({
     table: chatThreads,
