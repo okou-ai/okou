@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.31.0](https://github.com/okou-ai/okou/compare/desktop-v1.30.0...desktop-v1.31.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.30.0](https://github.com/okou-ai/okou/compare/desktop-v1.29.0...desktop-v1.30.0) (2026-12-16)
 
 

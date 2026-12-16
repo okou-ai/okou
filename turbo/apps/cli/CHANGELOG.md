@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.35.0](https://github.com/okou-ai/okou/compare/cli-v11.34.2...cli-v11.35.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.61.0
+    * @okouai/core bumped to 8.986.0
+    * @okouai/pi-agent-runtime bumped to 1.57.18
+
 ## [11.34.2](https://github.com/okou-ai/okou/compare/cli-v11.34.1...cli-v11.34.2) (2026-12-16)
 
 
