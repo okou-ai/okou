@@ -5,12 +5,14 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ArtifactPreviewPageHistory
 import ai.okou.android.state.rememberArtifactMediaOpened
@@ -25,6 +27,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,8 +48,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -487,6 +493,7 @@ private fun ArtifactPreviewSequenceContent(
     val linkSource = current?.linkSource.takeUnless { currentUnavailable }
     val hasMediaActions =
         toolbarSource != null ||
+            toolbarShare != null ||
             toolbarSave != null ||
             linkSource != null ||
             onOpenInBrowser != null
@@ -547,12 +554,27 @@ private fun ArtifactPreviewSequenceContent(
                         standalone?.fallbackMode ?: entry.previewMode,
                         entry.source,
                     )
+                val showEdgeFeedback =
+                    !isStandalone &&
+                        active &&
+                        index == visit.entries.lastIndex &&
+                        (visit.edge == ArtifactPreviewEdge.Loading ||
+                            visit.edge == ArtifactPreviewEdge.Failed)
                 val pageChrome =
                     ViewerPageChrome(
                         saveResult = export.result.takeIf { active },
                         sharing = active && export.sharing,
                         shareSnackbar = export.snackbar.takeIf { active },
                         startupLoading = standalone?.startupLoading?.takeIf { active },
+                        edgeOverlay =
+                            if (showEdgeFeedback && entryMode == ArtifactPreviewMode.Video) {
+                                {
+                                    PreviewEdgeFeedback(
+                                        visit.edge,
+                                        Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                                    )
+                                }
+                            } else null,
                     )
                 renderPage(index) {
                     Box(modifier) {
@@ -743,7 +765,7 @@ private fun ArtifactPreviewSequenceContent(
                                 mediaState = audioMediaState,
                             )
                         }
-                        if (!isStandalone && active && index == visit.entries.lastIndex) {
+                        if (showEdgeFeedback && entryMode != ArtifactPreviewMode.Video) {
                             PreviewEdgeFeedback(
                                 visit.edge,
                                 Modifier.align(Alignment.BottomEnd).padding(16.dp),
@@ -803,19 +825,49 @@ private data class EdgePosition(
 
 @Composable
 private fun PreviewEdgeFeedback(edge: ArtifactPreviewEdge, modifier: Modifier) {
-    val label =
-        when (edge) {
-            ArtifactPreviewEdge.Loading -> R.string.artifact_preview_loading_more
-            ArtifactPreviewEdge.Failed -> R.string.artifact_catalog_page_failed
-            else -> return
+    val interactive = LocalDestinationInteractive.current
+    when (edge) {
+        ArtifactPreviewEdge.Loading -> {
+            val label = stringResource(R.string.artifact_preview_loading_more)
+            Box(
+                modifier
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                        RoundedCornerShape(8.dp),
+                    )
+                    .padding(8.dp)
+                    .clearAndSetSemantics {
+                        contentDescription = label
+                        if (interactive) liveRegion = LiveRegionMode.Polite
+                    }
+                    .testTag("artifact_preview_edge_loading"),
+                contentAlignment = Alignment.Center,
+            ) {
+                OkouCircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    reducedMotion = rememberReducedMotion(),
+                )
+            }
         }
-    Text(
-        stringResource(label),
-        modifier
-            .semantics { liveRegion = LiveRegionMode.Polite }
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(4.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+        ArtifactPreviewEdge.Failed -> {
+            Text(
+                stringResource(R.string.artifact_catalog_page_failed),
+                modifier
+                    .then(
+                        if (interactive) {
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        } else Modifier,
+                    )
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                        RoundedCornerShape(4.dp),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        else -> Unit
+    }
 }

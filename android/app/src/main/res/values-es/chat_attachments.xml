@@ -21,5 +21,6 @@
     <string name="chat_attachment_preview_unavailable">Vista previa no disponible</string>
     <string name="chat_attachment_save">Guardar</string>
     <string name="chat_attachment_open">Abrir con</string>
+    <string name="chat_attachment_open_failed">No se pudo abrir este archivo.</string>
     <string name="chat_attachment_type_pdf">PDF</string>
 </resources>
