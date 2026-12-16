@@ -26,13 +26,18 @@ describe("builtin templates catalog", () => {
       ILLUSTRATION_TEMPLATE_ITEMS.length,
     );
     expect(parsed.posters).toHaveLength(POSTER_TEMPLATE_ITEMS.length);
-    expect(parsed.technicalImages).toMatchObject([
-      {
-        illustrationStyleId: "image-style:flow-visualization",
-        width: 1448,
-        height: 1086,
-      },
-    ]);
+    expect(parsed.technicalImages).toMatchObject(
+      [
+        "image-style:exploded-view",
+        "image-style:technical-blueprint",
+        "image-style:wireframe-3d",
+        "image-style:cutaway-view",
+        "image-style:flow-visualization",
+        "image-style:network-visualization",
+      ].map((illustrationStyleId) => {
+        return { illustrationStyleId, width: 1448, height: 1086 };
+      }),
+    );
     expect(parsed.websites).toHaveLength(WEBSITE_TEMPLATE_ITEMS.length);
     expect(parsed.workflows).toHaveLength(WORKFLOW_TEMPLATE_ITEMS.length);
     expect(payload.documents[0]).not.toHaveProperty("source");

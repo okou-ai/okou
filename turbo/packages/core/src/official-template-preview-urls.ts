@@ -135,8 +135,18 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "79d389f7-f1d8-420b-815a-8fa401f5564d/ref-zest.png",
     "refs/japanese-minimalism-poster/ref-one-bowl.png":
       "726498d2-810e-44e3-973f-66f0e1d09428/ref-one-bowl.png",
+    "refs/exploded-view/ref-watch-movement.png":
+      "cdc1e5e0-8a85-4fa4-bc17-ebac6c63084e/ref-watch-movement.png",
+    "refs/technical-blueprint/ref-lunar-rover.png":
+      "d6e48bef-dde6-408c-aab8-d8021508b256/ref-lunar-rover.png",
+    "refs/wireframe-3d/ref-rail-interchange.png":
+      "9385d017-ac6e-4e94-94ed-8efb6e9baa3e/ref-rail-interchange.png",
+    "refs/cutaway-view/ref-polar-research-ship.png":
+      "1376d0ce-8986-4d39-ad8c-ff7c792f57bd/ref-polar-research-ship.png",
     "refs/flow-visualization/ref-slipstream.png":
       "3f7d9c61-c141-42d3-9358-dd85f99eae4e/ref-slipstream.png",
+    "refs/network-visualization/ref-pacific-network.png":
+      "bcd3b613-f256-4cd2-9cef-68e610d0b356/ref-pacific-network.png",
     "refs/emboss-deboss/ref-sleeping-cat-ivory.jpg":
       "a02bb092-3077-4912-a5be-58d940a0e993/ref-sleeping-cat-ivory.jpg",
     "refs/emboss-deboss/ref-beyond-ivory.jpg":

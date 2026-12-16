@@ -132,36 +132,45 @@ test("Image filters the posters and sends the selected style with the original b
   });
 });
 
-test("3D & Technical sends the selected flow style with the original brief", async () => {
-  const chat = await setupImagePage();
-  const editor = await findComposerEditor();
-  const brief = "Show water flowing around two piers.";
-  await fill(editor, brief);
-  click(await findAction("button", "Image"));
-  const picker = await screen.findByRole("group", { name: "Image styles" });
-  click(await findAction("tab", "3D & Technical", picker));
-  const technical = within(
-    await within(picker).findByRole("tabpanel", { name: "3D & Technical" }),
-  );
-  const flow = technical.getByLabelText("Use template Flow Visualization");
-  expect(technical.getAllByLabelText(/^Use template /u)).toHaveLength(1);
-  expect(flow.querySelector("img")?.src).toContain(
-    "template-card-illustration-flow-visualization-512.jpg",
-  );
-  click(flow);
-  await expectInlineTemplate("Flow Visualization");
-  expect(editor).toHaveTextContent(brief);
-  click(await findAction("button", "Send"));
-  await waitFor(() => {
-    expect(chat.runPrompts[0]).toContain(brief);
-    expect(chat.selectedTemplates).toStrictEqual([
-      {
-        type: "illustration",
-        selection: { illustrationStyleId: "image-style:flow-visualization" },
-      },
-    ]);
-  });
-});
+test.each([
+  { title: "Exploded View", slug: "exploded-view" },
+  { title: "Technical Blueprint", slug: "technical-blueprint" },
+  { title: "Wireframe 3D", slug: "wireframe-3d" },
+  { title: "Cutaway View", slug: "cutaway-view" },
+  { title: "Flow Visualization", slug: "flow-visualization" },
+  { title: "Network Visualization", slug: "network-visualization" },
+])(
+  "3D & Technical sends $title with the original brief",
+  async ({ title, slug }) => {
+    const chat = await setupImagePage();
+    const editor = await findComposerEditor();
+    const brief = "Illustrate a passenger ferry.";
+    await fill(editor, brief);
+    click(await findAction("button", "Image"));
+    const picker = await screen.findByRole("group", { name: "Image styles" });
+    click(await findAction("tab", "3D & Technical", picker));
+    const technical = within(
+      await within(picker).findByRole("tabpanel", { name: "3D & Technical" }),
+    );
+    const card = technical.getByLabelText(`Use template ${title}`);
+    expect(card.querySelector("img")?.src).toContain(
+      `template-card-illustration-${slug}-512.jpg`,
+    );
+    click(card);
+    await expectInlineTemplate(title);
+    expect(editor).toHaveTextContent(brief);
+    click(await findAction("button", "Send"));
+    await waitFor(() => {
+      expect(chat.runPrompts[0]).toContain(brief);
+      expect(chat.selectedTemplates).toStrictEqual([
+        {
+          type: "illustration",
+          selection: { illustrationStyleId: `image-style:${slug}` },
+        },
+      ]);
+    });
+  },
+);
 
 test("opening Image directly against an older catalog offers only available categories", async () => {
   const catalog = buildBuiltinTemplatesResponse();

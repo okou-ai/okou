@@ -536,8 +536,18 @@ const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/ec246c3b-8d1a-43e1-be5a-ee39cfb3581c/template-card-illustration-pop-art-poster-512.jpg",
   "japanese-minimalism-poster":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/3f33c1d9-2eb6-4ff5-b1ca-6d39dc764820/template-card-illustration-japanese-minimalism-poster-512.jpg",
+  "exploded-view":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/50e8a532-f1c8-4a69-9b15-518b94c22a26/template-card-illustration-exploded-view-512.jpg",
+  "technical-blueprint":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/1aa37056-e63e-42fe-a00e-5fa0403b82a6/template-card-illustration-technical-blueprint-512.jpg",
+  "wireframe-3d":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/834c2ad0-2b76-4357-9bcc-54d8f3646898/template-card-illustration-wireframe-3d-512.jpg",
+  "cutaway-view":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c2eb6835-5711-4085-968c-00c02484f613/template-card-illustration-cutaway-view-512.jpg",
   "flow-visualization":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/a70d7591-1c32-4d55-8698-9dc8c125eba8/template-card-illustration-flow-visualization-512.jpg",
+  "network-visualization":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/6497e458-d409-4726-87d2-9aa193e17d27/template-card-illustration-network-visualization-512.jpg",
   "emboss-deboss":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b64dc676-337a-4b38-9f13-fba4290e33dd/template-card-illustration-emboss-deboss-512.jpg",
   "ink-storefront":
@@ -640,33 +650,42 @@ export const ILLUSTRATION_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
   ILLUSTRATION_STYLES.map(illustrationTemplateItem);
 
 export const POSTER_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] = [
-  posterTemplate(
+  singleReferenceTemplate(
     "swiss-modernism-poster",
     "Swiss Modernism",
     "ref-alpine-express.png",
   ),
-  posterTemplate("bauhaus-poster", "Bauhaus", "ref-full-sail.png"),
-  posterTemplate(
+  singleReferenceTemplate("bauhaus-poster", "Bauhaus", "ref-full-sail.png"),
+  singleReferenceTemplate(
     "brutalist-design-poster",
     "Brutalism",
     "ref-defy-gravity.png",
   ),
-  posterTemplate("risograph-poster", "Risograph", "ref-lost-in-sound.png"),
-  posterTemplate("art-deco-poster", "Art Deco", "ref-ocean-queen.png"),
-  posterTemplate(
+  singleReferenceTemplate(
+    "risograph-poster",
+    "Risograph",
+    "ref-lost-in-sound.png",
+  ),
+  singleReferenceTemplate("art-deco-poster", "Art Deco", "ref-ocean-queen.png"),
+  singleReferenceTemplate(
     "mid-century-modern-poster",
     "Mid-Century Modern",
     "ref-the-good-life.png",
   ),
-  posterTemplate("punk-collage-poster", "Punk Collage", "ref-cut-loose.png", {
+  singleReferenceTemplate(
+    "punk-collage-poster",
+    "Punk Collage",
+    "ref-cut-loose.png",
+    {
+      width: 1086,
+      height: 1448,
+    },
+  ),
+  singleReferenceTemplate("pop-art-poster", "Pop Art", "ref-zest.png", {
     width: 1086,
     height: 1448,
   }),
-  posterTemplate("pop-art-poster", "Pop Art", "ref-zest.png", {
-    width: 1086,
-    height: 1448,
-  }),
-  posterTemplate(
+  singleReferenceTemplate(
     "japanese-minimalism-poster",
     "Japanese Minimalism",
     "ref-one-bowl.png",
@@ -674,20 +693,49 @@ export const POSTER_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] = [
   ),
 ];
 
+const TECHNICAL_IMAGE_SIZE = { width: 1448, height: 1086 };
+
 export const TECHNICAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
   [
-    illustrationTemplateItem({
-      slug: "flow-visualization",
-      title: "Flow Visualization",
-      image: "ref-slipstream.png",
-      cover: "refs/flow-visualization/ref-slipstream.png",
-      width: 1448,
-      height: 1086,
-      refs: ["ref-slipstream.png"],
-    }),
+    singleReferenceTemplate(
+      "exploded-view",
+      "Exploded View",
+      "ref-watch-movement.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "technical-blueprint",
+      "Technical Blueprint",
+      "ref-lunar-rover.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "wireframe-3d",
+      "Wireframe 3D",
+      "ref-rail-interchange.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "cutaway-view",
+      "Cutaway View",
+      "ref-polar-research-ship.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "flow-visualization",
+      "Flow Visualization",
+      "ref-slipstream.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "network-visualization",
+      "Network Visualization",
+      "ref-pacific-network.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
   ];
 
-function posterTemplate(
+function singleReferenceTemplate(
   slug: string,
   title: string,
   image: string,

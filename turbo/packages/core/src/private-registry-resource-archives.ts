@@ -151,9 +151,19 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "95998c6ab6fb823905189d00114e01239390be26e95e47b5b9ce80b00452002d",
   "image-style:japanese-minimalism-poster":
     "0cb1994718cf8edf71a120aef87063d2f6647265a8238ade4da9f76da3a7a52f",
-  // Flow Visualization from okou-ai/okou-skills@aac252a.
+  // 3D & Technical from okou-ai/okou-skills@f0e0607.
+  "image-style:exploded-view":
+    "7078e2b1d5e0fa9663ef4d8b5550519610217bd423827bff4d8c987ecaf0d773",
+  "image-style:technical-blueprint":
+    "3711108ce36f4bcbb665e4c90b8a753e5766335a2819c1d4daaf418df691df83",
+  "image-style:wireframe-3d":
+    "b70ff6dc2ed3bdd365f19f457597473e42732ffc0a2efc17ab89d6cd72338b8f",
+  "image-style:cutaway-view":
+    "b178d2cae79b6e796b03bb06d4e3cd9da7235768c4ac113bd00f4ec3ecbc1853",
   "image-style:flow-visualization":
     "d413fc8ffffe154d578c091c0741c61b9b82243b7054ddad71e78c62e4d21985",
+  "image-style:network-visualization":
+    "16cb6541735978e0f914365bc49a1b92cc97c3654cd3355fb4551e0b9bd776e3",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",
