@@ -147,6 +147,15 @@ private class OkouNavLayerState<T : Any>(
     var layoutDirection by mutableStateOf(initialLayoutDirection)
     val routesBySceneKey = mutableMapOf<OkouSceneKey, T>()
 
+    fun clearDragState() {
+        hadDragProgress = false
+        dragSeekedSceneKey = null
+        dragReleaseProgress = 0f
+        dragOriginSceneKey = null
+        dragTargetSceneKey = null
+        swipeEdge = NavigationEvent.EDGE_NONE
+    }
+
     fun liveDelegate(sceneKey: OkouSceneKey): Scene<T>? =
         when (sceneKey) {
             currentSceneKey -> currentDelegate
@@ -180,12 +189,8 @@ private class OkouDecoratedScene<T : Any>(
         if (isCurrent && navDisplayState == Lifecycle.State.RESUMED && !layerState.dragging) {
             SideEffect {
                 layerState.settledSceneKey = sceneKey
-                layerState.hadDragProgress = false
-                layerState.dragSeekedSceneKey = null
                 layerState.lastSceneChangeWasPop = false
-                layerState.dragReleaseProgress = 0f
-                layerState.dragOriginSceneKey = null
-                layerState.dragTargetSceneKey = null
+                layerState.clearDragState()
                 layerState.routesBySceneKey.keys.retainAll(
                     setOfNotNull(layerState.currentSceneKey, layerState.previousSceneKey),
                 )
@@ -581,14 +586,10 @@ internal fun <T : Any> OkouNavDisplay(
 
     if (resetNavDisplay) {
         layerState.settledSceneKey = currentSceneKey
-        layerState.hadDragProgress = false
-        layerState.dragSeekedSceneKey = null
         layerState.lastSceneChangeWasPop = false
-        layerState.dragReleaseProgress = 0f
-        layerState.dragOriginSceneKey = null
-        layerState.dragTargetSceneKey = null
+        layerState.clearDragState()
     } else if (sceneChanged && !isPredictiveCommit) {
-        layerState.dragSeekedSceneKey = null
+        layerState.clearDragState()
     }
     layerState.dragging = backEvent != null
     layerState.dragProgress = backEvent?.progress?.coerceIn(0f, 1f) ?: 0f
