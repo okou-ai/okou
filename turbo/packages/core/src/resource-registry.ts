@@ -111,6 +111,8 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "4ef15c45246657fead12306f8d0475aee45f228891f6a627f1c3a74032b0fe82",
   "japanese-minimalism-poster":
     "8dee831bf71f1428116e58f2a5505b71ef8c3da015184b67f552bd0bacf8fabd",
+  "flow-visualization":
+    "a6420627b916290c59a43dbe032d224fad8bb76a52eb003f0836e553a83c8e63",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3092,6 +3094,14 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     description:
       "Quiet posters that balance an off-center still life with fine serif type and generous space on warm washi paper.",
     source: imageStyleSource("japanese-minimalism-poster"),
+  },
+  {
+    id: "image-style:flow-visualization",
+    kind: "image-style",
+    name: "Flow Visualization",
+    description:
+      "Conceptual illustrations of air, liquid or heat transport with continuous streamlines around solid objects and clearly defined wakes.",
+    source: imageStyleSource("flow-visualization"),
   },
 ];
 

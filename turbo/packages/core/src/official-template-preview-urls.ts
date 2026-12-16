@@ -135,6 +135,8 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "79d389f7-f1d8-420b-815a-8fa401f5564d/ref-zest.png",
     "refs/japanese-minimalism-poster/ref-one-bowl.png":
       "726498d2-810e-44e3-973f-66f0e1d09428/ref-one-bowl.png",
+    "refs/flow-visualization/ref-slipstream.png":
+      "3f7d9c61-c141-42d3-9358-dd85f99eae4e/ref-slipstream.png",
     "refs/emboss-deboss/ref-sleeping-cat-ivory.jpg":
       "a02bb092-3077-4912-a5be-58d940a0e993/ref-sleeping-cat-ivory.jpg",
     "refs/emboss-deboss/ref-beyond-ivory.jpg":

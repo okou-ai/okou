@@ -5,6 +5,7 @@ import { DOCUMENT_TEMPLATE_ITEMS } from "../document-template-items";
 import {
   ILLUSTRATION_TEMPLATE_ITEMS,
   POSTER_TEMPLATE_ITEMS,
+  TECHNICAL_IMAGE_TEMPLATE_ITEMS,
 } from "../illustration-template-items";
 import { officialStaticTemplatePreview } from "../official-static-template-preview";
 import { isOfficialTemplatePreviewUrl } from "../official-template-preview";
@@ -13,7 +14,7 @@ import { WEBSITE_TEMPLATE_ITEMS } from "../website-template-items";
 import { WORKFLOW_TEMPLATE_ITEMS } from "../workflow-template-items";
 
 describe("builtin templates catalog", () => {
-  it("projects all five curated template catalogs into the API schema without server-only fields", () => {
+  it("projects the curated template catalogs into the API schema without server-only fields", () => {
     const payload = buildBuiltinTemplatesResponse();
     const parsed = builtinTemplatesResponseSchema.parse(payload);
 
@@ -25,6 +26,13 @@ describe("builtin templates catalog", () => {
       ILLUSTRATION_TEMPLATE_ITEMS.length,
     );
     expect(parsed.posters).toHaveLength(POSTER_TEMPLATE_ITEMS.length);
+    expect(parsed.technicalImages).toMatchObject([
+      {
+        illustrationStyleId: "image-style:flow-visualization",
+        width: 1448,
+        height: 1086,
+      },
+    ]);
     expect(parsed.websites).toHaveLength(WEBSITE_TEMPLATE_ITEMS.length);
     expect(parsed.workflows).toHaveLength(WORKFLOW_TEMPLATE_ITEMS.length);
     expect(payload.documents[0]).not.toHaveProperty("source");
@@ -79,6 +87,7 @@ describe("builtin templates catalog", () => {
     for (const item of [
       ...ILLUSTRATION_TEMPLATE_ITEMS,
       ...POSTER_TEMPLATE_ITEMS,
+      ...TECHNICAL_IMAGE_TEMPLATE_ITEMS,
     ]) {
       for (const url of item.previewImages) {
         expect(isOfficialTemplatePreviewUrl(url), item.slug).toBe(true);

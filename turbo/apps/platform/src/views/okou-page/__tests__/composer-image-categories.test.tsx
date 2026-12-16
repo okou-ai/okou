@@ -51,6 +51,9 @@ test.each([
     expect(
       picker.queryByLabelText("Use template Bauhaus"),
     ).not.toBeInTheDocument();
+    expect(
+      picker.queryByLabelText("Use template Flow Visualization"),
+    ).not.toBeInTheDocument();
     click(style);
     await expectInlineTemplate("Emboss & Deboss");
   },
@@ -71,6 +74,9 @@ test("Image filters the posters and sends the selected style with the original b
   );
   await picker.findByLabelText("Use template Bauhaus");
   expect(
+    picker.getByLabelText("Use template Flow Visualization"),
+  ).toBeInTheDocument();
+  expect(
     picker.getByLabelText("Use template Emboss & Deboss"),
   ).toBeInTheDocument();
   expect(within(tabs).queryByText("Custom")).not.toBeInTheDocument();
@@ -84,6 +90,9 @@ test("Image filters the posters and sends the selected style with the original b
   ).toBeInTheDocument();
   expect(
     illustrations.queryByLabelText("Use template Bauhaus"),
+  ).not.toBeInTheDocument();
+  expect(
+    illustrations.queryByLabelText("Use template Flow Visualization"),
   ).not.toBeInTheDocument();
 
   click(getAction("tab", "Poster", tabs));
@@ -123,10 +132,45 @@ test("Image filters the posters and sends the selected style with the original b
   });
 });
 
+test("3D & Technical sends the selected flow style with the original brief", async () => {
+  const chat = await setupImagePage();
+  const editor = await findComposerEditor();
+  const brief = "Show water flowing around two piers.";
+  await fill(editor, brief);
+  click(await findAction("button", "Image"));
+  const picker = await screen.findByRole("group", { name: "Image styles" });
+  click(await findAction("tab", "3D & Technical", picker));
+  const technical = within(
+    await within(picker).findByRole("tabpanel", { name: "3D & Technical" }),
+  );
+  const flow = technical.getByLabelText("Use template Flow Visualization");
+  expect(technical.getAllByLabelText(/^Use template /u)).toHaveLength(1);
+  expect(flow.querySelector("img")?.src).toContain(
+    "template-card-illustration-flow-visualization-512.jpg",
+  );
+  click(flow);
+  await expectInlineTemplate("Flow Visualization");
+  expect(editor).toHaveTextContent(brief);
+  click(await findAction("button", "Send"));
+  await waitFor(() => {
+    expect(chat.runPrompts[0]).toContain(brief);
+    expect(chat.selectedTemplates).toStrictEqual([
+      {
+        type: "illustration",
+        selection: { illustrationStyleId: "image-style:flow-visualization" },
+      },
+    ]);
+  });
+});
+
 test("opening Image directly against an older catalog offers only available categories", async () => {
   const catalog = buildBuiltinTemplatesResponse();
   context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
-    return respond(200, { ...catalog, posters: undefined });
+    return respond(200, {
+      ...catalog,
+      posters: undefined,
+      technicalImages: undefined,
+    });
   });
   await setupImagePage();
   click(await findAction("button", "Image"));
@@ -134,4 +178,5 @@ test("opening Image directly against an older catalog offers only available cate
   click(await findAction("tab", "Illustration", picker));
   await within(picker).findByLabelText("Use template Emboss & Deboss");
   expect(within(picker).queryByText("Poster")).not.toBeInTheDocument();
+  expect(within(picker).queryByText("3D & Technical")).not.toBeInTheDocument();
 });

@@ -536,6 +536,8 @@ const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/ec246c3b-8d1a-43e1-be5a-ee39cfb3581c/template-card-illustration-pop-art-poster-512.jpg",
   "japanese-minimalism-poster":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/3f33c1d9-2eb6-4ff5-b1ca-6d39dc764820/template-card-illustration-japanese-minimalism-poster-512.jpg",
+  "flow-visualization":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/a70d7591-1c32-4d55-8698-9dc8c125eba8/template-card-illustration-flow-visualization-512.jpg",
   "emboss-deboss":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b64dc676-337a-4b38-9f13-fba4290e33dd/template-card-illustration-emboss-deboss-512.jpg",
   "ink-storefront":
@@ -671,6 +673,19 @@ export const POSTER_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] = [
     { width: 1086, height: 1448 },
   ),
 ];
+
+export const TECHNICAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
+  [
+    illustrationTemplateItem({
+      slug: "flow-visualization",
+      title: "Flow Visualization",
+      image: "ref-slipstream.png",
+      cover: "refs/flow-visualization/ref-slipstream.png",
+      width: 1448,
+      height: 1086,
+      refs: ["ref-slipstream.png"],
+    }),
+  ];
 
 function posterTemplate(
   slug: string,
