@@ -124,10 +124,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show follow-up actions on delivered PowerPoint presentations.",
     enabled: true,
   },
-  [FeatureSwitchKey.MediterraneanPresentationTemplate]: {
+  [FeatureSwitchKey.NewTemplate]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Show the Mediterranean presentation template in the composer template shelf.",
+      "Show new presentation templates in the composer template shelf.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

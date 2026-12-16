@@ -13,7 +13,7 @@ export enum FeatureSwitchKey {
   MailBounceStatus = "mailBounceStatus",
   McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",
-  MediterraneanPresentationTemplate = "mediterraneanPresentationTemplate",
+  NewTemplate = "newTemplate",
   ChatResponseFeedback = "chatResponseFeedback",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
