@@ -34,7 +34,10 @@ data class DraftChatAttachment(
     val reference: ChatAttachmentReference? = null,
     val failure: AttachmentFailure? = null,
     val voice: Boolean = false,
-)
+) {
+    val canRetryUpload: Boolean
+        get() = staged && failure == AttachmentFailure.UploadFailed
+}
 
 internal fun ChatAttachmentReference.restoredAttachment() =
     DraftChatAttachment(

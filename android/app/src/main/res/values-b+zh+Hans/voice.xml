@@ -19,7 +19,6 @@
     <string name="voice_permission">请允许访问麦克风以录音。</string>
     <string name="voice_hold_again">请再次按住麦克风录音。</string>
     <string name="voice_record_failed">录音失败，请重试。</string>
-    <string name="voice_upload_failed">语音上传失败。</string>
     <string name="voice_play_failed">无法播放语音</string>
     <string name="voice_limit">每条消息最多 32 段语音，共 25 MB。</string>
     <string name="voice_quota">听写额度已用完，已保留录音。</string>

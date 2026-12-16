@@ -19,7 +19,6 @@
     <string name="voice_permission">Izinkan akses mikrofon untuk merekam.</string>
     <string name="voice_hold_again">Tekan dan tahan mikrofon lagi.</string>
     <string name="voice_record_failed">Gagal merekam. Coba lagi.</string>
-    <string name="voice_upload_failed">Rekaman gagal diunggah.</string>
     <string name="voice_play_failed">Gagal memutar audio</string>
     <string name="voice_limit">Maksimal 32 klip dan 25 MB audio per pesan.</string>
     <string name="voice_quota">Batas dikte tercapai. Rekaman disimpan.</string>

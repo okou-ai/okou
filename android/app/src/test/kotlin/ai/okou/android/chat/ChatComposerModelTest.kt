@@ -179,21 +179,23 @@ internal abstract class ChatComposerModelTestFixture {
         override suspend fun observeInput(threadId: String, eventId: String) =
             read(threadId, eventId)
 
-        fun enableAttachments() {
+        fun enableAttachments(beforeUpload: (DraftChatAttachment) -> Unit = {}) {
             attachmentService =
                 object : ChatAttachmentService {
                     override suspend fun uploadChatAttachment(
                         file: File,
                         attachment: DraftChatAttachment,
                         progress: (Long) -> Unit,
-                    ) =
-                        ChatAttachmentReference(
+                    ): ChatAttachmentReference {
+                        beforeUpload(attachment)
+                        return ChatAttachmentReference(
                             attachment.key,
                             attachment.filename,
                             attachment.contentType,
                             file.length(),
                             "/artifacts/${attachment.key.replace("-", "")}.txt",
                         )
+                    }
 
                     override suspend fun saveAttachmentDraft(
                         target: ServerDraftTarget,

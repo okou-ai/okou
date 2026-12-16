@@ -19,7 +19,6 @@
     <string name="voice_permission">請允許存取麥克風以錄音。</string>
     <string name="voice_hold_again">請再次按住麥克風錄音。</string>
     <string name="voice_record_failed">無法錄音，請再試一次。</string>
-    <string name="voice_upload_failed">語音上傳失敗。</string>
     <string name="voice_play_failed">無法播放語音</string>
     <string name="voice_limit">每則訊息最多 32 段語音，共 25 MB。</string>
     <string name="voice_quota">聽寫額度已用完，已保留錄音。</string>

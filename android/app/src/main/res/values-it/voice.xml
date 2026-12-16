@@ -19,7 +19,6 @@
     <string name="voice_permission">Consenti l’accesso al microfono per registrare.</string>
     <string name="voice_hold_again">Tieni di nuovo premuto il microfono.</string>
     <string name="voice_record_failed">Registrazione non riuscita. Riprova.</string>
-    <string name="voice_upload_failed">Caricamento della registrazione non riuscito.</string>
     <string name="voice_play_failed">Riproduzione non riuscita</string>
     <string name="voice_limit">Fino a 32 clip e 25 MB di audio per messaggio.</string>
     <string name="voice_quota">Limite di dettatura raggiunto. Registrazione salvata.</string>

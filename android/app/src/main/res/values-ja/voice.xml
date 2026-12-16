@@ -19,7 +19,6 @@
     <string name="voice_permission">録音するにはマイクへのアクセスを許可してください。</string>
     <string name="voice_hold_again">もう一度マイクを長押ししてください。</string>
     <string name="voice_record_failed">録音できませんでした。もう一度お試しください。</string>
-    <string name="voice_upload_failed">録音をアップロードできませんでした。</string>
     <string name="voice_play_failed">再生できません</string>
     <string name="voice_limit">1 件につき最大 32 クリップ、合計 25 MB までです。</string>
     <string name="voice_quota">音声入力の上限に達しました。録音は保存されています。</string>

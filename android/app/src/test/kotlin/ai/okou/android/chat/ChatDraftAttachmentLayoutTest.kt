@@ -4,10 +4,12 @@ import ai.okou.android.ComposerApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.state.JournalEditor
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -17,7 +19,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -143,6 +147,102 @@ internal class ChatDraftAttachmentLayoutTest {
                 }
             }
             check(model)
+        }
+    }
+
+    @Test
+    fun voiceRetryReplacesTheWaveformWithoutMovingTheControls() {
+        val clip =
+            DraftChatAttachment(
+                key = java.util.UUID.randomUUID().toString(),
+                filename = "voice.wav",
+                contentType = "audio/wav",
+                size = 32044L,
+                staged = true,
+                voice = true,
+            )
+        val current = mutableStateOf(clip)
+        val narrow = mutableStateOf(false)
+        withDraft(EditableComposerDraft()) { model ->
+            val service = checkNotNull(model.voiceService)
+            val playback = VoicePlayback(service, "test")
+            val input =
+                VoiceInput(
+                    ComposerTextController(
+                        JournalEditor(TextFieldState()),
+                        model,
+                        ComposerTarget(),
+                    ),
+                    ServerDraftTarget().key,
+                    service,
+                    playback,
+                ) {
+                    false
+                }
+            restoration.setContent {
+                CompositionLocalProvider(
+                    LocalDensity provides
+                        Density(LocalDensity.current.density, if (narrow.value) 1.6f else 1f),
+                    LocalVoicePlayback provides playback,
+                ) {
+                    OkouTheme {
+                        Box(Modifier.width(if (narrow.value) 280.dp else 360.dp).testTag("clips")) {
+                            VoiceDrafts(input, model, listOf(current.value), true) {}
+                        }
+                    }
+                }
+            }
+            fun bounds() =
+                listOf(
+                        compose.onNodeWithTag("clips"),
+                        compose.onNodeWithContentDescription("Play voice message"),
+                        compose.onNodeWithContentDescription("To text"),
+                        compose.onNodeWithContentDescription("Delete voice draft"),
+                    )
+                    .map { it.assertIsDisplayed().getUnclippedBoundsInRoot() }
+            val uploading = bounds()
+            current.value = clip.copy(failure = AttachmentFailure.UploadFailed)
+            compose
+                .onNodeWithText("Upload failed · Try again")
+                .assertIsEnabled()
+                .assertHasClickAction()
+            assertEquals(uploading, bounds())
+            current.value = clip.copy(reference = voiceReference(clip.key))
+            assertEquals(uploading, bounds())
+            narrow.value = true
+            val ready = bounds()
+            current.value = clip.copy(failure = AttachmentFailure.UploadFailed)
+            compose
+                .onNodeWithText("Try again", substring = true)
+                .assertIsDisplayed()
+                .assertHasClickAction()
+            assertEquals(ready, bounds())
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun cancellingSkipNamesTheFailedRecordingAndRetainsTheDraft() {
+        val first = voiceReference(java.util.UUID.randomUUID().toString()).restoredAttachment()
+        val failed =
+            first.copy(
+                key = java.util.UUID.randomUUID().toString(),
+                reference = null,
+                failure = AttachmentFailure.SourceUnavailable,
+            )
+        val draft = EditableComposerDraft(dirty = true, attachments = listOf(first, failed))
+        withDraft(draft) { model ->
+            val target = ComposerTarget()
+            compose.runOnUiThread { model.open(target) }
+            restoration.setContent { OkouTheme { ChatComposerField(model, target) } }
+            compose.waitUntilExactlyOneExists(hasText("Upload failed"), 5_000)
+            compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+            compose.onNodeWithText("Voice message · Clip 2 of 2").assertIsDisplayed()
+            compose.onNodeWithText("Return to editing").performClick()
+            compose.onNodeWithText("Upload failed").assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(draft.attachments, model.uiState.value.attachments(target))
+            }
         }
     }
 

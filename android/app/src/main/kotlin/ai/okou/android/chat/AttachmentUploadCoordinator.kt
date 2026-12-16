@@ -68,7 +68,7 @@ internal class AttachmentUploadCoordinator(
     fun retry(connection: ChatComposerOwner.Connection, attachment: DraftChatAttachment) {
         val key = attachment.key
         if (!connection.canUseRemote() || key in jobs) return
-        if (attachment.failure != AttachmentFailure.UploadFailed) return
+        if (!attachment.canRetryUpload) return
         val reset = updateAttachment(connection, key) { it.copy(failure = null) } ?: return
         start(connection, reset)
     }

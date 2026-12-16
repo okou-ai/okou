@@ -150,11 +150,7 @@ internal fun ChatDraftAttachments(
                     restoreFocus = resumed && restoreImage == attachment.key,
                     onFocusRestored = onImageFocusRestored,
                     recover = {
-                        if (
-                            attachment.failure == AttachmentFailure.UploadFailed &&
-                                attachment.staged
-                        )
-                            model.retryAttachment(attachment.key)
+                        if (attachment.canRetryUpload) model.retryAttachment(attachment.key)
                         else reselect(attachment)
                     },
                     remove = { model.removeAttachment(attachment.key) },
@@ -338,6 +334,8 @@ internal fun ChatDraftAttachmentsSheet(dismiss: () -> Unit, content: @Composable
     }
 }
 
+internal fun attachmentRetryStatus(failed: String, retry: String) = "$failed · $retry"
+
 @Composable
 private fun ChatDraftAttachmentCard(
     attachment: DraftChatAttachment,
@@ -368,10 +366,10 @@ private fun ChatDraftAttachmentCard(
             .testTag("chat-draft-attachment")
     val failed = stringResource(R.string.chat_attachment_failed)
     val retry = stringResource(R.string.retry)
-    val retryStatus = "$failed · $retry"
+    val retryStatus = attachmentRetryStatus(failed, retry)
     val reselect = stringResource(R.string.chat_attachment_reselect)
     val oversized = stringResource(R.string.chat_attachment_too_large)
-    val retryable = attachment.failure == AttachmentFailure.UploadFailed && attachment.staged
+    val retryable = attachment.canRetryUpload
     val recoverable = attachment.failure != null
     val status =
         when (attachment.failure) {

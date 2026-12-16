@@ -19,7 +19,6 @@
     <string name="voice_permission">Permita o acesso ao microfone para gravar.</string>
     <string name="voice_hold_again">Pressione o microfone novamente e segure.</string>
     <string name="voice_record_failed">Falha ao gravar. Tente novamente.</string>
-    <string name="voice_upload_failed">Falha ao enviar a gravação.</string>
     <string name="voice_play_failed">Falha na reprodução</string>
     <string name="voice_limit">Até 32 clipes e 25 MB de áudio por mensagem.</string>
     <string name="voice_quota">Limite de ditado atingido. Gravação salva.</string>

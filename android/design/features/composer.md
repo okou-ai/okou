@@ -128,8 +128,14 @@ sheet keep every clip accessible by scrolling the sheet body. Return to
 the editor for dictation. Each clip uses
 the private attachment staging and retry lifecycle, with up to 32 clips and
 25 MiB of audio per message. Sync ordered clip IDs in a voice part, separate
-from ordinary file parts and draft attachments. Failed voice uploads block
-sending. Never restore a pending gesture or automatically resume recording.
+from ordinary file parts and draft attachments. Apply the [attachment upload
+and skip rules](#attachments) to recordings too. Show the inline retry action
+in the waveform area, keeping the play, To text and delete buttons in place.
+Keep the row height stable through upload, failure and retry. In a narrow
+space keep the retry action readable and announce the full status. If the
+local recording is unavailable, do not offer a retry with missing audio.
+An upload failure ends a release-to-send gesture. Retrying the upload does
+not send the message. Never restore a pending gesture or automatically resume recording.
 Keep synced recordings playable on re-entry. Dictation accepts WAV segments
 and uses the existing quota, transcription and polish contracts.
 
@@ -625,9 +631,11 @@ current state as one attachment action.
 Disable Send while any attachment is uploading or waiting to upload or
 retry. After settlement need usable text or an uploaded
 attachment. Keep Send disabled when all content is failed attachments. With
-otherwise sendable content and permanently failed or unreadable files, Send
+otherwise sendable content and failed or unreadable attachments, Send
 opens the shared confirmation `Skip attachments that didn’t upload?`.
-List the count and filenames and explain removal from this draft. Use
+List the count and filenames and explain removal from this draft. Identify
+recordings as voice messages with their position among clips when there
+are several. Use
 14/20sp supporting text, 8dp
 before the list and 20dp start inset. Wrap names and scroll body as one
 unit. `Return to editing` restores inputs, selection, scroll, IME and Send
@@ -879,6 +887,11 @@ position throughout.
 - Fail one of several uploads through retry exhaustion. Try original
   manual retry, reselect, only failures, returning from skip confirmation,
   and confirming an unchanged skip set. Inspect layout in both themes.
+- Fail a voice upload alone and in a draft with text, files and other
+  recordings. Verify stable controls, playback, conversion and retry in
+  both the editor and the attachment sheet. Send stays disabled with only
+  failures. Cancel keeps the draft. Confirm skips the listed items only,
+  preserving the order of successful clips. A retry never resumes a direct send.
 - Hold a save for an existing chat's model, reasoning effort, or fast
   mode. Verify the new selection appears immediately and Send remains
   available. Verify the panel stays silent while saving and a failed

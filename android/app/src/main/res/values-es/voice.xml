@@ -19,7 +19,6 @@
     <string name="voice_permission">Permite el acceso al micrófono para grabar.</string>
     <string name="voice_hold_again">Vuelve a mantener pulsado el micrófono.</string>
     <string name="voice_record_failed">No se pudo grabar. Inténtalo de nuevo.</string>
-    <string name="voice_upload_failed">No se pudo subir la grabación.</string>
     <string name="voice_play_failed">Error de reproducción</string>
     <string name="voice_limit">Hasta 32 clips y 25 MB de audio por mensaje.</string>
     <string name="voice_quota">Límite de dictado alcanzado. Se guardó la grabación.</string>

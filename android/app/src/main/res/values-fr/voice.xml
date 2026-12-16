@@ -19,7 +19,6 @@
     <string name="voice_permission">Autorisez l’accès au micro pour enregistrer.</string>
     <string name="voice_hold_again">Maintenez de nouveau le micro enfoncé.</string>
     <string name="voice_record_failed">Échec de l’enregistrement. Réessayez.</string>
-    <string name="voice_upload_failed">Impossible de transférer l’enregistrement.</string>
     <string name="voice_play_failed">Lecture impossible</string>
     <string name="voice_limit">Jusqu’à 32 extraits et 25 Mo par message.</string>
     <string name="voice_quota">Limite de dictée atteinte. Audio conservé.</string>

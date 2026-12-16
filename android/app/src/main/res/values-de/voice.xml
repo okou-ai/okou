@@ -19,7 +19,6 @@
     <string name="voice_permission">Erlaube den Mikrofonzugriff für Aufnahmen.</string>
     <string name="voice_hold_again">Halte das Mikrofon erneut gedrückt.</string>
     <string name="voice_record_failed">Aufnahme fehlgeschlagen. Versuche es erneut.</string>
-    <string name="voice_upload_failed">Aufnahme konnte nicht hochgeladen werden.</string>
     <string name="voice_play_failed">Wiedergabe fehlgeschlagen</string>
     <string name="voice_limit">Maximal 32 Clips und 25 MB pro Nachricht.</string>
     <string name="voice_quota">Diktierlimit erreicht. Aufnahme gespeichert.</string>

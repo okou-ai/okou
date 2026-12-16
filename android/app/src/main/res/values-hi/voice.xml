@@ -19,7 +19,6 @@
     <string name="voice_permission">रिकॉर्ड करने के लिए माइक्रोफ़ोन की अनुमति दें।</string>
     <string name="voice_hold_again">माइक्रोफ़ोन फिर से दबाकर रखें।</string>
     <string name="voice_record_failed">रिकॉर्ड नहीं हो सका। फिर से कोशिश करें।</string>
-    <string name="voice_upload_failed">रिकॉर्डिंग अपलोड नहीं हो सकी।</string>
     <string name="voice_play_failed">ऑडियो नहीं चला</string>
     <string name="voice_limit">हर मैसेज में 32 क्लिप और 25 MB तक का ऑडियो हो सकता है।</string>
     <string name="voice_quota">डिक्टेशन की सीमा पूरी हुई। रिकॉर्डिंग सहेजी गई।</string>

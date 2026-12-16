@@ -436,7 +436,7 @@ internal constructor(
             target.threadId?.let(::pendingFirstInputKey) == null &&
             (entry.createdThreadId == null || target.suggestionId != null) &&
             readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
-            attachments.all { it.reference != null || (!it.voice && it.failure != null) } &&
+            attachments.all { it.reference != null || it.failure != null } &&
             (!entry.text.isBlankWebDraft() ||
                 mentions(target).isNotEmpty() ||
                 attachments.any { it.reference != null } ||

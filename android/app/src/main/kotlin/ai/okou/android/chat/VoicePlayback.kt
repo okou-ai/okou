@@ -63,6 +63,7 @@ internal fun VoicePlayer(
     duration: Int?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    status: (@Composable (String) -> Unit)? = null,
 ) {
     val playback = LocalVoicePlayback.current
     val interactive = LocalDestinationInteractive.current
@@ -177,6 +178,10 @@ internal fun VoicePlayer(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (status != null) {
+            status(label)
+            return@Row
+        }
         if (local != null && !failed) {
             var levels by remember(local) { mutableStateOf(emptyList<Float>()) }
             LaunchedWhenInteractive(local) { levels = voicePreview(local) }

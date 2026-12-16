@@ -19,7 +19,6 @@
     <string name="voice_permission">Allow microphone access to record audio.</string>
     <string name="voice_hold_again">Hold the mic again to record.</string>
     <string name="voice_record_failed">Couldn’t record audio. Try again.</string>
-    <string name="voice_upload_failed">Couldn’t upload this recording.</string>
     <string name="voice_play_failed">Can’t play audio</string>
     <string name="voice_limit">Voice messages can include up to 32 clips and 25 MB of audio.</string>
     <string name="voice_quota">Dictation limit reached. Your recording is saved.</string>

@@ -98,6 +98,95 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun retryingAFailedReleaseUploadsWithoutSending() = check { service, _, create ->
+        var reject = true
+        service.enableAttachments { check(!reject) }
+        val model = create(false, identity)
+        model.open(existing)
+        runCurrent()
+        val voice =
+            VoiceInput(
+                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                existing.key,
+                Speech(null),
+                null,
+                record = { VoiceResult(wave, VoiceAction.Send) },
+            ) {
+                error("A failed release must not dispatch")
+            }
+        voice.start(true)
+        val failed =
+            model.uiState.first { it.attachments(existing).singleOrNull()?.failure != null }
+        val clip = failed.attachments(existing).single()
+        assertFalse(failed.canSend(existing))
+        assertTrue(model.attachmentFile(clip.key).readBytes().contentEquals(wave))
+        model.edit(existing, "Notes")
+        val mixed = model.uiState.value
+        assertTrue(mixed.canSend(existing))
+        val skip = checkNotNull(mixed.attachmentSkip(existing))
+        reject = false
+        model.retryAttachment(clip.key)
+        assertFalse(model.uiState.value.canSend(existing))
+        val ready =
+            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
+        assertTrue(ready.canSend(existing))
+        assertEquals(clip.key, ready.attachments(existing).single().key)
+        model.send(existing, null, skip)
+        advanceUntilIdle()
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
+    fun confirmedSkipKeepsOnlySuccessfulClipsInOrderWithOtherContent() =
+        check { service, _, create ->
+            var reject = false
+            service.enableAttachments { check(!reject) }
+            val file =
+                ChatAttachmentReference(
+                    "12345678-1234-4234-8234-123456789abc",
+                    "notes.txt",
+                    "text/plain",
+                    4,
+                    "/notes.txt",
+                )
+            service.drafts[ServerDraftTarget(existing.threadId)] =
+                plainDraftDocument("Notes", listOf(file))
+            val model = create(false, identity)
+            model.open(existing)
+            runCurrent()
+            suspend fun addClip(fail: Boolean): String {
+                reject = fail
+                val key = checkNotNull(model.addVoice(existing.key, existing.key, wave))
+                model.uiState.first { state ->
+                    state.attachments(existing).any {
+                        it.key == key && (it.reference != null || it.failure != null)
+                    }
+                }
+                return key
+            }
+            val first = addClip(false)
+            val failed = addClip(true)
+            val last = addClip(false)
+            val state = model.uiState.value
+            assertTrue(state.canSend(existing))
+            val skip = checkNotNull(state.attachmentSkip(existing))
+            assertEquals(listOf(failed), skip.attachments.map { it.key })
+            model.send(existing)
+            runCurrent()
+            assertTrue(service.requests.isEmpty())
+            assertEquals(state.attachments(existing), model.uiState.value.attachments(existing))
+            model.send(existing, null, skip)
+            advanceUntilIdle()
+            val message = service.requests.single().userMessage
+            val clips = listOf(voiceReference(first), voiceReference(last))
+            assertEquals(
+                wireMessage(listOf(voicePart(clips), textDraftPart("Notes"), file.draftPart())),
+                message,
+            )
+            assertTrue(model.uiState.value.attachments(existing).isEmpty())
+        }
+
+    @Test
     fun changingTheDestinationWhileRecordingDisarmsTheRelease() = check { service, _, create ->
         service.enableAttachments()
         val model = create(false, identity)

@@ -12,7 +12,10 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,11 +39,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -184,7 +192,7 @@ internal fun VoiceDrafts(
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Column {
+                Box {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         val file = if (clip.staged) model.attachmentFile(clip.key) else null
                         val seconds =
@@ -199,12 +207,15 @@ internal fun VoiceDrafts(
                             seconds,
                             Modifier.weight(1f),
                             enabled = input?.capture == null && input?.converting != true,
+                            status =
+                                if (clip.failure == null) null
+                                else
+                                    { duration ->
+                                        VoiceUploadFailure(clip, duration, canEdit) {
+                                            model.retryAttachment(clip.key)
+                                        }
+                                    },
                         )
-                        if (clip.failure == AttachmentFailure.UploadFailed) {
-                            VoiceButton(R.drawable.ic_refresh, R.string.retry, canEdit) {
-                                model.retryAttachment(clip.key)
-                            }
-                        }
                         if (input != null) {
                             VoiceButton(
                                 R.drawable.ic_speech_to_text,
@@ -220,19 +231,59 @@ internal fun VoiceDrafts(
                             input?.error = 0
                         }
                     }
-                    if (clip.failure != null) {
-                        Text(
-                            stringResource(R.string.voice_upload_failed),
-                            Modifier.padding(horizontal = 12.dp),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
+                    if (clip.failure == null && clip.reference == null) {
+                        LinearProgressIndicator(
+                            Modifier.align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp)
+                                .height(2.dp),
                         )
-                    } else if (clip.reference == null) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VoiceUploadFailure(
+    clip: DraftChatAttachment,
+    duration: String,
+    enabled: Boolean,
+    onRetry: () -> Unit,
+) {
+    val failed = stringResource(R.string.chat_attachment_failed)
+    val retry = stringResource(R.string.retry)
+    val status = if (clip.canRetryUpload) attachmentRetryStatus(failed, retry) else failed
+    val action =
+        if (clip.canRetryUpload)
+            Modifier.clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClickLabel = retry,
+                    onClick = onRetry,
+                )
+                .semantics { stateDescription = failed }
+        else Modifier
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(48.dp).then(action),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val style = MaterialTheme.typography.bodySmall
+        val timeStyle = MaterialTheme.typography.labelLarge
+        val measurer = rememberTextMeasurer()
+        val width = measurer.measure(status, style, softWrap = false).size.width
+        val timeWidth = measurer.measure(duration, timeStyle, softWrap = false).size.width
+        val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+        val showTime = width + timeWidth + gap <= constraints.maxWidth
+        Text(
+            if (clip.canRetryUpload && width > constraints.maxWidth) retry else status,
+            style = style,
+            color = MaterialTheme.colorScheme.error,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (showTime) Text(duration, Modifier.align(Alignment.CenterEnd), style = timeStyle)
     }
 }
 

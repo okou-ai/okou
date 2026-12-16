@@ -1442,10 +1442,18 @@ internal fun ChatComposerField(
                     ),
                 )
                 Column {
-                    files.forEach {
+                    files.forEach { file ->
                         Row {
                             Text("•", Modifier.width(20.dp).clearAndSetSemantics {})
-                            Text(it.filename, Modifier.weight(1f))
+                            val name =
+                                if (file.voice) {
+                                    val voiceLabel = stringResource(R.string.voice_message)
+                                    val index = clips.indexOf(file)
+                                    if (clips.size > 1 && index >= 0)
+                                        "$voiceLabel · ${stringResource(R.string.voice_clip, index + 1, clips.size)}"
+                                    else voiceLabel
+                                } else file.filename
+                            Text(name, Modifier.weight(1f))
                         }
                     }
                 }

@@ -19,7 +19,6 @@
     <string name="voice_permission">녹음하려면 마이크 접근을 허용하세요.</string>
     <string name="voice_hold_again">마이크를 다시 길게 누르세요.</string>
     <string name="voice_record_failed">녹음하지 못했습니다. 다시 시도하세요.</string>
-    <string name="voice_upload_failed">녹음을 업로드하지 못했습니다.</string>
     <string name="voice_play_failed">재생할 수 없음</string>
     <string name="voice_limit">메시지당 최대 32개 클립, 총 25MB까지 가능합니다.</string>
     <string name="voice_quota">받아쓰기 한도에 도달했습니다. 녹음이 저장되었습니다.</string>
