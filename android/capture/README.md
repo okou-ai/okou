@@ -87,8 +87,11 @@ refresh accessibility queries after each scroll and require nonempty visible bou
 On API 35, `UiObject2.scroll` can return false after moving when Compose emits no
 scroll event. Determine the boundary from the refreshed native forward-scroll action,
 not that return value alone.
-Inject each tap once, then assert its outcome. On failure, retain the screenshot and
-hierarchy before closing the Activity, preserving the original exception.
+Inject each tap once, then assert its outcome. For system Back, check
+`device.pressKeyCode(KeyEvent.KEYCODE_BACK)` and wait for the destination to appear.
+Navigation can succeed without the accessibility event that `pressBack()` waits for.
+On failure, retain the screenshot and hierarchy before closing the Activity, preserving
+the original exception.
 
 From a clean committed checkout on a Linux/KVM host configured per the Android README:
 
