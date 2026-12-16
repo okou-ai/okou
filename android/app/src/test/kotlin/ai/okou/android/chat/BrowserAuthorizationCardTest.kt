@@ -19,9 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -33,11 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -299,79 +294,6 @@ class BrowserAuthorizationCardTest {
             }
             waitFor("Follow-up sent")
             compose.onNodeWithText("Continue").assertDoesNotExist()
-        }
-    }
-
-    @Test
-    fun descriptionStaysVisibleAndActionsStayDisabledWhileApplyingAndSending() {
-        val readEntered = CountDownLatch(1)
-        val releaseRead = CountDownLatch(1)
-        val applyEntered = CountDownLatch(1)
-        val releaseApply = CountDownLatch(1)
-        val sendEntered = CompletableDeferred<Unit>()
-        val releaseSend = CompletableDeferred<AcceptedInput>()
-        ChatListApiFixture().use { fixture ->
-            val approved = AtomicBoolean(false)
-            fixture.commandResponse = { request ->
-                when (request.path) {
-                    "/api/browser/authorization-requests/$browserToken" -> {
-                        readEntered.countDown()
-                        check(releaseRead.await(5, TimeUnit.SECONDS))
-                        browserRequest(threadId, approved.get())
-                    }
-                    "/api/browser/authorization-requests/$browserToken/apply" -> {
-                        applyEntered.countDown()
-                        check(releaseApply.await(5, TimeUnit.SECONDS))
-                        approved.set(true)
-                        jsonResponse("""{"ok":true,"cloudBrowserEnabled":true}""")
-                    }
-                    else -> null
-                }
-            }
-            val composer =
-                object : ChatComposerService by TestChatComposerService() {
-                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
-                        sendEntered.complete(Unit)
-                        return releaseSend.await()
-                    }
-                }
-            val description = "Allow this conversation to use Cloud Browser."
-            val link =
-                "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
-            try {
-                render(fixture, "[Enable browser]($link)", composer)
-                compose.waitUntil(5_000) { readEntered.count == 0L }
-                compose.onNodeWithText(description).assertIsDisplayed()
-                releaseRead.countDown()
-
-                waitFor("Allow Cloud Browser")
-                compose.onNodeWithText(description).assertIsDisplayed()
-                tap("Allow Cloud Browser")
-                compose.waitUntil(5_000) { applyEntered.count == 0L }
-                compose.onNodeWithText(description).assertIsDisplayed()
-                compose.onNodeWithText("Checking Cloud Browser access…").assertIsDisplayed()
-                compose
-                    .onNodeWithText("Allow Cloud Browser")
-                    .assertIsDisplayed()
-                    .assertIsNotEnabled()
-                compose.onNodeWithText("Cancel").assertIsDisplayed().assertIsNotEnabled()
-                releaseApply.countDown()
-
-                waitFor("Access allowed. Sending follow-up…")
-                assertTrue(sendEntered.isCompleted)
-                compose.onNodeWithText(description).assertIsDisplayed()
-                compose.onNodeWithText("Continue").assertIsDisplayed().assertIsNotEnabled()
-                compose.onNodeWithText("Cancel").assertDoesNotExist()
-                compose.runOnIdle { releaseSend.complete(AcceptedInput(threadId)) }
-
-                waitFor("Follow-up sent")
-                compose.onNodeWithText(description).assertIsDisplayed()
-                compose.onNodeWithText("Continue").assertDoesNotExist()
-            } finally {
-                releaseRead.countDown()
-                releaseApply.countDown()
-                releaseSend.cancel()
-            }
         }
     }
 

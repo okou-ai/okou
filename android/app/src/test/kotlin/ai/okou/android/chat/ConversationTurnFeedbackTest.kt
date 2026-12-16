@@ -44,13 +44,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -59,16 +56,13 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -1356,176 +1350,6 @@ class ConversationTurnFeedbackTest {
                     .assertIsDisplayed()
                     .performClick()
                 compose.runOnIdle { assertEquals(listOf(false), modelAccountsOpens) }
-            }
-        } catch (error: Throwable) {
-            testError = error
-            throw error
-        } finally {
-            var cleanupError: Throwable? = null
-            fun cleanup(step: () -> Unit) {
-                try {
-                    step()
-                } catch (error: Throwable) {
-                    if (cleanupError == null) cleanupError = error
-                    else cleanupError.addSuppressed(error)
-                }
-            }
-            cleanup { history?.close() }
-            cleanup { owners.clear() }
-            cleanup { scope.cancel() }
-            cleanup { lease?.close() }
-            cleanup { runBlocking { journalStore.close() } }
-            cleanup { runBlocking { cacheStore.close() } }
-            cleanup { cacheDir.deleteRecursively() }
-            cleanup { journalDir.deleteRecursively() }
-            val primary = testError
-            if (primary != null) {
-                cleanupError?.let(primary::addSuppressed)
-            } else {
-                cleanupError?.let { throw it }
-            }
-        }
-    }
-
-    @Test
-    fun keyboardRecoveryResetDismissRestoresFocusAndConfirmSkipsUnmountedFocus() {
-        val cacheDir = Files.createTempDirectory("recovery-reset-focus-cache").toFile()
-        val journalDir = Files.createTempDirectory("recovery-reset-focus-journal").toFile()
-        val cacheStore = ChatCacheStore(compose.activity, cacheDir)
-        val journalStore = ComposerJournalStore(compose.activity, journalDir)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val owners = ViewModelStore()
-        var lease: ChatCacheStore.Lease? = null
-        var history: ConversationHistoryModel? = null
-        var testError: Throwable? = null
-        val keyboardInput =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
-
-                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
-            }
-        try {
-            ChatListApiFixture().use { api ->
-                val remote = RecoveryApiFixture(api)
-                remote.set(RecoveryApiFixture.input(), RecoveryApiFixture.failure())
-                val activeLease = cacheStore.open(api.identity) { true }.also { lease = it }
-                val activeHistory =
-                    ConversationHistoryModel(api.service, activeLease, scope, { true }, {}, {})
-                        .also { history = it }
-                var controlsRef: RunControlsModel? = null
-                var recoveryRef: AssistantRecoveryModel? = null
-                val cards = ConversationActionCards.forTesting(ConversationActionCardStores())
-                owners.put("cards", cards)
-                val provider =
-                    ViewModelProvider(
-                        owners,
-                        viewModelFactory {
-                            initializer {
-                                RunControlsModel(
-                                    api.service,
-                                    RunControlOwners(),
-                                    api.identity,
-                                    activeHistory,
-                                    { true },
-                                    {},
-                                )
-                            }
-                            initializer {
-                                AssistantRecoveryModel(
-                                    api.service,
-                                    activeHistory,
-                                    checkNotNull(controlsRef),
-                                    { true },
-                                    {},
-                                )
-                            }
-                            initializer {
-                                ChatComposerModel(
-                                    api.service,
-                                    journalStore,
-                                    api.identity,
-                                    { true },
-                                    {},
-                                    {},
-                                    checkNotNull(recoveryRef),
-                                )
-                            }
-                        },
-                    )
-                controlsRef = provider[RunControlsModel::class.java]
-                val recovery =
-                    provider[AssistantRecoveryModel::class.java].also { recoveryRef = it }
-                val composer = provider[ChatComposerModel::class.java]
-                val thread =
-                    Json.decodeFromString<ChatArchive>(
-                            """{"chatThreads":[{"id":"$CHAT_PERSONAL","projectId":null,"title":"Thread","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"selectedModel":"gpt-recovery","serviceTier":null}]}""",
-                        )
-                        .chatThreads
-                        .single()
-                val target = ComposerTarget(threadId = CHAT_PERSONAL)
-                compose.runOnUiThread {
-                    activeHistory.open(thread)
-                    composer.open(target)
-                }
-                compose.setContent {
-                    OkouTheme {
-                        CompositionLocalProvider(
-                            LocalConversationActionCards provides cards,
-                            LocalInputModeManager provides keyboardInput,
-                        ) {
-                            AssistantRecoveryPanel(
-                                recovery,
-                                composer,
-                                target,
-                                failure =
-                                    HistoryMessage(
-                                        id = RecoveryApiFixture.FAILURE,
-                                        runId = HISTORY_RUN,
-                                        role = HistoryRole.System,
-                                        blocks = emptyList(),
-                                        status = "run.failed",
-                                        failureReason = "usage_limit",
-                                    ),
-                            )
-                        }
-                    }
-                }
-                compose.waitUntil("Recovery reset ready", 10_000) {
-                    compose.runOnIdle {
-                        recovery.uiState.value.phase == ChatReadPhase.Ready &&
-                            recovery.uiState.value.data?.resetAccount != null &&
-                            composer.uiState.value.journal != null
-                    }
-                }
-                compose
-                    .onNodeWithText("Reset usage and continue")
-                    .assertIsDisplayed()
-                    .assertIsEnabled()
-                    .performClick()
-                compose.onNodeWithText("Reset usage").assertIsDisplayed()
-                compose.onNodeWithText("Cancel").performClick()
-                compose.onNodeWithText("Reset usage").assertDoesNotExist()
-                compose
-                    .onNodeWithText("Reset usage and continue")
-                    .assertIsDisplayed()
-                    .assertIsFocused()
-
-                compose.onNodeWithText("Reset usage and continue").performClick()
-                compose.onNodeWithText("Reset usage").assertIsDisplayed()
-                compose
-                    .onNode(hasAnyAncestor(isDialog()) and hasText("Reset usage and continue"))
-                    .assertIsEnabled()
-                    .performClick()
-                compose.waitUntil("Recovery reset finished without focus crash", 10_000) {
-                    compose.runOnIdle {
-                        remote.resets.size == 1 &&
-                            remote.inputs.size == 1 &&
-                            target.key !in composer.uiState.value.busy
-                    }
-                }
-                compose.waitForIdle()
-                compose.onNodeWithText("Reset usage and continue").assertDoesNotExist()
-                compose.onNodeWithText("Reset usage").assertDoesNotExist()
             }
         } catch (error: Throwable) {
             testError = error

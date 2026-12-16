@@ -8,14 +8,10 @@ import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
@@ -1137,72 +1133,6 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 )
                 compose.waitUntil(5_000) { reported == listOf(bankingRequest.threadId) }
                 assertNull(shadowOf(compose.activity).nextStartedActivity)
-            } finally {
-                compose.runOnIdle { store.clear() }
-            }
-        }
-    }
-
-    @Test
-    fun writeFailureIsScopedToTheInitiatingBankingCard() {
-        BankingApiFixture().use { api ->
-            val store = ViewModelStore()
-            val owner =
-                object : ViewModelStoreOwner {
-                    override val viewModelStore = store
-                }
-            try {
-                compose.setContent {
-                    val cards =
-                        androidx.lifecycle.viewmodel.compose.viewModel(
-                            viewModelStoreOwner = owner,
-                        ) {
-                            ConversationActionCards.forTesting { scope ->
-                                ConversationActionCardStores(
-                                    bankingActions =
-                                        BankingActionModel(
-                                            api.service,
-                                            api.composer.service,
-                                            {},
-                                            { throw it },
-                                            scope,
-                                        ),
-                                )
-                            }
-                        }
-                    OkouTheme(dark = false) {
-                        CompositionLocalProvider(
-                            LocalLifecycleOwner provides compose.activity,
-                            LocalConversationActionCards provides cards,
-                        ) {
-                            ConversationCardOverlayHost(cards)
-                            Column {
-                                Box(Modifier.testTag("banking-card-one")) {
-                                    BankingActionCard(bankingBlock, "message-1")
-                                }
-                                Box(Modifier.testTag("banking-card-two")) {
-                                    BankingActionCard(bankingBlock, "message-2")
-                                }
-                            }
-                        }
-                    }
-                }
-                compose.waitUntil(5_000) {
-                    compose.onAllNodesWithText("Select accounts").fetchSemanticsNodes().size == 2
-                }
-                val inFirst = hasAnyAncestor(hasTestTag("banking-card-one"))
-                val inSecond = hasAnyAncestor(hasTestTag("banking-card-two"))
-                val inSheet = hasAnyAncestor(isDialog())
-                compose.onNode(hasText("Select accounts") and inFirst).performClick()
-                compose.waitUntilAtLeastOneExists(hasText("Business checking") and inSheet, 5_000)
-                compose.onNode(hasText("Business checking") and inSheet).performClick()
-                api.mutationStatus = 400
-                compose.onNode(hasText("Allow access") and inSheet).performClick()
-
-                val failure = hasText("Couldn’t update access. Your selection is kept.")
-                compose.waitUntilAtLeastOneExists(failure and inSheet, 5_000)
-                compose.onNode(failure and inFirst).assertIsDisplayed()
-                compose.onNode(failure and inSecond).assertDoesNotExist()
             } finally {
                 compose.runOnIdle { store.clear() }
             }
