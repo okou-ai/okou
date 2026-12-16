@@ -1984,7 +1984,7 @@ function PresentationRail({
                   <TemplateCoverImage
                     coverUrl={presentationTemplateCoverImage(item)}
                     previewVideoUrl={previewOpen ? undefined : showcase?.clip}
-                    videoRef={bindClip}
+                    hoverVideoRef={bindClip}
                   />
                   {showcase && all && (
                     <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[rgb(0_0_0/0.55)] px-1.5 py-0.5 text-xs text-[#ffffff]">

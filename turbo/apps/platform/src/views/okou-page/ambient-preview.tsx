@@ -84,6 +84,7 @@ export function AmbientPreview({
             }
             const action = playerKeys.get(event.key);
             if (action) {
+              // Keep navigation keys from scrolling the dialog as well.
               event.preventDefault();
               control(action);
             }
@@ -107,8 +108,11 @@ export function AmbientPreview({
               !status && "invisible",
             )}
           />
+          {/* The stage owns keyboard navigation. Return focus there before
+              moving, since an arrow disappears when it reaches the end. */}
           <button
             type="button"
+            tabIndex={-1}
             aria-label={t(($) => {
               return $.artifacts.templates.previousSlide;
             })}
@@ -117,7 +121,8 @@ export function AmbientPreview({
               TEMPLATE_DETAIL_STAGE_ARROW,
               "left-3 [@media(hover:none)]:hidden",
             )}
-            onClick={() => {
+            onClick={(event) => {
+              event.currentTarget.parentElement?.focus({ preventScroll: true });
               control("previous");
             }}
           >
@@ -125,6 +130,7 @@ export function AmbientPreview({
           </button>
           <button
             type="button"
+            tabIndex={-1}
             aria-label={t(($) => {
               return $.artifacts.templates.nextSlide;
             })}
@@ -136,7 +142,8 @@ export function AmbientPreview({
               TEMPLATE_DETAIL_STAGE_ARROW,
               "right-3 [@media(hover:none)]:hidden",
             )}
-            onClick={() => {
+            onClick={(event) => {
+              event.currentTarget.parentElement?.focus({ preventScroll: true });
               control("next");
             }}
           >

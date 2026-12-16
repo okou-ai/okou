@@ -1,5 +1,5 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { RailViewport } from "@okouai/ui";
+import { cn, RailViewport } from "@okouai/ui";
 import { useLastResolved, useSet } from "ccstate-react";
 import type { ComponentPropsWithoutRef, RefCallback } from "react";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
@@ -38,11 +38,11 @@ export function TemplatePreviewGroup({
 export function TemplateCoverImage({
   coverUrl,
   previewVideoUrl,
-  videoRef,
+  hoverVideoRef,
 }: {
   readonly coverUrl: string;
   readonly previewVideoUrl?: string | undefined;
-  readonly videoRef?: RefCallback<HTMLVideoElement>;
+  readonly hoverVideoRef?: RefCallback<HTMLVideoElement>;
 }) {
   return (
     <>
@@ -55,7 +55,7 @@ export function TemplateCoverImage({
       {previewVideoUrl && (
         <video
           key={previewVideoUrl}
-          ref={videoRef}
+          ref={hoverVideoRef}
           data-preview-url={previewVideoUrl}
           muted
           playsInline
@@ -71,7 +71,11 @@ export function TemplateCoverImage({
           onError={(event) => {
             delete event.currentTarget.dataset.playing;
           }}
-          className="pointer-events-none absolute inset-0 size-full object-cover opacity-0 data-[playing]:opacity-100 motion-safe:transition-opacity motion-safe:duration-200 motion-reduce:hidden"
+          className={cn(
+            "pointer-events-none absolute inset-0 size-full object-cover opacity-0 data-[playing]:opacity-100 motion-reduce:hidden",
+            !hoverVideoRef &&
+              "motion-safe:transition-opacity motion-safe:duration-200",
+          )}
         />
       )}
     </>

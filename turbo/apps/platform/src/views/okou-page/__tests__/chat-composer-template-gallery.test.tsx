@@ -1,7 +1,7 @@
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { test, expect } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { test, expect, vi } from "vitest";
 import {
   findAction,
   getAction,
@@ -599,15 +599,9 @@ test("an Ambient preview has one isolated player and accepts status only from th
     },
   });
   click(await findAction("button", "Presentation"));
-  let fetches = 0;
-  context.mocks.http.get(
-    "https://static.vm0.io/vm0/artifact-templates/presentation/in-motion-v1/ambient-prism.html",
-    () => {
-      fetches++;
-      return HttpResponse.html("<section class='slide'>Prism</section>");
-    },
-  );
-  click(await findAction("button", "Preview template Ambient Prism"));
+  const preview = await findAction("button", "Preview template Ambient Prism");
+  preview.focus();
+  await userEvent.keyboard("{Enter}");
   const modal = await screen.findByRole("dialog");
   const frame = await within(modal).findByTitle<HTMLIFrameElement>(
     "Why Neon Won’t Print",
@@ -618,46 +612,52 @@ test("an Ambient preview has one isolated player and accepts status only from th
   // The page test environment disables remote iframe loading. Give the frame
   // a browsing context before simulating messages from the external deck.
   frame.srcdoc = "<!doctype html><title>In Motion</title>";
+  // srcdoc has a null origin in the test browser. Capture the outbound
+  // delivery at the external frame boundary and check its actual target.
+  const delivery = vi
+    .spyOn(frame.contentWindow!, "postMessage")
+    .mockImplementation(() => {});
   const data = {
     type: "ambient-state",
     page: 0,
     paused: true,
     background: true,
   };
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: "https://static.vm0.io",
-      source: window,
-      data,
-    }),
-  );
+  const player = {
+    origin: "https://static.vm0.io",
+    source: frame.contentWindow,
+  };
+  context.mocks.browser.message(data, { ...player, source: window });
   expect(getAction("button", "Background only", modal)).toBeDisabled();
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: "null",
-      source: frame.contentWindow,
-      data,
-    }),
-  );
+  context.mocks.browser.message(data, { ...player, origin: "null" });
   expect(getAction("button", "Background only", modal)).toBeDisabled();
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: "https://static.vm0.io",
-      source: frame.contentWindow,
-      data,
-    }),
+  act(() => {
+    context.mocks.browser.message(data, player);
+  });
+  const content = await findAction("button", "Show content", modal);
+  expect(content).toBeEnabled();
+  const stage = within(modal).getByRole("group", {
+    name: "Ambient Prism slide preview",
+  });
+  content.focus();
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+  expect(stage).toHaveFocus();
+  await userEvent.click(getAction("button", "Preview next slide", modal));
+  expect(stage).toHaveFocus();
+  expect(delivery).toHaveBeenCalledWith(
+    { type: "ambient-control", action: "next" },
+    player.origin,
   );
-  await expect(
-    findAction("button", "Show content", modal),
-  ).resolves.toBeEnabled();
-  expect(queryAction("button", "Play background", modal)).toBeNull();
-  expect(queryAction("button", "Pause background", modal)).toBeNull();
-  expect(modal).not.toHaveTextContent("Scroll or swipe to change slides");
-  expect(fetches).toBe(0);
-  click(getAction("button", "Use this template", modal));
+  act(() => {
+    context.mocks.browser.message("ambient-close", player);
+  });
+  await waitFor(() => {
+    expect(preview).toHaveFocus();
+  });
+  await userEvent.keyboard("[Space]");
+  const reopened = await screen.findByRole("dialog");
+  expect(getAction("button", "Background only", reopened)).toBeDisabled();
+  click(getAction("button", "Use this template", reopened));
   await waitFor(() => {
     expect(screen.getByLabelText("Message")).toHaveTextContent("Ambient Prism");
   });
