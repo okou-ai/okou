@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ConnectorCatalogArtifactConnector } from "../connector-catalog/artifacts/artifacts";
+import type { CatalogValidationConnector } from "../connector-catalog/artifacts/v5";
 import { connectorCatalogFirewallConfig } from "../connector-catalog/artifacts/relationships";
 import { canonicalJsonValue } from "../connector-catalog/entry-payload";
 import { extractSecretNamesFromApis } from "../firewall-types";
@@ -71,8 +71,8 @@ export function projectRunnerRuntimeFirewall(
 }
 
 export function projectRunnerConnectorFirewall(
-  connector: Pick<ConnectorCatalogArtifactConnector, "slug" | "firewall"> & {
-    readonly mcp?: ConnectorCatalogArtifactConnector["mcp"] | null;
+  connector: Pick<CatalogValidationConnector, "slug" | "firewall"> & {
+    readonly mcp?: CatalogValidationConnector["mcp"] | null;
   },
 ): RunnerBuiltinFirewall | null {
   const firewall = connectorCatalogFirewallConfig(connector);

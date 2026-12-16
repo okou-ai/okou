@@ -74,7 +74,7 @@ export function publicConnectorCatalogPermissionDetail(
     // Resolve policy and display metadata from the same immutable entry.
     // Only tool policies need the member's previously approved names.
     const grantsByName =
-      catalog.connectors[0]?.firewall.kind === "mcp-tools"
+      catalog.connectors[0]?.firewall.kind === "mcp"
         ? await db
             .select({ name: grants.permission })
             .from(grants)

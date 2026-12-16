@@ -97,13 +97,14 @@ function catalogs() {
       ...baseline.connectors.map((entry) => {
         const services = targets.get(entry.slug);
         if (!services) {
-          return entry.mcp
-            ? {
-                ...entry,
-                mcp: { servers: { primary: entry.mcp } },
-                permissions: { kind: "none" },
-              }
-            : { ...entry, permissions: { kind: "http" } };
+          return {
+            ...entry,
+            mcp: entry.mcp ? { servers: { primary: entry.mcp } } : undefined,
+            firewall:
+              entry.firewall.kind === "generated"
+                ? { ...entry.firewall, kind: "http" }
+                : entry.firewall,
+          };
         }
         const servers = Object.fromEntries(
           services.map((id) => {
@@ -133,9 +134,8 @@ function catalogs() {
         return {
           ...entry,
           mcp: { servers },
-          firewall: { kind: "none" },
-          permissions: {
-            kind: "mcp-tools",
+          firewall: {
+            kind: "mcp",
             defaultUnknownPolicy: "deny",
             tools,
           },
@@ -144,7 +144,6 @@ function catalogs() {
       }),
       {
         ...notion,
-        firewall: { kind: "none" },
         mcp: {
           servers: {
             pages: {
@@ -157,8 +156,8 @@ function catalogs() {
             },
           },
         },
-        permissions: {
-          kind: "mcp-tools",
+        firewall: {
+          kind: "mcp",
           defaultUnknownPolicy: "deny",
           tools: {
             read_page: { server: "pages", defaultPolicy: "deny" },
@@ -281,6 +280,17 @@ export function workspaceCatalog(context: TestContext) {
         ),
       );
       return { started: started.promise, release: released.resolve };
+    },
+    publishChangedHttpPolicy: () => {
+      const changed = structuredClone(candidate);
+      const calendar = changed.connectors.find((entry) => {
+        return entry.slug === "google-calendar";
+      });
+      if (!calendar || !("config" in calendar.firewall)) {
+        throw new Error("Missing Calendar HTTP firewall");
+      }
+      calendar.firewall.defaultUnknownPolicy = "deny";
+      return publish(changed);
     },
     corruptCandidate: () => {
       objects.set(

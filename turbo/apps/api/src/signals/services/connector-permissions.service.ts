@@ -90,7 +90,7 @@ export function connectorPermissions(
           connectorPermissionGrantOwner(owner),
           eq(
             connectorPermissionGrants.permissionType,
-            view.kind === "tools" ? "tool" : "http",
+            view.kind === "mcp" ? "tool" : "http",
           ),
           view.kind === "http"
             ? or(
@@ -107,7 +107,7 @@ export function connectorPermissions(
         if (row.expiresAt && row.expiresAt <= at) {
           // Expired presets resume their current default. Keep other tool names visible.
           if (
-            view.kind !== "tools" ||
+            view.kind !== "mcp" ||
             Object.hasOwn(view.policy.tools, row.permission)
           ) {
             return [];
@@ -206,11 +206,11 @@ export const applyConnectorPermissions$ = command(
       signal.throwIfAborted();
       if (
         view.kind === "unavailable" ||
-        (apply.permissionType === "tool") !== (view.kind === "tools")
+        (apply.permissionType === "tool") !== (view.kind === "mcp")
       ) {
         return "Permission settings changed. Reload before saving.";
       }
-      if (view.kind === "tools") {
+      if (view.kind === "mcp") {
         return set(applyToolPermissions$, owner, apply, view, signal);
       }
     }

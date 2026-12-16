@@ -609,8 +609,7 @@ export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
       catalogConnector.authMethods,
       filteredMethodKeys,
     ),
-    isMcp:
-      connector.firewall.kind === "mcp-tools" || connector.mcp !== undefined,
+    isMcp: connector.firewall.kind === "mcp" || connector.mcp !== undefined,
     skillSourceVersionId: connector.skillSourceVersionId,
   };
 }

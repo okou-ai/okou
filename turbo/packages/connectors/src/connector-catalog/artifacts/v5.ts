@@ -9,6 +9,8 @@ import {
 } from "zod";
 import {
   artifactConnectorFields,
+  httpFirewallSchema,
+  noFirewallSchema,
   validSkillStorage,
   connectorCatalogArtifactSchema,
   type ConnectorCatalogArtifact,
@@ -48,27 +50,24 @@ const preset = object({
   description: string().min(1).max(2048).optional(),
   category: string().min(1).max(128).optional(),
 }).strict();
-const permissionSchema = discriminatedUnion("kind", [
-  object({ kind: literal("none") }).strict(),
-  object({ kind: literal("http") }).strict(),
-  object({
-    kind: literal("mcp-tools"),
-    defaultUnknownPolicy: literal("deny"),
-    tools: record(toolNameSchema, preset).refine((tools) => {
-      return Object.keys(tools).length > 0;
-    }),
-  }).strict(),
+const mcpFirewallSchema = object({
+  kind: literal("mcp"),
+  defaultUnknownPolicy: literal("deny"),
+  tools: record(toolNameSchema, preset).refine((tools) => {
+    return Object.keys(tools).length > 0;
+  }),
+}).strict();
+const firewallSchema = discriminatedUnion("kind", [
+  noFirewallSchema,
+  httpFirewallSchema,
+  mcpFirewallSchema,
 ]);
 
-export type ToolFirewall = Extract<
-  Infer<typeof permissionSchema>,
-  { kind: "mcp-tools" }
->;
-export type ToolPolicy = ToolFirewall & Infer<typeof mcp>;
+export type McpFirewall = Infer<typeof mcpFirewallSchema>;
+export type ToolPolicy = McpFirewall & Infer<typeof mcp>;
 
 interface Protocol {
   mcp?: Infer<typeof mcp>;
-  permissions: Infer<typeof permissionSchema>;
   authMethods: Parameters<
     typeof validateConnectorProtocolSemantics
   >[0]["authMethods"];
@@ -91,11 +90,7 @@ export function toolAccessEnvironmentName(access: {
   return binding?.[0];
 }
 
-function validProtocol({
-  mcp: protocol,
-  permissions,
-  authMethods,
-}: Protocol): boolean {
+function validProtocol({ mcp: protocol, authMethods }: Protocol): boolean {
   const targets = Object.values(protocol?.servers ?? {});
   if (
     new Set(
@@ -116,10 +111,19 @@ function validProtocol({
   const checked = attempt(() => {
     return validateConnectorProtocolSemantics({ authMethods, mcp: targets[0] });
   });
-  if ("error" in checked) return false;
-  if (permissions.kind === "http") return protocol === undefined;
-  if (!protocol) return false;
-  if (permissions.kind === "none") return targets.length === 1;
+  return !("error" in checked);
+}
+
+function validFirewall({
+  mcp: protocol,
+  firewall,
+  authMethods,
+}: Protocol & { firewall: Infer<typeof firewallSchema> }): boolean {
+  if (!protocol) return firewall.kind !== "mcp";
+  const ids = Object.keys(protocol.servers);
+  // Direct MCP uses a single HTTP endpoint. Only the API can route by tool.
+  if (firewall.kind !== "mcp")
+    return firewall.kind === "http" && ids.length === 1;
   // Tool transport is resolved on the API with the existing refreshable account.
   // An Automatic grant is bound to one resource and cannot be shared here.
   if (
@@ -140,43 +144,29 @@ function validProtocol({
   )
     return false;
   const used = new Set<string>();
-  for (const tool of Object.values(permissions.tools)) {
-    const id =
-      tool.server ??
-      (targets.length === 1 ? Object.keys(protocol.servers)[0] : undefined);
+  for (const tool of Object.values(firewall.tools)) {
+    const id = tool.server ?? (ids.length === 1 ? ids[0] : undefined);
     if (!id || !Object.hasOwn(protocol.servers, id)) return false;
     used.add(id);
   }
-  return used.size === targets.length;
+  return used.size === ids.length;
 }
 
+// connector.yaml declares transport. Firewall rules are validated at assembly.
 export const connectorSourceV5Schema = connectorSourceSchema
-  .extend({
-    mcp: mcp.optional(),
-    permissions: permissionSchema,
-  })
-  .refine(
-    validProtocol,
-    "Invalid server, authentication or permission mapping",
-  );
+  .extend({ mcp: mcp.optional() })
+  .refine(validProtocol, "Invalid server or authentication");
 
 export const connectorArtifactV5Schema = artifactConnectorFields
   .extend({
     mcp: mcp.optional(),
-    permissions: permissionSchema,
+    firewall: firewallSchema,
   })
-  .refine(validProtocol, "Invalid server, authentication or permission mapping")
+  .refine(validProtocol, "Invalid server or authentication")
+  .refine(validFirewall, "Invalid firewall or MCP server mapping")
   .refine((entry) => {
-    if (!validSkillStorage(entry.skill)) return false;
-    switch (entry.permissions.kind) {
-      case "mcp-tools":
-        return entry.firewall.kind === "none";
-      case "none":
-        return entry.firewall.kind === "generated";
-      case "http":
-        return true;
-    }
-  }, "MCP transport and firewall disagree");
+    return validSkillStorage(entry.skill);
+  }, "Invalid skill storage");
 
 export const catalogV5Schema = object({
   catalogVersion: connectorCatalogArtifactSchema.shape.catalogVersion,
@@ -201,9 +191,7 @@ export type CatalogV5Connector = Infer<typeof connectorArtifactV5Schema>;
 export function serviceMcp(
   entry: CatalogV5Connector,
 ): ConnectorCatalogArtifactConnector["mcp"] {
-  if (entry.permissions.kind !== "none") return undefined;
-  // validProtocol requires exactly one server for this mode.
-  if (!entry.mcp) throw new Error("Missing service endpoint");
+  if (entry.firewall.kind !== "http" || !entry.mcp) return undefined;
   return Object.values(entry.mcp.servers)[0];
 }
 
@@ -219,3 +207,5 @@ export function serviceCatalog(artifact: Infer<typeof catalogV5Schema>) {
 
 export type CatalogValidationView =
   ConnectorCatalogArtifact | ReturnType<typeof serviceCatalog>;
+export type CatalogValidationConnector =
+  CatalogValidationView["connectors"][number];

@@ -24,13 +24,14 @@ function catalog() {
     ...current,
     artifactSchemaVersion: 5,
     connectors: current.connectors.map((entry) => {
-      return entry.mcp
-        ? {
-            ...entry,
-            mcp: { servers: { service: entry.mcp } },
-            permissions: { kind: "none" },
-          }
-        : { ...entry, permissions: { kind: "http" } };
+      return {
+        ...entry,
+        mcp: entry.mcp ? { servers: { service: entry.mcp } } : undefined,
+        firewall:
+          entry.firewall.kind === "generated"
+            ? { ...entry.firewall, kind: "http" }
+            : entry.firewall,
+      };
     }),
   };
 }
@@ -56,9 +57,8 @@ function toolEntry() {
         },
       },
     },
-    firewall: { kind: "none" },
-    permissions: {
-      kind: "mcp-tools",
+    firewall: {
+      kind: "mcp",
       defaultUnknownPolicy: "deny",
       tools: {
         read_doc: { server: "docs", defaultPolicy: "allow" },
@@ -102,7 +102,7 @@ describe("Catalog v5", () => {
       }),
     );
     const direct = entries.find((e) => {
-      return e.permissions.kind === "none";
+      return e.firewall.kind === "http" && e.mcp !== undefined;
     });
     if (!direct) throw new Error("Missing service connector");
     expect(serviceMcp(direct)?.endpoint).toBe("https://mcp.plaud.ai/mcp");
@@ -130,6 +130,7 @@ describe("Catalog v5", () => {
       servers: { service: { transport: "streamable-http", endpoint } },
     });
     expect(serviceMcp(direct)?.endpoint).toBe(endpoint);
+    expect(stored.firewall.kind).toBe("http");
     expect(stored.skill.kind).toBe("bundled");
     expect(stored.permissionSummary.hasPermissions).toBe(false);
   });
@@ -139,7 +140,7 @@ describe("Catalog v5", () => {
     const stored = connectorCatalogEntryColumns(entry);
     expect(serviceMcp(entry)).toBeUndefined();
     expect(stored.mcp).toStrictEqual(fixture.mcp);
-    expect(stored.firewall).toStrictEqual(fixture.permissions);
+    expect(stored.firewall).toStrictEqual(fixture.firewall);
     expect(stored.authMethods).toStrictEqual(fixture.authMethods);
     expect(stored.permissionSummary).toStrictEqual({
       hasPermissions: true,
@@ -148,18 +149,34 @@ describe("Catalog v5", () => {
       hasDefaultPolicyOverrides: true,
     });
   });
+  it("rejects multiple servers for direct HTTP access and mixed firewall rules", () => {
+    const http = catalog().connectors.find((entry) => {
+      return entry.slug === "ahrefs";
+    });
+    if (!http) throw new Error("Missing HTTP fixture");
+    const { mcp, firewall } = toolEntry();
+    expect(connectorArtifactV5Schema.safeParse({ ...http, mcp }).success).toBe(
+      false,
+    );
+    expect(
+      connectorArtifactV5Schema.safeParse({
+        ...http,
+        firewall: { ...http.firewall, tools: firewall.tools },
+      }).success,
+    ).toBe(false);
+  });
   it("rejects a private binding in a public tool description", () => {
     const entry = toolEntry();
     const privateName = entry.authMethods[0]?.storage.secrets[0];
     if (!privateName) throw new Error("Missing secret binding");
-    const { tools } = entry.permissions;
+    const { tools } = entry.firewall;
     const { rawBytes, bytes } = release({
       ...catalog(),
       connectors: [
         {
           ...entry,
-          permissions: {
-            ...entry.permissions,
+          firewall: {
+            ...entry.firewall,
             tools: {
               ...tools,
               read_doc: {
@@ -185,10 +202,10 @@ describe("Catalog v5", () => {
       connectorArtifactV5Schema.safeParse({ ...entry, authMethods }).success,
     ).toBe(false);
   });
-  it("rejects unbound servers, ambiguous permissions, wildcard, query drift and invalid auth", () => {
+  it("rejects unbound servers, ambiguous tool mappings, wildcard, query drift and invalid auth", () => {
     const fixture = toolEntry();
     const {
-      permissions,
+      firewall,
       mcp: { servers },
     } = fixture;
     for (const change of [
@@ -202,23 +219,23 @@ describe("Catalog v5", () => {
           },
         },
       },
-      { permissions: { ...permissions, defaultUnknownPolicy: "allow" } },
+      { firewall: { ...firewall, defaultUnknownPolicy: "allow" } },
       ...[undefined, "absent"].map((server) => {
         return {
-          permissions: {
-            ...permissions,
+          firewall: {
+            ...firewall,
             tools: {
-              ...permissions.tools,
+              ...firewall.tools,
               read_doc: { server, defaultPolicy: "allow" },
             },
           },
         };
       }),
       {
-        permissions: {
-          ...permissions,
+        firewall: {
+          ...firewall,
           tools: {
-            ...permissions.tools,
+            ...firewall.tools,
             __unknown__: { server: "docs", defaultPolicy: "allow" },
           },
         },
@@ -228,7 +245,9 @@ describe("Catalog v5", () => {
           return c.slug === "plaud-mcp";
         })?.authMethods,
       },
-      { permissions: { kind: "http" } },
+      { mcp: undefined },
+      { firewall: { kind: "none" } },
+      { firewall: { ...firewall, tools: {} } },
     ]) {
       expect(
         connectorArtifactV5Schema.safeParse({ ...fixture, ...change }).success,

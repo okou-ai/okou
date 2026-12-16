@@ -161,17 +161,30 @@ const connectorCatalogFirewallConfigSchema = firewallConfigSchema
   .omit({ name: true })
   .strict();
 
+export const noFirewallSchema = object({ kind: literal("none") }).strict();
+export const httpFirewallSchema = object({
+  kind: literal("http"),
+  billable: boolean(),
+  config: connectorCatalogFirewallConfigSchema,
+  categories: firewallCategoriesSchema.nullable(),
+  defaultAllowed: array(string().min(1)).nullable(),
+  defaultUnknownPolicy: firewallPolicyValueSchema,
+}).strict();
+
 const connectorCatalogFirewallSchema = discriminatedUnion("kind", [
-  object({ kind: literal("none") }).strict(),
-  object({
-    kind: literal("generated"),
-    billable: boolean(),
-    config: connectorCatalogFirewallConfigSchema,
-    categories: firewallCategoriesSchema.nullable(),
-    defaultAllowed: array(string().min(1)).nullable(),
-    defaultUnknownPolicy: firewallPolicyValueSchema,
-  }).strict(),
+  noFirewallSchema,
+  httpFirewallSchema.extend({ kind: literal("generated") }),
 ]);
+
+// #56599 removes the v4 spelling after the last v4 catalog has drained.
+export const catalogHttpFirewallSchema = discriminatedUnion("kind", [
+  ...connectorCatalogFirewallSchema.options,
+  httpFirewallSchema,
+]);
+export type HttpFirewall = Exclude<
+  zInfer<typeof catalogHttpFirewallSchema>,
+  { kind: "none" }
+>;
 
 export const artifactConnectorFields = object({
   slug: connectorSlugSchema,

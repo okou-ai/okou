@@ -36,10 +36,10 @@ export function currentBinding(owner: ToolOwner) {
 }
 
 export const toolPolicyCondition =
-  sql`${entries.firewall}->>'kind' is not distinct from 'mcp-tools'`.mapWith(
+  sql`${entries.firewall}->>'kind' is not distinct from 'mcp'`.mapWith(
     pgBooleanDecoder,
   );
-export const httpPolicyCondition = sql`${entries.firewall}->>'kind' in ('none','generated')`;
+export const httpPolicyCondition = sql`${entries.firewall}->>'kind' in ('none','generated','http')`;
 
 export function toolRouteSelection(owner: ToolOwner) {
   return {
@@ -65,7 +65,7 @@ export function toolRouteSelection(owner: ToolOwner) {
 }
 
 export type ToolView = {
-  kind: "tools";
+  kind: "mcp";
   policy: ToolPolicy;
   binding: string | null;
   catalogHash: string;
@@ -88,15 +88,11 @@ export function memberRoute(
   if (row.firewall === null) {
     return { kind: "http" };
   }
-  if (
-    row.firewall.kind !== "mcp-tools" ||
-    !row.mcp ||
-    !("servers" in row.mcp)
-  ) {
+  if (row.firewall.kind !== "mcp" || !row.mcp || !("servers" in row.mcp)) {
     return { kind: "unavailable" };
   }
   return {
-    kind: "tools",
+    kind: "mcp",
     policy: { ...row.firewall, servers: row.mcp.servers },
     binding: row.binding,
     catalogHash: row.catalogHash,

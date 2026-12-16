@@ -73,19 +73,26 @@ const prepareCatalog$ = command(
     for (const connector of candidate.entries) {
       const old = prior.get(connector.slug);
       prior.delete(connector.slug);
+      if (!old) {
+        continue;
+      }
       if (
-        old &&
-        (!isDeepStrictEqual(old.authMethods, connector.authMethods) ||
-          !isDeepStrictEqual(old.mcp, serviceMcp(connector) ?? null))
+        !isDeepStrictEqual(old.authMethods, connector.authMethods) ||
+        !isDeepStrictEqual(old.mcp, serviceMcp(connector) ?? null)
       ) {
         return null;
       }
-      // Only an explicit tool policy can replace an existing HTTP firewall and Skill.
+      // Only an explicit MCP firewall can replace an existing HTTP policy and Skill.
+      if (connector.firewall.kind === "mcp") {
+        continue;
+      }
+      const priorFirewall =
+        old.firewall.kind === "generated"
+          ? { ...old.firewall, kind: "http" }
+          : old.firewall;
       if (
-        old &&
-        connector.permissions.kind !== "mcp-tools" &&
-        (!isDeepStrictEqual(old.firewall, connector.firewall) ||
-          !isDeepStrictEqual(old.skill, connector.skill))
+        !isDeepStrictEqual(priorFirewall, connector.firewall) ||
+        !isDeepStrictEqual(old.skill, connector.skill)
       ) {
         return null;
       }

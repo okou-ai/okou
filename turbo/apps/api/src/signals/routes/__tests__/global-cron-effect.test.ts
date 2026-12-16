@@ -1371,6 +1371,12 @@ describe("Connector tool catalog promotion", () => {
       return (await accept(catalog.release({ headers }), [200])).body.catalog;
     };
     await accept(setup.promote({ catalogHash: setup.baselineHash }), [409]);
+    // Renaming the v4 HTTP firewall must preserve every rule and default.
+    await accept(
+      setup.promote({ catalogHash: setup.publishChangedHttpPolicy() }),
+      [409],
+    );
+    setup.restoreCandidate();
     setup.corruptCandidate();
     await accept(setup.promote(), [409]);
     setup.restoreCandidate();
@@ -1412,7 +1418,7 @@ describe("Connector tool catalog promotion", () => {
           entry: expect.objectContaining({
             slug: "gmail",
             mcp: null,
-            firewall: { kind: "mcp-tools" },
+            firewall: { kind: "mcp" },
           }),
           skillPublication: expect.any(Object),
         },
@@ -1426,6 +1432,16 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(preview.body.permissions.permissionType).toBe("tool");
+    const calendar = await accept(
+      catalog.permissions({
+        headers,
+        params: { connectorSlug: "google-calendar" },
+      }),
+      [200],
+    );
+    expect(calendar.body.permissions.permissions).toMatchObject([
+      { name: "events.read" },
+    ]);
     expect((await read()).grants).toStrictEqual([]);
     sessions.session(second.userId, second.orgId, second.orgRole);
     expect((await read()).grants).toStrictEqual([]);

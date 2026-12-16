@@ -1,12 +1,15 @@
-import type { ConnectorCatalogArtifactConnector } from "./artifacts/artifacts";
+import type {
+  ConnectorCatalogArtifactConnector,
+  HttpFirewall,
+} from "./artifacts/artifacts";
 import { deriveConnectorCatalogFirewallPermissions } from "./artifacts/relationships";
-import type { CatalogV5Connector, ToolFirewall } from "./artifacts/v5";
+import type { CatalogV5Connector } from "./artifacts/v5";
 import { eligiblePresets } from "./artifacts/tool-policy";
 
 // #56599 retires the v4 writer once v5 is the only published format.
 export type CatalogEntry =
   ConnectorCatalogArtifactConnector | CatalogV5Connector;
-export type CatalogFirewall = CatalogEntry["firewall"] | ToolFirewall;
+export type CatalogFirewall = CatalogEntry["firewall"];
 
 export interface ConnectorCatalogPermissionSummary {
   readonly hasPermissions: boolean;
@@ -21,28 +24,24 @@ interface ConnectorCatalogDefaultPolicy {
     readonly allow?: string[];
     readonly deny?: string[];
   };
-  readonly unknownPolicy: Extract<
-    ConnectorCatalogArtifactConnector["firewall"],
-    { readonly kind: "generated" }
-  >["defaultUnknownPolicy"];
+  readonly unknownPolicy: HttpFirewall["defaultUnknownPolicy"];
 }
 
 /** The catalog's existing compact policy, shared by summary writes and detail reads. */
-export function compactConnectorCatalogDefaultPolicy(
-  connector: Pick<ConnectorCatalogArtifactConnector, "firewall">,
-): ConnectorCatalogDefaultPolicy {
-  if (connector.firewall.kind === "none") {
-    throw new Error("Connector catalog firewall metadata is unavailable");
-  }
+export function compactConnectorCatalogDefaultPolicy({
+  firewall,
+}: {
+  readonly firewall: HttpFirewall;
+}): ConnectorCatalogDefaultPolicy {
   const permissionNames = deriveConnectorCatalogFirewallPermissions(
-    connector.firewall.config.apis,
+    firewall.config.apis,
   ).map((permission) => {
     return permission.name;
   });
   const allowed =
-    connector.firewall.defaultAllowed === null
+    firewall.defaultAllowed === null
       ? new Set(permissionNames)
-      : new Set(connector.firewall.defaultAllowed);
+      : new Set(firewall.defaultAllowed);
   const allowCount = permissionNames.filter((permission) => {
     return allowed.has(permission);
   }).length;
@@ -57,7 +56,7 @@ export function compactConnectorCatalogDefaultPolicy(
     ...(overrides.length === 0
       ? {}
       : { permissionOverrides: { [overrideValue]: overrides } }),
-    unknownPolicy: connector.firewall.defaultUnknownPolicy,
+    unknownPolicy: firewall.defaultUnknownPolicy,
   };
 }
 
@@ -66,12 +65,11 @@ export function connectorCatalogPermissionSummary({
   slug,
   mcp,
   firewall,
-}: {
-  readonly slug: string;
-  readonly mcp?: CatalogEntry["mcp"];
-  readonly firewall: CatalogFirewall;
-}): ConnectorCatalogPermissionSummary {
-  if (firewall.kind === "mcp-tools") {
+}: Pick<
+  CatalogEntry,
+  "slug" | "mcp" | "firewall"
+>): ConnectorCatalogPermissionSummary {
+  if (firewall.kind === "mcp") {
     const presets = eligiblePresets(slug, firewall);
     return {
       hasPermissions: presets.length > 0,
@@ -109,10 +107,6 @@ export function connectorCatalogPermissionSummary({
 
 /** Transport stays in mcp. Each entry has exactly one access policy. */
 export function connectorCatalogEntryColumns(connector: CatalogEntry) {
-  const firewall =
-    "permissions" in connector && connector.permissions.kind === "mcp-tools"
-      ? connector.permissions
-      : connector.firewall;
   return {
     label: connector.label,
     description: connector.description,
@@ -123,11 +117,7 @@ export function connectorCatalogEntryColumns(connector: CatalogEntry) {
     authMethods: connector.authMethods,
     mcp: connector.mcp ?? null,
     skill: connector.skill,
-    firewall,
-    permissionSummary: connectorCatalogPermissionSummary({
-      slug: connector.slug,
-      mcp: connector.mcp,
-      firewall,
-    }),
+    firewall: connector.firewall,
+    permissionSummary: connectorCatalogPermissionSummary(connector),
   };
 }

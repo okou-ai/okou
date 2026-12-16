@@ -1,4 +1,4 @@
-import type { ToolFirewall } from "./v5";
+import type { McpFirewall } from "./v5";
 
 // Do not let an unclassified Gmail mutation bypass draft review by asking
 // for a tool grant. Existing trusted mail flows have their own authorization.
@@ -16,7 +16,7 @@ export function productAllowsTool(slug: string, name: string) {
   );
 }
 
-export function eligiblePresets(slug: string, policy: ToolFirewall) {
+export function eligiblePresets(slug: string, policy: McpFirewall) {
   return Object.entries(policy.tools).filter(([name]) => {
     return productAllowsTool(slug, name);
   });

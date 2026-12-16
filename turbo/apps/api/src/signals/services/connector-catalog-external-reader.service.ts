@@ -41,6 +41,7 @@ import {
   materializeConnectorCatalogSearchRow,
   materializeConnectorCatalogRuntimeMetadataRow,
   type ConnectorCatalogDisplayConnector,
+  type ConnectorCatalogResolutionConnector,
   type ConnectorCatalogSearchConnector,
 } from "./connector-catalog-columns";
 import { isConnectorCatalogIconKey } from "@okouai/connectors/connector-catalog/artifacts/icon";
@@ -543,7 +544,7 @@ function connectorCatalogDetail(
 }
 
 export function getConnectorCatalogResolutionDetail(
-  connector: Omit<ConnectorCatalogArtifactConnector, "skill">,
+  connector: ConnectorCatalogResolutionConnector,
 ): PublicConnectorCatalogDetail {
   return connectorCatalogDetail({
     connector: {
@@ -921,7 +922,7 @@ export function publicConnectorCatalogPermissionDetailFromSource(
   if (firewall.kind === "none") {
     return null;
   }
-  if (firewall.kind === "mcp-tools") {
+  if (firewall.kind === "mcp") {
     return withToolPermissions(identity, firewall, args.grantsByName);
   }
   const permissions = deriveConnectorCatalogFirewallPermissions(

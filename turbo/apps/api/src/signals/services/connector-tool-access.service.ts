@@ -155,7 +155,7 @@ export const runningToolAccount$ = command(
       return null;
     }
     const view = memberRoute(row);
-    if (view.kind !== "tools" || !view.binding) {
+    if (view.kind !== "mcp" || !view.binding) {
       return null;
     }
     return {

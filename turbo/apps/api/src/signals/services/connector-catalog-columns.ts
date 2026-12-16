@@ -5,6 +5,7 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
+  catalogHttpFirewallSchema,
   connectorCatalogArtifactConnectorSchema,
   type ConnectorCatalogArtifactConnector,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
@@ -27,12 +28,12 @@ import {
 // Narrow projections share the required column contract with the writer.
 const entry = connectorCatalogEntries;
 
-const { slug, authMethods, label, firewall, mcp } =
+const { slug, authMethods, label, mcp } =
   connectorCatalogArtifactConnectorSchema.shape;
 // Runs need the policy kind, never a tool inventory or the API's server map.
 const runFirewall = discriminatedUnion("kind", [
-  ...firewall.options,
-  object({ kind: literal("mcp-tools") }).strict(),
+  ...catalogHttpFirewallSchema.options,
+  object({ kind: literal("mcp") }).strict(),
 ]);
 export const runCatalogEntrySchema = object({
   slug,
@@ -48,14 +49,14 @@ export const runCatalogEntrySchema = object({
 // #56599 removes the flat v4 endpoint arm once v4 readers have drained.
 const serviceMcp = sql`case
   when ${entry.mcp} is null then null
-  when ${entry.firewall}->>'kind' = 'generated' then
+  when ${entry.firewall}->>'kind' in ('generated', 'http') then
     case when ${entry.mcp} ? 'endpoint' then ${entry.mcp}
          else jsonb_path_query_first(${entry.mcp}, '$.servers.*') end
   end`.mapWith(zodDriverValueDecoder(runCatalogEntrySchema.shape.mcp));
-export const nullableHttpFirewallSchema = firewall.nullable();
+export const nullableHttpFirewallSchema = catalogHttpFirewallSchema.nullable();
 const httpFirewall = sql`case when ${toolPolicyCondition}
   then '{"kind":"none"}'::jsonb else ${entry.firewall} end`.mapWith(
-  zodDriverValueDecoder(firewall),
+  zodDriverValueDecoder(catalogHttpFirewallSchema),
 );
 
 export const connectorCatalogCompatibilityColumns = Object.freeze({
@@ -105,7 +106,7 @@ export const connectorCatalogExecutionColumns = Object.freeze({
   ...connectorCatalogCompatibilityColumns,
   label: entry.label,
   firewall: sql`case when ${toolPolicyCondition}
-    then '{"kind":"mcp-tools"}'::jsonb else ${entry.firewall} end`.mapWith(
+    then '{"kind":"mcp"}'::jsonb else ${entry.firewall} end`.mapWith(
     zodDriverValueDecoder(runFirewall),
   ),
   skillSourceVersionId,
@@ -135,8 +136,11 @@ export function hasPreparedConnectorCatalogSkill(
 
 export type ConnectorCatalogResolutionConnector = Omit<
   ConnectorCatalogArtifactConnector,
-  "skill"
-> & { readonly skillSourceVersionId: string | null };
+  "skill" | "firewall"
+> & {
+  readonly skillSourceVersionId: string | null;
+  readonly firewall: Infer<typeof catalogHttpFirewallSchema>;
+};
 
 export type ConnectorCatalogExecutionConnector = Omit<
   Infer<typeof runCatalogEntrySchema>,
@@ -177,7 +181,7 @@ type CompatibilityConnector = Pick<
 >;
 
 export type ConnectorCatalogRuntimeConnector = Pick<
-  ConnectorCatalogArtifactConnector,
+  ConnectorCatalogResolutionConnector,
   "slug" | "authMethods" | "mcp" | "label" | "firewall"
 >;
 

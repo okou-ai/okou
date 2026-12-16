@@ -15,7 +15,7 @@ import {
   type FirewallPolicyValue,
 } from "@okouai/connectors/firewall-types";
 
-import type { ConnectorCatalogArtifactConnector } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { HttpFirewall } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   connectorCatalogFirewallConfig,
   deriveConnectorCatalogFirewallBaseUrls,
@@ -34,18 +34,13 @@ export const DEFAULT_FIREWALL_SECRET_PLACEHOLDER =
 type AcceptedFirewallConfig = NonNullable<
   ReturnType<typeof connectorCatalogFirewallConfig>
 >;
-type AcceptedGeneratedFirewall = Extract<
-  ConnectorCatalogArtifactConnector["firewall"],
-  { readonly kind: "generated" }
->;
-
 interface AcceptedServerFirewall {
   readonly connectorSlug: ConnectorSlug;
   readonly label: string;
   readonly billable: boolean;
   readonly firewall: AcceptedFirewallConfig;
-  readonly defaultAllowed: AcceptedGeneratedFirewall["defaultAllowed"];
-  readonly defaultUnknownPolicy: AcceptedGeneratedFirewall["defaultUnknownPolicy"];
+  readonly defaultAllowed: HttpFirewall["defaultAllowed"];
+  readonly defaultUnknownPolicy: HttpFirewall["defaultUnknownPolicy"];
 }
 
 export interface ConnectorServerFirewallPermissionIndex {
@@ -119,7 +114,7 @@ type ConnectorServerFirewallSource = Pick<
 
 interface AcceptedConnectorServerFirewallEntry {
   readonly connector: ConnectorServerFirewallSource & {
-    readonly firewall: AcceptedGeneratedFirewall;
+    readonly firewall: HttpFirewall;
   };
   readonly runtimeMethods: () => readonly ConnectorAuthMethodRuntimeConfig[];
   readonly catalogDerivations:
@@ -386,7 +381,7 @@ function acceptedRoutingMetadata(args: {
 function hasServerFirewall(
   connector: ConnectorServerFirewallSource,
 ): connector is AcceptedConnectorServerFirewallEntry["connector"] {
-  return connector.firewall.kind === "generated";
+  return "config" in connector.firewall;
 }
 
 function acceptedEntries(args: {

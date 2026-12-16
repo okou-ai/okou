@@ -7,11 +7,8 @@ import {
   type FirewallConfig,
 } from "../../firewall-types";
 
-import type { CatalogValidationView } from "./v5";
-import type {
-  ConnectorCatalogArtifactConnector,
-  ConnectorCatalogAuthMethod,
-} from "./artifacts";
+import type { CatalogValidationConnector, CatalogValidationView } from "./v5";
+import type { HttpFirewall, ConnectorCatalogAuthMethod } from "./artifacts";
 import {
   firewallAuthInjectsCredentials,
   firewallBaseVariableNames,
@@ -228,18 +225,14 @@ function validateConnectorSemantics(artifact: CatalogValidationView): void {
 }
 
 export function connectorCatalogFirewallConfig(
-  connector: Pick<ConnectorCatalogArtifactConnector, "slug" | "firewall">,
+  connector: Pick<CatalogValidationConnector, "slug" | "firewall">,
 ): FirewallConfig | null {
-  return connector.firewall.kind === "none"
-    ? null
-    : {
-        name: connector.slug,
-        ...connector.firewall.config,
-      };
+  if (!("config" in connector.firewall)) return null;
+  return { name: connector.slug, ...connector.firewall.config };
 }
 
 function validateFirewallBindings(args: {
-  readonly connector: ConnectorCatalogArtifactConnector;
+  readonly connector: CatalogValidationConnector;
   readonly firewall: FirewallConfig;
 }): void {
   const knownEnvironmentNames = new Set<string>();
@@ -383,10 +376,7 @@ export function deriveConnectorCatalogFirewallRouting(
 }
 
 function validateGenericMcpFirewall(
-  firewall: Extract<
-    ConnectorCatalogArtifactConnector["firewall"],
-    { kind: "generated" }
-  >,
+  firewall: HttpFirewall,
   api: FirewallConfig["apis"][number],
   allowAutomaticAuth: boolean,
 ): void {
@@ -408,18 +398,16 @@ function validateGenericMcpFirewall(
   }
 }
 
-function validateMcpFirewall(
-  connector: ConnectorCatalogArtifactConnector,
-): void {
+function validateMcpFirewall(connector: CatalogValidationConnector): void {
   if (connector.mcp === undefined) {
     return;
   }
   const api =
-    connector.firewall.kind === "generated"
+    "config" in connector.firewall
       ? connector.firewall.config.apis[0]
       : undefined;
   if (
-    connector.firewall.kind !== "generated" ||
+    !("config" in connector.firewall) ||
     connector.firewall.config.apis.length !== 1 ||
     api === undefined ||
     api.base !== mcpEndpointFirewallBase(connector.mcp.endpoint) ||
@@ -445,7 +433,7 @@ function validateMcpFirewall(
 function validateFirewallSemantics(artifact: CatalogValidationView): void {
   for (const connector of artifact.connectors) {
     validateMcpFirewall(connector);
-    if (connector.firewall.kind === "none") {
+    if (!("config" in connector.firewall)) {
       continue;
     }
     const firewall = connectorCatalogFirewallConfig(connector);

@@ -1,8 +1,5 @@
-import type { CatalogValidationView } from "./v5";
-import type {
-  ConnectorCatalogArtifactConnector,
-  ConnectorCatalogAuthMethod,
-} from "./artifacts";
+import type { CatalogValidationConnector, CatalogValidationView } from "./v5";
+import type { ConnectorCatalogAuthMethod } from "./artifacts";
 import {
   isPrivateTokenLikeKey,
   privateTokenMatches,
@@ -82,7 +79,7 @@ function addAccessSensitiveValues(
 }
 
 function connectorCatalogSensitiveValues(
-  connector: ConnectorCatalogArtifactConnector,
+  connector: CatalogValidationConnector,
 ): ReadonlySet<string> {
   const values = new Set<string>();
   if (connector.skill.kind === "bundled") {
@@ -216,12 +213,20 @@ function assertPublicValueHasNoPrivateFields(
   }
 }
 
-function publicFirewall(connector: ConnectorCatalogArtifactConnector): unknown {
+function publicFirewall(connector: CatalogValidationConnector): unknown {
   if (connector.firewall.kind === "none") {
     return connector.firewall;
   }
+  if (connector.firewall.kind === "mcp") {
+    return {
+      kind: connector.firewall.kind,
+      tools: Object.entries(connector.firewall.tools).map(([name, tool]) => {
+        return { name, description: tool.description, category: tool.category };
+      }),
+    };
+  }
   return {
-    kind: "generated",
+    kind: connector.firewall.kind,
     permissions: deriveConnectorCatalogFirewallPermissions(
       connector.firewall.config.apis,
     ),
@@ -231,9 +236,7 @@ function publicFirewall(connector: ConnectorCatalogArtifactConnector): unknown {
   };
 }
 
-function publicGrant(
-  method: ConnectorCatalogArtifactConnector["authMethods"][number],
-) {
+function publicGrant(method: ConnectorCatalogAuthMethod) {
   switch (method.grant.kind) {
     case "manual": {
       return {
@@ -274,7 +277,7 @@ function publicGrant(
   }
 }
 
-function publicConnector(connector: ConnectorCatalogArtifactConnector) {
+function publicConnector(connector: CatalogValidationConnector) {
   return {
     slug: connector.slug,
     label: connector.label,
@@ -314,18 +317,6 @@ export function validateConnectorCatalogPublicProjection(
     const sensitiveValues = new Set(connectorCatalogSensitiveValues(connector));
     sensitiveValues.delete(connector.slug);
     const privateValues = prepareSensitiveValues(sensitiveValues);
-    if (
-      "permissions" in connector &&
-      connector.permissions.kind === "mcp-tools"
-    ) {
-      for (const [name, tool] of Object.entries(connector.permissions.tools)) {
-        assertPublicValueHasNoPrivateFields(
-          { name, description: tool.description, category: tool.category },
-          privateValues,
-          `$.connectors[${connector.slug}].permissions`,
-        );
-      }
-    }
     assertPublicValueHasNoPrivateFields(
       publicConnector(connector),
       privateValues,
