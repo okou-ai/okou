@@ -5,42 +5,44 @@ from typing import NamedTuple
 
 
 class ConnectorResponseParser(NamedTuple):
-    """Incremental parser hooks for connector response-body usage extraction.
+    """Cooperative parser hooks for connector response-body usage extraction.
 
-    Connector response-inspection capabilities registered in ``_REGISTRATIONS``
-    return this value when a connector flow needs response-body parsing for
-    connector usage extraction. The response streaming layer wires ``feed`` into
-    the stream callback for that flow.
+    A registered factory may return no parser. Every parser it creates must
+    deliver bounded work through ``feed_steps`` and publish unparsed state
+    through ``finish_decode_error`` if decoding fails or inspection is abandoned.
+
+    Each step covers at most one bounded row (including identity and reporting)
+    or a bounded fragment. Blank and failed rows must also yield. Response
+    streaming shares one work quantum across all decoded chunks in a wire
+    callback. The transport joins pending steps before the next body event
+    or read and before terminal reporting.
 
     ### Incremental parser delivery
 
-    ``feed`` receives each streamed response-body parser chunk. The stream
-    wrapper passes decoded bytes to ``feed`` for ``gzip``, ``deflate``, and
-    ``br``. With no ``Content-Encoding`` or ``identity``, the byte content is
-    unchanged. Parser delivery chunks for every supported encoding are bounded
-    independently by the configured streaming decode chunk limit, while the
-    cumulative decoded-output budget for compressed encodings remains scoped to
-    the response. Brotli 1.2's ``output_buffer_limit`` is a soft allocation
-    threshold, so temporary output allocation may transiently exceed that limit
-    even though delivered output is split and charged against the response
-    budget.
+    ``feed`` binds the shared decoder's synchronous adapter. Connector inspection
+    iterates over decoded chunks lazily and passes each to ``feed_steps``.
+    The streaming decode chunk limit applies to all encodings, including
+    identity. For ``gzip``, ``deflate``, and ``br``, the decoder also enforces a
+    response-wide decoded-byte budget. Brotli 1.2's ``output_buffer_limit`` is
+    a soft threshold for temporary allocations.
+
+    ``should_continue`` is optional and only valid for one-document parsers
+    whose errors are permanent. Response decoding checks it after each decoded
+    chunk and stops inspection once it returns false. Event- or line-scoped
+    parsers that recover on later input must leave it unset.
 
     ### Terminal fallback for non-incremental encodings
 
-    Encodings that cannot be safely decoded under the bounded incremental
-    contract (currently ``zstd`` and unsupported values) do not receive
-    incremental parser input. A connector flow using one of those encodings may
-    still use bounded terminal JSON inspection when response streaming and the
-    connector's inspection policy allow it. That path strictly decodes the
-    complete capture before delivering decoded bytes through ``feed_steps``;
-    the native response hook owns and joins the cooperative continuation.
-    Implementations must treat ``b""`` as a
-    no-op: incremental decompressors may produce no output for a source chunk,
-    and decompression failures intentionally suppress later parser input.
+    When policy allows buffered JSON inspection for ``zstd``, the addon strictly
+    decodes the complete capture before passing the body to ``feed_steps``.
+    The native response hook owns and joins the cooperative continuation.
+    Implementations must treat ``b""`` as a no-op.
+
+    ### Finalization and interruption
 
     ``report_on_interruption`` explicitly declares whether state accumulated by
     this parser may be finalized and reported after a connection error. Use it
-    only when partial observations are independently billable; ordinary JSON
+    only when partial observations are independently billable. Ordinary JSON
     parsers must leave it false so an incomplete body cannot reach request-side
     billing fallbacks.
 
@@ -51,30 +53,14 @@ class ConnectorResponseParser(NamedTuple):
     publish final parser state to connector-owned ``flow.metadata`` keys through
     the closure created by the connector parser factory.
 
-    ``finish_decode_error`` is optional. When provided, response streaming calls
-    it instead of ``finish`` if the transport decoder cannot prove a compressed
-    response body completed. It should publish connector-owned unparsed state so
-    later fallback parsing does not trust best-effort decoded bytes. This runs
-    before an opted-in interrupted response is reported.
-
-    ``should_continue`` is optional and only valid for one-document parsers
-    whose errors are permanent. Response decoding checks it after each parser
-    callback and intentionally stops inspection once it returns false. Event-
-    or line-scoped parsers that recover on later input must leave it unset.
-
-    ``feed_steps`` optionally replaces synchronous ``feed`` delivery with
-    cooperative inspection. Each yielded step must cover at most one already
-    bounded row (including identity/reporting), or one decoder-chunk-bounded
-    fragment; blank and failed rows must also yield. Response streaming shares
-    its quantum across all decoder feeds of a wire callback. The transport
-    joins pending steps before the next body event/read and before terminal
-    reporting. This capability requires ``finish_decode_error`` so canceled
-    inspection cannot become a successfully observed zero response.
+    ``finish_decode_error`` replaces normal finalization on failure, including
+    incomplete compressed input. It runs before any opted-in interruption
+    report so partial input cannot be mistaken for a successful zero count.
     """
 
     feed: Callable[[bytes], None]
+    feed_steps: Callable[[bytes], Iterator[None]]
     report_on_interruption: bool
+    finish_decode_error: Callable[[str], None]
     finish: Callable[[], None] | None = None
-    finish_decode_error: Callable[[str], None] | None = None
     should_continue: Callable[[], bool] | None = None
-    feed_steps: Callable[[bytes], Iterator[None]] | None = None

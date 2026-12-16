@@ -123,6 +123,9 @@ public enum ApiRoutes {
   /// Get current org
   public static let org = ApiRoute(method: "GET", path: "/api/org")
 
+  /// Check the active session against the organization security policy
+  public static let orgReverification = ApiRoute(method: "GET", path: "/api/org/reverification")
+
   /// Get feature switch overrides
   public static let featureSwitches = ApiRoute(method: "GET", path: "/api/feature-switches")
 

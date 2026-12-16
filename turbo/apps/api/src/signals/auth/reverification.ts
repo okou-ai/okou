@@ -43,6 +43,7 @@ export type VerificationOperation =
   | "connectorPermissions"
   | "deviceSharing"
   | "deviceAccess"
+  | "computerAccessLimit"
   | "serviceAccess"
   | "connectionApproval"
   | "terminal"

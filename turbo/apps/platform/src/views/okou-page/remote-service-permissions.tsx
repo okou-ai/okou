@@ -1,3 +1,5 @@
+import { computerAccessDurationSchema } from "@okouai/api-contracts/validators/computer-access";
+import { computerDurationLabel } from "../computer-access-duration.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import type {
   RemoteDeviceDirectoryItem,
@@ -132,7 +134,13 @@ export function ServiceChoices({
       );
     }
   }
-  const choices = ["ask", "1h", "24h", "7d", "always", "deny"] as const;
+  const durations = computerAccessDurationSchema.options.filter((option) => {
+    return (
+      device.accessDurations?.includes(option) ??
+      (option !== "14d" && option !== "30d")
+    );
+  });
+  const choices = ["ask", ...durations, "deny"] as const;
   return (
     <>
       {device.unifiedAccess && (
@@ -158,7 +166,14 @@ export function ServiceChoices({
               ? t(($) => {
                   return $.remoteDevices.blockAccess;
                 })
-              : allowDurationMenuLabel(value);
+              : value === "14d" || value === "30d"
+                ? t(
+                    ($) => {
+                      return $.remoteDevices.allowDuration;
+                    },
+                    { duration: computerDurationLabel(value) },
+                  )
+                : allowDurationMenuLabel(value);
         const label = (
           <>
             {text}

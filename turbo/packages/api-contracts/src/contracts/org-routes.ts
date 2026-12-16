@@ -2,6 +2,7 @@ import { boolean, literal, number, object } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { orgResponseSchema, updateOrgRequestSchema } from "./orgs";
+import { computerAccessDurationSchema } from "../validators/computer-access";
 import { orgMessageResponseSchema } from "./org-members";
 
 const c = initContract();
@@ -33,6 +34,19 @@ export const orgContract = c.router({
     },
     summary:
       "Check the active session against the organization security policy",
+  },
+  setComputerAccessLimit: {
+    method: "PUT",
+    path: "/api/org/computer-access-limit",
+    headers: authHeadersSchema,
+    body: object({ limit: computerAccessDurationSchema }).strict(),
+    responses: {
+      204: c.noBody(),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Set the maximum Team computer grant duration",
   },
   verifyConsent: {
     method: "POST",

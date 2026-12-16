@@ -4,6 +4,8 @@ import type {
   AuditEvent,
   AuditOutcome,
 } from "@okouai/api-contracts/contracts/audit-events";
+import { computerAccessDurationSchema } from "@okouai/api-contracts/validators/computer-access";
+import { computerDurationLabel } from "../computer-access-duration.ts";
 import { i18n } from "../../i18n/index.ts";
 import type { AuditTimeRange } from "../../signals/audit-page/audit-page-model.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
@@ -159,6 +161,11 @@ function connectionActionLabel(
 
 function auditActionFilterLabel(action: AuditAction): string {
   switch (action) {
+    case "device.access_limit_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.computerLimitChanged;
+      });
+    }
     case "device.created": {
       return i18n.t(($) => {
         return $.auditHistory.actions.deviceCreated;
@@ -264,6 +271,11 @@ export function verificationLabel(operation: string | undefined) {
         return $.auditHistory.verification.cliApproval;
       });
     }
+    case "computerAccessLimit": {
+      return i18n.t(($) => {
+        return $.settings.workspace.security.computerLimit;
+      });
+    }
     case "connectionApproval": {
       return i18n.t(($) => {
         return $.auditHistory.verification.connectionApproval;
@@ -331,6 +343,10 @@ function verificationHeading(event: AuditEvent) {
 }
 
 export function auditEventHeading(event: AuditEvent): string {
+  if (event.action === "device.access_limit_changed") {
+    const limit = computerAccessDurationSchema.parse(event.details.operation);
+    return `${auditActionFilterLabel(event.action)} · ${computerDurationLabel(limit)}`;
+  }
   if (event.action === "verification.checked") {
     return verificationHeading(event);
   }
@@ -370,6 +386,10 @@ export function auditEventHeading(event: AuditEvent): string {
       });
     }
   }
+  return accessChangeHeading(event);
+}
+
+function accessChangeHeading(event: AuditEvent): string {
   if (
     event.action === "device.access_changed" &&
     typeof event.details.allowed === "boolean"
