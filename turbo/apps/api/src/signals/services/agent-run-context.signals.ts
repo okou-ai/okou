@@ -13,6 +13,7 @@ import {
   record,
   string,
   unknown as zUnknown,
+  type infer as zInfer,
 } from "zod";
 import { pgInt8ToBigIntSchema } from "../../lib/db-raw-rows";
 import {
@@ -45,17 +46,20 @@ import {
   createModelPricing,
 } from "./model-source-context.service";
 import { variables } from "@okouai/db/schema/variable";
-import { and, eq, isNull, isNotNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { db$ } from "../external/db";
 
 import {
+  bootstrapCatalogEntriesSchema,
+  bootstrapCatalogIdentitySchema,
   bootstrapConnectorCatalogEntriesColumn,
   bootstrapConnectorCatalogIdentityColumn,
   bootstrapConnectorCatalogIdentityCte,
   bootstrapMemberCatalogSlugsCte,
   createRunConnectorCatalogCapture,
   currentRunCatalogBootstrapCapture,
+  type RunCatalogBootstrapCapture,
 } from "./connector-catalog-entries.service";
 import { warmRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 import { buildAgentRunVariables } from "./agent-run-variables";
@@ -96,7 +100,10 @@ import {
 import { ORG_SENTINEL_USER_ID } from "./feature-switch-scope";
 
 import { now, nowDate } from "../../lib/time";
-import { threadConnectorSourcesColumn } from "./thread-connector-sources.service";
+import {
+  threadConnectorSourcesColumn,
+  threadConnectorSourcesSchema,
+} from "./thread-connector-sources.service";
 import {
   executionCreditBalance,
   type ExecutionCreditBalance,
@@ -121,12 +128,19 @@ type ChatRunContextIdentity = Pick<
 >;
 
 const globalModelOwner = Symbol("agentRunGlobalModelOwner");
+const requestTemplateConfig = Symbol("agentRunRequestTemplateConfig");
+
+type RequestTemplateConfig = Pick<
+  RunContextRequestInputs,
+  "inputId" | "presentationIds" | "userTemplateIds"
+>;
 
 /** The only cross-graph read-only signal interface; no state or commands. */
 export interface AgentRunContextSignals {
   readonly [globalModelOwner]: ReturnType<
     typeof createExecutionOrgMemberContext
   >["globalModels"];
+  readonly [requestTemplateConfig]: RequestTemplateConfig | undefined;
   readonly userId: string;
   readonly orgId: string;
   readonly chatThreadId: string;
@@ -185,6 +199,7 @@ interface BootstrapEnvironmentObservation {
   readonly accountCount: number;
   readonly customAccountCount: number;
   readonly storedValueCount: number;
+  readonly foldedIntoPublication?: boolean;
 }
 
 export interface BootstrapConnectorObservation extends BootstrapEnvironmentObservation {
@@ -210,6 +225,7 @@ function bootstrapEnvironmentObservation(args: {
   readonly returnedRowCount: number;
   readonly accounts: readonly Pick<ConnectorSourceRow, "customConnectorId">[];
   readonly storedValueCount: number;
+  readonly foldedIntoPublication?: boolean;
 }): BootstrapEnvironmentObservation | undefined {
   const result = safeSync(() => {
     return {
@@ -222,6 +238,7 @@ function bootstrapEnvironmentObservation(args: {
         return account.customConnectorId !== null;
       }).length,
       storedValueCount: args.storedValueCount,
+      ...(args.foldedIntoPublication ? { foldedIntoPublication: true } : {}),
     };
   });
   return "ok" in result ? result.ok : undefined;
@@ -288,18 +305,24 @@ export function createAgentRunContextSignals(
 export function matchAgentRunContextSignals(
   supplied: AgentRunContextSignals | undefined,
   identity: ChatRunContextIdentity,
+  preloadedEnvironment?: BootstrapEnvironmentSnapshot,
 ): AgentRunContextSignals {
   const { userId, orgId } = identity;
   const chatThreadId = identity.chatThreadId.toLowerCase();
   if (
+    preloadedEnvironment === undefined &&
     supplied?.orgId === orgId &&
     supplied.userId === userId &&
     supplied.chatThreadId === chatThreadId
   ) {
     return supplied;
   }
-  return createIdentityContext({ userId, orgId, chatThreadId }, supplied)
-    .context;
+  return createIdentityContext(
+    { userId, orgId, chatThreadId },
+    supplied,
+    undefined,
+    preloadedEnvironment,
+  ).context;
 }
 
 function capturedFeatureSwitchContext(
@@ -441,7 +464,7 @@ function createOrgContext(
 
 function createRequestInputSources(
   scope: ConnectorMember,
-  requestInputs: RunContextRequestInputs | undefined,
+  requestInputs: RequestTemplateConfig | undefined,
   sharedMember: AgentRunContextSignals | undefined,
   foldedExecutionPackageSources$:
     AgentRunContextSignals["executionPackageSources$"] | undefined,
@@ -485,6 +508,7 @@ function createIdentityContext(
   scope: ChatRunContextIdentity,
   supplied?: AgentRunContextSignals,
   requestInputs?: RunContextRequestInputs,
+  preloadedEnvironment?: BootstrapEnvironmentSnapshot,
 ) {
   const {
     memberContext,
@@ -523,12 +547,28 @@ function createIdentityContext(
     createConnectorContext(
       scope,
       requestInputs?.newThread ?? false,
-      requestInputs !== undefined,
+      preloadedEnvironment !== undefined
+        ? preloadedEnvironment.executionPackages !== null
+        : requestInputs !== undefined,
+      preloadedEnvironment,
     );
+  const templateConfig: RequestTemplateConfig | undefined = requestInputs
+    ? {
+        inputId: requestInputs.inputId,
+        presentationIds: requestInputs.presentationIds,
+        userTemplateIds: requestInputs.userTemplateIds,
+      }
+    : sharedMember?.[requestTemplateConfig];
+  // Rebind request templates to the folded execution packages so a folded
+  // environment never triggers a standalone environment query.
+  const rebindRequestTemplates =
+    preloadedEnvironment !== undefined &&
+    foldedExecutionPackageSources$ !== undefined;
   const disabledPaidTools$ =
     sharedMember?.disabledPaidTools$ ?? memberContext.disabledPaidTools$;
   const context: AgentRunContextSignals = {
     [globalModelOwner]: globalReferences,
+    [requestTemplateConfig]: templateConfig,
     ...scope,
     orgRows$,
     orgMetadata$,
@@ -541,14 +581,15 @@ function createIdentityContext(
     memberMetadata$,
     ...createRequestInputSources(
       scope,
-      requestInputs,
-      sharedMember,
+      templateConfig,
+      rebindRequestTemplates ? undefined : sharedMember,
       foldedExecutionPackageSources$,
     ),
-    executionPackageSources$:
-      sharedMember?.executionPackageSources$ ??
-      foldedExecutionPackageSources$ ??
-      createExecutionPackageSources(scope),
+    executionPackageSources$: rebindRequestTemplates
+      ? foldedExecutionPackageSources$
+      : (sharedMember?.executionPackageSources$ ??
+        foldedExecutionPackageSources$ ??
+        createExecutionPackageSources(scope)),
     ...connectorContext,
     featureSwitches$: featureSwitchContext$,
     disabledPaidTools$,
@@ -681,14 +722,15 @@ function bootstrapConnectorSnapshot(
   };
 }
 
+const bootstrapVariablesSchema = array(
+  object({
+    name: string(),
+    value: string(),
+    isOrg: boolean(),
+  }),
+);
 const bootstrapVariablesDecoder = zodDriverValueDecoder(
-  array(
-    object({
-      name: string(),
-      value: string(),
-      isOrg: boolean(),
-    }),
-  ),
+  bootstrapVariablesSchema,
 );
 const bootstrapConnectorVariablesDecoder = zodDriverValueDecoder(
   record(string(), string()),
@@ -712,25 +754,40 @@ const bootstrapConnectorAccountColumns = Object.freeze({
   tokenExpiresAt: connectors.tokenExpiresAt,
 });
 
-type BootstrapEnvironmentSnapshot =
-  ReturnType<typeof createAgentEnvironment> extends Computed<Promise<infer T>>
-    ? T
-    : never;
-
-const bootstrapAccountRowsDecoder = zodDriverValueDecoder(
-  array(
-    object({
-      account: contextProjectionSchema(bootstrapConnectorAccountColumns).and(
-        object({
-          connectorStateRevision: pgInt8ToBigIntSchema,
-        }),
-      ),
-      connectorVariables: record(string(), string()).nullable(),
-      credentialNames: array(string()).nullable(),
-      hasAutomaticOAuthBinding: boolean(),
-    }),
-  ),
+const bootstrapAccountRowsSchema = array(
+  object({
+    account: contextProjectionSchema(bootstrapConnectorAccountColumns).and(
+      object({
+        connectorStateRevision: pgInt8ToBigIntSchema,
+      }),
+    ),
+    connectorVariables: record(string(), string()).nullable(),
+    credentialNames: array(string()).nullable(),
+    hasAutomaticOAuthBinding: boolean(),
+  }),
 );
+const bootstrapAccountRowsDecoder = zodDriverValueDecoder(
+  bootstrapAccountRowsSchema,
+);
+
+export const bootstrapEnvironmentRowSchema = object({
+  variableValues: bootstrapVariablesSchema.nullable(),
+  accountRows: bootstrapAccountRowsSchema,
+  custom: zUnknown(),
+  permissions: zUnknown(),
+  executionPackages: executionPackageSourcesSchema.nullable(),
+  threadSources: threadConnectorSourcesSchema.nullable(),
+  catalogIdentity: bootstrapCatalogIdentitySchema.nullable(),
+  catalogEntries: bootstrapCatalogEntriesSchema,
+});
+
+export type BootstrapEnvironmentRow = zInfer<
+  typeof bootstrapEnvironmentRowSchema
+>;
+
+export type BootstrapEnvironmentSnapshot = ReturnType<
+  typeof materializeBootstrapEnvironmentSnapshot
+>;
 
 function bootstrapConnectorAccountRows(
   userId: string,
@@ -778,6 +835,146 @@ function bootstrapConnectorAccountRows(
     .where(and(eq(connectors.orgId, orgId), eq(connectors.userId, userId)));
 }
 
+function bootstrapEnvironmentCtes(member: ChatRunContextIdentity) {
+  const { userId, orgId } = member;
+  const variableRows = bootstrapVariableRows(userId, orgId);
+  const variableSnapshot = bootstrapVariableSnapshot(variableRows);
+  const connectorVariableSnapshot =
+    bootstrapConnectorVariableSnapshot(variableRows);
+  const credentialSnapshot = bootstrapCredentialSnapshot(userId, orgId);
+  const catalogIdentity = bootstrapConnectorCatalogIdentityCte();
+  const catalogSlugs = bootstrapMemberCatalogSlugsCte(member);
+  const accountRows = bootstrapConnectorAccountRows(
+    userId,
+    orgId,
+    connectorVariableSnapshot,
+    credentialSnapshot,
+  );
+  return {
+    variableRows,
+    variableSnapshot,
+    connectorVariableSnapshot,
+    credentialSnapshot,
+    catalogIdentity,
+    catalogSlugs,
+    accountRows,
+  };
+}
+
+/** Scalar JSONB subquery folding bootstrap environment reads into normal publication. */
+export function agentEnvironmentScalarSubquerySql(args: {
+  readonly member: ChatRunContextIdentity;
+  readonly newThread: boolean;
+  readonly includeExecutionPackages: boolean;
+  readonly catalogBootstrap: RunCatalogBootstrapCapture;
+  readonly at: Date;
+}): SQL {
+  const { member, newThread, includeExecutionPackages, catalogBootstrap, at } =
+    args;
+  const {
+    variableRows,
+    variableSnapshot,
+    connectorVariableSnapshot,
+    credentialSnapshot,
+    catalogIdentity,
+    catalogSlugs,
+    accountRows,
+  } = bootstrapEnvironmentCtes(member);
+  const connectorContextColumns = memberConnectorContextColumns(member, at);
+  const statement = new QueryBuilder()
+    .with(
+      variableRows,
+      variableSnapshot,
+      connectorVariableSnapshot,
+      credentialSnapshot,
+      catalogIdentity,
+      catalogSlugs,
+    )
+    .select({
+      environment: sql`jsonb_build_object(
+        'variableValues', ${variableSnapshot.values},
+        'accountRows', ${contextJsonRows(accountRows)},
+        'custom', ${connectorContextColumns.custom},
+        'permissions', ${connectorContextColumns.permissions},
+        'executionPackages', ${
+          includeExecutionPackages
+            ? executionPackageSourcesSql(member)
+            : sql`NULL`
+        },
+        'threadSources', ${threadConnectorSourcesColumn(member, newThread)},
+        'catalogIdentity', ${bootstrapConnectorCatalogIdentityColumn(catalogIdentity)},
+        'catalogEntries', ${bootstrapConnectorCatalogEntriesColumn({
+          catalogIdentity,
+          candidateSlugs: catalogSlugs,
+          capture: catalogBootstrap,
+        })}
+      )`.mapWith(zodDriverValueDecoder(bootstrapEnvironmentRowSchema)),
+    })
+    .from(variableSnapshot);
+  return sql`(${statement})`;
+}
+
+export function materializeBootstrapEnvironmentSnapshot(args: {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly row: BootstrapEnvironmentRow;
+  readonly catalogBootstrap: RunCatalogBootstrapCapture;
+  readonly query: ConnectorContextDuration | undefined;
+  readonly acquisitions: readonly PgPoolAcquisition[];
+  readonly returnedRowCount: number;
+  readonly foldedIntoPublication?: boolean;
+}) {
+  const materializeStartedAt = performance.now();
+  const { orgId, userId, row: first } = args;
+  const rows = first.accountRows;
+  const snapshot = {
+    variables: first.variableValues ?? [],
+    accounts: rows.map((row) => {
+      return {
+        ...row.account,
+        orgId,
+        userId,
+        hasAutomaticOAuthBinding: row.hasAutomaticOAuthBinding,
+      };
+    }),
+    values: {
+      variables: rows.flatMap((row) => {
+        return Object.entries(row.connectorVariables ?? {}).map(
+          ([name, value]) => {
+            return { sourceId: row.account.id, name, value };
+          },
+        );
+      }),
+      credentials: rows.flatMap((row) => {
+        return (row.credentialNames ?? []).map((name) => {
+          return { name, sourceId: row.account.id };
+        });
+      }),
+    },
+  };
+  const materialize = connectorContextDuration(materializeStartedAt);
+  return {
+    ...snapshot,
+    custom: first.custom,
+    executionPackages: first.executionPackages,
+    permissions: first.permissions,
+    threadSources: first.threadSources,
+    catalogIdentity: first.catalogIdentity,
+    catalogEntries: first.catalogEntries,
+    catalogBootstrap: args.catalogBootstrap,
+    observation: bootstrapEnvironmentObservation({
+      query: args.query,
+      materialize,
+      acquisitions: args.acquisitions,
+      returnedRowCount: args.returnedRowCount,
+      accounts: snapshot.accounts,
+      storedValueCount:
+        snapshot.values.variables.length + snapshot.values.credentials.length,
+      foldedIntoPublication: args.foldedIntoPublication,
+    }),
+  };
+}
+
 /** Accounts, definitions, bindings, values, grants and Chat settings share one observation. */
 function createAgentEnvironment(
   member: ChatRunContextIdentity,
@@ -788,19 +985,15 @@ function createAgentEnvironment(
     const { userId, orgId } = member;
     const db = get(db$);
     const catalogBootstrap = currentRunCatalogBootstrapCapture();
-    const variableRows = bootstrapVariableRows(userId, orgId);
-    const variableSnapshot = bootstrapVariableSnapshot(variableRows);
-    const connectorVariableSnapshot =
-      bootstrapConnectorVariableSnapshot(variableRows);
-    const credentialSnapshot = bootstrapCredentialSnapshot(userId, orgId);
-    const catalogIdentity = bootstrapConnectorCatalogIdentityCte();
-    const catalogSlugs = bootstrapMemberCatalogSlugsCte(member);
-    const accountRows = bootstrapConnectorAccountRows(
-      userId,
-      orgId,
+    const {
+      variableRows,
+      variableSnapshot,
       connectorVariableSnapshot,
       credentialSnapshot,
-    );
+      catalogIdentity,
+      catalogSlugs,
+      accountRows,
+    } = bootstrapEnvironmentCtes(member);
     // Scalar rowsets keep the envelope at one row, without multiplying selection
     // or permission payloads by the member's number of accounts.
     const statement = db
@@ -843,57 +1036,19 @@ function createAgentEnvironment(
       },
     );
     const query = connectorContextDuration(queryStartedAt);
-    const materializeStartedAt = performance.now();
     const [first] = resultRows;
     if (!first) {
       throw new Error("Bootstrap environment aggregate returned no row");
     }
-    const rows = first.accountRows;
-    const snapshot = {
-      variables: first.variableValues ?? [],
-      accounts: rows.map((row) => {
-        return {
-          ...row.account,
-          orgId,
-          userId,
-          hasAutomaticOAuthBinding: row.hasAutomaticOAuthBinding,
-        };
-      }),
-      values: {
-        variables: rows.flatMap((row) => {
-          return Object.entries(row.connectorVariables ?? {}).map(
-            ([name, value]) => {
-              return { sourceId: row.account.id, name, value };
-            },
-          );
-        }),
-        credentials: rows.flatMap((row) => {
-          return (row.credentialNames ?? []).map((name) => {
-            return { name, sourceId: row.account.id };
-          });
-        }),
-      },
-    };
-    const materialize = connectorContextDuration(materializeStartedAt);
-    return {
-      ...snapshot,
-      custom: first.custom,
-      executionPackages: first.executionPackages,
-      permissions: first.permissions,
-      threadSources: first.threadSources,
-      catalogIdentity: first.catalogIdentity,
-      catalogEntries: first.catalogEntries,
+    return materializeBootstrapEnvironmentSnapshot({
+      orgId,
+      userId,
+      row: first,
       catalogBootstrap,
-      observation: bootstrapEnvironmentObservation({
-        query,
-        materialize,
-        acquisitions: acquisitionCapture.acquisitions,
-        returnedRowCount: resultRows.length,
-        accounts: snapshot.accounts,
-        storedValueCount:
-          snapshot.values.variables.length + snapshot.values.credentials.length,
-      }),
-    };
+      query,
+      acquisitions: acquisitionCapture.acquisitions,
+      returnedRowCount: resultRows.length,
+    });
   });
 }
 
@@ -992,12 +1147,13 @@ function createConnectorContext(
   member: ChatRunContextIdentity,
   newThread: boolean,
   includeExecutionPackages: boolean,
+  preloadedEnvironment?: BootstrapEnvironmentSnapshot,
 ) {
-  const environmentSnapshot$ = createAgentEnvironment(
-    member,
-    newThread,
-    includeExecutionPackages,
-  );
+  const environmentSnapshot$ = preloadedEnvironment
+    ? computed(() => {
+        return Promise.resolve(preloadedEnvironment);
+      })
+    : createAgentEnvironment(member, newThread, includeExecutionPackages);
   const foldedExecutionPackageSources$ = includeExecutionPackages
     ? computed(async (get) => {
         const snapshot = await get(environmentSnapshot$);
@@ -1010,7 +1166,10 @@ function createConnectorContext(
           result: { ok: true as const, value: snapshot.executionPackages },
           // The environment observation owns the SQL and pool acquisition.
           durationMs: 0,
-          finishedAt: snapshot.observation?.query?.finishedAt ?? now(),
+          finishedAt:
+            snapshot.observation?.query?.finishedAt ??
+            snapshot.observation?.materialize?.finishedAt ??
+            now(),
         };
       })
     : undefined;

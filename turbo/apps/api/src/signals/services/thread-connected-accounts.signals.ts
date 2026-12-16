@@ -1204,9 +1204,13 @@ function connectorContextTimingDimensions(args: {
     ),
     connector_context_observation: !observation
       ? "missing"
-      : observation.query && observation.materialize && observation.sources
-        ? "complete"
-        : "partial",
+      : observation.foldedIntoPublication
+        ? observation.materialize && observation.sources
+          ? "folded"
+          : "partial"
+        : observation.query && observation.materialize && observation.sources
+          ? "complete"
+          : "partial",
     ...(observation
       ? {
           connector_context_returned_row_count_bucket: countBucket(
@@ -1221,8 +1225,9 @@ function connectorContextTimingDimensions(args: {
           connector_context_stored_value_count_bucket: countBucket(
             observation.storedValueCount,
           ),
-          connector_context_pool_capture:
-            observation.acquisitions.length === 1
+          connector_context_pool_capture: observation.foldedIntoPublication
+            ? "folded"
+            : observation.acquisitions.length === 1
               ? "single"
               : observation.acquisitions.length === 0
                 ? "missing"

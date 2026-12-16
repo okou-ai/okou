@@ -24,10 +24,11 @@ const selectionColumns = Object.freeze({
   connectorSlug: chatThreadConnectorSelections.connectorSlug,
   customConnectorId: chatThreadConnectorSelections.customConnectorId,
 });
+export const threadConnectorSourcesSchema = object({
+  selections: array(contextProjectionSchema(selectionColumns)),
+});
 const threadSourcesDecoder = zodDriverValueDecoder(
-  object({
-    selections: array(contextProjectionSchema(selectionColumns)),
-  }),
+  threadConnectorSourcesSchema,
 );
 
 export function threadConnectorSourcesColumn(
