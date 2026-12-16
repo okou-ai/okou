@@ -311,16 +311,18 @@ const canon = Object.freeze(["Launch", "Research", "Campaign"]),
   reordered = Object.freeze(["Research", "Launch", "Campaign"]),
   now = "2026-08-01T09:00:00Z";
 async function start(at: "pin" | "project" | "home") {
-  const projects: Project[] = canon.map((name, index) => {
-    return {
-      id: crypto.randomUUID(),
-      name,
-      sortOrder: "a" + index,
-      createdAt: now,
-      updatedAt: now,
-    };
+  const research = project("Research");
+  const projects = [
+    { ...project("Archived first"), archived: true },
+    project("Launch"),
+    { ...project("Archived middle"), archived: true },
+    research,
+    { ...project("Archived next"), archived: true },
+    project("Campaign"),
+    { ...project("Archived last"), archived: true },
+  ].map((item, index) => {
+    return { ...item, sortOrder: "a" + index };
   });
-  const research = projects[1]!;
   const first = chatListThread(31, "First pin", {
       pinnedAt: now,
       pinOrder: "a0",
@@ -421,6 +423,34 @@ function shortcut(
     ...extra,
   });
 }
+test("Project moves skip archived neighbors and stop at the visible edges", async () => {
+  await start("home");
+  async function moveItem(direction: string) {
+    click(await menu());
+    return findFastControl(
+      "menuitem",
+      direction,
+      await screen.findByRole("menu"),
+    );
+  }
+
+  click(await moveItem("Move down"));
+  await check(["Launch", "Campaign", "Research"]);
+  await expect(moveItem("Move down")).resolves.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await userEvent.keyboard("{Escape}");
+  click(await moveItem("Move up"));
+  await check(canon);
+  shortcut(await orderedProject(), "ArrowUp");
+  await check(reordered);
+  await expect(moveItem("Move up")).resolves.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+});
+
 test("project-order-003 the project shortcut ignores composition, repeat and Meta, keeping the edited draft focused", async () => {
   const path = await start("project"),
     editor = await findComposerEditor();
