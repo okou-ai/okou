@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.975.1](https://github.com/okou-ai/okou/compare/core-v8.975.0...core-v8.975.1) (2026-12-16)
+
+
+### Refactoring
+
+* retire five released computer and workspace feature switches ([#56825](https://github.com/okou-ai/okou/issues/56825)) ([3277263](https://github.com/okou-ai/okou/commit/3277263857da0384e04aa86f14194eab1a378b2b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.51.1
+
 ## [8.975.0](https://github.com/okou-ai/okou/compare/core-v8.974.2...core-v8.975.0) (2026-12-16)
 
 
