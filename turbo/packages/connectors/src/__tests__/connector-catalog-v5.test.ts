@@ -10,6 +10,7 @@ import {
   parseConnectorCatalogActivePointer,
   validateCatalogV5Candidate,
 } from "../connector-catalog/artifacts/loader";
+import { projectRunnerConnectorFirewall } from "../firewall-metadata/runner-runtime-catalog";
 import { connectorCatalogEntryColumns } from "../connector-catalog/entry-columns";
 
 function catalog() {
@@ -24,14 +25,12 @@ function catalog() {
     ...current,
     artifactSchemaVersion: 5,
     connectors: current.connectors.map(({ mcp, firewall, ...entry }) => {
-      if (firewall.kind === "none") return { ...entry, firewall };
-      const { config, ...policy } = firewall;
-      if (!mcp)
-        return { ...entry, firewall: { ...policy, ...config, kind: "http" } };
+      if (firewall.kind === "none") return { ...entry, firewall: {} };
+      const { config, kind: _kind, ...policy } = firewall;
+      if (!mcp) return { ...entry, firewall: { ...policy, ...config } };
       return {
         ...entry,
         firewall: {
-          kind: "mcp",
           servers: [
             {
               id: "primary",
@@ -71,7 +70,6 @@ function toolEntry() {
       return m.grant.kind === "auth-code";
     }),
     firewall: {
-      kind: "mcp",
       servers: [
         toolServer("docs", "read_doc", "allow"),
         toolServer("slides", "update_slides", "deny"),
@@ -149,7 +147,6 @@ describe("Catalog v5", () => {
       ...entry,
       skill: toolEntry().skill,
       firewall: {
-        kind: "mcp",
         servers: [
           {
             id: "primary",
@@ -187,7 +184,7 @@ describe("Catalog v5", () => {
     const entry = catalog().connectors.find((c) => {
       return c.slug === "plaud-mcp";
     });
-    const noAuth = {
+    const publicService = {
       ...entry,
       authMethods: [
         {
@@ -202,7 +199,9 @@ describe("Catalog v5", () => {
         },
       ],
     };
-    expect(prepare(noAuth).mcp?.endpoint).toBe("https://mcp.plaud.ai/mcp");
+    expect(prepare(publicService).mcp?.endpoint).toBe(
+      "https://mcp.plaud.ai/mcp",
+    );
     const server = {
       id: "primary",
       transport: "streamable-http",
@@ -211,8 +210,8 @@ describe("Catalog v5", () => {
     };
     expect(
       connectorArtifactV5Schema.safeParse({
-        ...noAuth,
-        firewall: { kind: "mcp", servers: [server] },
+        ...publicService,
+        firewall: { servers: [server] },
       }).success,
     ).toBe(false);
   });
@@ -230,7 +229,7 @@ describe("Catalog v5", () => {
         },
         slides: { endpoint: "https://slidesmcp.googleapis.com/mcp/v1" },
       },
-      tools: {
+      permissions: {
         read_doc: { server: "docs", defaultPolicy: "allow" },
         update_slides: { server: "slides", defaultPolicy: "deny" },
       },
@@ -244,6 +243,60 @@ describe("Catalog v5", () => {
       hasCategories: false,
       hasDefaultPolicyOverrides: true,
     });
+  });
+
+  it("shares a permission across HTTP and MCP and only projects HTTP rules to Runner", () => {
+    const entry = toolEntry();
+    const api = {
+      base: "https://api.ahrefs.com",
+      auth: {
+        headers: { Authorization: "Bearer ${{ secrets.AHREFS_TOKEN }}" },
+      },
+      permissions: [
+        { name: "read_doc", rules: ["GET /docs"] },
+        { name: "archive", rules: ["POST /archive"] },
+      ],
+    };
+    const firewall = {
+      ...entry.firewall,
+      apis: [api],
+      billable: false,
+      categories: null,
+      defaultAllowed: ["read_doc"],
+      defaultUnknownPolicy: "ask",
+    };
+    const stored = prepare({ ...entry, firewall });
+    expect(stored.permissionSummary.permissionCount).toBe(3);
+    expect(stored.firewall).toMatchObject({
+      permissions: {
+        read_doc: { defaultPolicy: "allow", server: "docs" },
+        archive: { defaultPolicy: "deny" },
+        update_slides: { defaultPolicy: "deny", server: "slides" },
+      },
+    });
+    const projected = projectRunnerConnectorFirewall({
+      ...stored,
+      slug: entry.slug,
+    });
+    expect(projected).toMatchObject({
+      apis: [expect.objectContaining({ base: api.base })],
+    });
+    expect(JSON.stringify(projected)).not.toContain("googleapis.com");
+    expect(
+      connectorArtifactV5Schema.safeParse({
+        ...entry,
+        firewall: { ...firewall, defaultAllowed: [] },
+      }).success,
+    ).toBe(false);
+    expect(() => {
+      return prepare({
+        ...entry,
+        firewall: {
+          ...firewall,
+          apis: [{ ...api, base: "http://api.ahrefs.com" }],
+        },
+      });
+    }).toThrow();
   });
 
   it("uses the same inline MCP firewall for source and artifact, with no legacy split declarations", () => {
@@ -274,7 +327,8 @@ describe("Catalog v5", () => {
     for (const change of [
       { mcp },
       { permissions: { kind: "mcp" } },
-      { firewall: { kind: "mcp", servers: mcp.servers } },
+      { firewall: { kind: "mcp", servers: firewall.servers } },
+      { firewall: { servers: mcp.servers } },
       { firewall: { ...firewall, tools: {} } },
       { firewall: { ...firewall, apis: [] } },
     ]) {
@@ -293,7 +347,6 @@ describe("Catalog v5", () => {
       return prepare({
         ...entry,
         firewall: {
-          kind: "mcp",
           servers: [
             {
               ...docs,
@@ -313,7 +366,7 @@ describe("Catalog v5", () => {
     }).toThrow("public-leakage");
   });
 
-  it("rejects ambiguous routes, missing policies and a direct path around tool permissions", () => {
+  it("rejects ambiguous routes, missing policies and multiple direct service routes", () => {
     const entry = toolEntry();
     const docs = toolServer("docs", "read_doc", "allow");
     const slides = toolServer("slides", "update_slides", "deny");
@@ -356,7 +409,7 @@ describe("Catalog v5", () => {
       expect(
         connectorArtifactV5Schema.safeParse({
           ...entry,
-          firewall: { kind: "mcp", servers },
+          firewall: { servers },
         }).success,
       ).toBe(false);
     }
@@ -402,7 +455,6 @@ describe("Catalog v5", () => {
         connectorArtifactV5Schema.safeParse({
           ...entry,
           firewall: {
-            kind: "mcp",
             servers: [entry.firewall.servers[0], { ...slides, auth }],
           },
         }).success,

@@ -89,7 +89,7 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
-import { rawAccessAllowed } from "./connector-tool-route";
+import { runnerCredentialsAllowed } from "./connector-tool-route";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets as secretsTable } from "@okouai/db/schema/secret";
 import { variables as variablesTable } from "@okouai/db/schema/variable";
@@ -4508,10 +4508,10 @@ const prepareFirewallAuthRequest$ = command(
       body,
       referencedSecretKeys: referenced.secrets,
     });
-    const admitted = and(...sources.map(rawAccessAllowed));
+    const admitted = and(...sources.map(runnerCredentialsAllowed));
     const [run] = await db
       .select({
-        rawAccess: (admitted ?? sql`true`).mapWith(pgBooleanDecoder),
+        runnerCredentials: (admitted ?? sql`true`).mapWith(pgBooleanDecoder),
         orgId: activeAgentRuns.orgId,
         status: activeAgentRuns.status,
         triggerSource: activeAgentRuns.triggerSource,
@@ -4533,7 +4533,7 @@ const prepareFirewallAuthRequest$ = command(
     if (rejection) {
       return { ok: false, response: rejection };
     }
-    if (!run.rawAccess) {
+    if (!run.runnerCredentials) {
       return { ok: false, response: connectorNotConfigured() };
     }
     let preparation: FirewallAuthPreparation<PreparedFirewallAuth>;

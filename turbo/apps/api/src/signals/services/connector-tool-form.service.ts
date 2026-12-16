@@ -326,18 +326,15 @@ export const answerToolForm$ = command(
         {
           target,
           mode: "patch",
-          permissionType: "tool",
           grants: [{ permission: state.toolName, action: "allow", expiresIn }],
         },
         nowDate(),
         {
           catalogHash: state.catalogHash,
-          approval: {
-            connectionId: state.connectionId,
-            binding: state.binding,
-            answerable,
-            encryptedInvocation,
-          },
+          connectionId: state.connectionId,
+          binding: state.binding,
+          answerable,
+          encryptedInvocation,
         },
       );
       const [saved] = parseRawRows(

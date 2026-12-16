@@ -188,7 +188,7 @@ const publicConnectorCatalogPermissionDetailSchema = object({
   permissions: array(publicConnectorCatalogPermissionSchema),
   categories: publicConnectorCatalogPermissionCategoriesSchema.nullable(),
   defaultPolicy: publicConnectorCatalogDefaultPolicySchema,
-  permissionType: zEnum(["http", "tool"]).optional(),
+  supportsUnknownEndpoints: boolean().optional(),
 });
 
 const publicConnectorCatalogPermissionDetailResponseSchema = object({

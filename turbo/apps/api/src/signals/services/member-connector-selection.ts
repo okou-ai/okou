@@ -51,7 +51,10 @@ export function memberConnectorPermissionColumns() {
   };
 }
 
-export function activeMemberGrantCondition(owner: ConnectorMember, at: Date) {
+export function activeMemberConnectorPermissionCondition(
+  owner: ConnectorMember,
+  at: Date,
+) {
   return and(
     eq(connectorPermissionGrants.orgId, owner.orgId),
     eq(connectorPermissionGrants.userId, owner.userId),
@@ -59,17 +62,6 @@ export function activeMemberGrantCondition(owner: ConnectorMember, at: Date) {
       isNull(connectorPermissionGrants.expiresAt),
       gt(connectorPermissionGrants.expiresAt, at),
     ),
-  );
-}
-
-/** Only HTTP grants can contribute to Runner network policy. */
-export function activeMemberConnectorPermissionCondition(
-  owner: ConnectorMember,
-  at: Date,
-) {
-  return and(
-    activeMemberGrantCondition(owner, at),
-    eq(connectorPermissionGrants.permissionType, "http"),
   );
 }
 

@@ -164,11 +164,11 @@ export async function validateChatConnectorAccessSchema(
     assert.deepEqual(
       (
         await client.query(
-          "SELECT permission, permission_type FROM connector_permission_grants WHERE id=$1",
+          "SELECT permission FROM connector_permission_grants WHERE id=$1",
           [grantId],
         )
       ).rows,
-      [{ permission: "read", permission_type: "http" }],
+      [{ permission: "read" }],
     );
   } finally {
     await client.query("DELETE FROM connectors WHERE id=$1", [accountId]);

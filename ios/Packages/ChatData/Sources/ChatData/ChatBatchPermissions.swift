@@ -104,9 +104,8 @@ public struct ChatBatchPermissions: Sendable {
         continue
       }
       try Task.checkCancellation()
-      guard let metadata = group.metadata else { throw APIClientError.invalidResponse }
       let saved = try await permissions.applyConnectorPermissions(
-        target: metadata.target,
+        slug: group.connectorSlug,
         edits: missing.map {
           ChatPermissionEdit(
             permission: $0.permission, action: "allow", expiresIn: duration.rawValue)

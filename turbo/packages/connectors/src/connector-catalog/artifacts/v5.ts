@@ -1,6 +1,5 @@
 import {
   array,
-  discriminatedUnion,
   literal,
   object,
   record,
@@ -26,6 +25,7 @@ import {
 
 import { attempt } from "../safe";
 import { firewallAuthSchema } from "./firewall";
+import { deriveConnectorCatalogFirewallPermissions } from "./relationships";
 import { mcpEndpointFirewallBase } from "./mcp-endpoint";
 
 export const CATALOG_V5 = 5;
@@ -86,18 +86,15 @@ const toolServer = server.extend({
   }).strict(),
   permissions: toolPermissions,
 });
-const mcpFirewallSchema = object({
-  kind: literal("mcp"),
-  servers: array(union([serviceServer, toolServer])).min(1),
-}).strict();
-
+const servers = array(union([serviceServer, toolServer])).min(1);
 const http = httpFirewallSchema
-  .omit({ config: true })
+  .omit({ kind: true, config: true })
   .extend(httpFirewallSchema.shape.config.shape);
-const firewallSchema = discriminatedUnion("kind", [
-  noFirewallSchema,
-  http,
-  mcpFirewallSchema,
+
+// An empty firewall publishes no routes. HTTP defaults apply only to apis.
+const firewallSchema = union([
+  http.extend({ servers: servers.optional() }),
+  object({ servers: servers.optional() }).strict(),
 ]);
 
 interface Protocol {
@@ -115,7 +112,7 @@ function validProtocol({ firewall, authMethods }: Protocol): boolean {
   const checked = attempt(() => {
     return validateConnectorProtocolSemantics({
       authMethods,
-      mcp: firewall.kind === "mcp" ? firewall.servers[0] : undefined,
+      mcp: firewall.servers?.[0],
     });
   });
   return !("error" in checked);
@@ -146,15 +143,32 @@ function bindsAccessToken(
   );
 }
 
+function httpPresets(firewall: Infer<typeof http>) {
+  const allowed =
+    firewall.defaultAllowed === null ? null : new Set(firewall.defaultAllowed);
+  return deriveConnectorCatalogFirewallPermissions(firewall.apis).map(
+    ({ name, description }) => {
+      const category = firewall.categories?.byPermission[name];
+      const permission: Infer<typeof preset> = {
+        defaultPolicy: !allowed || allowed.has(name) ? "allow" : "deny",
+        ...(description ? { description } : {}),
+        ...(category ? { category } : {}),
+      };
+      return [name, permission] as const;
+    },
+  );
+}
+
 function validFirewall({ firewall, authMethods }: Protocol): boolean {
-  if (firewall.kind !== "mcp") return true;
+  if (!firewall.servers) return true;
+  const defaults = new Map("apis" in firewall ? httpPresets(firewall) : []);
   const ids = new Set<string>();
   const endpoints = new Set<string>();
   const tools = new Set<string>();
   for (const target of firewall.servers) {
-    // A direct connection to the same account would bypass tool checks.
+    // A service-level server uses the existing single-resource OAuth transport.
     if (target.permissions === "service") {
-      return firewall.servers.length === 1;
+      return firewall.servers.length === 1 && !("apis" in firewall);
     }
     if (ids.has(target.id) || endpoints.has(target.endpoint)) {
       return false;
@@ -170,8 +184,13 @@ function validFirewall({ firewall, authMethods }: Protocol): boolean {
     ) {
       return false;
     }
-    for (const name of Object.keys(target.permissions.tools)) {
-      if (tools.has(name)) return false;
+    for (const [name, tool] of Object.entries(target.permissions.tools)) {
+      const existing = defaults.get(name);
+      if (
+        tools.has(name) ||
+        (existing && existing.defaultPolicy !== tool.defaultPolicy)
+      )
+        return false;
       tools.add(name);
     }
   }
@@ -222,7 +241,9 @@ export interface ToolPolicy {
       auth: NonNullable<ReturnType<typeof toolAuthorization>>;
     }
   >;
-  tools: Record<string, Infer<typeof preset> & { server: string }>;
+  http?: Infer<typeof httpFirewallSchema>;
+  // One preset per permission name. Only MCP tools have a server binding.
+  permissions: Record<string, Infer<typeof preset> & { server?: string }>;
 }
 
 type PreparedConnector = Omit<CatalogV5Connector, "firewall"> & {
@@ -233,33 +254,48 @@ type PreparedConnector = Omit<CatalogV5Connector, "firewall"> & {
     | ToolPolicy;
 };
 
+function prepareHttp(
+  firewall: Infer<typeof http>,
+): Infer<typeof httpFirewallSchema> {
+  const {
+    billable,
+    categories,
+    defaultAllowed,
+    defaultUnknownPolicy,
+    apis,
+    description,
+    placeholders,
+  } = firewall;
+  return {
+    kind: "http",
+    billable,
+    categories,
+    defaultAllowed,
+    defaultUnknownPolicy,
+    config: {
+      apis,
+      ...(description === undefined ? {} : { description }),
+      ...(placeholders === undefined ? {} : { placeholders }),
+    },
+  };
+}
+
 function prepareConnector({
   firewall,
   ...entry
 }: CatalogV5Connector): PreparedConnector {
-  if (firewall.kind === "none") return { ...entry, firewall };
-  if (firewall.kind === "http") {
-    const {
-      kind,
-      billable,
-      categories,
-      defaultAllowed,
-      defaultUnknownPolicy,
-      ...config
-    } = firewall;
-    return {
-      ...entry,
-      firewall: {
-        kind,
-        billable,
-        categories,
-        defaultAllowed,
-        defaultUnknownPolicy,
-        config,
-      },
-    };
+  const http = "apis" in firewall ? prepareHttp(firewall) : undefined;
+  if (!firewall.servers) {
+    return { ...entry, firewall: http ?? { kind: "none" } };
   }
-  const policy: ToolPolicy = { kind: "mcp", servers: {}, tools: {} };
+  const policy: ToolPolicy = {
+    kind: "mcp",
+    servers: {},
+    permissions: Object.fromEntries(
+      "apis" in firewall ? httpPresets(firewall) : [],
+    ),
+    ...(http ? { http } : {}),
+  };
   for (const target of firewall.servers) {
     const { endpoint, transport, id } = target;
     if (target.permissions === "service") {
@@ -293,7 +329,11 @@ function prepareConnector({
     if (!auth) throw new Error("Invalid MCP access-token template");
     policy.servers[id] = { endpoint, transport, auth };
     for (const [name, tool] of Object.entries(target.permissions.tools)) {
-      policy.tools[name] = { ...tool, server: id };
+      policy.permissions[name] = {
+        ...policy.permissions[name],
+        ...tool,
+        server: id,
+      };
     }
   }
   return { ...entry, firewall: policy };

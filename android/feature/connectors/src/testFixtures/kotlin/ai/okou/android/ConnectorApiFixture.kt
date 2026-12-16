@@ -84,7 +84,6 @@ class ConnectorApiFixture(
     @Volatile var firewallCatalogNamesForSlug: ((String) -> List<String>?)? = null
     @Volatile var firewallCatalogGate: CountDownLatch? = null
     @Volatile var firewallCatalogStarted: CountDownLatch? = null
-    @Volatile var firewallUsesTools = false
     @Volatile var firewallWriteStatus: Int? = null
     @Volatile var loseFirewallReply = false
     @Volatile var firewallWriteRetryAfterSeconds: Long? = null
@@ -643,9 +642,8 @@ class ConnectorApiFixture(
                         }
                     val count = customNames?.size ?: 2
                     val categories = firewallPermissionCategories ?: JsonNull
-                    val type = if (firewallUsesTools) """"permissionType":"tool",""" else ""
                     jsonResponse(
-                        """{"permissions":{${type}"connectorSlug":"$slug","label":"${entry.name}","icon":${icon(entry.slug)},"permissionCount":$count,"permissions":[$items],"categories":$categories,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}""",
+                        """{"permissions":{"connectorSlug":"$slug","label":"${entry.name}","icon":${icon(entry.slug)},"permissionCount":$count,"permissions":[$items],"categories":$categories,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}""",
                     )
                 } else if (denyCatalogDetail) rejected(403)
                 else {

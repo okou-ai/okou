@@ -104,12 +104,11 @@ function catalogs() {
           if (firewall.kind !== "generated") {
             throw new Error("Missing firewall");
           }
-          const { config, ...policy } = firewall;
+          const { config, kind: _kind, ...policy } = firewall;
           if (mcp) {
             return {
               ...entry,
               firewall: {
-                kind: "mcp",
                 servers: [
                   {
                     ...mcp,
@@ -122,7 +121,7 @@ function catalogs() {
               },
             };
           }
-          return { ...entry, firewall: { ...policy, ...config, kind: "http" } };
+          return { ...entry, firewall: { ...policy, ...config } };
         }
         const servers = services.map((id) => {
           const gmail = id === "gmail";
@@ -145,14 +144,27 @@ function catalogs() {
         });
         return {
           ...entry,
-          firewall: { kind: "mcp", servers },
+          firewall: { servers },
           skill: skill(entry.slug, 5),
         };
       }),
       {
         ...notion,
         firewall: {
-          kind: "mcp",
+          billable: false,
+          categories: null,
+          defaultAllowed: ["read_content"],
+          defaultUnknownPolicy: "deny",
+          apis: [
+            {
+              base: "https://api.notion.com",
+              auth: tokenAuth("NOTION_TOKEN"),
+              permissions: [
+                { name: "read_page", rules: ["GET /v1/pages/{id}"] },
+                { name: "read_content", rules: ["GET /v1/blocks/{id}"] },
+              ],
+            },
+          ],
           servers: [
             {
               id: "comments",

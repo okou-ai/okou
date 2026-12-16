@@ -8,24 +8,15 @@ import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/conne
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
-import {
-  connectorCatalog,
-  connectorCatalogEntries,
-} from "@okouai/db/runtime/connector-catalog";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
-import { and, eq, exists, isNotNull, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { command, computed } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { nowDate } from "../../lib/time";
-import { activeMemberGrantCondition } from "../services/member-connector-selection";
-import {
-  httpPolicyCondition,
-  toolPolicyCondition,
-} from "../services/connector-tool-route";
-import { servingCatalogCondition } from "../services/catalog-generation";
+import { activeMemberConnectorPermissionCondition } from "../services/member-connector-selection";
 import type { RouteEntry } from "../route-entry";
 
 import {
@@ -95,37 +86,7 @@ const inventory$ = computed(async (get) => {
       return [connectorAccountTargetKey(account.target), account.target];
     }),
   );
-  const owner = await get(identity$);
-  const db = get(db$);
-  const currentPolicy = db
-    .select({ slug: connectorCatalogEntries.slug })
-    .from(connectorCatalog)
-    .innerJoin(
-      connectorCatalogEntries,
-      and(
-        eq(connectorCatalogEntries.hash, connectorCatalog.hash),
-        eq(
-          connectorCatalogEntries.slug,
-          connectorPermissionGrants.connectorSlug,
-        ),
-      ),
-    )
-    .where(
-      and(
-        servingCatalogCondition(),
-        or(
-          and(
-            httpPolicyCondition,
-            eq(connectorPermissionGrants.permissionType, "http"),
-          ),
-          and(
-            toolPolicyCondition,
-            eq(connectorPermissionGrants.permissionType, "tool"),
-          ),
-        ),
-      ),
-    );
-  const rules = await db
+  const rules = await get(db$)
     .select({
       connectorSlug: connectorPermissionGrants.connectorSlug,
       customConnectorId: connectorPermissionGrants.customConnectorId,
@@ -135,16 +96,7 @@ const inventory$ = computed(async (get) => {
     })
     .from(connectorPermissionGrants)
     .where(
-      and(
-        activeMemberGrantCondition(owner, nowDate()),
-        or(
-          and(
-            isNotNull(connectorPermissionGrants.customConnectorId),
-            eq(connectorPermissionGrants.permissionType, "http"),
-          ),
-          exists(currentPolicy),
-        ),
-      ),
+      activeMemberConnectorPermissionCondition(await get(identity$), nowDate()),
     );
   const permissionGrants = rules.flatMap((rule) => {
     const target =

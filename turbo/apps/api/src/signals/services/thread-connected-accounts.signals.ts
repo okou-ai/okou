@@ -843,6 +843,7 @@ interface StoredConnectorRuntimeRow {
   readonly authMethod: ConnectorAuthMethodId;
   readonly runtimeMethod: ConnectorRuntimeMethod;
   readonly isMcp: boolean;
+  readonly mcpOnly: boolean;
   readonly needsReconnect: boolean;
   readonly tokenExpiresAt: Date | null;
 }
@@ -874,7 +875,7 @@ export interface ConnectorEnvBindingSet {
   readonly connectorStateRevision: bigint;
   readonly authMethod: ConnectorAuthMethodId;
   readonly runtimeBindings: readonly ConnectorRuntimeBindingEntry[];
-  readonly isMcp: boolean;
+  readonly mcpOnly: boolean;
 }
 
 interface StoredConnectorRequirements {
@@ -925,6 +926,7 @@ function allowedStoredConnectorRows(
       return [];
     }
     const { access } = accessResult;
+    const connector = getConnectorRuntimeConnector(snapshot, row.connectorSlug);
     return [
       {
         access,
@@ -933,9 +935,8 @@ function allowedStoredConnectorRows(
         authMethod: access.runtimeMethod.authMethodId,
         automaticAuthType: row.automaticAuthType,
         runtimeMethod: access.runtimeMethod,
-        isMcp:
-          getConnectorRuntimeConnector(snapshot, row.connectorSlug)?.isMcp ===
-          true,
+        isMcp: connector?.isMcp === true,
+        mcpOnly: connector?.mcpOnly === true,
         needsReconnect: row.needsReconnect,
         tokenExpiresAt: row.tokenExpiresAt,
       },
@@ -1098,7 +1099,7 @@ function materializeStoredConnectorSnapshotRows(
         connectorStateRevision: runtime.connectorStateRevision,
         authMethod: runtime.authMethod,
         runtimeBindings,
-        isMcp: runtime.isMcp,
+        mcpOnly: runtime.mcpOnly,
       });
     }
     if (allowedConnectorRows.length === 0) {

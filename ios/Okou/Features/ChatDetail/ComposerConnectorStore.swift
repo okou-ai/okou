@@ -306,8 +306,7 @@ final class ComposerConnectorStore {
 
   @discardableResult
   func applyPermissions(
-    owner: ComposerConnectorPermissionResources, target: ChatPermissionTarget,
-    edits: [ChatPermissionEdit], reset: Bool
+    owner: ComposerConnectorPermissionResources, edits: [ChatPermissionEdit], reset: Bool
   ) async -> Bool {
     guard !closed, permissions === owner,
       permissionWrite == nil, !isSaving, !uncertain
@@ -317,7 +316,7 @@ final class ComposerConnectorStore {
     let task = Task { @MainActor [self] in
       defer { if request == generation { permissionWrite = nil } }
       await perform {
-        try await service.savePermissions(target: target, edits: edits, reset: reset)
+        try await service.savePermissions(slug: owner.slug, edits: edits, reset: reset)
       }
       guard !closed, !Task.isCancelled, request == generation else { return false }
       if let presented = permissions,

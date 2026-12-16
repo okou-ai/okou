@@ -7,6 +7,10 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { effectiveToolRule, toolRulesWhere } from "./connector-tool-policy";
@@ -15,8 +19,6 @@ import { chatConnectorExecutionReadPlan } from "./chat-connector-execution";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import {
   currentBinding,
-  memberRoute,
-  toolRouteSelection,
   toolPolicyCondition,
   type ToolOwner,
   type ToolView,
@@ -125,16 +127,29 @@ const grantColumns = Object.freeze({
 // Resolve the account, catalog and grant together, before opening any provider connection.
 export const runningToolAccount$ = command(
   async ({ get }, owner: ToolRun, name: string | undefined) => {
-    const route = toolRouteSelection(owner);
     const [row] = await get(db$)
       .select({
-        ...route.columns,
+        // The MCP dispatcher does not need the Runner's HTTP rules.
+        firewall: sql`${connectorCatalogEntries.firewall} - 'http'`.mapWith(
+          connectorCatalogEntries.firewall,
+        ),
+        catalogHash: connectorCatalog.hash,
+        binding: currentBinding(owner).mapWith(
+          nullableDriverValueDecoder(pgTextDecoder),
+        ),
         chatThreadId: activeAgentRuns.chatThreadId,
         email: connectors.externalEmail,
         grant: grantColumns,
       })
       .from(connectorCatalog)
-      .innerJoin(connectorCatalogEntries, route.entry)
+      .innerJoin(
+        connectorCatalogEntries,
+        and(
+          eq(connectorCatalogEntries.hash, connectorCatalog.hash),
+          eq(connectorCatalogEntries.slug, owner.slug),
+          toolPolicyCondition,
+        ),
+      )
       .innerJoin(activeAgentRuns, running(owner))
       .innerJoin(
         connectors,
@@ -150,16 +165,18 @@ export const runningToolAccount$ = command(
           ? sql`false`
           : and(toolRulesWhere(owner), eq(grants.permission, name)),
       )
-      .where(and(route.where, selectedAccount(owner)));
-    if (!row) {
-      return null;
-    }
-    const view = memberRoute(row);
-    if (view.kind !== "mcp" || !view.binding) {
+      .where(
+        and(eq(connectorCatalog.schemaVersion, 5), selectedAccount(owner)),
+      );
+    if (row?.firewall.kind !== "mcp" || !row.binding) {
       return null;
     }
     return {
-      view: { ...view, binding: view.binding },
+      view: {
+        policy: row.firewall,
+        binding: row.binding,
+        catalogHash: row.catalogHash,
+      },
       chatThreadId: row.chatThreadId,
       email: row.email,
       grant: row.grant,

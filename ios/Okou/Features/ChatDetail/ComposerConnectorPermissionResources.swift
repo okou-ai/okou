@@ -14,7 +14,6 @@ final class ComposerConnectorPermissionResources {
   struct Draft: Equatable, Sendable {
     var edits: [String: ChatPermissionEdit] = [:]
     var resetsDefaults = false
-    var target: ChatPermissionTarget?
     var hasChanges: Bool { resetsDefaults || !edits.isEmpty }
   }
 
@@ -187,15 +186,8 @@ final class ComposerConnectorPermissionResources {
     guard !closed, !Task.isCancelled else { return }
     do {
       try store.set(reload)
-      let request = try store.get(read)
-      let result = await request.result
-      guard !closed, !Task.isCancelled, request == current else { return }
-      if case .success(let state) = result {
-        let pending = try store.get(draft)
-        if pending.hasChanges, pending.target != state.metadata.target {
-          try store.set(stage, Draft())
-        }
-      }
+      _ = await (try store.get(read)).result
+      guard !closed else { return }
       let failure =
         composer?.uncertain == true
         ? composer?.error
@@ -238,10 +230,7 @@ final class ComposerConnectorPermissionResources {
       if case .reset = action { reset = true } else { reset = false }
       guard reset || !edits.isEmpty else { return }
       guard edits.allSatisfy({ value.state.metadata.contains($0.permission) }) else { return }
-      var next = try store.get(draft)
-      if reset || next.target != value.state.metadata.target {
-        next = Draft(resetsDefaults: reset, target: value.state.metadata.target)
-      }
+      var next = reset ? Draft(edits: [:], resetsDefaults: true) : try store.get(draft)
       for edit in edits { next.edits[edit.permission] = edit }
       try store.set(stage, next)
     } catch { if !closed, !Task.isCancelled { didFail(error) } }
@@ -255,12 +244,10 @@ final class ComposerConnectorPermissionResources {
     do {
       let pending = try store.get(draft)
       guard pending.hasChanges else { return true }
-      guard let target = pending.target else { return false }
       let edits = pending.edits.values.sorted { $0.permission < $1.permission }
       guard
         await composer.applyPermissions(
-          owner: self, target: target, edits: edits, reset: pending.resetsDefaults),
-        !closed
+          owner: self, edits: edits, reset: pending.resetsDefaults), !closed
       else { return false }
       _ = try await store.get(read).value
       try Task.checkCancellation()

@@ -90,16 +90,17 @@ function mockConnectorPermissions(
       await server?.metadataHold;
       const detail = permissionMetadata({ connectorSlug, label, permissions });
       return respond(200, {
-        permissions: server?.permissionType
-          ? {
-              ...detail,
-              permissionType: server.permissionType,
-              defaultPolicy: {
-                permissionDefault: "deny",
-                unknownPolicy: "deny",
-              },
-            }
-          : detail,
+        permissions:
+          server?.supportsUnknownEndpoints === false
+            ? {
+                ...detail,
+                supportsUnknownEndpoints: false,
+                defaultPolicy: {
+                  permissionDefault: "deny",
+                  unknownPolicy: "deny",
+                },
+              }
+            : detail,
       });
     },
   );
@@ -115,7 +116,7 @@ function grantExpiry(write: GrantWrite): string | null {
 }
 
 interface GrantServer {
-  permissionType?: "tool";
+  supportsUnknownEndpoints?: boolean;
   metadataHold?: Promise<void>;
   grants: ConnectorPermissionFixture[];
   readable: boolean;
@@ -152,14 +153,6 @@ function mockGrantServer(
         throw new Error("Expected a built-in connector target");
       }
       const { connectorSlug } = body.target;
-      if (body.permissionType !== server.permissionType) {
-        return respond(400, {
-          error: {
-            code: "BAD_REQUEST",
-            message: "Permission settings changed",
-          },
-        });
-      }
       for (const write of body.grants) {
         server.writes[write.permission] = write;
         await server.holds.get(write.permission);
@@ -484,7 +477,7 @@ test("A saved grant for a permission removed from the catalog cannot be confirme
 
 test("Two open Gmail tool cards can approve distinct tools consecutively", async () => {
   const server = mockGrantServer();
-  server.permissionType = "tool";
+  server.supportsUnknownEndpoints = false;
   const connectorSlug = "gmail";
   const permissions = ["trash_message", "create_filter"];
   let preflights = 0;
@@ -514,7 +507,7 @@ test("Two open Gmail tool cards can approve distinct tools consecutively", async
 
 test("An open tool card cannot confirm while a remote permission change is refreshing", async () => {
   const server = mockGrantServer();
-  server.permissionType = "tool";
+  server.supportsUnknownEndpoints = false;
   const connectorSlug = "gmail";
   const permission = "create_filter";
   mockConnectorPermissions(connectorSlug, "Gmail", [permission], server);

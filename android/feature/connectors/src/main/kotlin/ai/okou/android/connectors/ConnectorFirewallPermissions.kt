@@ -33,18 +33,7 @@ data class ConnectorFirewallGroup(
     val permissions: List<ConnectorPermission>,
 )
 
-enum class ConnectorPermissionScope {
-    Http,
-    Tool,
-}
-
-data class ConnectorPermissionTarget(
-    val slug: String,
-    val scope: ConnectorPermissionScope,
-)
-
 class ConnectorPermissionCatalog(
-    val target: ConnectorPermissionTarget,
     val label: String,
     val icon: ConnectorBrandIcon?,
     permissions: List<ConnectorPermission>,
@@ -53,6 +42,7 @@ class ConnectorPermissionCatalog(
     private val permissionDefault: ConnectorFirewallPolicy,
     private val unknownPolicy: ConnectorFirewallPolicy,
     private val overrides: Map<String, ConnectorFirewallPolicy>,
+    private val supportsUnknownEndpoints: Boolean = true,
 ) {
     private val permissionsByName =
         permissions.filterNot { it.name == OTHER_CONNECTOR_ENDPOINTS }.associateBy { it.name }
@@ -91,11 +81,8 @@ class ConnectorPermissionCatalog(
     }
 
     fun supports(permission: String): Boolean =
-        if (permission == OTHER_CONNECTOR_ENDPOINTS) target.scope == ConnectorPermissionScope.Http
+        if (permission == OTHER_CONNECTOR_ENDPOINTS) supportsUnknownEndpoints
         else permission in permissionsByName
-
-    fun needsRefresh(grants: Set<String>): Boolean =
-        target.scope == ConnectorPermissionScope.Tool && grants.any { !supports(it) }
 
     fun description(permission: String): String? = permissionsByName[permission]?.description
 
@@ -131,7 +118,6 @@ data class ConnectorFirewallSavePlan(
 )
 
 data class ConnectorFirewallDraft(
-    val target: ConnectorPermissionTarget? = null,
     val edits: Map<String, ConnectorFirewallChoice> = emptyMap(),
     val resetPending: Boolean = false,
 ) {
@@ -179,8 +165,6 @@ data class ConnectorFirewallDraft(
         confirmed: Map<String, ConnectorPermissionGrant>?,
         now: Instant,
     ): ConnectorFirewallSavePlan? {
-        // A draft can outlive its catalog cache when the editor is reopened.
-        if (target != catalog.target) return null
         val active = confirmed?.filterValues { it.isActive(now) }
         val baseline = if (resetPending) emptyMap() else active
         val changes = edits.filter { (permission, choice) ->

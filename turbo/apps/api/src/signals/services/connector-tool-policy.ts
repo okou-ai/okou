@@ -1,9 +1,7 @@
-import { command, computed, type Computed } from "ccstate";
-import { eq, and, count, sql } from "drizzle-orm";
-import {
-  connectorCatalog,
-  connectorCatalogEntries,
-} from "@okouai/db/runtime/connector-catalog";
+import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-types";
+import { command } from "ccstate";
+import { eq, ne, and, count, sql } from "drizzle-orm";
+import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { eligiblePresets } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/v5";
@@ -11,10 +9,7 @@ import type { PublicConnectorCatalogPermissionDetail } from "@okouai/api-contrac
 import { db$ } from "../external/db";
 import {
   toolPolicyCondition,
-  memberRoute,
-  toolRouteSelection,
   type ToolOwner,
-  type MemberRoute,
   type ToolView,
 } from "./connector-tool-route";
 
@@ -25,13 +20,13 @@ export function knownToolServer(
   name: string,
   grant?: StoredToolRule | null,
 ) {
-  const preset = Object.hasOwn(policy.tools, name)
-    ? policy.tools[name]
+  const preset = Object.hasOwn(policy.permissions, name)
+    ? policy.permissions[name]
     : undefined;
   if (preset?.server) {
     return preset.server;
   }
-  if (!preset && !grant) {
+  if (!grant) {
     return undefined;
   }
   const servers = Object.keys(policy.servers);
@@ -58,7 +53,9 @@ export function effectiveToolRule(
   if (rule && (!rule.expiresAt || rule.expiresAt > at)) {
     return rule.action;
   }
-  return preset ? (view.policy.tools[name]?.defaultPolicy ?? "deny") : "deny";
+  return preset
+    ? (view.policy.permissions[name]?.defaultPolicy ?? "deny")
+    : "deny";
 }
 
 export function toolRulesWhere(owner: ToolOwner) {
@@ -66,37 +63,8 @@ export function toolRulesWhere(owner: ToolOwner) {
     eq(grants.orgId, owner.orgId),
     eq(grants.userId, owner.userId),
     eq(grants.connectorSlug, owner.slug),
-    eq(grants.permissionType, "tool"),
   );
 }
-
-export function routeForOwner(scope$: Computed<Promise<ToolOwner | null>>) {
-  return computed(async (get) => {
-    const owner = await get(scope$);
-    if (!owner) {
-      return { kind: "http" } as const;
-    }
-    const plan = toolRouteSelection(owner);
-    const [row] = await get(db$)
-      .select(plan.columns)
-      .from(connectorCatalog)
-      .innerJoin(connectorCatalogEntries, plan.entry)
-      .where(plan.where);
-    return memberRoute(row);
-  });
-}
-
-export const currentToolRoute$ = command(
-  async ({ get }, owner: ToolOwner): Promise<MemberRoute> => {
-    const plan = toolRouteSelection(owner);
-    const [row] = await get(db$)
-      .select(plan.columns)
-      .from(connectorCatalog)
-      .innerJoin(connectorCatalogEntries, plan.entry)
-      .where(plan.where);
-    return memberRoute(row);
-  },
-);
 
 export function withToolPermissions(
   detail: Pick<
@@ -114,7 +82,10 @@ export function withToolPermissions(
     };
   });
   for (const { name } of grantsByName) {
-    if (!Object.hasOwn(policy.tools, name)) {
+    if (
+      name !== UNKNOWN_PERMISSION_GRANT &&
+      !Object.hasOwn(policy.permissions, name)
+    ) {
       permissions.push({ name, description: undefined });
     }
   }
@@ -142,25 +113,36 @@ export function withToolPermissions(
   }
   return {
     ...detail,
-    permissionType: "tool",
+    ...(!policy.http ? { supportsUnknownEndpoints: false } : {}),
     permissionCount: permissions.length,
     permissions,
     categories: categories.size
       ? {
           categories: Object.fromEntries(categories),
-          displayOrder: [...new Set(categories.values())],
+          displayOrder: [
+            ...new Set([
+              ...(policy.http?.categories?.displayOrder ?? []),
+              ...categories.values(),
+            ]),
+          ],
         }
       : null,
     defaultPolicy: {
       permissionDefault: "deny",
-      unknownPolicy: "deny",
+      unknownPolicy: policy.http?.defaultUnknownPolicy ?? "deny",
       permissionOverrides: { allow },
     },
   };
 }
 
+export const personalPermissionCondition = and(
+  toolPolicyCondition,
+  ne(grants.permission, UNKNOWN_PERMISSION_GRANT),
+  sql`not (${connectorCatalogEntries.firewall}->'permissions' ? ${grants.permission})`,
+);
+
 // The immutable summary already counts presets. Count only the member's
-// additional names, including expired/reset tools that still appear as denied.
+// additional names, including expired tools that default to denied.
 export const personalToolCounts$ = command(
   async (
     { get },
@@ -182,10 +164,8 @@ export const personalToolCounts$ = command(
         and(
           eq(grants.orgId, member.orgId),
           eq(grants.userId, member.userId),
-          eq(grants.permissionType, "tool"),
           slug === undefined ? undefined : eq(grants.connectorSlug, slug),
-          toolPolicyCondition,
-          sql`not (${connectorCatalogEntries.firewall}->'tools' ? ${grants.permission})`,
+          personalPermissionCondition,
         ),
       )
       .groupBy(connectorCatalogEntries.slug);

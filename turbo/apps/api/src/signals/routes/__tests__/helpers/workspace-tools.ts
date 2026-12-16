@@ -284,10 +284,11 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     const execution = await owner.executionInput(run.runId);
     expect(executionEnvironment(execution)).not.toHaveProperty("GMAIL_TOKEN");
     if (mixedConnectors) {
-      expect(executionEnvironment(execution)).not.toHaveProperty(
-        "NOTION_TOKEN",
+      expect(executionEnvironment(execution)).toHaveProperty("NOTION_TOKEN");
+      expect(executionEnvironment(execution).NOTION_TOKEN).not.toBe(
+        "notion-access-token",
       );
-      expect(execution.connectorRuntimeTargets).not.toContainEqual(
+      expect(execution.connectorRuntimeTargets).toContainEqual(
         expect.objectContaining({ kind: "builtin", connectorSlug: "notion" }),
       );
       expect(execution.connectorRuntimeTargets).toContainEqual(

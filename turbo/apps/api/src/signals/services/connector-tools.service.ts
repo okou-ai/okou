@@ -103,7 +103,7 @@ type ToolCall = Omit<Invocation, "server"> & { server: string | undefined };
 interface ToolContext {
   owner: ToolRun;
   previous: ToolContinuation | null;
-  view: ToolView & { binding: string };
+  view: ToolView;
   chat: { orgId: string; userId: string; chatThreadId: string } | null;
   accountLabel: string;
 }

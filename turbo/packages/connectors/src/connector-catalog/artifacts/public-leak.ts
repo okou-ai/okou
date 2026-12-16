@@ -220,9 +220,16 @@ function publicFirewall(connector: CatalogValidationConnector): unknown {
   if (connector.firewall.kind === "mcp") {
     return {
       kind: connector.firewall.kind,
-      tools: Object.entries(connector.firewall.tools).map(([name, tool]) => {
-        return { name, description: tool.description, category: tool.category };
-      }),
+      categories: connector.firewall.http?.categories,
+      permissions: Object.entries(connector.firewall.permissions).map(
+        ([name, tool]) => {
+          return {
+            name,
+            description: tool.description,
+            category: tool.category,
+          };
+        },
+      ),
     };
   }
   return {

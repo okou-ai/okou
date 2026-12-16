@@ -17,19 +17,7 @@ import type {
 export function supportsUnknownEndpoints(
   metadata: PlatformConnectorPermissionMetadata,
 ): boolean {
-  return metadata.permissionType !== "tool";
-}
-
-// Bind edits to the catalog that was displayed, even if it changes before save.
-export function permissionGrantTarget(
-  metadata: PlatformConnectorPermissionMetadata,
-) {
-  return {
-    target: { kind: "builtin" as const, connectorSlug: metadata.connectorSlug },
-    ...(metadata.permissionType
-      ? { permissionType: metadata.permissionType }
-      : {}),
-  };
+  return metadata.supportsUnknownEndpoints !== false;
 }
 
 export function permissionChangeRequiresVerification(

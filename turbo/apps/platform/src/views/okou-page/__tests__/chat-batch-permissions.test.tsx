@@ -479,7 +479,7 @@ test("an open batch waits for the member to review a refreshed tool catalog befo
             label: tools ? "Report tools" : "Report endpoints",
             permissions,
           }),
-          ...(tools ? { permissionType: "tool" as const } : {}),
+          ...(tools ? { supportsUnknownEndpoints: false } : {}),
         },
       });
     },
@@ -507,7 +507,6 @@ test("an open batch waits for the member to review a refreshed tool catalog befo
   expect(writes).toStrictEqual([
     {
       target: { kind: "builtin", connectorSlug: REPORTS },
-      permissionType: "tool",
       mode: "patch",
       grants: [
         { permission: "export_report", action: "allow", expiresIn: "1h" },

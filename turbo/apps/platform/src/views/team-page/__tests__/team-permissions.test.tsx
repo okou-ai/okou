@@ -241,7 +241,7 @@ test("tool grants use the HTTP editor duration for groups and individual tools",
         displayOrder: ["Write"],
       },
     ),
-    permissionType: "tool" as const,
+    supportsUnknownEndpoints: false,
   };
   const data = memberPolicies(context, metadata, []);
   const dialog = await openConnectorPermissions(context, "Gmail");
@@ -263,7 +263,6 @@ test("tool grants use the HTTP editor duration for groups and individual tools",
   expect(data.changes).toStrictEqual([
     {
       target: { kind: "builtin", connectorSlug: "gmail" },
-      permissionType: "tool",
       mode: "patch",
       grants: [
         { permission: "trash_message", action: "allow", expiresIn: "always" },
@@ -279,7 +278,7 @@ test("a filtered tool reset replaces all grants, including the hidden personal e
       "trash_message",
       "create_filter",
     ]),
-    permissionType: "tool" as const,
+    supportsUnknownEndpoints: false,
   };
   const applied = mockConnectorPermissionRules(context, metadata, [
     { permission: "create_filter", action: "allow", expiresAt: null },
@@ -305,7 +304,6 @@ test("a filtered tool reset replaces all grants, including the hidden personal e
   expect(applied).toStrictEqual([
     {
       target: { kind: "builtin", connectorSlug: "gmail" },
-      permissionType: "tool",
       mode: "replace",
       grants: [{ permission: "trash_message", action: "allow" }],
     },

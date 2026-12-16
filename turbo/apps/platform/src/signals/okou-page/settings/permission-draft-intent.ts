@@ -1,7 +1,4 @@
-import {
-  permissionGrantTarget,
-  supportsUnknownEndpoints,
-} from "../../user-permission-grants.ts";
+import { supportsUnknownEndpoints } from "../../user-permission-grants.ts";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import {
   createFirewallMetadataPolicyResolver,
@@ -152,7 +149,8 @@ export function permissionDraftMetadataKey(
   metadata: PlatformConnectorPermissionMetadata,
 ): string {
   return JSON.stringify({
-    ...permissionGrantTarget(metadata),
+    connectorSlug: metadata.connectorSlug,
+    supportsUnknownEndpoints: supportsUnknownEndpoints(metadata),
     permissions: metadata.permissions.map((permission) => {
       return permission.name;
     }),

@@ -286,8 +286,13 @@ function resolveStoredConnectorMetadata(
   const environment: Record<string, string> = {};
   const environmentSecretPlaceholders = { ...declaredPlaceholders };
 
-  for (const { access, connectorSlug, runtimeBindings, isMcp } of bindingSets) {
-    if (isMcp) {
+  for (const {
+    access,
+    connectorSlug,
+    runtimeBindings,
+    mcpOnly,
+  } of bindingSets) {
+    if (mcpOnly) {
       // Resolve MCP bindings from the matched account at the firewall boundary.
       // Global aliases could otherwise collide with another connector or a
       // caller-owned sandbox secret.

@@ -227,8 +227,12 @@ function validateConnectorSemantics(artifact: CatalogValidationView): void {
 export function connectorCatalogFirewallConfig(
   connector: Pick<CatalogValidationConnector, "slug" | "firewall">,
 ): FirewallConfig | null {
-  if (!("config" in connector.firewall)) return null;
-  return { name: connector.slug, ...connector.firewall.config };
+  const http =
+    connector.firewall.kind === "mcp"
+      ? connector.firewall.http
+      : connector.firewall;
+  if (!http || http.kind === "none") return null;
+  return { name: connector.slug, ...http.config };
 }
 
 function validateFirewallBindings(args: {
@@ -433,7 +437,11 @@ function validateMcpFirewall(connector: CatalogValidationConnector): void {
 function validateFirewallSemantics(artifact: CatalogValidationView): void {
   for (const connector of artifact.connectors) {
     validateMcpFirewall(connector);
-    if (!("config" in connector.firewall)) {
+    const http =
+      connector.firewall.kind === "mcp"
+        ? connector.firewall.http
+        : connector.firewall;
+    if (!http || http.kind === "none") {
       continue;
     }
     const firewall = connectorCatalogFirewallConfig(connector);
@@ -445,9 +453,9 @@ function validateFirewallSemantics(artifact: CatalogValidationView): void {
     }
     validateFirewallGeneratorResult({
       firewall,
-      categories: connector.firewall.categories,
-      defaultAllowed: connector.firewall.defaultAllowed,
-      defaultUnknownPolicy: connector.firewall.defaultUnknownPolicy,
+      categories: http.categories,
+      defaultAllowed: http.defaultAllowed,
+      defaultUnknownPolicy: http.defaultUnknownPolicy,
     });
     validateFirewallBindings({ connector, firewall });
     validateBaseUrlTemplates(connector.slug, firewall);

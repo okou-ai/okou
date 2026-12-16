@@ -6,6 +6,7 @@ import {
 } from "@okouai/db/runtime/connector-catalog";
 import {
   catalogHttpFirewallSchema,
+  httpFirewallSchema,
   connectorCatalogArtifactConnectorSchema,
   type ConnectorCatalogArtifactConnector,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
@@ -32,7 +33,8 @@ const { slug, authMethods, label, mcp } =
   connectorCatalogArtifactConnectorSchema.shape;
 // Runs need the policy kind, never a tool inventory or the API's server map.
 const runFirewall = discriminatedUnion("kind", [
-  ...catalogHttpFirewallSchema.options,
+  ...connectorCatalogArtifactConnectorSchema.shape.firewall.options,
+  httpFirewallSchema.extend({ hasTools: literal(true).optional() }),
   object({ kind: literal("mcp") }).strict(),
 ]);
 export const runCatalogEntrySchema = object({
@@ -46,7 +48,7 @@ export const runCatalogEntrySchema = object({
 
 export const nullableHttpFirewallSchema = catalogHttpFirewallSchema.nullable();
 const httpFirewall = sql`case when ${toolPolicyCondition}
-  then '{"kind":"none"}'::jsonb else ${entry.firewall} end`.mapWith(
+  then coalesce(${entry.firewall}->'http', '{"kind":"none"}'::jsonb) else ${entry.firewall} end`.mapWith(
   zodDriverValueDecoder(catalogHttpFirewallSchema),
 );
 
@@ -98,7 +100,8 @@ export const connectorCatalogExecutionColumns = Object.freeze({
   ...connectorCatalogCompatibilityColumns,
   label: entry.label,
   firewall: sql`case when ${toolPolicyCondition}
-    then '{"kind":"mcp"}'::jsonb else ${entry.firewall} end`.mapWith(
+    then coalesce((${entry.firewall}->'http') || '{"hasTools":true}'::jsonb,
+      '{"kind":"mcp"}'::jsonb) else ${entry.firewall} end`.mapWith(
     zodDriverValueDecoder(runFirewall),
   ),
   skillSourceVersionId,

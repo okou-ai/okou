@@ -17,7 +17,7 @@ export function productAllowsTool(slug: string, name: string) {
 }
 
 export function eligiblePresets(slug: string, policy: ToolPolicy) {
-  return Object.entries(policy.tools).filter(([name]) => {
-    return productAllowsTool(slug, name);
+  return Object.entries(policy.permissions).filter(([name, permission]) => {
+    return !permission.server || productAllowsTool(slug, name);
   });
 }

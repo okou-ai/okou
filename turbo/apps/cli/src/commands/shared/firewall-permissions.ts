@@ -65,7 +65,7 @@ function connectorPermissionInfo(args: {
     permissions: args.metadata.permissions,
     policies,
     unknownPolicy:
-      args.metadata.permissionType === "tool"
+      args.metadata.supportsUnknownEndpoints === false
         ? null
         : (connectorPolicy?.unknownPolicy ?? "allow"),
   };

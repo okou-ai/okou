@@ -38,69 +38,6 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         }
 
     @Test
-    fun rejectedHttpDraftCannotBecomeAToolGrantAfterCatalogRefresh() {
-        val permission = "read_events"
-        withModel(
-            CONNECTOR_CALENDAR,
-            configure = { fixture ->
-                fixture.firewallCatalogNamesForSlug = { listOf(permission) }
-                fixture.setFirewallGrant(CONNECTOR_CALENDAR, permission, "allow")
-            },
-        ) { fixture, model ->
-            model.showPermissions()
-            model.await { it.permissions.data != null && it.permissionGrants.data != null }
-            model.resetPermissions()
-            model.editPermissions(listOf(permission), ConnectorFirewallChoice.AllowHour)
-            assertTrue(model.uiState.value.permissionDraft.resetPending)
-
-            fixture.firewallUsesTools = true
-            fixture.setFirewallGrant(CONNECTOR_CALENDAR, permission, "deny")
-            fixture.firewallWriteStatus = 400
-            model.savePermissions()
-            val refreshed = model.await {
-                it.permissions.data?.target?.scope == ConnectorPermissionScope.Tool &&
-                    it.permissionGrants.data != null
-            }
-            assertEquals(ConnectorFirewallDraft(), refreshed.permissionDraft)
-            assertEquals(
-                ConnectorFirewallPolicy.Deny,
-                refreshed.permissionGrants.data?.get(permission)?.policy,
-            )
-            assertNull(refreshed.permissionSavePlan(Clock.System.now()))
-            assertNull(fixture.firewallWrites.single()["permissionType"])
-        }
-    }
-
-    @Test
-    fun consecutiveToolChangesUseTheToolPermissionType() =
-        withModel(CONNECTOR_CALENDAR, configure = { it.firewallUsesTools = true }) { fixture, model
-            ->
-            model.showPermissions()
-            model.await {
-                it.permissions.data?.target?.scope == ConnectorPermissionScope.Tool &&
-                    it.permissionGrants.data != null
-            }
-            model.editPermissions(listOf(CALENDAR_READ), ConnectorFirewallChoice.AllowHour)
-            model.savePermissions()
-            model.await {
-                it.permissionSave == ConnectorPermissionSave.Idle &&
-                    it.permissionGrants.data?.get(CALENDAR_READ)?.policy ==
-                        ConnectorFirewallPolicy.Allow
-            }
-            model.editPermissions(listOf(CALENDAR_READ), ConnectorFirewallChoice.Deny)
-            model.savePermissions()
-            model.await {
-                it.permissionSave == ConnectorPermissionSave.Idle &&
-                    it.permissionGrants.data?.get(CALENDAR_READ)?.policy ==
-                        ConnectorFirewallPolicy.Deny
-            }
-            assertEquals(
-                listOf(JsonPrimitive("tool"), JsonPrimitive("tool")),
-                fixture.firewallWrites.map { it["permissionType"] },
-            )
-        }
-
-    @Test
     fun editorUsesOnePatchAndKeepsAnUnchangedTimer() {
         val expiry = Clock.System.now() + 1.hours
         withModel(
@@ -132,10 +69,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
                 ),
                 write["grants"],
             )
-            assertEquals(
-                expiry,
-                receipt.permissionGrants.data?.get(CALENDAR_WRITE)?.expiresAt,
-            )
+            assertEquals(expiry, receipt.permissionGrants.data?.get(CALENDAR_WRITE)?.expiresAt)
             assertNull(receipt.permissionGrants.data?.get(CALENDAR_READ)?.expiresAt)
             assertNull(receipt.permissionSavePlan(Clock.System.now()))
         }

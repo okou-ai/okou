@@ -129,12 +129,7 @@ class ConnectorConversationServiceTest {
                     ),
                     ConnectorService(api)
                         .conversation
-                        .patch(
-                            ConnectorPermissionTarget("github", ConnectorPermissionScope.Http),
-                            listOf("repo:write"),
-                            false,
-                            PermissionDuration.Day,
-                        ),
+                        .patch("github", listOf("repo:write"), false, PermissionDuration.Day),
                 )
                 val request = server.requireRequest()
                 assertEquals("PUT", request.method)
@@ -168,12 +163,7 @@ class ConnectorConversationServiceTest {
                 val service = ConnectorService(api).conversation
                 val observed = service.grants("github")
                 val saved =
-                    service.patch(
-                        ConnectorPermissionTarget("github", ConnectorPermissionScope.Http),
-                        listOf("repo:read"),
-                        true,
-                        PermissionDuration.Hour,
-                    )
+                    service.patch("github", listOf("repo:read"), true, PermissionDuration.Hour)
                 val expected =
                     mapOf(
                         "repo:read" to

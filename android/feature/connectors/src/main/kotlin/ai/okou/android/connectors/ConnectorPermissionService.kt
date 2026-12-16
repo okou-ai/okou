@@ -14,12 +14,10 @@ import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant1E
 import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant2
 import ai.okou.android.api.generated.ConnectorPermissionPatchGrantsItemVariant2Action
 import ai.okou.android.api.generated.ConnectorPermissionPatchMode
-import ai.okou.android.api.generated.ConnectorPermissionPatchPermissionType
 import ai.okou.android.api.generated.ConnectorPermissionPatchTargetVariant1
 import ai.okou.android.api.generated.ConnectorPermissionPatchTargetVariant1Kind
 import ai.okou.android.api.generated.ConnectorPermissionsPermissionsDefaultPolicyPermissionDefault
 import ai.okou.android.api.generated.ConnectorPermissionsPermissionsDefaultPolicyUnknownPolicy
-import ai.okou.android.api.generated.ConnectorPermissionsPermissionsPermissionType
 import ai.okou.android.api.generated.connectorPermissionGrants
 import kotlin.time.Instant
 
@@ -60,13 +58,7 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                         ConnectorFirewallPolicy.Ask
                 },
             overrides = overrides,
-            target =
-                ConnectorPermissionTarget(
-                    slug,
-                    if (result.permissionType == ConnectorPermissionsPermissionsPermissionType.TOOL)
-                        ConnectorPermissionScope.Tool
-                    else ConnectorPermissionScope.Http,
-                ),
+            supportsUnknownEndpoints = result.supportsUnknownEndpoints != false,
         )
     }
 
@@ -83,10 +75,9 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
             .activeGrants(slug)
 
     suspend fun save(
-        target: ConnectorPermissionTarget,
+        slug: String,
         plan: ConnectorFirewallSavePlan,
     ): Map<String, ConnectorPermissionGrant> {
-        val slug = target.slug
         if (plan.replace || plan.grants.values.any { it != ConnectorFirewallChoice.Deny }) {
             api.reverify()
         }
@@ -115,10 +106,6 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                                     )
                             }
                         },
-                        permissionType =
-                            if (target.scope == ConnectorPermissionScope.Tool)
-                                ConnectorPermissionPatchPermissionType.TOOL
-                            else null,
                     ),
                 )
             }

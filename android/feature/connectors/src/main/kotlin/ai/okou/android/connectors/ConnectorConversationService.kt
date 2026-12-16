@@ -38,9 +38,6 @@ class ConnectorPermissionReview(
     private val catalog: ConnectorPermissionCatalog,
     val grants: Map<String, ConnectorPermissionGrant>,
 ) {
-    val target: ConnectorPermissionTarget
-        get() = catalog.target
-
     val label: String
         get() = catalog.label
 
@@ -159,7 +156,7 @@ internal constructor(
         }
 
     suspend fun patch(
-        target: ConnectorPermissionTarget,
+        slug: String,
         permissions: List<String>,
         allow: Boolean,
         duration: PermissionDuration,
@@ -168,7 +165,7 @@ internal constructor(
             if (allow) ConnectorFirewallChoice.entries.single { it.duration == duration }
             else ConnectorFirewallChoice.Deny
         return firewall.save(
-            target,
+            slug,
             ConnectorFirewallSavePlan(
                 replace = false,
                 grants = permissions.associateWith { choice },

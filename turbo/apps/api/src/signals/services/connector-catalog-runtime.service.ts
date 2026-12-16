@@ -81,6 +81,7 @@ export interface ConnectorRuntimeConnector<
 > extends ConnectorRuntimeCatalogConnector {
   readonly catalogConnector: Detail;
   readonly isMcp: boolean;
+  readonly mcpOnly: boolean;
   readonly skillSourceVersionId: string | null;
 }
 
@@ -601,6 +602,8 @@ export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
   filteredMethodKeys: ReadonlySet<string>,
   catalogConnector: Detail,
 ): ConnectorRuntimeConnector<Detail> {
+  const mcpOnly =
+    connector.firewall.kind === "mcp" || connector.mcp !== undefined;
   return {
     connectorSlug: connector.slug,
     catalogConnector,
@@ -609,7 +612,11 @@ export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
       catalogConnector.authMethods,
       filteredMethodKeys,
     ),
-    isMcp: connector.firewall.kind === "mcp" || connector.mcp !== undefined,
+    isMcp:
+      mcpOnly ||
+      (connector.firewall.kind === "http" &&
+        connector.firewall.hasTools === true),
+    mcpOnly,
     skillSourceVersionId: connector.skillSourceVersionId,
   };
 }

@@ -1365,7 +1365,7 @@ describe("Connector tool catalog promotion", () => {
     // HTTP grants whose names match the new tools.
     const mixed = await prepareWorkspace();
     const legacyOwner = await prepareWorkspace({ legacyGrant: true });
-    const team = await prepareWorkspace({ tier: "team", legacyGrant: true });
+    const team = await prepareWorkspace({ tier: "team" });
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const release = async () => {
       return (await accept(catalog.release({ headers }), [200])).body.catalog;
@@ -1435,7 +1435,9 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
-    expect(preview.body.permissions.permissionType).toBe("tool");
+    expect(preview.body.permissions).toMatchObject({
+      supportsUnknownEndpoints: false,
+    });
     const calendar = await accept(
       catalog.permissions({
         headers,
@@ -1446,6 +1448,19 @@ describe("Connector tool catalog promotion", () => {
     expect(calendar.body.permissions.permissions).toMatchObject([
       { name: "events.read" },
     ]);
+    // A name keeps its grant when its catalog route changes.
+    expect((await read()).grants).toStrictEqual(legacy.body.grants);
+    const beforeReset = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(beforeReset.body.connector.permissionSummary.permissionCount).toBe(
+      4,
+    );
+    await accept(
+      grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
+      [200],
+    );
     expect((await read()).grants).toStrictEqual([]);
     sessions.session(second.userId, second.orgId, second.orgRole);
     expect((await read()).grants).toStrictEqual([]);
@@ -1484,7 +1499,9 @@ describe("Connector tool catalog promotion", () => {
       categories: { search_threads: "Mail", trash_message: "Other" },
       displayOrder: ["Mail", "Other"],
     });
-    expect(detail.body.permissions.permissionType).toBe("tool");
+    expect(detail.body.permissions).toMatchObject({
+      supportsUnknownEndpoints: false,
+    });
     expect(
       detail.body.permissions.permissions
         .map((p) => {
@@ -1496,7 +1513,6 @@ describe("Connector tool catalog promotion", () => {
     mockNow(changedAt);
     const change = {
       target,
-      permissionType: "tool" as const,
       mode: "patch" as const,
       grants: [
         {
@@ -1525,14 +1541,6 @@ describe("Connector tool catalog promotion", () => {
       );
     }
     expect((await read()).grants).toStrictEqual([]);
-    // An HTTP editor opened before promotion cannot grant a same-name tool.
-    await accept(
-      grants.apply({
-        headers,
-        body: { target, mode: "patch", grants: change.grants },
-      }),
-      [400],
-    );
     const saved = await accept(
       grants.apply({
         headers,
@@ -1557,10 +1565,6 @@ describe("Connector tool catalog promotion", () => {
     expect(
       (await accept(grants.apply({ headers, body: change }), [200])).body,
     ).toStrictEqual(saved.body);
-    await accept(
-      grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
-      [400],
-    );
     sessions.session(second.userId, second.orgId, second.orgRole);
     expect((await read()).grants).toStrictEqual([]);
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
@@ -1677,9 +1681,46 @@ describe("Connector tool catalog promotion", () => {
       catalog.permissions({ headers, params: { connectorSlug: notion.slug } }),
       [200],
     );
-    expect(permissions.permissions).toContainEqual(
-      expect.objectContaining({ name: "read_page" }),
+    expect(
+      permissions.permissions
+        .map(({ name }) => {
+          return name;
+        })
+        .sort(),
+    ).toStrictEqual(["read_comment", "read_content", "read_page"]);
+    expect(permissions.permissionCount).toBe(3);
+    expect(permissions.supportsUnknownEndpoints).toBeUndefined();
+    const runner = setupApp({ context, routes: runnersRoutes })(
+      runnersConnectorRuntimeSyncContract,
     );
+    const syncNotion = async () => {
+      const response = await accept(
+        runner.sync({
+          headers: {
+            authorization:
+              "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
+          },
+          params: { runId: run.runId },
+          body: {
+            targets: [
+              {
+                kind: "builtin",
+                connectorSlug: notion.slug,
+                sourceId: notion.connectionId,
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      return response.body.results;
+    };
+    await expect(syncNotion()).resolves.toMatchObject([
+      {
+        state: "available",
+        networkPolicy: { deny: expect.arrayContaining(["read_page"]) },
+      },
+    ]);
     await accept(
       api.tools({
         headers: agent,
@@ -1708,13 +1749,45 @@ describe("Connector tool catalog promotion", () => {
         headers,
         body: {
           target: notion.target,
-          permissionType: permissions.permissionType,
           mode: "patch",
-          grants: [{ permission: "read_page", action: "allow" }],
+          grants: [
+            { permission: "read_page", action: "allow" },
+            { permission: "read_content", action: "deny" },
+            { permission: "read_comment", action: "deny" },
+            { permission: "__unknown__", action: "deny" },
+          ],
         },
       }),
       [200],
     );
+    await expect(syncNotion()).resolves.toMatchObject([
+      {
+        state: "available",
+        networkPolicy: {
+          allow: expect.arrayContaining(["read_page"]),
+          deny: expect.arrayContaining(["read_content"]),
+        },
+      },
+    ]);
+    const auth = await createFirewallApi(context).requestFirewallAuth(
+      { authorization: "Bearer " + run.execution.firewallToken },
+      {
+        authHeaders: {
+          Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
+        },
+        secretConnectorMap: { NOTION_TOKEN: "notion" },
+        secretConnectorMetadataMap: {
+          NOTION_TOKEN: {
+            sourceType: "connector",
+            sourceId: notion.connectionId,
+          },
+        },
+      },
+      [200],
+    );
+    expect(auth.body).toMatchObject({
+      headers: { Authorization: "Bearer notion-access-token" },
+    });
     // The catalog pins read_page to the pages server. A comments outage is unrelated.
     server.use(
       http.post("https://mcp.notion.com/comments", () => {
@@ -1871,36 +1944,18 @@ describe("Connector tool catalog promotion", () => {
         body: {
           target,
           mode: "patch",
-          permissionType: "tool",
           grants: [{ permission: "search_threads", action: "deny" }],
         },
       }),
       [200],
     );
     expect(presetOverride.body.grants).toHaveLength(2);
-    const saved = await accept(
-      grants.apply({
-        headers,
-        body: {
-          target,
-          mode: "replace",
-          permissionType: "tool",
-          grants: [],
-        },
-      }),
-      [200],
-    );
-    const denied = [
-      { permission: "create_filter", action: "deny", expiresAt: null },
-    ];
-    expect(saved.body.grants).toStrictEqual(denied);
     const grantedAgain = await accept(
       grants.apply({
         headers,
         body: {
           target,
           mode: "patch",
-          permissionType: "tool",
           grants: [
             { permission: "create_filter", action: "allow", expiresIn: "7d" },
           ],
@@ -1919,7 +1974,74 @@ describe("Connector tool catalog promotion", () => {
     mockNow(Date.parse(deadline));
     expect(
       (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual(denied);
+    ).toStrictEqual([
+      { permission: "create_filter", action: "deny", expiresAt: null },
+      { permission: "search_threads", action: "deny", expiresAt: null },
+    ]);
+    const saved = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "replace",
+          grants: [],
+        },
+      }),
+      [200],
+    );
+    expect(saved.body.grants).toStrictEqual([]);
+    const afterReset = await accept(
+      catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(
+      afterReset.body.permissions.permissions.map(({ name }) => {
+        return name;
+      }),
+    ).not.toContain("create_filter");
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [{ permission: "create_filter", action: "allow" }],
+        },
+      }),
+      [400],
+    );
+    expect(
+      (await accept(grants.get({ headers, query: notion.target }), [200])).body
+        .grants,
+    ).toHaveLength(4);
+    clearMockNow();
+    const restored = await accept(
+      grants.apply({
+        headers,
+        body: { target: notion.target, mode: "replace", grants: [] },
+      }),
+      [200],
+    );
+    expect(restored.body.grants).toStrictEqual([]);
+    await expect(syncNotion()).resolves.toMatchObject([
+      {
+        state: "available",
+        networkPolicy: { deny: expect.arrayContaining(["read_page"]) },
+      },
+    ]);
+    const again = await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          ...account,
+          action: "call",
+          toolName: "read_page",
+          arguments: {},
+        },
+      }),
+      [200],
+    );
+    expect(again.body).toMatchObject({ kind: "approval", source: "okou" });
   }
 
   async function checkCredentialRenewal(
@@ -1966,9 +2088,35 @@ describe("Connector tool catalog promotion", () => {
       },
       [424],
     );
-    expect(
-      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual([]);
+    const prior = await accept(grants.get({ headers, query: target }), [200]);
+    expect(prior.body.grants).toHaveLength(3);
+    const listed = await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          slug: invoke.slug,
+          connectionId: invoke.connectionId,
+          action: "list",
+        },
+      }),
+      [200],
+    );
+    expect(listed.body).toMatchObject({
+      tools: expect.arrayContaining([
+        expect.objectContaining({
+          name: "create_filter",
+          permission: "allowed",
+        }),
+        expect.objectContaining({
+          name: "trash_message",
+          permission: "requestable",
+        }),
+      ]),
+    });
+    await accept(
+      grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
+      [200],
+    );
     const refreshes: string[] = [];
     server.use(
       http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
@@ -2009,7 +2157,6 @@ describe("Connector tool catalog promotion", () => {
         body: {
           target,
           mode: "replace",
-          permissionType: "tool",
           grants: [],
         },
       }),
@@ -2019,9 +2166,7 @@ describe("Connector tool catalog promotion", () => {
     await accept(resume(local.body.requestId), [409]);
     expect(
       (await accept(grants.get({ headers, query: target }), [200])).body.grants,
-    ).toStrictEqual([
-      { permission: invoke.toolName, action: "deny", expiresAt: null },
-    ]);
+    ).toStrictEqual([]);
     const fresh = await accept(
       api.tools({ headers: agent, body: call }),
       [200],
@@ -2082,7 +2227,7 @@ describe("Connector tool catalog promotion", () => {
       );
       return response.body.permissions;
     };
-    // Even an exact HTTP name match cannot introduce a personal tool.
+    // Personal permissions are scoped to this member.
     expect(
       (await detail()).permissions
         .map((tool) => {

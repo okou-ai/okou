@@ -3,7 +3,6 @@ import {
   check,
   foreignKey,
   index,
-  pgEnum,
   pgTable,
   text,
   timestamp,
@@ -14,11 +13,6 @@ import {
 
 import { orgCustomConnectors } from "./org-custom-connector";
 
-export const connectorPermissionType = pgEnum("connector_permission_type", [
-  "http",
-  "tool",
-]);
-
 /** Member connector rules shared across all Chats, Agents and accounts. */
 export const connectorPermissionGrants = pgTable(
   "connector_permission_grants",
@@ -28,9 +22,6 @@ export const connectorPermissionGrants = pgTable(
     userId: text("user_id").notNull(),
     connectorSlug: varchar("connector_slug", { length: 64 }),
     customConnectorId: uuid("custom_connector_id"),
-    permissionType: connectorPermissionType("permission_type")
-      .notNull()
-      .default("http"),
     permission: varchar("permission", { length: 128 }).notNull(),
     action: varchar("action", { length: 8 })
       .$type<"allow" | "deny">()

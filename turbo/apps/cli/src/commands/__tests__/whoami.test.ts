@@ -226,7 +226,7 @@ describe("okou whoami command", () => {
                 unknownPolicy: "deny",
               },
             }),
-            permissionType: "tool",
+            supportsUnknownEndpoints: false,
           },
         ]),
       );

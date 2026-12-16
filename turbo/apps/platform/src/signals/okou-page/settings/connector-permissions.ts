@@ -1,7 +1,4 @@
-import {
-  permissionGrantTarget,
-  permissionChangeRequiresVerification,
-} from "../../user-permission-grants.ts";
+import { permissionChangeRequiresVerification } from "../../user-permission-grants.ts";
 import { reverify$ } from "../../reverification.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
@@ -163,7 +160,7 @@ export function createConnectorPermissionsSignals(
       await requests.save(
         get(apiClient$),
         {
-          ...permissionGrantTarget(args.metadata),
+          target: entry.target,
           ...changes,
         },
         signal,

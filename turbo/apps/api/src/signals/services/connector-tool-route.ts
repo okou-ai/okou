@@ -4,13 +4,8 @@ import {
   connectorCatalogEntries as entries,
 } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
-import { and, eq, sql, type SQL } from "drizzle-orm";
-import {
-  nullableDriverValueDecoder,
-  pgBooleanDecoder,
-  pgTextDecoder,
-} from "../../lib/db-structured-result";
-import { servingCatalogCondition } from "./catalog-generation";
+import { sql, type SQL } from "drizzle-orm";
+import { pgBooleanDecoder } from "../../lib/db-structured-result";
 
 export interface ToolOwner {
   readonly orgId: string;
@@ -39,70 +34,20 @@ export const toolPolicyCondition =
   sql`${entries.firewall}->>'kind' is not distinct from 'mcp'`.mapWith(
     pgBooleanDecoder,
   );
-export const httpPolicyCondition = sql`${entries.firewall}->>'kind' in ('none','generated','http')`;
+export const httpPolicyCondition = sql`(not (${toolPolicyCondition}) or ${entries.firewall} ? 'http')`;
 
-export function toolRouteSelection(owner: ToolOwner) {
-  return {
-    columns: {
-      // Do not transfer HTTP rules when checking an account's tool route.
-      firewall:
-        sql`case when ${httpPolicyCondition} then null else ${entries.firewall} end`.mapWith(
-          nullableDriverValueDecoder(entries.firewall),
-        ),
-      catalogHash: connectorCatalog.hash,
-      binding:
-        sql`case when ${toolPolicyCondition} then ${currentBinding(owner)} end`.mapWith(
-          nullableDriverValueDecoder(pgTextDecoder),
-        ),
-    },
-    entry: and(
-      eq(entries.hash, connectorCatalog.hash),
-      eq(entries.slug, owner.slug),
-    ),
-    where: servingCatalogCondition(),
-  };
-}
-
-export type ToolView = {
-  kind: "mcp";
+export interface ToolView {
   policy: ToolPolicy;
-  binding: string | null;
+  binding: string;
   catalogHash: string;
-};
-export type MemberRoute = ToolView | { kind: "http" } | { kind: "unavailable" };
-
-export function memberRoute(
-  row:
-    | {
-        readonly firewall: typeof entries.$inferSelect.firewall | null;
-        readonly catalogHash: string;
-        readonly binding: string | null;
-      }
-    | undefined,
-): MemberRoute {
-  if (!row) {
-    return { kind: "unavailable" };
-  }
-  if (row.firewall === null) {
-    return { kind: "http" };
-  }
-  if (row.firewall.kind !== "mcp") {
-    return { kind: "unavailable" };
-  }
-  return {
-    kind: "mcp",
-    policy: row.firewall,
-    binding: row.binding,
-    catalogHash: row.catalogHash,
-  };
 }
 
 /** The final credential boundary also sees previously issued Runner manifests. */
-export function rawAccessAllowed(slug: string): SQL {
+export function runnerCredentialsAllowed(slug: string): SQL {
   return sql`not exists (
     select 1 from ${connectorCatalog}
     join ${entries} on ${entries.hash} = ${connectorCatalog.hash}
-    where ${entries.slug} = ${slug} and ${toolPolicyCondition}
+    where ${entries.slug} = ${slug} and not ${httpPolicyCondition}
       and ${connectorCatalog.schemaVersion} = 5
   )`;
 }

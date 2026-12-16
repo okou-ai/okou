@@ -1,9 +1,5 @@
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
-import {
-  currentBinding,
-  rawAccessAllowed,
-  type ToolView,
-} from "./connector-tool-route";
+import { currentBinding } from "./connector-tool-route";
 import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -54,34 +50,26 @@ export function connectorPermissionGrantOwner(owner: ConnectorAccessOwner) {
   );
 }
 
-type ToolWrite =
-  | Pick<ToolView, "catalogHash" | "policy">
-  | {
-      catalogHash: string;
-      approval: {
-        connectionId: string;
-        binding: string;
-        answerable: ReturnType<typeof and>;
-        encryptedInvocation: string;
-      };
-    };
+interface ToolApproval {
+  catalogHash: string;
+  connectionId: string;
+  binding: string;
+  answerable: ReturnType<typeof and>;
+  encryptedInvocation: string;
+}
 
-function permissionWriteGuard(owner: ConnectorAccessOwner, tools?: ToolWrite) {
+function permissionWriteGuard(
+  owner: ConnectorAccessOwner,
+  approval?: ToolApproval,
+) {
   const account = sql`SELECT ${connectors.id} FROM ${connectors}
     WHERE ${connectorAccessAccountOwner(owner)}`;
-  if (owner.target.kind === "custom") {
+  if (!approval || owner.target.kind === "custom") {
     return sql`${account} LIMIT 1`;
   }
   const slug = owner.target.connectorSlug;
-  if (!tools) {
-    return sql`${account} AND ${rawAccessAllowed(slug)} LIMIT 1`;
-  }
   const active = sql`${account} AND EXISTS (
-    SELECT 1 FROM ${connectorCatalog} WHERE schema_version=5 AND hash=${tools.catalogHash})`;
-  if (!("approval" in tools)) {
-    return sql`${active} LIMIT 1`;
-  }
-  const { approval } = tools;
+    SELECT 1 FROM ${connectorCatalog} WHERE schema_version=5 AND hash=${approval.catalogHash})`;
   // Only the first answer can grant access. Commit both changes in one statement
   // so a lost response or a later resume can never reapply a revoked permission.
   return sql`UPDATE ${mcpElicitations} SET encrypted_invocation=${approval.encryptedInvocation}
@@ -97,7 +85,7 @@ export function connectorPermissionMutationSql(
   owner: ConnectorAccessOwner,
   apply: ApplyConnectorPermissions,
   timestamp: Date,
-  tools?: ToolWrite,
+  approval?: ToolApproval,
 ) {
   const slug =
     owner.target.kind === "builtin" ? owner.target.connectorSlug : null;
@@ -147,46 +135,28 @@ export function connectorPermissionMutationSql(
     });
   };
   const savedExpiry = sql`CASE WHEN ${inArray(connectorPermissionGrants.permission, preserveExpiryPermissions)}
-    AND ${connectorPermissionGrants.permissionType} = excluded.permission_type
     AND ${eq(connectorPermissionGrants.action, "allow")}
-    AND (${connectorPermissionGrants.expiresAt} IS NULL OR ${gt(connectorPermissionGrants.expiresAt, timestamp)})
+    AND ${gt(connectorPermissionGrants.expiresAt, timestamp)}
     THEN ${connectorPermissionGrants.expiresAt} ELSE excluded.expires_at END`;
-  const guard = permissionWriteGuard(owner, tools);
-  const permissionType = tools ? "tool" : "http";
-  // Reset returns current presets to their defaults. All other tool names
-  // stay in the member's list as denied, even after catalog changes.
-  const preset =
-    tools && "policy" in tools && apply.mode === "replace"
-      ? sql`${connectorPermissionGrants.permission} = ANY(${sql.param(Object.keys(tools.policy.tools))}::text[])`
-      : sql`false`;
   const saved =
     values.length === 0
       ? sql`SELECT ${count()} FROM removed_connector_grants`
       : sql`INSERT INTO ${connectorPermissionGrants}
-      (org_id, user_id, connector_slug, custom_connector_id, permission, action, expires_at, permission_type)
-      SELECT requested.*, ${permissionType}::connector_permission_type FROM (VALUES ${sql.join(values, sql`, `)})
+      (org_id, user_id, connector_slug, custom_connector_id, permission, action, expires_at)
+      SELECT requested.* FROM (VALUES ${sql.join(values, sql`, `)})
         AS requested(org_id, user_id, connector_slug, custom_connector_id, permission, action, expires_at)
       WHERE EXISTS (SELECT 1 FROM owned_connector)
         AND (SELECT ${count()} FROM removed_connector_grants) >= 0
       ON CONFLICT ${conflict} DO UPDATE SET action = excluded.action,
-        expires_at = ${savedExpiry},
-        permission_type = excluded.permission_type
-      WHERE (${connectorPermissionGrants.permissionType} = 'http' AND excluded.permission_type = 'tool')
-        OR (${connectorPermissionGrants.permissionType} = excluded.permission_type
-        AND (${connectorPermissionGrants.action} IS DISTINCT FROM excluded.action
-        OR ${connectorPermissionGrants.expiresAt} IS DISTINCT FROM (${savedExpiry})))
+        expires_at = ${savedExpiry}
+      WHERE ${connectorPermissionGrants.action} IS DISTINCT FROM excluded.action
+        OR ${connectorPermissionGrants.expiresAt} IS DISTINCT FROM (${savedExpiry})
       RETURNING id, ${auditPermission(undefined)} AS audit_event_id`;
   return sql`WITH owned_connector AS MATERIALIZED (
-    ${guard}
-  ), reset_personal_grants AS (
-    UPDATE ${connectorPermissionGrants} SET action='deny',expires_at=NULL WHERE ${connectorPermissionGrantOwner(owner)}
-      AND ${Boolean(tools) && apply.mode === "replace"} AND permission_type='tool' AND NOT (${preset}) AND action<>'deny'
-      AND ${notInArray(connectorPermissionGrants.permission, requested)}
-      AND EXISTS (SELECT 1 FROM owned_connector) RETURNING id,${auditPermission("deny")} AS audit_event_id
+    ${permissionWriteGuard(owner, approval)}
   ), removed_connector_grants AS (
     DELETE FROM ${connectorPermissionGrants} WHERE ${connectorPermissionGrantOwner(owner)}
-      AND ${apply.mode === "replace"} AND ${eq(connectorPermissionGrants.permissionType, permissionType)}
-      AND ${tools ? preset : sql`true`}
+      AND ${apply.mode === "replace"}
       AND ${notInArray(connectorPermissionGrants.permission, requested)}
       AND EXISTS (SELECT 1 FROM owned_connector) RETURNING id, ${auditPermission("default")} AS audit_event_id
   ), saved_connector_grants AS (${saved})

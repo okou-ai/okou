@@ -1,10 +1,4 @@
-import {
-  array,
-  object,
-  string,
-  enum as zEnum,
-  type infer as zInfer,
-} from "zod";
+import { array, object, string, type infer as zInfer } from "zod";
 
 import {
   applyUserPermissionGrantSchema,
@@ -47,8 +41,6 @@ const applyConnectorPermissionsSchema = object({
       },
       { message: "Duplicate connector permission" },
     ),
-  // Older HTTP editors must not change tool grants after a catalog switch.
-  permissionType: zEnum(["http", "tool"]).optional(),
 }).strict();
 const errors = {
   400: apiErrorSchema,

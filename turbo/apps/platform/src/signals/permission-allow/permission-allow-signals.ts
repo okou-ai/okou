@@ -34,7 +34,6 @@ import { firewallPermissionMetadataByConnector } from "../firewall-permission-me
 import { setAblyLoop$ } from "../realtime.ts";
 import {
   isActiveUserPermissionGrant,
-  permissionGrantTarget,
   permissionChangeRequiresVerification,
   supportsUnknownEndpoints,
   resolveActiveUserPermissionGrantPolicy,
@@ -233,7 +232,10 @@ export const applyUserPermissionGrants$ = command(
   ): Promise<readonly PlatformUserPermissionGrant[] | null> => {
     signal.throwIfAborted();
     const body = {
-      ...permissionGrantTarget(params.metadata),
+      target: {
+        kind: "builtin" as const,
+        connectorSlug: params.metadata.connectorSlug,
+      },
       mode: "patch" as const,
       grants: [...params.grants],
     };

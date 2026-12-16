@@ -139,10 +139,15 @@ that connecting an account enables editing. Read only the catalog in this mode.
   control, using the shared [More symbol](../shared/components.md#icons)
   (`more_horiz`). For an uncategorized catalog, offer `All permissions`
   above the list when there is more than one rule to edit.
-- For tool permissions, display exact tool names. Only approved discoveries join the member’s list. Keep them denied after expiry or reset. Reset covers the entire connector even during search, including both Drive and Slides. Do not offer a wildcard. Save edits with the tool permission type using the same patch or replace behavior as HTTP. Refresh the catalog when a new tool appears in the member’s grants.
-- For HTTP rules, show `Other endpoints` in its own section, including when it matches a
-  search. Keep this rule outside named-permission batch actions. It has the
-  same policy choices as a named rule.
+- Use one permission per name across HTTP and MCP. A single edit applies
+  to all matching routes. Show approved tools in the member’s list. Reset
+  removes every custom grant for this connector, including hidden search
+  results and permissions from all servers. Refresh the list after reset
+  or when new names appear.
+- When the catalog supports unknown endpoints, show `Other endpoints` in
+  its own section, including when it matches a search. Keep this rule
+  outside named-permission batch actions. It has the same policy choices
+  as a named rule.
 - Use the [access policy menu](#access-policy-row) and its five choices for
   each editable rule. Display `Ask each time` when this is the effective
   catalog default. Show localized time remaining for active grants and
@@ -180,9 +185,7 @@ including grants that matched the defaults.
 Reuse confirmed catalog and grant reads within the workspace's ten-minute
 memory cache. Connector permission changes refresh visible approval cards
 and invalidate cached grants. Apply a background read in place while
-preserving edits and recalculating Apply against the new baseline. When the
-permission type changes between HTTP and tools, discard the previous draft
-and reset choice, then reload grants even if the names match. Keep
+preserving edits and recalculating Apply against the new baseline. Keep
 editable drafts and show form feedback on recoverable save failure. If the
 result is unknown, mark grants stale for the next normal read and describe
 the retained rules as edits. Refresh the catalog after a stale rule is
