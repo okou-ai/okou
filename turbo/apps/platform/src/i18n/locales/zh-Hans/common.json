@@ -1075,7 +1075,8 @@
     },
     "sidebar": {
       "description": "更多积分和云电脑",
-      "getPlan": "获取{{plan}}"
+      "getPlan": "获取{{plan}}",
+      "topUpFrom": "{{amount}} 起充值"
     },
     "toasts": {
       "autoRechargeUpdated": "自动充值已更新",

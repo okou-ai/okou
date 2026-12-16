@@ -1079,7 +1079,8 @@
     },
     "sidebar": {
       "description": "ज़्यादा क्रेडिट और क्लाउड कंप्यूटर",
-      "getPlan": "{{plan}} प्राप्त करें"
+      "getPlan": "{{plan}} प्राप्त करें",
+      "topUpFrom": "{{amount}} से टॉप-अप करें"
     },
     "toasts": {
       "autoRechargeUpdated": "स्वतः-रिचार्ज अद्यतन किया गया",

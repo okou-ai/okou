@@ -1090,7 +1090,8 @@
     },
     "sidebar": {
       "description": "Mais créditos e computadores na nuvem",
-      "getPlan": "Obter {{plan}}"
+      "getPlan": "Obter {{plan}}",
+      "topUpFrom": "Recarregar a partir de {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Recarga automática atualizada",

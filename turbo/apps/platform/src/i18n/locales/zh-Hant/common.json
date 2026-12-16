@@ -1075,7 +1075,8 @@
     },
     "sidebar": {
       "description": "更多積分和雲端電腦",
-      "getPlan": "獲取{{plan}}"
+      "getPlan": "獲取{{plan}}",
+      "topUpFrom": "{{amount}} 起儲值"
     },
     "toasts": {
       "autoRechargeUpdated": "自動充值已更新",
