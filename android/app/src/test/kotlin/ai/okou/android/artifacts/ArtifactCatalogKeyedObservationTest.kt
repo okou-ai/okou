@@ -6,6 +6,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.ChatChanges
 import ai.okou.android.jsonResponse
 import android.content.Context
 import android.graphics.Bitmap
@@ -24,6 +25,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -2811,6 +2813,237 @@ class ArtifactCatalogKeyedObservationTest {
                     assertEquals(
                         ArtifactProblem.Unavailable,
                         model.observePreview("art-project").value?.problem,
+                    )
+                    model.setActive(false)
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun unavailableChatNavigationAndCatalogRefreshPreserveFailClosedAndDeniedState() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val personalDetails = AtomicInteger()
+                    val deniedDetails = AtomicInteger()
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when (url.encodedPath) {
+                            "/api/artifacts/catalog" -> {
+                                val threadId = url.queryParameter("chatThreadId")
+                                jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
+                            }
+                            "/api/artifacts/catalog/art-personal" -> {
+                                personalDetails.incrementAndGet()
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-personal",
+                                        title = "Personal File",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-personal.md")
+                                                .toString(),
+                                    ),
+                                )
+                            }
+                            "/api/artifacts/catalog/art-healthy" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-healthy",
+                                        title = "Healthy File",
+                                        sourceChatId = CHAT_IN_PROJECT,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-healthy.md")
+                                                .toString(),
+                                    ),
+                                )
+                            "/api/artifacts/catalog/art-project-err" ->
+                                MockResponse().setResponseCode(400)
+                            "/api/artifacts/catalog/art-denied" -> {
+                                deniedDetails.incrementAndGet()
+                                MockResponse().setResponseCode(403)
+                            }
+                            "/artifact-bytes/art-personal.md" -> MockResponse().setBody("# Mine")
+                            "/artifact-bytes/art-healthy.md" -> MockResponse().setBody("# Healthy")
+                            else -> null
+                        }
+                    }
+
+                    val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
+                    val unavailable = MutableStateFlow<Set<String>>(emptySet())
+                    val model =
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            catalogChanges = changes,
+                            unavailableThreads = unavailable,
+                        ) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+                    model.setActive(true, showCatalog = false)
+
+                    // 1. In a workspace visit, swiping away from an evicted preview and back while
+                    // its chat remains unavailable keeps it fail-closed without leaking item
+                    // metadata or issuing network reads, then reloads once recovered.
+                    val personalItem =
+                        ArtifactItem("art-personal", "Personal File", ArtifactKind.File, null)
+                    val healthyItem =
+                        ArtifactItem("art-healthy", "Healthy File", ArtifactKind.File, null)
+                    val workspaceVisit =
+                        ArtifactPreviewVisit(
+                            threadId = null,
+                            entries =
+                                listOf(personalItem.previewEntry(), healthyItem.previewEntry()),
+                            start = 0,
+                        )
+                    model.showArtifactVisit(workspaceVisit)
+                    model.select("art-personal", item = personalItem)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text
+                    }
+                    model.previewStore.prepareNeighbors(workspaceVisit, index = 0, ready = true)
+                    model.observePreview("art-healthy").first {
+                        it?.content is ArtifactContent.Text
+                    }
+
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    assertNull(model.observePreview("art-personal").value?.item)
+                    val callsWhileUnavailable = personalDetails.get()
+
+                    model.select("art-healthy", item = healthyItem)
+                    model.previewStore.prepareNeighbors(workspaceVisit, index = 1, ready = true)
+                    runCurrent()
+                    assertEquals(callsWhileUnavailable, personalDetails.get())
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    assertNull(model.observePreview("art-personal").value?.item)
+
+                    model.select("art-personal", item = personalItem)
+                    runCurrent()
+                    assertEquals(callsWhileUnavailable, personalDetails.get())
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    assertNull(model.observePreview("art-personal").value?.item)
+
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    model.select("art-healthy", item = healthyItem)
+                    model.previewStore.prepareNeighbors(workspaceVisit, index = 1, ready = true)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+                    model.showArtifactVisit(null)
+
+                    // 2. Direct terminal Denied survives switching back in a visit and
+                    // catalogChanges resync while its chat is unavailable.
+                    val deniedItem =
+                        ArtifactItem("art-denied", "Denied File", ArtifactKind.File, null)
+                    val chatVisit =
+                        ArtifactPreviewVisit(
+                            threadId = CHAT_PERSONAL,
+                            entries =
+                                listOf(deniedItem.previewEntry(), personalItem.previewEntry()),
+                            start = 0,
+                        )
+                    val queryPersonal = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    model.setActive(true, queryPersonal)
+                    model.observeCatalog(queryPersonal).first {
+                        it.page != null && it.reading == null
+                    }
+                    model.showArtifactVisit(chatVisit)
+                    model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-denied").first {
+                        it?.problem == ArtifactProblem.Denied
+                    }
+                    model.select("art-personal", item = personalItem, sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text
+                    }
+                    val deniedCalls = deniedDetails.get()
+
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-denied").value?.problem,
+                    )
+                    assertNull(model.observePreview("art-denied").value?.item)
+
+                    changes.tryEmit(ChatChanges(resync = true))
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-denied").value?.problem,
+                    )
+                    assertNull(model.observePreview("art-denied").value?.item)
+                    assertEquals(deniedCalls, deniedDetails.get())
+
+                    model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-denied").value?.problem,
+                    )
+                    assertNull(model.observePreview("art-denied").value?.item)
+
+                    changes.tryEmit(ChatChanges(resync = true))
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-denied").value?.problem,
+                    )
+                    assertEquals(deniedCalls, deniedDetails.get())
+
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-denied").value?.problem,
+                    )
+                    assertEquals(deniedCalls, deniedDetails.get())
+                    model.showArtifactVisit(null)
+
+                    // 3. catalogChanges refresh after recovery resets an evicted slot's poisoned
+                    // sourceChatId back to slot.sourceChatId.
+                    model.select("art-project-err", sourceChatId = CHAT_IN_PROJECT)
+                    model.observePreview("art-project-err").first {
+                        it?.problem == ArtifactProblem.Unavailable
+                    }
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-project-err").value?.problem,
+                    )
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    changes.tryEmit(ChatChanges(resync = true))
+                    model.observePreview("art-project-err").first {
+                        it?.problem == ArtifactProblem.Unavailable
+                    }
+                    model.query(ArtifactQuery(chatThreadId = CHAT_IN_PROJECT), debounce = false)
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Unavailable,
+                        model.observePreview("art-project-err").value?.problem,
                     )
                     model.setActive(false)
                 }
