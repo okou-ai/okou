@@ -276,6 +276,8 @@ const PRESENTATION_GALLERY_PREVIEW_BASE_URL =
 const PRESENTATION_GALLERY_PREVIEW_BASE_URL_OVERRIDES: Readonly<
   Record<string, string | undefined>
 > = {
+  chalkboard:
+    "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
   "precision-minimal":
     "https://static.okou.io/web/assets/presentation-gallery/2026-12-16",
   "bold-signal":
@@ -1772,6 +1774,7 @@ export function ComposerPresentationRecommendations({
       return (
         !item.slug.startsWith("ambient-") &&
         ![
+          "chalkboard",
           "mediterranean",
           "precision-minimal",
           "bold-signal",

@@ -1237,6 +1237,14 @@ function fixedPresentationItem(
 
 export const PRESENTATION_TEMPLATE_PICKER_ITEMS: readonly PresentationTemplateItem[] =
   [
+    fixedPresentationItem(
+      "chalkboard",
+      "Chalkboard",
+      "chalkboard",
+      8,
+      "4401c48a-6cc6-5955-a5ef-9e5d6c019741",
+      "3711f5c3-3b73-5017-b01b-acc3acf34366",
+    ),
     {
       slug: "data-report-presentation",
       title: "Candy charts",
