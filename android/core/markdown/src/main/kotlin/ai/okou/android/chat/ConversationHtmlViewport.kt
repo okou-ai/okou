@@ -28,6 +28,7 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 val LocalHtmlViewport = compositionLocalOf<ConversationHtmlViewport?> { null }
 val LocalMarkdownHtmlPreview = compositionLocalOf<MarkdownHtmlPreviewHost?> { null }
@@ -78,13 +79,15 @@ class MarkdownHtmlPreviewHost(
 class ConversationHtmlViewport(
     private val isScrolling: () -> Boolean,
     val heights: LruCache<HtmlSizeKey, Int> = LruCache(128),
+    private val loadDuringScroll: Boolean = false,
     start: () -> CompletableDeferred<Boolean>,
 ) {
+    // Chat has a single scrolling list. Report readers also page between documents.
     constructor(
         scrollable: ScrollableState,
         heights: LruCache<HtmlSizeKey, Int> = LruCache(128),
         start: () -> CompletableDeferred<Boolean>,
-    ) : this(scrollable::isScrollInProgress, heights, start)
+    ) : this(scrollable::isScrollInProgress, heights, loadDuringScroll = true, start = start)
 
     val bounds = LayoutBoundsHolder()
     val startup: Deferred<Boolean> by lazy(LazyThreadSafetyMode.NONE, start)
@@ -92,14 +95,28 @@ class ConversationHtmlViewport(
     private val resizes = Mutex()
     private val recent = ArrayDeque<HtmlCard>()
 
-    suspend fun awaitIdle() {
+    val scrollingChat: Boolean
+        get() = loadDuringScroll && isScrolling()
+
+    // The visible slot owns this wait. Leaving the viewport cancels it, stopping ends it early.
+    suspend fun awaitLoad() {
+        if (scrollingChat) withTimeoutOrNull(120) { awaitIdle() } else awaitIdle()
+    }
+
+    // Recheck report movement after WebKit startup and before revealing an existing size.
+    suspend fun awaitReportIdle() {
+        if (!loadDuringScroll) awaitIdle()
+    }
+
+    private suspend fun awaitIdle() {
         if (isScrolling()) snapshotFlow { isScrolling() }.first { !it }
     }
 
-    // A finished page need not wait for sibling WebViews to mount. Keep one mount and one
-    // resize per idle frame so reading anchors can use the previous resize's layout.
-    suspend fun awaitMount() = mounts.withLock { awaitIdleFrame() }
+    suspend fun awaitMount() = mounts.withLock {
+        if (loadDuringScroll) withFrameNanos {} else awaitIdleFrame()
+    }
 
+    // Resize only at rest, one card per frame so reading anchors see the previous layout.
     suspend fun awaitResize() = resizes.withLock { awaitIdleFrame() }
 
     private suspend fun awaitIdleFrame() {

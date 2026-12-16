@@ -194,12 +194,15 @@ class ArtifactMarkdownHtmlPreviewTest {
             }
         }
         compose.onAllNodesWithTag("conversation_html_placeholder").assertCountEquals(12)
+        // A long gesture can admit a chat card, but a report must still wait for both axes.
+        compose.mainClock.advanceTimeBy(250)
         compose.runOnIdle {
             assertTrue(scroll.isScrollInProgress)
             assertEquals(0, starts)
             stopped.complete(Unit)
         }
         // Horizontal pager drag continues deferring startup after vertical scroll settles.
+        compose.mainClock.advanceTimeBy(250)
         compose.runOnIdle {
             assertFalse(scroll.isScrollInProgress)
             assertEquals(0, starts)
