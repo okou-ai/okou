@@ -2,11 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   ILLUSTRATION_TEMPLATE_ITEMS,
   POSTER_TEMPLATE_ITEMS,
+  TECHNICAL_IMAGE_TEMPLATE_ITEMS,
 } from "../illustration-template-items";
 import { resolvePrivateRegistryResourceArchive } from "../private-registry-resource-archives";
 import { findImageStyle, listImageStyles } from "../resource-registry";
 
-const items = [...ILLUSTRATION_TEMPLATE_ITEMS, ...POSTER_TEMPLATE_ITEMS];
+const items = [
+  ...ILLUSTRATION_TEMPLATE_ITEMS,
+  ...POSTER_TEMPLATE_ITEMS,
+  ...TECHNICAL_IMAGE_TEMPLATE_ITEMS,
+];
 
 describe("illustration template items", () => {
   it("resolve every image style against the resource registry", () => {
@@ -17,11 +22,14 @@ describe("illustration template items", () => {
     }
   });
 
-  it("resolves the private package for each selectable poster", () => {
-    for (const poster of POSTER_TEMPLATE_ITEMS) {
-      const style = findImageStyle(poster.illustrationStyleId)!;
+  it("resolves the private package for each poster and technical image", () => {
+    for (const item of [
+      ...POSTER_TEMPLATE_ITEMS,
+      ...TECHNICAL_IMAGE_TEMPLATE_ITEMS,
+    ]) {
+      const style = findImageStyle(item.illustrationStyleId)!;
       const digest = style.source.archive!.sha256;
-      expect(style.source.path).toBe(`illustration-template/${poster.slug}`);
+      expect(style.source.path).toBe(`illustration-template/${item.slug}`);
       expect(
         resolvePrivateRegistryResourceArchive(style.id, digest, digest)
           ?.versionId,
@@ -32,7 +40,7 @@ describe("illustration template items", () => {
   it("registers the image style archives", () => {
     const imageStyles = listImageStyles();
 
-    expect(imageStyles).toHaveLength(42);
+    expect(imageStyles).toHaveLength(47);
     for (const imageStyle of imageStyles) {
       expect(imageStyle.source.archive, imageStyle.id).toBeDefined();
     }

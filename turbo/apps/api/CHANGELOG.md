@@ -11,6 +11,32 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.61.0](https://github.com/okou-ai/okou/compare/api-v3.60.0...api-v3.61.0) (2026-12-16)
+
+
+### Features
+
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+* run core services in the development container ([#57089](https://github.com/okou-ai/okou/issues/57089)) ([e446e33](https://github.com/okou-ai/okou/commit/e446e33f489ad6b394acc96da0fc61219e118449))
+
+
+### Bug Fixes
+
+* **api:** accept storage-only Guest completions and emit shared Memory paths ([#57102](https://github.com/okou-ai/okou/issues/57102)) ([cf3fc97](https://github.com/okou-ai/okou/commit/cf3fc97f32c91dd11e4705324a43d8b933c6b88d))
+* commit thread events atomically and compact sidebar snapshots incrementally ([#57025](https://github.com/okou-ai/okou/issues/57025)) ([4e8ccd3](https://github.com/okou-ai/okou/commit/4e8ccd37fc06f88a6426b8e94fca391c9e411132))
+* **guest-agent:** recover thread history when native continuation starts fresh ([#57106](https://github.com/okou-ai/okou/issues/57106)) ([2731e6c](https://github.com/okou-ai/okou/commit/2731e6c3e6a6db81aa5697c0aec4430f08619f28))
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.58.0
+    * @okouai/core bumped to 8.983.0
+    * @okouai/db bumped to 3.28.0
+    * @okouai/pi-agent-runtime bumped to 1.57.14
+
 ## [3.60.0](https://github.com/okou-ai/okou/compare/api-v3.59.1...api-v3.60.0) (2026-12-16)
 
 

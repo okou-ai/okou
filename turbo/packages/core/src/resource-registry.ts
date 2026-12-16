@@ -111,6 +111,16 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "4ef15c45246657fead12306f8d0475aee45f228891f6a627f1c3a74032b0fe82",
   "japanese-minimalism-poster":
     "8dee831bf71f1428116e58f2a5505b71ef8c3da015184b67f552bd0bacf8fabd",
+  "exploded-view":
+    "3b9d3c070e911c46fbec54bed0ae7054d17e0b804c11868c98dc87a21e8a6dca",
+  "technical-blueprint":
+    "dc668c696a74f44641b4314161a900101f324901a62f2842502e2c9076d3dfc5",
+  "wireframe-3d":
+    "50c73c072f3dc372d6222cc0c5aa7343c79781e2f670568c261c9d905282838b",
+  "cutaway-view":
+    "53bf33fc7bdfdaf64a645eed97302205531efcf964f405bb8d030fece9aed14e",
+  "flow-visualization":
+    "a6420627b916290c59a43dbe032d224fad8bb76a52eb003f0836e553a83c8e63",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3092,6 +3102,46 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     description:
       "Quiet posters that balance an off-center still life with fine serif type and generous space on warm washi paper.",
     source: imageStyleSource("japanese-minimalism-poster"),
+  },
+  {
+    id: "image-style:exploded-view",
+    kind: "image-style",
+    name: "Exploded View",
+    description:
+      "Oblique product views with precisely aligned components, clear gaps between layers and fine material detail.",
+    source: imageStyleSource("exploded-view"),
+  },
+  {
+    id: "image-style:technical-blueprint",
+    kind: "image-style",
+    name: "Technical Blueprint",
+    description:
+      "Cyan and white engineering linework on deep blue, with crisp contours and selective highlights on a single assembly.",
+    source: imageStyleSource("technical-blueprint"),
+  },
+  {
+    id: "image-style:wireframe-3d",
+    kind: "image-style",
+    name: "Wireframe 3D",
+    description:
+      "Luminous mesh lines that follow three-dimensional surfaces, with fading rear edges and a warm accent along a key feature.",
+    source: imageStyleSource("wireframe-3d"),
+  },
+  {
+    id: "image-style:cutaway-view",
+    kind: "image-style",
+    name: "Cutaway View",
+    description:
+      "Illustrated sections that reveal connected rooms or mechanisms while preserving the outer silhouette.",
+    source: imageStyleSource("cutaway-view"),
+  },
+  {
+    id: "image-style:flow-visualization",
+    kind: "image-style",
+    name: "Flow Visualization",
+    description:
+      "Conceptual illustrations of air, liquid or heat transport with continuous streamlines around solid objects and clearly defined wakes.",
+    source: imageStyleSource("flow-visualization"),
   },
 ];
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.155.0](https://github.com/okou-ai/okou/compare/android-v0.154.2...android-v0.155.0) (2026-12-16)
+
+
+### Features
+
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+
+
+### Bug Fixes
+
+* **android:** anchor animated sheet and snackbar content at top and refine subpage clipping ([#57065](https://github.com/okou-ai/okou/issues/57065)) ([da7980e](https://github.com/okou-ai/okou/commit/da7980edf72d9724e0ee1401255b62fd60a7a19f))
+
+
+### Refactoring
+
+* **android:** align remaining preview surfaces with design principles ([#57074](https://github.com/okou-ai/okou/issues/57074)) ([306597f](https://github.com/okou-ai/okou/commit/306597f8b5f6512fcbdd65e1cd92172194a8221c))
+* **android:** extract :core:markdown module for markdown, math, mermaid, and html engines ([#57085](https://github.com/okou-ai/okou/issues/57085)) ([8ba2aa2](https://github.com/okou-ai/okou/commit/8ba2aa2f6c12dbc7f45658ac37a710629d75ad35))
+
 ## [0.154.2](https://github.com/okou-ai/okou/compare/android-v0.154.1...android-v0.154.2) (2026-12-16)
 
 

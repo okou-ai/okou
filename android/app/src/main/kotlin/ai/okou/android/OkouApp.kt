@@ -64,6 +64,8 @@ import ai.okou.android.chat.ForYouRowKey
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
+import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.NewConversationWelcome
@@ -92,6 +94,7 @@ import ai.okou.android.chat.rememberConversationFullCode
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.chat.rememberConversationReadVisit
 import ai.okou.android.chat.rowActions
+import ai.okou.android.chat.startChatWebView
 import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorBrowseFilter
@@ -5307,7 +5310,24 @@ internal fun OkouApp(
     // saveable state (including SaveableStateProvider("workflow")) restores across recreation
     // and direct-connector detours.
     key("workspace_scaffold") {
-        CompositionLocalProvider(LocalConversationMermaidRenderer provides mermaidRenderer) {
+        val htmlPreviewDensity = LocalDensity.current
+        val htmlPreviewInk = MaterialTheme.colorScheme.onSurface
+        val markdownHtmlPreview =
+            if (htmlPreviewEnabled) {
+                remember(
+                    renderContext,
+                    actionOrgId,
+                    actionUserId,
+                    htmlPreviewDensity,
+                    htmlPreviewInk,
+                ) {
+                    MarkdownHtmlPreviewHost { startChatWebView(renderContext) }
+                }
+            } else null
+        CompositionLocalProvider(
+            LocalConversationMermaidRenderer provides mermaidRenderer,
+            LocalMarkdownHtmlPreview provides markdownHtmlPreview,
+        ) {
             Scaffold(
                 modifier =
                     Modifier.fillMaxSize()
