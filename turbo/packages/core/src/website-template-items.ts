@@ -129,7 +129,7 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:serif-stack",
     previewUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/serif-stack-example.html`,
     previewVideoUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/motion/serif-stack-f784b1b9765d.mp4",
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/serif-stack-d48a0312b6c0.mp4",
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/serif-stack-preview-960x540.webp`,
   },
   {

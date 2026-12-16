@@ -21,11 +21,11 @@ const standard = {
 const serifStack = {
   captureWidth: 1920,
   fps: 60,
-  duration: 1,
+  duration: 2,
   fade: 0.1,
   crf: 16,
-  // Advance two physics frames per sample on the Playwright clock.
-  step: 32,
+  // Match a 60 Hz page: one Playwright animation frame per video frame.
+  step: 16,
   // Prefilter thin strokes before the browser scales the video down to a card.
   filter: "scale=1280:-2:flags=lanczos,gblur=sigma=0.75:steps=2,eq=gamma=0.9",
 };
