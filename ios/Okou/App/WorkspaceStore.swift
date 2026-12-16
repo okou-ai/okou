@@ -50,9 +50,9 @@ final class WorkspaceStore {
   private let commands: ChatCommands
   private let conversationLimit: Int
   private let readRetrySleep: @Sendable (Duration) async throws -> Void
-  /// Whether the account allows sharing with AI services. Requests that share chat content on
-  /// their own wait for it; tests and previews share freely.
-  private let sharesContent: @MainActor () async -> Bool
+  /// The account's answer about sharing with AI services, kept in the session graph. Tests and
+  /// previews have none and share freely.
+  let aiDataSharingConsent: AIDataSharingConsent?
   private let historyWarmingSleep: @Sendable (Duration) async throws -> Void
   private let didRefreshReadState: @MainActor () -> Void
   // Change detection for synchronization, not presentation.
@@ -210,7 +210,7 @@ final class WorkspaceStore {
     projectBootstrap: WorkspaceReadBootstrap? = nil,
     indicatorsBootstrap: WorkspaceReadBootstrap? = nil,
     createRealtime: RealtimeService.ClientFactory? = nil,
-    sharesContent: @escaping @MainActor () async -> Bool = { true },
+    aiDataSharing: AIDataSharingConsentStorage? = nil,
     didRefreshReadState: @escaping @MainActor () -> Void = {}
   ) {
     let lifecycleTasks = LifecycleTasks()
@@ -237,7 +237,8 @@ final class WorkspaceStore {
       projectBootstrap: projectBootstrap,
       lifecycleTasks: lifecycleTasks)
     self.readRetrySleep = readRetrySleep
-    self.sharesContent = sharesContent
+    let graph = resources.store
+    aiDataSharingConsent = aiDataSharing.map { AIDataSharingConsent(storage: $0, graph: graph) }
     self.historyWarmingSleep = historyWarmingSleep
     self.didRefreshReadState = didRefreshReadState
     self.draftStorage = draftStorage
@@ -329,9 +330,11 @@ final class WorkspaceStore {
     commands.closeFileCache()
     let work = lifecycleTasks.close()
     let disclosure = projectDisclosure
+    let consent = aiDataSharingConsent?.close()
     return Task {
       await work.value
       await disclosure?.close().value
+      await consent?.value
     }
   }
 
@@ -690,6 +693,13 @@ extension WorkspaceStore {
 }
 
 extension WorkspaceStore {
+  /// Whether a request that shares chat content on its own may run. Tests and previews have no
+  /// account answer and share freely.
+  private var sharesContent: @MainActor () async -> Bool {
+    let consent = aiDataSharingConsent
+    return { await consent?.isGranted() ?? true }
+  }
+
   /// A complete list can omit a chat after rollback. Only the parent can authorize draft cleanup.
   private func confirmAbsences(_ absent: Set<String>) async -> Set<String> {
     let pending = await sync.pendingThreadAbsences()

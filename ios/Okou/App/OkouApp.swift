@@ -239,7 +239,7 @@ private struct WorkspaceRootView: View {
   var body: some View {
     // Every workspace view reads the session's graph from this one provider.
     StoreProvider(store.graph) { workspace }
-      .environment(\.aiDataSharingGate, AIDataSharingGate(consent: lifecycle.aiDataSharingConsent))
+      .environment(\.aiDataSharingGate, AIDataSharingGate(consent: store.aiDataSharingConsent))
   }
 
   private var workspace: some View {

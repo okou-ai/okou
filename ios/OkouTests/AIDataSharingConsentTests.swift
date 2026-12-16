@@ -27,16 +27,31 @@ final class AIDataSharingConsentTests: XCTestCase {
     allowed.grant()
     await allowed.close().value
 
+    // Settings shows the saved answer without an action asking first.
     let settings = consent(user: "user-a", directory: directory)
-    let restored = await settings.isGranted()
-    XCTAssertTrue(restored)
+    try await waitForBusinessResult(watching: settings.answer, in: settings.store) {
+      self.answer(of: settings) == true
+    }
     settings.withdraw()
+    XCTAssertEqual(answer(of: settings), false)
     let afterTurningOff = await settings.isGranted()
     XCTAssertFalse(afterTurningOff)
     await settings.close().value
 
     let reopened = await consent(user: "user-a", directory: directory).isGranted()
     XCTAssertFalse(reopened)
+  }
+
+  func testSettingsShowsAnAnswerGivenWhileItIsOpen() async throws {
+    let account = consent(user: "user-a", directory: temporaryDirectory())
+    try await waitForBusinessResult(watching: account.answer, in: account.store) {
+      self.answer(of: account) == false
+    }
+
+    // A connector form opened from Settings asks first, and the reader allows sharing.
+    let shares = await AIDataSharingGate(consent: account).allows(asking: { true })
+    XCTAssertTrue(shares)
+    XCTAssertEqual(answer(of: account), true)
   }
 
   func testAnAccountThatAllowedSharingIsNotAskedAgain() async {
@@ -98,8 +113,17 @@ final class AIDataSharingConsentTests: XCTestCase {
   private func consent(user: String, directory: URL) -> AIDataSharingConsent {
     let owner = AIDataSharingConsent(
       storage: AIDataSharingConsentStorage(
-        apiBaseURL: URL(string: "https://consent.invalid")!, userID: user, directory: directory))
+        apiBaseURL: URL(string: "https://consent.invalid")!, userID: user, directory: directory),
+      graph: makeTestWorkspaceGraph())
     addTeardownBlock { await owner.close().value }
     return owner
+  }
+
+  /// The answer the Settings switch resolves: nil while the saved one is read.
+  private func answer(of consent: AIDataSharingConsent) -> Bool? {
+    do { return try consent.store.get(consent.answer) } catch {
+      XCTFail("Cannot read the AI data sharing answer: \(error)")
+      return nil
+    }
   }
 }

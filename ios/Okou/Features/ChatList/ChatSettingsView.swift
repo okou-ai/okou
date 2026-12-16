@@ -37,7 +37,6 @@ struct ChatSettingsView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.aiDataSharingGate) private var aiDataSharingGate
   @AppStorage(OkouAppearancePreference.storageKey) private var appearance =
     OkouAppearancePreference.system.rawValue
   @State private var signingOut = false
@@ -118,8 +117,9 @@ struct ChatSettingsView: View {
         StoreProvider(store.settingsResources.store) {
           SettingsModelsSection(models: store.modelStore)
         }
-        if let consent = aiDataSharingGate.consent {
-          SettingsAIDataSharingSection(consent: consent)
+        if let consent = store.aiDataSharingConsent {
+          // The switch reads the account's answer from the workspace session's Store.
+          StoreProvider(consent.store) { SettingsAIDataSharingSection(consent: consent) }
         }
         Section {
           Link(destination: URL(string: "mailto:\(Self.supportEmail)")!) {
@@ -319,15 +319,20 @@ struct ChatSettingsView: View {
 private struct SettingsAIDataSharingSection: View {
   let consent: AIDataSharingConsent
   /// Nil until the saved answer is read.
-  @State private var granted: Bool?
+  @ResolvedValue private var answer: Bool??
+
+  init(consent: AIDataSharingConsent) {
+    self.consent = consent
+    _answer = ResolvedValue(consent.answer)
+  }
 
   var body: some View {
+    let granted = answer ?? nil
     Section {
       Toggle(
         isOn: Binding(
           get: { granted ?? false },
           set: { allowed in
-            granted = allowed
             if allowed { consent.grant() } else { consent.withdraw() }
           })
       ) {
@@ -338,7 +343,6 @@ private struct SettingsAIDataSharingSection: View {
       .tint(OkouColor.primary400)
       .disabled(granted == nil)
       .accessibilityIdentifier("ai-data-sharing")
-      .task { granted = await consent.isGranted() }
     } header: {
       Text("Privacy", tableName: "AIDataSharing").okouSectionHeader()
     } footer: {

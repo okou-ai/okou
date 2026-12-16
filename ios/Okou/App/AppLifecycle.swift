@@ -202,7 +202,6 @@ final class WorkspaceLifecycle {
   private let lifecycleTasks = LifecycleTasks()
   let data: NotificationWorkspace
   let store: WorkspaceStore
-  let aiDataSharingConsent: AIDataSharingConsent
   private let authentication: AuthenticationService
   private let notifications: NotificationService
   private var phase = ScenePhase.inactive
@@ -224,9 +223,6 @@ final class WorkspaceLifecycle {
     self.data = data
     self.authentication = authentication
     self.notifications = notifications
-    let consent = AIDataSharingConsent(
-      storage: AIDataSharingConsentStorage(apiBaseURL: configuration.apiURL, userID: data.userID))
-    aiDataSharingConsent = consent
     let cacheScope = ChatCacheScope(
       apiBaseURL: configuration.apiURL, userID: data.userID, workspaceID: data.workspaceID)
     store = WorkspaceStore(
@@ -237,7 +233,8 @@ final class WorkspaceLifecycle {
       modelBootstrap: WorkspaceReadBootstrap(),
       projectBootstrap: WorkspaceReadBootstrap(),
       indicatorsBootstrap: WorkspaceReadBootstrap(),
-      sharesContent: { await consent.isGranted() },
+      aiDataSharing: AIDataSharingConsentStorage(
+        apiBaseURL: configuration.apiURL, userID: data.userID),
       didRefreshReadState: { notifications.requestNotificationStateRefresh() })
   }
 
@@ -307,6 +304,6 @@ final class WorkspaceLifecycle {
     navigation = nil
     memoryTask?.cancel()
     memoryTask = nil
-    return lifecycleTasks.close(after: [store.close(), aiDataSharingConsent.close()])
+    return lifecycleTasks.close(after: [store.close()])
   }
 }

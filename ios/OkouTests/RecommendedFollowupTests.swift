@@ -157,8 +157,8 @@ final class RecommendedFollowupTests: XCTestCase {
   }
 }
 
-/// Whether the account allows sharing, and the follow-up keys the server was asked for.
-private final class SharingRecord: Sendable {
+/// Whether the account allows sharing, and the keys the server was asked to read.
+final class SharingRecord: Sendable {
   let shares = Mutex(false)
   let requested = Mutex<[String]>([])
 }

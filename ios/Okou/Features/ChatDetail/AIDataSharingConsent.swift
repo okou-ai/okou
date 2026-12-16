@@ -1,3 +1,4 @@
+import CCState
 import ChatData
 import Foundation
 import OSLog
@@ -6,59 +7,84 @@ import UIKit
 
 /// The account's one-time permission for Okou to send what the reader submits to third-party AI
 /// services. Only acceptance is kept: declining sends nothing, and the next attempt asks again.
-/// Turning it off in Settings forgets it.
+/// Turning it off in Settings forgets it. The answer lives in the workspace session's Store:
+/// Settings resolves `answer`, and actions read `isGranted()`.
 @MainActor
 final class AIDataSharingConsent {
   /// Raising this asks every account that allowed sharing again, so raise it only when a change
   /// to the disclosed data or services needs a new answer.
   static let disclosureVersion = 1
+  private static let log = Logger(subsystem: "ai.okou.ios", category: "AIDataSharing")
+  /// The workspace session's Store, which keeps the account's answer.
+  let store: CCState.Store
+  /// The account's answer, or nil while the saved one is read.
+  let answer: Computed<Bool?>
+  private let confirmed = CCState.State<Bool?>(nil)
   private let storage: AIDataSharingConsentStorage
   private var restored: Task<Bool, Never>?
-  /// This session's answer, once the saved answer, Allow or Settings decided it.
-  private var granted: Bool?
   private var saving: Task<Void, Never>?
+  private var closed = false
 
-  init(storage: AIDataSharingConsentStorage) {
+  /// Starts reading the saved answer, so Settings shows it without waiting for an action.
+  init(storage: AIDataSharingConsentStorage, graph: CCState.Store) {
     self.storage = storage
+    store = graph
+    let confirmed = confirmed
+    answer = Computed { get in try get(confirmed) }
+    restored = restore()
   }
 
-  /// Whether the account has allowed sharing. The saved answer is read on the first attempt.
+  /// Whether the account has allowed sharing, once the saved answer is read.
   func isGranted() async -> Bool {
-    if let granted { return granted }
-    let restore = restored ?? restoreAcceptance()
-    restored = restore
-    let saved = await restore.value
-    // An answer given while the saved one was read wins over it.
-    if granted == nil { granted = saved }
-    return granted ?? saved
+    if let current { return current }
+    return await restored?.value ?? false
   }
 
-  private func restoreAcceptance() -> Task<Bool, Never> {
+  private func restore() -> Task<Bool, Never> {
     let storage = storage
     let version = Self.disclosureVersion
-    return Task {
+    return Task { [weak self] in
+      let saved: Bool
       do {
-        guard let accepted = try await storage.acceptedVersion().value else { return false }
-        return accepted >= version
+        saved = try await storage.acceptedVersion().value.map { $0 >= version } ?? false
       } catch {
         // An unreadable answer is not permission: the next attempt asks again.
-        Logger(subsystem: "ai.okou.ios", category: "AIDataSharing").error(
-          "event=ai_data_sharing.consent.restore.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code)"
+        let failure = error as NSError
+        Self.log.error(
+          "event=ai_data_sharing.consent.restore.failed error_domain=\(failure.domain, privacy: .public) error_code=\(failure.code) error=\(failure.localizedDescription, privacy: .private)"
         )
-        return false
+        saved = false
       }
+      guard let self, !closed else { return saved }
+      // An answer given while the saved one was read wins over it.
+      if current == nil { publish(saved) }
+      return current ?? saved
     }
   }
 
   func grant() {
-    granted = true
+    guard !closed else { return }
+    publish(true)
     save(storage.accept(version: Self.disclosureVersion))
   }
 
   /// Settings turns sharing off; the next action that shares content asks again.
   func withdraw() {
-    granted = false
+    guard !closed else { return }
+    publish(false)
     save(storage.withdraw())
+  }
+
+  private var current: Bool? {
+    do { return try store.get(confirmed) } catch {
+      preconditionFailure("Cannot read the AI data sharing answer: \(error)")
+    }
+  }
+
+  private func publish(_ granted: Bool) {
+    do { try store.set(confirmed, granted) } catch {
+      preconditionFailure("Cannot publish the AI data sharing answer: \(error)")
+    }
   }
 
   private func save(_ write: Task<Void, Error>) {
@@ -67,15 +93,17 @@ final class AIDataSharingConsent {
     saving = Task {
       do { try await write.value } catch {
         // This session keeps the answer; after relaunch the saved one applies again.
-        Logger(subsystem: "ai.okou.ios", category: "AIDataSharing").error(
-          "event=ai_data_sharing.consent.save.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code)"
+        let failure = error as NSError
+        Self.log.error(
+          "event=ai_data_sharing.consent.save.failed error_domain=\(failure.domain, privacy: .public) error_code=\(failure.code) error=\(failure.localizedDescription, privacy: .private)"
         )
       }
     }
   }
 
-  /// The storage queue finishes a pending write before it closes.
+  /// Ends publication. The storage queue finishes a pending write before it closes.
   func close() -> Task<Void, Never> {
+    closed = true
     let saving = saving
     self.saving = nil
     let closing = storage.close()

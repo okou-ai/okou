@@ -1,7 +1,6 @@
 import CryptoKit
 import Dispatch
 import Foundation
-import OSLog
 
 public enum AIDataSharingConsentError: Error {
   case closed
@@ -75,13 +74,8 @@ public final class AIDataSharingConsentStorage: @unchecked Sendable {
     let (completion, result) = AsyncStream<Result<Value, Error>>.makeStream(
       bufferingPolicy: .bufferingNewest(1))
     Self.queue.async { [self] in
-      do { result.yield(.success(try operation(self))) } catch {
-        Logger(subsystem: "ai.okou.ios", category: "AIDataSharing")
-          .error(
-            "event=ai_data_sharing.consent.operation.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code) error=\(error.localizedDescription, privacy: .private)"
-          )
-        result.yield(.failure(error))
-      }
+      // The consent owner logs a failure as the restore or save it ended.
+      do { result.yield(.success(try operation(self))) } catch { result.yield(.failure(error)) }
       result.finish()
     }
     return Task {
