@@ -1332,7 +1332,8 @@
       "homeCard": {
         "completeDescription": "有值得你花時間的事時，Okou 會把下一件帶到這裡。",
         "completeTitle": "全部處理完了",
-        "feedback": "建議操作"
+        "feedback": "建議操作",
+        "reflection": "看看 Okou 眼中的你"
       },
       "label": "建議",
       "later": "晚點再看",

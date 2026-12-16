@@ -1336,7 +1336,8 @@
       "homeCard": {
         "completeDescription": "जब कुछ आपके समय के लायक होगा, Okou अगली चीज़ यहाँ ले आएगा।",
         "completeTitle": "सब पूरा हो गया",
-        "feedback": "सुझाव के विकल्प"
+        "feedback": "सुझाव के विकल्प",
+        "reflection": "जानें कि Okou आपको कैसे देखता है"
       },
       "label": "सुझाव",
       "later": "बाद में",

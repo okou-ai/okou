@@ -44,6 +44,12 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.ForYouReflection]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "With Proactive Suggestions on, let Okou write a personal reflection from Memory and show it when you finish For You.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ComposerImageCategories]: {
     maintainer: "bingjie@okou.ai",
     description:

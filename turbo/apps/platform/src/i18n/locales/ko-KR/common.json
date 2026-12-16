@@ -1332,7 +1332,8 @@
       "homeCard": {
         "completeDescription": "시간을 들일 만한 일이 생기면 Okou가 다음 일을 여기로 가져올게요.",
         "completeTitle": "모두 확인했어요",
-        "feedback": "제안 작업"
+        "feedback": "제안 작업",
+        "reflection": "Okou가 바라본 내 모습"
       },
       "label": "제안",
       "later": "나중에",

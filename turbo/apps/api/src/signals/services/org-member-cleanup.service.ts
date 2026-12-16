@@ -6,7 +6,10 @@ import { deleteTeamsOwnerAccounts$ } from "./teams-workspace-identity.service";
 import { deleteWechatOwnerData$ } from "./wechat-owner-cleanup.service";
 import { deleteEmailOwnerData$ } from "./email-channel-maintenance.service";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
-import { proactiveSchedules } from "@okouai/db/schema/proactive-schedule";
+import {
+  memberReflections,
+  proactiveSchedules,
+} from "@okouai/db/schema/proactive-schedule";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
 import { userDisabledPaidTools } from "@okouai/db/schema/user-disabled-paid-tools";
 import { slackOrgConnections } from "@okouai/db/schema/slack-org-connection";
@@ -123,8 +126,19 @@ const deleteMemberInitialization$ = command(
         )
         .returning({ task: proactiveSchedules.task }),
     );
+    const removedReflections = db.$with("removed_reflections").as(
+      db
+        .delete(memberReflections)
+        .where(
+          and(
+            eq(memberReflections.orgId, args.orgId),
+            eq(memberReflections.userId, args.userId),
+          ),
+        )
+        .returning({ userId: memberReflections.userId }),
+    );
     await db
-      .with(removed, removedSchedules)
+      .with(removed, removedSchedules, removedReflections)
       .update(workflowAutomations)
       .set({
         enabled: false,

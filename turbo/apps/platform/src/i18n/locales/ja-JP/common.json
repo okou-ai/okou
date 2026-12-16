@@ -1332,7 +1332,8 @@
       "homeCard": {
         "completeDescription": "時間を割く価値のあることがあれば、Okou が次の一件をここに届けます。",
         "completeTitle": "すべて確認しました",
-        "feedback": "提案への操作"
+        "feedback": "提案への操作",
+        "reflection": "Okou から見たあなた"
       },
       "label": "提案",
       "later": "あとで",
