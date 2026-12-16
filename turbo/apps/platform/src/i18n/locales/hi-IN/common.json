@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "अवतार",
+      "backgroundOnly": "सिर्फ़ बैकग्राउंड",
       "fullPreview": "{{title}} वेबसाइट पूर्ण पूर्वावलोकन",
       "htmlPreview": "{{title}} HTML पूर्वावलोकन",
       "importDeck": "अपना डेक इंपोर्ट करें",
@@ -510,6 +511,7 @@
       "previousSlide": "पिछली स्लाइड का पूर्वावलोकन करें",
       "selectStyle": "शैली {{style}} चुनें",
       "selectTemplate": "टेम्पलेट {{title}} चुनें",
+      "showContent": "कॉन्टेंट दिखाएँ",
       "singleAccent": "एकल-उच्चारण",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} स्लाइड पूर्वावलोकन",
@@ -590,7 +592,8 @@
       "permissionChanged": "अनुमति अपडेट की गई",
       "requestCompleted": "कनेक्टर अनुरोध पूरा हुआ",
       "sessionEnded": "रिमोट सत्र समाप्त हुआ",
-      "sessionStarted": "रिमोट सत्र शुरू हुआ"
+      "sessionStarted": "रिमोट सत्र शुरू हुआ",
+      "verificationChecked": "पहचान की जाँच"
     },
     "actors": {
       "system": "सिस्टम",
@@ -607,7 +610,7 @@
       "yesterday": "कल, {{date}}"
     },
     "deletedMarker": "हटाया गया",
-    "description": "कनेक्टर अनुमतियाँ, खाते और डिवाइस जिन्हें आपने एक्सेस दिया है। इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
+    "description": "इस वर्कस्पेस में आपकी पहचान की जाँच, कनेक्टर की अनुमतियाँ, खाते और डिवाइस ऐक्सेस।",
     "detail": {
       "access": "पहुँच",
       "accessAllowed": "अनुमत",
@@ -652,7 +655,9 @@
       "permissionGranted": "अनुमति दी गई",
       "permissionsGranted": "{{total}} अनुमतियाँ दी गईं",
       "requestBlocked": "कनेक्टर अनुरोध अवरुद्ध",
-      "requestFailed": "कनेक्टर अनुरोध विफल"
+      "requestFailed": "कनेक्टर अनुरोध विफल",
+      "verificationRequired": "सत्यापन ज़रूरी है",
+      "verified": "पहचान सत्यापित हुई"
     },
     "fallbacks": {
       "connector": "कनेक्टर",
@@ -704,12 +709,27 @@
       "last30Days": "पिछले 30 दिन",
       "last7Days": "पिछले 7 दिन"
     },
-    "title": "एक्सेस इतिहास",
+    "title": "ऑडिट लॉग",
     "upgrade": {
       "action": "Team पर अपग्रेड करें",
       "description": "आपके प्लान में सिर्फ़ हाल के 3 इवेंट दिखते हैं।",
       "memberHint": "वर्कस्पेस एडमिन से Team पर अपग्रेड करने के लिए कहें।",
-      "title": "पूरा एक्सेस इतिहास देखें"
+      "title": "सभी ऑडिट लॉग देखें"
+    },
+    "verification": {
+      "accountAccess": "खाते का ऐक्सेस",
+      "bankingGrant": "बैंकिंग अनुमति",
+      "cliApproval": "CLI डिवाइस की मंज़ूरी",
+      "connectionApproval": "कनेक्शन की मंज़ूरी",
+      "connectorAuthorization": "कनेक्टर की मंज़ूरी",
+      "connectorPermissions": "कनेक्टर की अनुमतियाँ",
+      "deviceAccess": "डिवाइस ऐक्सेस",
+      "deviceSharing": "डिवाइस शेयर करना",
+      "disableVerification": "पहचान का सत्यापन बंद करना",
+      "oauthConsent": "OAuth सहमति पेज",
+      "remoteDesktop": "रिमोट डेस्कटॉप",
+      "serviceAccess": "डिवाइस सेवा का ऐक्सेस",
+      "terminal": "टर्मिनल"
     }
   },
   "auth": {
@@ -2407,6 +2427,9 @@
       "unsupported": "मैन्युअल रीसेट समर्थित नहीं है; उपयोग अपने आप पुनः उपलब्ध होगा।"
     },
     "taskChips": {
+      "colorPlay": "रंगों का खेल",
+      "inMotion": "गतिमान दृश्य",
+      "motionBadge": "गतिमान",
       "presentationTemplates": "प्रस्तुति टेम्पलेट",
       "removeTask": "{{task}} हटाएँ",
       "shelf": {
@@ -2416,6 +2439,7 @@
         "previousPage": "पिछला पृष्ठ",
         "website": "वेबसाइट टेम्पलेट"
       },
+      "signatureStyles": "चुनिंदा शैलियाँ",
       "tasks": {
         "document": "दस्तावेज़",
         "image": "चित्र",

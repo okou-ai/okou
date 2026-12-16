@@ -1,3 +1,4 @@
+import { useAttachmentLink } from "./attachment-link.ts";
 import type { TFunction } from "i18next";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { AttachmentPreviewSignals } from "../../signals/attachment-resource-url.ts";
@@ -453,11 +454,13 @@ function HtmlSitePreviewViewport({
 }
 
 function FileThumbnailPreview({
+  url,
   onPreview,
   previewSupported = true,
   filename,
   contentType,
 }: {
+  url: string;
   onPreview: () => void;
   previewSupported?: boolean;
   filename: string;
@@ -466,49 +469,65 @@ function FileThumbnailPreview({
   const { t } = useTranslation();
   const accentClass = getFilePreviewAccentClass(filename, contentType);
 
-  return (
+  const download = useAttachmentLink(
+    previewSupported ? null : { url, filename, contentType },
+  );
+  const props = {
+    "data-testid": "attachment-preview-file",
+    "aria-label": previewSupported
+      ? t(
+          ($) => {
+            return $.chat.attachments.previewFile;
+          },
+          { filename },
+        )
+      : t(
+          ($) => {
+            return $.artifacts.attachments.download;
+          },
+          { filename },
+        ),
+    className:
+      "group/doc-preview inline-flex w-fit self-start align-top text-left",
+  };
+  const artwork = (
+    <AttachmentCardArtwork
+      accentClass={accentClass}
+      actionIcon={previewSupported ? <Eye size={10} /> : <Download size={10} />}
+      actionLabel={
+        previewSupported
+          ? t(($) => {
+              return $.artifacts.preview.badge;
+            })
+          : t(($) => {
+              return $.artifacts.actions.download;
+            })
+      }
+      contentType={contentType}
+      filename={filename}
+      iconTestId="attachment-preview-file-icon"
+    />
+  );
+  return download ? (
+    <a
+      {...props}
+      href={download.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={download.onClick}
+    >
+      {artwork}
+    </a>
+  ) : (
     <button
+      {...props}
       type="button"
       onClick={(event) => {
         event.currentTarget.blur();
         onPreview();
       }}
-      data-testid="attachment-preview-file"
-      aria-label={
-        previewSupported
-          ? t(
-              ($) => {
-                return $.chat.attachments.previewFile;
-              },
-              { filename },
-            )
-          : t(
-              ($) => {
-                return $.artifacts.attachments.download;
-              },
-              { filename },
-            )
-      }
-      className="group/doc-preview inline-flex w-fit self-start align-top text-left"
     >
-      <AttachmentCardArtwork
-        accentClass={accentClass}
-        actionIcon={
-          previewSupported ? <Eye size={10} /> : <Download size={10} />
-        }
-        actionLabel={
-          previewSupported
-            ? t(($) => {
-                return $.artifacts.preview.badge;
-              })
-            : t(($) => {
-                return $.artifacts.actions.download;
-              })
-        }
-        contentType={contentType}
-        filename={filename}
-        iconTestId="attachment-preview-file-icon"
-      />
+      {artwork}
     </button>
   );
 }
@@ -711,6 +730,7 @@ export function AttachmentPreview({
     case "file": {
       return (
         <FileThumbnailPreview
+          url={attachment.url}
           filename={attachment.filename}
           contentType={attachment.contentType}
           onPreview={onPreviewFile}

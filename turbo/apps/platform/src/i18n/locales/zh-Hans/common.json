@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "虚拟形象",
+      "backgroundOnly": "只看背景",
       "fullPreview": "{{title}} 网站完整预览",
       "htmlPreview": "{{title}} HTML 预览",
       "importDeck": "导入你自己的演示文稿",
@@ -509,6 +510,7 @@
       "previousSlide": "预览上一页",
       "selectStyle": "选择风格 {{style}}",
       "selectTemplate": "选择模板 {{title}}",
+      "showContent": "显示内容",
       "singleAccent": "单一口音",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} 幻灯片预览",
@@ -589,7 +591,8 @@
       "permissionChanged": "已更新操作权限",
       "requestCompleted": "连接器请求已完成",
       "sessionEnded": "已结束远程会话",
-      "sessionStarted": "已开始远程会话"
+      "sessionStarted": "已开始远程会话",
+      "verificationChecked": "身份验证"
     },
     "actors": {
       "system": "系统",
@@ -606,7 +609,7 @@
       "yesterday": "昨天，{{date}}"
     },
     "deletedMarker": "已删除",
-    "description": "你授予过访问权限的连接器、账号和设备。仅显示你在当前工作区中的活动。",
+    "description": "你在此工作区的身份验证、连接器权限、账号和设备访问记录。",
     "detail": {
       "access": "访问状态",
       "accessAllowed": "已允许",
@@ -651,7 +654,9 @@
       "permissionGranted": "已授予权限",
       "permissionsGranted": "已授予 {{total}} 项权限",
       "requestBlocked": "连接器请求被拒绝",
-      "requestFailed": "连接器请求失败"
+      "requestFailed": "连接器请求失败",
+      "verificationRequired": "需要身份验证",
+      "verified": "身份验证已通过"
     },
     "fallbacks": {
       "connector": "连接器",
@@ -703,12 +708,27 @@
       "last30Days": "过去 30 天",
       "last7Days": "过去 7 天"
     },
-    "title": "授权记录",
+    "title": "审计日志",
     "upgrade": {
       "action": "升级到 Team",
       "description": "当前套餐仅显示最近 3 条记录。",
       "memberHint": "请联系工作区管理员升级到 Team。",
-      "title": "查看完整授权记录"
+      "title": "查看全部审计日志"
+    },
+    "verification": {
+      "accountAccess": "账号访问",
+      "bankingGrant": "银行授权",
+      "cliApproval": "CLI 设备审批",
+      "connectionApproval": "连接审批",
+      "connectorAuthorization": "连接器授权",
+      "connectorPermissions": "连接器权限",
+      "deviceAccess": "设备访问",
+      "deviceSharing": "设备共享",
+      "disableVerification": "关闭身份验证",
+      "oauthConsent": "OAuth 同意页",
+      "remoteDesktop": "远程桌面",
+      "serviceAccess": "设备服务访问",
+      "terminal": "终端"
     }
   },
   "auth": {
@@ -2384,6 +2404,9 @@
       "unsupported": "不支持手动重置；用量将自然恢复。"
     },
     "taskChips": {
+      "colorPlay": "随心换色",
+      "inMotion": "流动光影",
+      "motionBadge": "动态",
       "presentationTemplates": "演示文稿模板",
       "removeTask": "移除{{task}}",
       "shelf": {
@@ -2393,6 +2416,7 @@
         "previousPage": "上一页",
         "website": "网站模板"
       },
+      "signatureStyles": "风格精选",
       "tasks": {
         "document": "文档",
         "image": "图片",

@@ -1,5 +1,5 @@
 {
-  "id": "eeae7d91-d2fb-45b6-83f1-02fa4cf74272",
+  "id": "aed443a7-a655-49a4-a718-5f4120c7a1e8",
   "prevId": "a063a77a-c015-46a3-b6be-6ee9678c3d21",
   "version": "7",
   "dialect": "postgresql",
@@ -2767,7 +2767,7 @@
       "checkConstraints": {
         "chk_audit_events_type": {
           "name": "chk_audit_events_type",
-          "value": "\"audit_events\".\"type\" IN ('connector', 'remote_device')"
+          "value": "\"audit_events\".\"type\" IN ('connector', 'remote_device', 'security')"
         },
         "chk_audit_events_outcome": {
           "name": "chk_audit_events_outcome",
@@ -8366,6 +8366,24 @@
         },
         "source_schedule_run_id": {
           "name": "source_schedule_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "framework": {
+          "name": "framework",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "framework_session_id": {
+          "name": "framework_session_id",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "framework_session_run_id": {
+          "name": "framework_session_run_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
