@@ -260,10 +260,10 @@ internal class ConnectorPolicyApprovalStore(
             Phase.Reading,
             Phase.Applying -> return
         }
-        book.launchRead(id, entry, ::load)
+        book.launchRead(id, entry) { load(id, it) }
     }
 
-    private suspend fun load(entry: Entry): Entry {
+    private suspend fun load(id: String, entry: Entry): Entry {
         val review =
             when (val action = entry.action) {
                 is MemberApproval -> {
@@ -278,7 +278,11 @@ internal class ConnectorPolicyApprovalStore(
                 }
                 is Permissions ->
                     loadPermissions(action.items)?.let {
-                        val updated = entry.withPermissions(it.withActiveGrants(clock.now()))
+                        val current = entries.value[id] ?: entry
+                        val updated =
+                            entry
+                                .withChosenDuration(current.chosenDuration)
+                                .withPermissions(it.withActiveGrants(clock.now()))
                         // A read can confirm the last group of a previously partial save.
                         if (!updated.needsPolicyChange) {
                             updated.withDuration(null).withChosenDuration(null)
@@ -286,7 +290,7 @@ internal class ConnectorPolicyApprovalStore(
                             updated
                         }
                     }
-            } ?: return entry.copy(phase = Phase.Unavailable)
+            } ?: return entry.withChosenDuration(null).copy(phase = Phase.Unavailable)
         return review.copy(
             phase =
                 when {

@@ -640,4 +640,78 @@ class ConnectorPolicyApprovalStoreTest {
                 }
             }
         }
+
+    @Test
+    fun clearChosenDurationDuringInFlightReadIsNotResurrectedByReadResult() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                    val id = "30000000-0000-4000-8000-000000000038"
+                    val request =
+                        ConnectorConversationRequest(
+                            CHAT_PERSONAL,
+                            null,
+                            ConnectorConversationAction.Permissions(
+                                listOf(calendar),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = false,
+                            ),
+                        )
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            {},
+                            { throw it },
+                            backgroundScope,
+                        )
+                    policy.activate(id, request)
+                    policy.entries.first { it[id]?.phase == Phase.Ready }
+
+                    // Dismissing while a refresh read succeeds must not resurrect chosenDuration.
+                    policy.selectDuration(id, PermissionDuration.Week)
+                    val successStarted = CountDownLatch(1)
+                    val successGate = CountDownLatch(1)
+                    fixture.firewallCatalogStarted = successStarted
+                    fixture.firewallCatalogGate = successGate
+                    try {
+                        policy.onChatChanges(ChatChanges(connectorPermissions = true))
+                        withContext(Dispatchers.IO) {
+                            assertTrue(successStarted.await(5, TimeUnit.SECONDS))
+                        }
+                        assertEquals(Phase.Reading, policy.entries.value[id]?.phase)
+                        policy.clearChosenDuration(id)
+                        assertNull(policy.entries.value[id]?.chosenDuration)
+                    } finally {
+                        successGate.countDown()
+                    }
+                    val ready = policy.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+                    assertNull(ready.chosenDuration)
+
+                    // Dismissing while a refresh read fails must not resurrect chosenDuration.
+                    policy.selectDuration(id, PermissionDuration.Day)
+                    val failStarted = CountDownLatch(1)
+                    val failGate = CountDownLatch(1)
+                    fixture.firewallCatalogStarted = failStarted
+                    fixture.firewallCatalogGate = failGate
+                    fixture.failPermissionReads = true
+                    try {
+                        policy.onChatChanges(ChatChanges(connectorPermissions = true))
+                        withContext(Dispatchers.IO) {
+                            assertTrue(failStarted.await(5, TimeUnit.SECONDS))
+                        }
+                        assertEquals(Phase.Reading, policy.entries.value[id]?.phase)
+                        policy.clearChosenDuration(id)
+                        assertNull(policy.entries.value[id]?.chosenDuration)
+                    } finally {
+                        failGate.countDown()
+                    }
+                    val failed =
+                        policy.entries.first { it[id]?.phase == Phase.ReadFailed }.getValue(id)
+                    assertNull(failed.chosenDuration)
+                }
+            }
+        }
 }
