@@ -486,19 +486,24 @@ class ArtifactMarkdownHtmlPreviewTest {
             assertEquals(listOf(images.readyReference), images.references.toList())
 
             // Resuming an html-preview-only report marks its document image scope for
-            // revalidation, so the next preview mount rechecks authorization.
+            // revalidation, so returning from STARTED to RESUMED rechecks authorization.
             compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
-            compose.waitForIdle()
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
             compose.waitForIdle()
             compose.runOnIdle { shown.value = false }
             compose.waitForIdle()
             compose.runOnIdle { shown.value = true }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                images.references.count { it == images.readyReference } >= 2
-            }
+            compose.waitForIdle()
+            compose.onAllNodesWithTag("conversation_html_preview").assertCountEquals(0)
+            assertEquals(listOf(images.readyReference), images.references.toList())
+
+            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
             compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    images.references.count { it == images.readyReference } >= 2
+                }
+            }
 
             // Linked Markdown artifacts opened in the single-level overlay also render
             // html-preview.
@@ -628,9 +633,11 @@ class ArtifactMarkdownHtmlPreviewTest {
             }
             compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
             compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                model.previewStore.documentOverlay == null &&
-                    model.previewStore.documentReturn == null
+                compose.runOnIdle {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.previewStore.documentOverlay == null &&
+                        model.previewStore.documentReturn == null
+                }
             }
             compose.onNodeWithText(viewCodeLabel).assertIsFocused()
         }
