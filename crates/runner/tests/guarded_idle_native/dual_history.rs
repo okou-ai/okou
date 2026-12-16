@@ -34,7 +34,7 @@ struct History {
     generation: RunId,
     id: SandboxId,
     backing: String,
-    thread: String,
+    thread: uuid::Uuid,
     bytes: Vec<u8>,
     private: Vec<RunId>,
 }
@@ -120,7 +120,7 @@ pub async fn exercise(setup: Setup<'_>) -> TestResult<()> {
         if prepared.sandbox.park().await? != SandboxParkOutcome::Reusable { return Err(failure("dual original failed to park")); }
         let cache_key = prepared.home.cache_key().ok_or_else(|| failure("dual original entry key missing"))?.to_owned();
         let history = History { original, generation: original, id, backing: backing.identity().generation().to_string(),
-            thread: original_fixture.session()?.0, bytes: prepared.history.clone(), private: vec![original] };
+            thread: prepared.thread, bytes: prepared.history.clone(), private: vec![original] };
         proof.dual_history_witness("original_prepared", json!({
             "run_id":original,"sandbox_id":id,"backing_generation":history.backing,"thread_id":history.thread,
             "history_hex":hex::encode(&history.bytes),"cache_key":cache_key,"reuse_key":key,
@@ -289,7 +289,7 @@ impl Histories {
             let backing = prepared.sandbox.backing_process().ok_or_else(||failure("dual incoming backing missing"))?;
             if prepared.sandbox.park().await? != SandboxParkOutcome::Reusable {return Err(failure("dual incoming failed to park"));}
             let history = History {original:run,generation:run,id,backing:backing.identity().generation().to_string(),
-                thread:self.incoming_fixture.session()?.0,bytes:prepared.history.clone(),private:vec![run]};
+                thread:prepared.thread,bytes:prepared.history.clone(),private:vec![run]};
             if history.thread==self.original.thread || history.bytes==self.original.bytes {return Err(failure("dual histories are not independent"));}
             self.proof.dual_history_witness("incoming_prepared",json!({
                 "run_id":run,"sandbox_id":id,"backing_generation":history.backing,"thread_id":history.thread,
@@ -424,7 +424,7 @@ impl Histories {
             self.verify_payload(&*prepared.sandbox,previous).await?;
             let backing=prepared.sandbox.backing_process().ok_or_else(||failure("dual reused backing missing"))?;
             if backing.identity().generation().to_string()!=previous.backing || prepared.home.cache_key()!=Some(self.cache_key.as_str())
-                || self.incoming_fixture.session()?.0!=previous.thread || prepared.history.len()<=previous.bytes.len() {
+                || prepared.thread!=previous.thread || prepared.history.len()<=previous.bytes.len() {
                 return Err(failure("dual continuation changed physical owner/cache/thread or lost history"));
             }
             let private=quote_shell_arg(&fixture::runtime_dir(run)?);
@@ -451,7 +451,7 @@ impl Histories {
             generation: run,
             id: previous.id,
             backing: previous.backing.clone(),
-            thread: previous.thread.clone(),
+            thread: previous.thread,
             bytes: prepared.history.clone(),
             private: vec![previous.original, run],
         };

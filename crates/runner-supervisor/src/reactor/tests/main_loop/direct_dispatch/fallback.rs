@@ -286,10 +286,7 @@ async fn assert_fallback(available: Available) {
     };
     Arc::get_mut(&mut config.exec_config).unwrap().home_cache = Some(cache.clone());
     let cache_dir = config.paths.home.home_image_cache_dir();
-    let producer = (!without_live_producer).then(|| {
-        env.active_runs
-            .register(source, Some(key.into()), "vm0/default".into())
-    });
+    let producer = (!without_live_producer).then(|| finalizing_producer(&env, source, key));
     let retained = if matches!(available, Available::Retained) {
         Some(
             seed_idle_pool_with_overrides(

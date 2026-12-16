@@ -80,7 +80,7 @@ const CANONICAL_CLAUDE_PROJECT_NAME = CANONICAL_WORKING_DIR.replace(
   "",
 ).replace(/\//g, "-");
 export const MEMBER_MEMORY_DIR = `${CANONICAL_GUEST_HOME_DIR}/.agents/memory`;
-// Legacy prompt paths remain valid on draining Runners.
+// Chat history export excludes the shared root, the Codex alias and historical Memory roots.
 export const CANONICAL_CLAUDE_MEMORY_MOUNT_PATH = `${CANONICAL_CLAUDE_CONFIG_DIR}/projects/-${CANONICAL_CLAUDE_PROJECT_NAME}/memory`;
 export const CANONICAL_CODEX_MEMORY_MOUNT_PATH = `${CANONICAL_CODEX_HOME_DIR}/memories`;
 export const CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH = `${CANONICAL_GUEST_HOME_DIR}/.gemini/memory`;

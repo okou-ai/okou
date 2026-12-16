@@ -15,6 +15,22 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+fn finalizing_producer(
+    env: &MockRunEnv,
+    source: RunId,
+    reuse_key: &str,
+) -> runner_lifecycle::active_runs::ActiveRunGuard {
+    let guard = env
+        .active_runs
+        .register(source, Some(reuse_key.into()), "vm0/default".into());
+    assert!(
+        guard
+            .reuse_publisher()
+            .mark_finalizing(std::time::Instant::now())
+    );
+    guard
+}
+
 /// A reporting/control provider with no local discovery capability.
 struct SuppliedProvider(Arc<dyn JobProvider>, Option<StartLoopTestGate>);
 
@@ -251,13 +267,8 @@ async fn assert_supplied_panic(point: OuterJobPanicPoint) {
     config.test_hooks.outer_job_panic = Some(point);
     config.provider.provider = Arc::new(SuppliedProvider(config.provider.provider.clone(), None));
     let source = RunId::new_v4();
-    let producer = (point == OuterJobPanicPoint::AcceptedWithoutSandbox).then(|| {
-        env.active_runs.register(
-            source,
-            Some("thread:finalizing-panic".into()),
-            "vm0/default".into(),
-        )
-    });
+    let producer = (point == OuterJobPanicPoint::AcceptedWithoutSandbox)
+        .then(|| finalizing_producer(&env, source, "thread:finalizing-panic"));
     let budget = config.capacity.budget.clone();
     let peer = super::startup::configure_public_ingress(&mut config).await;
     let identity = config.runner.identity;

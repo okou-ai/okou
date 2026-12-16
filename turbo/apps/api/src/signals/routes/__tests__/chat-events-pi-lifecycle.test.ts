@@ -68,7 +68,6 @@ import {
   readThreadModelUsage,
 } from "./helpers/public-thread-usage";
 
-
 /** Auto's OpenRouter preset: the Run's Pi model and its usage billing key. */
 const AUTO_PRESET = "@preset/okou-1-0";
 

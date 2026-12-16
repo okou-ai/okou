@@ -17,9 +17,7 @@ async fn dropped_reactor_recovers_supplied_finalizing_result_without_dispatch() 
     ));
     let reuse_key = "thread:dropped-supplied-finalizing";
     let source = RunId::new_v4();
-    let predecessor =
-        env.active_runs
-            .register(source, Some(reuse_key.into()), "vm0/default".into());
+    let predecessor = finalizing_producer(&env, source, reuse_key);
     let peer = super::super::startup::configure_public_ingress(&mut config).await;
     let identity = config.runner.identity;
     let socket = config
@@ -100,11 +98,7 @@ async fn cancelled_finalizing_handoff_flushes_outcome_without_executor() {
         mock_run_config_with_api_url(test_profiles(), 2, 4096, 1, &server.base_url());
     let reuse_key = "thread:cancelled-finalizing-handoff-telemetry";
     let predecessor_run_id = RunId::new_v4();
-    let predecessor_guard = env.active_runs.register(
-        predecessor_run_id,
-        Some(reuse_key.to_owned()),
-        "vm0/default".into(),
-    );
+    let predecessor_guard = finalizing_producer(&env, predecessor_run_id, reuse_key);
     config.provider.provider = Arc::new(SuppliedProvider(config.provider.provider.clone(), None));
     let peer = super::super::startup::configure_public_ingress(&mut config).await;
     let identity = config.runner.identity;
@@ -198,11 +192,7 @@ async fn assert_finalizing_activation_failure_retains_lease_until_completion(dir
     let budget = Arc::clone(&config.capacity.budget);
     let reuse_key = "thread:finalizing-failure-completion";
     let predecessor_run_id = RunId::new_v4();
-    let predecessor = env.active_runs.register(
-        predecessor_run_id,
-        Some(reuse_key.to_owned()),
-        "vm0/default".into(),
-    );
+    let predecessor = finalizing_producer(&env, predecessor_run_id, reuse_key);
     let publisher = predecessor.reuse_publisher();
     let lease = ResourceBudget::try_reserve_lease(&budget, 2, 4096).unwrap();
     let factory: Arc<Box<dyn sandbox::SandboxFactory>> = Arc::new(Box::new(
