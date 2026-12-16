@@ -148,6 +148,9 @@ export function ImageModelPicker({
   };
   const current =
     preferred && isRestricted(preferred) ? DEFAULT_IMAGE_MODEL : preferred;
+  const valueLabel = composer?.off
+    ? offLabel
+    : current && imageModelLabel(current);
   const options = imageModelPickerOptions(current);
   const unavailable =
     disabled || current === null || billing.state !== "hasData";
@@ -215,21 +218,14 @@ export function ImageModelPicker({
           }
         >
           <SelectValue>
-            {composer?.off
-              ? offLabel
-              : current &&
-                (composer ? (
-                  // Beside the actions a long name ends in an ellipsis at the
-                  // character, so it fills the room the line leaves. Its own
-                  // block carries the ellipsis, independent of how an engine
-                  // treats the clamped value box. Inline at the width rule, the
-                  // value clamps as before.
-                  <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
-                    {imageModelLabel(current)}
-                  </span>
-                ) : (
-                  imageModelLabel(current)
-                ))}
+            {composer ? (
+              // Give long names their own ellipsis in the narrow footer.
+              <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
+                {valueLabel}
+              </span>
+            ) : (
+              valueLabel
+            )}
           </SelectValue>
         </SelectTrigger>
         <SelectContent
