@@ -38,21 +38,22 @@ export function installArtifactStorageHttp(
   });
   const objects = new Map<string, { bytes: ArrayBuffer; headers: Headers }>();
   const puts: { key: string; body: string }[] = [];
-  function read(request: Request) {
-    const object = objects.get(
-      decodeURIComponent(new URL(request.url).pathname),
-    );
+  const headPaths: string[] = [];
+  function read(method: "HEAD" | "GET", pathname: string) {
+    if (method === "HEAD") {
+      headPaths.push(pathname);
+    }
+    const object = objects.get(decodeURIComponent(pathname));
     if (!object) {
-      return request.method === "HEAD"
+      return method === "HEAD"
         ? new HttpResponse(null, { status: 404 })
         : HttpResponse.xml("<Error><Code>NoSuchKey</Code></Error>", {
             status: 404,
           });
     }
-    return new HttpResponse(
-      request.method === "HEAD" ? null : object.bytes.slice(0),
-      { headers: object.headers },
-    );
+    return new HttpResponse(method === "HEAD" ? null : object.bytes.slice(0), {
+      headers: object.headers,
+    });
   }
   server.use(
     http.all(`${endpoint}/*`, async ({ request }) => {
@@ -64,7 +65,7 @@ export function installArtifactStorageHttp(
         return new HttpResponse(null, { status: 403 });
       }
       if (request.method === "HEAD" || request.method === "GET") {
-        return read(request);
+        return read(request.method, url.pathname);
       }
       if (request.method === "POST" && url.searchParams.has("delete")) {
         const body = parseDocument(await request.text(), { xmlMode: true });
@@ -122,5 +123,5 @@ export function installArtifactStorageHttp(
       return new HttpResponse(null, { headers: { etag } });
     }),
   );
-  return { endpoint, puts };
+  return { endpoint, puts, headPaths };
 }

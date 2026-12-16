@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { HeadObjectCommand } from "@aws-sdk/client-s3";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
 import { readTemplateGuidanceBundle } from "@okouai/core/template-guidance-bundle";
@@ -9,6 +8,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { userTemplatesRoutes } from "../user-templates";
 import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import {
   createChatEventsFixture,
@@ -628,21 +628,26 @@ describe("chat enqueue preparation receipts", () => {
     const thread = await chat.createThread(actor, {
       model: "claude-fable-5-1",
     });
+    const { headPaths } = installArtifactStorageHttp(context);
+    const bytes = Buffer.from("pending note");
     const pendingUpload = await chat.prepareUpload(actor, {
       filename: "pending-note.txt",
       contentType: "text/plain",
-      size: 12,
+      size: bytes.byteLength,
     });
-    const previousS3Send = context.mocks.s3.send.getMockImplementation();
-    context.mocks.s3.send.mockImplementation((command: unknown) => {
-      if (command instanceof HeadObjectCommand) {
-        return Promise.resolve({
-          ContentLength: 12,
-          ContentType: "text/plain",
-        });
-      }
-      return previousS3Send?.(command) ?? Promise.resolve({});
+    if (!("uploadUrl" in pendingUpload)) {
+      throw new Error("Expected a single-part upload");
+    }
+    const uploaded = await fetch(pendingUpload.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "content-type": pendingUpload.contentType,
+        ...pendingUpload.uploadHeaders,
+      },
+      body: bytes,
     });
+    expect(uploaded.status).toBe(200);
+    // Skip upload completion so the send must verify the stored object.
 
     const userMessage: UserMessageInputDocument = {
       version: 1,
@@ -656,15 +661,20 @@ describe("chat enqueue preparation receipts", () => {
         { type: "text", text: "inspect pending attachment" },
       ],
     };
+    const headCountBeforeSend = headPaths.length;
     const sent = await sendChatRun(actor, {
       threadId: thread.id,
       model: "claude-fable-5-1",
       prompt: "inspect pending attachment",
       userMessage,
     });
+    expect(headPaths.slice(headCountBeforeSend)).toStrictEqual([
+      new URL(pendingUpload.uploadUrl).pathname,
+    ]);
     const execution = await runExecution(sent.runId);
     expect(execution.execution.secretConnectorMap?.OPENAI_TOKEN).toBe("openai");
     expect(execution.execution.prompt).toContain("pending-note.txt");
+    expect(execution.execution.prompt).toContain(`[ID] ${pendingUpload.id}`);
 
     await cancelChatRun(actor, sent.runId, execution.sandboxHeaders);
   });
