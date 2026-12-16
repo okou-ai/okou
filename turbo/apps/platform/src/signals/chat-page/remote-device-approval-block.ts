@@ -27,10 +27,7 @@ import {
   remoteDeviceDirectory$,
   subscribeRemoteDevicesChanged$,
 } from "../remote-devices.ts";
-import {
-  chatActionCallbackFromUrl,
-  runChatActionCallback$,
-} from "./action-callback.ts";
+import { runChatActionCallback$ } from "./action-callback.ts";
 import {
   chatActionIdMatches,
   type ChatActionContext,
@@ -62,12 +59,17 @@ export function parseRemoteDeviceApprovalUrl(
     return { status: "unrelated" };
   }
   const parsed = parseApprovalParams(url.searchParams);
-  const callback = context ? chatActionCallbackFromUrl(url, context) : null;
+  const callbackPrompt = url.searchParams.get("callbackPrompt");
+  const legacyThreadIds = url.searchParams.getAll("threadId");
   if (
     !context ||
     !chatActionIdMatches(threadId, context.threadId) ||
     !parsed ||
-    !callback
+    callbackPrompt?.trim() === "" ||
+    legacyThreadIds.length > 1 ||
+    (legacyThreadIds[0] !== undefined &&
+      (callbackPrompt === null ||
+        !chatActionIdMatches(legacyThreadIds[0], context.threadId)))
   ) {
     return { status: "invalid", originalUrl: value };
   }
@@ -77,7 +79,7 @@ export function parseRemoteDeviceApprovalUrl(
       ...parsed,
       originalUrl: value,
       threadId: context.threadId,
-      callbackPrompt: callback.callbackPrompt,
+      callbackPrompt,
     },
   };
 }

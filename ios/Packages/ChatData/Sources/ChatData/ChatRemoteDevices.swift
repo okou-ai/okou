@@ -199,12 +199,15 @@ public struct ChatRemoteDeviceApprovalAction: Hashable, Sendable {
       !reason.isEmpty, reason.utf16.count <= 500
     else { return nil }
     let callback = query("callbackPrompt")
-    if let callback {
-      guard !callback.trimmingCharacters(in: .ecmaScriptWhitespace).isEmpty,
-        query("threadId").flatMap(UUID.init(uuidString:)) == originThreadID
+    if queries.contains(where: { $0.name == "callbackPrompt" }) {
+      guard let callback, !callback.trimmingCharacters(in: .ecmaScriptWhitespace).isEmpty
       else { return nil }
-    } else if query("threadId") != nil {
-      return nil
+    }
+    let legacyThreadIDs = queries.filter { $0.name == "threadId" }
+    if let claim = legacyThreadIDs.first {
+      guard callback != nil, legacyThreadIDs.count == 1,
+        claim.value.flatMap(UUID.init(uuidString:)) == originThreadID
+      else { return nil }
     }
     return Self(
       id: actionID, deviceID: deviceID, threadID: originThreadID, reason: reason,

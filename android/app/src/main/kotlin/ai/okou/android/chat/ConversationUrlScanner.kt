@@ -387,12 +387,17 @@ private fun isValidConnectorSlug(value: String?): Boolean =
         value.length in 1..MaxConnectorSlugLength &&
         connectorSlugPattern.matches(value)
 
-private fun isValidOptionalCallback(url: HttpUrl, context: ConversationActionContext): Boolean {
+private fun isValidOptionalCallback(
+    url: HttpUrl,
+    context: ConversationActionContext,
+    pathThreadId: String? = null,
+): Boolean {
     if ("callbackPrompt" !in url.queryParameterNames && "threadId" !in url.queryParameterNames) {
         return true
     }
     val callbackPrompt = url.queryParameter("callbackPrompt")
-    val threadId = url.queryParameter("threadId")
+    val threadId =
+        if ("threadId" in url.queryParameterNames) url.queryParameter("threadId") else pathThreadId
     return callbackPrompt != null &&
         callbackPrompt.isNotBlank() &&
         threadId != null &&
@@ -595,7 +600,7 @@ internal fun classifyConversationActionUrl(
                 isStrictUuid(deviceId) &&
                 isStrictUuid(actionId) &&
                 reason.length in 1..MaxReasonLength &&
-                isValidOptionalCallback(searchUrl, context)
+                isValidOptionalCallback(searchUrl, context, pathThreadId = threadId)
         if (!valid) return invalid
         return ConversationActionBlock.RemoteDevice(
             value,
