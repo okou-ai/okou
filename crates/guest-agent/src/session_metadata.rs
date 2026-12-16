@@ -23,7 +23,8 @@ pub(crate) fn pi_session_file_name(file: &Path) -> Option<&OsStr> {
     let name = file.file_name()?;
     (name.len() <= 255
         && file.extension() == Some(OsStr::new("jsonl"))
-        && file.as_os_str() == Path::new(CANONICAL_PI_SESSION_DIR).join(name))
+        // Path equality ignores a trailing slash or `/.`, both of which require a directory.
+        && file.as_os_str() == Path::new(CANONICAL_PI_SESSION_DIR).join(name).as_os_str())
     .then_some(name)
 }
 

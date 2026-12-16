@@ -63,8 +63,9 @@ file. Follow only the declared `forked_from_id` chain. An absent `history_mode` 
 `legacy`. Accept `legacy` and `paginated`, and reject an unknown mode or a
 non-null `history_base` that would require a separate history file.
 
-For Pi, use the SDK's exact file and check its first nonblank record
-regardless of the SDK's discovery window. The SDK assigns links when
+For Pi, require the exact path reported by the SDK. Reject extra separators
+and `.` or `..` components. Check the first nonblank record regardless of
+the SDK's discovery window. The SDK assigns links when
 migrating v1. In v2 and v3 each entry needs a
 unique nonempty ID and a string or null `parentId`. Forward references and
 missing targets are valid. Reject cycles in any branch and unsupported

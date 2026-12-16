@@ -414,6 +414,35 @@ fn claude_and_pi_use_the_observed_project_file_and_native_id() {
 }
 
 #[test]
+fn pi_requires_the_exact_reported_file() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    write(
+        &home,
+        PI,
+        br#"{"type":"session","id":"native","version":3}"#,
+    );
+    let path = format!("/home/user/{PI}");
+    for file in [
+        format!("{path}/"),
+        format!("{path}/."),
+        format!("/home/user/./{PI}"),
+        format!("/home/user//{PI}"),
+    ] {
+        let metadata = SessionMetadataStore::default();
+        metadata.capture_pi("correlation", "native", &file);
+        assert!(metadata.captured().is_none());
+
+        let source = SessionSource::Pi {
+            id: "native".into(),
+            file: file.into(),
+        };
+        assert!(source.copy_to(home.path(), out.path()).is_err());
+    }
+    assert_eq!(out.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
 fn pi_copy_matches_the_runtime_history_fixtures() {
     #[derive(serde::Deserialize)]
     struct History {
