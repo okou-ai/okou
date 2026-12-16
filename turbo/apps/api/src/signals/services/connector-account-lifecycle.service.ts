@@ -1,3 +1,4 @@
+import { publishCustomConnectorChanged } from "./connector-client-invalidation.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { Buffer } from "node:buffer";
@@ -850,6 +851,12 @@ export const renameConnectorAccount$ = command(
         auditEventId:
           connectorAccountAuditSql("account.renamed").as("audit_event_id"),
       });
+    if (updated && args.target.kind === "custom") {
+      await publishCustomConnectorChanged(
+        args.userId,
+        args.target.customConnectorId,
+      );
+    }
     return updated?.updatedAt ?? null;
   },
 );
@@ -1069,7 +1076,6 @@ const publishConnectorDefault$ = command(
     { set },
     args: ConnectorDefaultChangeInput,
     projections: readonly PreparedDefaultAccountProjection[],
-    signal: AbortSignal,
   ): Promise<Date | "conflict" | null> => {
     const db = set(writeDb$);
     const owner = connectorAccountOwnerCondition(args);
@@ -1110,7 +1116,6 @@ const publishConnectorDefault$ = command(
       exists(chosenIds),
       projections,
     );
-    signal.throwIfAborted();
     const changed = await settle(
       db
         .with(cleared, chosen, ...projection.ctes)
@@ -1122,7 +1127,6 @@ const publishConnectorDefault$ = command(
         .from(chosen)
         .where(projection.completed),
     );
-    signal.throwIfAborted();
     if (!changed.ok) {
       if (safeSqlStateCode(changed.error) === "22012") {
         return null;
@@ -1135,6 +1139,12 @@ const publishConnectorDefault$ = command(
     const [updated] = changed.value;
     if (!updated?.updatedAt) {
       throw new Error("Connector default update returned no timestamp");
+    }
+    if (args.target.kind === "custom") {
+      await publishCustomConnectorChanged(
+        args.userId,
+        args.target.customConnectorId,
+      );
     }
     return updated.updatedAt;
   },
@@ -1166,7 +1176,10 @@ export const setDefaultConnectorAccount$ = command(
     if (projections === null) {
       return null;
     }
-    return await set(publishConnectorDefault$, args, projections, signal);
+    // Complete the admitted write and its notification even on request cancellation.
+    const result = await set(publishConnectorDefault$, args, projections);
+    signal.throwIfAborted();
+    return result;
   },
 );
 
