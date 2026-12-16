@@ -70,6 +70,7 @@
     "src/signals/services/chat-thread-prompt.ts",
     "src/signals/services/chat-thread-metadata-update.service.ts",
     "src/signals/services/chat-thread-metadata-write-plan.ts",
+    "src/signals/services/chat-title-media.service.ts",
     "src/signals/services/chat-title.service.ts",
     "src/signals/services/run-estimate.service.ts",
     "src/signals/services/voice-clips.service.ts",
