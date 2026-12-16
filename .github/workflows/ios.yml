@@ -41,6 +41,9 @@ jobs:
   archive-cache-seed:
     if: github.event_name == 'workflow_dispatch' && inputs.archive_cache_experiment
     uses: ./.github/workflows/ios-archive-cache-experiment.yml
+    secrets:
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
     with:
       mode: seed
       label: seed
@@ -55,6 +58,9 @@ jobs:
   archive-cache-warm-one:
     needs: archive-cache-baseline-before
     uses: ./.github/workflows/ios-archive-cache-experiment.yml
+    secrets:
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
     with:
       mode: warm
       label: warm-one
@@ -62,6 +68,9 @@ jobs:
   archive-cache-warm-two:
     needs: archive-cache-warm-one
     uses: ./.github/workflows/ios-archive-cache-experiment.yml
+    secrets:
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
     with:
       mode: warm
       label: warm-two
@@ -257,6 +266,42 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
     steps:
+      # Issue only short-lived GETs before executing any code from the checkout.
+      - &authorize-ios-cache
+        name: Authorize R2 cache downloads
+        if: >-
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name == 'merge_group' || github.ref == 'refs/heads/main' ||
+           (github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]' &&
+            github.event.pull_request.head.repo.full_name == github.repository)) &&
+          (github.job != 'test-packages' || env.IOS_PARALLEL_APP_TESTS == 'true') &&
+          (github.job != 'build-test' || env.IOS_PARALLEL_APP_TESTS != 'true')
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
+          [[ "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          case "$GITHUB_JOB" in
+            build-preview) caches=(staging-compilation) ;;
+            build-archive) caches=(archive-dependencies archive-compilation) ;;
+            test-packages|build-test) caches=(simulator-dependencies simulator-compilation) ;;
+            *) exit 1 ;;
+          esac
+          for cache in "${caches[@]}"; do
+            for slot in a b; do
+              url=$(aws s3 presign "s3://$R2_BUCKET_NAME/ios-build-cache/v1/$cache/$slot.tar.zst" \
+                --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 900)
+              echo "::add-mask::$url"
+              printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/ios-r2-$cache-$slot.curl"
+            done
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         with:
@@ -362,6 +407,7 @@ jobs:
       IOS_BUILD_CACHE_ENABLED: "true"
       IOS_XCODE_STARTUP_SAMPLING: ${{ github.event_name == 'workflow_dispatch' && inputs.sample_xcode_startup && 'true' || 'false' }}
     steps:
+      - *authorize-ios-cache
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Keep the bounded squash-group ancestry, not the entire repository history.
@@ -481,6 +527,7 @@ jobs:
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
+      - *authorize-ios-cache
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -490,7 +537,6 @@ jobs:
           echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
           git config --global --add include.path "$RUNNER_TEMP/okou-ios-promotion/package-sources.gitconfig"
       - name: Restore Staging compilation cache
-        id: staging-cache
         uses: ./.github/actions/setup-ios-build-cache
         with:
           target: staging
@@ -521,14 +567,6 @@ jobs:
           path: ${{ env.IOS_ARCHIVE_DIR }}/preview
           if-no-files-found: error
           retention-days: 7
-      # Only seed a cold PR. A prefix restore returns 'false' and already
-      # supplies a seed. Actions scopes PR writes to this PR's merge ref.
-      - name: Seed Staging compilation cache
-        if: steps.staging-cache.outputs.compilation-hit == ''
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: ${{ steps.staging-cache.outputs.compilation-key }}
-          path: ${{ steps.staging-cache.outputs.compilation-path }}
       - name: Link staging device build
         env:
           ARTIFACT_URL: ${{ steps.preview.outputs.artifact-url }}
@@ -558,6 +596,7 @@ jobs:
       IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0
       IOS_ARCHIVE_CACHE_ENABLED: "true"
     steps:
+      - *authorize-ios-cache
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Configure archive workspace
         run: echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
