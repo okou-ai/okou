@@ -48,9 +48,10 @@ The templates describe the service-specific variables; Clerk supplies identity
 and R2 supplies object storage. Generate a local `SECRETS_ENCRYPTION_KEY` with
 `openssl rand -hex 32`. Do not commit local environment files or credentials.
 
-Use `APP_URL=https://app.vm7.ai:8443` for the local Platform origin. Refer to
-[the proxy guide](turbo/packages/proxy/README.md) for HTTPS, certificate tokens,
-and public callback tunnel setup. Optional hosted sites use separate R2 hosted
+Use `APP_URL=https://app.vm7.ai:8443` for the local Platform origin. See
+[Browser on the host](#browser-on-the-host) for HTTPS certificates and
+[the development Runner section](#end-to-end-chat-with-a-development-runner)
+for public callback tunnel setup. Optional hosted sites use separate R2 hosted
 site credentials and the `ZERO_HOST_DOMAIN` / `ZERO_HOST_SCHEME` settings from
 the API template.
 
@@ -73,19 +74,18 @@ pnpm -F @okouai/db db:migrate
 pnpm -F api db:dev-seed
 ```
 
-Start the workspace development services from `turbo` with `pnpm dev`. For API
-work requiring public callbacks, use `pnpm -F api dev`, which starts the API and
-its development tunnel. The proxy routes the local surfaces as follows:
+Start the App and API from `turbo` with `pnpm dev`. Add `--full` for public
+callbacks, as described in the Runner section below. For CLI work, run
+`pnpm -F @okouai/cli dev` in another terminal to rebuild on change. The proxy
+routes the local surfaces as follows:
 
-| Surface                       | Local HTTPS URL         | Direct HTTP port |
-| ----------------------------- | ----------------------- | ---------------- |
-| Platform                      | https://app.vm7.ai:8443 | 3002             |
-| API                           | https://api.vm7.ai:8443 | 3001             |
-| Marketing (separate checkout) | https://www.vm7.ai:8443 | 3042             |
+| Surface  | Local HTTPS URL         | Direct HTTP port |
+| -------- | ----------------------- | ---------------- |
+| Platform | https://app.vm7.ai:8443 | 3002             |
+| API      | https://api.vm7.ai:8443 | 3001             |
 
-The bare `vm7.ai:8443` host redirects to Marketing. See the
-[Caddy configuration](turbo/packages/proxy/Caddyfile) for routing and the
-[Desktop guide](desktop/README.md) for packaged macOS development.
+See the [Caddy configuration](turbo/packages/proxy/README.md) for routing and
+the [Desktop guide](desktop/README.md) for packaged macOS development.
 
 The standalone API (`pnpm -F api dev` / `pnpm -F api start`) stops accepting
 connections and cancels application work on `SIGTERM` or `SIGINT`. Requests
@@ -122,7 +122,7 @@ setup, start the App and API without a public tunnel or webhook listeners:
 
 ```bash
 cd /workspaces/vm0/turbo
-pnpm dev:local
+pnpm dev
 ```
 
 Open https://app.vm7.ai:8443 in the host browser. Use `pnpm dev:status` to
@@ -157,7 +157,7 @@ set the same `RUNNER_DEFAULT_GROUP` (`vm0/local-<user>-<machine>`) and random
 `turbo/apps/api/.env.local`. Check the development host, Cloudflare and R2
 settings in [the scripts template](scripts/.env.local.tpl).
 
-1. Stop any existing local stack. From `turbo/`, run `pnpm dev:local --full`.
+1. Stop any existing local stack. From `turbo/`, run `pnpm dev --full`.
    This exposes the development API through a named Cloudflare tunnel to
    Caddy on loopback port 3043. Startup requires the Stripe CLI with a
    sandbox key, the workspace Clerk CLI and the local Pipe Worker. The API

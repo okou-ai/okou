@@ -11,7 +11,7 @@ if [[ ! -r "$OKOU_DEV_CERT" || ! -r "$OKOU_DEV_KEY" ]]; then
 fi
 
 if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--full" ) ]]; then
-  echo "Usage: pnpm dev:local [--full]" >&2
+  echo "Usage: pnpm dev [--full]" >&2
   exit 1
 fi
 
@@ -57,5 +57,5 @@ trap 'exit 130' INT TERM
 
 start caddy run --config "$caddyfile" --adapter caddyfile
 start "${api[@]}"
-start env VITE_API_URL=https://api.vm7.ai:8443 pnpm -F @okouai/app dev
+start pnpm -F @okouai/app dev
 wait -n

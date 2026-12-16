@@ -10,7 +10,6 @@ TUNNEL_URL_FILE="$REPO_ROOT/turbo/.dev-tunnel-url"
 TUNNEL_SCRIPT="$REPO_ROOT/scripts/tunnel.sh"
 TUNNEL_PORT=3043
 TUNNEL_PIDFILE="/tmp/cloudflared-${TUNNEL_PORT}.pid"
-LEGACY_API_TUNNEL_PIDFILE="/tmp/cloudflared-3001.pid"
 
 kill_stale() {
   local pidfile="$1"
@@ -29,7 +28,6 @@ kill_stale() {
 cleanup() {
   if [[ "${API_KEEP_TUNNEL_ON_EXIT:-}" != "1" ]]; then
     kill_stale "$TUNNEL_PIDFILE"
-    kill_stale "$LEGACY_API_TUNNEL_PIDFILE"
   fi
 }
 trap cleanup EXIT INT TERM
@@ -75,8 +73,6 @@ start_api_tunnel() {
   printf "%s\n" "$tunnel_url" > "$TUNNEL_URL_FILE"
   printf "%s\n" "$tunnel_url"
 }
-
-kill_stale "$LEGACY_API_TUNNEL_PIDFILE"
 
 TUNNEL_URL="$(start_api_tunnel)"
 

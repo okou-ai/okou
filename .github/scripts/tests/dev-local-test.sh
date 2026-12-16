@@ -22,6 +22,7 @@ export START_LOG="$root/started"
 bash turbo/scripts/dev-local.sh
 grep -Fqx "caddy run --config packages/proxy/Caddyfile.local --adapter caddyfile" "$START_LOG"
 grep -q '^pnpm -F api exec tsx watch ' "$START_LOG"
+grep -Fqx "pnpm -F @okouai/app dev" "$START_LOG"
 
 # Simulate template injection in a checkout with a fresh development identity.
 cat >bin/op <<'STUB'

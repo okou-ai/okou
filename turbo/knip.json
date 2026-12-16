@@ -145,7 +145,7 @@
     },
     "packages/proxy": {
       "entry": [],
-      "project": ["**/*.{js,json}"]
+      "project": ["*.json"]
     },
     "packages/pi-agent-runtime": {
       "entry": ["src/**/*.{test,spec}.ts"],
