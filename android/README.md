@@ -877,6 +877,49 @@ Both app Kotlin compile tasks should report `FROM-CACHE` on the second run.
 Check the new `android:versionName` in both merged manifests under
 `app/build/intermediates/merged_manifest/`, then restore `version.txt`.
 
+### Comparing Kotlin JVM code generation threads
+
+[Kotlin 2.5.0](https://github.com/JetBrains/kotlin/blob/v2.5.0/compiler/arguments/src/org/jetbrains/kotlin/arguments/description/JvmCompilerArguments.kt#L243-L254)
+defaults to one JVM backend thread per compilation. To compare it with two,
+keep Gradle workers, heap size and test forks fixed. In a disposable checkout
+with full Git history and an Android SDK, temporarily add this inside the
+existing `tasks.withType<KotlinCompilationTask<*>>().configureEach` block in
+[build.gradle.kts](build.gradle.kts).
+
+```kotlin
+if (path.startsWith(":app:") && System.getenv("OKOU_BACKEND_TRIAL") == "two") {
+    compilerOptions.freeCompilerArgs.add("-Xbackend-threads=2")
+}
+```
+
+Run both builds from `android/` on the same machine. Each uses a fresh JVM
+and clean outputs. Save the profiles outside the build directory so the next
+`clean` keeps the first result.
+
+```bash
+(
+  set -e
+  profiles=$(mktemp -d)
+  echo "Profiles in $profiles"
+  for mode in default two; do
+    OKOU_BACKEND_TRIAL="$mode" bash scripts/gradle.sh --no-daemon --no-build-cache \
+      --profile -Pkotlin.build.report.output=file clean \
+      :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin --console=plain
+    cp -R build/reports/profile "$profiles/$mode"
+  done
+)
+```
+
+Repeat with `two default` to check for warm-up effects. For Release, replace
+both Debug tasks with `:app:compileReleaseKotlin`. In each Gradle profile,
+compare the individual Kotlin task times, including `:app:compileDebugKotlin`
+for Debug. Exclude `FROM-CACHE` and `UP-TO-DATE` tasks. Remove the temporary
+block after measuring.
+
+For CI, compare full runs with matching cache inputs and test coverage.
+Measure workflow creation to `ci-gate-android` completion separately from
+summed job time because the jobs run in parallel.
+
 ## GitHub Releases
 
 Release Please manages the independent `android` component through

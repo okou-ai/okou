@@ -11,30 +11,9 @@ plugins {
     alias(libs.plugins.spotless)
 }
 
-val backendTrial = providers.environmentVariable("OKOU_BACKEND_TRIAL").orNull
-
 subprojects {
     tasks.withType<KotlinCompilationTask<*>>().configureEach {
         compilerOptions.allWarningsAsErrors.set(true)
-        if (path.startsWith(":app:") && backendTrial in listOf("default", "two")) {
-            val flags = compilerOptions.freeCompilerArgs
-            if (backendTrial == "two") flags.add("-Xbackend-threads=2")
-            outputs.doNotCacheIf("Require real compiler work for both arms") { true }
-            var start = 0L
-            doFirst {
-                val threads = flags.get().filter { it.startsWith("-Xbackend-threads") }
-                check(
-                    threads ==
-                        if (backendTrial == "two") listOf("-Xbackend-threads=2") else emptyList(),
-                )
-                logger.lifecycle("KOTLIN_ARM $backendTrial $path $threads")
-                start = System.nanoTime()
-            }
-            doLast {
-                val ms = (System.nanoTime() - start) / 1_000_000
-                logger.lifecycle("KOTLIN_TIME $backendTrial $path $ms")
-            }
-        }
     }
 }
 
