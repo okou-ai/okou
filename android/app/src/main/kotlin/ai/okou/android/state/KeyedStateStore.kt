@@ -12,10 +12,7 @@ import kotlinx.coroutines.flow.update
  * Uncollected reads compute [snapshot] directly without retaining entries; active collectors share
  * one backing flow per key and detach as soon as the last collector stops.
  */
-internal class KeyedStateStore<K, V>(
-    private val snapshot: (K) -> V,
-    private val onDetach: (K) -> Unit = {},
-) {
+internal class KeyedStateStore<K, V>(private val snapshot: (K) -> V) {
     private class Entry<V>(val flow: MutableStateFlow<V>, var collectors: Int = 0)
 
     private val lock = Any()
@@ -79,7 +76,6 @@ internal class KeyedStateStore<K, V>(
                     entry.collectors--
                     if (entry.collectors == 0 && entries[key] === entry) {
                         entries.remove(key)
-                        onDetach(key)
                     }
                 }
             }

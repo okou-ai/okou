@@ -13,6 +13,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactPageHolder
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlin.time.TimeMark
 
 internal const val PreviewAspectRatio = 16f / 9f
 internal val AudioPreviewHeight = 96.dp
@@ -428,6 +430,18 @@ private fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier
 }
 
 @Composable
+internal fun rememberRetainedPreviewReadStart(
+    preview: ArtifactPreviewState?,
+    waiting: Boolean,
+): TimeMark? {
+    val readStartedAt = preview?.readStartedAt.takeIf { waiting }
+    return retainLivePageContent(
+        LocalDestinationInteractive.current || readStartedAt != null || !waiting,
+        readStartedAt,
+    )
+}
+
+@Composable
 private fun PreviewContent(
     source: ViewerMediaSource,
     active: Boolean,
@@ -450,8 +464,8 @@ private fun PreviewContent(
     val checkingLocalAudio =
         localAudioState is LocalFileState.Loading && !problem.isImageUnavailable
     val waiting = problem == null && content == null && !readableLocalAudio
-    val waited =
-        startupLoading ?: rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
+    val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
+    val waited = startupLoading ?: rememberContentReadSkeleton(readStartedAt)
     var preparedNeighbor by remember { mutableStateOf(!active) }
     LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading = waiting && (!active || preparedNeighbor || waited)
@@ -579,7 +593,6 @@ internal fun ArtifactProblem.previewLabel(): Int =
     when (this) {
         ArtifactProblem.Denied -> R.string.artifact_access_denied
         ArtifactProblem.Missing -> R.string.artifact_preview_source_unavailable
-        ArtifactProblem.OriginalUnavailable -> R.string.artifact_image_original_unavailable
         ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
         ArtifactProblem.Temporary,
         ArtifactProblem.Unavailable -> R.string.artifact_preview_unavailable

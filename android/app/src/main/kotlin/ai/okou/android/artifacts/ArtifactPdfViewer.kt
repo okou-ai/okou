@@ -385,6 +385,7 @@ internal fun PdfViewerPage(
     val showEarlySkeleton = remember { adjacent }
     val waitingForContent =
         !adjacent && failureLabel == null && loadState is PdfDocumentLoadState.Loading
+    val readStartedAt = rememberRetainedPreviewReadStart(preview, waitingForContent)
     val contentLoading =
         when {
             chrome.startupLoading != null -> waitingForContent && chrome.startupLoading
@@ -393,7 +394,7 @@ internal fun PdfViewerPage(
                     preparing = waitingForContent,
                     preparationScope = localReady,
                 )
-            else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForContent })
+            else -> rememberContentReadSkeleton(readStartedAt)
         }
     val showSkeleton =
         failureLabel == null &&
@@ -734,8 +735,7 @@ private fun ArtifactProblem.pdfProblemLabel(): Int =
         ArtifactProblem.Missing -> R.string.artifact_pdf_unavailable
         ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
         ArtifactProblem.Temporary,
-        ArtifactProblem.Unavailable,
-        ArtifactProblem.OriginalUnavailable -> R.string.artifact_pdf_load_failed
+        ArtifactProblem.Unavailable -> R.string.artifact_pdf_load_failed
     }
 
 private fun disablePdfViewStateSaving(view: View) {

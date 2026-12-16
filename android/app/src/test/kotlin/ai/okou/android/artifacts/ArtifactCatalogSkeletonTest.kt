@@ -13,12 +13,14 @@ import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.state.ArtifactPageState
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
@@ -142,14 +144,11 @@ class ArtifactCatalogSkeletonTest {
                     )
                     .assertDoesNotExist()
 
-                // Revoking CHAT_PERSONAL through unavailableThreads immediately revokes the
+                // Revoking CHAT_PERSONAL through unavailableThreads immediately evicts the
                 // inactive summary preview while leaving checklist intact.
                 compose.runOnIdle { unavailable.value = setOf(CHAT_PERSONAL) }
                 compose.waitUntil(10_000) {
-                    compose.runOnIdle {
-                        model.observePreview(fixture.summary.id).value?.problem ==
-                            ArtifactProblem.Missing
-                    }
+                    compose.runOnIdle { model.observePreview(fixture.summary.id).value == null }
                 }
                 compose
                     .onNodeWithText(
@@ -273,6 +272,69 @@ class ArtifactCatalogSkeletonTest {
             }
         } finally {
             videoGate.countDown()
+            owners.clear()
+        }
+    }
+
+    @Test
+    fun loadingPdfViewerKeepsSkeletonAcrossExitWhenPreviewClears() {
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val model =
+                    ArtifactCatalogModel(api.service.artifacts) {
+                        throw AssertionError("Unexpected session failure", it)
+                    }
+                owners.put("catalog", model)
+                val clock = TestTimeSource()
+                var interactive by mutableStateOf(true)
+                var preview by
+                    mutableStateOf<ArtifactPreviewState?>(
+                        ArtifactPreviewState("pdf-1", item = null, readStartedAt = clock.markNow()),
+                    )
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                            PdfViewerPage(
+                                source = ViewerMediaSource.Artifact(preview, model),
+                                description = "Spec PDF",
+                                modifier = Modifier.fillMaxSize(),
+                                active = true,
+                            )
+                        }
+                    }
+                }
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertIsDisplayed()
+
+                compose.runOnIdle {
+                    interactive = false
+                    preview = null
+                }
+                compose
+                    .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+                    .assertExists()
+
+                compose.runOnIdle {
+                    preview =
+                        ArtifactPreviewState(
+                            "pdf-1",
+                            item = ArtifactItem("pdf-1", "Spec PDF", ArtifactKind.Pdf, null),
+                        )
+                }
+                compose
+                    .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+                    .assertExists()
+
+                compose.runOnIdle {
+                    preview =
+                        ArtifactPreviewState("pdf-1", item = null, problem = ArtifactProblem.Denied)
+                }
+                compose
+                    .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+                    .assertDoesNotExist()
+            }
+        } finally {
             owners.clear()
         }
     }

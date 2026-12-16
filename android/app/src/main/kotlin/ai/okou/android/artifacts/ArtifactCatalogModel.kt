@@ -49,7 +49,6 @@ internal enum class ArtifactProblem {
     Missing,
     Temporary,
     Unavailable,
-    OriginalUnavailable,
     Unsupported,
 }
 
@@ -178,7 +177,6 @@ internal constructor(
 
     // Reference-resolution metadata only; Coil owns the actual bitmap and byte budgets.
     private val thumbnails = LruCache<ThumbnailKey, Thumbnail>(40)
-    private val activeThumbnailVersions = mutableMapOf<String, MutableSet<String>>()
     internal var thumbnailRevision by mutableStateOf(0L)
         private set
 
@@ -249,7 +247,6 @@ internal constructor(
         workflowsCache.clear()
         if (ownsLinkEditors) linkEditors.clear()
         thumbnails.evictAll()
-        synchronized(activeThumbnailVersions) { activeThumbnailVersions.clear() }
         activeCatalogState = ArtifactCatalogState()
         catalogObservers.clear { query -> ArtifactCatalogState(query = query) }
     }
@@ -283,9 +280,6 @@ internal constructor(
                 val recovered = previous - unavailable
                 var reloadActiveCatalog = false
                 for (threadId in recovered) {
-                    if (threadId !in catalogMissingChats) {
-                        previewStore.clearEvictedChat(threadId)
-                    }
                     if (
                         activeCatalogState.query.chatThreadId == threadId &&
                             activeCatalogState.failedRead == ArtifactCatalogFailure.ChatUnavailable
@@ -300,7 +294,7 @@ internal constructor(
                     }
                 }
                 if (recovered.isNotEmpty()) {
-                    reconcileAfterRecovery()
+                    syncAll()
                     if (reloadActiveCatalog) {
                         readCatalog()
                         refreshRelatedChats()
@@ -324,9 +318,6 @@ internal constructor(
             threadId in catalogMissingChats -> ArtifactCatalogFailure.Missing
             else -> null
         }
-
-    internal fun activeThumbnailVersionsFor(id: String): List<String> =
-        synchronized(activeThumbnailVersions) { activeThumbnailVersions[id]?.toList().orEmpty() }
 
     internal fun evictThumbnailsFor(id: String) {
         for (key in thumbnails.snapshot().keys.filter { it.item == id }) {
@@ -633,29 +624,10 @@ internal constructor(
         val cached = cachedThumbnail(url, item)
         if (cached != null && previous?.checkedAt == thumbnailRevision) return cached
         val revision = thumbnailRevision
-        val itemId = item?.id
         var confirmedOriginalVersion = previous?.originalVersion
-        var trackedVersion: String? = null
-        fun trackVersion(version: String?) {
-            confirmedOriginalVersion = version
-            if (itemId != null && version != trackedVersion) {
-                synchronized(activeThumbnailVersions) {
-                    trackedVersion?.let { previousVersion ->
-                        activeThumbnailVersions[itemId]?.let { active ->
-                            active.remove(previousVersion)
-                            if (active.isEmpty()) activeThumbnailVersions.remove(itemId)
-                        }
-                    }
-                    if (version != null) {
-                        activeThumbnailVersions.getOrPut(itemId) { mutableSetOf() }.add(version)
-                    }
-                }
-                trackedVersion = version
-            }
-        }
         return try {
             val confirmed = retryArtifactOperation {
-                service.thumbnail(url, item = item, onOriginalVersion = ::trackVersion)
+                service.thumbnail(url, item = item) { confirmedOriginalVersion = it }
             }
             if (revision != thumbnailRevision) return null
             if (confirmed?.image?.memoryKey != null) {
@@ -681,16 +653,6 @@ internal constructor(
                 return cachedThumbnail(url, item)
             if (thumbnails.get(key) === previous) thumbnails.remove(key)
             null
-        } finally {
-            val recorded = trackedVersion
-            if (itemId != null && recorded != null) {
-                synchronized(activeThumbnailVersions) {
-                    activeThumbnailVersions[itemId]?.let { active ->
-                        active.remove(recorded)
-                        if (active.isEmpty()) activeThumbnailVersions.remove(itemId)
-                    }
-                }
-            }
         }
     }
 
@@ -964,14 +926,8 @@ internal constructor(
                 )
                 val recoveredPolicy =
                     workspaceCatalogDenied ||
-                        (threadId != null &&
-                            (catalogMissingChats.remove(threadId) ||
-                                (threadId !in historyUnavailableThreads &&
-                                    previewStore.hasEvictedChat(threadId))))
+                        (threadId != null && catalogMissingChats.remove(threadId))
                 workspaceCatalogDenied = false
-                if (threadId != null && threadId !in historyUnavailableThreads) {
-                    previewStore.clearEvictedChat(threadId)
-                }
                 activeCatalogState =
                     activeCatalogState.copy(
                         catalog = snapshot,
@@ -981,7 +937,7 @@ internal constructor(
                         initialReadRound = null,
                     )
                 if (recoveredPolicy) {
-                    reconcileAfterRecovery()
+                    syncAll()
                 } else {
                     catalogObservers.sync(query)
                 }
@@ -993,12 +949,6 @@ internal constructor(
                 failCatalog(query, append, problem(error))
             }
         }
-    }
-
-    private fun reconcileAfterRecovery() {
-        val reloadIds = previewStore.reconcileAfterRecovery()
-        syncAll()
-        previewStore.refreshIds(reloadIds)
     }
 
     private fun catalogRead(

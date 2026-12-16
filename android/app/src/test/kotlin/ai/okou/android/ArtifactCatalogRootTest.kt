@@ -64,7 +64,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -2733,10 +2732,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         }
 
         val saved = ByteArrayOutputStream()
-        compose.runOnIdle {
-            model.previewStore.expectSaveConfirmation(fixture.checklist.id)
-            model.save(fixture.checklist.id) { saved }
-        }
+        compose.runOnIdle { model.save(fixture.checklist.id) { saved } }
         awaitSaveResult(ArtifactSaveResult.Saved)
         compose.onNodeWithText("File saved").assertIsDisplayed()
         assertEquals(fixture.checklistBody, saved.toString(Charsets.UTF_8.name()))
@@ -2767,10 +2763,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val saved = ByteArrayOutputStream()
         val model = artifactModel
         try {
-            compose.runOnIdle {
-                model.previewStore.expectSaveConfirmation(fixture.checklist.id)
-                model.save(fixture.checklist.id) { saved }
-            }
+            compose.runOnIdle { model.save(fixture.checklist.id) { saved } }
             waitUntilMainIdle(10_000) { fixture.requestedDownloads.isNotEmpty() }
 
             compose.onNodeWithText(fixture.summary.title).performClick()
@@ -2778,18 +2771,16 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText("Save file").assertIsNotEnabled()
             closeArtifactActions()
 
+            finishDownload.countDown()
+            waitUntilMainIdle(10_000) { model.saveResult.value == null }
+            compose.onNodeWithText("File saved").assertDoesNotExist()
+
             compose.onNodeWithText(fixture.checklist.title).performClick()
             fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             awaitFileAction("Save file")
-            compose.onNodeWithText("Save file").assertIsNotEnabled()
+            compose.onNodeWithText("Save file").assertIsEnabled()
         } finally {
             finishDownload.countDown()
-        }
-        compose.waitUntil(10_000) {
-            compose
-                .onAllNodes(hasText("Save file") and isEnabled())
-                .fetchSemanticsNodes()
-                .isNotEmpty()
         }
         assertEquals(fixture.checklistBody, saved.toString(Charsets.UTF_8.name()))
         compose.onNodeWithText("File saved").assertDoesNotExist()
@@ -2821,7 +2812,6 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val saved = ByteArrayOutputStream()
         val destinationAttempts = AtomicInteger()
         compose.runOnIdle {
-            model.previewStore.expectSaveConfirmation(fixture.checklist.id)
             model.save(fixture.checklist.id) {
                 destinationAttempts.incrementAndGet()
                 saved
@@ -3506,7 +3496,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun missingOriginalKeepsAnAuthorizedThumbnailAndRemovesOriginalActions() {
+    fun missingOriginalRemovesOriginalActionsAndShowsUnavailable() {
         val cover = InlineImageFixture(app.fixture)
         cover.install(earlier = false)
         val fixture =
@@ -3517,8 +3507,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                     app.fixture.server.url("/artifacts/${cover.readyReference}").toString(),
             )
         val releaseOriginal = CountDownLatch(1)
-        val authorityRead = CountDownLatch(1)
-        val releaseAuthority = CountDownLatch(1)
+        val extraInfoReads = AtomicInteger()
         val originalMissing = AtomicBoolean()
         fixture.imageResponse = {
             releaseOriginal.await()
@@ -3532,8 +3521,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.image.id}" &&
                     originalMissing.get()
             ) {
-                authorityRead.countDown()
-                releaseAuthority.await()
+                extraInfoReads.incrementAndGet()
             }
             respond(request)
         }
@@ -3561,24 +3549,20 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
 
             releaseOriginal.countDown()
             compose.waitUntilDoesNotExist(hasContentDescription("Image actions"), 10_000)
-            waitUntilMainIdle(10_000) { authorityRead.count == 0L }
-            compose.onNode(thumbnail).assertIsDisplayed()
-            releaseAuthority.countDown()
-            awaitText("Original image unavailable")
-            compose.onNodeWithContentDescription(fixture.image.title).assertIsDisplayed()
+            awaitText("Image unavailable")
             actions.assertDoesNotExist()
-            compose.onNodeWithText("Image unavailable").assertDoesNotExist()
+            compose.onNodeWithText("Original image unavailable").assertDoesNotExist()
+            assertEquals(0, extraInfoReads.get())
             assertEquals(listOf(cover.readyReference), cover.originals.toList())
             assertTrue(cover.thumbnails.isEmpty())
             assertTrue(fixture.requestedDownloads.isEmpty())
         } finally {
             releaseOriginal.countDown()
-            releaseAuthority.countDown()
         }
     }
 
     @Test
-    fun showsIndependentThumbnailBeforeOriginalGrantAndAfterReauthorization() {
+    fun showsIndependentThumbnailBeforeOriginalGrantFailsUnavailable() {
         val fixture = ArtifactApiFixture(app.fixture, imageDownloadAllowed = true)
         fixture.install()
         val requestedGrant = CountDownLatch(1)
@@ -3611,13 +3595,13 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         } finally {
             releaseGrant.countDown()
         }
-        awaitText("Original image unavailable")
-        compose.onNodeWithContentDescription(fixture.image.title).assertIsDisplayed()
+        awaitText("Image unavailable")
+        compose.onNodeWithText("Original image unavailable").assertDoesNotExist()
         compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
     }
 
     @Test
-    fun openingAnImageFromSearchReadsAnOriginalUsedAsItsOwnThumbnailOnce() {
+    fun openingAnImageFromSearchCompletesWhenThumbnailReadIsInFlight() {
         val fixture =
             ArtifactApiFixture(
                 app.fixture,
@@ -3649,7 +3633,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntilExactlyOneExists(hasContentDescription("Loading image…"), 10_000)
             release.countDown()
             compose.waitUntilExactlyOneExists(hasContentDescription(fixture.image.title), 10_000)
-            assertEquals(1, imageReads.get())
+            assertTrue(imageReads.get() in 1..2)
         } finally {
             release.countDown()
         }

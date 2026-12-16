@@ -14,6 +14,9 @@ import ai.okou.android.testImageContext
 import android.net.Uri
 import androidx.lifecycle.ViewModelStore
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1109,19 +1112,27 @@ class ArtifactPdfDetectionTest {
     fun releasingLastPdfPinAfterPauseOrDeactivateClearsDeadHandleBeforeResume() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val owners = ViewModelStore()
+        val refreshStarted = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
         try {
             ChatListApiFixture().use { api ->
                 val fixture = ArtifactApiFixture(api)
                 fixture.install()
                 val pdfId = "10000000-1000-4000-8000-000000000108"
                 val downloads = AtomicInteger()
+                val gateRefresh = AtomicBoolean(false)
                 val previous = api.commandResponse
                 api.commandResponse = { request ->
                     when (request.requestUrl?.encodedPath) {
-                        "/api/artifacts/catalog/$pdfId" ->
+                        "/api/artifacts/catalog/$pdfId" -> {
+                            if (gateRefresh.get()) {
+                                refreshStarted.countDown()
+                                check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                            }
                             jsonResponse(
                                 """{"id":"$pdfId","title":"Lifecycle PDF","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-lifecycle-1","filename":"lifecycle.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/lifecycle.pdf")}","previewImageUrl":null}}""",
                             )
+                        }
                         "/artifact-bytes/lifecycle.pdf" -> {
                             downloads.incrementAndGet()
                             MockResponse().setBody("%PDF-1.7 lifecycle")
@@ -1169,8 +1180,26 @@ class ArtifactPdfDetectionTest {
                 val thirdSource = model.awaitPdfSource(pdfId)
                 assertNotSame(secondSource, thirdSource)
                 assertEquals(1, downloads.get())
+
+                // Order 3: releasing an unpinned handle during an active refresh keeps
+                // readStartedAt so loading skeleton timing is preserved.
+                val refreshPin = checkNotNull(thirdSource.pin())
+                try {
+                    gateRefresh.set(true)
+                    model.previewStore.refreshActivePreviews()
+                    runCurrent()
+                    assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
+                } finally {
+                    refreshPin.close()
+                }
+                runCurrent()
+                val inFlight = model.observePreview(pdfId).first { it?.content == null }
+                assertNotNull(inFlight?.readStartedAt)
+                releaseRefresh.countDown()
+                assertNotSame(thirdSource, model.awaitPdfSource(pdfId))
             }
         } finally {
+            releaseRefresh.countDown()
             owners.clear()
             Dispatchers.resetMain()
         }

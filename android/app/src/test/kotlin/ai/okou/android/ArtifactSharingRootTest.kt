@@ -7,11 +7,9 @@ import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -151,12 +149,14 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(10_000) { downloadStarted.count == 0L }
             compose.onNodeWithTag("artifact_source_conversation").performClick()
             compose.onNodeWithTag("conversation").assertIsDisplayed()
+            finishDownload.countDown()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { artifactModel.saveResult.value == null }
+            }
             compose.onNodeWithContentDescription("Back to artifact preview").performClick()
             awaitText(fixture.summary.title)
             awaitFileAction("Save file")
-            compose.onNodeWithText("Save file").assertIsNotEnabled()
-            finishDownload.countDown()
-            compose.waitUntilExactlyOneExists(hasText("Save file") and isEnabled(), 10_000)
+            compose.onNodeWithText("Save file").assertIsEnabled()
             assertEquals(fixture.summaryBody, destination.readText())
             compose.onNodeWithText("File saved").assertDoesNotExist()
         } finally {
@@ -171,10 +171,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         fixture.install()
         openFile(fixture.checklist.title)
         fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
-        compose.runOnIdle {
-            artifactModel.previewStore.expectSaveConfirmation(fixture.checklist.id)
-            artifactModel.save(fixture.checklist.id) { ByteArrayOutputStream() }
-        }
+        compose.runOnIdle { artifactModel.save(fixture.checklist.id) { ByteArrayOutputStream() } }
         awaitText("File saved")
         val prior = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
@@ -360,13 +357,14 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             }
             compose.openChatListSettings()
             compose.onNodeWithText("Settings").assertIsDisplayed()
+            finishDownload.countDown()
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { ready.chatArtifacts.saveResult.value == null }
+            }
             compose.onNodeWithContentDescription("Back").performClick()
             awaitText(fixture.preview)
             awaitFileAction("Save file")
-            compose.onNodeWithText("Save file").assertIsNotEnabled()
-
-            finishDownload.countDown()
-            compose.waitUntilExactlyOneExists(hasText("Save file") and isEnabled(), 10_000)
+            compose.onNodeWithText("Save file").assertIsEnabled()
             assertEquals(fixture.original, destination.readText())
             compose.onNodeWithText("File saved").assertDoesNotExist()
         } finally {

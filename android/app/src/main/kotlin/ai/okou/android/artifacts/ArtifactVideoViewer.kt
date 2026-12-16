@@ -118,8 +118,6 @@ internal fun VideoViewerPage(
         if (state is AsyncImagePainter.State.Success) painter else null
     }
 
-    val useOpeningThumbnail =
-        preview == null || model?.previewStore?.canUseOpeningThumbnail(preview.id) != false
     val independentThumbnail =
         remember(model, preview?.info, preview?.access?.url, content?.posterUrl) {
             content?.posterUrl ?: preview?.let { model?.independentThumbnailUrl(it) }
@@ -139,8 +137,7 @@ internal fun VideoViewerPage(
                 cacheOnly = !active,
             )
         } else null
-    val posterBitmap =
-        (thumbnail.takeIf { useOpeningThumbnail } ?: readPoster).takeUnless { unavailable }
+    val posterBitmap = (thumbnail ?: readPoster).takeUnless { unavailable }
 
     val failureLabel =
         when {
@@ -156,12 +153,12 @@ internal fun VideoViewerPage(
     val adjacent = !active
     val showEarlySkeleton = remember { adjacent }
     val waitingForMetadata = !adjacent && !hasPlayableSource && failureLabel == null
+    val readStartedAt = rememberRetainedPreviewReadStart(preview, waitingForMetadata)
     val metadataLoading =
         when {
             chrome.startupLoading != null -> waitingForMetadata && chrome.startupLoading
             model == null -> rememberPreparationSkeleton(preparing = waitingForMetadata)
-            else ->
-                rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForMetadata })
+            else -> rememberContentReadSkeleton(readStartedAt)
         }
     val showMetadataSkeleton =
         !hasPlayableSource &&
@@ -318,7 +315,6 @@ private fun ArtifactProblem.videoProblemLabel(): Int =
         ArtifactProblem.Denied -> R.string.artifact_access_denied
         ArtifactProblem.Missing -> R.string.artifact_preview_source_unavailable
         ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
-        ArtifactProblem.OriginalUnavailable,
         ArtifactProblem.Temporary,
         ArtifactProblem.Unavailable -> R.string.artifact_preview_unavailable
     }

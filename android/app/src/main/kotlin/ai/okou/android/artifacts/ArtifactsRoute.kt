@@ -108,8 +108,13 @@ internal fun ArtifactDetailPane(
                 currentPreview?.problem == null
         ) {
             key(selectedId) {
+                val readStartedAt =
+                    rememberRetainedPreviewReadStart(
+                        currentPreview,
+                        currentPreview?.content.awaitsViewerPresentation(),
+                    )
                 rememberContentPresentationSkeleton(
-                    currentPreview?.readStartedAt,
+                    readStartedAt,
                     preparing = model == null,
                 )
             }
@@ -209,6 +214,22 @@ internal fun ArtifactDetailPane(
     }
 }
 
+private fun ArtifactContent?.awaitsViewerPresentation(): Boolean =
+    when (this) {
+        null,
+        is ArtifactContent.PreparedImage,
+        is ArtifactContent.OriginalImage,
+        ArtifactContent.PreparedPdf,
+        ArtifactContent.LocalPdf,
+        is ArtifactContent.Pdf,
+        is ArtifactContent.HostedPresentation -> true
+        is ArtifactContent.Media -> video
+        is ArtifactContent.Text,
+        is ArtifactContent.Image,
+        is ArtifactContent.WebsiteCover,
+        ArtifactContent.Unsupported -> false
+    }
+
 /** Register with the route so a document result can arrive after a preview closes. */
 @Composable
 internal fun rememberArtifactSaveLauncher(
@@ -226,8 +247,6 @@ internal fun rememberArtifactSaveLauncher(
                 context.contentResolver.openDocumentOutputStream(destination)
                     ?: throw IOException("Document provider did not open its destination")
             }
-        } else {
-            model.previewStore.clearSaveConfirmation()
         }
     }
 }
@@ -510,7 +529,7 @@ internal fun rememberArtifactExportControls(
         val share: (() -> Unit)? = shareableOriginal?.let { file ->
             {
                 if (!isBusyNow()) {
-                    model.previewStore.clearSaveConfirmation()
+                    model.previewStore.clearSaveSuccess()
                     launchFailed = false
                     sharing = true
                     scope.launch {
@@ -536,13 +555,11 @@ internal fun rememberArtifactExportControls(
             result = effectiveSaveResult?.second,
             save = { file ->
                 if (!isBusyNow()) {
-                    model.previewStore.clearSaveConfirmation()
+                    model.previewStore.clearSaveSuccess()
                     launchFailed = false
                     page.pickerArtifactId = id
-                    model.previewStore.expectSaveConfirmation(id)
                     if (!launchDocumentPicker(saveLauncher, file.filename, file.contentType)) {
                         page.pickerArtifactId = null
-                        model.previewStore.clearSaveConfirmation()
                         launchFailed = true
                     }
                 }
@@ -554,7 +571,7 @@ internal fun rememberArtifactExportControls(
             },
             onBrowserLaunchFailure = { reportFailure(R.string.browser_unavailable) },
             leavePreview = {
-                model.previewStore.clearSaveConfirmation()
+                model.previewStore.clearSaveSuccess()
                 launchFailed = false
                 scope.coroutineContext.cancelChildren()
                 actionFailures.clear()
