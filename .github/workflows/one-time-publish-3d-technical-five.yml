@@ -1,0 +1,107 @@
+name: One-time publication of five 3D & Technical styles
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/one-time-publish-3d-technical-five.yml"
+      - ".github/scripts/release/publish-3d-technical-five.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-3d-technical-five-fc314d49
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'okou-ai/okou' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'chore/publish-3d-technical-five-fc314d49' &&
+      github.event.pull_request.user.login == 'bingjiez666'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: okou-ai/okou-skills
+          ref: fc314d49dcf2369bd14d5b2e5d0ace1bc379bd4d
+          path: .technical-source
+          sparse-checkout: |
+            illustration-template/exploded-view
+            illustration-template/technical-blueprint
+            illustration-template/wireframe-3d
+            illustration-template/cutaway-view
+            illustration-template/flow-visualization
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version: 24.22.1
+      - name: Check the five source folders and immutable pins
+        run: node .github/scripts/release/publish-3d-technical-five.mjs verify .technical-source
+
+  publish:
+    # Opening or editing the draft only verifies the source. Production
+    # also requires a deliberate ready transition and environment review.
+    if: github.event.action == 'ready_for_review' && github.actor == 'bingjiez666'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the main-owned reader floor and release tooling
+        run: |
+          set -euo pipefail
+          git diff --exit-code f10618f098fc0a4e916b0e5c26d33487092cbd21 HEAD -- \
+            .github/scripts/release/presentation-template-release \
+            .github/scripts/release/verify-registry-publisher-cutover.sh
+          bash .github/scripts/release/verify-registry-publisher-cutover.sh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: okou-ai/okou-skills
+          ref: fc314d49dcf2369bd14d5b2e5d0ace1bc379bd4d
+          path: .technical-source
+          sparse-checkout: |
+            illustration-template/exploded-view
+            illustration-template/technical-blueprint
+            illustration-template/wireframe-3d
+            illustration-template/cutaway-view
+            illustration-template/flow-visualization
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version: 24.22.1
+      - name: Prepare the existing registry publisher
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/technical-five"
+          mkdir -p "$tools"
+          cp .github/scripts/release/publish-3d-technical-five.mjs "$tools/"
+          cp -R .github/scripts/release/presentation-template-release "$tools/"
+          cd "$tools"
+          npm init --yes >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund @aws-sdk/client-s3@3.1116.0 postgres@3.4.9
+      - name: Rebuild, verify, publish and read back only the five packages
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: ${{ vars.R2_PRIVATE_ARTIFACTS_BUCKET_NAME }}
+          R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID: ${{ secrets.R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID }}
+          R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY: ${{ secrets.R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY }}
+        run: node "$RUNNER_TEMP/technical-five/publish-3d-technical-five.mjs" publish .technical-source
