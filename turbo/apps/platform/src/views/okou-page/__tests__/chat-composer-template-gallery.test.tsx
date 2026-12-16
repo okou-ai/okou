@@ -538,7 +538,7 @@ test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when 
     path: "/",
     host: "app.okou.ai",
     featureSwitches: {
-      [FeatureSwitchKey.MediterraneanPresentationTemplate]: false,
+      [FeatureSwitchKey.NewTemplate]: false,
     },
   });
   click(await findAction("button", "Presentation"));
@@ -546,17 +546,19 @@ test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when 
   expect(queryAction("button", "Mediterranean")).toBeNull();
 });
 
-test("chat-composer-presentation-gallery-mediterranean fixed-theme template hides the theme picker and omits colorSystemId", async () => {
+test("chat-composer-presentation-gallery-mediterranean fixed-theme template preserves root theme attributes and inline raster images without a theme picker", async () => {
   const mediterranean = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
     return item.slug === "mediterranean";
   });
   if (!mediterranean) {
     throw new Error("Missing mediterranean presentation template");
   }
+  const rasterDataUrl =
+    "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==";
   const sent = captureTemplateSubmission(context);
   context.mocks.http.get(mediterranean.embedUrl, () => {
     return HttpResponse.html(
-      '<!doctype html><html><body><section class="slide">Casa Maris</section><section class="slide">Contents</section></body></html>',
+      `<!doctype html><html lang="en" data-color-system="riviera"><head><style>:root[data-color-system="riviera"]{--paper:#fcf8ed;}</style></head><body><section class="slide"><img src="${rasterDataUrl}" alt="Riviera cliff" /><img src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" alt="Blocked svg" /><a href="data:text/html,blocked">Link</a>Casa Maris</section><section class="slide">Contents</section></body></html>`,
     );
   });
   await setupPage({
@@ -564,7 +566,7 @@ test("chat-composer-presentation-gallery-mediterranean fixed-theme template hide
     path: "/",
     host: "app.okou.ai",
     featureSwitches: {
-      [FeatureSwitchKey.MediterraneanPresentationTemplate]: true,
+      [FeatureSwitchKey.NewTemplate]: true,
     },
   });
   const editor = await screen.findByLabelText("Message");
@@ -575,6 +577,14 @@ test("chat-composer-presentation-gallery-mediterranean fixed-theme template hide
   const modal = await screen.findByRole("dialog");
   await within(modal).findByText("1 / 2");
   expect(within(modal).queryByText("Theme")).toBeNull();
+  const stageFrame = within(modal).getByTitle(
+    `${mediterranean.title} HTML preview`,
+  );
+  const srcDoc = stageFrame.getAttribute("srcdoc") ?? "";
+  expect(srcDoc).toContain('data-color-system="riviera"');
+  expect(srcDoc).toContain(rasterDataUrl);
+  expect(srcDoc).not.toContain("data:image/svg+xml");
+  expect(srcDoc).not.toContain("data:text/html");
   click(await findAction("button", "Use this template", modal));
   await waitFor(() => {
     return expect(editor).toHaveTextContent(mediterranean.title);

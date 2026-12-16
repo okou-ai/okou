@@ -1727,10 +1727,9 @@ export function ComposerPresentationRecommendations({
   const { catalog: builtinCatalog, isLoading: builtinLoading } =
     useBuiltinTemplateCatalog();
   const switches = useLastResolved(featureSwitches$);
-  const showMediterranean =
-    switches?.[FeatureSwitchKey.MediterraneanPresentationTemplate] ?? false;
+  const showNewTemplates = switches?.[FeatureSwitchKey.NewTemplate] ?? false;
   const builtIn = (builtinCatalog?.presentations ?? []).filter((item) => {
-    return showMediterranean || item.slug !== "mediterranean";
+    return showNewTemplates || item.slug !== "mediterranean";
   });
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
   const presentationSelection =

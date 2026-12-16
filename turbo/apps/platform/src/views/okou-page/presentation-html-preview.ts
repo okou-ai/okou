@@ -320,6 +320,13 @@ function isTransientPresentationEditorAttribute(name: string): boolean {
   }
 }
 
+const SAFE_PREVIEW_IMAGE_DATA_URL_PATTERN =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif|avif);base64,[a-z0-9+/= \t\r\n]+$/i;
+
+function isSafePreviewImageDataUrl(value: string): boolean {
+  return SAFE_PREVIEW_IMAGE_DATA_URL_PATTERN.test(value);
+}
+
 function sanitizePreviewTree(root: ParentNode): void {
   for (const element of Array.from(
     root.querySelectorAll("script,noscript,iframe,object,embed"),
@@ -336,13 +343,18 @@ function sanitizePreviewTree(root: ParentNode): void {
     for (const attribute of Array.from(element.attributes)) {
       const name = attribute.name.toLowerCase();
       const value = attribute.value.trim();
+      const isAllowedImageDataUrl =
+        element.tagName.toLowerCase() === "img" &&
+        name === "src" &&
+        isSafePreviewImageDataUrl(value);
       if (
         isTransientPresentationEditorAttribute(name) ||
         name.startsWith("on") ||
-        ((name === "href" ||
-          name === "src" ||
-          name === "srcdoc" ||
-          name === "xlink:href") &&
+        (!isAllowedImageDataUrl &&
+          (name === "href" ||
+            name === "src" ||
+            name === "srcdoc" ||
+            name === "xlink:href") &&
           hasUnsafePreviewUrlProtocol(value))
       ) {
         element.removeAttribute(attribute.name);
@@ -890,6 +902,9 @@ export function previewPresentationHtml(params: {
   const previewDoc = document.implementation.createHTMLDocument(
     doc.title || "Presentation preview",
   );
+  for (const attribute of Array.from(doc.documentElement.attributes)) {
+    previewDoc.documentElement.setAttribute(attribute.name, attribute.value);
+  }
   for (const node of Array.from(doc.head.childNodes)) {
     previewDoc.head.append(node.cloneNode(true));
   }

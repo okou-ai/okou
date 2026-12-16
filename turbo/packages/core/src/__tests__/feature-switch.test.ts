@@ -49,7 +49,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.WorkflowRecap,
     FeatureSwitchKey.MarkdownFootnotes,
-    FeatureSwitchKey.MediterraneanPresentationTemplate,
+    FeatureSwitchKey.NewTemplate,
     FeatureSwitchKey.RunEstimate,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
