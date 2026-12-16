@@ -7,6 +7,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
 use serde_json::{Map, Value, json};
 
 use crate::env::Framework;
@@ -371,13 +372,19 @@ async fn run_codex_app_server(
                 notification_state.thread_started_emitted = true;
             }
 
-            if native_resumed
+            let instruction = if runtime.continue_session && !native_resumed {
+                Some(NATIVE_CONTEXT_RECOVERY_PROMPT.to_owned())
+            } else if native_resumed
                 && user_env_value(runtime.user_env, "OKOU_CODEX_IMAGE_MODEL_CHANGED") == "1"
                 && let Some(model) = runtime.user_env.get("OKOU_RUN_IMAGE_MODEL")
             {
-                let text = format!(
+                Some(format!(
                     "The built-in image model changed to `{model}` for this run. Read `printenv OKOU_RUN_IMAGE_MODEL` for the current selection."
-                );
+                ))
+            } else {
+                None
+            };
+            if let Some(text) = instruction {
                 client
                     .request_value(
                         "thread/inject_items",

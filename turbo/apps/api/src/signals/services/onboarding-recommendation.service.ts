@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import { randomUUID } from "node:crypto";
 import {
   connectorCatalog,
@@ -28,11 +29,11 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishOnboardingRecommendationChangedSafely } from "../external/realtime";
-import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
+import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
-  generateVertexText,
-  type VertexTextMessage,
-} from "../external/vertex-text";
+  generateOpenRouterText,
+  type OpenRouterTextMessage,
+} from "../external/openrouter-text";
 import { safeJsonParse, settle } from "../utils";
 import {
   claimBackgroundJob$,
@@ -72,7 +73,7 @@ const JOB_KIND = "onboarding-recommendation";
 const JOB_HANDLER_VERSION = 1;
 const JOB_ATTEMPT_TIMEOUT_MS = 45_000;
 const TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-const GENERATION_MODEL = VERTEX_TEXT_MODEL;
+const GENERATION_MODEL = OPENROUTER_TEXT_MODEL;
 const ACCESS_TOKEN_REFRESH_BUFFER_MS = 60_000;
 const MAX_MODEL_CONTEXT_CHARACTERS = 30_000;
 
@@ -429,7 +430,7 @@ function generationMessages(args: {
   readonly locale: UserLocale;
   readonly contexts: readonly OnboardingConnectorContext[];
   readonly unavailableSourceSlugs: readonly OnboardingRecommendationConnectorSlug[];
-}): readonly VertexTextMessage[] {
+}): readonly OpenRouterTextMessage[] {
   return [
     {
       role: "system",
@@ -452,6 +453,7 @@ function generationMessages(args: {
 }
 
 async function generateRecommendation(
+  key: string | undefined,
   args: {
     readonly industry: OnboardingIndustry;
     readonly locale: UserLocale;
@@ -460,17 +462,17 @@ async function generateRecommendation(
   },
   signal: AbortSignal,
 ): Promise<OnboardingRecommendation> {
-  const content = await generateVertexText(
-    GENERATION_MODEL,
+  if (!key) {
+    throw new Error("Onboarding recommendation generation is not configured");
+  }
+  const content = await generateOpenRouterText(
+    { key, model: GENERATION_MODEL },
     generationMessages(args),
     2200,
     { temperature: 0, responseJsonSchema: RECOMMENDATION_JSON_SCHEMA },
     signal,
   );
   signal.throwIfAborted();
-  if (content === null) {
-    throw new Error("Onboarding recommendation generation is not configured");
-  }
   const parsed = onboardingRecommendationSchema.safeParse(
     safeJsonParse(content),
   );
@@ -668,6 +670,7 @@ const runJob$ = command(
     }
     const generation = await settle(
       generateRecommendation(
+        await get(openRouterKey$),
         {
           industry: input.industry,
           locale: input.locale,

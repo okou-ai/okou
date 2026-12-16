@@ -2,8 +2,18 @@ import { useLoadable, useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Upload } from "lucide-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
+import { computerAccessDurationSchema } from "@okouai/api-contracts/validators/computer-access";
+import { computerDurationLabel } from "../../../computer-access-duration.ts";
+import { ChevronDown, Upload } from "lucide-react";
 import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRadioItemIndicator,
   Input,
   Button,
   Dialog,
@@ -39,6 +49,7 @@ import {
   resetDeleteConfirm$,
   saveOrgProfile$,
   setOrgReverification$,
+  setComputerAccessLimit$,
   leaveOrg$,
   deleteOrg$,
   WORKSPACE_DELETE_CONFIRMATION,
@@ -500,6 +511,11 @@ function SecuritySection({
   const openPlans = useSet(openSettingsBillingPlans$);
   const modalSignal = useGet(settingsDialogSignal$);
   const [save, update] = useLoadableSet(setOrgReverification$);
+  const [limitSave, saveLimit] = useLoadableSet(setComputerAccessLimit$);
+  const switches = useLoadable(featureSwitches$);
+  const showLimit =
+    switches.state === "hasData" &&
+    switches.data[FeatureSwitchKey.ComputerAccessLimit];
   const allowed = org.requireReverification !== undefined;
   return (
     <section className="flex flex-col gap-3">
@@ -535,6 +551,71 @@ function SecuritySection({
             ) : null
           }
         />
+        {showLimit && org.computerAccessLimit && (
+          <>
+            <div className="mx-5 border-t border-divider" />
+            <SettingsCardRow
+              title={labels.computerLimit}
+              description={
+                limitSave.state === "hasError"
+                  ? labels.limitFailed
+                  : labels.computerDescription
+              }
+              descriptionRole={
+                limitSave.state === "hasError" ? "alert" : undefined
+              }
+              control={
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    disabled={
+                      !isAdmin || !modalSignal || limitSave.state === "loading"
+                    }
+                    render={
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0"
+                        aria-label={labels.computerLimit}
+                      />
+                    }
+                  >
+                    {computerDurationLabel(org.computerAccessLimit)}
+                    <ChevronDown size={14} aria-hidden />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuRadioGroup
+                      value={org.computerAccessLimit}
+                      aria-label={labels.computerLimit}
+                      onValueChange={onDomEventFn(async (value: unknown) => {
+                        if (modalSignal && isAdmin) {
+                          await saveLimit(
+                            computerAccessDurationSchema.parse(value),
+                            modalSignal,
+                          );
+                        }
+                      })}
+                    >
+                      {[...computerAccessDurationSchema.options]
+                        .reverse()
+                        .map((value) => {
+                          return (
+                            <DropdownMenuRadioItem
+                              key={value}
+                              value={value}
+                              closeOnClick
+                            >
+                              {computerDurationLabel(value)}
+                              <DropdownMenuRadioItemIndicator />
+                            </DropdownMenuRadioItem>
+                          );
+                        })}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              }
+            />
+          </>
+        )}
       </div>
     </section>
   );

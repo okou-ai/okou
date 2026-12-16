@@ -321,6 +321,17 @@ export const runCompletionMetadataSchema = object({
   storageOutputs: storageOutputsSchema.optional(),
 }).strict();
 
+// Guests before #57068 also send their native CLI identity. The API ignores it.
+// Remove this variant after those Guests and their callbacks drain and leave
+// the supported rollback set.
+const identityRunCompletionMetadataSchema = runCompletionMetadataSchema
+  .extend({
+    cliAgentType: string().min(1, "cliAgentType is required"),
+    cliAgentSessionId: string().min(1, "cliAgentSessionId is required"),
+    cliAgentSessionHistoryDisposition: zEnum(["native_only"]),
+  })
+  .strict();
+
 const webhookCompleteBodySchema = object({
   diagnostics: runDiagnosticsSchema.optional(),
   runId: string().min(1, "runId is required"),
@@ -332,7 +343,10 @@ const webhookCompleteBodySchema = object({
   // because a run that fails before sandbox creation has no sandbox. The API
   // accepts it for runner compatibility and does not store it.
   sandboxId: string().max(255).optional(),
-  completion: runCompletionMetadataSchema.optional(),
+  completion: union([
+    runCompletionMetadataSchema,
+    identityRunCompletionMetadataSchema,
+  ]).optional(),
 });
 
 /**

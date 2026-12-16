@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { sharedConnection } from "./remote-audience";
 import { mayUseSharedHost$ } from "./remote-sharing";
@@ -276,27 +277,35 @@ function projectMutationStatement(
     Math.max(1, ranks.length),
   );
   const change = projectChangeSql(owner, input, ranks, tail, gates);
-  const detach =
-    input.kind === "deleted"
-      ? sql`UPDATE chat_threads t SET project_id=NULL,updated_at=timezone('UTC',now()) WHERE t.project_id=${input.id}::uuid AND t.user_id=${owner.userId} AND EXISTS (SELECT 1 FROM projects p WHERE p.id=t.project_id AND ${scopeSql(owner)}) AND EXISTS(SELECT 1 FROM reserved) RETURNING t.id`
-      : sql`UPDATE chat_threads t SET project_id=${input.id}::uuid,updated_at=timezone('UTC',now()) WHERE t.id=${input.fromThreadId ?? null}::uuid AND t.user_id=${owner.userId} AND ${gates.threadGate} AND ${gates.connectionGate} AND EXISTS(SELECT 1 FROM reserved) RETURNING t.id`;
-  const threadEventId =
-    input.kind === "created"
-      ? sql`${input.eventId}::uuid`
-      : sql`gen_random_uuid()`;
-  const detachedCte =
-    input.kind !== "renamed" && input.kind !== "sort_updated"
-      ? sql`detached AS (${detach}), changed AS (${change})`
-      : sql`changed AS (${change}), detached AS (${detach})`;
-  const membership =
-    input.kind === "deleted" ? sql`NULL::uuid` : sql`${input.id}::uuid`;
+  const changesMembership =
+    input.kind === "created" || input.kind === "deleted";
+  const detach = chatThreadMutation({
+    beforeEvents: changesMembership
+      ? { name: "changed", statement: change }
+      : undefined,
+    kind: "update",
+    name: "detached",
+    set: {
+      projectId: input.kind === "deleted" ? null : input.id,
+      updatedAt: sql`timezone('UTC',now())`,
+    },
+    where: sql`${chatThreads.userId}=${owner.userId} AND ${chatThreads.orgId}=${owner.orgId}
+      AND EXISTS(SELECT 1 FROM reserved) AND ${
+        input.kind === "deleted"
+          ? sql`${chatThreads.projectId}=${input.id}::uuid AND EXISTS(SELECT 1 FROM projects p WHERE p.id=${chatThreads.projectId} AND ${scopeSql(owner)})`
+          : sql`${chatThreads.id}=${input.fromThreadId ?? null}::uuid AND ${gates.threadGate} AND ${gates.connectionGate}`
+      }`,
+    events: [
+      {
+        kind: "project_updated",
+        eventId: input.kind === "created" ? input.eventId : undefined,
+      },
+    ],
+  });
+  const detachedCte = changesMembership
+    ? detach.sql
+    : sql`changed AS (${change}), ${detach.sql}`;
   return sql`WITH reserved AS (${reservation}), ${detachedCte},
-      thread_reserved AS (INSERT INTO chat_thread_event_sequences (user_id,org_id,last_seq_id)
-        SELECT ${owner.userId},${owner.orgId},count(*) FROM detached HAVING count(*)>0
-        ON CONFLICT (user_id,org_id) DO UPDATE SET last_seq_id=chat_thread_event_sequences.last_seq_id+EXCLUDED.last_seq_id RETURNING last_seq_id),
-      thread_published AS (INSERT INTO chat_thread_events(id,user_id,org_id,seq_id,chat_thread_id,kind,project_id)
-        SELECT ${threadEventId},${owner.userId},${owner.orgId},r.last_seq_id-(SELECT count(*) FROM detached)+row_number() OVER(ORDER BY d.id),d.id,'project_updated',${membership}
-        FROM detached d CROSS JOIN thread_reserved r RETURNING id),
       published AS (INSERT INTO project_events(id,user_id,org_id,seq_id,project_id,kind,name,sort_order,archived,last_archived_at,connection_id,path,from_thread_id,reorder_target_id,reorder_side)
         SELECT CASE WHEN c.id=${input.id}::uuid THEN ${input.eventId}::uuid ELSE gen_random_uuid() END,
           ${owner.userId},${owner.orgId},r.last_seq_id-${Math.max(1, ranks.length)}+row_number() OVER(ORDER BY (c.id<>${input.id}::uuid),c.id),
@@ -576,19 +585,24 @@ export const setProjectMembership$ = command(
         ? "written"
         : "conflict";
     }
+    const mutation = chatThreadMutation({
+      kind: "update",
+      name: "changed",
+      set: {
+        projectId: input.projectId,
+        updatedAt: sql`timezone('UTC',now())`,
+      },
+      where: sql`${chatThreads.id}=${input.threadId}::uuid AND ${chatThreads.userId}=${owner.userId} AND ${chatThreads.orgId}=${owner.orgId}
+      AND (${input.projectId}::uuid IS NULL OR EXISTS(SELECT 1 FROM projects p WHERE p.id=${input.projectId}::uuid AND ${scopeSql(owner)}))`,
+      events: [{ kind: "project_updated", eventId: input.eventId }],
+    });
     const outcome = await settle(
       (async () => {
         return parseRawRows(
           changedRow,
-          await set(writeDb$).execute(sql`WITH changed AS (
-      UPDATE chat_threads t SET project_id=${input.projectId}::uuid,updated_at=timezone('UTC',now())
-      WHERE t.id=${input.threadId}::uuid AND t.user_id=${owner.userId} AND t.org_id=${owner.orgId}
-      AND (${input.projectId}::uuid IS NULL OR EXISTS(SELECT 1 FROM projects p WHERE p.id=${input.projectId}::uuid AND ${scopeSql(owner)})) RETURNING t.id),
-      reserved AS (INSERT INTO chat_thread_event_sequences(user_id,org_id,last_seq_id) SELECT ${owner.userId},${owner.orgId},1 FROM changed
-        ON CONFLICT(user_id,org_id) DO UPDATE SET last_seq_id=chat_thread_event_sequences.last_seq_id+1 RETURNING last_seq_id),
-      published AS (INSERT INTO chat_thread_events(id,user_id,org_id,seq_id,chat_thread_id,kind,project_id)
-        SELECT ${input.eventId}::uuid,${owner.userId},${owner.orgId},r.last_seq_id,c.id,'project_updated',${input.projectId}::uuid FROM changed c CROSS JOIN reserved r RETURNING chat_thread_id)
-      SELECT chat_thread_id AS id FROM published`),
+          await set(writeDb$).execute(
+            sql`WITH ${mutation.sql} SELECT chat_thread_id AS id FROM thread_published`,
+          ),
         );
       })(),
       signal,

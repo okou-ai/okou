@@ -1,6 +1,7 @@
 import { accept } from "@okouai/connectors/accept";
 import { activityTasksSchema } from "@okouai/api-contracts/validators/run-diagnostics";
 import { array, object, string } from "zod";
+import { openRouterChat } from "./openrouter-models";
 import { readBoundedResponseText, safeJsonParse } from "../utils";
 
 const completion = object({
@@ -24,14 +25,9 @@ export async function generateActivityTasks(
 ) {
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(7000)]);
   const response = await accept(
-    fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      signal: requestSignal,
-      body: JSON.stringify({
+    openRouterChat(
+      key,
+      JSON.stringify({
         model: "deepseek/deepseek-v4.1-flash-1214",
         temperature: 0,
         reasoning: { enabled: false },
@@ -42,7 +38,8 @@ export async function generateActivityTasks(
           { role: "user", content: JSON.stringify(input) },
         ],
       }),
-    }),
+      requestSignal,
+    ),
     [200],
   );
   const body = await readBoundedResponseText(

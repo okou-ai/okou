@@ -73,6 +73,7 @@
     </plurals>
     <string name="conversation_code_view">Lihat kode lengkap</string>
     <string name="conversation_code_full">Kode lengkap</string>
+    <string name="conversation_code_loading">Memuat kode…</string>
     <string name="conversation_code_expand">Perluas tampilan kode</string>
     <string name="conversation_code_collapse">Perkecil tampilan kode</string>
     <string name="conversation_feedback_suggestion">Saran</string>

@@ -15,6 +15,7 @@ import {
   CLIENT_TYPE_RUNNER,
   CLIENT_VERSION_HEADER,
 } from "../contracts/client-headers";
+import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "../contracts/native-context-recovery";
 import {
   ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES,
   AGENT_EXECUTION_TIMEOUT_SECONDS,
@@ -324,6 +325,14 @@ export const rustConstantBindings = [
     rustConstName: "ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR",
     value: rustString(ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR),
     rustDoc: ["Trusted environment opt-in for framework-native Web Search."],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "NATIVE_CONTEXT_RECOVERY_PROMPT",
+    value: rustString(NATIVE_CONTEXT_RECOVERY_PROMPT),
+    rustDoc: [
+      "Instructions for a follow-up that starts without native conversation history.",
+    ],
   },
   {
     rustModulePath: ["runners"],

@@ -29,7 +29,7 @@ class XUsageHarness:
         *,
         path: str = "/2/tweets",
         query: str = "",
-        body: bytes = b"",
+        body: bytes | None = None,
         status: int = 200,
         permission: str = "tweet.read",
         rule: str = "GET /2/tweets",

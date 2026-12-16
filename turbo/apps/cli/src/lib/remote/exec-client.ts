@@ -13,6 +13,7 @@ import {
 
 export interface RemoteExecOptions {
   readonly connectionId: string;
+  readonly service?: "control" | "shared-control";
   readonly command: string;
   readonly cwd?: string;
   readonly reason?: string;
@@ -104,7 +105,8 @@ export async function runDesktopRemoteExec(
   const maxTransferBytes =
     options.maxTransferBytes ?? previewBytes ?? DEFAULT_TRANSFER_MAX_BYTES;
   const sockPath =
-    options.socketPath ?? (await ensureRemoteDaemon(options.connectionId));
+    options.socketPath ??
+    (await ensureRemoteDaemon(options.connectionId, options.service));
 
   const stdoutPreview: Buffer[] = [];
   const stderrPreview: Buffer[] = [];

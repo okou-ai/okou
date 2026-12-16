@@ -5,6 +5,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
 use guest_contracts::diagnostics::{CliObservedExitDiagnostic, FailureDetailSource};
 use guest_telemetry::{log_info, log_warn};
 use serde_json::{Map, Value, json};
@@ -1010,9 +1011,7 @@ async fn start_or_resume_session(
         .as_deref()
         .unwrap_or(runtime.resume_session_id.as_ref());
     if resume_session_id.is_empty() {
-        return new_session(client, &runtime.append_system_prompt)
-            .await
-            .map(|id| (id, false));
+        return new_session(client, runtime).await.map(|id| (id, false));
     }
     // agy can restart an old executor with its previous Run's append. Attach it
     // before closing it; closing an unattached ID leaves that executor running.
@@ -1026,9 +1025,7 @@ async fn start_or_resume_session(
         Err(AntigravityAcpError::Rpc { error, .. })
             if runtime.continue_session && is_missing_or_unreadable_session_error(&error) =>
         {
-            new_session(client, &runtime.append_system_prompt)
-                .await
-                .map(|id| (id, false))
+            new_session(client, runtime).await.map(|id| (id, false))
         }
         Err(error) => Err(error),
     }
@@ -1036,7 +1033,7 @@ async fn start_or_resume_session(
 
 async fn new_session(
     client: &mut AntigravityAcpClient,
-    append_system_prompt: &str,
+    runtime: &CliRuntimeConfig<'_>,
 ) -> Result<String, AntigravityAcpError> {
     // agy persists an append supplied at creation. Resume the new ID to apply
     // the Run's prompt in memory before the first turn.
@@ -1044,10 +1041,17 @@ async fn new_session(
         .request_value("session/new", session_params().into())
         .await?;
     let id = session_id_from_response(&response, None)?;
-    if append_system_prompt.is_empty() {
+    let mut append = runtime.append_system_prompt.clone();
+    if runtime.continue_session {
+        if !append.is_empty() {
+            append.to_mut().push_str("\n\n");
+        }
+        append.to_mut().push_str(NATIVE_CONTEXT_RECOVERY_PROMPT);
+    }
+    if append.is_empty() {
         return Ok(id);
     }
-    resume_session(client, &id, append_system_prompt).await
+    resume_session(client, &id, &append).await
 }
 
 async fn resume_session(

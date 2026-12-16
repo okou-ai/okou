@@ -1,5 +1,5 @@
 {
-  "id": "75dc19a6-2064-44f8-a325-21c78711ff4b",
+  "id": "7f66a07f-9ec0-44c8-9992-1e2d2c6880d8",
   "prevId": "311bf8d5-3172-4e4e-97fe-aea2944fed22",
   "version": "7",
   "dialect": "postgresql",
@@ -8495,6 +8495,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "framework": {
+          "name": "framework",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "framework_session_id": {
+          "name": "framework_session_id",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "framework_session_run_id": {
+          "name": "framework_session_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "computer_use_host_id": {
           "name": "computer_use_host_id",
@@ -24232,6 +24250,12 @@
           "notNull": true,
           "default": "'limited-free-1'"
         },
+        "computer_access_hours": {
+          "name": "computer_access_hours",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "require_reverification": {
           "name": "require_reverification",
           "type": "boolean",
@@ -24533,6 +24557,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "chk_org_computer_access_hours": {
+          "name": "chk_org_computer_access_hours",
+          "value": "\"org_metadata\".\"computer_access_hours\" IN (1,24,168,336,720)"
+        },
         "chk_org_metadata_tier_not_free": {
           "name": "chk_org_metadata_tier_not_free",
           "value": "\"org_metadata\".\"tier\" <> 'free'"

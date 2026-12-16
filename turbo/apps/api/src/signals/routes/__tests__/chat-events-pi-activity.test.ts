@@ -187,7 +187,7 @@ describe("chat-events-pi-activity", () => {
       const { actor, fixture } = chatActor;
       const summaryPrompts: string[] = [];
       const summaryTitle = "Checking workspace files";
-      fixture.chatCallbacks.mockVertexCompletions((body) => {
+      fixture.chatCallbacks.mockOpenRouterCompletions((body) => {
         summaryPrompts.push(
           body.messages
             .map((message) => {

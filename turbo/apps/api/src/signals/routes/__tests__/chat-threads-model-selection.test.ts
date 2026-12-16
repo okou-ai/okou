@@ -91,6 +91,45 @@ async function readFeed(user: ApiTestUser, orgIdOverride?: string) {
 }
 
 describe("POST /api/chat-threads/:id/model-selection", () => {
+  it("rolls back both preference events on a partial collision and accepts a matching replay", async () => {
+    const member = bdd.user();
+    await connectClaude(member);
+    const {
+      body: { id },
+    } = await accept(
+      threadsApi.create({
+        headers: signIn(member),
+        body: { model: "claude-sonnet-5-5" },
+      }),
+      [201],
+    );
+    const eventId = randomUUID();
+    const tierId = randomUUID();
+    const change = (model: string, serviceTierEventId: string) => {
+      return modelSelectionApi.update({
+        headers: signIn(member),
+        params: { id },
+        body: { model, eventId, serviceTierEventId },
+      });
+    };
+    await accept(change("claude-opus-5-5", eventId), [400]);
+    await expect(readMetadata(member, id)).resolves.toMatchObject({
+      selectedModel: "claude-sonnet-5-5",
+    });
+    await accept(change("claude-opus-5-5", tierId), [204]);
+    await accept(change("claude-opus-5-5", tierId), [204]);
+    await accept(change("claude-sonnet-5-5", randomUUID()), [400]);
+    await expect(readMetadata(member, id)).resolves.toMatchObject({
+      selectedModel: "claude-opus-5-5",
+    });
+    await expect(readFeed(member)).resolves.toMatchObject({
+      events: [
+        { kind: "created", seqId: 1 },
+        { kind: "model_selection_updated", seqId: 2, id: eventId },
+        { kind: "service_tier_updated", seqId: 3, id: tierId },
+      ],
+    });
+  });
   it("chat-threads-model-selection-005 rejects an unavailable personal subscription without mutating selection", async () => {
     const member = bdd.user();
     await connectClaude(member);

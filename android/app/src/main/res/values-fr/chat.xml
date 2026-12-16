@@ -86,6 +86,7 @@
     <string name="chat_rename_save_failed">Impossible d’enregistrer. Vos modifications sont conservées.</string>
     <string name="chat_rename_required">Saisissez un nom.</string>
     <string name="inline_image_loading">Chargement de l’image…</string>
+    <string name="inline_image_loading_short">Chargement</string>
     <string name="inline_image_no_thumbnail">Miniature indisponible</string>
     <string name="inline_image_unavailable">Image indisponible</string>
     <string name="inline_video_loading">Chargement de la vidéo…</string>

@@ -567,6 +567,7 @@
       "accountReconnectRequired": "Perlu hubungkan ulang",
       "accountRenamed": "Nama akun diubah",
       "accountSelected": "Akun dipilih",
+      "computerLimitChanged": "Batas akses komputer diubah",
       "connectionAccessChanged": "Akses koneksi diperbarui",
       "connectionAccessed": "Koneksi diakses",
       "connectionCreated": "Koneksi ditambahkan",
@@ -2617,6 +2618,7 @@
         "illustration": "Ilustrasi",
         "poster": "Poster",
         "presentation": "Presentasi",
+        "technical": "3D dan Teknis",
         "video": "Video",
         "website": "Situs web",
         "workflow": "Alur kerja"
@@ -5960,7 +5962,12 @@
         "sectionTitle": "Profil"
       },
       "security": {
+        "computerDays": "{{days}} hari",
+        "computerDescription": "Berlaku untuk semua komputer, termasuk komputer bersama. Batas yang lebih singkat juga membatasi sisa waktu akses yang sudah diberikan.",
+        "computerLimit": "Durasi maksimum akses komputer",
         "description": "Setelah 10 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
+        "limitFailed": "Gagal menyimpan batas akses komputer.",
+        "noLimit": "Tanpa batas",
         "sectionTitle": "Keamanan",
         "title": "Verifikasi untuk tindakan sensitif",
         "upgrade": "Tingkatkan ke Team",

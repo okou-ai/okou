@@ -794,6 +794,8 @@ class ApiClient(
 }
 
 enum class RemoteDeviceService {
+    CONTROL,
+    NETWORK,
     EXEC,
     FS,
     FORWARD,
@@ -802,6 +804,8 @@ enum class RemoteDeviceService {
 
     fun toAccessTarget(): RemoteDeviceAccessTarget =
         when (this) {
+            CONTROL -> RemoteDeviceAccessTarget.CONTROL
+            NETWORK -> RemoteDeviceAccessTarget.FORWARD
             EXEC -> RemoteDeviceAccessTarget.EXEC
             FS -> RemoteDeviceAccessTarget.FS
             FORWARD -> RemoteDeviceAccessTarget.FORWARD
@@ -811,6 +815,7 @@ enum class RemoteDeviceService {
 }
 
 enum class RemoteDeviceAccessTarget {
+    CONTROL,
     EXEC,
     FS,
     FORWARD,
@@ -822,6 +827,8 @@ enum class RemoteDeviceAccessTarget {
 private fun RemoteDeviceAccessTarget.toApproveService():
     SetRemoteDeviceServiceAccessRequestVariant4Service =
     when (this) {
+        RemoteDeviceAccessTarget.CONTROL ->
+            SetRemoteDeviceServiceAccessRequestVariant4Service.CONTROL
         RemoteDeviceAccessTarget.EXEC -> SetRemoteDeviceServiceAccessRequestVariant4Service.EXEC
         RemoteDeviceAccessTarget.FS -> SetRemoteDeviceServiceAccessRequestVariant4Service.FS
         RemoteDeviceAccessTarget.FORWARD ->

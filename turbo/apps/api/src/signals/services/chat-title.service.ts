@@ -1,3 +1,5 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
+import { openRouterKey$ } from "./openrouter-key";
 import { uuid } from "zod";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threads";
@@ -16,17 +18,16 @@ import { and, desc, eq, isNull, lte, not, sql, type SQL } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { stripMarkdown } from "../../lib/strip-markdown";
 import { command } from "ccstate";
-import { gcpLlmConfiguration } from "../external/gcp-llm-auth";
 import {
-  VERTEX_TEXT_MODEL,
-  VERTEX_FOLLOWUP_MODEL,
-  type VertexModel,
-} from "../external/vertex-models";
+  OPENROUTER_TEXT_MODEL,
+  OPENROUTER_FOLLOWUP_MODEL,
+  type AuxiliaryModel,
+} from "../external/openrouter-models";
 import {
-  VERTEX_AUXILIARY_MAX_TOKENS,
-  generateVertexTextWithUsage,
-  type VertexTextMessage,
-} from "../external/vertex-text";
+  OPENROUTER_AUXILIARY_MAX_TOKENS,
+  generateOpenRouterTextWithUsage,
+  type OpenRouterTextMessage,
+} from "../external/openrouter-text";
 import { publishThreadListChanged } from "../external/realtime";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
@@ -43,7 +44,7 @@ import {
   normalizeRecommendedFollowup,
   type RecommendedFollowupOutcome,
 } from "./chat-recommended-followups.service";
-import { chatThreadEventInsertSql } from "./chat-thread-event.service";
+
 import { queuedUserMessageExists } from "./chat-queued-event.service";
 import { unfinishedActiveChatRunExists } from "./chat-run-state-read.service";
 import {
@@ -56,7 +57,6 @@ import {
 } from "./canonical-chat-event-read.service";
 
 const log = logger("api:chat-title");
-const TITLE_MODEL = VERTEX_TEXT_MODEL;
 const TITLE_CONTEXT_CHAR_CAP = 150;
 const TITLE_PRIOR_MESSAGE_CAP = 10;
 const FOLLOWUP_MESSAGE_CAP = 8;
@@ -123,9 +123,9 @@ function completedConversationContextMessageCondition() {
 }
 
 async function generateFastPathText(
-  model: VertexModel,
-  messages: readonly VertexTextMessage[],
-  maxTokens = VERTEX_AUXILIARY_MAX_TOKENS,
+  key: string,
+  model: AuxiliaryModel,
+  messages: readonly OpenRouterTextMessage[],
   options?: {
     readonly stripMarkdown?: boolean;
     readonly acceptTruncatedText?: boolean;
@@ -133,11 +133,11 @@ async function generateFastPathText(
     readonly record?: RecordAuxiliaryGenerationDetail;
   },
   signal?: AbortSignal,
-): Promise<string | null> {
-  const generation = await generateVertexTextWithUsage(
-    model,
+): Promise<string> {
+  const generation = await generateOpenRouterTextWithUsage(
+    { key, model },
     messages,
-    maxTokens,
+    OPENROUTER_AUXILIARY_MAX_TOKENS,
     {
       temperature: 0.3,
       ...(options?.acceptTruncatedText === true
@@ -149,9 +149,6 @@ async function generateFastPathText(
     },
     signal,
   );
-  if (generation === null) {
-    return null;
-  }
   options?.record?.({
     truncated: generation.truncated === true,
     tokens: generation.tokens,
@@ -204,14 +201,16 @@ function chatTitleInput(message: ChatEventUserMessage) {
 }
 
 function generateChatTitle(
-  input: Extract<VertexTextMessage, { role: "user" }>,
+  key: string,
+  input: Extract<OpenRouterTextMessage, { role: "user" }>,
   record: RecordAuxiliaryGenerationDetail,
   signal: AbortSignal,
-): Promise<string | null> {
+): Promise<string> {
   // A title is persisted immutably onto the thread, so a mid-word fragment is
   // worse than leaving the thread untitled: truncation stays rejected here.
   return generateFastPathText(
-    TITLE_MODEL,
+    key,
+    OPENROUTER_TEXT_MODEL,
     [
       {
         role: "system",
@@ -220,7 +219,6 @@ function generateChatTitle(
       },
       input,
     ],
-    VERTEX_AUXILIARY_MAX_TOKENS,
     { record },
     signal,
   );
@@ -228,6 +226,7 @@ function generateChatTitle(
 
 /** Generate the immutable title stored with a public shared-thread snapshot. */
 export async function generateSharedThreadTitle(
+  apiKey: string | undefined,
   messages: readonly SharedMessage[],
   signal: AbortSignal,
 ): Promise<string> {
@@ -238,13 +237,15 @@ export async function generateSharedThreadTitle(
     })
     .join("\n");
   const title = await generateAuxiliary(
+    apiKey,
     {
       feature: "shared_thread_title",
-      generate: (record) => {
+      generate: (key, record) => {
         // Public snapshots keep this title forever; a partial one is worse
         // than the fixed fallback, so truncation stays rejected.
         return generateFastPathText(
-          TITLE_MODEL,
+          key,
+          OPENROUTER_TEXT_MODEL,
           [
             {
               role: "system",
@@ -256,7 +257,6 @@ export async function generateSharedThreadTitle(
               content: conversation,
             },
           ],
-          VERTEX_AUXILIARY_MAX_TOKENS,
           { record },
           signal,
         );
@@ -284,31 +284,22 @@ const persistChatThreadTitle$ = command(
   ): Promise<void> => {
     const { threadId, userId, orgId, title } = args;
     const db = set(writeDb$);
-    const update = db
-      .update(chatThreads)
-      .set({ title, updatedAt: nowDate() })
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.userId, userId),
-          isNull(chatThreads.title),
-          isNull(chatThreads.renamedAt),
-          eq(chatThreads.orgId, orgId),
-        ),
-      )
-      .returning({ id: chatThreads.id });
-    // Reserve a list sequence only if this statement won the conditional title
-    // write. A member rename or concurrent generator leaves no extra event.
+    const mutation = chatThreadMutation({
+      kind: "update",
+      name: "updated",
+      set: { title, updatedAt: nowDate() },
+      where: sql`${and(
+        eq(chatThreads.id, threadId),
+        eq(chatThreads.userId, userId),
+        isNull(chatThreads.title),
+        isNull(chatThreads.renamedAt),
+        eq(chatThreads.orgId, orgId),
+      )}`,
+      events: [{ kind: "renamed" }],
+    });
     const { rowCount } = await db.execute(
-      chatThreadEventInsertSql(
-        { kind: "renamed", userId, orgId, chatThreadId: threadId, title },
-        {
-          cte: sql`updated AS (${update.getSQL()})`,
-          gate: sql`EXISTS (SELECT 1 FROM updated)`,
-        },
-      ),
+      sql`WITH ${mutation.sql} SELECT id FROM thread_published`,
     );
-
     signal.throwIfAborted();
     if (rowCount === 0) {
       return;
@@ -322,7 +313,7 @@ const persistChatThreadTitle$ = command(
 /** The ingress owns background scheduling; this action owns title persistence. */
 export const generateAndPersistChatThreadTitle$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly threadId: string;
       readonly userId: string;
@@ -333,7 +324,7 @@ export const generateAndPersistChatThreadTitle$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    if (args.titled || !gcpLlmConfiguration()) {
+    if (args.titled) {
       return;
     }
     await tapError(
@@ -347,10 +338,14 @@ export const generateAndPersistChatThreadTitle$ = command(
           return;
         }
         const title = await generateAuxiliary(
+          await get(openRouterKey$),
           {
             feature: "chat_title",
-            generate: async (record) => {
-              let media: Extract<VertexTextMessage, { role: "user" }>["media"];
+            generate: async (key, record) => {
+              let media: Extract<
+                OpenRouterTextMessage,
+                { role: "user" }
+              >["media"];
               if (voiceOnly) {
                 const resolved = await set(
                   resolveVoiceClips$,
@@ -382,6 +377,7 @@ export const generateAndPersistChatThreadTitle$ = command(
                 media = loaded.ok ? loaded.value : undefined;
               }
               return generateChatTitle(
+                key,
                 { role: "user", content, media },
                 record,
                 signal,
@@ -411,6 +407,7 @@ export const generateAndPersistChatThreadTitle$ = command(
 );
 
 export async function generateChatNotificationSummary(
+  apiKey: string | undefined,
   args: {
     readonly prompt: string;
     readonly resultText: string;
@@ -424,17 +421,19 @@ export async function generateChatNotificationSummary(
   // empty string must never reach it as a notification body.
   return (
     (await generateAuxiliary(
+      apiKey,
       {
         feature: "notification_summary",
         diagnosticContext: { runId: args.runId },
         usable: (value) => {
           return Boolean(value);
         },
-        generate: (record) => {
+        generate: (key, record) => {
           // A shortened notification sentence still tells the user their task
           // finished; the alternative is a notification with no summary at all.
           return generateFastPathText(
-            VERTEX_TEXT_MODEL,
+            key,
+            OPENROUTER_TEXT_MODEL,
             [
               {
                 role: "system",
@@ -446,7 +445,6 @@ export async function generateChatNotificationSummary(
                 content: `User request:\n${args.prompt.slice(0, TITLE_CONTEXT_CHAR_CAP)}\n\nAssistant reply:\n${args.resultText.slice(0, TITLE_CONTEXT_CHAR_CAP)}`,
               },
             ],
-            VERTEX_AUXILIARY_MAX_TOKENS,
             { acceptTruncatedText: true, record },
             signal,
           );
@@ -830,6 +828,7 @@ export const loadChatThreadRecommendedFollowupContext$ = command(
 );
 
 async function generateRecommendedFollowup(
+  key: string,
   context: ChatThreadFollowupContext,
   record: RecordAuxiliaryGenerationDetail,
   signal?: AbortSignal,
@@ -840,7 +839,8 @@ async function generateRecommendedFollowup(
   }
 
   const text = await generateFastPathText(
-    VERTEX_FOLLOWUP_MODEL,
+    key,
+    OPENROUTER_FOLLOWUP_MODEL,
     [
       {
         role: "system",
@@ -851,7 +851,6 @@ async function generateRecommendedFollowup(
         content: promptInput,
       },
     ],
-    VERTEX_AUXILIARY_MAX_TOKENS,
     {
       stripMarkdown: false,
       responseJsonSchema: FOLLOWUP_JSON_SCHEMA,
@@ -860,12 +859,11 @@ async function generateRecommendedFollowup(
     signal,
   );
 
-  return text === null
-    ? { kind: "unavailable" }
-    : parseRecommendedFollowup(text);
+  return parseRecommendedFollowup(text);
 }
 
 export async function generateChatThreadFollowupFromContext(
+  apiKey: string | undefined,
   args: {
     readonly context: ChatThreadFollowupContext;
     readonly threadId: string;
@@ -877,10 +875,11 @@ export async function generateChatThreadFollowupFromContext(
   }
   return (
     (await generateAuxiliary(
+      apiKey,
       {
         feature: "recommended_followups",
-        generate: (record) => {
-          return generateRecommendedFollowup(args.context, record, signal);
+        generate: (key, record) => {
+          return generateRecommendedFollowup(key, args.context, record, signal);
         },
         usable: (value) => {
           return value !== null && value.kind !== "unavailable";

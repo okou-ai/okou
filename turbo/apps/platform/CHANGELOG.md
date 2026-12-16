@@ -14,6 +14,44 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1309.0](https://github.com/okou-ai/okou/compare/app-v0.1308.0...app-v0.1309.0) (2026-12-16)
+
+
+### Features
+
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+
+
+### Bug Fixes
+
+* **app:** keep Teams status on return and unify Works channel skeletons ([#57091](https://github.com/okou-ai/okou/issues/57091)) ([855f88f](https://github.com/okou-ai/okou/commit/855f88f4a72eb030eacf1420b1ebcf4b274ba849))
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.58.0
+    * @okouai/core bumped to 8.983.0
+    * @okouai/ui bumped to 1.31.3
+
+## [0.1308.0](https://github.com/okou-ai/okou/compare/app-v0.1307.0...app-v0.1308.0) (2026-12-16)
+
+
+### Features
+
+* roll out custom connector sharing to all workspaces ([#57069](https://github.com/okou-ai/okou/issues/57069)) ([45fcecb](https://github.com/okou-ai/okou/commit/45fcecb05c1c8885ac43d91bced600a01a290f4b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.57.0
+    * @okouai/core bumped to 8.982.0
+    * @okouai/ui bumped to 1.31.2
+
 ## [0.1307.0](https://github.com/okou-ai/okou/compare/app-v0.1306.0...app-v0.1307.0) (2026-12-16)
 
 

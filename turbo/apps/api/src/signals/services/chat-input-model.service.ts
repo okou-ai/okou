@@ -1,3 +1,5 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
+import { sql, type SQL, and, eq } from "drizzle-orm";
 import {
   chatInputModelSelectionSchema,
   type ChatInputModelSelection,
@@ -12,7 +14,6 @@ import {
 } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { and, eq } from "drizzle-orm";
 import { badRequestMessage } from "../../lib/error";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
@@ -270,28 +271,38 @@ export interface EnqueuedChatInputModel {
 export function threadModelReplacementWritePlan(
   replacement: ThreadModelReplacement,
   updatedAt: Date,
+  extraCondition?: SQL,
 ) {
   // The tier is written only with its event, so a concurrent tier change the
   // replacement does not clear stays with the snapshot that recorded it.
   const tierChanged =
     replacement.codexServiceTier !== replacement.replacedCodexServiceTier;
-  return {
-    table: chatThreads,
-    eventScope: { replacement, updatedAt, tierChanged },
-    values: {
+  return chatThreadMutation({
+    kind: "update",
+    name: "model_changed",
+    eventName: "model_events",
+    set: {
       selectedModel: replacement.selectedModel,
       ...(tierChanged
         ? { codexServiceTier: replacement.codexServiceTier }
         : {}),
       updatedAt,
     },
-    where: and(
+    where: sql`${and(
       eq(chatThreads.id, replacement.chatThreadId),
       eq(chatThreads.userId, replacement.userId),
+      eq(chatThreads.orgId, replacement.orgId),
       eq(chatThreads.selectedModel, replacement.replacedModel),
-    ),
-    returning: { id: chatThreads.id },
-  };
+      sql`EXISTS (SELECT 1 FROM inserted)`,
+      extraCondition,
+    )}`,
+    events: [
+      { kind: "model_selection_updated", createdAt: updatedAt },
+      ...(tierChanged
+        ? [{ kind: "service_tier_updated" as const, createdAt: updatedAt }]
+        : []),
+    ],
+  }).sql;
 }
 
 /**

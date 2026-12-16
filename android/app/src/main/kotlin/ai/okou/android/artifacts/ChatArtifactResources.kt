@@ -62,9 +62,20 @@ internal fun ChatArtifactLinkPreview(
     threadId: String? = null,
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
+    scopeTitle: String? = null,
     handleSystemBack: Boolean = true,
     chatReturn: ArtifactChatReturnChannel? = null,
 ) {
+    val resolvedScopeTitle =
+        scopeTitle
+            ?: stringResource(
+                when {
+                    parsePreviewTarget(link) is PreviewTarget.ChatAttachment ->
+                        R.string.chat_attachments
+                    threadId != null -> R.string.artifact_scope_reply_content
+                    else -> R.string.artifact_title
+                },
+            )
     val initialMode =
         remember(model, link, threadId) {
             model.knownArtifactKind(link, threadId)?.previewMode() ?: ArtifactPreviewMode.Standard
@@ -92,6 +103,7 @@ internal fun ChatArtifactLinkPreview(
             backLabel = R.string.back,
             threads = threads,
             onSource = onSource,
+            scopeTitle = resolvedScopeTitle,
             openingMode = initialMode,
             chatReturn = chatReturn,
         )

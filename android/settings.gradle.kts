@@ -30,4 +30,6 @@ include(":core:api")
 
 include(":core:auth")
 
+include(":core:markdown")
+
 include(":core:ui")

@@ -79,6 +79,7 @@
     </plurals>
     <string name="conversation_code_view">Ver o código completo</string>
     <string name="conversation_code_full">Código completo</string>
+    <string name="conversation_code_loading">Carregando código…</string>
     <string name="conversation_code_expand">Expandir a visualização do código</string>
     <string name="conversation_code_collapse">Recolher a visualização do código</string>
     <string name="conversation_feedback_suggestion">Sugestão</string>

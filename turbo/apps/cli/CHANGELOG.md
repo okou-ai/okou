@@ -1,5 +1,37 @@
 # Changelog
 
+## [11.33.1](https://github.com/okou-ai/okou/compare/cli-v11.33.0...cli-v11.33.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.58.0
+    * @okouai/core bumped to 8.983.0
+    * @okouai/pi-agent-runtime bumped to 1.57.14
+
+## [11.33.0](https://github.com/okou-ai/okou/compare/cli-v11.32.0...cli-v11.33.0) (2026-12-16)
+
+
+### Features
+
+* roll out custom connector sharing to all workspaces ([#57069](https://github.com/okou-ai/okou/issues/57069)) ([45fcecb](https://github.com/okou-ai/okou/commit/45fcecb05c1c8885ac43d91bced600a01a290f4b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.57.0
+    * @okouai/core bumped to 8.982.0
+    * @okouai/pi-agent-runtime bumped to 1.57.13
+
 ## [11.32.0](https://github.com/okou-ai/okou/compare/cli-v11.31.3...cli-v11.32.0) (2026-12-16)
 
 

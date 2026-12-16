@@ -858,7 +858,30 @@ public actor HostRuntime {
     case service(ServicePolicy.Service, ServiceAccessOption)
   }
 
-  public func updateAccess(_ change: AccessChange) async throws -> RemoteDeviceAccessState {
+  private func accessRequest(
+    _ route: ApiRoute, body: JSONValue? = nil, generation current: Int, refreshToken: Bool = false
+  ) async throws -> APIResponse {
+    let provider = tokenProvider
+    let response = try await api.authenticatedRequest(
+      route, body: body, timeout: 10,
+      tokenProvider: { forceRefresh in
+        let token = try await provider(refreshToken || forceRefresh)
+        try await self.checkGeneration(current)
+        return token
+      })
+    try checkGeneration(current)
+    guard (200..<300).contains(response.status) else {
+      let message =
+        (try? response.decode(ApiError.self))?.error.message
+        ?? "Unable to update remote access (HTTP \(response.status))"
+      throw DesktopFailure("network_error", message)
+    }
+    return response
+  }
+
+  public func updateAccess(
+    _ change: AccessChange, reverify: @MainActor @Sendable () async throws -> Void
+  ) async throws -> RemoteDeviceAccessState {
     guard let connection, running, acceptingCommands else {
       throw DesktopFailure("offline", "Go online before changing remote access")
     }
@@ -867,34 +890,38 @@ public actor HostRuntime {
       throw DesktopFailure("missing_device", "Unable to locate this Mac in remote devices")
     }
     let route: ApiRoute
-    let body: JSONValue
+    let granting: Bool
     switch change {
     case .device(let option) where access.services == nil:
       route = ApiRoutes.remoteDeviceSetAccess(deviceId: access.deviceId)
-      body = option.requestBody()
+      granting = option != .off
     case .service(let service, let option) where service == access.accessTarget:
       route = ApiRoutes.remoteDeviceSetServiceAccess(deviceId: access.deviceId)
-      body = option.requestBody(for: service)
+      granting = option != .ask && option != .deny
     default:
       throw DesktopFailure("access_changed", "Permissions changed. Check the current options.")
     }
-    let provider = tokenProvider
-    let response = try await api.authenticatedRequest(
-      route, body: body,
-      timeout: 10,
-      tokenProvider: { forceRefresh in
-        let token = try await provider(forceRefresh)
-        try await self.checkGeneration(current)
-        return token
+
+    var verified = false
+    if granting {
+      let policy = try await accessRequest(ApiRoutes.orgReverification, generation: current)
+      if try policy.decode(OrganizationReverification.self).required {
+        try await reverify()
+        verified = true
       }
-    )
-    try checkGeneration(current)
-    guard (200..<300).contains(response.status) else {
-      let message =
-        (try? response.decode(ApiError.self))?.error.message
-        ?? "Unable to update remote access (HTTP \(response.status))"
-      throw DesktopFailure("network_error", message)
     }
+    // Verification may outlive the connection or a change to this Mac's permissions.
+    try checkGeneration(current)
+    try Task.checkCancellation()
+    guard acceptingCommands, state.accessState == access else {
+      throw DesktopFailure("access_changed", "Permissions changed. Check the current options.")
+    }
+    let body = switch change {
+    case .device(let option): option.requestBody()
+    case .service(let service, let option): option.requestBody(for: service)
+    }
+    let response = try await accessRequest(
+      route, body: body, generation: current, refreshToken: verified)
     if case .service = change {
       // A 204 has no policy. Queue a directory read behind any in-flight pre-write snapshot.
       requestAccessSync(generation: current, connection: connection)

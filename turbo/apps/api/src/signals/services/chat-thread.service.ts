@@ -1,8 +1,9 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import {
   readStoredDraftMessage,
   type SuggestionPreset,
 } from "@okouai/api-contracts/validators/chat-threads";
-import { normalChatInputInsertSql } from "./normal-chat-input-publication-sql";
+
 import { db$, writeDb$ } from "../external/db";
 import {
   deleteChatThreadDraft$,
@@ -56,7 +57,7 @@ import {
 } from "../../lib/db-raw-rows";
 import { chatThreadInitializationCtes } from "./chat-thread-initialization-plan";
 import { now, nowDate, nowDateSql } from "../../lib/time";
-import { safeSqlStateCode } from "../../lib/pg-errors";
+import { safeSqlStateCode, isUniqueViolation } from "../../lib/pg-errors";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
 import {
@@ -422,12 +423,13 @@ function createdThreadResult(thread: {
 }
 
 /** The winning thread INSERT supplies the target; replays cannot invent a parent. */
-function createdChatRelationCtes(args: CreateChatThreadArgs) {
+function createdChatRelation(args: CreateChatThreadArgs) {
   if (args.sourceRunId === undefined) {
-    return [];
+    return undefined;
   }
-  return [
-    sql`created_chat_relation AS (
+  return {
+    name: "created_chat_relation",
+    statement: sql`
     INSERT INTO ${chatRelations}
       (org_id, user_id, type, source_chat_thread_id, target_chat_thread_id, source_run_id, created_at)
     SELECT ${args.orgId}, ${args.userId}, 'created', ${chatThreads.id},
@@ -439,8 +441,8 @@ function createdChatRelationCtes(args: CreateChatThreadArgs) {
       AND ${activeAgentRuns.orgId} = ${args.orgId}
       AND ${chatThreads.userId} = ${args.userId}
       AND ${chatThreads.id} <> created_chat_thread.id
-  )`,
-  ];
+  `,
+  };
 }
 
 /** Initialization and the ordered created event commit together. */
@@ -462,23 +464,14 @@ export const createChatThread$ = command(
     }
     const prepared = preparedOrdinaryThread(args, plan, read);
     const db = set(writeDb$);
-    const insertion = normalChatInputInsertSql(
-      chatThreads,
-      prepared.values,
-      sql`true`,
-      sql`DO NOTHING`,
-      sql`${chatThreads.id}, ${chatThreads.createdAt}`,
-    );
-    const ctes = [
-      sql`created_chat_thread AS (${insertion})`,
-      ...createdChatRelationCtes(args),
-      ...chatThreadInitializationCtes({
-        orgId: args.orgId,
-        eventId: args.eventId,
-        thread: prepared.thread,
-        assistantMessage: args.initialAssistantMessage,
-      }),
-    ];
+    const ctes = chatThreadInitializationCtes({
+      values: prepared.values,
+      relation: createdChatRelation(args),
+      orgId: args.orgId,
+      eventId: args.eventId,
+      thread: prepared.thread,
+      assistantMessage: args.initialAssistantMessage,
+    });
     const [created] = parseRawRows(
       initializedThreadRowSchema,
       await db.execute(sql`WITH ${sql.join(ctes, sql`, `)}
@@ -536,10 +529,11 @@ const deleteChatThreadContent$ = command(
   async ({ set }, args: DeleteChatThreadArgs, signal: AbortSignal) => {
     signal.throwIfAborted();
     const writeDb = set(writeDb$);
-    const query = sql`SELECT public.delete_chat_thread_content(
-      ${args.threadId}::uuid, ${args.userId}, ${args.orgId},
-      ${args.eventId ?? null}, ${nowDateSql(sql`NULL::timestamp`)}
-    ) AS result`;
+    const query = chatThreadMutation({
+      ...args,
+      kind: "delete",
+      automationUpdatedAt: nowDateSql(sql`NULL::timestamp`),
+    });
     const result = await (async () => {
       const deletion = await settle(
         (async () => {
@@ -550,6 +544,12 @@ const deleteChatThreadContent$ = command(
         })(),
       );
       if (!deletion.ok) {
+        if (
+          args.eventId &&
+          isUniqueViolation(deletion.error, "chat_thread_events_pkey")
+        ) {
+          return "conflict" as const;
+        }
         throw new Error(
           `Chat thread deletion SQL execution failed (${safeSqlStateCode(deletion.error) ?? "unknown"})`,
         );
@@ -585,12 +585,18 @@ export const deleteChatThread$ = command(
     { set },
     args: DeleteChatThreadArgs,
     signal: AbortSignal,
-  ): Promise<{
-    readonly deleted: boolean;
-    readonly cancelledRuns: readonly CancelRunResult[];
-  }> => {
+  ): Promise<
+    | "conflict"
+    | {
+        readonly deleted: boolean;
+        readonly cancelledRuns: readonly CancelRunResult[];
+      }
+  > => {
     const deletion = await set(deleteChatThreadContent$, args, signal);
     signal.throwIfAborted();
+    if (deletion === "conflict") {
+      return deletion;
+    }
     if (!deletion.deleted) {
       return { deleted: false, cancelledRuns: [] };
     }

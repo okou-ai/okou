@@ -17,6 +17,35 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.983.0](https://github.com/okou-ai/okou/compare/core-v8.982.0...core-v8.983.0) (2026-12-16)
+
+
+### Features
+
+* **core:** enable composer image categories for staff ([#57093](https://github.com/okou-ai/okou/issues/57093)) ([839da76](https://github.com/okou-ai/okou/commit/839da76d441735ac0d04ed8eafdd44160cda370c))
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.58.0
+
+## [8.982.0](https://github.com/okou-ai/okou/compare/core-v8.981.0...core-v8.982.0) (2026-12-16)
+
+
+### Features
+
+* roll out custom connector sharing to all workspaces ([#57069](https://github.com/okou-ai/okou/issues/57069)) ([45fcecb](https://github.com/okou-ai/okou/commit/45fcecb05c1c8885ac43d91bced600a01a290f4b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.57.0
+
 ## [8.981.0](https://github.com/okou-ai/okou/compare/core-v8.980.0...core-v8.981.0) (2026-12-16)
 
 

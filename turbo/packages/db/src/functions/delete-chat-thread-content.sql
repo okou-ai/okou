@@ -100,7 +100,8 @@ BEGIN
 
   IF deleted_id IS NOT NULL THEN
     -- This is a separate command, after all parent DELETE FK AFTER work.
-    -- A duplicate event ID still consumes its reservation, as before.
+    -- A replay finds no parent above. A collision on a real DELETE must
+    -- abort the deletion, its dependent writes and its reservation.
     WITH reserved AS (
       INSERT INTO public.chat_thread_event_sequences (user_id, org_id, last_seq_id)
       VALUES (p_user_id, p_org_id, 1)
@@ -117,8 +118,7 @@ BEGIN
       'deleted'::public.chat_thread_event_kind,
       NULL, NULL, NULL, NULL, NULL,
       NULL::jsonb, NULL::jsonb, NULL, timezone('UTC', now())
-    FROM reserved
-    ON CONFLICT (id) DO NOTHING;
+    FROM reserved;
   END IF;
 
   RETURN jsonb_build_object('deleted', deleted_id IS NOT NULL,

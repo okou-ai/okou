@@ -1,8 +1,8 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { workflowAutomationProjectionValues } from "../services/workflow-automation-account-projection.service";
 import { randomUUID } from "node:crypto";
 import { boolean, object } from "zod";
-import { explicitModelSettings } from "@okouai/core/auto-run-model";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
+
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import {
   workflows,
@@ -11,10 +11,7 @@ import {
 } from "@okouai/db/schema/workflow";
 import { count, exists, sql, type SQL } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
-import {
-  chatThreadEventInsertPlan,
-  chatThreadServiceTierFromCodex,
-} from "../services/chat-thread-event.service";
+
 import { consumeWorkflowAttachmentCandidateSql } from "../services/workflow-attachment-cleanup.service";
 import { workflowAutomationAccountConnectorSlug } from "../services/workflow-automation-account-classification.service";
 import {
@@ -108,46 +105,27 @@ function copiedThreadClauses(
   }
   const thread = workflowCopyThreadPlan(args, args.threadPreparation);
   const id = randomUUID();
-  const creation = copyInsertSql(
-    chatThreads,
-    { ...thread.values, id },
-    copied,
-    chatThreads.id,
-  );
   const binding = copyInsertSql(
     workflowUserAutomationThreads,
     { ...workflowCopyThreadBindingValues(args), chatThreadId: id },
     exists(sql`(SELECT 1 FROM copied_thread)`),
     workflowUserAutomationThreads.id,
   );
-  const event = chatThreadEventInsertPlan(
-    {
-      kind: "created",
-      userId: args.userId,
-      orgId: args.orgId,
-      chatThreadId: id,
-      title: args.threadPreparation.title,
-      selectedModel: thread.values.selectedModel,
-      hidden: thread.values.hidden,
-      modelSettings: explicitModelSettings(
-        args.threadPreparation.modelSettings,
-      ),
-      serviceTier: chatThreadServiceTierFromCodex(
-        thread.values.codexServiceTier,
-      ),
-      createdAt: args.currentTime,
+  const mutation = chatThreadMutation({
+    kind: "insert",
+    name: "copied_thread",
+    values: { ...thread.values, id },
+    source: sql`WHERE ${copied}`,
+    eventName: "copied_event",
+    beforeEvents: {
+      name: "copied_binding",
+      statement: binding,
+      condition: sql`${exists(sql`(SELECT 1 FROM copied_binding)`)} AND ${beforeEvent}`,
     },
-    {
-      gate: sql`${exists(sql`(SELECT 1 FROM copied_binding)`)} AND ${beforeEvent}`,
-    },
-  );
+    events: [{ kind: "created", hidden: thread.values.hidden }],
+  });
   return {
-    clauses: [
-      sql`copied_thread AS (${creation})`,
-      sql`copied_binding AS (${binding})`,
-      sql`reserved AS (${event.reservation})`,
-      sql`copied_event AS (${event.insertion})`,
-    ],
+    clauses: [mutation.sql],
     checks: [
       sql`(SELECT ${count()} FROM copied_thread) = 1`,
       sql`(SELECT ${count()} FROM copied_binding) = 1`,

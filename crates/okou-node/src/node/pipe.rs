@@ -95,6 +95,9 @@ pub async fn run(id: uuid::Uuid, port: u16, target: String, api_url: &str) -> Re
             client,
         },
         open: OpenPayload {
+            pair_id: None,
+            operation: None,
+            address: None,
             target,
             reason: None,
             thread_id: None,

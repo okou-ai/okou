@@ -52,6 +52,7 @@ impl Credentials {
 
 enum Notification {
     Wake(Value, Option<mpsc::Receiver<Signal>>),
+    Pair(super::desktop::Pairing),
     State(&'static str),
 }
 pub(crate) struct Connection {
@@ -81,6 +82,19 @@ impl Connection {
                     if accept {
                         wakes.rendezvous(&payload, signals);
                     }
+                }
+                Some(Notification::Pair(pair)) => {
+                    if accept {
+                        ctx.desktops.register(pair);
+                    }
+                }
+                Some(Notification::State("control")) => {
+                    ctx.control_revocations.send_replace(());
+                    return "accessChanged";
+                }
+                Some(Notification::State("network")) => {
+                    ctx.network_revocations.send_replace(());
+                    return "accessChanged";
                 }
                 Some(Notification::State("agents")) => {
                     ctx.revoke_agents();
@@ -201,6 +215,11 @@ impl Routes {
                 }
                 Some(Notification::Wake(event.data, signals))
             }
+            "pairStream" => serde_json::from_value(event.data)
+                .ok()
+                .map(Notification::Pair),
+            "accessRevoked" if event.data == "control" => Some(Notification::State("control")),
+            "accessRevoked" if event.data == "network" => Some(Notification::State("network")),
             "accessRevoked" if event.data == "agents" => Some(Notification::State("agents")),
             "accessRevoked" => Some(Notification::State("revoked")),
             "updateRequested" => Some(Notification::State("updateRequested")),

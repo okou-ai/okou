@@ -572,6 +572,7 @@
       "accountReconnectRequired": "Riconnessione richiesta",
       "accountRenamed": "Account rinominato",
       "accountSelected": "Account selezionato",
+      "computerLimitChanged": "Limite di accesso ai computer modificato",
       "connectionAccessChanged": "Accesso connessione aggiornato",
       "connectionAccessed": "Connessione utilizzata",
       "connectionCreated": "Connessione aggiunta",
@@ -2684,6 +2685,7 @@
         "illustration": "Illustrazione",
         "poster": "Poster",
         "presentation": "Presentazione",
+        "technical": "3D e tecnica",
         "video": "Video",
         "website": "Sito web",
         "workflow": "Flusso di lavoro"
@@ -6056,7 +6058,12 @@
         "sectionTitle": "Profilo"
       },
       "security": {
+        "computerDays": "{{days}} giorni",
+        "computerDescription": "Si applica a tutti i computer, compresi quelli condivisi. Ridurre il limite accorcia anche gli accessi in corso.",
+        "computerLimit": "Durata massima dell’accesso ai computer",
         "description": "Dopo 10 minuti, i membri devono verificare di nuovo la propria identità prima di concedere accesso o aprire un terminale o un desktop remoto.",
+        "limitFailed": "Impossibile salvare il limite di accesso.",
+        "noLimit": "Nessun limite",
         "sectionTitle": "Sicurezza",
         "title": "Verifica per le operazioni sensibili",
         "upgrade": "Passa a Team",

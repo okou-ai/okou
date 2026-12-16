@@ -568,6 +568,7 @@
       "accountReconnectRequired": "फिर से जोड़ना आवश्यक है",
       "accountRenamed": "खाते का नाम बदला गया",
       "accountSelected": "खाता चुना गया",
+      "computerLimitChanged": "कंप्यूटर ऐक्सेस की सीमा बदली गई",
       "connectionAccessChanged": "कनेक्शन पहुँच अपडेट की गई",
       "connectionAccessed": "कनेक्शन एक्सेस किया गया",
       "connectionCreated": "कनेक्शन जोड़ा गया",
@@ -2640,6 +2641,7 @@
         "illustration": "चित्रण",
         "poster": "पोस्टर",
         "presentation": "प्रस्तुति",
+        "technical": "3D और तकनीकी",
         "video": "वीडियो",
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"
@@ -5992,7 +5994,12 @@
         "sectionTitle": "प्रोफ़ाइल"
       },
       "security": {
+        "computerDays": "{{days}} दिन",
+        "computerDescription": "यह साझा कंप्यूटरों सहित सभी कंप्यूटरों पर लागू होती है। सीमा घटाने पर मौजूदा ऐक्सेस की बची हुई अवधि भी सीमित हो जाती है।",
+        "computerLimit": "कंप्यूटर ऐक्सेस की अधिकतम अवधि",
         "description": "10 मिनट बाद सदस्यों को अनुमति देने या टर्मिनल या रिमोट डेस्कटॉप खोलने से पहले फिर से पहचान सत्यापित करनी होगी।",
+        "limitFailed": "कंप्यूटर ऐक्सेस की सीमा सेव नहीं हो सकी।",
+        "noLimit": "कोई सीमा नहीं",
         "sectionTitle": "सुरक्षा",
         "title": "संवेदनशील कार्रवाइयों के लिए सत्यापन",
         "upgrade": "Team में अपग्रेड करें",

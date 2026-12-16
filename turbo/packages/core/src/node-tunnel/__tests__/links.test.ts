@@ -307,6 +307,29 @@ function pipeGrants(relay: Awaited<ReturnType<typeof startRelay>>) {
 }
 
 describe("woken relay tunnel", () => {
+  it("uses a new pipe for fallback after a direct-only wake", async () => {
+    const relay = await startRelay();
+    const pipes = pipeGrants(relay);
+    const opening = openWokenRelayTunnel({
+      ...sessionOptions(),
+      requestPipe: async () => {
+        const grant = await pipes.requestPipe();
+        return pipes.requested.length === 1
+          ? { ...grant, directOnly: true as const }
+          : grant;
+      },
+      windowsMs: [1000],
+    });
+    const peer = await relay.peer(0);
+    peer.pair();
+    const session = await opening;
+    onTestFinished(() => {
+      session.close("test finished");
+    });
+    expect(pipes.requested).toStrictEqual(["pipe-1", "pipe-2"]);
+    expect(session.welcome.nodeId).toBe(NODE_ID);
+  });
+
   it("wakes the node again with a fresh pipe when a window passes without an answer", async () => {
     const relay = await startRelay();
     const pipes = pipeGrants(relay);

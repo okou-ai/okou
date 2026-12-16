@@ -103,27 +103,48 @@ private struct RemoteDevicePolicyMenu: View {
   var body: some View {
     let label = status(at: now)
     Menu {
-      ForEach(ChatRemoteDevices.Policy.allCases, id: \.self) { policy in
-        Button(policyTitle(policy)) { Task { await resources.apply(.policy(policy, device.id)) } }
+      if device.services != nil {
+        Button("Require approval") { Task { await resources.apply(.control(nil, device.id)) } }
+      }
+      ForEach(device.availablePolicies, id: \.self) { policy in
+        Button(policyTitle(policy)) {
+          Task {
+            await resources.apply(
+              device.services == nil ? .policy(policy, device.id) : .control(policy, device.id))
+          }
+        }
       }
     } label: {
       label.font(.okou(.subheadline)).monospacedDigit()
     }
     .buttonStyle(.borderless)
-    .disabled(write?.saving == true)
+    .disabled(write?.saving == true || device.services?.isEmpty == true)
     .accessibilityLabel("Access for \(device.displayName)")
     .accessibilityValue(label)
-    .task(id: device.accessExpiresAt) {
-      guard device.accessAllowed, let expiry = device.accessExpiresAt else { return }
+    .task(id: deadline) {
+      guard let expiry = deadline else { return }
       let remaining = expiry.timeIntervalSinceNow
       if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
       if !Task.isCancelled { now = .now }
     }
   }
 
+  private var deadline: Date? {
+    if device.services == nil { return device.accessExpiresAt }
+    return device.control.compactMap(\.expiresAt).min()
+  }
+
   private func status(at date: Date) -> Text {
-    guard device.accessAllowed else { return Text("Off") }
-    guard let expiry = device.accessExpiresAt else { return Text("Always") }
+    if device.services != nil {
+      let grants = device.control
+      guard !grants.isEmpty else { return Text("Off") }
+      let active = grants.filter { $0.action == "allow" && ($0.expiresAt ?? .distantFuture) > date }
+      if active.isEmpty { return Text("Off") }
+      if active.count != grants.count { return Text("Partial access") }
+    } else if !device.accessAllowed {
+      return Text("Off")
+    }
+    guard let expiry = deadline else { return Text("Always") }
     guard expiry > date else { return Text("Off") }
     return Text("until \(formatAccessUntil(expiry))")
   }

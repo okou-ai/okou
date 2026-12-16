@@ -151,6 +151,7 @@ export function WhatsappCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={statusLoadable.state === "loading"}
           actionsPlacement={status?.linked ? "footer" : "header"}
           showDescription={!status?.linked || !status.configured}
           icon={<WhatsappMark size={20} className="text-green-600" />}

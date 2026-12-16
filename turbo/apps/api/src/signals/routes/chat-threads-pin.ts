@@ -23,6 +23,9 @@ export const applyOwnedChatThreadPinUpdate$ = command(
   async ({ set }, args: OwnedChatThreadPinUpdate, signal: AbortSignal) => {
     const written = await set(updateOwnedChatThreadWithEvent$, args, signal);
     signal.throwIfAborted();
+    if (written === "conflict") {
+      return badRequestMessage("Thread event ID is already in use");
+    }
     if (!written) {
       return notFound("Chat thread not found");
     }

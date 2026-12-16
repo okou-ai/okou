@@ -601,30 +601,34 @@ class TestReportModelProviderUsage:
             },
         )
         flow.id = "flow-uuid-xyz-123"
+        run_id = "run-websocket"
 
-        admitted: set[str] = set()
         with usage_webhook_api() as webhook:
-            for _ in range(2):
-                reported = usage.report_model_provider_usage(
-                    flow, "run-websocket", transport="websocket", accepted_source_keys=admitted
-                )
-                assert reported is True
+            reported = usage.report_model_provider_usage(flow, run_id, transport="websocket")
+            assert reported is True
+            initial_entries = model_usage_source_entries(flow)
+
+            replayed = usage.report_model_provider_usage(flow, run_id, transport="websocket")
+            assert replayed is True
+            replay_entries = model_usage_source_entries(flow)[len(initial_entries) :]
             usage.flush_usage_events(trigger="test")
 
-        entries = model_usage_source_entries(flow)
-        assert [
-            (entry["provider_response_id"], event["quantity"], event["buffer_accepted"])
-            for entry in entries
-            for event in entry["usage_events"]
-        ] == [
-            ("resp_ws_1", 10, True),
-            ("resp_ws_2", 3, True),
-            ("resp_ws_1", 10, False),
-            ("resp_ws_2", 3, False),
-        ]
-        assert {
-            event["source_idempotency_key"] for entry in entries for event in entry["usage_events"]
-        } == admitted
+        expected = [("resp_ws_1", 10), ("resp_ws_2", 3)]
+        source_keys = set()
+        for (response_id, quantity), first, replay in zip(
+            expected, initial_entries, replay_entries, strict=True
+        ):
+            assert first["provider_response_id"] == replay["provider_response_id"] == response_id
+            assert first["source_id"] == replay["source_id"] == f"{flow.id}:{response_id}"
+            [accepted] = first["usage_events"]
+            [duplicate] = replay["usage_events"]
+            assert accepted["quantity"] == duplicate["quantity"] == quantity
+            assert accepted["buffer_accepted"] is True
+            assert duplicate["buffer_accepted"] is False
+            key = accepted["source_idempotency_key"]
+            assert duplicate["source_idempotency_key"] == key
+            source_keys.add(uuid.UUID(key))
+        assert len(source_keys) == 2
 
         assert webhook.request_count == 1
         assert webhook.requests[0].path == "/api/webhooks/run/usage-event"
@@ -640,7 +644,7 @@ class TestReportModelProviderUsage:
                 "quantity": 13,
             }
         ]
-        uuid.UUID(usage_body["events"][0]["idempotencyKey"])
+        assert uuid.UUID(usage_body["events"][0]["idempotencyKey"]) not in source_keys
 
     def test_source_dedupe_separates_billing_sources_by_response_model_without_context_model(
         self, tmp_path, real_flow, usage_webhook_api

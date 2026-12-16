@@ -61,6 +61,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Browse posters, illustrations and custom image templates by category in the composer. Requires composerTrayCategories.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.WebsiteMotionPreviews]: {
     maintainer: "bingjie@okou.ai",
@@ -210,6 +211,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description: "Test-only feature switch for flag system validation",
     enabled: true,
+  },
+  [FeatureSwitchKey.ComputerAccessLimit]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Let Team admins limit how long members can grant computer access.",
+    enabled: false,
   },
   [FeatureSwitchKey.DocuSignConnector]: {
     maintainer: "yuma@okou.ai",

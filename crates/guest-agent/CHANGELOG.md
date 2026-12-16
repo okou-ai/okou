@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.132.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.1...guest-agent-v0.132.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **guest-agent:** recover thread history when native continuation starts fresh ([#57106](https://github.com/okou-ai/okou/issues/57106)) ([2731e6c](https://github.com/okou-ai/okou/commit/2731e6c3e6a6db81aa5697c0aec4430f08619f28))
+
 ## [0.132.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.0...guest-agent-v0.132.1) (2026-12-16)
 
 

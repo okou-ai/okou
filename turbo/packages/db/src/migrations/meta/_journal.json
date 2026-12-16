@@ -4898,8 +4898,29 @@
     {
       "idx": 1778,
       "version": "7",
-      "when": 1797414901060,
-      "tag": "1778_retire_thread_framework_session",
+      "when": 1797414924477,
+      "tag": "1778_computer_access_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 1779,
+      "version": "7",
+      "when": 1797416592542,
+      "tag": "1779_strict_thread_deletion_event",
+      "breakpoints": true
+    },
+    {
+      "idx": 1780,
+      "version": "7",
+      "when": 1797418168974,
+      "tag": "1780_remote_computer_services",
+      "breakpoints": true
+    },
+    {
+      "idx": 1781,
+      "version": "7",
+      "when": 1797420743713,
+      "tag": "1781_retire_thread_framework_session",
       "breakpoints": true
     }
   ]

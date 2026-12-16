@@ -60,6 +60,7 @@ export function WechatCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={statusLoadable.state === "loading"}
           actionsPlacement={connected ? "footer" : "header"}
           showDescription={!connected || !status.configured}
           icon={<img src={wechatIconImg} alt="" className="size-5" />}

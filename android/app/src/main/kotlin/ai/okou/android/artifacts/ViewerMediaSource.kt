@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -42,6 +43,7 @@ internal data class ViewerPageChrome(
     val sharing: Boolean = false,
     val shareSnackbar: SnackbarHostState? = null,
     val startupLoading: Boolean? = null,
+    val edgeOverlay: (@Composable BoxScope.() -> Unit)? = null,
 )
 
 @Immutable

@@ -73,6 +73,7 @@
     </plurals>
     <string name="conversation_code_view">コード全体を表示</string>
     <string name="conversation_code_full">コード全体</string>
+    <string name="conversation_code_loading">コードを読み込み中…</string>
     <string name="conversation_code_expand">コードビューアを拡大</string>
     <string name="conversation_code_collapse">コードビューアを縮小</string>
     <string name="conversation_feedback_suggestion">提案</string>

@@ -14,6 +14,48 @@ App builds including 0.1265.1 and 0.1266.0 select v2 by reading the enabled-key
 list. App responses carry the fixed selection until the Web floor requires
 a v2-only build.
 
+## Computer service sessions
+
+A computer advertising `node.service.v1` can negotiate one service per v2
+session. The directory exposes `serviceSessions` to compatible clients. The
+client requests `service=control` or `service=network` on ticket and pipe
+requests. A grouped ticket carries one service in `scope` and an explicit
+`operations` allowlist. The Welcome advertises the negotiated service.
+A missing capability or an older client retains the target-specific protocol
+below. Refusal of an authorization request never enables a broader fallback.
+
+| Service | Operations | Example stream header |
+| --- | --- | --- |
+| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, internal `meta` | `{"target":"svc:control","operation":"fs"}` |
+| `svc:network` | `tcp` | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
+
+Both sides use the existing framing and operation payloads. The Node checks
+the signed operation before dispatch. The browser and an agent have different
+identities and tickets. Browser Control excludes raw exec and TCP. For
+Terminal or Desktop, the browser also requests a single-use pairing through
+`POST /api/node-tunnel/pair-stream`. The API checks interactive access and
+publishes a private key bound to the subject, session ID, operation and
+`pairId`. The primary stream supplies that ID. The clipboard side stream
+uses the active desktop's key. Shared desktop video travels in encrypted
+frames on the same DataChannel or relay as input, without a second RTP peer.
+Dedicated legacy screen sessions retain their original video negotiation.
+
+Concurrent consumers of the same device, identity and service share a dial and
+ticket renewal. Closing a stream leaves siblings running. The browser drops
+the session when the last consumer releases it. CLI processes share a local
+daemon per authorization context, device and service. Several TCP listeners
+can share Network. Delegated pipes remain bound to their explicit targets.
+Sandbox `svc:agent` and published ports have independent authorization.
+
+During rollout, `remote_computer_services` projects Control and Network over
+existing owner and member grants. A partial grant cannot enable a complete
+service. Authorization changes update the existing rows so older readers see
+the decision. A scoped approval link keeps `remoteConnectionApproval` and
+adds `remoteService=control|network`. Installed iOS versions that ignore the
+scope confirm device-wide access for the current recipient. Explicit denials
+and longer grants are retained. Device management surfaces expose Control,
+with Network available through the CLI and explicit requests.
+
 ## Layers
 
 | Layer | Responsibility                                                                  |
@@ -66,7 +108,8 @@ listeners can still use loopback addresses.
 
 A standalone node is private until its owner explicitly selects the organization
 or specific current organization members. Each member approves their own agent
-per service. Web sessions can control a shared desktop without agent approval. A managed rsync transfer opens
+per service. Web sessions can control a shared desktop without agent approval.
+A managed rsync transfer uses Control on compatible peers. Legacy peers open
 a separate exec + fs pipe. All required services must be allowed, and the first
 expiry bounds the grant.
 
@@ -116,6 +159,10 @@ On a cache miss the node gathers a fresh offer for that pipe. The browser
 answers and trickles candidates over its scoped socket. Both peers use
 negotiated data channel ID 0. The signed ticket, managed deadlines and
 three-second setup budget still apply. Delegated sessions stay on Pipe.
+For a negotiated Control wake with `directOnly: true`, the host waits for
+the prepared connection without dialing Pipe. If direct setup fails before
+any operation, the browser requests a new relay-only grant and wake. That
+request rechecks access. Both sides dial the new pipe once per pairing attempt.
 Older viewers can use Pipe with new hosts. A failed DO operation never
 dispatches a second wake through Ably.
 
@@ -306,7 +353,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 - Agent tokens (the CLI) need the `computer-use:shell:write` capability and a
   device authorized for the run, and may request device scopes.
 
-## L4 Device Targets
+## L4 Legacy device targets and operation payloads
 
 | Target                | Scope           | Who                                      |
 | --------------------- | --------------- | ---------------------------------------- |
@@ -542,8 +589,8 @@ uses rsync over `svc:exec`.
 sharing recipient may connect without approving an agent.
 Here the signed `owner` bit identifies a user action, including a recipient.
 The subject and pipe still identify the actual caller. An agent requires
-the shell capability, a running Run and a current exec grant. Neither generic
-browser tickets nor delegated grants expose terminal access. There are no
+the shell capability, a running Run and a current exec grant. A browser must pair the terminal stream even on a grouped
+session. Delegated grants cannot open a terminal. There are no
 per-terminal permissions. Sharing gives full access to every local shell.
 
 The response and private wake use the single-use pairing and encrypted
@@ -709,6 +756,13 @@ sends no messages, tool payloads or session files. It stops with the turn.
   activity category and elapsed seconds. The relay can see names, task labels
   and plan text. The progress feed excludes prompts, raw tool payloads and plan
   explanations. Completion diagnostics exclude both fields.
+- Sending `0x54` requests the progress feed and independent `panel` frames.
+  Each panel replaces the previous panel for this Run. It carries tasks and
+  cumulative lists of up to 32 connector targets and 16 computer connection
+  IDs. These IDs are visible to the relay. Guest records a computer after the
+  device tunnel handshake and keeps its ID after disconnect. The browser
+  resolves device names through the viewer's directory. Panel data never
+  grants access to a device or connector.
 - Codex reports last input tokens and model window from the thread rollout.
   Replacement history resets the text counts after compaction. Subagent names
   are Codex nicknames. The optional `plan` follows the active main turn.

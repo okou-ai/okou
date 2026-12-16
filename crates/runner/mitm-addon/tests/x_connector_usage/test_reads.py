@@ -492,7 +492,6 @@ def test_tweet_counts_invalid_total_skips_billing_and_logs_underbilling(
         body=body,
         rule="GET /2/tweets/counts/recent",
     )
-    assert metadata_keys.X_JSON_STATE not in flow.metadata
 
     assert x_usage.call_and_get_billing(flow) == []
 

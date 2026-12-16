@@ -1,4 +1,5 @@
 import {
+  activityPanelSchema,
   liveRunDiagnosticsSchema,
   liveProgressSchema,
   type LiveRunDiagnostics,
@@ -23,7 +24,10 @@ import { object, uuid } from "zod";
 export interface ContextSource {
   readonly control?: PiAgentControl;
   hasPlan(): boolean;
-  start(signal: AbortSignal): void;
+  start(
+    signal: AbortSignal,
+    observe?: (connectors: string[]) => Promise<void>,
+  ): void;
   stream(
     signal: AbortSignal,
     write: (chunk: Buffer) => Promise<void>,
@@ -173,11 +177,15 @@ async function streamContext(
   }
 }
 
+const runnerDiagnostics = liveRunDiagnosticsSchema.extend({
+  connectors: activityPanelSchema.shape.connectors.optional(),
+});
+
 class DiagnosticsReader {
   private bytes = Buffer.alloc(0);
-  private result?: LiveRunDiagnostics;
+  private result?: ReturnType<typeof runnerDiagnostics.parse>;
   async read(chunk: unknown) {
-    if (!Buffer.isBuffer(chunk) || this.bytes.length + chunk.length > 4096)
+    if (!Buffer.isBuffer(chunk) || this.bytes.length + chunk.length > 8192)
       throw new RunnerRpcProtocolError();
     this.bytes = Buffer.concat([this.bytes, chunk]);
   }
@@ -185,7 +193,7 @@ class DiagnosticsReader {
     if (code !== 0) return;
     const frame: unknown = JSON.parse(this.bytes.toString("utf8"));
     if (record(frame) && frame.type === "result")
-      this.result = liveRunDiagnosticsSchema.parse(frame.data);
+      this.result = runnerDiagnostics.parse(frame.data);
   }
   fail() {
     this.result = undefined;
@@ -257,7 +265,7 @@ function publisher(
         if (!viewers) liveRates = undefined;
       }
     },
-    start(signal: AbortSignal) {
+    start(signal, observe) {
       if (typeof progressSource === "function") {
         void progressSource(signal, (value) => {
           try {
@@ -301,6 +309,8 @@ function publisher(
               new DiagnosticsReader(),
               AbortSignal.any([signal, AbortSignal.timeout(1500)]),
             );
+            if (viewers && !signal.aborted)
+              await observe?.(result?.connectors ?? []);
             liveRates = viewers ? result?.liveRates : undefined;
             if (result) {
               sent = key;
