@@ -208,6 +208,13 @@ async fn execute_cli_injects_user_env_without_runner_owned_bootstrap_env()
         cli_env.get("CLAUDE_CONFIG_DIR").map(String::as_str),
         Some(runtime.config.claude_config_dir.as_str())
     );
+    assert!(!cli_env.contains_key("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"));
+    assert_eq!(
+        cli_env
+            .get("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS")
+            .map(String::as_str),
+        Some("1")
+    );
     assert_eq!(
         cli_env.get("NODE_EXTRA_CA_CERTS").map(String::as_str),
         Some("/tmp/user-ca.pem")

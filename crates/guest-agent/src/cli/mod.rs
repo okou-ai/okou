@@ -170,9 +170,9 @@ pub struct CliFailureDiagnostic {
 pub struct CliExecutionResult {
     /// Terminal outcome code for the configured CLI backend.
     ///
-    /// For Claude Code execution, this is the CLI process exit code. On Unix,
-    /// signal termination is mapped to `128 + signal`, matching shell
-    /// convention, so SIGKILL is reported as `137`.
+    /// For Claude Code, a failed user command maps a clean process exit to
+    /// `1`. Nonzero process exits are preserved, including Unix signals mapped
+    /// to `128 + signal`. The raw exit remains in `cli_observed_exit`.
     ///
     /// For Pi RPC execution, this starts with the mapped CLI process exit code.
     /// A terminal JSONL `Error` result overrides it to `1`, even when the child
@@ -1134,12 +1134,16 @@ async fn execute_cli_inner(
     }
     // Suppress Claude CLI features that are unnecessary or harmful in a
     // sandbox: startup network calls (statsig, Datadog, Segment, GCS update
-    // check, GitHub) add ~2s latency, background tasks can keep a one-shot run
-    // alive after its final result, telemetry has no receiver, and the CLI
+    // check, GitHub) add ~2s latency, telemetry has no receiver, and the CLI
     // version is baked into the rootfs image.
     child_env_values.extend([
         (
-            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS".to_string(),
+            if runtime.framework == env::Framework::ClaudeCode {
+                "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
+            } else {
+                "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
+            }
+            .to_string(),
             "1".to_string(),
         ),
         (
@@ -1375,7 +1379,8 @@ async fn execute_cli_inner(
     let mut user_cancellation_handled = false;
     let mut pi_user_cancelled = false;
     let mut jsonl_result = None;
-    let mut post_result_cleanup_jsonl_result = None;
+    let mut post_result_cleanup_jsonl_result: Option<JsonlResultSummary> = None;
+    let mut claude_background_agents_running = false;
     // Keep the event loop inside an async block so early `?` returns from
     // process-exit probes still await background usage probe cleanup.
     let loop_result: Result<Result<(), AgentError>, AgentError> = async {
@@ -1597,10 +1602,36 @@ async fn execute_cli_inner(
                                     }
                                 }
                             }
-                            if runtime.framework == env::Framework::ClaudeCode
-                                && claude_publisher.is_none()
+                            let claude_system_subtype = if runtime.framework == env::Framework::ClaudeCode
                                 && event.get("type").and_then(serde_json::Value::as_str) == Some("system")
-                                && event.get("subtype").and_then(serde_json::Value::as_str) == Some("init")
+                            {
+                                event.get("subtype").and_then(serde_json::Value::as_str)
+                            } else {
+                                None
+                            };
+                            if claude_system_subtype == Some("session_state_changed") {
+                                // With CLAUDE_CODE_BG_TASKS_REPORT_RUNNING=0 the parent can
+                                // report idle while its background agents are still running.
+                                if !claude_background_agents_running
+                                    && event.get("state").and_then(serde_json::Value::as_str) == Some("idle")
+                                {
+                                    termination_runtime.resume_quiet_timeout(termination_deadline.as_mut());
+                                }
+                                continue;
+                            }
+                            if claude_system_subtype == Some("background_tasks_changed") {
+                                // An empty list precedes the notification turn. Wait for
+                                // the next idle event before resuming quiet cleanup.
+                                claude_background_agents_running = claude::has_background_agents(&event);
+                                if claude_background_agents_running
+                                    && post_result_cleanup_jsonl_result
+                                        .is_none_or(|result| result.status == JsonlResultStatus::Success)
+                                {
+                                    termination_runtime.wait_for_idle();
+                                }
+                            }
+                            if claude_system_subtype == Some("init")
+                                && claude_publisher.is_none()
                                 && let Some(id) = event.get("session_id").and_then(serde_json::Value::as_str)
                                 && guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id(id)
                             {
@@ -1729,6 +1760,9 @@ async fn execute_cli_inner(
                                 }
                                 let active_input_idle =
                                     active_input_controller.close_for_result_if_idle();
+                                if active_input_idle && result_summary.status != JsonlResultStatus::Success {
+                                    termination_runtime.resume_quiet_timeout(termination_deadline.as_mut());
+                                }
                                 if pi_execution && active_input_idle {
                                     active_input_controller.close_terminal();
                                 }
@@ -2151,8 +2185,9 @@ async fn execute_cli_inner(
         );
     }
     let (mut exit_code, cli_observed_exit) = cli_exit_summary_from_status(&status);
-    if pi_execution && jsonl_result.is_some_and(|result| result.status == JsonlResultStatus::Error)
-    {
+    let result_failed =
+        jsonl_result.is_some_and(|result| result.status == JsonlResultStatus::Error);
+    if pi_execution && result_failed {
         exit_code = 1;
     }
 
@@ -2192,6 +2227,11 @@ async fn execute_cli_inner(
         return Err(err);
     }
 
+    // A successful task notification can make Claude exit zero after a
+    // failed user command. Keep the observed process exit in diagnostics.
+    if exit_code == 0 && result_failed && control_error.is_none() {
+        exit_code = 1;
+    }
     Ok(CliExecutionResult {
         exit_code,
         cli_observed_exit,
