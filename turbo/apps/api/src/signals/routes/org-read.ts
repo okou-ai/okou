@@ -9,7 +9,7 @@ import { publishComputerAccessLimitChangedSafely } from "../external/realtime";
 import { writeDb$ } from "../external/db";
 import { recentlyVerified$ } from "../auth/clerk-session";
 import {
-  reverificationDenied$,
+  checkReverification$ as verifyOperation$,
   reverificationEnabled$,
   verificationRequired,
 } from "../auth/reverification";
@@ -211,7 +211,10 @@ const setReverification$ = command(
     if (!body.ok) {
       return body.response;
     }
-    if (!body.data.enabled && !(await get(recentlyVerified$))) {
+    if (
+      !body.data.enabled &&
+      (await set(verifyOperation$, "disableVerification"))
+    ) {
       return verificationRequired;
     }
     signal.throwIfAborted();
@@ -261,7 +264,7 @@ const setComputerAccessLimit$ = command(
     if (!body.ok) {
       return body.response;
     }
-    const denied = await get(reverificationDenied$);
+    const denied = await set(verifyOperation$, "computerAccessLimit");
     signal.throwIfAborted();
     if (denied) {
       return denied;
@@ -317,6 +320,15 @@ export const orgReadRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       { accept: ["session"], requireOrganization: true },
       setComputerAccessLimit$,
+    ),
+  },
+  {
+    route: orgContract.verifyConsent,
+    handler: authRoute(
+      { accept: ["session"], reverify: "oauthConsent" },
+      command(() => {
+        return { status: 200 as const, body: { ok: true as const } };
+      }),
     ),
   },
   {

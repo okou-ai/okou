@@ -1131,7 +1131,7 @@ interface ExistingSendThread {
   readonly threadId: string;
   readonly runSettings: ThreadRunSettings;
   readonly current: ThreadRunSettings &
-    Pick<ExistingSendThreadRow, "frameworkSessionRunId" | "warmRunnerHostname">;
+    Pick<ExistingSendThreadRow, "warmRunnerHostname">;
   /** The replaced model the input's captured successor rewrites. */
   readonly replacedModel?: string;
 }

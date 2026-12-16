@@ -105,6 +105,12 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "9a7b44c329b80ce659aaaeeb6e51c3c7f25eda1e614fedf2d6c87155f8cae658",
   "mid-century-modern-poster":
     "b977a7238e6c91a0ac8606ad1163e244bdfe7af4533f5ed2bfc6ed86ddca7e0a",
+  "punk-collage-poster":
+    "7c3e75ec7c383115503db72508225208168a1c669be12570bf5458833b9afe27",
+  "pop-art-poster":
+    "4ef15c45246657fead12306f8d0475aee45f228891f6a627f1c3a74032b0fe82",
+  "japanese-minimalism-poster":
+    "8dee831bf71f1428116e58f2a5505b71ef8c3da015184b67f552bd0bacf8fabd",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3062,6 +3068,30 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     description:
       "Playful mid-century posters with organic shapes, warm colors and simplified subjects.",
     source: imageStyleSource("mid-century-modern-poster"),
+  },
+  {
+    id: "image-style:punk-collage-poster",
+    kind: "image-style",
+    name: "Punk Collage",
+    description:
+      "Torn lettering and high-contrast photocopied cutouts on fluorescent paper for gigs, skate events and streetwear posters.",
+    source: imageStyleSource("punk-collage-poster"),
+  },
+  {
+    id: "image-style:pop-art-poster",
+    kind: "image-style",
+    name: "Pop Art",
+    description:
+      "Bold comic lettering, Ben-Day dots and dramatic foreshortening for product launches and event posters.",
+    source: imageStyleSource("pop-art-poster"),
+  },
+  {
+    id: "image-style:japanese-minimalism-poster",
+    kind: "image-style",
+    name: "Japanese Minimalism",
+    description:
+      "Quiet posters that balance an off-center still life with fine serif type and generous space on warm washi paper.",
+    source: imageStyleSource("japanese-minimalism-poster"),
   },
 ];
 

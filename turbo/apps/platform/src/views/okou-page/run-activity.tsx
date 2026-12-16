@@ -1,3 +1,5 @@
+import type { ArtifactSummary } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { useCatalogAttachmentLink } from "./attachment-link.ts";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { useGet, useLoadable, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -11,7 +13,7 @@ import {
   Files,
   ListChecks,
 } from "lucide-react";
-import { Badge, Button, cn } from "@okouai/ui";
+import { Badge, Button, buttonVariants, cn } from "@okouai/ui";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -34,8 +36,6 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
   const { t } = useTranslation();
   const { tasks, agents, devices, files, connectors, truncated } =
     useActivity(run);
-  const open = useSet(openThreadCatalogArtifact$);
-  const signal = useGet(pageSignal$);
   if (!(
     tasks.length ||
     agents.length ||
@@ -101,26 +101,53 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
                 return $.agentContext.activity.artifacts;
               })}
             </h3>
-            {files.map(({ id, title }) => {
+            {files.map((artifact) => {
               return (
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  key={id}
-                  className="w-full justify-start px-0 text-left"
-                  onClick={() => {
-                    detach(open(thread, id, signal), Reason.DomCallback);
-                  }}
-                >
-                  <span className="truncate">{title}</span>
-                </Button>
+                <ActivityFile
+                  key={artifact.id}
+                  thread={thread}
+                  artifact={artifact}
+                />
               );
             })}
           </section>
         )}
       </div>
     </aside>
+  );
+}
+
+function ActivityFile({
+  artifact,
+  thread,
+}: Props & { readonly artifact: ArtifactSummary }) {
+  const open = useSet(openThreadCatalogArtifact$);
+  const signal = useGet(pageSignal$);
+  const link = useCatalogAttachmentLink(artifact);
+  const label = <span className="truncate">{artifact.title}</span>;
+  const className = "w-full justify-start px-0 text-left";
+  return link ? (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={link.onClick}
+      className={buttonVariants({ variant: "link", size: "sm", className })}
+    >
+      {label}
+    </a>
+  ) : (
+    <Button
+      type="button"
+      variant="link"
+      size="sm"
+      className={className}
+      onClick={() => {
+        detach(open(thread, artifact.id, signal), Reason.DomCallback);
+      }}
+    >
+      {label}
+    </Button>
   );
 }
 

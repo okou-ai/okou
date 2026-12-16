@@ -1,3 +1,4 @@
+import { useAttachmentLink } from "./attachment-link.ts";
 import { RunActivity } from "./run-activity.tsx";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { queueData$ } from "../../signals/queue-page/queue-signals.ts";
@@ -3746,13 +3747,10 @@ function FinishedStatusRow({
   thread: ChatPanelSignals;
   finalEvent: EnrichedChatEvent | undefined;
 }) {
-  const switches = useLastResolved(featureSwitches$);
   const sharingPhase = useGet(thread.sharing.phase$);
   const presentationActions$ = finalEvent?.tree?.data?.presentationActions$;
   const showPresentationActions =
-    switches?.[FeatureSwitchKey.PresentationDeliveryActions] &&
-    sharingPhase === "idle" &&
-    presentationActions$ !== undefined;
+    sharingPhase === "idle" && presentationActions$ !== undefined;
   const presentationActionsLoadable = useLoadable(
     showPresentationActions ? presentationActions$ : emptyPresentationActions$,
   );
@@ -7171,6 +7169,8 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
   const previewSupported =
     useLastResolved(card.signals.previewSupported$) ??
     card.signals.previewSupported;
+  const display = useLastResolved(card.signals.descriptor$) ?? card.signals;
+  const download = useAttachmentLink(previewSupported ? null : display);
   const name = relatedArtifactDisplayName(card);
   const host = relatedArtifactHost(card.signals.url);
   const kind = artifactFallbackSubtitle(
@@ -7198,9 +7198,25 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
             )
       }
       data-chat-run-related-artifact-url={card.signals.url}
-      onClick={() => {
-        detach(openArtifact(card, pageSignal), Reason.DomCallback);
-      }}
+      nativeButton={!download}
+      render={
+        download ? (
+          <a
+            href={download.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={download.onClick}
+            role="link"
+          />
+        ) : undefined
+      }
+      onClick={
+        download
+          ? undefined
+          : () => {
+              detach(openArtifact(card, pageSignal), Reason.DomCallback);
+            }
+      }
     >
       <RelatedArtifactIcon kind={card.signals.kind} />
       <span className="min-w-0 flex-1">
@@ -7531,7 +7547,7 @@ function PagedGroupActions({
           ) : undefined
         }
         responseFeedback={
-          switches?.[FeatureSwitchKey.ChatResponseFeedback] && feedbackRunId ? (
+          feedbackRunId ? (
             <ChatResponseFeedbackActions
               key={feedbackRunId}
               signals={thread.responseFeedback}

@@ -27,8 +27,6 @@ export interface AuditResourceOption extends AuditResourceSelection {
   readonly deleted: boolean;
 }
 
-// History lists only what a member allowed and the accounts and devices they
-// added or removed, so there is no outcome or actor to choose between.
 export interface AuditFilters {
   readonly type: AuditTypeFilter;
   readonly action: AuditActionFilter;
@@ -61,7 +59,8 @@ export function parseAuditActionFilter(
 ): AuditActionFilter {
   if (
     value !== null &&
-    ((CONNECTOR_AUDIT_HISTORY_ACTIONS as readonly string[]).includes(value) ||
+    (value === "verification.checked" ||
+      (CONNECTOR_AUDIT_HISTORY_ACTIONS as readonly string[]).includes(value) ||
       (REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS as readonly string[]).includes(
         value,
       ))
@@ -88,7 +87,11 @@ export function actionsForAuditType(
   if (type === "remote_device") {
     return REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS;
   }
+  if (type === "security") {
+    return ["verification.checked"];
+  }
   return [
+    "verification.checked",
     ...CONNECTOR_AUDIT_HISTORY_ACTIONS,
     ...REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS,
   ];
@@ -101,9 +104,7 @@ export function isActionCompatibleWithType(
   if (action === "all" || type === "all") {
     return true;
   }
-  return type === "connector"
-    ? CONNECTOR_AUDIT_HISTORY_ACTIONS.includes(action)
-    : REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS.includes(action);
+  return actionsForAuditType(type).includes(action);
 }
 
 export function encodeResourceKey(kind: AuditResourceKind, value: string) {
@@ -140,7 +141,7 @@ export function isResourceCompatibleWithType(
     return true;
   }
   const parsed = parseResourceKey(resourceKey);
-  if (!parsed) {
+  if (!parsed || type === "security") {
     return false;
   }
   return type === "remote_device"

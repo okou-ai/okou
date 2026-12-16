@@ -67,7 +67,7 @@ const connectorReadAuth = {
 } as const;
 
 const connectorWriteAuth = {
-  reverify: true,
+  reverify: "connectorAuthorization",
   requireOrganization: true,
   missingOrganizationStatus: 401,
   requiredCapability: "connector:write",

@@ -12,7 +12,7 @@ import {
   MAX_PRESENTATION_INSPECTION_BYTES,
 } from "./presentation-inspection";
 
-/** Called only for an already owned PPTX behind PresentationDeliveryActions. */
+/** The caller verifies PPTX ownership before reading the stored file. */
 export const inspectStoredPresentation$ = command(
   async (
     { set },

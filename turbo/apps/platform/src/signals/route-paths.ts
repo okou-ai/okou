@@ -22,6 +22,7 @@ export const ROUTES = {
   prompt: "/prompt",
   works: "/works",
   artifacts: "/artifacts",
+  attachmentDownload: "/downloads/:source/:fileId",
   sharedArtifact: "/artifacts/:artifactShareId",
   legacySharedArtifact: "/share/artifacts/:artifactShareId",
   sharedThread: "/share/threads/:id",

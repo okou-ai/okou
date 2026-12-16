@@ -48,6 +48,18 @@ export const orgContract = c.router({
     },
     summary: "Set the maximum Team computer grant duration",
   },
+  verifyConsent: {
+    method: "POST",
+    path: "/api/org/reverification/consent",
+    headers: authHeadersSchema,
+    body: object({}).strict(),
+    responses: {
+      200: object({ ok: literal(true) }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Check identity before showing hosted OAuth consent",
+  },
   setReverification: {
     method: "PUT",
     path: "/api/org/reverification",

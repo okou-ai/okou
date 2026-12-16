@@ -209,10 +209,5 @@ async fn claude_content_blocks_are_sequenced_in_source_order()
     assert!(!debug_json.contains("guest-tool-exec"));
     assert!(!debug_json.contains("vm0.command"));
 
-    assert_eq!(
-        std::fs::read_to_string(runtime.paths.session_id_file())?,
-        SESSION_ID
-    );
-
     Ok(())
 }

@@ -121,9 +121,7 @@ describe("CHAT-02: run-level model overrides", () => {
         picked.runId,
       );
       expect(pickedRun.status).toBe("running");
-      expect(pickedExec.execution.nativeContinuation.sessionId).toBe(
-        `bdd-cli-${first.runId}`,
-      );
+      expect(pickedExec.execution.continueSession).toBeTruthy();
     },
   );
 
@@ -160,12 +158,8 @@ describe("CHAT-02: run-level model overrides", () => {
       const secondExec = await fixture.runExecution(second.runId);
       trackForCleanup(second.runId, secondExec.sandboxHeaders);
 
-      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
-        `bdd-cli-${first.runId}`,
-      );
-      expect(secondExec.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(secondExec.execution.continueSession).toBeTruthy();
+
       expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
         RECOVERY_PROMPT_SNIPPET,
       );
@@ -240,9 +234,7 @@ describe("CHAT-02: run-level model overrides", () => {
         "codex",
       );
 
-      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
-        `bdd-cli-${first.runId}`,
-      );
+      expect(secondExec.execution.continueSession).toBeTruthy();
       expect(
         secondExec.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
       ).toMatchObject({
@@ -272,9 +264,7 @@ describe("CHAT-02: run-level model overrides", () => {
       const thirdExec = await fixture.runExecution(third.runId);
       trackForCleanup(third.runId, thirdExec.sandboxHeaders, "codex");
 
-      expect(thirdExec.execution.nativeContinuation.sessionId).toBe(
-        `bdd-cli-${second.runId}`,
-      );
+      expect(thirdExec.execution.continueSession).toBeTruthy();
       expect(
         thirdExec.execution.secretConnectorMetadataMap?.CHATGPT_ACCESS_TOKEN,
       ).toMatchObject({
@@ -325,13 +315,9 @@ describe("CHAT-02: run-level model overrides", () => {
         provider: "openrouter",
       });
       expect(secondExec.execution.piSessionId).toBe(first.threadId);
-      expect(secondExec.execution.nativeContinuation.sessionId).toBeNull();
-      expect(
-        secondExec.execution.nativeContinuation.generationRunId,
-      ).toBeNull();
-      expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
-        RECOVERY_PROMPT_SNIPPET,
-      );
+      expect(secondExec.execution.continueSession).toBeFalsy();
+
+      expect(secondExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
 
       await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders, {
         cliAgentType: "pi",
@@ -348,16 +334,14 @@ describe("CHAT-02: run-level model overrides", () => {
       trackForCleanup(third.runId, thirdExec.sandboxHeaders, "codex");
 
       expect(thirdExec.execution.cliAgentType).toBe("codex");
-      expect(thirdExec.execution.nativeContinuation.sessionId).toBeNull();
-      expect(thirdExec.execution.nativeContinuation.generationRunId).toBeNull();
-      expect(thirdExec.execution.nativeContinuation.recoveryPrompt).toContain(
-        RECOVERY_PROMPT_SNIPPET,
-      );
+      expect(thirdExec.execution.continueSession).toBeFalsy();
+
+      expect(thirdExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
     },
   );
 
   it(
-    "chat-events-session-continuity-009 captures claude-code initialization during cancellation recovery before releasing the slot",
+    "chat-events-session-continuity-009 continues the same model family after cancellation recovery",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
@@ -398,17 +382,12 @@ describe("CHAT-02: run-level model overrides", () => {
       const secondExec = await fixture.runExecution(second.runId);
       trackForCleanup(second.runId, secondExec.sandboxHeaders);
 
-      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
-        initSessionId,
-      );
-      expect(secondExec.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(secondExec.execution.continueSession).toBeTruthy();
     },
   );
 
   it(
-    "chat-events-session-continuity-022 accepts changed native session identities and resumes the completion's session",
+    "chat-events-session-continuity-022 accepts legacy Runner identities without affecting same-family continuation",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
@@ -461,11 +440,16 @@ describe("CHAT-02: run-level model overrides", () => {
       const secondExec = await fixture.runExecution(second.runId);
       trackForCleanup(second.runId, secondExec.sandboxHeaders);
 
-      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
-        completedSessionId,
-      );
-      expect(secondExec.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
+      expect(secondExec.execution).toMatchObject({
+        continueSession: true,
+        nativeContinuation: {
+          sessionId: null,
+          generationRunId: null,
+          recoveryPrompt: expect.stringContaining(RECOVERY_PROMPT_SNIPPET),
+        },
+      });
+      expect(secondExec.execution.prompt).toBe(
+        "Resume after the identity change",
       );
     },
   );
@@ -521,10 +505,8 @@ describe("CHAT-02: run-level model overrides", () => {
       expect(executionEnvironment(secondExec.execution).OPENAI_MODEL).toBe(
         "gpt-6-astra",
       );
-      expect(secondExec.execution.nativeContinuation.sessionId).toBeNull();
-      expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
-        RECOVERY_PROMPT_SNIPPET,
-      );
+      expect(secondExec.execution.continueSession).toBeFalsy();
+      expect(secondExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
       await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders, {
         cliAgentType: "codex",
       });
@@ -587,10 +569,8 @@ describe("CHAT-02: run-level model overrides", () => {
       expect(thirdDispatch.runnerId).toBe(secondRunner.runnerId);
       expect(thirdExec.execution.reuseKey).toBe(reuseKey);
       expect(thirdExec.execution.cliAgentType).toBe("claude-code");
-      expect(thirdExec.execution.nativeContinuation.sessionId).toBeNull();
-      expect(thirdExec.execution.nativeContinuation.recoveryPrompt).toContain(
-        RECOVERY_PROMPT_SNIPPET,
-      );
+      expect(thirdExec.execution.continueSession).toBeFalsy();
+      expect(thirdExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
 
       const listed = await fixture.chat.listThreadEvents(actor, first.threadId);
       const promptTexts = userMessages(listed.events).map((event) => {
@@ -661,13 +641,9 @@ describe("CHAT-02: run-level model overrides", () => {
       const secondExec = await fixture.runExecution(second.runId);
       trackForCleanup(second.runId, secondExec.sandboxHeaders, "codex");
 
-      expect(secondExec.execution.nativeContinuation.sessionId).toBeNull();
-      expect(
-        secondExec.execution.nativeContinuation.generationRunId,
-      ).toBeNull();
-      expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
-        RECOVERY_PROMPT_SNIPPET,
-      );
+      expect(secondExec.execution.continueSession).toBeFalsy();
+
+      expect(secondExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
       expect(secondExec.execution.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(
         first.threadId,
       );
@@ -675,7 +651,7 @@ describe("CHAT-02: run-level model overrides", () => {
   );
 
   it(
-    "chat-events-session-continuity-017 recovers durable Chat after an executed attempt was failed before initialization",
+    "chat-events-session-continuity-017 continues the same family after a failure before initialization",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
@@ -716,10 +692,8 @@ describe("CHAT-02: run-level model overrides", () => {
       expect(secondExec.execution.cliAgentType).toBe(
         firstExec.execution.cliAgentType,
       );
-      expect(secondExec.execution.nativeContinuation.sessionId).toBeNull();
-      expect(
-        secondExec.execution.nativeContinuation.generationRunId,
-      ).toBeNull();
+      expect(secondExec.execution.continueSession).toBeTruthy();
+
       expect(secondExec.execution.nativeContinuation.recoveryPrompt).toContain(
         RECOVERY_PROMPT_SNIPPET,
       );
@@ -727,7 +701,7 @@ describe("CHAT-02: run-level model overrides", () => {
   );
 
   it(
-    "chat-events-session-continuity-019 keeps durable Chat and native identity independent of a history archive",
+    "chat-events-session-continuity-019 continues without requiring a history archive",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
@@ -736,28 +710,6 @@ describe("CHAT-02: run-level model overrides", () => {
         model: "claude-fable-5-1",
       });
       const firstExec = await fixture.runExecution(first.runId);
-
-      for (const invalidSessionId of ["../foreign-session", "a".repeat(256)]) {
-        await webhooks.requestAgentCompleteUnchecked(
-          {
-            runId: first.runId,
-            exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: invalidSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
-          },
-          firstExec.sandboxHeaders,
-          [400],
-        );
-        const stillRunning = await fixture.api.readThreadRunOutcome(
-          actor,
-          first.threadId,
-          first.runId,
-        );
-        expect(stillRunning.status).toBe("running");
-      }
 
       await webhooks.requestAgentEvents(
         {
@@ -789,12 +741,7 @@ describe("CHAT-02: run-level model overrides", () => {
       const secondExec = await fixture.runExecution(second.runId);
 
       expect(secondExec.execution.prompt).toBe(followUpPrompt);
-      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
-        validSessionId,
-      );
-      expect(secondExec.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(secondExec.execution.continueSession).toBeTruthy();
 
       await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
       await fixture.waitForRunStatus(actor, second.runId, "completed");
@@ -840,9 +787,7 @@ describe("CHAT-02: run-level model overrides", () => {
       expect(executionEnvironment(secondExec.execution).ANTHROPIC_MODEL).toBe(
         "claude-fable-5-1",
       );
-      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
-        `bdd-cli-${first.runId}`,
-      );
+      expect(secondExec.execution.continueSession).toBeTruthy();
       await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
       await flushWaitUntilForTest();
 
@@ -864,9 +809,7 @@ describe("CHAT-02: run-level model overrides", () => {
         executionEnvironment(thirdExec.execution).CLAUDE_CODE_OAUTH_TOKEN,
       ).toBe(claudePlaceholder);
       expect(thirdExec.execution.cliAgentType).toBe("claude-code");
-      expect(thirdExec.execution.nativeContinuation.sessionId).toBe(
-        `bdd-cli-${second.runId}`,
-      );
+      expect(thirdExec.execution.continueSession).toBeTruthy();
       await fixture.completeChatRunOk(third.runId, thirdExec.sandboxHeaders);
       await flushWaitUntilForTest();
 
@@ -875,9 +818,7 @@ describe("CHAT-02: run-level model overrides", () => {
         prompt: "Turn 4 continuing after reconnect",
       });
       const fourthExec = await fixture.runExecution(fourth.runId);
-      expect(fourthExec.execution.nativeContinuation.sessionId).toBe(
-        `bdd-cli-${third.runId}`,
-      );
+      expect(fourthExec.execution.continueSession).toBeTruthy();
       await fixture.completeChatRunOk(fourth.runId, fourthExec.sandboxHeaders);
       await flushWaitUntilForTest();
 

@@ -17,6 +17,19 @@ export const artifactDownloadsContract: ClientDescriptor<
       500: true,
     },
   },
+  attachment: {
+    method: "GET",
+    path: "/api/artifact-references/:reference/attachment",
+    statuses: {
+      302: true,
+      400: true,
+      401: true,
+      402: true,
+      403: true,
+      404: true,
+      500: true,
+    },
+  },
   download: {
     method: "GET",
     path: "/api/artifact-references/:reference/download",

@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Nur Hintergrund",
       "fullPreview": "Vollständige Vorschau der Website {{title}}",
       "htmlPreview": "{{title}} HTML-Vorschau",
       "importDeck": "Eigenes Deck importieren",
@@ -510,6 +511,7 @@
       "previousSlide": "Vorschau der vorherigen Folie",
       "selectStyle": "Stil auswählen {{style}}",
       "selectTemplate": "Wählen Sie die Vorlage {{title}} aus.",
+      "showContent": "Inhalt zeigen",
       "singleAccent": "Einzelakzent",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} Folienvorschau",
@@ -591,7 +593,8 @@
       "permissionChanged": "Berechtigung aktualisiert",
       "requestCompleted": "Konnektor-Anfrage abgeschlossen",
       "sessionEnded": "Remote-Sitzung beendet",
-      "sessionStarted": "Remote-Sitzung gestartet"
+      "sessionStarted": "Remote-Sitzung gestartet",
+      "verificationChecked": "Identitätsprüfung"
     },
     "actors": {
       "system": "System",
@@ -608,7 +611,7 @@
       "yesterday": "Gestern, {{date}}"
     },
     "deletedMarker": "Gelöscht",
-    "description": "Konnektor-Berechtigungen, Konten und Geräte, denen du Zugriff gewährt hast. Es wird nur Ihre Aktivität in diesem Arbeitsbereich angezeigt.",
+    "description": "Deine Identitätsprüfungen, Connector-Berechtigungen, Konten und Gerätezugriffe in diesem Arbeitsbereich.",
     "detail": {
       "access": "Zugriff",
       "accessAllowed": "Zugelassen",
@@ -653,7 +656,9 @@
       "permissionGranted": "Berechtigung erteilt",
       "permissionsGranted": "{{total}} Berechtigungen erteilt",
       "requestBlocked": "Konnektor-Anfrage blockiert",
-      "requestFailed": "Konnektor-Anfrage fehlgeschlagen"
+      "requestFailed": "Konnektor-Anfrage fehlgeschlagen",
+      "verificationRequired": "Bestätigung erforderlich",
+      "verified": "Identität bestätigt"
     },
     "fallbacks": {
       "connector": "Konnektor",
@@ -705,12 +710,27 @@
       "last30Days": "Letzte 30 Tage",
       "last7Days": "Letzte 7 Tage"
     },
-    "title": "Zugriffsverlauf",
+    "title": "Auditprotokolle",
     "upgrade": {
       "action": "Auf Team upgraden",
       "description": "Dein Tarif zeigt nur die letzten 3 Ereignisse.",
       "memberHint": "Bitte einen Workspace-Admin um ein Upgrade auf Team.",
-      "title": "Vollständigen Zugriffsverlauf ansehen"
+      "title": "Alle Auditprotokolle anzeigen"
+    },
+    "verification": {
+      "accountAccess": "Kontozugriff",
+      "bankingGrant": "Bankautorisierung",
+      "cliApproval": "CLI-Gerätefreigabe",
+      "connectionApproval": "Verbindungsfreigabe",
+      "connectorAuthorization": "Connector-Autorisierung",
+      "connectorPermissions": "Connector-Berechtigungen",
+      "deviceAccess": "Gerätezugriff",
+      "deviceSharing": "Gerätefreigabe",
+      "disableVerification": "Identitätsprüfung deaktivieren",
+      "oauthConsent": "OAuth-Zustimmungsseite",
+      "remoteDesktop": "Remotedesktop",
+      "serviceAccess": "Gerätedienstzugriff",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -2408,6 +2428,9 @@
       "unsupported": "Manuelles Zurücksetzen wird nicht unterstützt; die Nutzung erholt sich automatisch."
     },
     "taskChips": {
+      "colorPlay": "Farbenspiel",
+      "inMotion": "In Bewegung",
+      "motionBadge": "Animiert",
       "presentationTemplates": "Präsentationsvorlagen",
       "removeTask": "{{task}} entfernen",
       "shelf": {
@@ -2417,6 +2440,7 @@
         "previousPage": "Vorherige Seite",
         "website": "Website-Vorlagen"
       },
+      "signatureStyles": "Stilauswahl",
       "tasks": {
         "document": "Dokument",
         "image": "Bild",
@@ -5144,6 +5168,8 @@
     "allowOneHour": "Für 1 Stunde erlauben",
     "alwaysAllowed": "Immer erlaubt",
     "approval": "Zugriff auf ein Remote-Gerät",
+    "approvalReason": "Grund für den Zugriff",
+    "approvalReasonFull": "Volltext",
     "approvalTitle": "Zugriff auf {{device}} erlauben?",
     "approved": "Gerätezugriff gewährt",
     "ask": "Jedes Mal fragen",

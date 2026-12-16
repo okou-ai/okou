@@ -497,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Solo fondo",
       "fullPreview": "Vista previa completa del sitio web {{title}}",
       "htmlPreview": "Vista previa HTML de {{title}}",
       "importDeck": "Importa tu propia presentación",
@@ -514,6 +515,7 @@
       "previousSlide": "Vista previa de la diapositiva anterior",
       "selectStyle": "Selecciona el estilo {{style}}",
       "selectTemplate": "Seleccionar plantilla {{title}}",
+      "showContent": "Mostrar contenido",
       "singleAccent": "Acento único",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "Vista previa de las diapositivas de {{title}}",
@@ -595,7 +597,8 @@
       "permissionChanged": "Permiso actualizado",
       "requestCompleted": "Solicitud de conector completada",
       "sessionEnded": "Sesión remota finalizada",
-      "sessionStarted": "Sesión remota iniciada"
+      "sessionStarted": "Sesión remota iniciada",
+      "verificationChecked": "Verificación de identidad"
     },
     "actors": {
       "system": "Sistema",
@@ -612,7 +615,7 @@
       "yesterday": "Ayer, {{date}}"
     },
     "deletedMarker": "Eliminado",
-    "description": "Permisos de conectores, cuentas y dispositivos a los que has dado acceso. Solo se muestra tu actividad en este espacio de trabajo.",
+    "description": "Tus verificaciones de identidad, permisos de conectores, cuentas y accesos a dispositivos en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",
       "accessAllowed": "Permitido",
@@ -657,7 +660,9 @@
       "permissionGranted": "Permiso concedido",
       "permissionsGranted": "{{total}} permisos concedidos",
       "requestBlocked": "Solicitud de conector bloqueada",
-      "requestFailed": "Error en la solicitud de conector"
+      "requestFailed": "Error en la solicitud de conector",
+      "verificationRequired": "Se requiere verificación",
+      "verified": "Identidad verificada"
     },
     "fallbacks": {
       "connector": "Conector",
@@ -709,12 +714,27 @@
       "last30Days": "Últimos 30 días",
       "last7Days": "Últimos 7 días"
     },
-    "title": "Historial de accesos",
+    "title": "Registros de auditoría",
     "upgrade": {
       "action": "Mejorar a Team",
       "description": "Tu plan solo muestra los 3 eventos más recientes.",
       "memberHint": "Pide a un administrador del espacio de trabajo que cambie al plan Team.",
-      "title": "Ver el historial de accesos completo"
+      "title": "Ver todos los registros de auditoría"
+    },
+    "verification": {
+      "accountAccess": "Acceso a la cuenta",
+      "bankingGrant": "Autorización bancaria",
+      "cliApproval": "Aprobación de dispositivo CLI",
+      "connectionApproval": "Aprobación de conexión",
+      "connectorAuthorization": "Autorización del conector",
+      "connectorPermissions": "Permisos del conector",
+      "deviceAccess": "Acceso al dispositivo",
+      "deviceSharing": "Uso compartido del dispositivo",
+      "disableVerification": "Desactivar la verificación de identidad",
+      "oauthConsent": "Página de consentimiento OAuth",
+      "remoteDesktop": "Escritorio remoto",
+      "serviceAccess": "Acceso a servicios del dispositivo",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -2452,6 +2472,9 @@
       "unsupported": "No se admite el restablecimiento manual; el uso se recupera automáticamente."
     },
     "taskChips": {
+      "colorPlay": "Juego de colores",
+      "inMotion": "En movimiento",
+      "motionBadge": "En movimiento",
       "presentationTemplates": "Plantillas de presentación",
       "removeTask": "Quitar {{task}}",
       "shelf": {
@@ -2461,6 +2484,7 @@
         "previousPage": "Página anterior",
         "website": "Plantillas de sitio web"
       },
+      "signatureStyles": "Estilos de autor",
       "tasks": {
         "document": "Documento",
         "image": "Imagen",
@@ -5204,6 +5228,8 @@
     "allowOneHour": "Permitir durante 1 hora",
     "alwaysAllowed": "Siempre permitido",
     "approval": "Acceso a un dispositivo remoto",
+    "approvalReason": "Motivo del acceso",
+    "approvalReasonFull": "Ver todo",
     "approvalTitle": "¿Permitir el acceso a {{device}}?",
     "approved": "Acceso al dispositivo concedido",
     "ask": "Preguntar siempre",

@@ -71,6 +71,20 @@ test("A signed-out consent request returns through app sign-in", async () => {
   expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
 });
 
+test("a server rejection keeps hosted consent closed", async () => {
+  context.mocks.api(orgContract.verifyConsent, ({ respond }) => {
+    return respond(403, {
+      error: {
+        code: "REVERIFICATION_REQUIRED",
+        message: "Verify your identity to continue",
+      },
+    });
+  });
+  await setupPage({ context, path: CONSENT_PATH, host: "app.vm7.ai" });
+  await expect(screen.findByRole("alert")).resolves.toBeInTheDocument();
+  expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
+});
+
 test("cancelled verification keeps third-party consent closed", async () => {
   context.mocks.api(orgContract.reverification, ({ respond }) => {
     return respond(200, { enabled: true, required: true });

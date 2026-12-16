@@ -4,12 +4,10 @@ import type {
   ChatResponseFeedbackReason,
   ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed, state, type Computed } from "ccstate";
 import { timeout } from "signal-timers";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import { pageVersion$ } from "../page-signal.ts";
 import { resetSignal } from "../utils.ts";
 
@@ -21,10 +19,6 @@ interface FeedbackDraft {
 
 function createFeedbackStorage(threadId: string) {
   const serverFeedback$ = computed(async (get) => {
-    const switches = await get(featureSwitches$);
-    if (!switches[FeatureSwitchKey.ChatResponseFeedback]) {
-      return [];
-    }
     const client = get(apiClient$)(chatResponseFeedbackContract);
     const result = await accept(client.list({ params: { threadId } }), [200]);
     return result.body.feedback;

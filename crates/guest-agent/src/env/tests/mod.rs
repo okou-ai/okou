@@ -167,7 +167,7 @@ fn guest_config_from_raw_builds_owned_config_without_process_env_mutation() {
     let payload = guest_contracts::env::RunPayload {
         prompt: "hello".to_string(),
         append_system_prompt: "extra system".to_string(),
-        native_continuation: String::new(),
+        continue_session: true,
         disallowed_tools: "WebFetch".to_string(),
         artifacts:
             r#"[{"name":"artifact","mountPath":"/mnt/a","storageId":"storage","versionId":"v1"}]"#
@@ -332,7 +332,7 @@ fn guest_config_from_raw_loads_run_payload_and_removes_private_file() {
     let payload = guest_contracts::env::RunPayload {
         prompt: "payload prompt".to_string(),
         append_system_prompt: "payload system".to_string(),
-        native_continuation: String::new(),
+        continue_session: true,
         disallowed_tools: "WebFetch".to_string(),
         artifacts:
             r#"[{"name":"artifact","mountPath":"/mnt/a","storageId":"storage","versionId":"v1"}]"#

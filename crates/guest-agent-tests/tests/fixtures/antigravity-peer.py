@@ -239,6 +239,27 @@ send_result(
 # 2. Resume retained history, or create a session before applying Run rules.
 rule = "Use the run-specific system rule."
 retained_session = mode in ("resume", "resume-memory", "resume-mismatch")
+if mode.startswith("resume") or mode == "recovery":
+    (req,) = read_expected_requests("session/list")
+    cwd = "/home/user/workspace"
+    assert req["params"]["cwd"] == cwd
+    sessions = [
+        {"cwd": "/other", "updatedAt": "2026-02-01T10:00:00Z", "sessionId": "33333333-3333-4333-8333-333333333333"},
+    ]
+    if mode.startswith("resume"):
+        sessions += [
+            {"cwd": cwd, "updatedAt": "2026-01-01T10:00:00Z", "sessionId": "44444444-4444-4444-8444-444444444444"},
+            {"cwd": cwd, "updatedAt": "2026-01-02T10:00:00Z", "sessionId": session},
+        ]
+    if mode == "resume-memory":
+        latest = sessions.pop()
+        send_result(req["id"], {"sessions": sessions, "nextCursor": "more"})
+        (req,) = read_expected_requests("session/list")
+        assert req["params"] == {"cwd": cwd, "cursor": "more"}
+        # Later in UTC, despite the earlier wall time in the local zone.
+        latest["updatedAt"] = "2026-01-01T09:00:00-05:00"
+        sessions = [latest]
+    send_result(req["id"], {"sessions": sessions})
 if mode.startswith("resume"):
     req_id = expect_resume(session, "")
     if retained_session:
@@ -264,9 +285,6 @@ if mode.startswith("resume"):
             -32603,
             f"Failed to read session {session}; retry, or load it with session/load",
         )
-        if mode != "resume-missing":
-            assert read_msg() is None
-            sys.exit(0)
 
 if not retained_session:
     (req,) = read_expected_requests("session/new")
@@ -277,8 +295,6 @@ if not retained_session:
     if mode != "memory":
         session = "22222222-2222-4222-8222-222222222222"
     send_result(req["id"], {"sessionId": session})
-    if mode in ("recovery", "resume-missing"):
-        rule += "\n\nPrevious chat messages go here."
     if mode != "empty-append":
         send_result(expect_resume(session, rule), {})
 

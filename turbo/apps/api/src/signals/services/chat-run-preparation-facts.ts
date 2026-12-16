@@ -11,9 +11,6 @@ export const pickedThreadColumns = Object.freeze({
   // Drizzle uses the first column to detect an absent left-joined Chat.
   id: chatThreads.id,
   projectId: chatThreads.projectId,
-  framework: chatThreads.framework,
-  frameworkSessionId: chatThreads.frameworkSessionId,
-  frameworkSessionRunId: chatThreads.frameworkSessionRunId,
 });
 
 export type PickedChatThread = Readonly<
@@ -21,6 +18,8 @@ export type PickedChatThread = Readonly<
     typeof chatThreads.$inferSelect,
     keyof typeof pickedThreadColumns | "id" | "userId"
   > & {
+    predecessorRunId: string | null;
+    previousModel: string | null;
     titled: boolean;
   }
 >;

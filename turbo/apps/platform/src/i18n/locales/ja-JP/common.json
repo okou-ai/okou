@@ -493,6 +493,7 @@
     },
     "templates": {
       "avatar": "アバター",
+      "backgroundOnly": "背景のみ",
       "fullPreview": "{{title}} Web サイトの完全なプレビュー",
       "htmlPreview": "{{title}} HTML プレビュー",
       "importDeck": "自分のデッキをインポート",
@@ -509,6 +510,7 @@
       "previousSlide": "前のスライドをプレビューする",
       "selectStyle": "スタイル {{style}} を選択してください",
       "selectTemplate": "テンプレート {{title}} を選択します",
+      "showContent": "内容を表示",
       "singleAccent": "シングルアクセント",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} スライド プレビュー",
@@ -590,7 +592,8 @@
       "permissionChanged": "権限を更新しました",
       "requestCompleted": "コネクターリクエストが完了しました",
       "sessionEnded": "リモートセッションを終了しました",
-      "sessionStarted": "リモートセッションを開始しました"
+      "sessionStarted": "リモートセッションを開始しました",
+      "verificationChecked": "本人確認"
     },
     "actors": {
       "system": "システム",
@@ -607,7 +610,7 @@
       "yesterday": "昨日、{{date}}"
     },
     "deletedMarker": "削除済み",
-    "description": "アクセスを許可したコネクターの権限、アカウント、デバイスです。このワークスペース内のあなたのアクティビティのみ表示されます。",
+    "description": "このワークスペースでの本人確認、コネクタの権限、アカウント、デバイスへのアクセスの記録です。",
     "detail": {
       "access": "アクセス",
       "accessAllowed": "許可",
@@ -652,7 +655,9 @@
       "permissionGranted": "権限を付与",
       "permissionsGranted": "{{total}} 件の権限を付与",
       "requestBlocked": "コネクターリクエストがブロックされました",
-      "requestFailed": "コネクターリクエストに失敗しました"
+      "requestFailed": "コネクターリクエストに失敗しました",
+      "verificationRequired": "本人確認が必要です",
+      "verified": "本人確認済み"
     },
     "fallbacks": {
       "connector": "コネクター",
@@ -704,12 +709,27 @@
       "last30Days": "過去 30 日間",
       "last7Days": "過去 7 日間"
     },
-    "title": "アクセス許可の履歴",
+    "title": "監査ログ",
     "upgrade": {
       "action": "Team にアップグレード",
       "description": "現在のプランでは直近の 3 件のみ表示されます。",
       "memberHint": "ワークスペース管理者に Team へのアップグレードを依頼してください。",
-      "title": "アクセス許可の履歴をすべて表示"
+      "title": "すべての監査ログを表示"
+    },
+    "verification": {
+      "accountAccess": "アカウントへのアクセス",
+      "bankingGrant": "銀行取引の承認",
+      "cliApproval": "CLI デバイスの承認",
+      "connectionApproval": "接続の承認",
+      "connectorAuthorization": "コネクタの認可",
+      "connectorPermissions": "コネクタの権限",
+      "deviceAccess": "デバイスへのアクセス",
+      "deviceSharing": "デバイスの共有",
+      "disableVerification": "本人確認の無効化",
+      "oauthConsent": "OAuth 同意画面",
+      "remoteDesktop": "リモートデスクトップ",
+      "serviceAccess": "デバイスサービスへのアクセス",
+      "terminal": "ターミナル"
     }
   },
   "auth": {
@@ -2385,6 +2405,9 @@
       "unsupported": "手動リセットには対応していません。使用量は自動的に回復します。"
     },
     "taskChips": {
+      "colorPlay": "カラーアレンジ",
+      "inMotion": "光の動き",
+      "motionBadge": "モーション",
       "presentationTemplates": "プレゼンテンプレート",
       "removeTask": "{{task}}を削除",
       "shelf": {
@@ -2394,6 +2417,7 @@
         "previousPage": "前のページ",
         "website": "ウェブサイトテンプレート"
       },
+      "signatureStyles": "厳選スタイル",
       "tasks": {
         "document": "ドキュメント",
         "image": "画像",
@@ -5113,6 +5137,8 @@
     "allowOneHour": "1 時間許可",
     "alwaysAllowed": "常に許可",
     "approval": "リモートデバイスへのアクセス",
+    "approvalReason": "アクセスの理由",
+    "approvalReasonFull": "全文",
     "approvalTitle": "{{device}} へのアクセスを許可しますか？",
     "approved": "デバイスへのアクセスを許可しました",
     "ask": "毎回確認する",

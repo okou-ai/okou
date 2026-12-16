@@ -134,6 +134,7 @@ export function auditEventSql(
   const details = args.details ?? sql`'{}'::jsonb`;
   switch (args.action) {
     case "device.access_limit_changed":
+    case "verification.checked":
     case "connection.accessed": {
       return append.mapWith(nullableDriverValueDecoder(pgTextDecoder));
     }

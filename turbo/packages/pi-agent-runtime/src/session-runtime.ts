@@ -168,7 +168,9 @@ export async function createPiAgentSessionForRuntime(
   );
   // Discovery snapshots contain resources, never personal Memory. Guest has
   // already materialized this Run's selected member version.
-  const memory = await createPiMemoryReader(join(args.agentDir, "memory"));
+  const memory = await createPiMemoryReader(
+    join(args.agentDir, "..", "..", ".agents", "memory"),
+  );
   process.stderr.write(
     `${JSON.stringify({ type: "pi_memory_read", ...memory.observation })}\n`,
   );

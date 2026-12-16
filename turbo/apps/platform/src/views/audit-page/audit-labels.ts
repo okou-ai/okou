@@ -21,6 +21,11 @@ function otherActionLabel(
   >,
 ): string {
   switch (action) {
+    case "verification.checked": {
+      return i18n.t(($) => {
+        return $.auditHistory.actions.verificationChecked;
+      });
+    }
     case "request.completed": {
       return i18n.t(($) => {
         return $.auditHistory.actions.requestCompleted;
@@ -249,10 +254,101 @@ export function auditFilterActionLabel(action: AuditAction): string {
   }
 }
 
+export function verificationLabel(operation: string | undefined) {
+  switch (operation) {
+    case "accountAccess": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.accountAccess;
+      });
+    }
+    case "bankingGrant": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.bankingGrant;
+      });
+    }
+    case "cliApproval": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.cliApproval;
+      });
+    }
+    case "computerAccessLimit": {
+      return i18n.t(($) => {
+        return $.settings.workspace.security.computerLimit;
+      });
+    }
+    case "connectionApproval": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.connectionApproval;
+      });
+    }
+    case "connectorAuthorization": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.connectorAuthorization;
+      });
+    }
+    case "connectorPermissions": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.connectorPermissions;
+      });
+    }
+    case "deviceAccess": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.deviceAccess;
+      });
+    }
+    case "deviceSharing": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.deviceSharing;
+      });
+    }
+    case "disableVerification": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.disableVerification;
+      });
+    }
+    case "oauthConsent": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.oauthConsent;
+      });
+    }
+    case "remoteDesktop": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.remoteDesktop;
+      });
+    }
+    case "serviceAccess": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.serviceAccess;
+      });
+    }
+    case "terminal": {
+      return i18n.t(($) => {
+        return $.auditHistory.verification.terminal;
+      });
+    }
+    default: {
+      return auditActionFilterLabel("verification.checked");
+    }
+  }
+}
+
+function verificationHeading(event: AuditEvent) {
+  return event.outcome === "success"
+    ? i18n.t(($) => {
+        return $.auditHistory.eventTitles.verified;
+      })
+    : i18n.t(($) => {
+        return $.auditHistory.eventTitles.verificationRequired;
+      });
+}
+
 export function auditEventHeading(event: AuditEvent): string {
   if (event.action === "device.access_limit_changed") {
     const limit = computerAccessDurationSchema.parse(event.details.operation);
     return `${auditActionFilterLabel(event.action)} · ${computerDurationLabel(limit)}`;
+  }
+  if (event.action === "verification.checked") {
+    return verificationHeading(event);
   }
   if (event.action === "connection.accessed") {
     if (event.details.operation === "terminal") {
@@ -290,6 +386,10 @@ export function auditEventHeading(event: AuditEvent): string {
       });
     }
   }
+  return accessChangeHeading(event);
+}
+
+function accessChangeHeading(event: AuditEvent): string {
   if (
     event.action === "device.access_changed" &&
     typeof event.details.allowed === "boolean"

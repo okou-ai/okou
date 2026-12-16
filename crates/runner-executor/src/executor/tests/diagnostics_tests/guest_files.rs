@@ -6,9 +6,7 @@ use guest_contracts::diagnostics::{
 };
 use sandbox_mock::MockSandbox;
 
-use super::super::super::diagnostics::{
-    read_guest_cli_agent_session_id, read_guest_error_file, read_guest_failure_diagnostic_file,
-};
+use super::super::super::diagnostics::{read_guest_error_file, read_guest_failure_diagnostic_file};
 use super::super::super::{SMALL_GUEST_FILE_MAX_BYTES, guest_runtime_path};
 use super::super::support::sandbox_read_file_error;
 use runner_types::ids::RunId;
@@ -54,69 +52,6 @@ async fn read_guest_error_file_returns_none_on_read_error() {
     sandbox.push_read_file_result(Err(sandbox_read_file_error("guest read failed")));
     let msg = read_guest_error_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
     assert!(msg.is_none());
-}
-
-#[tokio::test]
-async fn read_guest_cli_agent_session_id_returns_trimmed_content_from_runtime_path() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Ok(Some(b" session-abc \n".to_vec())));
-
-    let session_id =
-        read_guest_cli_agent_session_id(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-
-    assert_eq!(session_id.as_deref(), Some("session-abc"));
-    let calls = sandbox.read_file_calls();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(
-        calls[0].path,
-        guest_runtime_path(
-            RunId::from(uuid::Uuid::nil()),
-            guest_contracts::runtime_paths::session_id_file
-        )
-        .unwrap()
-    );
-    assert_eq!(calls[0].max_bytes, SMALL_GUEST_FILE_MAX_BYTES);
-}
-
-#[tokio::test]
-async fn read_guest_cli_agent_session_id_returns_none_on_missing_or_empty_file() {
-    let missing = MockSandbox::new("test");
-    missing.push_read_file_result(Ok(None));
-    assert!(
-        read_guest_cli_agent_session_id(&missing, RunId::from(uuid::Uuid::nil()))
-            .await
-            .is_none()
-    );
-
-    let empty = MockSandbox::new("test");
-    empty.push_read_file_result(Ok(Some(b" \n ".to_vec())));
-    assert!(
-        read_guest_cli_agent_session_id(&empty, RunId::from(uuid::Uuid::nil()))
-            .await
-            .is_none()
-    );
-}
-
-#[tokio::test]
-async fn read_guest_cli_agent_session_id_rejects_invalid_content() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Ok(Some(b" ../session \n".to_vec())));
-
-    let session_id =
-        read_guest_cli_agent_session_id(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-
-    assert!(session_id.is_none());
-}
-
-#[tokio::test]
-async fn read_guest_cli_agent_session_id_rejects_overlong_content() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Ok(Some("a".repeat(129).into_bytes())));
-
-    let session_id =
-        read_guest_cli_agent_session_id(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-
-    assert!(session_id.is_none());
 }
 
 #[tokio::test]

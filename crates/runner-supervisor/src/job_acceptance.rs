@@ -1,6 +1,6 @@
 //! Runner job acceptance for complete HTTP input and local submissions.
 use crate::blank_pool::BlankPoolDiagnostics;
-use crate::finalizing_handoff::{FINALIZING_HANDOFF_ACCEPTANCE_GRACE, FinalizingHandoffContext};
+use crate::finalizing_handoff::FinalizingHandoffContext;
 use crate::idle_lifecycle::{
     IdleDestroyTracker, IdlePressureOutcome, IdlePressureRequest, IdlePressureSelection,
     ReservedIdleActivation, SharedIdlePool, rollback_reserved_idle_for_spawn,
@@ -81,15 +81,24 @@ pub(crate) fn supplied_finalizing_predecessor<'a>(
     profile_name: &str,
     active_runs: &ActiveRuns,
 ) -> Option<(RunId, &'a str, ActiveRunReuseProof)> {
-    // Local handoff authority comes from complete native continuation input.
-    let native = context.native_continuation.as_ref()?;
-    native.session_id.as_ref()?;
-    let source = native.generation_run_id.as_deref()?.parse::<RunId>().ok()?;
-    if source == context.run_id {
-        return None;
+    let reuse_key = context.reuse_key().filter(|key| !key.is_empty())?;
+    // Old APIs may pin a specific predecessor, even before it starts finalizing.
+    // Remove this branch after their jobs drain and API rollback excludes them.
+    if context.continue_session.is_none()
+        && let Some(native) = context
+            .native_continuation
+            .as_ref()
+            .filter(|n| n.session_id.is_some())
+    {
+        let source = native.generation_run_id.as_deref()?.parse::<RunId>().ok()?;
+        if source == context.run_id {
+            return None;
+        }
+        let predecessor = active_runs.finalizing_predecessor(source, reuse_key, profile_name)?;
+        return Some((source, reuse_key, predecessor));
     }
-    let reuse_key = context.reuse_key()?;
-    let predecessor = active_runs.finalizing_predecessor(source, reuse_key, profile_name)?;
+    let (source, predecessor) =
+        active_runs.unique_finalizing_reuse_source(context.run_id, reuse_key, profile_name)?;
     Some((source, reuse_key, predecessor))
 }
 
@@ -109,44 +118,15 @@ pub(crate) async fn accept_supplied(
     if ctx.cancel_tokens.handle(run_id).await.is_some() {
         return SuppliedAcceptance::Unknown;
     }
-    // Native continuation can identify an exact source. A Run starting a new
-    // session can independently wait for a matching local finalizer to park.
     let finalizing =
-        supplied_finalizing_predecessor(&context, request.profile_name, ctx.active_runs)
-            .map(
-                |(source_run_id, reuse_key, predecessor)| FinalizingHandoffContext {
-                    predecessor,
-                    deadline: deadline.into_std(),
-                    reuse_key: reuse_key.to_owned(),
-                    source_run_id,
-                    // Revalidated against the bound execution context before waiting.
-                    native_generation_run_id: None,
-                },
-            )
-            .or_else(|| {
-                if context
-                    .native_continuation
-                    .as_ref()
-                    .is_some_and(|native| native.session_id.is_some())
-                {
-                    return None;
-                }
-                let reuse_key = context.reuse_key().filter(|key| !key.is_empty())?;
-                let (source_run_id, predecessor) = ctx.active_runs.unique_finalizing_reuse_source(
-                    run_id,
-                    reuse_key,
-                    request.profile_name,
-                )?;
-                Some(FinalizingHandoffContext {
-                    predecessor,
-                    deadline: deadline
-                        .into_std()
-                        .min(Instant::now() + FINALIZING_HANDOFF_ACCEPTANCE_GRACE),
-                    reuse_key: reuse_key.to_owned(),
-                    source_run_id,
-                    native_generation_run_id: None,
-                })
-            });
+        supplied_finalizing_predecessor(&context, request.profile_name, ctx.active_runs).map(
+            |(source_run_id, reuse_key, predecessor)| FinalizingHandoffContext {
+                predecessor,
+                deadline: deadline.into_std(),
+                reuse_key: reuse_key.to_owned(),
+                source_run_id,
+            },
+        );
     let (resource, blank_pool_selection) = if let Some(handoff) = finalizing {
         (AcceptedResource::Finalizing(handoff), None)
     } else {

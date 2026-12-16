@@ -45,6 +45,9 @@ export const apiOrgHandlers = [
     mockOpenrouterPreset = body.openrouterPreset;
     return respond(200, { openrouterPreset: mockOpenrouterPreset });
   }),
+  mockApi(orgContract.verifyConsent, ({ respond }) => {
+    return respond(200, { ok: true });
+  }),
   mockApi(orgContract.reverification, ({ respond }) => {
     const enabled = mockOrg.requireReverification === true;
     return respond(200, { enabled, required: enabled });

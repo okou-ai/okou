@@ -377,7 +377,7 @@ pub struct GuestConfig {
     /// CLI's launch payload or private prompt file.
     pub append_system_prompt: String,
     /// Native-only continuation intent from the current API claim.
-    pub native_continuation: Option<guest_contracts::env::NativeContinuation>,
+    pub continue_session: bool,
     /// Optional CLI session or thread identifier from
     /// [`guest_contracts::env::CANONICAL_RESUME_SESSION_ID_ENV`]. An empty
     /// string means that the selected CLI starts without resuming a session.
@@ -578,14 +578,7 @@ impl GuestConfig {
             prompt: payload.prompt,
             voice: payload.voice,
             append_system_prompt: payload.append_system_prompt,
-            native_continuation: if payload.native_continuation.is_empty() {
-                None
-            } else {
-                Some(
-                    serde_json::from_str(&payload.native_continuation)
-                        .map_err(|error| format!("invalid native continuation: {error}"))?,
-                )
-            },
+            continue_session: payload.continue_session,
             resume_session_id: raw.resume_session_id,
             api_start_time: raw.api_start_time,
             debug_run: raw.debug_run,

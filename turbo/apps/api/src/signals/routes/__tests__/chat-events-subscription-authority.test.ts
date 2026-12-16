@@ -289,10 +289,7 @@ describe("chat-events-subscription-authority", () => {
       const secondExecution = await fixture.api.executionInput(second.runId);
       tracker.track(second.runId, secondExecution.sandboxToken);
       expect(secondExecution.cliAgentType).toBe("codex");
-      expect(secondExecution.nativeContinuation).toMatchObject({
-        sessionId: codexSessionId,
-        generationRunId: first.runId,
-      });
+      expect(secondExecution.continueSession).toBeTruthy();
       expect(secondExecution.platformEnvironment).toMatchObject({
         OKOU_CODEX_SERVICE_TIER: "fast",
       });
@@ -317,10 +314,7 @@ describe("chat-events-subscription-authority", () => {
       const thirdExecution = await fixture.api.executionInput(third.runId);
       tracker.track(third.runId, thirdExecution.sandboxToken);
       expect(thirdExecution.cliAgentType).toBe("codex");
-      expect(thirdExecution.nativeContinuation).toMatchObject({
-        sessionId: codexSessionId,
-        generationRunId: second.runId,
-      });
+      expect(thirdExecution.continueSession).toBeTruthy();
       expect(
         thirdExecution.platformEnvironment.OKOU_CODEX_SERVICE_TIER,
       ).toBeUndefined();

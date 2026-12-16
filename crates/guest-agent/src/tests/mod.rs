@@ -31,30 +31,6 @@ fn dns_prewarm_target_maps_each_framework() {
     assert_eq!(dns_prewarm_target(env::Framework::Pi), None);
 }
 
-#[test]
-fn finalization_history_limit_errors_have_a_stable_failure_reason() {
-    assert_eq!(
-        finalization_failure_reason(&AgentError::SessionHistoryTooLarge { max_bytes: 1 }),
-        Some(FailureReason::SessionHistoryLimit)
-    );
-    assert_eq!(
-        finalization_failure_reason(&AgentError::SessionHistoryEncodedTooLarge { max_bytes: 1 }),
-        Some(FailureReason::SessionHistoryLimit)
-    );
-    assert_eq!(
-        finalization_failure_reason(&AgentError::Finalization(
-            "Session history exceeds maximum size of 134217728 bytes".to_string(),
-        )),
-        None
-    );
-    assert_eq!(
-        finalization_failure_reason(&AgentError::Finalization(
-            "artifact upload failed".to_string()
-        )),
-        None
-    );
-}
-
 static COMPLETE_EXECUTION_MOCK_SERVER: LazyLock<MockServer> = LazyLock::new(MockServer::start);
 static MAIN_TEST_RUNTIME_ROOT: LazyLock<std::path::PathBuf> = LazyLock::new(|| {
     let timestamp_nanos = std::time::SystemTime::now()
@@ -140,20 +116,15 @@ fn test_guest_paths() -> paths::GuestPaths {
     paths::GuestPaths::from_runtime_dir(test_runtime_dir())
 }
 
-fn run_scoped_cleanup_paths(paths: &paths::GuestPaths, include_session: bool) -> Vec<String> {
-    let mut cleanup_paths = Vec::new();
-    if include_session {
-        cleanup_paths.push(paths.session_id_file().to_string());
-    }
-    cleanup_paths.extend([
+fn run_scoped_cleanup_paths(paths: &paths::GuestPaths) -> Vec<String> {
+    vec![
         paths.finalization_error_file().to_string(),
         paths.failure_diagnostic_file().to_string(),
         paths.sandbox_ops_file().to_string(),
         paths.telemetry_system_log_pos_file().to_string(),
         paths.telemetry_metrics_pos_file().to_string(),
         paths.telemetry_sandbox_ops_pos_file().to_string(),
-    ]);
-    cleanup_paths
+    ]
 }
 
 struct TestRuntimeRootGuard;
@@ -741,7 +712,7 @@ async fn complete_after_workload_resource_limit(
     session_metadata: Option<&session_metadata::CapturedSessionMetadata>,
 ) -> (i32, Option<String>, Option<FailureDiagnostic>) {
     let guest_paths = test_guest_paths();
-    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths, false);
+    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths);
     for path in &cleanup_paths {
         let _ = std::fs::remove_file(path);
     }
@@ -842,10 +813,7 @@ fn complete_execution_attributes_proven_codex_child_oom_without_changing_wrapper
                     pids_max_events: 0,
                 };
                 let original = "execution: codex app-server child exited while waiting for initialize: signal: 9 (SIGKILL)";
-                let session_metadata = session_metadata::CapturedSessionMetadata::for_test(
-                    "11111111-1111-4111-8111-111111111111",
-                    None,
-                );
+                let session_metadata = session_metadata::CapturedSessionMetadata::for_test("11111111-1111-4111-8111-111111111111");
                 for (evidence, expected, reason) in [
                     (Some(&runtime_oom), GUEST_MEMORY_OOM_KILLED_ERROR, Some(FailureReason::GuestMemoryOomKilled)),
                     (Some(&tool_oom), original, None),
@@ -924,10 +892,8 @@ async fn first_completion_classifies_proven_cli_oom_inner() {
         memory_oom_group_kill_events: 0,
         pids_max_events: 0,
     };
-    let session_metadata = session_metadata::CapturedSessionMetadata::for_test(
-        "11111111-1111-4111-8111-111111111111",
-        None,
-    );
+    let session_metadata =
+        session_metadata::CapturedSessionMetadata::for_test("11111111-1111-4111-8111-111111111111");
     for (diagnostic, evidence, reason) in [
         (
             natural.clone(),
@@ -1016,7 +982,7 @@ async fn complete_execution_writes_finalization_failure_diagnostic_inner() {
     let _runtime_root_guard = TestRuntimeRootGuard::new();
     let guest_paths = test_guest_paths();
 
-    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths, true);
+    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths);
     for path in &cleanup_paths {
         let _ = std::fs::remove_file(path);
     }
@@ -1072,7 +1038,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     let _runtime_root_guard = TestRuntimeRootGuard::new();
     let guest_paths = test_guest_paths();
 
-    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths, true);
+    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths);
     for path in &cleanup_paths {
         let _ = std::fs::remove_file(path);
     }
@@ -1097,7 +1063,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http);
     let session_metadata =
-        session_metadata::CapturedSessionMetadata::for_test("combined-failure-session", None);
+        session_metadata::CapturedSessionMetadata::for_test("combined-failure-session");
     let (exit_code, _) = complete_execution(
         0,
         0,
@@ -1139,7 +1105,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
     let _runtime_root_guard = TestRuntimeRootGuard::new();
     let guest_paths = test_guest_paths();
 
-    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths, false);
+    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths);
     for path in &cleanup_paths {
         let _ = std::fs::remove_file(path);
     }
@@ -1165,8 +1131,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
     let http = test_http_client(server);
     let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http.clone());
-    let session_metadata =
-        session_metadata::CapturedSessionMetadata::for_test("zero-turn-session", None);
+    let session_metadata = session_metadata::CapturedSessionMetadata::for_test("zero-turn-session");
     let (exit_code, memory_published) = complete_execution(
         0,
         0,
@@ -1205,7 +1170,7 @@ async fn complete_execution_after_cli_failure_inner(
     let _runtime_root_guard = TestRuntimeRootGuard::new();
     let guest_paths = test_guest_paths();
 
-    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths, true);
+    let cleanup_paths = run_scoped_cleanup_paths(&guest_paths);
     for path in &cleanup_paths {
         let _ = std::fs::remove_file(path);
     }
@@ -1220,16 +1185,7 @@ async fn complete_execution_after_cli_failure_inner(
     let history = r#"{"type":"system"}"#.to_string() + "\n" + r#"{"type":"assistant"}"# + "\n";
     std::fs::create_dir_all(history_path.parent().unwrap()).unwrap();
     std::fs::write(&history_path, &history).unwrap();
-    let session_metadata = session_metadata::CapturedSessionMetadata::for_test(
-        session_id,
-        Some(
-            guest_contracts::session_history_identity::SessionHistorySourceRef::ClaudeCode {
-                config_dir: config_dir.to_string_lossy().into_owned(),
-                working_dir: paths::CANONICAL_WORKING_DIR.to_string(),
-                session_id: session_id.to_string(),
-            },
-        ),
-    );
+    let session_metadata = session_metadata::CapturedSessionMetadata::for_test(session_id);
 
     let complete_mock = server.mock(|when, then| {
         when.method(POST)

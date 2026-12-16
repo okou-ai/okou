@@ -57,11 +57,9 @@ run_auto_steer() {
     jq -c \
         --arg successorRunId "$successor_run_id" \
         --arg successorThreadId "$(jq -er '.threadId' <<< "$successor_result")" \
-        --arg successorSessionId "$(jq -er '.sessionId' <<< "$successor_result")" \
         '. + {
             successorRunId: $successorRunId,
-            successorThreadId: $successorThreadId,
-            successorSessionId: $successorSessionId
+            successorThreadId: $successorThreadId
         }' \
         <<< "$steer_result"
     printf '%s\n%s\n' "$steer_output" "$successor_output"
@@ -79,7 +77,7 @@ run_auto_steer() {
     assert_output --partial "$after_complete_prompt"
     assert_output --partial '"status":"completed"'
     local field
-    for field in runId steerEventId sessionId successorRunId successorSessionId; do
+    for field in runId steerEventId successorRunId; do
         if [[ -z "$(runner_chat_field "$output" ".$field")" ]]; then
             fail "Missing $field in steer scenario result"
         fi
