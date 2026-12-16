@@ -13,9 +13,8 @@ import flow_metadata_keys as metadata_keys
 import http_network_log
 import mitm_addon
 import response_streaming
-from tests.flow_helpers import header_map
+from tests.flow_helpers import header_map, response_stream
 from tests.repeated_bytes_helpers import join_repeated_bytes
-from tests.stream_buffer_helpers import set_response_stream_buffer
 
 RealFlowFactory = Callable[..., http.HTTPFlow]
 _JSON_EXCESSIVE_NESTING_DEPTH = 10_000
@@ -134,7 +133,7 @@ def make_x_usage_flow(
     *,
     path: str = "/2/tweets",
     query: str = "",
-    body: bytes = b"",
+    body: bytes | None = None,
     status: int = 200,
     permission: str = "tweet.read",
     rule: str = "GET /2/tweets",
@@ -155,7 +154,13 @@ def make_x_usage_flow(
     flow.metadata[metadata_keys.SANDBOX_AUTH_KEY] = "test-token"
     flow.metadata[metadata_keys.FIREWALL_PERMISSION] = permission
     flow.metadata[metadata_keys.FIREWALL_RULE_MATCH] = rule
-    set_response_stream_buffer(flow, body)
+    # Omit the body for tests that supply reporter state directly.
+    if body is not None:
+        mitm_addon.responseheaders(flow)
+        response_stream(flow)(body)
+        response_streaming.start_buffered_response_inspection(flow)
+        response_streaming.finalize_connector_response_state(flow)
+        response_streaming.release_response_stream_state(flow)
     return flow
 
 
