@@ -1,11 +1,7 @@
 import { command } from "ccstate";
 import { object, string, unknown } from "zod";
-import {
-  canonicalProjectChatThreads$,
-  catchUpChatThreadEventSource$,
-} from "../chat-page/chat-thread-event-sourcing.ts";
+import { canonicalProjectChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
-import { detach, Reason } from "../utils.ts";
 import { invalidateProjectArtifactCandidates$ } from "./project-artifact-candidates.ts";
 
 const noticeSchema = object({ name: string().nullable(), data: unknown() });
@@ -28,14 +24,6 @@ const receiveArtifactNotice$ = command(
   },
 );
 
-const recoverProjectArtifactDirectories$ = command(
-  async ({ set }, signal: AbortSignal): Promise<void> => {
-    await set(catchUpChatThreadEventSource$, signal);
-    signal.throwIfAborted();
-    set(invalidateProjectArtifactCandidates$);
-  },
-);
-
 /** One listener on the existing user channel covers every retained Project. */
 export const subscribeProjectArtifactCandidates$ = command(
   ({ set }, signal: AbortSignal): void => {
@@ -46,15 +34,6 @@ export const subscribeProjectArtifactCandidates$ = command(
         topic: null,
         includeMessage: true,
         loopCommand$: receiveArtifactNotice$,
-        options: {
-          onRecovered: () => {
-            detach(
-              set(recoverProjectArtifactDirectories$, signal),
-              Reason.Daemon,
-              "repair Project artifact directories",
-            );
-          },
-        },
       },
       signal,
     );
