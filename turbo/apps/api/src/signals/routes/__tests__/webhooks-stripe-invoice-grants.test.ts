@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { apiTestRewardCatalog } from "../../../test-fixtures/reward-catalog";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
-import { deliverSignedStripeEvent } from "./helpers/signed-stripe-event";
 import { expect, test } from "vitest";
 
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
@@ -27,82 +25,8 @@ import {
 import { postTaskInvoicePaid } from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
-const {
-  bdd,
-  runs,
-  workspace: setupWorkspace,
-} = createInvoiceGrantFixture(context);
+const { bdd, runs, workspace, deliver } = createInvoiceGrantFixture(context);
 const stripeApi = "https://api.stripe.com/v1";
-
-function serveCustomer(id: string, orgId: string) {
-  server.use(
-    http.get(`${stripeApi}/customers/${id}`, () => {
-      return HttpResponse.json({ id, object: "customer", metadata: { orgId } });
-    }),
-  );
-}
-
-async function workspace() {
-  const w = await setupWorkspace();
-  serveCustomer(w.customer, w.orgId);
-  const cancellations: string[] = [];
-  server.use(
-    http.get(`${stripeApi}/products/${apiTestRewardCatalog.id}`, () => {
-      return HttpResponse.json(apiTestRewardCatalog);
-    }),
-    http.post(`${stripeApi}/customers`, async ({ request }) => {
-      const orgId = new URLSearchParams(await request.text()).get(
-        "metadata[orgId]",
-      );
-      if (!orgId) {
-        return HttpResponse.json(
-          { error: { message: "Missing orgId" } },
-          { status: 400 },
-        );
-      }
-      return HttpResponse.json({
-        id: apiTestStripeCustomerId(orgId),
-        metadata: { orgId },
-      });
-    }),
-    http.get(`${stripeApi}/prices/:id`, ({ params }) => {
-      if (params.id === "price_bdd_concurrency") {
-        return HttpResponse.json({
-          id: params.id,
-          active: true,
-          currency: "usd",
-          unit_amount: 4200,
-          type: "recurring",
-          recurring: { interval: "month", interval_count: 1 },
-          product: "prod_concurrency",
-        });
-      }
-      return HttpResponse.json({
-        id: params.id,
-        active: true,
-        currency: "usd",
-        type: "one_time",
-        product: { id: "prod_grant", metadata: {} },
-      });
-    }),
-    http.get(`${stripeApi}/subscriptions`, () => {
-      return HttpResponse.json({ data: [], has_more: false });
-    }),
-    http.delete(`${stripeApi}/subscriptions/:id`, ({ request }) => {
-      cancellations.push(request.url);
-      return HttpResponse.json({ status: "canceled" });
-    }),
-  );
-  return { ...w, cancellations };
-}
-
-function deliver(type: string, object: unknown, status: 200 | 500 = 200) {
-  return deliverSignedStripeEvent(
-    context.signal,
-    { type, data: { object } },
-    status,
-  );
-}
 
 test("settles a plan and its separately discounted member credits once when the credits arrive first", async () => {
   const w = await workspace();
@@ -680,7 +604,11 @@ test("ignores an unknown credit price and a registered credit price for another 
   const otherOrg = `org_${randomUUID()}`;
   await bdd.bootstrapLimitedFreeOnboarding(bdd.user({ orgId: otherOrg }));
   const other = apiTestStripeCustomerId(otherOrg);
-  serveCustomer(other, otherOrg);
+  server.use(
+    http.get(`${stripeApi}/customers/${other}`, () => {
+      return HttpResponse.json({ id: other, metadata: { orgId: otherOrg } });
+    }),
+  );
   await deliver(
     "invoice.paid",
     grantInvoice(other, singleCreditPrice, 100, metadata),

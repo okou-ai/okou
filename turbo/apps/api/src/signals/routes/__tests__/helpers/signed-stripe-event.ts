@@ -37,4 +37,5 @@ export async function deliverSignedStripeEvent(
       `Expected Stripe webhook ${expectedStatus}, got ${response.status}: ${await response.text()}`,
     );
   }
+  return response;
 }
