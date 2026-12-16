@@ -860,123 +860,136 @@ interface EventTreeRegistries {
   readonly imageLoads: ImageLoadRegistry;
 }
 
+function registerPeopleCardRef(
+  set: <T, Args extends unknown[]>(cmd: Command<T, Args>, ...args: Args) => T,
+  cards: EventTreeRegistries,
+  block: Extract<CardDescriptorBlock, { type: "people-form" | "people-list" }>,
+): MarkdownCardRef {
+  if (block.type === "people-form") {
+    return {
+      kind: block.type,
+      signals: set(cards.peopleFormCardSignals.register$, block.descriptor),
+    };
+  }
+  return {
+    kind: block.type,
+    signals: set(cards.peopleListCardSignals.register$, block.descriptor),
+  };
+}
+
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
-  return command(
-    (
-      { set },
-      { type: kind, descriptor }: CardDescriptorBlock,
-    ): MarkdownCardRef => {
-      switch (kind) {
-        case "subscription-reset": {
-          return {
-            kind,
-            signals: set(
-              cards.subscriptionResetCardSignals.register$,
-              descriptor,
-            ),
-          };
-        }
-        case "connector-action": {
-          return {
-            kind,
-            signals: set(cards.connectorCardSignals.register$, descriptor),
-          };
-        }
-        case "connector-account-action": {
-          return {
-            kind,
-            signals: set(
-              cards.connectorAccountActionCardSignals.register$,
-              descriptor,
-            ),
-          };
-        }
-        case "remote-device-approval": {
-          const { register$ } = cards.remoteDeviceApprovalSignals;
-          const signals = set(register$, descriptor);
-          return { kind, signals };
-        }
-        case "permission-batch-action": {
-          return {
-            kind,
-            originalUrl: descriptor.originalUrl,
-            signals: set(
-              cards.permissionBatchCardSignals.register$,
-              descriptor,
-            ),
-          };
-        }
-        case "permission-action": {
-          return {
-            kind,
-            signals: set(cards.permissionCardSignals.register$, descriptor),
-          };
-        }
-        case "unavailable-action": {
-          return { kind };
-        }
-        case "browser-authorization": {
-          return {
-            kind,
-            signals: set(
-              cards.browserAuthorizationCardSignals.register$,
-              descriptor,
-            ),
-          };
-        }
-        case "plan-upgrade": {
-          return {
-            kind,
-            signals: set(cards.planUpgradeCardSignals.register$, descriptor),
-          };
-        }
-        case "mail-draft": {
-          return {
-            kind,
-            signals: set(cards.mailDraftCardSignals.register$, descriptor),
-          };
-        }
-        case "browser-session": {
-          return {
-            kind,
-            signals: cards.browserSessionSignals,
-          };
-        }
-        case "banking-action": {
-          return {
-            kind,
-            signals: set(cards.bankingCardSignals.register$, descriptor),
-          };
-        }
-        case "wallet-action": {
-          return {
-            kind,
-            signals: set(cards.walletCardSignals.register$, descriptor),
-          };
-        }
-        case "browser-user-action": {
-          return {
-            kind,
-            signals: set(
-              cards.browserUserActionCardSignals.register$,
-              descriptor,
-            ),
-          };
-        }
-        case "elicitation-action": {
-          return { kind, signals: set(cards.elicitationActionCardSignals.register$, descriptor) };
-        }
-        case "people-form": {
-          return { kind, signals: set(cards.peopleFormCardSignals.register$, descriptor) };
-        }
-        case "people-list": {
-          return { kind, signals: set(cards.peopleListCardSignals.register$, descriptor) };
-        }
+  return command(({ set }, block: CardDescriptorBlock): MarkdownCardRef => {
+    if (block.type === "people-form" || block.type === "people-list") {
+      return registerPeopleCardRef(set, cards, block);
+    }
+    const { type: kind, descriptor } = block;
+    switch (kind) {
+      case "subscription-reset": {
+        return {
+          kind,
+          signals: set(
+            cards.subscriptionResetCardSignals.register$,
+            descriptor,
+          ),
+        };
       }
-    },
-  );
+      case "connector-action": {
+        return {
+          kind,
+          signals: set(cards.connectorCardSignals.register$, descriptor),
+        };
+      }
+      case "connector-account-action": {
+        return {
+          kind,
+          signals: set(
+            cards.connectorAccountActionCardSignals.register$,
+            descriptor,
+          ),
+        };
+      }
+      case "remote-device-approval": {
+        const { register$ } = cards.remoteDeviceApprovalSignals;
+        const signals = set(register$, descriptor);
+        return { kind, signals };
+      }
+      case "permission-batch-action": {
+        return {
+          kind,
+          originalUrl: descriptor.originalUrl,
+          signals: set(cards.permissionBatchCardSignals.register$, descriptor),
+        };
+      }
+      case "permission-action": {
+        return {
+          kind,
+          signals: set(cards.permissionCardSignals.register$, descriptor),
+        };
+      }
+      case "unavailable-action": {
+        return { kind };
+      }
+      case "browser-authorization": {
+        return {
+          kind,
+          signals: set(
+            cards.browserAuthorizationCardSignals.register$,
+            descriptor,
+          ),
+        };
+      }
+      case "plan-upgrade": {
+        return {
+          kind,
+          signals: set(cards.planUpgradeCardSignals.register$, descriptor),
+        };
+      }
+      case "mail-draft": {
+        return {
+          kind,
+          signals: set(cards.mailDraftCardSignals.register$, descriptor),
+        };
+      }
+      case "browser-session": {
+        return {
+          kind,
+          signals: cards.browserSessionSignals,
+        };
+      }
+      case "banking-action": {
+        return {
+          kind,
+          signals: set(cards.bankingCardSignals.register$, descriptor),
+        };
+      }
+      case "wallet-action": {
+        return {
+          kind,
+          signals: set(cards.walletCardSignals.register$, descriptor),
+        };
+      }
+      case "browser-user-action": {
+        return {
+          kind,
+          signals: set(
+            cards.browserUserActionCardSignals.register$,
+            descriptor,
+          ),
+        };
+      }
+      case "elicitation-action": {
+        return {
+          kind,
+          signals: set(
+            cards.elicitationActionCardSignals.register$,
+            descriptor,
+          ),
+        };
+      }
+    }
+  });
 }
 
 interface EventBodyIdentity {

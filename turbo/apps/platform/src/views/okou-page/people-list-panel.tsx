@@ -262,9 +262,7 @@ function DynamicCell({
 
   switch (column.type) {
     case "badge": {
-      const items = Array.isArray(value)
-        ? value
-        : [formatCellPlainText(value)];
+      const items = Array.isArray(value) ? value : [formatCellPlainText(value)];
       return (
         <div className="flex flex-wrap gap-1">
           {items.map((item) => {
@@ -570,45 +568,47 @@ function PeopleListToolbar({
   readonly onSearchChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
-  const tabs: readonly { readonly id: PeopleListFilterTab; readonly label: string }[] =
-    [
-      {
-        id: "all",
-        label: t(
-          ($) => {
-            return $.people.list.tabs.all;
-          },
-          { count: list.totalCount },
-        ),
-      },
-      {
-        id: "liked",
-        label: t(
-          ($) => {
-            return $.people.list.tabs.liked;
-          },
-          { count: list.likedCount },
-        ),
-      },
-      {
-        id: "selected",
-        label: t(
-          ($) => {
-            return $.people.list.tabs.selected;
-          },
-          { count: list.selectedCount },
-        ),
-      },
-      {
-        id: "disliked",
-        label: t(
-          ($) => {
-            return $.people.list.tabs.disliked;
-          },
-          { count: list.dislikedCount },
-        ),
-      },
-    ];
+  const tabs: readonly {
+    readonly id: PeopleListFilterTab;
+    readonly label: string;
+  }[] = [
+    {
+      id: "all",
+      label: t(
+        ($) => {
+          return $.people.list.tabs.all;
+        },
+        { count: list.totalCount },
+      ),
+    },
+    {
+      id: "liked",
+      label: t(
+        ($) => {
+          return $.people.list.tabs.liked;
+        },
+        { count: list.likedCount },
+      ),
+    },
+    {
+      id: "selected",
+      label: t(
+        ($) => {
+          return $.people.list.tabs.selected;
+        },
+        { count: list.selectedCount },
+      ),
+    },
+    {
+      id: "disliked",
+      label: t(
+        ($) => {
+          return $.people.list.tabs.disliked;
+        },
+        { count: list.dislikedCount },
+      ),
+    },
+  ];
 
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
@@ -850,7 +850,10 @@ function PeopleListRowGroup({
             checked={row.isSelected}
             aria-label={row.name}
             onCheckedChange={(checked) => {
-              onPatchRow({ isSelected: checked === true }, "toggle row selection");
+              onPatchRow(
+                { isSelected: checked === true },
+                "toggle row selection",
+              );
             }}
           />
         </td>

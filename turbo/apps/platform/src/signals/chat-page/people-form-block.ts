@@ -9,13 +9,7 @@ import {
   PEOPLE_FORM_PATH,
   parsePeopleFormRefParams,
 } from "@okouai/core/people-workspace";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -60,11 +54,7 @@ export function parsePeopleFormUrl(
   link: TrustedPlatformLink,
 ): PeopleFormDescriptor | null {
   const { url, value } = link;
-  if (
-    url.pathname !== PEOPLE_FORM_PATH ||
-    url.username ||
-    url.password
-  ) {
+  if (url.pathname !== PEOPLE_FORM_PATH || url.username || url.password) {
     return null;
   }
   const formId = parsePeopleFormRefParams(url.searchParams, url.hash);
@@ -143,8 +133,14 @@ function createFormMutationCommands(deps: {
   readonly errorState$: ReturnType<typeof state<string | null>>;
   readonly ensureDefaults$: Command<void, [PeopleForm]>;
 }) {
-  const { form$, draft$, override$, submittingState$, errorState$, ensureDefaults$ } =
-    deps;
+  const {
+    form$,
+    draft$,
+    override$,
+    submittingState$,
+    errorState$,
+    ensureDefaults$,
+  } = deps;
 
   const submit$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<PeopleForm | null> => {
@@ -255,9 +251,11 @@ export function createPeopleFormSignals(
     }
   });
 
-  const draft$ = computed((get): Readonly<Record<string, PeopleFormAnswerValue>> => {
-    return { ...get(resolvedDefaults$), ...get(draftEdits$) };
-  });
+  const draft$ = computed(
+    (get): Readonly<Record<string, PeopleFormAnswerValue>> => {
+      return { ...get(resolvedDefaults$), ...get(draftEdits$) };
+    },
+  );
 
   const { submit$, dismiss$ } = createFormMutationCommands({
     form$,
@@ -281,12 +279,14 @@ export function createPeopleFormSignals(
     error$: computed((get) => {
       return get(errorState$);
     }),
-    setFieldValue$: command(({ set }, key: string, value: PeopleFormAnswerValue) => {
-      set(errorState$, null);
-      set(draftEdits$, (prev) => {
-        return { ...prev, [key]: value };
-      });
-    }),
+    setFieldValue$: command(
+      ({ set }, key: string, value: PeopleFormAnswerValue) => {
+        set(errorState$, null);
+        set(draftEdits$, (prev) => {
+          return { ...prev, [key]: value };
+        });
+      },
+    ),
     setTagInput$: command(({ set }, key: string, value: string) => {
       set(tagInputsState$, (prev) => {
         return { ...prev, [key]: value };

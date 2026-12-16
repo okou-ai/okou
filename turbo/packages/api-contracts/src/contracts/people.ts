@@ -318,7 +318,8 @@ export const peopleContract = c.router({
       401: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary: "Get a dynamic people-search criteria form and its submitted answers",
+    summary:
+      "Get a dynamic people-search criteria form and its submitted answers",
   },
   submitForm: {
     method: "POST",
@@ -400,7 +401,8 @@ export const peopleContract = c.router({
       401: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary: "Update a dynamic people list title, criteria, columns, or recommended action",
+    summary:
+      "Update a dynamic people list title, criteria, columns, or recommended action",
   },
   upsertRows: {
     method: "POST",
@@ -431,7 +433,8 @@ export const peopleContract = c.router({
       401: apiErrorSchema,
       404: apiErrorSchema,
     },
-    summary: "Update user feedback, selection, notes, or outreach status for a row",
+    summary:
+      "Update user feedback, selection, notes, or outreach status for a row",
   },
   batchSelectRows: {
     method: "POST",
@@ -473,7 +476,9 @@ export type PeopleRowOutreachStatus = zInfer<
 >;
 export type PeopleRowEvidence = zInfer<typeof peopleRowEvidenceSchema>;
 export type PeopleCellValue = zInfer<typeof peopleCellValueSchema>;
-export type PeopleRowDynamicFields = zInfer<typeof peopleRowDynamicFieldsSchema>;
+export type PeopleRowDynamicFields = zInfer<
+  typeof peopleRowDynamicFieldsSchema
+>;
 export type PeopleListRow = zInfer<typeof peopleListRowSchema>;
 export type PeopleListSummary = zInfer<typeof peopleListSummarySchema>;
 export type PeopleListDetail = zInfer<typeof peopleListDetailSchema>;

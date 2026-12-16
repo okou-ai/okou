@@ -102,9 +102,8 @@ export const peopleLists = pgTable(
     title: text("title").notNull(),
     criteriaSummary: text("criteria_summary"),
     columns: jsonb("columns").$type<PeopleListColumnsContract>().notNull(),
-    recommendedAction: text(
-      "recommended_action",
-    ).$type<PeopleRecommendedAction>(),
+    recommendedAction:
+      text("recommended_action").$type<PeopleRecommendedAction>(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },

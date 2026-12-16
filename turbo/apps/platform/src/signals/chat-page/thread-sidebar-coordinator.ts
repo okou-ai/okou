@@ -538,7 +538,12 @@ export const openThreadPeopleList$ = command(
       return;
     }
     set(signals.refresh$);
-    set(openOnThread$, thread, { type: "people-list", signals }, get(pageSignal$));
+    set(
+      openOnThread$,
+      thread,
+      { type: "people-list", signals },
+      get(pageSignal$),
+    );
   },
 );
 

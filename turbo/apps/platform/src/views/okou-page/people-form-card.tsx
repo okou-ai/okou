@@ -5,13 +5,7 @@ import type {
 } from "@okouai/api-contracts/contracts/people";
 import { Badge, Button, Input, Skeleton, cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
-import {
-  Check,
-  CheckCircle2,
-  ClipboardList,
-  Plus,
-  X,
-} from "lucide-react";
+import { Check, CheckCircle2, ClipboardList, Plus, X } from "lucide-react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -263,7 +257,9 @@ function DynamicFormField({
       {field.type === "number" && (
         <Input
           type="number"
-          value={typeof value === "number" || typeof value === "string" ? value : ""}
+          value={
+            typeof value === "number" || typeof value === "string" ? value : ""
+          }
           disabled={disabled}
           placeholder={field.placeholder}
           onChange={(event) => {
@@ -388,7 +384,11 @@ function PendingPeopleForm({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    detach(submit(pageSignal), Reason.DomCallback, "submit people criteria form");
+    detach(
+      submit(pageSignal),
+      Reason.DomCallback,
+      "submit people criteria form",
+    );
   };
 
   const handleDismiss = () => {

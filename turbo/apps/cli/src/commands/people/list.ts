@@ -75,7 +75,9 @@ Example:
 
 const getListCommand = new Command()
   .name("get")
-  .description("Read a people list including dynamic columns, rows, and user feedback")
+  .description(
+    "Read a people list including dynamic columns, rows, and user feedback",
+  )
   .argument("<listId>", "People list UUID")
   .option("--json", "Output full response as JSON")
   .action(

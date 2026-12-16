@@ -628,8 +628,7 @@ export const upsertPeopleListRows$ = command(
         avatarUrl: item.avatarUrl ?? null,
         profileUrl: item.profileUrl ?? null,
         email: item.email ?? null,
-        emailStatus:
-          item.emailStatus ?? (item.email ? "unverified" : "none"),
+        emailStatus: item.emailStatus ?? (item.email ? "unverified" : "none"),
         whyMatch: item.whyMatch ?? null,
         whyNow: item.whyNow ?? null,
         evidence: item.evidence ?? [],

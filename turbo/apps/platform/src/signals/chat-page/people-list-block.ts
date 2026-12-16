@@ -8,13 +8,7 @@ import {
   PEOPLE_LIST_PATH,
   parsePeopleListRefParams,
 } from "@okouai/core/people-workspace";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
@@ -79,11 +73,7 @@ export function parsePeopleListUrl(
   link: TrustedPlatformLink,
 ): PeopleListDescriptor | null {
   const { url, value } = link;
-  if (
-    url.pathname !== PEOPLE_LIST_PATH ||
-    url.username ||
-    url.password
-  ) {
+  if (url.pathname !== PEOPLE_LIST_PATH || url.username || url.password) {
     return null;
   }
   const listId = parsePeopleListRefParams(url.searchParams, url.hash);
@@ -218,7 +208,11 @@ function createSendThreadPromptCommand(deps: {
 }) {
   const { threadId, list$, busyState$, errorState$ } = deps;
   return command(
-    async ({ get, set }, prompt: string, signal: AbortSignal): Promise<boolean> => {
+    async (
+      { get, set },
+      prompt: string,
+      signal: AbortSignal,
+    ): Promise<boolean> => {
       const current = await get(list$);
       signal.throwIfAborted();
       const targetThreadId = threadId ?? current?.chatThreadId ?? null;
@@ -336,21 +330,19 @@ export function createPeopleListSignals(
   const busyState$ = state(false);
   const errorState$ = state<string | null>(null);
 
-  const fetched$ = computed(
-    async (get): Promise<PeopleListDetail | null> => {
-      get(version$);
-      const result = await accept(
-        get(apiClient$)(peopleContract).getList({
-          params: { listId: descriptor.listId },
-        }),
-        [200, 404],
-      );
-      if (result.status === 404) {
-        return null;
-      }
-      return result.body.list;
-    },
-  );
+  const fetched$ = computed(async (get): Promise<PeopleListDetail | null> => {
+    get(version$);
+    const result = await accept(
+      get(apiClient$)(peopleContract).getList({
+        params: { listId: descriptor.listId },
+      }),
+      [200, 404],
+    );
+    if (result.status === 404) {
+      return null;
+    }
+    return result.body.list;
+  });
 
   const list$ = computed((get): Promise<PeopleListDetail | null> => {
     const overridden = get(override$);

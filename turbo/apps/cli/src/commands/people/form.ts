@@ -4,10 +4,7 @@ import {
 } from "@okouai/api-contracts/contracts/people";
 import { Command } from "commander";
 
-import {
-  createPeopleForm,
-  getPeopleForm,
-} from "../../lib/api/domains/people";
+import { createPeopleForm, getPeopleForm } from "../../lib/api/domains/people";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { readJsonInput, resolveThreadId } from "./shared";
 
@@ -24,7 +21,9 @@ interface FormGetOptions {
 
 const createFormCommand = new Command()
   .name("create")
-  .description("Create a dynamic criteria form card for the current chat thread")
+  .description(
+    "Create a dynamic criteria form card for the current chat thread",
+  )
   .option("--thread-id <uuid>", "Override OKOU_CHAT_THREAD_ID")
   .option("--file <path>", "Read JSON form definition from file")
   .option("--stdin", "Read JSON form definition from stdin")
