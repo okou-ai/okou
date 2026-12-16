@@ -193,7 +193,8 @@ fn reused_instructions_report_memory_root_without_creating_it() {
     let paths = instruction_paths(home.path(), "codex").unwrap();
     fs::create_dir_all(paths.target.parent().unwrap()).unwrap();
     fs::write(&paths.target, b"local instructions").unwrap();
-    let memory = home.path().join(".codex/memories");
+    let memory = home.path().join(".agents/memory");
+    fs::create_dir_all(memory.parent().unwrap()).unwrap();
     let input = check_metadata("codex", true).unwrap();
 
     let missing = check_agent_instructions(home.path(), &input).unwrap();
@@ -202,6 +203,14 @@ fn reused_instructions_report_memory_root_without_creating_it() {
     assert!(!memory.exists());
 
     fs::write(&memory, b"local conflict").unwrap();
+    assert!(
+        !check_agent_instructions(home.path(), &input)
+            .unwrap()
+            .memory_root_present
+    );
+    fs::remove_file(&memory).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), &memory).unwrap();
     assert!(
         !check_agent_instructions(home.path(), &input)
             .unwrap()

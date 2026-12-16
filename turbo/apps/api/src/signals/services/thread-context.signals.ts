@@ -412,12 +412,9 @@ function createThreadContinuation(
     }
     const identity = get(runIds$);
     return resolveChatThreadContinuation(event.thread, {
-      cliAgentType: selection.cliAgentType,
+      selectedModel: selection.pin.selectedModel,
       allowNativeResume: event.contextType !== "proactive",
-      admission: {
-        ...identity,
-        finalizingSourceRunId: event.thread.frameworkSessionRunId,
-      },
+      ...identity,
     });
   });
 }

@@ -73,9 +73,6 @@ async fn codex_app_server_backend_resumes_existing_thread_with_current_image_mod
         .ok_or("missing turn.completed event")?;
     assert_eq!(completed["usage"], common::expected_codex_turn_usage());
 
-    let stored_id = std::fs::read_to_string(runtime.paths.session_id_file())?;
-    assert_eq!(stored_id, canonical_resume_thread_id);
-
     let session_events = common::read_codex_session_history_events_for_runtime(&runtime)?;
     let image_model_event = session_events
         .iter()

@@ -18,8 +18,7 @@ teardown() {
 
 @test "completed chat run exposes native history and published outputs" {
     local marker="RUN_COMPLETED_${TEST_ID}"
-    run runner_e2e_start_mock_shell_chat_run \
-        "printf '${marker}\\n'"
+    run runner_e2e_start_mock_shell_chat_run "$(runner_e2e_codex_session_probe "$marker")"
     echo "$output"
     assert_success
     RUN_ID=$(jq -er '.runId | select(type == "string" and length > 0)' <<<"$output")
@@ -29,13 +28,6 @@ teardown() {
     echo "$output"
     assert_success
 
-    run runner_e2e_run_completion_summary "$RUN_ID" 30
-    echo "$output"
-    assert_success
-    run jq -e '
-        .status == "completed" and
-        (.sessionId | type == "string" and length > 0)
-    ' <<<"$output"
-    echo "$output"
+    run runner_e2e_codex_session_from_output "$THREAD_ID" "$RUN_ID" "$marker"
     assert_success
 }

@@ -900,9 +900,7 @@ describe("personal subscription run identity", () => {
           ?.sourceId,
       ).toBe(accountB.providerId);
       expect(promotedExecution.cliAgentType).toBe("codex");
-      expect(promotedExecution.nativeContinuation.sessionId).toBe(
-        nativeSessionId,
-      );
+      expect(promotedExecution.continueSession).toBeTruthy();
 
       firewall.seedClerkDirectory(actor);
       const authResult = await firewall.requestFirewallAuth(

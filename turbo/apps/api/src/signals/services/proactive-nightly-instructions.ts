@@ -1,5 +1,4 @@
 import { USER_PROFILE_PATH } from "@okouai/api-contracts/contracts/memory-reader";
-import { CANONICAL_PI_MEMORY_MOUNT_PATH } from "@okouai/api-contracts/contracts/runners";
 
 export const PROACTIVE_LEARNING_INSTRUCTION = `# Proactive Learning
 
@@ -7,7 +6,7 @@ Your only job in this daily Learning cycle is to maintain the member's user prof
 
 ## Read the existing profile
 
-Use the member-memory root selected and mounted for this Run (Okou Harness: \`${CANONICAL_PI_MEMORY_MOUNT_PATH}\`). Reuse that versioned store, not a separate database or a new root under the workspace. Read \`${USER_PROFILE_PATH}\`, \`memory_summary.md\` under \`## User Profile\`, the profile's routing topic in \`MEMORY.md\`, and relevant existing evidence, corrections and forgetting decisions. Read other records only when needed to establish a profile fact; do not maintain them. Missing files are an initialization state, not permission to discard other files. Never override a higher-priority framework write restriction; report any blocked profile update accurately.
+Use the member-memory root containing the profile path in your system instructions. Reuse that versioned store, not a separate database or a new root under the workspace. Read \`${USER_PROFILE_PATH}\`, \`memory_summary.md\` under \`## User Profile\`, the profile's routing topic in \`MEMORY.md\`, and relevant existing evidence, corrections and forgetting decisions. Read other records only when needed to establish a profile fact; do not maintain them. Missing files are an initialization state, not permission to discard other files. Never override a higher-priority framework write restriction; report any blocked profile update accurately.
 
 ## Review evidence for the profile
 

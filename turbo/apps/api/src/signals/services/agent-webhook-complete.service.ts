@@ -325,8 +325,6 @@ const COMPLETION_BAD_REQUEST_MESSAGES: Readonly<
   Partial<Record<string, string>>
 > = Object.freeze({
   mount: "Run output does not identify a unique authorized writeback mount",
-  native: "Native Run output does not match its captured Framework identity",
-  type: "[PI_H2_TYPE_MISMATCH] Native session type does not match the run launch framework",
 });
 
 function completionPublicationRejection(
@@ -636,7 +634,6 @@ function recordWebhookCompletionSnapshot(
       chatThreadId: run.chatThreadId,
       status: commit.responseStatus,
       failureReason: commit.transitionFailureReason ?? null,
-      sessionId: input.body.completion?.cliAgentSessionId ?? null,
       framework: run.launchSnapshot?.framework ?? null,
       triggerSource: run.triggerSource,
       modelProvider: run.modelProvider,

@@ -164,7 +164,7 @@ selected cached Home: the cache lease revokes discovery before handing over the
 image, and the provider fences normal operations through normal unmount, backend
 replacement and validated remount. An incomplete transition makes the VM unusable
 for execution or pooling. The active image keeps its canonical workspace path,
-with the selected Home's storage fingerprints and history proof. Startup path
+with the selected Home's storage fingerprints. Startup path
 `home` covers both fresh allocation and this combination;
 `runner_blank_home_rebind` measures the latter's cache handoff and replacement.
 
@@ -276,27 +276,22 @@ profile budget is not an RSS savings measurement.
 
 Home reclamation uses one runner-process-local admission gate sized as
 `(host_cpus / 2).clamp(1, 4)`, shared by cache clones. Acquire it **before unpark**
-and retain it through terminal unpark, bounded proof capture, namespace/auth
+and retain it through terminal unpark, namespace/auth
 cleanup, home freeze and immediate termination. Waiting jobs remain parked.
 Terminal unpark keeps the normal physical-deflation readiness boundary. Direct
 and parked terminal callers use the same cleanup/promotion helper after required
-history, identity and log readers finish. Idle/handoff preparation remains its
+artifact and log readers finish. Idle/handoff preparation remains its
 separate non-destructive reader-preservation contract.
 
 The fixed `guest-agent prepare-for-cache` receives typed current/retained runtime
-anchors and publication generation. It validates containment and canonical
+anchors. It validates containment and canonical
 `/home/user/.vm0/guest-agent/runs` ownership using no-follow, mount and file-identity
-checks. Eligible finalized history is verified against actual supported source
-and live bytes, then captured as small identity/source/hash/size-only evidence in
-`/home/user/.vm0/home-cache/session-history-proof.json`; it has no body. Missing
-or invalid evidence clears stale proof and never manufactures a verified history.
-The helper captures finalized history facts in memory, removes completed managed
+checks. It removes completed managed
 runtime children and the managed Codex and Antigravity login files, then inspects
 home capacity. A home below the byte or inode reserve gets one reclamation attempt
 using the same fixed npm/pip cache allowlist as bootstrap disk recovery. Healthy homes retain
 package caches; ordinary user files, histories, catalogs and installed environments
-remain preserved. Proof persistence follows reclamation, and reported capacity
-includes those writes. Idle preparation shares this pressure-only reclamation
+remain preserved. Idle preparation shares this pressure-only reclamation
 within its fenced final exec while retaining its current/retained runtime readers.
 It does not widen deletion to a custom runtime parent or invoke an internal Codex
 auth RPC. Cleanup establishes namespace absence, not forensic block erasure.
@@ -310,8 +305,7 @@ panic abandons publication and retains admission through destruction.
 
 Publication stages an immutable generation-owned stopped image. Synchronize the
 image, metadata staging and affected directories before the one atomic metadata
-commit exposes its image/fingerprint/taint/proof tuple. The cache checks proof
-digest/generation and retains entry ownership through bounded local IO admission. Failed/uncertain
+commit exposes its image/fingerprint/taint tuple. The cache retains entry ownership through bounded local IO admission. Failed/uncertain
 commits can leave owned orphan allocation, not authority for mixed-generation
 bytes. Normal startup/reuse and active completion do not take idle reclamation
 admission. This bounds concurrent resumed guests, not team Run concurrency;
@@ -321,33 +315,29 @@ policy, not a measured optimum or a latency promise.
 ### Managed terminal private-state inventory
 
 These paths are relative to `/home/user/.vm0/guest-agent/runs/<run-id>` except
-the framework login files and the surviving proof. The inventory covers first-party
+the framework login files. The inventory covers first-party
 managed state. The Guest derives these paths from the [runtime paths](../../crates/guest-contracts/src/runtime_paths.rs),
 [private-input contracts](../../crates/guest-contracts/src/env.rs) and
 [Guest paths](../../crates/guest-agent/src/paths.rs).
 
-| Managed state / destination                                     | Writer and required reader lifetime                                                                                                                                                             |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `user-env/env.json`                                             | Runner current captured values; Guest configuration consumes/removes at startup; terminal cleanup removes any remainder after the workload                                                      |
-| `run-payload/payload.json`                                      | Runner typed payload, including mask inputs; Guest config and CLI/finalization readers finish before cleanup                                                                                    |
-| `connector-account-context/context.json`                        | Runner account projection; CLI readers finish before deletion                                                                                                                                   |
-| `claude-append-system-prompt`, `pi-launch-payload/payload.json` | Guest CLI launch; CLI and Pi finalization finish before cleanup                                                                                                                                 |
-| `session-id`, `final-session-history-identity.json`             | Guest session metadata/final history identity; executor diagnostic/identity readers and terminal proof capture finish before deletion; idle/handoff retains the referenced generation           |
-| `finalization-error`, `failure-diagnostic.json`                 | Guest failure handling; executor diagnostics finish before finalization                                                                                                                         |
-| `logs/`, `telemetry/`                                           | Guest producers/final uploader, executor stdout drain and post-job copying finish before cleanup; host logs have independent lifetimes                                                          |
-| `/home/user/.codex/auth.json`                                   | Current Guest auth reconciliation and CLI readers; terminal cleanup scrubs after containment excludes other workloads                                                                           |
-| `/home/user/.gemini/antigravity-cli/antigravity-oauth-token`    | Guest writes the firewall placeholder for the native CLI. Idle and terminal preparation remove it after containment excludes other workloads.                                                   |
-| `/home/user/.vm0/home-cache/session-history-proof.json`         | Bounded terminal source/live-byte verification; survives runtime cleanup, bound to the same committed image generation; the next Run must reverify after current preparation and at consumption |
+| Managed state / destination                                     | Writer and required reader lifetime                                                                                                           |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `user-env/env.json`                                             | Runner current captured values; Guest configuration consumes/removes at startup; terminal cleanup removes any remainder after the workload    |
+| `run-payload/payload.json`                                      | Runner typed payload, including mask inputs; Guest config and CLI/finalization readers finish before cleanup                                  |
+| `connector-account-context/context.json`                        | Runner account projection; CLI readers finish before deletion                                                                                 |
+| `claude-append-system-prompt`, `pi-launch-payload/payload.json` | Guest CLI launch; CLI and Pi finalization finish before cleanup                                                                               |
+| `finalization-error`, `failure-diagnostic.json`                 | Guest failure handling; executor diagnostics finish before finalization                                                                       |
+| `logs/`, `telemetry/`                                           | Guest producers/final uploader, executor stdout drain and post-job copying finish before cleanup; host logs have independent lifetimes        |
+| `/home/user/.codex/auth.json`                                   | Current Guest auth reconciliation and CLI readers; terminal cleanup scrubs after containment excludes other workloads                         |
+| `/home/user/.gemini/antigravity-cli/antigravity-oauth-token`    | Guest writes the firewall placeholder for the native CLI. Idle and terminal preparation remove it after containment excludes other workloads. |
 
 Direct [supervisor finalization](../../crates/runner-supervisor/src/sandbox_finalization.rs)
 and parked [idle destruction](../../crates/runner-lifecycle/src/idle_pool/entry.rs)
 share the terminal helper. They do not return a terminally prepared sandbox to
 idle or handoff. A missing or unsafe current/retained anchor rejects publication;
 it does not broaden deletion authority to a captured custom runtime parent.
-General remote history upload/restore, CPU/download work, cancellation/drain and
-supported exact-resource verification remain intact. See
-[home history telemetry](home-history-restore-telemetry.md) for source/fallback
-and measurement semantics.
+See [Home reuse and native session continuity](home-history-restore-telemetry.md)
+for selection, cache misses and rolling upgrades.
 
 ## Host-Local Overrides
 

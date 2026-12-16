@@ -121,3 +121,16 @@ fn open_child_rejects_invalid_child_names() {
         );
     }
 }
+
+#[test]
+fn codex_memory_alias_only_accepts_the_managed_target() {
+    let home = tempfile::tempdir().unwrap();
+    let root = Dir::open(home.path()).unwrap();
+    let memory = home.path().join(".agents/memory");
+    let other = home.path().join("elsewhere");
+    let alias = OsStr::new("memories");
+    root.ensure_symlink(alias, &memory).unwrap();
+    root.ensure_symlink(alias, &memory).unwrap();
+    assert!(root.ensure_symlink(alias, &other).is_err());
+    assert_eq!(fs::read_link(home.path().join(alias)).unwrap(), memory);
+}

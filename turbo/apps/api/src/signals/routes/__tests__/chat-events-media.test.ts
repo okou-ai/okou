@@ -64,7 +64,7 @@ describe("CHAT-02: composer image model", () => {
     await flushWaitUntilForTest();
     const picked = await waiting.launchedRun();
     const execution = await api.executionInput(picked.runId);
-    expect(execution.nativeContinuation.generationRunId).toBe(first.runId);
+    expect(execution.continueSession).toBeTruthy();
     expect(execution.appendSystemPrompt).toContain(
       "printenv OKOU_RUN_IMAGE_MODEL",
     );
