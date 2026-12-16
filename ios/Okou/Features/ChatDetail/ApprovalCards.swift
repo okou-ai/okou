@@ -94,7 +94,6 @@ final class ApprovalCardRegistry {
 
   var stateStore: CCState.Store { graph }
   let mailBatchEnabled: Computed<Bool>
-  private let elicitationEnabled: Computed<Bool>
   private let persistedEventIDs: Computed<Set<String>>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
@@ -138,10 +137,6 @@ final class ApprovalCardRegistry {
     self.client = commands.approvalClient
     self.didContinue = didContinue
     self.persistedEventIDs = persistedEventIDs
-    elicitationEnabled = Computed { get in
-      guard let featureSwitches else { return false }
-      return try get(featureSwitches).switches?.isEnabled("mcpFormElicitation") == true
-    }
     mailBatchEnabled = Computed { get in
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("mailBatchSend") == true
@@ -168,7 +163,7 @@ final class ApprovalCardRegistry {
       key, state: lifecycleState,
       make: {
         ElicitationStore(
-          form: form, commands: commands, graph: graph, enabled: elicitationEnabled,
+          form: form, commands: commands, graph: graph,
           persistedEventIDs: persistedEventIDs, didFail: didFail, didContinue: didContinue,
           retain: { [weak self] card in self?.elicitations.retain(card, for: key) },
           release: { [weak self] in self?.elicitations.release(key) })

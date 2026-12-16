@@ -31,13 +31,6 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.INTERNAL,
             ),
             ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
-                "mcpFormElicitation",
-                false,
-                "liangyou@okou.ai",
-                "Answer MCP tool forms in chat or on a standalone page.",
-                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.BETA,
-            ),
-            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
                 "futureFeature",
                 false,
                 "liangyou@okou.ai",

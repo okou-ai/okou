@@ -1,13 +1,11 @@
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   buildElicitationActionUrl,
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 
 import {
   click,
@@ -38,12 +36,6 @@ async function expectSubmitted(view: ReturnType<typeof within>) {
     "Response submitted",
   );
 }
-
-beforeEach(() => {
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.McpFormElicitation] });
-  });
-});
 
 type CallbackReceipt = {
   threadId?: string;
@@ -423,44 +415,11 @@ test("standalone elicitation page renders interactive card with conversation lin
   await expect(findLink("Open conversation")).resolves.toBe(conversationLink);
 });
 
-test.each(["feature-disabled", "receipt-not-found"] as const)(
-  "an unavailable inline form (%s) cannot submit an answer",
-  async (scenario) => {
-    if (scenario === "feature-disabled") {
-      context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-        return respond(200, { enabled: [] });
-      });
-    } else {
-      context.mocks.api(chatInputStatusContract.get, ({ respond }) => {
-        return respond(404, {
-          error: { code: "NOT_FOUND", message: "Chat thread not found" },
-        });
-      });
-    }
-    const url = new URL(
-      buildElicitationActionUrl({
-        origin: ORIGIN,
-        requestId: crypto.randomUUID(),
-        threadId: RUN_THREAD_ID,
-        payload: googleApprovalPayload(),
-      }),
-    );
-    await openChatWithAssistantText(url.href, () => {
-      throw new Error("An unavailable card should not submit a response");
+test("an inline form with a missing receipt cannot submit an answer", async () => {
+  context.mocks.api(chatInputStatusContract.get, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Chat thread not found" },
     });
-    const card = await screen.findByTestId("elicitation-action-card");
-    await within(card).findByText("Action unavailable");
-    expect(queryAllByRoleFast("radio", card)).toHaveLength(0);
-    expect(within(card).queryByRole("textbox")).toBeNull();
-    expect(queryButton("Submit", card)).toBeNull();
-    expect(queryButton("Decline to answer", card)).toBeNull();
-    expect(queryButton("Cancel request", card)).toBeNull();
-  },
-);
-
-test("a disabled standalone form is unavailable even for its thread owner", async () => {
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [] });
   });
   const url = new URL(
     buildElicitationActionUrl({
@@ -470,14 +429,16 @@ test("a disabled standalone form is unavailable even for its thread owner", asyn
       payload: googleApprovalPayload(),
     }),
   );
-  mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
-  await setupPage({
-    context,
-    host: "app.okou.ai",
-    path: url.pathname + url.search,
+  await openChatWithAssistantText(url.href, () => {
+    throw new Error("An unavailable card should not submit a response");
   });
-  await screen.findByText("That page isn't here.");
-  expect(screen.queryByTestId("elicitation-action-card")).toBeNull();
+  const card = await screen.findByTestId("elicitation-action-card");
+  await within(card).findByText("Action unavailable");
+  expect(queryAllByRoleFast("radio", card)).toHaveLength(0);
+  expect(within(card).queryByRole("textbox")).toBeNull();
+  expect(queryButton("Submit", card)).toBeNull();
+  expect(queryButton("Decline to answer", card)).toBeNull();
+  expect(queryButton("Cancel request", card)).toBeNull();
 });
 
 test("standalone elicitation page renders read-only answered state when request was already answered", async () => {

@@ -6,7 +6,6 @@ import {
   connectorAccountsContract,
   type ConnectorAccountSelection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
@@ -16,7 +15,6 @@ import {
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import type { ExecutionFirewallEntry } from "@okouai/connectors/firewall-types";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -35,7 +33,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { connectorAccountRoutes } from "../connector-accounts";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -470,16 +467,6 @@ describe("MCP form continuations", () => {
         connector.id,
         [{ key: "secret", kind: "secret", value: "mcp-test-secret" }],
         { intent: "add", displayName: "Original account" },
-      );
-      const flags = setupApp({ context, routes: featureSwitchesRoutes })(
-        featureSwitchesContract,
-      );
-      await accept(
-        flags.update({
-          headers: signInRunActor(actor),
-          body: { switches: { [FeatureSwitchKey.McpFormElicitation]: true } },
-        }),
-        [200],
       );
 
       const first = await envSetup.startRun();

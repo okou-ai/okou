@@ -217,17 +217,8 @@ final class ElicitationCardTests: XCTestCase {
     XCTAssertTrue(form.validate(card.current.values).issues.isEmpty)
   }
 
-  func testFeatureAndHistoryBlockFurtherRequests() async throws {
+  func testRecordedAnswerClearsTheDraftAndBlocksFurtherRequests() async throws {
     let scope = try setup()
-    try scope.card.graph.set(
-      scope.flags,
-      WorkspaceFeatureSwitches.Confirmed(switches: SidebarFeatureSwitches(), revision: 2))
-    await scope.card.respond(.cancel)
-    XCTAssertFalse(scope.card.current.enabled)
-    try scope.card.graph.set(
-      scope.flags,
-      WorkspaceFeatureSwitches.Confirmed(
-        switches: SidebarFeatureSwitches(enabled: ["mcpFormElicitation"]), revision: 3))
     scope.card.edit(try XCTUnwrap(scope.card.form.inlineChoice), value: .string("choice-2"))
     scope.registry.deactivate()
     try scope.card.graph.set(scope.events, [id])
@@ -251,7 +242,7 @@ final class ElicitationCardTests: XCTestCase {
     XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
   }
 
-  func testInFlightPreflightCannotOutliveFeatureAdmissionOrAcceptADuplicateTap() async throws {
+  func testInFlightPreflightRejectsDuplicateTapsAndStopsOnDeactivation() async throws {
     let started = expectation(description: "Receipt check started")
     let gate = HTTPResponseGate()
     let scope = try setup {
@@ -267,9 +258,7 @@ final class ElicitationCardTests: XCTestCase {
     await fulfillment(of: [started], timeout: 3)
     XCTAssertTrue(scope.card.isWorking)
     await scope.card.respond(.cancel)
-    try scope.card.graph.set(
-      scope.flags,
-      WorkspaceFeatureSwitches.Confirmed(switches: SidebarFeatureSwitches(), revision: 2))
+    scope.registry.deactivate()
     gate.open()
     await first.value
     XCTAssertEqual(scope.server.state.withLock { $0.reads }, 1)
@@ -331,7 +320,6 @@ final class ElicitationCardTests: XCTestCase {
     let registry: ApprovalCardRegistry
     let card: ElicitationStore
     let server: Responses
-    let flags: CCState.State<WorkspaceFeatureSwitches.Confirmed>
     let events: CCState.State<Set<String>>
   }
 
@@ -373,14 +361,11 @@ final class ElicitationCardTests: XCTestCase {
     let graph = makeTestWorkspaceGraph()
     let client = fixture.client
     let sync = ChatSync(client: client)
-    let flags = CCState.State(
-      WorkspaceFeatureSwitches.Confirmed(
-        switches: SidebarFeatureSwitches(enabled: ["mcpFormElicitation"]), revision: 1))
     let events = CCState.State(Set<String>())
     let registry = ApprovalCardRegistry(
       thread: ChatThread(id: thread, title: "Form", createdAt: .now, updatedAt: .now, sortAt: .now),
       commands: ChatCommands(client: client, sync: sync), sync: sync, graph: graph,
-      featureSwitches: Computed { try $0(flags) }, persistedEventIDs: Computed { try $0(events) },
+      persistedEventIDs: Computed { try $0(events) },
       didFail: { error in
         guard case ChatError.sendUncertain = error else { return XCTFail("\(error)") }
       }, didContinue: {})
@@ -392,6 +377,6 @@ final class ElicitationCardTests: XCTestCase {
     let url = schema.map { link(id, schema: $0) } ?? link()
     let form = try XCTUnwrap(ChatElicitation(value: url, webURL: web, threadID: thread))
     let card = try XCTUnwrap(registry.elicitation(form))
-    return Scope(registry: registry, card: card, server: server, flags: flags, events: events)
+    return Scope(registry: registry, card: card, server: server, events: events)
   }
 }

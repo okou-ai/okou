@@ -10,7 +10,6 @@ final class ElicitationStore {
     var values: [String: ChatElicitation.Input]
     var issues: [String: ChatElicitation.Issue] = [:]
     var active = false
-    var enabled = false
     var submitted = false
     var working = false
     var unconfirmed = false
@@ -38,7 +37,7 @@ final class ElicitationStore {
 
   init(
     form: ChatElicitation, commands: ChatCommands, graph: CCState.Store,
-    enabled: Computed<Bool>, persistedEventIDs: Computed<Set<String>>?,
+    persistedEventIDs: Computed<Set<String>>?,
     didFail: @escaping @MainActor (Error) -> Void,
     didContinue: @escaping @MainActor () async -> Void,
     retain: @escaping @MainActor (ElicitationStore) -> Void,
@@ -54,7 +53,7 @@ final class ElicitationStore {
     initialValues = form.initialValues
     let model = CCState.State(Presentation(values: initialValues))
     self.model = model
-    active = Computed { get in try get(model).active && get(enabled) }
+    active = Computed { get in try get(model).active }
     let answered = Computed { get in
       if try get(model).submitted { return true }
       guard let persistedEventIDs else { return false }
@@ -63,7 +62,6 @@ final class ElicitationStore {
     self.answered = answered
     presentation = Computed { get in
       var state = try get(model)
-      state.enabled = try get(enabled)
       state.submitted = try get(answered)
       return state
     }
@@ -107,7 +105,7 @@ final class ElicitationStore {
 
   private var canRespond: Bool {
     let state = current
-    return !closed && state.active && state.enabled && !state.submitted && !state.unconfirmed
+    return !closed && state.active && !state.submitted && !state.unconfirmed
   }
 
   func activate() {
@@ -151,7 +149,7 @@ final class ElicitationStore {
   }
 
   func refresh() {
-    guard !closed, current.active, current.enabled, !isWorking else { return }
+    guard !closed, current.active, !isWorking else { return }
     do { try graph.set(reload) } catch { didFail(error) }
   }
 

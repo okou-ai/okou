@@ -384,7 +384,6 @@ private constructor(
                     elicitationActions =
                         ElicitationActionModel(
                             owner,
-                            featureSwitches,
                             history,
                             chats::refreshAfterSend,
                             onSessionFailure,
