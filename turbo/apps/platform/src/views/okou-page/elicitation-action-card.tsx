@@ -28,6 +28,7 @@ import { useTranslation } from "react-i18next";
 
 import type {
   ElicitationActionSignals,
+  ElicitationFormSignals,
   ElicitationInFlightAction,
   ElicitationResponseAction,
   ElicitationCardReceiptState,
@@ -49,6 +50,7 @@ export function ElicitationActionCard({
   readonly signals: ElicitationActionSignals;
   readonly variant?: ElicitationActionCardVariant;
 }) {
+  const form = useGet(signals.form$);
   return (
     <div
       className={
@@ -64,8 +66,66 @@ export function ElicitationActionCard({
           variant === "standalone" ? "p-5 sm:p-6" : "p-4",
         )}
       >
-        <ElicitationActionCardBody signals={signals} variant={variant} />
+        {form ? (
+          <ElicitationActionCardBody signals={form} variant={variant} />
+        ) : (
+          <ElicitationPreview signals={signals} unavailable={form === null} />
+        )}
       </ChatCard>
+    </div>
+  );
+}
+
+function ElicitationPreview({
+  signals,
+  unavailable,
+}: {
+  readonly signals: ElicitationActionSignals;
+  readonly unavailable: boolean;
+}) {
+  const { t } = useTranslation();
+  const answered = useGet(signals.answeredInTranscript$);
+  const pageSignal = useGet(pageSignal$);
+  const [request, load] = useLoadableSet(signals.load$);
+  if (answered || unavailable) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {answered
+          ? t(($) => {
+              return $.chat.elicitation.submitted;
+            })
+          : t(($) => {
+              return $.chat.actionUnavailable.title;
+            })}
+      </p>
+    );
+  }
+  return (
+    <div className="flex items-center gap-3">
+      <ClipboardList
+        className="size-5 shrink-0 text-muted-foreground"
+        aria-hidden="true"
+      />
+      <span className="min-w-0 flex-1 text-sm font-medium">
+        {mutationFailed(request)
+          ? t(($) => {
+              return $.chat.elicitation.loadFailed;
+            })
+          : t(($) => {
+              return $.chat.elicitation.defaultTitle;
+            })}
+      </span>
+      <Button
+        size="sm"
+        pending={request.state === "loading"}
+        onClick={() => {
+          detach(load(pageSignal), Reason.DomCallback);
+        }}
+      >
+        {t(($) => {
+          return $.chat.cards.viewDetails;
+        })}
+      </Button>
     </div>
   );
 }
@@ -88,7 +148,7 @@ function ElicitationActionCardBody({
   signals,
   variant,
 }: {
-  readonly signals: ElicitationActionSignals;
+  readonly signals: ElicitationFormSignals;
   readonly variant: ElicitationActionCardVariant;
 }) {
   const { t } = useTranslation();
@@ -420,7 +480,7 @@ function ElicitationCardContent({
   variant,
   receiptState,
 }: {
-  readonly signals: ElicitationActionSignals;
+  readonly signals: ElicitationFormSignals;
   readonly variant: ElicitationActionCardVariant;
   readonly receiptState: ElicitationReceiptViewState;
 }) {
@@ -436,7 +496,7 @@ function ElicitationCardContent({
   const toggleMultiOption = useSet(signals.toggleMultiOption$);
   const [responseOp, respond] = useLoadableSet(signals.respond$);
   const decision = useGet(signals.savedDecision$);
-  const toolContext = signals.confirmation?.payload.toolContext;
+  const toolContext = signals.toolContext;
 
   const busy = inFlightAction !== null || responseOp.state === "loading";
   // Keep the original action visible until both writes settle.

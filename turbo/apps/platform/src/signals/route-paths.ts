@@ -39,7 +39,6 @@ export const ROUTES = {
   connectorPermissionsBatch: CONNECTOR_PERMISSION_PATHS.batch,
   me: "/me",
   bankingAccess: "/banking/access",
-  toolApproval: "/mcp-tool-approval/:requestId",
   elicitation: `${MCP_ELICITATION_PATH_PREFIX}/:elicitationRequestId`,
   connectorAccountMemberApproval:
     "/connectors/accounts/:approvalConnectionId/member-approval",

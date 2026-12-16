@@ -42,7 +42,10 @@ import {
   webhookEventsContract,
   webhookSessionOutputContract,
 } from "@okouai/api-contracts/contracts/webhooks";
-import { MCP_ELICITATION_MAX_MESSAGE_LENGTH } from "@okouai/api-contracts/validators/mcp-elicitation";
+import {
+  MCP_ELICITATION_MAX_MESSAGE_LENGTH,
+  parseElicitationActionUrlParts,
+} from "@okouai/api-contracts/validators/mcp-elicitation";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   AUTO_RUN_PROVIDER,
@@ -2077,6 +2080,19 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected a permission request");
     }
     const query = { threadId, requestId: result.body.requestId };
+    for (const { requestId, actionUrl } of [atLimit.body, result.body]) {
+      const parsed = parseElicitationActionUrlParts(
+        new URL(actionUrl),
+        actionUrl,
+      );
+      expect(parsed).toMatchObject({ requestId, threadId });
+      expect(parsed?.payload).toStrictEqual({
+        v: 1,
+        confirmation: "member",
+        message: "Review this connector request in Okou.",
+        requestedSchema: { type: "object", properties: {} },
+      });
+    }
     const form = await accept(api.toolForm({ headers, query }), [200]);
     if (!("token" in form.body)) {
       throw new Error("Expected an unanswered tool request");

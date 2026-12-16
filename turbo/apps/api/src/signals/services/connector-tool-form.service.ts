@@ -26,6 +26,7 @@ import {
   elicitationRequestStateSchema,
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import {
+  buildElicitationActionUrl,
   mcpElicitationPayloadSchema,
   validateElicitationContent,
   type McpElicitationResult,
@@ -135,6 +136,18 @@ export const saveToolForm$ = command(
     signal: AbortSignal,
   ): Promise<ToolResult> => {
     const requestId = randomUUID();
+    // Neither the invocation nor the member's answer token belongs in Chat.
+    const actionUrl = buildElicitationActionUrl({
+      origin: env("APP_URL"),
+      requestId,
+      threadId: owner.chatThreadId,
+      payload: {
+        v: 1,
+        confirmation: "member",
+        message: "Review this connector request in Okou.",
+        requestedSchema: { type: "object", properties: {} },
+      },
+    });
     const value = JSON.stringify({
       kind: "tool-pending",
       state: formState.parse(pending),
@@ -161,13 +174,11 @@ export const saveToolForm$ = command(
         expiresAt: new Date(nowDate().getTime() + 3_600_000),
       });
     signal.throwIfAborted();
-    const link = new URL("/mcp-tool-approval/" + requestId, env("APP_URL"));
-    link.searchParams.set("threadId", owner.chatThreadId);
     return {
       kind: "approval",
       source: pending.prompt.kind,
       requestId,
-      actionUrl: link.toString(),
+      actionUrl,
     };
   },
 );

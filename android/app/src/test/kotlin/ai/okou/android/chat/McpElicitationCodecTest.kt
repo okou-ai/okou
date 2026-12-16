@@ -65,6 +65,25 @@ class McpElicitationCodecTest {
     }
 
     @Test
+    fun memberConfirmationUsesTheAuthenticatedPageOnlyInItsOwnThread() {
+        val link =
+            elicitationLink(
+                """{"v":1,"confirmation":"member","message":"Review","requestedSchema":{"type":"object","properties":{}}}""",
+            )
+        val url = "https://app.okou.ai$link"
+        val context = ConversationActionContext(CHAT_PERSONAL)
+        for (value in listOf(link, url)) {
+            val block =
+                classifyConversationActionUrl(value, context) as ConversationActionBlock.Handoff
+            assertEquals(ConversationHandoff.MemberConfirmation(url), block.request)
+        }
+        assertTrue(
+            classifyConversationActionUrl(link, ConversationActionContext(ElicitationTestId))
+                is ConversationActionBlock.Unavailable,
+        )
+    }
+
+    @Test
     fun rejectsMalformedClaimsAndNoncanonicalPayloads() {
         val link = elicitationFixtureLink()
         val context = ConversationActionContext(CHAT_PERSONAL)

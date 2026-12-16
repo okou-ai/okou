@@ -12,6 +12,7 @@ import {
   type McpElicitationContentValue,
   type McpElicitationPayload,
   type McpElicitationResult,
+  type ParsedElicitationActionUrl,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 
@@ -33,13 +34,18 @@ import {
 } from "./card-signal-map.ts";
 import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
-export interface ElicitationActionDescriptor {
-  readonly requestId: string;
-  readonly confirmation?: ToolConfirmation;
-  readonly threadId: string;
-  readonly payload: McpElicitationPayload;
-  readonly encodedPayload: string;
+export interface ElicitationActionDescriptor extends ParsedElicitationActionUrl {
   readonly originalUrl: string;
+}
+
+interface ElicitationForm extends ElicitationActionDescriptor {
+  readonly confirmation?: ToolConfirmation;
+}
+
+export interface ElicitationActionSignals {
+  readonly form$: Computed<ElicitationFormSignals | null | undefined>;
+  readonly answeredInTranscript$: Computed<boolean>;
+  readonly load$: Command<Promise<boolean>, [AbortSignal]>;
 }
 
 export type ElicitationCardReceiptState =
@@ -47,7 +53,10 @@ export type ElicitationCardReceiptState =
 export type ElicitationResponseAction = McpElicitationAction | "notify";
 export type ElicitationInFlightAction = ElicitationResponseAction | null;
 
-export interface ElicitationActionSignals extends ElicitationActionDescriptor {
+export interface ElicitationFormSignals {
+  readonly threadId: string;
+  readonly payload: McpElicitationPayload;
+  readonly toolContext?: string;
   readonly answeredInTranscript$: Computed<boolean>;
   readonly receipt$: Computed<Promise<ElicitationCardReceiptState>>;
   readonly savedDecision$: Computed<"approved" | "refused" | null>;
@@ -81,7 +90,9 @@ type ElicitationActionCardSignalsRegistry = CardSignalsRegistry<
 function elicitationActionResourceKey(
   descriptor: ElicitationActionDescriptor,
 ): string {
-  return `${MCP_ELICITATION_PATH_PREFIX}/${descriptor.requestId}?payload=${descriptor.encodedPayload}&threadId=${descriptor.threadId}`;
+  // Only ordinary forms take their identity from the link's field definitions.
+  const payload = descriptor.payload.confirmation ?? descriptor.encodedPayload;
+  return [descriptor.requestId, descriptor.threadId, payload].join("/");
 }
 
 export function parseElicitationActionUrl(
@@ -107,10 +118,8 @@ export function parseElicitationActionUrl(
   return {
     status: "valid",
     descriptor: {
-      requestId: parts.requestId,
+      ...parts,
       threadId: context.threadId.toLowerCase(),
-      payload: parts.payload,
-      encodedPayload: parts.encodedPayload,
       originalUrl: value,
     },
   };
@@ -208,9 +217,7 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
   };
 }
 
-function createElicitationCallbackSignals(
-  descriptor: ElicitationActionDescriptor,
-) {
+function createElicitationCallbackSignals(descriptor: ElicitationForm) {
   const { threadId, requestId, payload } = descriptor;
   const confirmation$ = state(descriptor.confirmation);
   const answerUnconfirmed$ = state(false);
@@ -287,10 +294,59 @@ export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
   receipts$?: CardInputReceipts,
 ): ElicitationActionSignals {
-  const { threadId, requestId, payload } = descriptor;
+  const { threadId, requestId } = descriptor;
   const answeredInTranscript$ = computed((get): boolean => {
     return receipts$ ? get(receipts$).has(requestId) : false;
   });
+  // Member links are references. Never build an editable form from their URL.
+  const formState$ = state<ElicitationFormSignals | null | undefined>(
+    descriptor.payload.confirmation === "member"
+      ? undefined
+      : createElicitationFormSignals(descriptor, answeredInTranscript$),
+  );
+  const load$ = command(async ({ get, set }, signal: AbortSignal) => {
+    if (get(formState$) === undefined) {
+      const response = await accept(
+        get(apiClient$)(mcpConnectorsContract).toolForm({
+          query: { threadId, requestId },
+          fetchOptions: { signal },
+        }),
+        [200, 404],
+        signal,
+      );
+      signal.throwIfAborted();
+      if (get(formState$) === undefined) {
+        set(
+          formState$,
+          response.status === 404
+            ? null
+            : createElicitationFormSignals(
+                {
+                  ...descriptor,
+                  payload: response.body.payload,
+                  confirmation: response.body,
+                },
+                answeredInTranscript$,
+              ),
+        );
+      }
+    }
+    return get(formState$) !== null;
+  });
+  return {
+    form$: computed((get) => {
+      return get(formState$);
+    }),
+    answeredInTranscript$,
+    load$,
+  };
+}
+
+function createElicitationFormSignals(
+  descriptor: ElicitationForm,
+  answeredInTranscript$: Computed<boolean>,
+): ElicitationFormSignals {
+  const { threadId, requestId, payload } = descriptor;
   const draftSignals = createElicitationDraftSignals(payload);
   const showValidationState$ = state(false);
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
@@ -384,7 +440,9 @@ export function createElicitationActionSignals(
   );
 
   return {
-    ...descriptor,
+    threadId,
+    payload,
+    toolContext: descriptor.confirmation?.payload.toolContext,
     answeredInTranscript$,
     receipt$,
     savedDecision$,

@@ -65,6 +65,7 @@ public struct ChatElicitation: Equatable, Sendable {
   public let source: String?
   public let message: String
   public let fields: [Field]
+  public let memberConfirmationURL: URL?
   private let payloadBytes: Data
 
   // Bind a shared draft to the exact payload. Comparing parsed fields alone would
@@ -109,6 +110,7 @@ public struct ChatElicitation: Equatable, Sendable {
     requestID = id.lowercased()
     self.threadID = claimed.lowercased()
     payloadBytes = data
+    memberConfirmationURL = payload.requiresMemberConfirmation ? url : nil
     title = payload.title
     source = payload.source
     message = payload.message
@@ -162,11 +164,16 @@ private struct FormPayload {
   let source: String?
   let message: String
   let fields: [Field]
+  let requiresMemberConfirmation: Bool
 
   init(data: Data) throws {
     let names = try Self.propertyNames(in: data)
     let payload = try JSONDecoder().decode(Object.self, from: data)
-    try payload.checkKeys(["v", "title", "source", "message", "requestedSchema"])
+    try payload.checkKeys(["v", "title", "source", "message", "requestedSchema", "confirmation"])
+    if let confirmation = payload["confirmation"], confirmation != .string("member") {
+      throw FormError.invalid
+    }
+    requiresMemberConfirmation = payload["confirmation"] != nil
     guard payload["v"] == .number(1), let prompt = payload["message"]?.string?.formTrimmed,
       (1...2000).contains(prompt.utf16.count),
       case .object(let schema) = payload["requestedSchema"]
