@@ -6,7 +6,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
-import { array, object, string, union, enum as zEnum } from "zod";
+import { array, literal, object, string, union, enum as zEnum } from "zod";
 
 import { transcribeContract } from "@okouai/api-contracts/contracts/transcribe";
 import { VOICE_TRANSCRIPTION_MODEL } from "@okouai/api-contracts/contracts/voice-clips";
@@ -35,6 +35,7 @@ import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 
 function parseTitleRequest(value: unknown) {
   return object({
+    response_format: object({ type: literal("json_schema") }).optional(),
     messages: array(
       object({
         role: zEnum(["system", "user", "assistant"]),
@@ -521,6 +522,10 @@ describe("auxiliary generation outcomes", () => {
     server.use(
       http.post(OPENROUTER_URL, async ({ request }) => {
         const body = parseTitleRequest(await request.json());
+        // Auto also asks for a structured estimate on the same endpoint.
+        if (body.response_format) {
+          return openRouterTextResponse(JSON.stringify({ kind: "none" }));
+        }
         for (const content of body.messages) {
           if (content.role === "user") {
             requests.push(content.content);
@@ -789,6 +794,9 @@ describe("auxiliary generation outcomes", () => {
     server.use(
       http.post(OPENROUTER_URL, async ({ request }) => {
         const body = parseTitleRequest(await request.json());
+        if (body.response_format) {
+          return openRouterTextResponse(JSON.stringify({ kind: "none" }));
+        }
         const userContent = body.messages.find((entry) => {
           return entry.role === "user";
         });
