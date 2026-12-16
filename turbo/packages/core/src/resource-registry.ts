@@ -121,8 +121,6 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "53bf33fc7bdfdaf64a645eed97302205531efcf964f405bb8d030fece9aed14e",
   "flow-visualization":
     "a6420627b916290c59a43dbe032d224fad8bb76a52eb003f0836e553a83c8e63",
-  "network-visualization":
-    "126545bdd6a124faf3f5e1a75ec435e6e6966254267796249c65733352969326",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3144,14 +3142,6 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     description:
       "Conceptual illustrations of air, liquid or heat transport with continuous streamlines around solid objects and clearly defined wakes.",
     source: imageStyleSource("flow-visualization"),
-  },
-  {
-    id: "image-style:network-visualization",
-    kind: "image-style",
-    name: "Network Visualization",
-    description:
-      "Distinct clusters of glowing hubs linked by traceable local paths and long arcs across a geographic or abstract scene.",
-    source: imageStyleSource("network-visualization"),
   },
 ];
 

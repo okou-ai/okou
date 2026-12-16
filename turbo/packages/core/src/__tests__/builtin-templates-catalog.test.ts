@@ -33,7 +33,6 @@ describe("builtin templates catalog", () => {
         "image-style:wireframe-3d",
         "image-style:cutaway-view",
         "image-style:flow-visualization",
-        "image-style:network-visualization",
       ].map((illustrationStyleId) => {
         return { illustrationStyleId, width: 1448, height: 1086 };
       }),

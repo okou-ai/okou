@@ -138,7 +138,6 @@ test.each([
   { title: "Wireframe 3D", slug: "wireframe-3d" },
   { title: "Cutaway View", slug: "cutaway-view" },
   { title: "Flow Visualization", slug: "flow-visualization" },
-  { title: "Network Visualization", slug: "network-visualization" },
 ])(
   "3D & Technical sends $title with the original brief",
   async ({ title, slug }) => {

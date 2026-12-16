@@ -546,8 +546,6 @@ const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c2eb6835-5711-4085-968c-00c02484f613/template-card-illustration-cutaway-view-512.jpg",
   "flow-visualization":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/a70d7591-1c32-4d55-8698-9dc8c125eba8/template-card-illustration-flow-visualization-512.jpg",
-  "network-visualization":
-    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/6497e458-d409-4726-87d2-9aa193e17d27/template-card-illustration-network-visualization-512.jpg",
   "emboss-deboss":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b64dc676-337a-4b38-9f13-fba4290e33dd/template-card-illustration-emboss-deboss-512.jpg",
   "ink-storefront":
@@ -725,12 +723,6 @@ export const TECHNICAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[]
       "flow-visualization",
       "Flow Visualization",
       "ref-slipstream.png",
-      TECHNICAL_IMAGE_SIZE,
-    ),
-    singleReferenceTemplate(
-      "network-visualization",
-      "Network Visualization",
-      "ref-pacific-network.png",
       TECHNICAL_IMAGE_SIZE,
     ),
   ];

@@ -162,8 +162,6 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "b178d2cae79b6e796b03bb06d4e3cd9da7235768c4ac113bd00f4ec3ecbc1853",
   "image-style:flow-visualization":
     "d413fc8ffffe154d578c091c0741c61b9b82243b7054ddad71e78c62e4d21985",
-  "image-style:network-visualization":
-    "16cb6541735978e0f914365bc49a1b92cc97c3654cd3355fb4551e0b9bd776e3",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",

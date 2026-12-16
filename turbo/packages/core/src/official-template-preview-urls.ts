@@ -145,8 +145,6 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "1376d0ce-8986-4d39-ad8c-ff7c792f57bd/ref-polar-research-ship.png",
     "refs/flow-visualization/ref-slipstream.png":
       "3f7d9c61-c141-42d3-9358-dd85f99eae4e/ref-slipstream.png",
-    "refs/network-visualization/ref-pacific-network.png":
-      "bcd3b613-f256-4cd2-9cef-68e610d0b356/ref-pacific-network.png",
     "refs/emboss-deboss/ref-sleeping-cat-ivory.jpg":
       "a02bb092-3077-4912-a5be-58d940a0e993/ref-sleeping-cat-ivory.jpg",
     "refs/emboss-deboss/ref-beyond-ivory.jpg":
