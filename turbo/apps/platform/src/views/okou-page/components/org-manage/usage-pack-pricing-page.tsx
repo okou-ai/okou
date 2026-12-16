@@ -1051,7 +1051,7 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
   const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
   return (
-    <div className="mt-5">
+    <div className="mt-5 flex flex-col">
       <p className="text-xs font-medium text-muted-foreground">
         {planHighlightsLabel(tier)}
       </p>
@@ -1072,16 +1072,18 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
           );
         })}
       </ul>
-      <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-        {planDetails(tier, numberFormat)}
-      </p>
-      {tier === "team" && (
-        <p className="mt-3 text-xs font-medium leading-relaxed text-muted-foreground">
-          {i18n.t(($) => {
-            return $.billing.plans.highlights.teamCompliance;
-          })}
+      <div className="mt-auto space-y-2 pt-4">
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {planDetails(tier, numberFormat)}
         </p>
-      )}
+        {tier === "team" && (
+          <p className="text-xs font-medium leading-relaxed text-muted-foreground">
+            {i18n.t(($) => {
+              return $.billing.plans.highlights.teamCompliance;
+            })}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -1584,7 +1586,7 @@ function EnterprisePlanCard() {
         </p>
       </div>
 
-      <div className="mt-5">
+      <div className="mt-5 flex flex-col">
         <p className="text-xs font-medium text-muted-foreground">
           {t(
             ($) => {
@@ -1610,11 +1612,13 @@ function EnterprisePlanCard() {
             );
           })}
         </ul>
-        <p className="mt-3 text-xs font-medium leading-relaxed text-muted-foreground">
-          {t(($) => {
-            return $.billing.plans.enterprise.compliance;
-          })}
-        </p>
+        <div className="mt-auto pt-4">
+          <p className="text-xs font-medium leading-relaxed text-muted-foreground">
+            {t(($) => {
+              return $.billing.plans.enterprise.compliance;
+            })}
+          </p>
+        </div>
       </div>
 
       <div className="mt-auto pt-6">
