@@ -345,7 +345,7 @@ internal fun buildWorkspacePaneBackStack(
                     add(compactPaneEntry(WorkspacePane.Start, composerKey))
                     add(compactPaneEntry(WorkspacePane.Detail, composerKey))
                 }
-                pane == WorkspacePane.HubDetail &&
+                (pane == WorkspacePane.HubDetail || pane == WorkspacePane.ImagePreview) &&
                     (previousPane == WorkspacePane.ContextualHub ||
                         (previousPane == null && contextualHub)) -> {
                     add(compactPaneEntry(WorkspacePane.Start, composerKey))

@@ -106,7 +106,7 @@ Back from preview returns to its original catalog, search or message.
 
 Opening a document, video, or PDF preview from a conversation or Resources and
 following a preview's source conversation use
-[horizontal shared-axis motion](../shared/components.md#motion).
+[horizontal slide-over page motion](../shared/components.md#motion).
 Back restores the source. Image routes use the treatment below.
 
 ## Continuous browsing
