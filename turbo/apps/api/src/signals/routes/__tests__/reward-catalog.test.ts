@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
-import { useStripeHttp } from "./helpers/stripe-http";
 import { expect, test } from "vitest";
 import { getStartedContract } from "@okouai/api-contracts/contracts/get-started";
 import { testContext } from "../../../__tests__/test-context";
@@ -90,7 +89,6 @@ test.each([
   "returns provider unavailable when the reward catalog is %s",
   async (configuration, overrides) => {
     const w = await workspace();
-    await useStripeHttp(context.signal);
     const p = product();
     let requests: string[] = [];
     if (configuration === "missing") {
