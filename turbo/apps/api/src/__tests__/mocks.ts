@@ -1,7 +1,11 @@
 import type {
+  CompleteMultipartUploadCommandInput,
+  CreateMultipartUploadCommandInput,
   DeleteObjectsCommandInput,
   GetObjectCommandInput,
   HeadObjectCommandInput,
+  PutObjectCommandInput,
+  UploadPartCommandInput,
   S3Client as RealS3Client,
   S3ClientConfig,
 } from "@aws-sdk/client-s3";
@@ -200,6 +204,7 @@ export interface ApiTestMocks {
     readonly send: AsyncMock;
     readonly useRealGetObject: Mock<() => boolean>;
     readonly useRealHeadAndDelete: Mock<() => boolean>;
+    readonly useRealUploads: Mock<() => boolean>;
     readonly getSignedUrl: AsyncMock;
     readonly clientConfig: SyncMock;
     readonly requestConfig: SyncMock;
@@ -630,6 +635,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       send: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       useRealGetObject: vi.fn<() => boolean>(),
       useRealHeadAndDelete: vi.fn<() => boolean>(),
+      useRealUploads: vi.fn<() => boolean>(),
       getSignedUrl: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       clientConfig: vi.fn<(...args: unknown[]) => void>(),
       requestConfig: vi.fn<(...args: unknown[]) => void>(),
@@ -825,9 +831,9 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   }
 
   class CompleteMultipartUploadCommand {
-    readonly input: unknown;
+    readonly input: CompleteMultipartUploadCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: CompleteMultipartUploadCommandInput) {
       this.input = input;
     }
   }
@@ -841,9 +847,9 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   }
 
   class CreateMultipartUploadCommand {
-    readonly input: unknown;
+    readonly input: CreateMultipartUploadCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: CreateMultipartUploadCommandInput) {
       this.input = input;
     }
   }
@@ -897,9 +903,9 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   }
 
   class PutObjectCommand {
-    readonly input: unknown;
+    readonly input: PutObjectCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: PutObjectCommandInput) {
       this.input = input;
     }
   }
@@ -943,11 +949,27 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
       ) {
         return this.#sendStorageHttp(command, options);
       }
+      if (
+        (command instanceof PutObjectCommand ||
+          command instanceof CreateMultipartUploadCommand ||
+          command instanceof UploadPartCommand ||
+          command instanceof CompleteMultipartUploadCommand) &&
+        apiTestMocks.s3.useRealUploads()
+      ) {
+        return this.#sendStorageHttp(command, options);
+      }
       return apiTestMocks.s3.send(...args);
     }
 
     async #sendStorageHttp(
-      command: GetObjectCommand | HeadObjectCommand | DeleteObjectsCommand,
+      command:
+        | GetObjectCommand
+        | HeadObjectCommand
+        | DeleteObjectsCommand
+        | PutObjectCommand
+        | CreateMultipartUploadCommand
+        | UploadPartCommand
+        | CompleteMultipartUploadCommand,
       options?: RequestOptions,
     ) {
       const actual =
@@ -965,6 +987,30 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
           options,
         );
       }
+      if (command instanceof PutObjectCommand) {
+        return await this.#httpClient.send(
+          new actual.PutObjectCommand(command.input),
+          options,
+        );
+      }
+      if (command instanceof CreateMultipartUploadCommand) {
+        return await this.#httpClient.send(
+          new actual.CreateMultipartUploadCommand(command.input),
+          options,
+        );
+      }
+      if (command instanceof UploadPartCommand) {
+        return await this.#httpClient.send(
+          new actual.UploadPartCommand(command.input),
+          options,
+        );
+      }
+      if (command instanceof CompleteMultipartUploadCommand) {
+        return await this.#httpClient.send(
+          new actual.CompleteMultipartUploadCommand(command.input),
+          options,
+        );
+      }
       return await this.#httpClient.send(
         new actual.DeleteObjectsCommand(command.input),
         options,
@@ -973,9 +1019,9 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   }
 
   class UploadPartCommand {
-    readonly input: unknown;
+    readonly input: UploadPartCommandInput;
 
-    constructor(input: unknown) {
+    constructor(input: UploadPartCommandInput) {
       this.input = input;
     }
   }
@@ -1681,6 +1727,7 @@ export function resetApiTestMocks(): void {
   apiTestMocks.s3.send.mockReset();
   apiTestMocks.s3.useRealGetObject.mockReset().mockReturnValue(false);
   apiTestMocks.s3.useRealHeadAndDelete.mockReset().mockReturnValue(false);
+  apiTestMocks.s3.useRealUploads.mockReset().mockReturnValue(false);
   apiTestMocks.s3.getSignedUrl.mockReset();
   apiTestMocks.s3.getSignedUrl.mockImplementation(
     (_client: unknown, command: unknown) => {
