@@ -1,7 +1,7 @@
 use super::*;
 use guest_contracts::storage_files::StorageFile;
 use sha2::{Digest, Sha256};
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Write};
 
 fn later_files(count: usize, bytes: usize) -> Vec<StorageFile> {
     (0..count)
@@ -290,9 +290,15 @@ async fn positive_corruption_is_not_replaced_by_archive_delivery() {
         .join(short_digest("corrupt"))
         .join(format!("decoded-v3-{}", short_digest("v1")))
         .join("data.bin");
-    let mut payload = std::fs::OpenOptions::new().write(true).open(file).unwrap();
-    payload.seek(SeekFrom::End(-64)).unwrap();
-    payload.write_all(&[b'z'; 64]).unwrap();
+    // Foreground decoded lookup skips per-file SHA-256 on immutable published
+    // entries while still failing closed on truncated/mismatched payloads.
+    let len = std::fs::metadata(&file).unwrap().len();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(file)
+        .unwrap()
+        .set_len(len - 64)
+        .unwrap();
     let cache = decoded::DecodedCache::new(home.clone());
     let mut plan = plan_from_entries(
         vec![storage_entry(

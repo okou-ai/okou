@@ -497,3 +497,177 @@ async fn compressed_source_limit_refuses_fill_without_creating_a_positive_entry(
     assert!(cache.get_ready("large", "v1").await.unwrap().is_none());
     cache.shutdown().await;
 }
+
+#[tokio::test]
+async fn parallel_batch_lookup_matches_serial_budgets_order_and_errors() {
+    let root = tempfile::tempdir().unwrap();
+    let home = HomePaths::with_root(root.path().to_owned());
+    let cancel = CancellationToken::new();
+
+    // Seed entries of varying sizes to exercise MAX_PAYLOAD_BYTES stop,
+    // SpeculativeBudget DeferredForOrder recovery, duplicate keys, misses,
+    // and archive_retirement_candidate across >= LOOKUP_PARALLEL_MIN_KEYS keys.
+    for (name, count, with_archive) in [
+        ("big-a", 16usize, true),
+        ("big-b", 16, false),
+        ("big-c", 16, true),
+        ("medium", 10, false),
+        ("small", 1, true),
+    ] {
+        disk::publish(
+            &home,
+            name,
+            "v1",
+            MAX_COMPRESSED_BYTES,
+            Some(&fixture_files(
+                count,
+                storage_files::MAX_FILE_BYTES,
+                storage_files::MAX_FILE_BYTES / 2,
+                false,
+            )),
+            &cancel,
+        )
+        .unwrap();
+        if with_archive {
+            let archive_dir = home.storage_cache_dir(name, "v1");
+            fs::create_dir_all(&archive_dir).unwrap();
+            fs::write(archive_dir.join("archive.tar.gz"), b"archive").unwrap();
+        }
+    }
+
+    let cache = DecodedCache::new(home.clone());
+    let keys: Vec<Option<(&str, &str)>> = vec![
+        Some(("big-a", "v1")),
+        None,
+        Some(("missing", "v1")),
+        Some(("big-b", "v1")),
+        Some(("big-c", "v1")),
+        Some(("medium", "v1")),
+        Some(("big-a", "v1")),
+        Some(("small", "v1")),
+        Some(("small", "v1")),
+        Some(("small", "v1")),
+        Some(("small", "v1")),
+    ];
+    assert!(keys.iter().flatten().count() >= LOOKUP_PARALLEL_MIN_KEYS);
+
+    let serial = cache.get_ready_batch_with_workers(&keys, 1).await.unwrap();
+    let parallel = cache.get_ready_batch_with_workers(&keys, 4).await.unwrap();
+    assert_eq!(serial.len(), parallel.len());
+    for (s, p) in serial.iter().zip(parallel.iter()) {
+        assert_eq!(s.is_some(), p.is_some());
+        if let (Some(s), Some(p)) = (s, p) {
+            assert_eq!(s.files, p.files);
+            assert_eq!(
+                s.archive_retirement_candidate,
+                p.archive_retirement_candidate
+            );
+        }
+    }
+    // big-a(16) + big-b(16) + big-c(16) + medium(10) = 58 * 256 KiB = 14.5 MiB.
+    // The repeated big-a(16) does not fit remaining READ_AHEAD_BYTES, while the
+    // next two small(1) entries reach storage_files::MAX_PAYLOAD_BYTES (15 MiB)
+    // and stop further reads deterministically.
+    assert_eq!(
+        parallel.iter().map(Option::is_some).collect::<Vec<_>>(),
+        [
+            true, false, false, true, true, true, false, true, true, false, false
+        ]
+    );
+    drop(serial);
+    drop(parallel);
+    assert_eq!(cache.0.memory.available_permits(), CAPACITY);
+
+    // Duplicate keys must still succeed concurrently even when the orphan lock was removed.
+    let (_, small_lock) = disk::paths(&home, "small", "v1");
+    fs::remove_file(&small_lock).unwrap();
+    let dup_keys = vec![Some(("small", "v1")); 16];
+    let dup_hits = cache
+        .get_ready_batch_with_workers(&dup_keys, 4)
+        .await
+        .unwrap();
+    assert!(dup_hits.iter().all(Option::is_some));
+    assert!(small_lock.is_file());
+    drop(dup_hits);
+    assert_eq!(cache.0.memory.available_permits(), CAPACITY);
+
+    // Under tight memory pressure (only one FILL_RESERVATION available), parallel
+    // lookup must still stay within permits and return zero leaks.
+    let pressure = Arc::clone(&cache.0.memory)
+        .try_acquire_many_owned((CAPACITY - FILL_RESERVATION as usize) as u32)
+        .unwrap();
+    let pressured = cache.get_ready_batch_with_workers(&keys, 4).await.unwrap();
+    assert!(pressured[0].is_some());
+    assert!(pressured[1..].iter().all(Option::is_none));
+    drop(pressured);
+    drop(pressure);
+    assert_eq!(cache.0.memory.available_permits(), CAPACITY);
+
+    // Exhausted READ_AHEAD_FILES in a parallel batch must not hide later invalid metadata,
+    // and earliest-index errors take precedence deterministically.
+    let empty_files = fixture_files(1024, 0, 0, false);
+    for name in [
+        "wide-0",
+        "wide-1",
+        "wide-2",
+        "wide-3",
+        "bad-early",
+        "bad-late",
+    ] {
+        let count = if name.starts_with("wide-") { 1024 } else { 1 };
+        disk::publish(
+            &home,
+            name,
+            "v1",
+            MAX_COMPRESSED_BYTES,
+            Some(empty_files.get(..count).unwrap()),
+            &cancel,
+        )
+        .unwrap();
+    }
+    let early_index = disk::paths(&home, "bad-early", "v1").0.join("index.json");
+    let mut early_json: serde_json::Value =
+        serde_json::from_slice(&fs::read(&early_index).unwrap()).unwrap();
+    early_json["files"][0]["mode"] = serde_json::json!(0o1000);
+    fs::write(early_index, serde_json::to_vec(&early_json).unwrap()).unwrap();
+    fs::write(
+        disk::paths(&home, "bad-late", "v1").0.join("index.json"),
+        b"{",
+    )
+    .unwrap();
+
+    let err_keys = [
+        Some(("wide-0", "v1")),
+        Some(("wide-1", "v1")),
+        Some(("wide-2", "v1")),
+        Some(("wide-3", "v1")),
+        Some(("missing-a", "v1")),
+        Some(("missing-b", "v1")),
+        Some(("missing-c", "v1")),
+        Some(("bad-early", "v1")),
+        Some(("bad-late", "v1")),
+    ];
+    let serial_err = cache
+        .get_ready_batch_with_workers(&err_keys, 1)
+        .await
+        .expect_err("serial lookup must reject invalid metadata past full file budget");
+    let parallel_err = cache
+        .get_ready_batch_with_workers(&err_keys, 4)
+        .await
+        .expect_err("parallel lookup must reject invalid metadata past full file budget");
+    assert_eq!(serial_err.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(parallel_err.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(cache.0.memory.available_permits(), CAPACITY);
+
+    // Shutdown cancels parallel lookup cleanly without leaking permits.
+    cache.shutdown().await;
+    assert_eq!(
+        cache
+            .get_ready_batch_with_workers(&keys, 4)
+            .await
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::Interrupted
+    );
+    assert_eq!(cache.0.memory.available_permits(), CAPACITY);
+}
