@@ -5,7 +5,7 @@
 
 use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
 use guest_telemetry::log_info;
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use shell_quote::quote_shell_arg;
 
 #[cfg(test)]
@@ -27,7 +27,7 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
         },
     );
     let memory = std::path::Path::new(runtime.home_dir.as_ref()).join(".agents/memory");
-    let mut settings = json!({"autoMemoryDirectory": memory});
+    let mut settings = Map::from_iter([("autoMemoryDirectory".into(), json!(memory))]);
     if runtime.continue_session {
         command.push("--continue".into());
         // Claude reports startup when --continue finds no session, and resume on a hit.
@@ -37,7 +37,7 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
                 "additionalContext": NATIVE_CONTEXT_RECOVERY_PROMPT,
             },
         });
-        settings["hooks"] = json!({
+        let hooks = json!({
             "SessionStart": [{
                 "matcher": "startup",
                 "hooks": [{
@@ -46,9 +46,10 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
                 }],
             }],
         });
+        settings.insert("hooks".into(), hooks);
     }
     command.push("--settings".into());
-    command.push(settings.to_string());
+    command.push(Value::Object(settings).to_string());
     command
 }
 
