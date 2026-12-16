@@ -1545,7 +1545,7 @@ unavailable, unconfirmed, reconnect-required, or recipientless.
 
 Show a pinned batch footer whenever the batch still has drafts, an active bulk
 action, a bulk outcome notice, or a failed capability check. Present a
-destructive `Discard` text button before a filled `Send` / `Send N` button,
+secondary `Discard` text button before a filled `Send` / `Send N` button,
 enabled only when at least one ready draft is selected and idle. Confirm bulk
 Send in `OkouConfirmationDialog` with recipient/subject preview (up to three
 emails plus the remaining count and `Each email will be sent separately.` for

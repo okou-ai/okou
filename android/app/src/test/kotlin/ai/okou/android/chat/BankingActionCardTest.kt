@@ -1169,4 +1169,34 @@ class BankingActionCardTest : BankingActionCardFixture() {
             }
         }
     }
+
+    @Test
+    fun settledSummarySheetUsesCloseUntilEditingRestoresCancel() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(granted = true)
+            val store = ViewModelStore()
+            val inSheet = hasAnyAncestor(isDialog())
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                compose.onNodeWithText("Continue").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Change") and inSheet, 5_000)
+                compose.onNode(hasText("Close") and inSheet).assertIsDisplayed()
+                compose.onNode(hasText("Cancel") and inSheet).assertDoesNotExist()
+
+                compose.onNode(hasText("Change") and inSheet).performClick()
+                compose.onNode(hasText("Allow access") and inSheet).assertIsDisplayed()
+                compose.onNode(hasText("Cancel") and inSheet).assertIsDisplayed()
+                compose.onNode(hasText("Close") and inSheet).assertDoesNotExist()
+                compose.onNode(hasText("Cancel") and inSheet).performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Allow access").fetchSemanticsNodes().isEmpty()
+                }
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
 }

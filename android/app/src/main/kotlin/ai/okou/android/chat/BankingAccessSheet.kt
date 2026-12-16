@@ -54,18 +54,23 @@ internal fun BankingAccessSheet(
                     BankingStatusNote(state, followup, request, includeGrantSummary = false)
                 },
             ) {
+                val confirmLabel =
+                    when {
+                        followup == FollowupState.Sending ->
+                            stringResource(R.string.composer_sending)
+                        state.activeWrite == BankingWrite.Save ->
+                            stringResource(R.string.settings_saving)
+                        showEditor -> stringResource(R.string.banking_allow)
+                        followup.isReceipt -> null
+                        else -> stringResource(R.string.conversation_action_continue)
+                    }
                 OkouFormActions(
-                    cancelLabel = stringResource(UiR.string.settings_cancel),
-                    confirmLabel =
-                        when {
-                            followup == FollowupState.Sending ->
-                                stringResource(R.string.composer_sending)
-                            state.activeWrite == BankingWrite.Save ->
-                                stringResource(R.string.settings_saving)
-                            showEditor -> stringResource(R.string.banking_allow)
-                            followup.isReceipt -> null
-                            else -> stringResource(R.string.conversation_action_continue)
-                        },
+                    cancelLabel =
+                        stringResource(
+                            if (confirmLabel != null) UiR.string.settings_cancel
+                            else R.string.updates_close,
+                        ),
+                    confirmLabel = confirmLabel,
                     cancel = dismiss,
                     confirm = {
                         if (showEditor) model.saveEditorGrant(key)

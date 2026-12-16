@@ -58,10 +58,8 @@ internal fun BrowserUserActionCard(
         } else {
             val loaded = checkNotNull(entry)
             BrowserActionStatus(loaded)
-            if (loaded.editor == null) {
-                BrowserActionButtons(loaded, model, focus.requester) {
-                    focus.open(ConversationCardOverlay.Browser(request))
-                }
+            BrowserActionButtons(loaded, model, focus.requester) {
+                focus.open(ConversationCardOverlay.Browser(request))
             }
         }
     }
@@ -127,23 +125,25 @@ private fun BrowserActionButtons(
 ) {
     if (entry.terminalProblem) return
     val request = entry.request
+    val interactive = entry.editor == null
+    val canStart = interactive && entry.canStart
     when {
         entry.showsCheck ->
             ConversationActionButtons {
                 Button(
                     { model.check(request) },
                     Modifier.focusRequester(focus),
-                    enabled = entry.operation == null,
+                    enabled = interactive && entry.operation == null,
                 ) {
                     Text(stringResource(R.string.conversation_action_check_status))
                 }
             }
         entry.pending ->
             ConversationActionButtons {
-                Button(open, Modifier.focusRequester(focus), enabled = entry.canStart) {
+                Button(open, Modifier.focusRequester(focus), enabled = canStart) {
                     Text(stringResource(R.string.browser_input_enter))
                 }
-                OutlinedButton({ model.cancel(request) }, enabled = entry.canStart) {
+                OutlinedButton({ model.cancel(request) }, enabled = canStart) {
                     Text(stringResource(UiR.string.settings_cancel))
                 }
             }
@@ -155,7 +155,7 @@ private fun BrowserActionButtons(
                 Button(
                     { model.continueRequest(request) },
                     Modifier.focusRequester(focus),
-                    enabled = entry.canContinue && entry.operation == null,
+                    enabled = interactive && entry.canContinue && entry.operation == null,
                 ) {
                     Text(stringResource(R.string.conversation_action_continue))
                 }

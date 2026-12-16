@@ -88,6 +88,7 @@ internal class ConversationCardTracker<K>(
         key: K,
         busy: Boolean = false,
         shouldContinue: () -> Boolean = { isVisible(key) },
+        onFinally: () -> Unit = {},
         work: suspend CoroutineScope.() -> Unit,
     ): Boolean {
         if (!scope.isActive) return false
@@ -107,6 +108,7 @@ internal class ConversationCardTracker<K>(
                 } finally {
                     if (jobs[key] === job) {
                         jobs.remove(key)
+                        onFinally()
                     }
                 }
             }

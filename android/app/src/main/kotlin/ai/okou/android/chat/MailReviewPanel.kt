@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
@@ -41,7 +43,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -504,6 +505,7 @@ internal fun MailReviewPanel(
     val members = batch?.drafts.orEmpty()
     val memberById = remember(members) { members.associateBy { it.mailDraftId } }
     val allState = model.state.collectAsStateWithLifecycle()
+    val checkingIds by model.checking.collectAsStateWithLifecycle()
     val memberEntries by
         remember(allState, memberById) {
             derivedStateOf(structuralEqualityPolicy()) {
@@ -714,10 +716,6 @@ internal fun MailReviewPanel(
                                         )
                                     },
                                     enabled = canAct,
-                                    colors =
-                                        ButtonDefaults.textButtonColors(
-                                            contentColor = colors.error,
-                                        ),
                                 ) {
                                     Text(stringResource(R.string.mail_review_discard))
                                 }
@@ -787,11 +785,13 @@ internal fun MailReviewPanel(
                     pageInteractive,
                     if (detailId in ids) entries[detailId] else Entry(unavailable = true),
                 )
+            val pageChecking = retainLivePageContent(pageInteractive, detailId in checkingIds)
             MailDraftDetails(
                 model,
                 detailId,
                 pageEntry,
                 pageMember,
+                checking = pageChecking,
                 showBounces = switches.bounceEnabled,
                 reconnect = { model.openReconnect(detailId, it) },
                 reconnectEnabled =
@@ -1210,6 +1210,7 @@ private fun MailDraftDetails(
     id: String,
     entry: Entry?,
     member: MailDraftBatchDraftsItem?,
+    checking: Boolean,
     showBounces: Boolean,
     reconnect: (MailDraft) -> Unit,
     reconnectEnabled: Boolean,
@@ -1249,9 +1250,16 @@ private fun MailDraftDetails(
         MailReviewNotice(R.string.mail_review_queued_detail)
     }
     if (unconfirmed || (!unavailable && effectiveStatus?.isInFlight == true)) {
-        TextButton(onClick = { model.refresh(id) }) {
-            Text(stringResource(R.string.mail_review_check_status))
-        }
+        val checkLabel = stringResource(R.string.mail_review_check_status)
+        val checkingLabel = stringResource(R.string.chat_project_checking)
+        OkouActionButton(
+            label = if (checking) checkingLabel else checkLabel,
+            onClick = { model.checkStatus(id) },
+            enabled = !checking,
+            treatment = OkouActionTreatment.Text,
+            layoutLabels = listOf(checkLabel, checkingLabel),
+            retainDisabledFocus = true,
+        )
     }
     if (entry == null && effectiveStatus != MailDraftStatus.DELETED) {
         ConversationActionSkeleton(

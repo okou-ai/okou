@@ -49,7 +49,8 @@ internal fun ElicitationActionCard(
         request.payload.source?.let { ConversationActionText(it) }
         ConversationActionText(request.payload.message)
         ElicitationStatus(entry)
-        if (state.editor == null && !entry.isReceipt) {
+        if (!entry.isReceipt) {
+            val actionsEnabled = state.editor == null && entry.canSend
             if (choice != null) {
                 ElicitationActionField(
                     key = choice.key,
@@ -57,7 +58,7 @@ internal fun ElicitationActionCard(
                     value = answer[choice.key],
                     text = null,
                     required = true,
-                    enabled = entry.canSend,
+                    enabled = actionsEnabled,
                     issue = null,
                     change = { value -> model.selectInlineChoice(request, value) },
                     toggleOption = { _, _ -> },
@@ -70,7 +71,7 @@ internal fun ElicitationActionCard(
                         else model.submit(request)
                     },
                     modifier = Modifier.focusRequester(focus.requester),
-                    enabled = entry.canSend && (choice == null || answer.isNotEmpty()),
+                    enabled = actionsEnabled && (choice == null || answer.isNotEmpty()),
                 ) {
                     Text(
                         stringResource(
@@ -79,7 +80,7 @@ internal fun ElicitationActionCard(
                         ),
                     )
                 }
-                OutlinedButton({ model.decline(request) }, enabled = entry.canSend) {
+                OutlinedButton({ model.decline(request) }, enabled = actionsEnabled) {
                     Text(
                         stringResource(
                             if (form) R.string.elicitation_decline_answer
@@ -87,7 +88,7 @@ internal fun ElicitationActionCard(
                         ),
                     )
                 }
-                TextButton({ model.cancelRequest(request) }, enabled = entry.canSend) {
+                TextButton({ model.cancelRequest(request) }, enabled = actionsEnabled) {
                     Text(stringResource(R.string.elicitation_cancel_request))
                 }
             }

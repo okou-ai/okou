@@ -57,6 +57,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -716,6 +717,39 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             compose.onNodeWithText("Check status").assertDoesNotExist()
         } finally {
             compose.runOnIdle { sendingFixture.close() }
+        }
+    }
+
+    @Test
+    fun checkStatusShowsDisabledCheckingLabelWhileInFlight() {
+        val sending = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
+        val fixture =
+            Fixture(
+                batchEnabled = false,
+                draft = sending.copy(status = MailDraftStatus.SENDING),
+            )
+        val release = CompletableDeferred<Unit>()
+        try {
+            content(fixture)
+            compose.waitUntilAtLeastOneExists(hasText("Sending…"), 10_000)
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose.onNodeWithText("Check status").assertIsEnabled()
+
+            compose.runOnIdle {
+                fixture.firstDraftReadGate = release
+                fixture.setFirstDraft(sending.copy(status = MailDraftStatus.QUEUED))
+            }
+            compose.onNodeWithText("Check status").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Checking…"), 10_000)
+            compose.onNodeWithText("Checking…").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("Check status").assertDoesNotExist()
+
+            release.complete(Unit)
+            compose.waitUntilAtLeastOneExists(hasText("Check status") and isEnabled(), 10_000)
+            compose.onNodeWithText("Checking…").assertDoesNotExist()
+        } finally {
+            release.complete(Unit)
+            compose.runOnIdle { fixture.close() }
         }
     }
 
