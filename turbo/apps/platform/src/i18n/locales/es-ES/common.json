@@ -2891,6 +2891,7 @@
     "active": "Mis chats activos",
     "busy": "Todos los ordenadores Okou están ocupados",
     "buy": "Aumentar límite · {{price}}/mes",
+    "capacityDescription": "Los ordenadores de Okou pueden navegar por internet y ejecutar código en la nube. Solo las tareas en curso ocupan un ordenador. Las tareas completadas no aumentan la cuota mensual de los ordenadores.",
     "cloud": "Ordenadores de Okou",
     "connect": "Conectar ordenador",
     "description": "Okou puede trabajar en la nube o usar las aplicaciones y archivos de un ordenador conectado.",
