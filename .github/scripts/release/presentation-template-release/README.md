@@ -16,8 +16,10 @@ family independently. Its `format` choice defaults to `html`:
 | `pptx`    | `../presentation-template-release-pptx.json` | `Template-Presentation-Native` | `*-native` roots and `template:pptx-*-runbook` IDs         |
 | `website` | `../website-template-release.json`           | `Template-Website`             | `<slug>` roots and digest-pinned `template:<slug>` IDs     |
 
-Each configuration contains 24 packages. HTML configuration, hash namespaces and
-historical digest-pinned downloads are unchanged. Native hash namespaces are
+The HTML configuration publishes 28 packages, including one shared by all eight
+Ambient scenes. The native configuration publishes 27. Plain remains deferred
+in both formats. Existing hash namespaces and historical digest-pinned
+downloads are unchanged. Native hash namespaces are
 independent; their `storageId` values do not create or resolve Storage rows.
 The native build checks the generator, type declarations, locked npm manifests
 and default JSON palette, not HTML layout/CSS files. Bloom retains its original
