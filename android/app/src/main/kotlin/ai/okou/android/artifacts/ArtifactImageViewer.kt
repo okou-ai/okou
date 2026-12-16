@@ -4,7 +4,6 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.LocalWideDetailExpandHost
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -15,13 +14,11 @@ import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
-import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.updateFocusOutline
 import android.graphics.BitmapFactory
-import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.RepeatMode
@@ -62,7 +59,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -79,14 +75,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.BitmapImage
@@ -120,68 +111,29 @@ internal fun ImageViewerSurface(
     wide: Boolean,
     expanded: Boolean,
     setExpanded: (Boolean) -> Unit,
-    onBack: () -> Unit,
-    overlayStart: Dp? = null,
     toolbar: @Composable (Boolean, () -> Unit) -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) {
     val fullWindow = wide && expanded
-    val pane: @Composable () -> Unit = {
-        Column(
-            Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
-                .testTag("artifact_preview"),
-        ) {
-            toolbar(fullWindow) { setExpanded(!fullWindow) }
-            content(Modifier.weight(1f))
+    val interactive = LocalDestinationInteractive.current && rememberDestinationActivated()
+    val expandHost = LocalWideDetailExpandHost.current
+    val expandInPlace = expandHost != null && interactive && fullWindow
+    DisposableEffect(expandHost, expandInPlace) {
+        if (expandInPlace) {
+            val token = expandHost.acquire()
+            onDispose { expandHost.release(token) }
+        } else {
+            onDispose {}
         }
     }
-    val interactive = LocalDestinationInteractive.current && rememberDestinationActivated()
-    val resumed = rememberDestinationResumed()
-    if (overlayStart != null) {
-        if (!interactive) return
-        Dialog(
-            onDismissRequest = { if (fullWindow) setExpanded(false) else onBack() },
-            properties =
-                DialogProperties(
-                    dismissOnBackPress = resumed,
-                    dismissOnClickOutside = false,
-                    usePlatformDefaultWidth = false,
-                    decorFitsSystemWindows = false,
-                ),
-        ) {
-            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-            val lightSystemBars = !LocalOkouDarkMode.current
-            SideEffect {
-                window?.let {
-                    it.clearFlags(FLAG_DIM_BEHIND)
-                    val bars = WindowCompat.getInsetsController(it, it.decorView)
-                    bars.isAppearanceLightStatusBars = lightSystemBars
-                    bars.isAppearanceLightNavigationBars = lightSystemBars
-                }
-            }
-            Box(
-                Modifier.fillMaxSize()
-                    .padding(start = overlayStart.takeUnless { fullWindow } ?: 0.dp)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
-            ) {
-                pane()
-            }
-        }
-    } else {
-        val expandHost = LocalWideDetailExpandHost.current
-        val expandInPlace = expandHost != null && interactive && fullWindow
-        DisposableEffect(expandHost, expandInPlace) {
-            if (expandInPlace) {
-                val token = expandHost.acquire()
-                onDispose { expandHost.release(token) }
-            } else {
-                onDispose {}
-            }
-        }
-        LiveDestinationBackHandler(enabled = fullWindow) { setExpanded(false) }
-        pane()
+    LiveDestinationBackHandler(enabled = fullWindow) { setExpanded(false) }
+    Column(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .testTag("artifact_preview"),
+    ) {
+        toolbar(fullWindow) { setExpanded(!fullWindow) }
+        content(Modifier.weight(1f))
     }
 }
 
@@ -519,7 +471,12 @@ private fun ImageViewerButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier = modifier.updateFocusOutline(CircleShape, tint, keyboardOnly = true),
+        modifier =
+            modifier.updateFocusOutline(
+                CircleShape,
+                MaterialTheme.colorScheme.onSurface,
+                keyboardOnly = true,
+            ),
     ) {
         Icon(
             painterResource(icon),

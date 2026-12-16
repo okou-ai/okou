@@ -341,7 +341,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             if (id != null) selectSameInSlot(slot, id, item, sourceChatId)
             return
         }
-        clearSaveSuccess()
+        clearSaveResult()
         val retainNeighbors = slot.isOverlay || (id != null && previewVisit != null)
         val deactivatedIds = mutableSetOf<String>()
         if (!slot.isOverlay) {
@@ -449,7 +449,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
             return
         }
-        clearSaveSuccess()
+        clearSaveResult()
         cancelAllPreviewJobs()
         val syncedIds =
             linkedSetOf<String>().apply {
@@ -805,10 +805,10 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     fun knownCachedKind(value: String): ArtifactKind? =
         allStatesFor(value).firstNotNullOfOrNull { (it.info?.item ?: it.item)?.kind }
 
-    fun clearSaveSuccess() {
+    fun clearSaveResult() {
         mutableSaveResult.value
-            ?.takeIf { it.second == ArtifactSaveResult.Saved }
-            ?.let(::dismissSaveSuccess)
+            ?.takeIf { it.second != ArtifactSaveResult.Saving }
+            ?.let(::dismissSaveResult)
     }
 
     fun save(id: String, destination: () -> OutputStream) {
@@ -853,14 +853,14 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 withdrawExport(id, saveDenied = true)
             } else {
                 val feedback = result.takeUnless {
-                    it == ArtifactSaveResult.Saved && (!catalog.active || !isSelected(id))
+                    it != ArtifactSaveResult.Saving && (!catalog.active || !isSelected(id))
                 }
                 mutableSaveResult.value = feedback?.let { id to it }
             }
         }
     }
 
-    fun dismissSaveSuccess(receipt: Pair<String, ArtifactSaveResult>) {
+    fun dismissSaveResult(receipt: Pair<String, ArtifactSaveResult>) {
         if (mutableSaveResult.value === receipt) {
             mutableSaveResult.value = null
         }
@@ -895,8 +895,12 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (id !in activePreviews) return null
         val target = parsePreviewTarget(id, service::parseArtifact)
         if (target is PreviewTarget.ExternalMedia) return null
+        val unverifiedTarget =
+            (target as? PreviewTarget.MessageLink)?.artifact is MessageArtifact.PublishedFile
+        var stage = ReadStage.Unverified
         return try {
             val details = service.info(id)
+            if (!unverifiedTarget) stage = ReadStage.Detail
             if (failClosedIfUnavailable(id, details) || id !in activePreviews) return null
             val resource = details.resource as? ArtifactResource.File ?: return null
             val access = details.resolvedAccess ?: service.fileAccess(resource, details.item)
@@ -934,7 +938,12 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     } else {
                         target.inlineRevokeSource?.let(inlineImages::revoke)
                     }
-                    copy(content = null, access = null, problem = errorType)
+                    copy(
+                        info = info.takeUnless { stage == ReadStage.Unverified },
+                        content = null,
+                        access = null,
+                        problem = errorType,
+                    )
                 }
             }
             null
@@ -1250,7 +1259,8 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             activePreviews[id]?.let { activePreviews[id] = it.copy(state = it.state.withoutSave()) }
         }
         if (saveDenied) {
-            mutableSaveResult.value = id to ArtifactSaveResult.Denied
+            mutableSaveResult.value =
+                if (catalog.active && isSelected(id)) id to ArtifactSaveResult.Denied else null
         }
         previewObservers.sync(id)
     }

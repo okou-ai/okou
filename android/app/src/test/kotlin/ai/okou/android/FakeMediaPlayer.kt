@@ -202,6 +202,12 @@ internal class FakeMediaPlayer(
         invalidateState()
     }
 
+    fun emitBuffering() {
+        this.errorValue = null
+        this.playbackStateValue = Player.STATE_BUFFERING
+        invalidateState()
+    }
+
     fun emitEnded() {
         this.positionMsValue = this.durationMsValue
         this.playbackStateValue = Player.STATE_ENDED

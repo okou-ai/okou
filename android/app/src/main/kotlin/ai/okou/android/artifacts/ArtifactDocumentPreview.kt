@@ -481,7 +481,6 @@ private fun DocumentCodePage(
         wide,
         expanded,
         { expanded = it },
-        back,
         toolbar = { _, _ -> },
     ) { modifier ->
         Box(modifier.fillMaxSize()) {

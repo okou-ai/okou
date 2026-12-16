@@ -93,7 +93,7 @@ Choose preview containers and viewport framing by task and media shape:
 | Source chat               | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                                         |
 | Actions                   | Keep image, video/avatar, PDF, and hosted HTML presentation actions in the viewer app bar (`more_vert`). Files, audio, site links and access management use the common `DropdownMenu` from `more_vert`. Websites use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                        |
 | Content                   | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and `bodyLarge` (16/24sp) text, with `titleLarge` (22sp) bold H1 and bold H2–H6 headings. Audio uses the shared Material 3 playback bar in the column. Hosted HTML presentations open in the full-viewport [presentation viewer](#presentation-viewer) while `.pptx` file presentations use the file fallback card; videos and video avatars open in the full-screen [video viewer](#video-and-audio-playback); PDFs open in the full-screen [PDF viewer](#pdf-viewer). |
-| Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `Couldn’t load preview`, `No preview is available for this file` or `Source unavailable` as applicable. Preserve readable cached content. Keep authorized Save or Open Original and source actions. Show local save feedback 8dp from preview when applicable.                                  |
+| Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `Couldn’t load preview`, `No preview is available for this file` or `Source unavailable` as applicable. Preserve readable cached content. Keep authorized Save or Open Original and source actions. Overlay in-progress `Saving…` / `Preparing to share…` feedback and export/copy Snackbars at the bottom without shifting reading content. |
 
 Website detail uses only a static server cover at full content width
 and original aspect ratio. If missing or failed, show type icon, title,
@@ -340,9 +340,14 @@ current permission and cache.
 
 Use the [200ms image transition](../shared/components.md#in-place-motion)
 for known image openings and ordinary closes from phone Search, from a
-conversation or its Resources, and from a document. Base it on the opening
-item for the visit. Image loading and paging keep their existing behavior.
-Keep the system dialog treatment when opening a draft attachment preview.
+conversation or its Resources, from a workspace draft attachment, and from a
+document. Base it on the opening item for the visit. Image loading and paging
+keep their existing behavior. Workspace draft attachment previews open in the
+shared full-screen / detail-pane preview route with predictive back, keeping
+the wide chat list interactive; previews opened from modal sheets (such as
+[reply forks](composer.md#reply-forks) and
+[Mail draft review](conversation.md#mail-draft-review)) open full-window over
+the sheet without an expand toggle.
 Wide detail previews expand and collapse in-place across the workspace window
 without the 200ms phone transition or viewer subtree recreation. Wide Search
 detail selection remains immediate.
@@ -430,10 +435,11 @@ Audio and video handle Android `AudioFocus` automatically, pause on headphone
 disconnect (`ACTION_AUDIO_BECOMING_NOISY`), page swipe in `HorizontalPager`,
 and `ON_PAUSE`, bound active viewer decoding to a single `ExoPlayer` instance
 owned by the active settled page, and preserve playback position within the
-visit. During audio preparation or buffering past 250ms, keep the playback
-control bar mounted and ring the Play/Pause control with a circular progress
-indicator (static arc at reduced motion) instead of swapping the bar out,
-preserving focus, slider geometry, and pause control.
+visit. During audio or video preparation or mid-playback rebuffering past 250ms,
+keep the playback control bar mounted and ring the Play/Pause control with a
+circular progress indicator (static arc at reduced motion and polite live-region
+loading label) instead of swapping the bar out, preserving focus, slider
+geometry, and pause control.
 
 ## PDF viewer
 
@@ -469,9 +475,9 @@ selection disabled in Phase 1.
   3:4 [full-screen media skeleton](../shared/state-and-feedback.md#full-screen-media-skeletons)
   (`Loading PDF…` with animations off). Terminal load, open, and availability
   errors replace the viewport with centered copy (`Couldn’t load PDF`,
-  `Couldn’t open PDF`, `PDF unavailable`, or `You don’t have access to this
-  artifact`) with no manual retry button, retaining Back and valid sequence
-  paging.
+  `Couldn’t open PDF`, `Source unavailable`, `PDF unavailable`, or `You don’t
+  have access to this artifact`) with no manual retry button, retaining Back
+  and valid sequence paging.
 - **Password unlocking**: On Android 15+ and Android 11–14 devices with SDK
   extension S ≥ 13, `PdfPasswordException` opens an `OkouConfirmationDialog`
   with a masked password field and visibility toggle, showing inline

@@ -2,7 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.ArtifactReadingPreviewFrame
@@ -29,21 +31,32 @@ import ai.okou.android.artifacts.isMarkdownDocument
 import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalPreviewExport
+import ai.okou.android.artifacts.rememberReadableFileState
 import ai.okou.android.artifacts.shareOriginalFile
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
+import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
+import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -52,10 +65,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -103,9 +119,18 @@ internal sealed interface ChatDraftPreviewTarget {
 }
 
 internal data class ChatDraftPreviewVisit(
-    val targetKey: String,
+    val composerTarget: ComposerTarget = ComposerTarget(),
+    val targetKey: String = composerTarget.key,
     val draftKey: String,
     val target: ChatDraftPreviewTarget,
+    val restoreKeyboard: Boolean,
+    val inModal: Boolean = false,
+)
+
+internal data class ChatDraftPreviewReturn(
+    val targetKey: String,
+    val draftKey: String,
+    val returnKey: String,
     val restoreKeyboard: Boolean,
 )
 
@@ -133,8 +158,9 @@ internal fun ChatDraftPreviewViewer(
     target: ComposerTarget,
     visit: ChatDraftPreviewVisit,
     attachments: List<DraftChatAttachment>,
-    listPaneWidth: Dp?,
+    wide: Boolean,
     onBack: () -> Unit,
+    handleSystemBack: Boolean = true,
 ) {
     val byKey = remember(attachments) { attachments.filter { it.staged }.associateBy { it.key } }
     val items =
@@ -183,7 +209,7 @@ internal fun ChatDraftPreviewViewer(
     LocalFileViewer(
         items = items,
         startIndex = startIndex,
-        listPaneWidth = listPaneWidth,
+        wide = wide,
         onBack = onBack,
         scopeTitle = scopeTitle,
         canAccess = { key ->
@@ -191,35 +217,39 @@ internal fun ChatDraftPreviewViewer(
                 model.uiState.value.draftKey(target) == visit.draftKey &&
                 model.uiState.value.attachments(target).any { it.key == key && it.staged }
         },
+        handleSystemBack = handleSystemBack,
     )
 }
 
 @Composable
 internal fun LocalFileViewer(
     item: LocalFilePreviewItem,
-    listPaneWidth: Dp?,
+    wide: Boolean,
     onBack: () -> Unit,
     scopeTitle: String? = null,
     canAccess: (String) -> Boolean = { true },
+    handleSystemBack: Boolean = true,
 ) {
     LocalFileViewer(
         items = listOf(item),
         startIndex = 0,
-        listPaneWidth = listPaneWidth,
+        wide = wide,
         onBack = onBack,
         scopeTitle = scopeTitle,
         canAccess = canAccess,
+        handleSystemBack = handleSystemBack,
     )
 }
 
 @Composable
 internal fun LocalFileViewer(
     items: List<LocalFilePreviewItem>,
-    listPaneWidth: Dp?,
+    wide: Boolean,
     onBack: () -> Unit,
     startIndex: Int = 0,
     scopeTitle: String? = null,
     canAccess: (String) -> Boolean = { true },
+    handleSystemBack: Boolean = true,
 ) {
     if (items.isEmpty()) return
     val pager =
@@ -232,21 +262,28 @@ internal fun LocalFileViewer(
         }
     val selectedSafeFilename =
         remember(selectedItem.filename) { sanitizeAttachmentFilename(selectedItem.filename) }
-    val selectedFile = rememberVerifiedLocalFile(selectedItem.file)
+    val verifiedFiles = items.map { item ->
+        key(item.accessKey) { rememberVerifiedLocalFile(item.file) }
+    }
+    val selectedFile = verifiedFiles[selectedIndex]
     val activeReadyFile = (selectedFile as? LocalFileState.Ready)?.file
     val activeUnavailable = selectedFile is LocalFileState.Unavailable
 
     val context = LocalContext.current
     val currentItems by rememberUpdatedState(items)
+    val currentVerifiedFiles by rememberUpdatedState(verifiedFiles)
     val currentSelectedKey by rememberUpdatedState(selectedItem.accessKey)
-    val currentActiveReadyFile by rememberUpdatedState(activeReadyFile)
     val currentCanAccess by rememberUpdatedState(canAccess)
-    fun targetFileFor(key: String): File? =
-        if (key == currentSelectedKey) currentActiveReadyFile
-        else
-            currentItems
-                .firstOrNull { it.accessKey == key }
-                ?.let { (it.file as? LocalFileState.Ready)?.file }
+    fun targetFileFor(key: String): File? {
+        val index = currentItems.indexOfFirst { it.accessKey == key }
+        return when (val verified = currentVerifiedFiles.getOrNull(index)) {
+            is LocalFileState.Ready -> verified.file
+            LocalFileState.Loading ->
+                (currentItems.getOrNull(index)?.file as? LocalFileState.Ready)?.file
+            LocalFileState.Unavailable,
+            null -> null
+        }
+    }
     fun canExport(key: String): Boolean = currentCanAccess(key) && targetFileFor(key) != null
 
     val expandedState = rememberImageViewerExpanded()
@@ -270,22 +307,25 @@ internal fun LocalFileViewer(
                 }
             },
             shouldPublishSaveResult = { key, outcome ->
-                outcome != ArtifactSaveResult.Saved || (key == currentSelectedKey && canExport(key))
+                when (outcome) {
+                    ArtifactSaveResult.Saving -> true
+                    ArtifactSaveResult.Saved -> key == currentSelectedKey && canExport(key)
+                    ArtifactSaveResult.Denied,
+                    ArtifactSaveResult.Failed -> key == currentSelectedKey
+                }
             },
             shouldReportShareFailure = { key -> key == currentSelectedKey },
         )
 
-    val wide = listPaneWidth != null
     val wideDetail = wide && !expandedState.value
     var pdfPagingLocked by
         remember(selectedItem.accessKey, selectedItem.kind) { mutableStateOf(false) }
+    LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onBack)
     ImageViewerGroup(
         pager = pager,
         wide = wide,
-        back = onBack,
         activeUnavailable = activeUnavailable,
         lockPaging = selectedItem.kind == LocalFilePreviewKind.Pdf && pdfPagingLocked,
-        overlayStart = listPaneWidth ?: 0.dp,
         activeKey = selectedItem.accessKey,
         expandedState = expandedState,
         toolbar = { fullWindow, toggle ->
@@ -347,7 +387,7 @@ internal fun LocalFileViewer(
         },
     ) { index, zoom, viewer, pagingActions, pageModifier, animationScale ->
         val item = items[index]
-        val pageFile = if (items.size == 1) selectedFile else rememberVerifiedLocalFile(item.file)
+        val pageFile = verifiedFiles[index]
         val pageMediaType =
             remember(item.contentType, item.filename) {
                 normalizeExportMediaType(item.contentType, item.filename)
@@ -361,6 +401,7 @@ internal fun LocalFileViewer(
                 saveResult = pageSaveResult,
                 sharing = pageSharing,
                 shareSnackbar = pageSnackbar,
+                onFeedback = export::reportFeedback.takeIf { index == selectedIndex },
             )
         val pagePagingFocus = ViewerPagingFocus(actions = pagingActions)
         key(item.accessKey, item.kind) {
@@ -435,16 +476,49 @@ internal fun LocalFileViewer(
 }
 
 @Composable
-private fun rememberVerifiedLocalFile(state: LocalFileState): LocalFileState {
-    val ready = (state as? LocalFileState.Ready)?.file
-    var readable by remember(ready) { mutableStateOf(ready != null) }
-    LaunchedWhenInteractive(ready) {
-        readable = ready != null && withContext(Dispatchers.IO) { ready.isFile && ready.canRead() }
-    }
-    return when (state) {
+private fun rememberVerifiedLocalFile(state: LocalFileState): LocalFileState =
+    when (state) {
         LocalFileState.Loading -> LocalFileState.Loading
         LocalFileState.Unavailable -> LocalFileState.Unavailable
-        is LocalFileState.Ready -> if (readable) state else LocalFileState.Unavailable
+        is LocalFileState.Ready ->
+            rememberReadableFileState(state.file) ?: LocalFileState.Unavailable
+    }
+
+@Composable
+internal fun ModalLocalFileViewerDialog(
+    onBack: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val interactive = LocalDestinationInteractive.current && rememberDestinationActivated()
+    val resumed = rememberDestinationResumed()
+    if (!interactive) return
+    Dialog(
+        onDismissRequest = onBack,
+        properties =
+            DialogProperties(
+                dismissOnBackPress = resumed,
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+    ) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val lightSystemBars = !LocalOkouDarkMode.current
+        SideEffect {
+            window?.let {
+                it.clearFlags(FLAG_DIM_BEHIND)
+                val bars = WindowCompat.getInsetsController(it, it.decorView)
+                bars.isAppearanceLightStatusBars = lightSystemBars
+                bars.isAppearanceLightNavigationBars = lightSystemBars
+            }
+        }
+        Box(
+            Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            content()
+        }
     }
 }
 

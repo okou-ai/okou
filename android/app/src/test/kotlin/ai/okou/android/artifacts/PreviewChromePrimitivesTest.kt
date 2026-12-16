@@ -80,9 +80,20 @@ class PreviewChromePrimitivesTest {
     @Test
     fun saveResultAndIntentHelpersMapStatusAndNormalizeMimeTypes() {
         assertEquals(R.string.artifact_saving, ArtifactSaveResult.Saving.toMessageRes())
-        assertEquals(R.string.artifact_save_denied, ArtifactSaveResult.Denied.toMessageRes())
-        assertEquals(R.string.artifact_save_failed, ArtifactSaveResult.Failed.toMessageRes())
+        assertNull(ArtifactSaveResult.Denied.toMessageRes())
+        assertNull(ArtifactSaveResult.Failed.toMessageRes())
         assertNull(ArtifactSaveResult.Saved.toMessageRes())
+
+        assertEquals(
+            R.string.artifact_save_denied,
+            ArtifactSaveResult.Denied.toSaveFailureMessageRes(),
+        )
+        assertEquals(
+            R.string.artifact_save_failed,
+            ArtifactSaveResult.Failed.toSaveFailureMessageRes(),
+        )
+        assertNull(ArtifactSaveResult.Saved.toSaveFailureMessageRes())
+        assertNull(ArtifactSaveResult.Saving.toSaveFailureMessageRes())
 
         assertEquals(
             R.string.artifact_share_denied,
@@ -104,7 +115,15 @@ class PreviewChromePrimitivesTest {
             ),
         )
         assertEquals(
-            R.string.artifact_save_denied,
+            R.string.artifact_saving,
+            resolveViewerActionFeedback(
+                sharing = false,
+                saveResult = ArtifactSaveResult.Saving,
+                fallbackMessage = R.string.artifact_preview_only,
+            ),
+        )
+        assertEquals(
+            R.string.artifact_preview_only,
             resolveViewerActionFeedback(
                 sharing = false,
                 saveResult = ArtifactSaveResult.Denied,
@@ -568,5 +587,151 @@ class PreviewChromePrimitivesTest {
         compose.waitForIdle()
         compose.onNodeWithText(shareFailedLabel).assertDoesNotExist()
         compose.onNodeWithText(copiedLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun artifactReadingPreviewFrameOverlaysInProgressFeedbackWithoutShiftingContent() {
+        val saveResult = mutableStateOf<ArtifactSaveResult?>(null)
+        val sharing = mutableStateOf(false)
+        val snackbar = SnackbarHostState()
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme(dark = false) {
+                    ArtifactReadingPreviewFrame(
+                        header =
+                            ArtifactReadingPreviewHeader(
+                                icon = R.drawable.ic_description,
+                                title = "Release Notes",
+                                metadata = "Document",
+                            ),
+                        wide = false,
+                        saveResult = saveResult.value,
+                        sharing = sharing.value,
+                        shareSnackbar = snackbar,
+                        modifier = Modifier.size(360.dp, 480.dp),
+                    ) {
+                        Text("Body paragraph", Modifier.testTag("reading_frame_body"))
+                    }
+                }
+            }
+        }
+
+        val savingLabel = compose.activity.getString(R.string.artifact_saving)
+        val sharePreparing = compose.activity.getString(R.string.artifact_share_preparing)
+        val saveFailed = compose.activity.getString(R.string.artifact_save_failed)
+        val baseline = compose.onNodeWithTag("reading_frame_body").getUnclippedBoundsInRoot()
+
+        compose.runOnIdle { saveResult.value = ArtifactSaveResult.Saving }
+        compose
+            .onNodeWithText(savingLabel)
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+            )
+        assertEquals(
+            baseline,
+            compose.onNodeWithTag("reading_frame_body").getUnclippedBoundsInRoot(),
+        )
+
+        compose.runOnIdle {
+            saveResult.value = ArtifactSaveResult.Failed
+            sharing.value = true
+        }
+        compose.onNodeWithText(sharePreparing).assertIsDisplayed()
+        assertEquals(
+            baseline,
+            compose.onNodeWithTag("reading_frame_body").getUnclippedBoundsInRoot(),
+        )
+
+        compose.runOnIdle { sharing.value = false }
+        compose.onNodeWithText(savingLabel).assertDoesNotExist()
+        compose.onNodeWithText(sharePreparing).assertDoesNotExist()
+        compose.onNodeWithText(saveFailed).assertDoesNotExist()
+        assertEquals(
+            baseline,
+            compose.onNodeWithTag("reading_frame_body").getUnclippedBoundsInRoot(),
+        )
+    }
+
+    @Test
+    fun localPreviewExportSaveFailureRoutesThroughSnackbarAndRetiresCopyNotice() {
+        val writeGate = CompletableDeferred<ArtifactSaveResult>()
+        lateinit var export: LocalPreviewExport
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme(dark = false) {
+                    val pickerTarget = remember { mutableStateOf<String?>(null) }
+                    export =
+                        rememberLocalPreviewExport(
+                            activeKey = "doc",
+                            pickerTarget = pickerTarget,
+                            feedbackKey = "doc",
+                            writeSave = { _, _ -> writeGate.await() },
+                        )
+                    Box(Modifier.fillMaxSize()) {
+                        ViewerActionFeedbackOverlay(
+                            feedback =
+                                resolveViewerActionFeedback(
+                                    sharing = export.isSharing("doc"),
+                                    saveResult = export.saveResultFor("doc"),
+                                ),
+                            snackbar = export.snackbar,
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    }
+                }
+            }
+        }
+
+        val savingLabel = compose.activity.getString(R.string.artifact_saving)
+        val copiedLabel = compose.activity.getString(R.string.conversation_code_copied)
+        val saveDeniedLabel = compose.activity.getString(R.string.artifact_save_denied)
+        val saveFailedLabel = compose.activity.getString(R.string.artifact_save_failed)
+
+        compose.runOnIdle { export.save("doc", "notes.txt", "text/plain") }
+        val firstLaunch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+        compose.activityRule.scenario.onActivity { activity ->
+            assertTrue(
+                activity.activityResultRegistry.dispatchResult(
+                    firstLaunch.requestCode,
+                    Activity.RESULT_OK,
+                    Intent().setData(Uri.parse("content://okou.test/notes.txt")),
+                ),
+            )
+        }
+        compose.waitUntilExactlyOneExists(hasText(savingLabel), 5_000)
+
+        compose.runOnIdle {
+            export.reportFeedback(CopyFeedbackNotice(R.string.conversation_code_copied))
+            writeGate.complete(ArtifactSaveResult.Denied)
+        }
+        compose.waitUntilExactlyOneExists(hasText(saveDeniedLabel), 5_000)
+        compose.onNodeWithTag("artifact_action_feedback").assertIsDisplayed()
+        compose.onNodeWithText(copiedLabel).assertDoesNotExist()
+
+        compose.runOnIdle { export.snackbar.currentSnackbarData?.dismiss() }
+        compose.waitForIdle()
+        compose.onNodeWithText(saveDeniedLabel).assertDoesNotExist()
+        compose.onNodeWithText(copiedLabel).assertDoesNotExist()
+        compose.runOnIdle { assertNull(export.saveResultFor("doc")) }
+
+        // Invalid destination also routes Failed through Snackbar and clears on dismiss.
+        compose.runOnIdle { export.save("doc", "notes.txt", "text/plain") }
+        val secondLaunch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+        compose.activityRule.scenario.onActivity { activity ->
+            assertTrue(
+                activity.activityResultRegistry.dispatchResult(
+                    secondLaunch.requestCode,
+                    Activity.RESULT_OK,
+                    Intent().setData(Uri.parse("file:///invalid.txt")),
+                ),
+            )
+        }
+        compose.waitUntilExactlyOneExists(hasText(saveFailedLabel), 5_000)
+        compose.onNodeWithTag("artifact_action_feedback").assertIsDisplayed()
+        compose.runOnIdle { export.snackbar.currentSnackbarData?.dismiss() }
+        compose.waitForIdle()
+        compose.onNodeWithText(saveFailedLabel).assertDoesNotExist()
+        compose.runOnIdle { assertNull(export.saveResultFor("doc")) }
     }
 }

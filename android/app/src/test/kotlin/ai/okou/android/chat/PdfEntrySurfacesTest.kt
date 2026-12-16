@@ -254,10 +254,10 @@ internal class PdfEntrySurfacesTest {
                                 openLocalPreview = { previewTarget ->
                                     model.showDraftPreview(
                                         ChatDraftPreviewVisit(
-                                            target.key,
-                                            ServerDraftTarget().key,
-                                            previewTarget,
-                                            false,
+                                            composerTarget = target,
+                                            draftKey = ServerDraftTarget().key,
+                                            target = previewTarget,
+                                            restoreKeyboard = false,
                                         ),
                                     )
                                 },
@@ -270,7 +270,7 @@ internal class PdfEntrySurfacesTest {
                                     target = target,
                                     visit = visit,
                                     attachments = attachmentsState.value,
-                                    listPaneWidth = null,
+                                    wide = false,
                                     onBack = { model.showDraftPreview(null) },
                                 )
                             }
