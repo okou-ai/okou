@@ -81,7 +81,11 @@ test("the first verified introduction opens once and reuses the campaign artwork
   }
   Object.defineProperty(frame, "contentWindow", {
     configurable: true,
-    value: { postMessage: () => undefined },
+    value: {
+      postMessage: () => {
+        return undefined;
+      },
+    },
   });
   const origin = "https://www.okou.ai";
   const send = (data: unknown, source = frame.contentWindow) => {

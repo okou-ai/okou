@@ -33,6 +33,7 @@ const mountedFrame$ = state<{
   frame: HTMLIFrameElement;
   origin: string;
   signal: AbortSignal;
+  markIntroduced: () => void;
 } | null>(null);
 const internalOpen$ = state(false);
 export const guideOpen$ = computed((get) => {
@@ -88,6 +89,9 @@ export const setGuideOpen$ = command(({ get, set }, open: boolean) => {
   if (!open && get(mountedFrame$)) {
     set(dismissGuide$, "guide.close");
     return;
+  }
+  if (open) {
+    get(mountedFrame$)?.markIntroduced();
   }
   get(motion$)?.cancel();
   set(motion$, null);
@@ -176,11 +180,19 @@ export const guideFrameRef$ = onRef(
         return;
       }
       const origin = new URL(guide.src).origin;
-      set(mountedFrame$, { frame, origin, signal });
       const introduced = localStorageSignals(
         `guide-introduced:${guide.userId}:${guide.label}`,
       );
       let receivedBadge = false;
+      set(mountedFrame$, {
+        frame,
+        origin,
+        signal,
+        markIntroduced: () => {
+          receivedBadge = true;
+          set(introduced.set$, "1");
+        },
+      });
       const refresh = () => {
         sendTheme(frame, origin, guide.userId, guide.orgId);
       };
@@ -217,15 +229,12 @@ export const guideFrameRef$ = onRef(
             });
             const first = !receivedBadge;
             receivedBadge = true;
-            if (first && badge.data.introduce && !badge.data.complete) {
-              try {
-                if (set(introduced.readFresh$)) {
-                  return;
-                }
-                set(introduced.set$, "1");
-              } catch {
-                // With storage disabled, only introduce once per mounted guide.
-              }
+            if (
+              first &&
+              badge.data.introduce &&
+              !badge.data.complete &&
+              !set(introduced.readFresh$)
+            ) {
               set(setGuideOpen$, true);
             }
           }
