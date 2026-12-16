@@ -310,7 +310,7 @@ internal class WorkspacePagePredictiveBackTest {
             compose.runOnIdle {
                 back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE))
             }
-            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeBy(64)
             compose.waitForIdle()
             compose.onNodeWithTag("page-0", useUnmergedTree = true).assertDoesNotExist()
             assertEquals(Color.Blue, pixel(0.02f))
@@ -362,7 +362,7 @@ internal class WorkspacePagePredictiveBackTest {
             compose.runOnIdle {
                 back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             }
-            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeBy(64)
             compose.waitForIdle()
             compose.onNodeWithTag("page-0", useUnmergedTree = true).assertExists()
 
