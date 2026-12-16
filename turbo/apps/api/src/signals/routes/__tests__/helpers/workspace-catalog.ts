@@ -237,6 +237,10 @@ export function workspaceCatalog(context: TestContext) {
   return {
     baselineHash,
     catalogHash,
+    baselineSize: baseline.connectors.length,
+    restoreBaseline: () => {
+      return publish(baseline);
+    },
     publishNewBaseline: () => {
       return publish({ ...baseline, catalogVersion: "tools-previous-2" });
     },

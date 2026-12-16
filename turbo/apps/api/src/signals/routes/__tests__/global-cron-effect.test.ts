@@ -677,69 +677,6 @@ describe("connector catalog v4 preparation", () => {
   const { headers, useCatalogR2Http } =
     createCatalogPublicationFixture(context);
 
-  it("cron-connector-catalog-v4-013 retires replaced generations and restarts retention when a release is restored", async () => {
-    // This operator changes the shared catalog pointer and retires its entries.
-    const app = await setupApp({
-      context,
-      routes: [...cronConnectorCatalogRoutes, ...connectorCatalogRoutes],
-      isolatePg: true,
-    });
-    const cron = app(cronConnectorCatalogContract);
-    const storage = useCatalogR2Http();
-    const auth = { headers: { authorization: `Bearer ${env("CRON_SECRET")}` } };
-    const hour = 60 * 60 * 1000;
-    const start = now();
-    async function publish(catalogVersion: string) {
-      storage.registerRelease({
-        ...API_TEST_CONNECTOR_CATALOG,
-        catalogVersion,
-        connectors: API_TEST_CONNECTOR_CATALOG.connectors.filter(({ slug }) => {
-          return slug === "figma" || slug === "reap";
-        }),
-      });
-      expect((await accept(cron.sync(auth), [200])).body.outcome).toBe(
-        "accepted",
-      );
-      await flushWaitUntilForTest();
-    }
-    async function prune() {
-      return (await accept(cron.prune(auth), [200])).body;
-    }
-    const first = `20261205-${randomUUID().slice(0, 8)}`;
-    const second = `20261206-${randomUUID().slice(0, 8)}`;
-    mockNow(start);
-    await publish(first);
-    await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
-    mockNow(start + hour);
-    await accept(cron.prune({ headers }), [401]);
-
-    await publish(second);
-    expect((await prune()).versions).toBe(0);
-    mockNow(start + 23 * hour);
-    expect((await prune()).versions).toBe(0);
-    await publish(first);
-    await publish(second);
-    expect((await prune()).versions).toBe(0);
-    mockNow(start + 24 * hour);
-    expect((await prune()).versions).toBe(0);
-    mockNow(start + 46 * hour);
-    await expect(prune()).resolves.toStrictEqual({ versions: 1, entries: 2 });
-    await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
-
-    // Restoring a pruned generation must rebuild it from the release.
-    await publish(first);
-    createRouteMocks(context).clerk.session(
-      `user_${randomUUID()}`,
-      `org_${randomUUID()}`,
-    );
-    const catalog = app(connectorCatalogContract);
-    const restored = await accept(
-      catalog.get({ headers, params: { connectorSlug: "figma" } }),
-      [200],
-    );
-    expect(restored.body.connector.slug).toBe("figma");
-  });
-
   it(
     "cron-connector-catalog-v4-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -1320,7 +1257,56 @@ describe("Connector tool catalog promotion", () => {
     createWorkspaceToolsFixture(context);
   type ToolRun = Awaited<ReturnType<typeof startTools>>;
 
-  it("switches all workspaces in one promotion and keeps approvals scoped to each member and connector", async () => {
+  // Exercise restoration on the same v4 generation used for tool promotion.
+  async function restorePrunedBaseline(
+    setup: ReturnType<typeof workspaceCatalog>,
+  ) {
+    const cron = setupApp({ context, routes: cronConnectorCatalogRoutes })(
+      cronConnectorCatalogContract,
+    );
+    const auth = { headers: { authorization: `Bearer ${env("CRON_SECRET")}` } };
+    const hour = 60 * 60 * 1000;
+    const start = now() - 46 * hour;
+    async function sync() {
+      expect((await setup.sync()).body.outcome).toBe("accepted");
+      await flushWaitUntilForTest();
+    }
+    async function prune() {
+      return (await accept(cron.prune(auth), [200])).body;
+    }
+
+    mockNow(start);
+    await sync();
+    await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
+    mockNow(start + hour);
+    await accept(cron.prune({ headers }), [401]);
+
+    setup.publishNewBaseline();
+    await sync();
+    expect((await prune()).versions).toBe(0);
+    mockNow(start + 23 * hour);
+    expect((await prune()).versions).toBe(0);
+    setup.restoreBaseline();
+    await sync();
+    setup.publishNewBaseline();
+    await sync();
+    expect((await prune()).versions).toBe(0);
+    mockNow(start + 24 * hour);
+    expect((await prune()).versions).toBe(0);
+    mockNow(start + 46 * hour);
+    await expect(prune()).resolves.toStrictEqual({
+      versions: 1,
+      entries: setup.baselineSize,
+    });
+    await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
+
+    // Restoring a pruned generation must rebuild it from the release.
+    setup.restoreBaseline();
+    await sync();
+    clearMockNow();
+  }
+
+  it("cron-connector-catalog-v4-013 restores a pruned baseline, switches all workspaces in one promotion and keeps approvals scoped to each member and connector", async () => {
     const grants = (
       await setupApp({
         context,
@@ -1351,7 +1337,12 @@ describe("Connector tool catalog promotion", () => {
     const read = async () => {
       return (await accept(grants.get({ headers, query: target }), [200])).body;
     };
-    expect((await setup.sync()).body).toMatchObject({ outcome: "accepted" });
+    await restorePrunedBaseline(setup);
+    const restored = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(restored.body.connector.slug).toBe("gmail");
     const legacy = await accept(
       grants.apply({
         headers,
