@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.0](https://github.com/okou-ai/okou/compare/okou-node-v1.26.0...okou-node-v1.27.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+
 ## [1.26.0](https://github.com/okou-ai/okou/compare/okou-node-v1.25.0...okou-node-v1.26.0) (2026-12-16)
 
 
