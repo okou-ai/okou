@@ -253,7 +253,7 @@ pub async fn run_iroh(conn: iroh::endpoint::Connection, ctx: Arc<NodeContext>) -
     run_iroh_connection(conn, ctx, kind).await
 }
 
-/// Runs a Sandbox [`Publication`] session over a native `iroh` QUIC connection (Okou Tunnel v3).
+/// Runs a Sandbox [`super::sandbox::Publication`] session over a native `iroh` QUIC connection (Okou Tunnel v3).
 pub async fn run_iroh_sandbox(
     conn: iroh::endpoint::Connection,
     ctx: Arc<NodeContext>,
