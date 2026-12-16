@@ -2550,6 +2550,7 @@ class ArtifactCatalogKeyedObservationTest {
                     val missingDetails = AtomicInteger()
                     val oversizedDetails = AtomicInteger()
                     val personalDetails = AtomicInteger()
+                    val neighborDetails = AtomicInteger()
                     api.commandResponse = { request ->
                         val url = checkNotNull(request.requestUrl)
                         when (url.encodedPath) {
@@ -2571,6 +2572,22 @@ class ArtifactCatalogKeyedObservationTest {
                                     ),
                                 )
                             }
+                            "/api/artifacts/catalog/art-neighbor" -> {
+                                neighborDetails.incrementAndGet()
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-neighbor",
+                                        title = "Neighbor File",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-neighbor.md")
+                                                .toString(),
+                                    ),
+                                )
+                            }
+                            "/api/artifacts/catalog/art-project" ->
+                                MockResponse().setResponseCode(400)
                             "/api/artifacts/catalog/art-denied" -> {
                                 deniedDetails.incrementAndGet()
                                 MockResponse().setResponseCode(403)
@@ -2594,6 +2611,8 @@ class ArtifactCatalogKeyedObservationTest {
                                 )
                             }
                             "/artifact-bytes/art-personal.md" -> MockResponse().setBody("# Body")
+                            "/artifact-bytes/art-neighbor.md" ->
+                                MockResponse().setBody("# Neighbor")
                             "/artifact-bytes/art-oversized.md" ->
                                 MockResponse().setBody("a".repeat(MAX_TEXT_BYTES.toInt() + 1))
                             else -> null
@@ -2677,6 +2696,29 @@ class ArtifactCatalogKeyedObservationTest {
                     runCurrent()
                     assertEquals(callsAfterDenied, deniedDetails.get())
 
+                    // Same-slot re-selection while its chat is unavailable must not downgrade a
+                    // direct terminal Denied state to Missing or mark it evicted.
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-denied").value?.problem,
+                    )
+                    model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-denied").value?.problem,
+                    )
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    model.select("art-denied", item = deniedItem, sourceChatId = CHAT_PERSONAL)
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-denied").value?.problem,
+                    )
+                    runCurrent()
+                    assertEquals(callsAfterDenied, deniedDetails.get())
+
                     model.select("art-missing", sourceChatId = CHAT_PERSONAL)
                     model.observePreview("art-missing").first {
                         it?.problem == ArtifactProblem.Missing
@@ -2702,6 +2744,74 @@ class ArtifactCatalogKeyedObservationTest {
                     )
                     runCurrent()
                     assertEquals(callsAfterUnsupported, oversizedDetails.get())
+
+                    // 3. Resuming after chat recovery resets evicted slot records synchronously so
+                    // neighbors do not preload on the stale Missing state and evicted sourceChatId
+                    // does not stay poisoned on subsequent unrelated evictions.
+                    val neighborItem =
+                        ArtifactItem("art-neighbor", "Neighbor File", ArtifactKind.File, null)
+                    val sequenceVisit =
+                        ArtifactPreviewVisit(
+                            CHAT_PERSONAL,
+                            listOf(hydratedItem.previewEntry(), neighborItem.previewEntry()),
+                            start = 0,
+                        )
+                    model.showArtifactVisit(sequenceVisit)
+                    model.select("art-personal", item = hydratedItem, sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text
+                    }
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    val neighborCallsBeforeResume = neighborDetails.get()
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    model.pause()
+                    model.resume()
+                    assertEquals(hydratedItem, model.observePreview("art-personal").value?.item)
+                    assertNull(model.observePreview("art-personal").value?.problem)
+                    assertNull(model.observePreview("art-neighbor").value)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+                    assertEquals(neighborCallsBeforeResume, neighborDetails.get())
+                    model.showArtifactVisit(null)
+
+                    model.setActive(true, queryPersonal)
+                    model.observeCatalog(queryPersonal).first {
+                        it.page != null && it.reading == null
+                    }
+                    model.select("art-project", sourceChatId = CHAT_IN_PROJECT)
+                    model.observePreview("art-project").first {
+                        it?.problem == ArtifactProblem.Unavailable
+                    }
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-project").value?.problem,
+                    )
+                    model.query(queryProject, debounce = false)
+                    model.observeCatalog(queryProject).first {
+                        it.page != null && it.reading == null
+                    }
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    model.pause()
+                    model.resume()
+                    model.observePreview("art-project").first {
+                        it?.problem == ArtifactProblem.Unavailable
+                    }
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Unavailable,
+                        model.observePreview("art-project").value?.problem,
+                    )
                     model.setActive(false)
                 }
             } finally {
