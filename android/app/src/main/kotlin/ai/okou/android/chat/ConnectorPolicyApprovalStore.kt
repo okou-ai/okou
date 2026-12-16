@@ -189,6 +189,13 @@ internal class ConnectorPolicyApprovalStore(
         book.put(id, current.withChosenDuration(duration))
     }
 
+    internal fun clearChosenDuration(id: String) {
+        val current = entries.value[id] ?: return
+        if (current.chosenDuration != null) {
+            book.put(id, current.withChosenDuration(null))
+        }
+    }
+
     fun onChatChanges(changes: ChatChanges) {
         if (
             !changes.resync &&
@@ -273,7 +280,11 @@ internal class ConnectorPolicyApprovalStore(
                     loadPermissions(action.items)?.let {
                         val updated = entry.withPermissions(it.withActiveGrants(clock.now()))
                         // A read can confirm the last group of a previously partial save.
-                        if (!updated.needsPolicyChange) updated.withDuration(null) else updated
+                        if (!updated.needsPolicyChange) {
+                            updated.withDuration(null).withChosenDuration(null)
+                        } else {
+                            updated
+                        }
                     }
             } ?: return entry.copy(phase = Phase.Unavailable)
         return review.copy(
@@ -362,11 +373,14 @@ internal class ConnectorPolicyApprovalStore(
             return
         }
         val pendingPermissions = entry.permissionsNeedingChange
+        val effectiveDuration =
+            (action as? Permissions)?.let {
+                entry.selectedDuration ?: duration ?: entry.chosenDuration ?: it.duration
+            }
         val applying =
             if (action is Permissions) {
-                val effectiveDuration = entry.selectedDuration ?: duration ?: action.duration
                 entry
-                    .withDuration(effectiveDuration.takeIf { action.allow })
+                    .withDuration(effectiveDuration?.takeIf { action.allow })
                     .copy(phase = Phase.Applying)
             } else {
                 entry.copy(phase = Phase.Applying)
@@ -397,10 +411,9 @@ internal class ConnectorPolicyApprovalStore(
                         applyPermissions(
                             id,
                             entry,
-                            applying,
                             pendingPermissions,
                             action.allow,
-                            entry.selectedDuration ?: duration ?: action.duration,
+                            checkNotNull(effectiveDuration),
                         )
                 }
                 val applied = entries.value.getValue(id)
@@ -444,7 +457,6 @@ internal class ConnectorPolicyApprovalStore(
     private suspend fun applyPermissions(
         id: String,
         review: Entry,
-        applying: Entry,
         pending: Set<Permission>,
         allow: Boolean,
         duration: PermissionDuration,
@@ -457,7 +469,8 @@ internal class ConnectorPolicyApprovalStore(
                     actions.patch(slug, permissions, allow, duration)
                 } catch (error: ApiFailure) {
                     if (index == 0) {
-                        book.put(id, applying.withDuration(review.selectedDuration))
+                        val current = entries.value.getValue(id)
+                        book.put(id, current.withDuration(review.selectedDuration))
                     }
                     throw error
                 }

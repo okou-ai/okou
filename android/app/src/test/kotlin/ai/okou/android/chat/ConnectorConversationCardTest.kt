@@ -987,6 +987,41 @@ class ConnectorConversationCardTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun dismissingPermissionReviewClearsChosenDuration() {
+        val apiFixture = PermissionApi()
+        val batch = batchRequest()
+        var cardsRef: ConversationActionCards? = null
+        withPermissions(apiFixture) { service ->
+            renderConversation(service, send = { AcceptedInput(checkNotNull(it.threadId)) }) {
+                cardsRef = LocalConversationActionCards.current
+                ConnectorConversationCard(batch, "assistant-message", Modifier)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 10_000)
+
+            // Cancelling the review sheet resets an unconfirmed duration choice.
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("24 hours").performClick()
+            compose.onNodeWithText("7 days").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("7 days")
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Access duration").assertDoesNotExist()
+
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("24 hours").performClick()
+            compose.onNodeWithText("Always").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("Always")
+
+            // Dismissing overlays on navigation/chat switch also resets chosenDuration.
+            compose.runOnIdle { checkNotNull(cardsRef).dismissOverlays() }
+            compose.onNodeWithText("Access duration").assertDoesNotExist()
+
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("24 hours")
+        }
+    }
+
     private fun withPermissions(apiFixture: PermissionApi, verify: (ConnectorService) -> Unit) {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture

@@ -425,7 +425,11 @@ private constructor(
 
     internal fun closeOverlay(target: ConversationCardOverlay.Review): Boolean {
         validatedOverlay.update { if (it === target) null else it }
-        return overlays.close(target, returnFocus = true)
+        val closed = overlays.close(target, returnFocus = true)
+        if (closed && target is ConversationCardOverlay.Permissions) {
+            connectors?.policy?.clearChosenDuration(target.id)
+        }
+        return closed
     }
 
     internal fun showMailReview(target: ConversationCardOverlay.MailReview): Boolean =
@@ -470,6 +474,8 @@ private constructor(
             is ConversationCardOverlay.Browser -> browserUserActions?.closeEditor(target.request)
             is ConversationCardOverlay.Form -> elicitationActions?.closeEditor(target.request)
             is ConversationCardOverlay.Banking -> bankingActions?.closeEditor(target.key)
+            is ConversationCardOverlay.Permissions ->
+                connectors?.policy?.clearChosenDuration(target.id)
             else -> Unit
         }
         validatedOverlay.update { null }
