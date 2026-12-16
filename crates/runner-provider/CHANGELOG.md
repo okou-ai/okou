@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.19](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.18...runner-provider-v0.28.19) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** parse ably cancellation notifications once ([#57061](https://github.com/okou-ai/okou/issues/57061)) ([9586a4e](https://github.com/okou-ai/okou/commit/9586a4eae13bf78cb2e350f40f809e5781a0e7aa))
+
 ## [0.28.18](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.17...runner-provider-v0.28.18) (2026-12-16)
 
 

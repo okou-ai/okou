@@ -11,6 +11,33 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.60.0](https://github.com/okou-ai/okou/compare/api-v3.59.1...api-v3.60.0) (2026-12-16)
+
+
+### Features
+
+* roll out custom connector sharing to all workspaces ([#57069](https://github.com/okou-ai/okou/issues/57069)) ([45fcecb](https://github.com/okou-ai/okou/commit/45fcecb05c1c8885ac43d91bced600a01a290f4b))
+
+
+### Bug Fixes
+
+* **api:** commit cancelled chat history before releasing queued work ([#57046](https://github.com/okou-ai/okou/issues/57046)) ([2fc81c9](https://github.com/okou-ai/okou/commit/2fc81c973a228ce59b57423f5ae4fe7e9d79351b))
+
+
+### Performance Improvements
+
+* **api:** index invitation observer lookups by claim and invitation ([#57012](https://github.com/okou-ai/okou/issues/57012)) ([0f994d1](https://github.com/okou-ai/okou/commit/0f994d1783d2c950ad7931565aeab650cfaf8ef7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.57.0
+    * @okouai/core bumped to 8.982.0
+    * @okouai/db bumped to 3.27.2
+    * @okouai/pi-agent-runtime bumped to 1.57.13
+
 ## [3.59.1](https://github.com/okou-ai/okou/compare/api-v3.59.0...api-v3.59.1) (2026-12-16)
 
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.272.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.6...runner-rs-v0.272.7) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** retire synchronous responses websocket inspection wrappers ([#57062](https://github.com/okou-ai/okou/issues/57062)) ([7ebf7aa](https://github.com/okou-ai/okou/commit/7ebf7aacc5fbfa57f730f20a555c9f390c495480))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.272.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.5...runner-rs-v0.272.6) (2026-12-16)
 
 
