@@ -8,6 +8,7 @@ RuleTester.afterAll = afterAll;
 RuleTester.describe = describe;
 RuleTester.it = it;
 
+const runtimeThreadModule = "@okouai/db/runtime/chat-thread";
 const errors = [{ messageId: "directWrite" as const }];
 new RuleTester().run("no-direct-chat-thread-write", noDirectChatThreadWrite, {
   valid: [
@@ -29,7 +30,7 @@ new RuleTester().run("no-direct-chat-thread-write", noDirectChatThreadWrite, {
     "db.insert(chatThreads).values(values)",
     "db.update(chatThreads).set({ lastReadAt: now })",
     "tx.delete(schema.chatThreads).where(where)",
-    'import { chatThreads as t } from "@okouai/db/runtime/chat-thread"; const target = t; tx["update"](target)',
+    `import { chatThreads as t } from "${runtimeThreadModule}"; const target = t; tx["update"](target)`,
     'const target = alias(chatThreads, "t"); db.delete(target)',
     "const {chatThreads: target} = schema; db.insert(target)",
     'import { pendingLaunchUpdateSql as write } from "./pending-launch-sql"; write(chatThreads, set, where)',
