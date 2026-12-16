@@ -5,6 +5,7 @@ export interface WebsiteTemplateItem {
   readonly description: string;
   readonly templateId: `template:${string}`;
   readonly previewUrl: string;
+  readonly previewVideoUrl?: string;
   readonly previewImageUrl: string;
   /**
    * `skill` packages own their build, checks and staging in `SKILL.md` (the
@@ -38,6 +39,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
       "Blueprint-inspired website template with oversized uppercase type, mono labels, ruled editorial grids, and cobalt navigation details.",
     templateId: "template:blueprint-grid",
     previewUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/blueprint-grid-example.html`,
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/blueprint-grid-07f69f76642d.mp4",
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/blueprint-grid-preview-960x540.webp`,
   },
   {
@@ -49,6 +52,21 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:coastal-hotel",
     previewUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/coastal-hotel-example.html`,
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/coastal-hotel-preview-960x540.webp`,
+  },
+  {
+    id: "website-template:events-cobalt",
+    slug: "events-cobalt",
+    title: "Cobalt",
+    description:
+      "Registration-first website template for conferences and workshops with a rotating cobalt 3D sculpture, interactive speaker cards, a session planner and tiered passes.",
+    templateId: "template:events-cobalt",
+    previewUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/events-cobalt-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/events-cobalt-909954b8e102.mp4",
+    previewImageUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/events-cobalt-9774f6339b/events-cobalt-preview-960x540.webp",
+    packageWorkflow: "skill",
   },
   {
     id: "website-template:dot-matrix",
@@ -78,6 +96,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
       "Frosted-glass website template with scattered parallax photography, a flashlight grid cursor, line-by-line copy, and oversized numeric storytelling.",
     templateId: "template:frosted-scatter",
     previewUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/frosted-scatter-example.html`,
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/frosted-scatter-0db513926642.mp4",
     previewImageUrl: `${WEBSITE_TEMPLATE_PREVIEW_BASE_URL}/frosted-scatter-preview-960x540.webp`,
   },
   {
@@ -139,6 +159,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:culture-stickerbomb",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/culture-stickerbomb-b9efd2ace5/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/culture-stickerbomb-5636b8431524.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/culture-stickerbomb-b9efd2ace5/culture-stickerbomb-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -178,6 +200,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:restaurant-roundel",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/restaurant-roundel-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/restaurant-roundel-b027cf6a6831.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/restaurant-roundel-9774f6339b/restaurant-roundel-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -243,6 +267,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:creative-orbit",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/creative-orbit-20261214-8dfc02cc/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/creative-orbit-ddede03ec2b0.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/creative-orbit-20261214-8dfc02cc/creative-orbit-preview-960x540.webp",
     packageWorkflow: "skill",
@@ -269,21 +295,10 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:consumer-ember",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/consumer-ember-9774f6339b/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/consumer-ember-178257f09c32.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/consumer-ember-9774f6339b/consumer-ember-preview-960x540.webp",
-    packageWorkflow: "skill",
-  },
-  {
-    id: "website-template:events-cobalt",
-    slug: "events-cobalt",
-    title: "Cobalt",
-    description:
-      "Registration-first website template for conferences and workshops with a rotating cobalt 3D sculpture, interactive speaker cards, a session planner and tiered passes.",
-    templateId: "template:events-cobalt",
-    previewUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/events-cobalt-9774f6339b/index.html",
-    previewImageUrl:
-      "https://static.vm0.io/vm0/artifact-templates/website/events-cobalt-9774f6339b/events-cobalt-preview-960x540.webp",
     packageWorkflow: "skill",
   },
   {
@@ -295,6 +310,8 @@ export const WEBSITE_TEMPLATE_ITEMS: readonly WebsiteTemplateItem[] = [
     templateId: "template:saas-glassline",
     previewUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/saas-glassline-081199064a/index.html",
+    previewVideoUrl:
+      "https://static.vm0.io/vm0/artifact-templates/website/motion/saas-glassline-10b5e2201b8d.mp4",
     previewImageUrl:
       "https://static.vm0.io/vm0/artifact-templates/website/saas-glassline-081199064a/saas-glassline-preview-960x540.webp",
     packageWorkflow: "skill",

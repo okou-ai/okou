@@ -57,6 +57,7 @@ export function buildBuiltinTemplatesResponse(): BuiltinTemplatesResponse {
         description: item.description,
         templateId: item.templateId,
         previewUrl: item.previewUrl,
+        ...(item.previewVideoUrl && { previewVideoUrl: item.previewVideoUrl }),
         previewImageUrl: item.previewImageUrl,
       };
     }),

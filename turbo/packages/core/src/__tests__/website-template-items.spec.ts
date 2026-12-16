@@ -13,6 +13,7 @@ const EXPECTED_WEBSITE_TEMPLATE_IDS = [
   "website-template:black-slabs",
   "website-template:blueprint-grid",
   "website-template:coastal-hotel",
+  "website-template:events-cobalt",
   "website-template:dot-matrix",
   "website-template:frame-stack",
   "website-template:frosted-scatter",
@@ -32,7 +33,6 @@ const EXPECTED_WEBSITE_TEMPLATE_IDS = [
   "website-template:creative-orbit",
   "website-template:creator-signature",
   "website-template:consumer-ember",
-  "website-template:events-cobalt",
   "website-template:saas-glassline",
 ] as const;
 
