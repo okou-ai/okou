@@ -173,16 +173,20 @@ function createBatchSaveCommand(
     chatThreadSortEventId: crypto.randomUUID(),
   };
   const performSave$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
+    async (
+      { get, set },
+      metadata: readonly PlatformConnectorPermissionMetadata[],
+      signal: AbortSignal,
+    ): Promise<boolean> => {
       const expiresIn = get(local.expiresIn$);
       signal.throwIfAborted();
       if (get(local.dismissed$)) {
         return false;
       }
-      const [, grants, metadata] = await Promise.all([
+      // Skip grants already made elsewhere, but keep the catalog the member saw.
+      const [, grants] = await Promise.all([
         get(resources.target$),
         get(resources.grants$),
-        get(resources.metadata$),
       ]);
       signal.throwIfAborted();
       if (descriptor.threadId) {

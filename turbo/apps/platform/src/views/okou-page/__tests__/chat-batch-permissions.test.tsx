@@ -449,6 +449,74 @@ test("Review full scopes grouped by connector and apply the selected duration to
   );
 });
 
+test("an open batch waits for the member to review a refreshed tool catalog before granting same-name permissions", async () => {
+  const writes: ApplyConnectorPermissions[] = [];
+  const hold = context.mocks.deferred<void>();
+  const permissions = ["read_report", "export_report"];
+  let tools = false;
+  context.mocks.api(connectorPermissionsContract.get, ({ query, respond }) => {
+    return respond(200, connectorPermissionsResponse(query, []));
+  });
+  context.mocks.api(connectorPermissionsContract.apply, ({ body, respond }) => {
+    writes.push(body);
+    return respond(200, {
+      target: body.target,
+      grants: body.grants.map(({ permission, action }) => {
+        return { permission, action, expiresAt: "2026-11-20T09:00:00.000Z" };
+      }),
+    });
+  });
+  context.mocks.api(
+    connectorCatalogContract.permissions,
+    async ({ params, respond }) => {
+      if (tools) {
+        await hold.promise;
+      }
+      return respond(200, {
+        permissions: {
+          ...permissionMetadata({
+            connectorSlug: params.connectorSlug,
+            label: tools ? "Report tools" : "Report endpoints",
+            permissions,
+          }),
+          ...(tools ? { permissionType: "tool" as const } : {}),
+        },
+      });
+    },
+  );
+  const card = await openBatchCard(
+    batchLink(
+      permissions.map((permission) => {
+        return { connectorSlug: REPORTS, permission };
+      }),
+    ),
+  );
+  const review = await openReview(card);
+  await serviceGroup(review, "Report endpoints");
+  const action = "Allow all 2 permissions";
+  expect(buttonNamed(action, review)).toBeEnabled();
+  tools = true;
+  context.mocks.ably.trigger("connectorPermissionUpdated");
+  await waitFor(() => {
+    expect(buttonNamed(action, review)).toBeDisabled();
+  });
+  hold.resolve();
+  await serviceGroup(review, "Report tools");
+  expect(writes).toHaveLength(0);
+  await allow(review, action);
+  expect(writes).toStrictEqual([
+    {
+      target: { kind: "builtin", connectorSlug: REPORTS },
+      permissionType: "tool",
+      mode: "patch",
+      grants: [
+        { permission: "export_report", action: "allow", expiresIn: "1h" },
+        { permission: "read_report", action: "allow", expiresIn: "1h" },
+      ],
+    },
+  ]);
+});
+
 test("The same permission name on two connectors still needs a separate grant for each", async () => {
   mockSavedGrants([
     {
