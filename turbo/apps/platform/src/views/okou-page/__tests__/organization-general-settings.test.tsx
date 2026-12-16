@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { orgLogoContract } from "@okouai/api-contracts/contracts/org-logo";
 import { cleanup, screen, within, waitFor } from "@testing-library/react";
@@ -29,13 +28,9 @@ function general() {
   context.mocks.data.org(workspace);
   return visitGeneral(context);
 }
-async function visitGeneral(
-  runtime: typeof context,
-  featureSwitches?: Partial<Record<FeatureSwitchKey, boolean>>,
-) {
+async function visitGeneral(runtime: typeof context) {
   await setupPage({
     context: runtime,
-    featureSwitches,
     path: "/?settings=general",
     auth: {
       user: { id: "manager", fullName: "Marin" },
@@ -339,13 +334,13 @@ test("a Team admin can enable verification for the workspace", async () => {
   });
 });
 
-test("an admin can still manage an active policy when enrollment is unavailable", async () => {
+test("a Team admin can manage an existing verification policy", async () => {
   context.mocks.data.org({
     ...workspace,
     tier: "team",
     requireReverification: true,
   });
-  await visitGeneral(context, { [FeatureSwitchKey.OrgReverification]: false });
+  await visitGeneral(context);
   const control = await screen.findByRole("switch", {
     name: "Require verification for sensitive actions",
   });
