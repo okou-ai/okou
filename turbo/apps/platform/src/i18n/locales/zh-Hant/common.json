@@ -932,6 +932,11 @@
       "downgradesOn": "將於{{date}}降級為{{plan}}",
       "downgradeTo": "降級到{{plan}}",
       "endsOn": "{{date}}結束",
+      "enterprise": {
+        "contactSales": "聯絡業務",
+        "description": "提供進階安全防護、自訂用量上限和專屬支援，含服務等級協議（SLA）。",
+        "name": "Enterprise"
+      },
       "free": {
         "name": "免費版"
       },

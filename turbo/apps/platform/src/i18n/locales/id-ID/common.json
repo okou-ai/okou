@@ -932,6 +932,11 @@
       "downgradesOn": "Turun ke {{plan}} pada {{date}}",
       "downgradeTo": "Turun ke {{plan}}",
       "endsOn": "Berakhir pada {{date}}",
+      "enterprise": {
+        "contactSales": "Hubungi tim penjualan",
+        "description": "Keamanan tingkat lanjut, batas penggunaan khusus, dan dukungan khusus dengan SLA.",
+        "name": "Enterprise"
+      },
       "free": {
         "name": "Gratis"
       },

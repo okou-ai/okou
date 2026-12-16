@@ -932,6 +932,11 @@
       "downgradesOn": "{{date}}에 {{plan}}으로 다운그레이드됨",
       "downgradeTo": "{{plan}}으로 다운그레이드",
       "endsOn": "{{date}}에 종료",
+      "enterprise": {
+        "contactSales": "영업팀에 문의",
+        "description": "고급 보안, 맞춤형 사용 한도, 서비스 수준 협약(SLA)이 포함된 전담 지원을 제공합니다.",
+        "name": "Enterprise"
+      },
       "free": {
         "name": "무료"
       },

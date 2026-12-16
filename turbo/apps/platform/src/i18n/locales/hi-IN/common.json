@@ -936,6 +936,11 @@
       "downgradesOn": "{{date}} पर {{plan}} में डाउनग्रेड",
       "downgradeTo": "{{plan}} पर डाउनग्रेड करें",
       "endsOn": "{{date}} पर समाप्त होता है",
+      "enterprise": {
+        "contactSales": "सेल्स टीम से संपर्क करें",
+        "description": "उन्नत सुरक्षा, ज़रूरत के मुताबिक उपयोग की सीमाएँ और SLA के साथ समर्पित सहायता।",
+        "name": "Enterprise"
+      },
       "free": {
         "name": "फ्री"
       },

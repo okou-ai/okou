@@ -947,6 +947,11 @@
       "downgradesOn": "Cambio a {{plan}} el {{date}}",
       "downgradeTo": "Cambiar a {{plan}}",
       "endsOn": "Termina en {{date}}",
+      "enterprise": {
+        "contactSales": "Contactar con ventas",
+        "description": "Seguridad avanzada, límites personalizados y soporte dedicado con SLA.",
+        "name": "Enterprise"
+      },
       "free": {
         "name": "Gratis"
       },

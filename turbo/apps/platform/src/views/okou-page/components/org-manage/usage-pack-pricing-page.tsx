@@ -2,9 +2,10 @@ import { pricingManagement$ } from "../../../../signals/okou-page/settings/billi
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
 import { computersEnabled$ } from "../../../../signals/computers.ts";
-import { ArrowLeft, CalendarDays, Check, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CalendarDays, Check, X } from "lucide-react";
 import {
   Button,
+  buttonVariants,
   Dialog,
   DialogClose,
   DialogContent,
@@ -24,6 +25,7 @@ import {
   IconButton,
   cn,
 } from "@okouai/ui";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { hasPaidMemberUsagePack } from "@okouai/api-contracts/validators/billing";
 import type {
   MemberUsagePack,
@@ -45,6 +47,8 @@ import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../../../i18n/index.ts";
+import { publicSiteUrl } from "../../../../lib/public-site-url.ts";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { currentUserInfo$ } from "../../../../signals/auth.ts";
 import {
   monthDayYearFormat$,
@@ -1493,11 +1497,60 @@ function CheckoutOrderSummary({
   );
 }
 
+function EnterprisePlanCard() {
+  const { t, i18n } = useTranslation();
+  const features = useLastResolved(featureSwitches$);
+  if (!features?.[FeatureSwitchKey.EnterprisePlanCard]) {
+    return null;
+  }
+  const name = t(($) => {
+    return $.billing.plans.enterprise.name;
+  });
+  return (
+    <article
+      aria-label={t(
+        ($) => {
+          return $.billing.plans.namedPlan;
+        },
+        { plan: name },
+      )}
+      className="flex flex-col gap-4 border-t border-[hsl(var(--gray-200))] px-6 py-5 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="min-w-0">
+        <h3 className="text-xl font-medium leading-tight text-foreground">
+          {name}
+        </h3>
+        <p className="mt-1 text-sm leading-normal text-muted-foreground">
+          {t(($) => {
+            return $.billing.plans.enterprise.description;
+          })}
+        </p>
+      </div>
+      <a
+        href={publicSiteUrl(i18n.resolvedLanguage ?? i18n.language, "support")}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={cn(
+          buttonVariants({ variant: "outline", size: "lg" }),
+          "shrink-0 text-sm font-medium",
+        )}
+      >
+        {t(($) => {
+          return $.billing.plans.enterprise.contactSales;
+        })}
+        <ArrowUpRight aria-hidden />
+      </a>
+    </article>
+  );
+}
+
 function PlanSelectionStep({
   catalog,
   onAction,
   resolveAction,
+  showEnterprise = false,
 }: {
+  readonly showEnterprise?: boolean;
   readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly onAction?: (
     plan: UsagePackPlanTier,
@@ -1541,6 +1594,7 @@ function PlanSelectionStep({
           return $.billing.plans.usagePacks.packagePerMemberNote;
         })}
       </p>
+      {showEnterprise && <EnterprisePlanCard />}
     </div>
   );
 }
@@ -3203,7 +3257,7 @@ export function UsagePackPricingContent({
   if (!eligibility) {
     return (
       <PricingStepContent flush step={1} total={null}>
-        <PlanSelectionStep catalog={null} />
+        <PlanSelectionStep showEnterprise catalog={null} />
       </PricingStepContent>
     );
   }
@@ -3257,6 +3311,7 @@ export function UsagePackPricingContent({
         />
       ) : (
         <PlanSelectionStep
+          showEnterprise
           catalog={catalog}
           onAction={(plan, action) => {
             if (action === "disabled" || action === "unavailable") {

@@ -947,6 +947,11 @@
       "downgradesOn": "Rétrogradations vers {{plan}} le {{date}}",
       "downgradeTo": "Rétrograder vers {{plan}}",
       "endsOn": "Se termine le {{date}}",
+      "enterprise": {
+        "contactSales": "Contacter les ventes",
+        "description": "Sécurité avancée, limites personnalisées et assistance dédiée avec SLA.",
+        "name": "Enterprise"
+      },
       "free": {
         "name": "Gratuit"
       },

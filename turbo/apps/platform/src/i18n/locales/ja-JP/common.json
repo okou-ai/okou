@@ -932,6 +932,11 @@
       "downgradesOn": "{{date}} の {{plan}} にダウングレード",
       "downgradeTo": "{{plan}} にダウングレード",
       "endsOn": "{{date}} に終了",
+      "enterprise": {
+        "contactSales": "営業に問い合わせる",
+        "description": "高度なセキュリティ、柔軟な利用上限設定、SLA 付きの専任サポートを提供します。",
+        "name": "Enterprise"
+      },
       "free": {
         "name": "無料"
       },
