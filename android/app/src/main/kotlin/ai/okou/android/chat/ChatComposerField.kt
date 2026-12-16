@@ -818,6 +818,7 @@ internal fun ChatComposerField(
     val sendEnabled = sendAvailable && state.canSend && !voiceBusy
     val showMic =
         voice != null &&
+            entry.pending == null &&
             state.attachments.isEmpty() &&
             mentions.isEmpty() &&
             input.state.text.isEmpty() &&

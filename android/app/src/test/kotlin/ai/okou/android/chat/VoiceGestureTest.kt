@@ -57,6 +57,7 @@ class VoiceGestureTest {
             compose.onNodeWithContentDescription(compose.activity.getString(R.string.voice_record))
         mic.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(1000)
+        compose.runOnIdle { assertEquals(listOf(true), requests) }
         compose
             .onNodeWithText(compose.activity.getString(R.string.voice_release_draft))
             .assertIsDisplayed()
@@ -71,6 +72,15 @@ class VoiceGestureTest {
         compose.runOnIdle {
             assertEquals(listOf(true), requests)
             assertEquals(VoiceAction.Send, recording?.recorder?.requestedAction)
+            recording = null
+        }
+        mic.performTouchInput {
+            down(center)
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals(listOf(true, false), requests)
+            assertEquals(false, recording?.holding)
         }
     }
 

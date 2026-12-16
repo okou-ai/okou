@@ -6,7 +6,9 @@ import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -178,7 +180,9 @@ internal fun VoicePlayer(
         if (local != null && !failed) {
             var levels by remember(local) { mutableStateOf(emptyList<Float>()) }
             LaunchedWhenInteractive(local) { levels = voicePreview(local) }
-            if (levels.isNotEmpty()) VoiceWaveform(levels, Modifier.weight(1f).height(28.dp))
+            Box(Modifier.weight(1f).height(28.dp)) {
+                if (levels.isNotEmpty()) VoiceWaveform(levels, Modifier.fillMaxSize())
+            }
         }
         Text(
             label,

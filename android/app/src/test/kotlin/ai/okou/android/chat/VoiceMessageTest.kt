@@ -108,6 +108,19 @@ class VoiceMessageTest {
     }
 
     @Test
+    fun keyboardRaisedMicKeepsReachableTargetsAndTimerSpace() {
+        for (edge in listOf(32f, 288f)) {
+            val origin = Offset(edge, 268f)
+            val targets = voiceTargets(origin, IntSize(320, 568), 1f)
+            assertTrue(targets.send.y - targets.radius >= 115f)
+            assertTrue(targets.radius >= 40f)
+            assertTrue((origin - targets.text).getDistance() < 140f)
+            assertTrue((origin - targets.send).getDistance() < 140f)
+            assertEquals(VoiceAction.Draft, targets.hit(origin))
+        }
+    }
+
+    @Test
     fun waveLimitsAndLittleEndianSegmentPreserveSelection() {
         val wave = encodeVoiceWav(shortArrayOf(0, -1234, 32767, 1), 3)
         val data = ByteBuffer.wrap(wave).order(ByteOrder.LITTLE_ENDIAN)

@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -73,10 +75,13 @@ internal data class VoiceTargets(val text: Offset, val send: Offset, val radius:
 
 /** All positions use the same window coordinates, including the final pointer-up sample. */
 internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceTargets {
-    val radius = minOf(52f * density, size.width / 5f, size.height / 6f)
+    // The mic can sit just above the IME. Preserve room for the timer above the Send target.
+    val reachRatio = 2.55f
+    val aboveMic = ((origin.y - 116f * density) / (1f + reachRatio)).coerceAtLeast(40f * density)
+    val radius = minOf(52f * density, size.width / 5f, size.height / 6f, aboveMic)
     val inset = radius + 4f * density
     val direction = if (origin.x >= size.width / 2f) -1 else 1
-    val reach = radius * 2.55f
+    val reach = radius * reachRatio
     fun center(dx: Float, dy: Float) =
         Offset(
             (origin.x + direction * dx).coerceIn(inset, maxOf(inset, size.width - inset)),
@@ -112,11 +117,9 @@ internal fun VoiceMicButton(
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
                     awaitEachGesture {
-                        val down =
-                            awaitFirstDown(
-                                requireUnconsumed = false,
-                                pass = PointerEventPass.Initial,
-                            )
+                        // Start on Main after the icon button has seen this down. Starting on
+                        // Initial would feed its consumed down back to the long-press detector.
+                        val down = awaitFirstDown(requireUnconsumed = false)
                         awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                         latestRequest(true)
                         val session = currentCapture()?.takeIf { it.holding }
@@ -191,7 +194,11 @@ internal fun VoiceOverlay(capture: VoiceCapture, origin: Offset) {
             Column(
                 Modifier.fillMaxWidth()
                     .height(available.coerceAtLeast(0.dp))
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                        ),
+                    )
                     .padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement =

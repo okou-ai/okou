@@ -78,7 +78,8 @@ when space above the keyboard is limited.
 
 In Home, Project New Chat and conversation replies, share the trailing
 48dp action slot between a Material Symbols Outlined microphone and Send.
-Any text, mention, file or voice clip restores Send. Never add a second
+Any text, mention, file or voice clip restores Send. Keep Send disabled
+while the previous submission awaits confirmation. Never add a second
 trailing action or reduce the text width. Record voice also appears in
 Chat Options so the user can add to a draft without clearing it.
 
