@@ -188,7 +188,10 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
   }
 
   public func accessLabel(at now: Date) -> String {
-    if controlServices.contains(where: { $0.action == .deny }) { return "Blocked" }
+    let policies = controlServices
+    let active = policies.filter { $0.phase(at: now).isOpen }
+    if !active.isEmpty && active.count < policies.count { return "Access still active" }
+    if policies.contains(where: { $0.action == .deny }) { return "Blocked" }
     switch phase(at: now) {
     case .off: return "Ask every time"
     case .always: return "Always allowed"
@@ -198,8 +201,9 @@ public struct RemoteDeviceAccessState: Equatable, Sendable {
 
   public func phase(at now: Date = Date()) -> RemoteDeviceAccessPhase {
     if services != nil {
-      let policies = controlServices
-      guard !policies.isEmpty, policies.allSatisfy({ $0.phase(at: now).isOpen }) else { return .off }
+      // A legacy grant can outlive the group. Keep the tray lit until the last one ends.
+      let policies = controlServices.filter { $0.phase(at: now).isOpen }
+      guard !policies.isEmpty else { return .off }
       if let next = policies.compactMap({ $0.expiresAt.flatMap(Self.parseISO8601) }).min() {
         return .timed(until: next, now: now)
       }

@@ -932,7 +932,7 @@ test("a computer row opens permissions directly and changes Control without gran
   const permissions = await screen.findByLabelText(
     "Manage Build Mac permissions",
   );
-  expect(permissions).toHaveAccessibleDescription("Blocked");
+  expect(permissions).toHaveAccessibleDescription("Access still active");
   await user.click(screen.getByLabelText("More options for Build Mac"));
   await expect(screen.findByText("Terminal")).resolves.toHaveAttribute(
     "href",
@@ -941,6 +941,7 @@ test("a computer row opens permissions directly and changes Control without gran
   expect(screen.queryByText("Desktop")).not.toBeInTheDocument();
   await user.keyboard("{Escape}");
   await user.click(permissions);
+  await findFastControl("menuitem", "Stop and ask next time");
   await user.click(await findFastControl("menuitem", "Allow for 1h"));
   await waitFor(() => {
     expect(permissions).toHaveAccessibleDescription("1 hour");
@@ -1810,6 +1811,65 @@ test("a failed Control approval can be retried in the expanded dialog without gr
     threadId: context.resourceId,
   };
   expect(requests).toStrictEqual([approval, approval]);
+});
+
+test("an explicit link can stop persistent forwarding while the Mac is offline", async () => {
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [],
+  });
+  const disconnect = mockResourceHost();
+  disconnect();
+  const changes: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: true,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Build Mac",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+          services: [
+            { service: "exec", action: "allow", expiresAt: null },
+            {
+              service: "forward",
+              action: changes.length ? "ask" : "allow",
+              expiresAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ params, body, respond }) => {
+      changes.push({ deviceId: params.deviceId, body });
+      return respond(204);
+    },
+  );
+  const link = new URL(authorizationLink(crypto.randomUUID()));
+  link.searchParams.set("remoteService", "forward");
+  await setupPage({
+    context,
+    path: link.pathname + link.search,
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  const dialog = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Revoke forwarding access", dialog));
+  await within(dialog).findByText("This device is unavailable.");
+  expect(changes).toStrictEqual([
+    { deviceId, body: { service: "forward", action: "ask" } },
+  ]);
 });
 
 test.each(["offline", "denied"])(

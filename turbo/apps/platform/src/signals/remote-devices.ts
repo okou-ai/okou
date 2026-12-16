@@ -131,29 +131,28 @@ export function controlPolicy(services: RemoteServicePolicy[], time: number) {
   const control = services.filter((item) => {
     return remoteServiceGroup(item.service) === "control";
   });
-  const first = control[0];
-  if (!first) {
+  if (!control.length) {
     return undefined;
   }
-  const denied = control.find((item) => {
-    return currentServiceAction(item, time) === "deny";
+  const active = control.filter((item) => {
+    return currentServiceAction(item, time) === "allow";
   });
-  if (denied) {
-    return denied;
+  if (active.length && active.length < control.length) {
+    return { action: "partial", expiresAt: null } as const;
   }
-  return control.reduce((earliest, item) => {
-    if (currentServiceAction(earliest, time) !== "allow") {
-      return earliest;
-    }
-    if (currentServiceAction(item, time) !== "allow") {
-      return item;
-    }
+  if (!active.length) {
+    const denied = control.some((item) => {
+      return currentServiceAction(item, time) === "deny";
+    });
+    return { action: denied ? "deny" : "ask", expiresAt: null } as const;
+  }
+  const expiresAt = active.reduce<string | null>((earliest, item) => {
     return item.expiresAt &&
-      (!earliest.expiresAt ||
-        Date.parse(item.expiresAt) < Date.parse(earliest.expiresAt))
-      ? item
+      (!earliest || Date.parse(item.expiresAt) < Date.parse(earliest))
+      ? item.expiresAt
       : earliest;
-  }, first);
+  }, null);
+  return { action: "allow", expiresAt } as const;
 }
 
 export function deviceAccessAllowed(
@@ -164,7 +163,7 @@ export function deviceAccessAllowed(
   if (device.services) {
     if (!service) {
       const policy = controlPolicy(device.services, time);
-      return !!policy && currentServiceAction(policy, time) === "allow";
+      return policy?.action === "allow";
     }
     return device.services.some((policy) => {
       return (

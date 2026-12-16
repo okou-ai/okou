@@ -107,14 +107,14 @@ final class RemoteDeviceAccessTests: XCTestCase {
     let state = RemoteDeviceAccessState(
       deviceId: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
       services: [commands, files, .init(service: .desktop, action: .ask, expiresAt: nil)])
-    XCTAssertEqual(state.menuItemTitle(at: now), "Agent access · Blocked")
-    XCTAssertNil(state.menuBarTitle(at: now))
+    XCTAssertEqual(state.menuItemTitle(at: now), "Agent access · Access still active")
+    XCTAssertEqual(state.menuBarTitle(at: now), "<1m")
     let expired = now.addingTimeInterval(30)
     XCTAssertEqual(state.phase(at: expired), .off)
     XCTAssertEqual(state.menuItemTitle(at: expired), "Agent access · Blocked")
   }
 
-  func testControlDeadlineIgnoresForwardAndRequiresEveryControlGrant() {
+  func testTrayFollowsActiveControlDeadlinesWithoutCountingForward() {
     let now = Date(timeIntervalSince1970: 1_700_000_000)
     let state = RemoteDeviceAccessState(
       deviceId: "mac", displayName: "Mac", accessAllowed: true, accessExpiresAt: nil,
@@ -127,7 +127,8 @@ final class RemoteDeviceAccessTests: XCTestCase {
       ])
     XCTAssertEqual(state.menuBarTitle(at: now), "1h")
     XCTAssertEqual(state.menuBarTitle(at: now.addingTimeInterval(60)), "59m")
-    XCTAssertEqual(state.phase(at: now.addingTimeInterval(3600)), .off)
+    XCTAssertEqual(state.phase(at: now.addingTimeInterval(3600)), .always)
+    XCTAssertEqual(state.accessLabel(at: now.addingTimeInterval(3600)), "Access still active")
   }
 
   func testForwardAloneDoesNotLightTheTrayOrEnableControl() {
@@ -181,8 +182,8 @@ final class RemoteDeviceAccessTests: XCTestCase {
     let directory = try JSONDecoder().decode(RemoteDeviceDirectory.self, from: Data(json.utf8))
     let state = try XCTUnwrap(RemoteDeviceAccessState.from(directory: directory, hostId: "mac"))
     let expiry = try XCTUnwrap(RemoteDeviceAccessState.parseISO8601("2030-01-01T00:00:00Z"))
-    XCTAssertEqual(state.menuItemTitle(at: expiry.addingTimeInterval(-60)), "Agent access · Blocked")
-    XCTAssertEqual(state.accessLabel(at: expiry), "Blocked")
+    XCTAssertEqual(state.menuItemTitle(at: expiry.addingTimeInterval(-60)), "Agent access · Access still active")
+    XCTAssertEqual(state.accessLabel(at: expiry), "Access still active")
     XCTAssertEqual(ServiceAccessOption.deny.requestBody(for: .fs),
       .object(["service": .string("fs"), "action": .string("deny")]))
     XCTAssertEqual(ServiceAccessOption.hour.requestBody(for: .control),

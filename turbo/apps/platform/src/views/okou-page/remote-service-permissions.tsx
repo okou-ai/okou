@@ -26,7 +26,6 @@ import { now } from "../../lib/time.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   controlPolicy,
-  currentServiceAction,
   remoteDeviceAccessPending$,
   updateRemoteDeviceAccess$,
 } from "../../signals/remote-devices.ts";
@@ -81,7 +80,12 @@ export function serviceSummary(services: RemoteServicePolicy[], time: number) {
       return $.remoteDevices.off;
     });
   }
-  const action = currentServiceAction(policy, time);
+  const { action } = policy;
+  if (action === "partial") {
+    return i18n.t(($) => {
+      return $.remoteDevices.accessStillActive;
+    });
+  }
   if (action === "allow") {
     return policy.expiresAt
       ? permissionDurationLabel({
@@ -112,7 +116,7 @@ export function ServiceChoices({
   if (!policy) {
     return null;
   }
-  const action = currentServiceAction(policy, time);
+  const { action } = policy;
   const service = device.unifiedAccess ? "mac" : "control";
   async function change(body: RemoteServiceChange) {
     const [outcome] = await Promise.allSettled([save(device.id, body, signal)]);
@@ -146,7 +150,7 @@ export function ServiceChoices({
         const text =
           value === "ask"
             ? t(($) => {
-                return action === "allow"
+                return action === "allow" || action === "partial"
                   ? $.remoteDevices.stopAndAsk
                   : $.remoteDevices.ask;
               })
