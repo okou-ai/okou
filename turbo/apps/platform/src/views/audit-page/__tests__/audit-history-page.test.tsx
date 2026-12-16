@@ -298,34 +298,37 @@ test("opens Audit Logs from the Settings navigation", async () => {
   );
 });
 
-test("distinguishes an identity check from a completed grant", async () => {
-  mockDevices();
-  context.mocks.api(auditEventsContract.list, ({ respond }) => {
-    return respond(200, {
-      events: [
-        {
-          ...SAMPLE_EVENTS[0],
-          type: "security",
-          action: "verification.checked",
-          deviceId: null,
-          deviceName: null,
-          threadId: null,
-          threadTitle: null,
-          details: { operation: "cliApproval" },
-        },
-      ],
-      nextCursor: null,
+test.each([
+  ["success", /^CLI device approval.*Identity check passed/u],
+  ["denied", /^CLI device approval.*Verification required/u],
+] as const)(
+  "distinguishes identity check %s from a completed grant",
+  async (outcome, label) => {
+    mockDevices();
+    context.mocks.api(auditEventsContract.list, ({ respond }) => {
+      return respond(200, {
+        events: [
+          {
+            ...SAMPLE_EVENTS[0],
+            type: "security",
+            action: "verification.checked",
+            outcome,
+            deviceId: null,
+            deviceName: null,
+            threadId: null,
+            threadTitle: null,
+            details: { operation: "cliApproval" },
+          },
+        ],
+        nextCursor: null,
+      });
     });
-  });
-  const dialog = await openAccessHistory();
-  const row = await findControl(
-    "button",
-    /^CLI device approval.*Identity check passed/u,
-    dialog,
-  );
-  click(row);
-  expect(queryAllByRoleFast("link", eventItem(row))).toHaveLength(0);
-});
+    const dialog = await openAccessHistory();
+    const row = await findControl("button", label, dialog);
+    click(row);
+    expect(queryAllByRoleFast("link", eventItem(row))).toHaveLength(0);
+  },
+);
 
 test("names the granted permissions and expands their details in place", async () => {
   mockNow(new Date("2026-12-09T10:30:00.000Z"), context.signal);
