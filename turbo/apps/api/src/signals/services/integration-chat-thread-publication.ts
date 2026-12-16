@@ -77,6 +77,8 @@ export function integrationRouteAndThreadCreationSql(args: {
   const mutation = chatThreadMutation({
     kind: "insert",
     name: args.threadCteName,
+    // AgentPhone, email and WeChat gate resultSql on this event receipt.
+    eventName: "inserted",
     values: args.thread,
     source: sql`FROM ${routeCte}`,
     events: [{ kind: "created" }],
