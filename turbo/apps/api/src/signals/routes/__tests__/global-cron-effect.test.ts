@@ -1,3 +1,4 @@
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
 import {
   chatSearchContract,
@@ -88,6 +89,7 @@ import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-cat
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, joinAll } from "../../utils";
+import { auditEventsRoutes } from "../audit-events";
 import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
 import { chatThreadRoutes } from "../chat-threads";
@@ -2179,6 +2181,10 @@ describe("Connector tool catalog promotion", () => {
       [403],
     );
     expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
+    // The provider's question needs a member session but grants no access and skips reverification.
+    await run.saveAnswer(atLimit.body.requestId, {
+      approval_choice: "ALLOW_ONCE",
+    });
     const declined = await accept(
       api.answerToolForm({
         headers,
@@ -2268,6 +2274,18 @@ describe("Connector tool catalog promotion", () => {
     });
     expect(winner).toBeGreaterThanOrEqual(0);
     expect([404, 409]).toContain(results[1 - winner]?.status);
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const log = await accept(
+      audit.list({ headers, query: { action: "verification.checked" } }),
+      [200],
+    );
+    const decisions = log.body.events.map(({ details, outcome }) => {
+      return [details.operation, outcome];
+    });
+    expect(decisions).toContainEqual(["connectorPermissions", "denied"]);
+    expect(decisions).toContainEqual(["connectorPermissions", "success"]);
     const expiresAt = new Date(
       at + (winner === 0 ? 1 : 24) * 3_600_000,
     ).toISOString();

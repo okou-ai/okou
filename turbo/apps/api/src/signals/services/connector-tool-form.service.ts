@@ -38,7 +38,7 @@ import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifact
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { publishConnectorPermissionUpdatedSafely } from "../external/realtime";
 import { connectorPermissionMutationSql } from "./connector-permissions-sql";
-import { reverificationDenied$ } from "../auth/reverification";
+import { checkReverification$ } from "../auth/reverification";
 import { writeDb$ } from "../external/db";
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
@@ -269,7 +269,7 @@ export const readToolForm$ = command(
 // Only a member session can obtain the token and submit this answer. Agents
 // receive a reference, never a bearer capability or the provider requestState.
 export const answerToolForm$ = command(
-  async ({ get, set }, owner: Owner, body: ToolAnswer, signal: AbortSignal) => {
+  async ({ set }, owner: Owner, body: ToolAnswer, signal: AbortSignal) => {
     const pending = await set(loadToolForm$, owner, body.requestId, signal);
     if (pending?.kind !== "tool-pending" || pending.token !== body.token) {
       return unavailable;
@@ -280,7 +280,7 @@ export const answerToolForm$ = command(
       // Only this member-session write may authorize a new connector grant.
       // A provider confirmation never changes the member's permission.
       if (state.prompt.kind === "okou") {
-        const denied = await get(reverificationDenied$);
+        const denied = await set(checkReverification$, "connectorPermissions");
         signal.throwIfAborted();
         if (denied) {
           return denied;
