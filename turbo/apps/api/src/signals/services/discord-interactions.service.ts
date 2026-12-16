@@ -378,35 +378,6 @@ async function acknowledgeDiscordInteraction(
   return discordAcknowledgementOutcome(acknowledgement.value);
 }
 
-/**
- * A callback that timed out or failed in transit may still reach Discord within
- * its 3-second window. Afterward the token is valid only if it did, so an edit
- * then either replaces the loading state or is harmlessly rejected.
- */
-const settleUncertainDiscordInteraction$ = command(
-  async (
-    _,
-    interaction: AccountInteraction,
-    receivedAt: number,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    // Discord's window opened before this request arrived, so a local
-    // monotonic deadline from receipt outlasts it regardless of clock skew.
-    await delay(
-      Math.max(receivedAt + DISCORD_RESPONSE_WINDOW_MS - monotonicNow(), 0),
-      { signal },
-    );
-    await discordClient.editDiscordOriginalInteractionResponse(
-      {
-        applicationId: interaction.application_id,
-        interactionToken: interaction.token,
-        ...discordAccountMessage(UNCONFIRMED_REQUEST),
-      },
-      signal,
-    );
-  },
-);
-
 function interactionError(error: string, status: number): Response {
   return Response.json({ error }, { status });
 }
@@ -479,12 +450,25 @@ export const handleDiscordInteractions$ = command(
       // Discord may still have accepted the callback. Apply no change, and
       // replace any loading state once its 3 s response window has closed.
       waitUntil(
-        set(
-          settleUncertainDiscordInteraction$,
-          interaction,
-          receivedAt,
-          signal,
-        ),
+        (async () => {
+          // Discord's window opened before this request arrived, so a local
+          // monotonic deadline from receipt outlasts it regardless of clock skew.
+          await delay(
+            Math.max(
+              receivedAt + DISCORD_RESPONSE_WINDOW_MS - monotonicNow(),
+              0,
+            ),
+            { signal },
+          );
+          await discordClient.editDiscordOriginalInteractionResponse(
+            {
+              applicationId: interaction.application_id,
+              interactionToken: interaction.token,
+              ...discordAccountMessage(UNCONFIRMED_REQUEST),
+            },
+            signal,
+          );
+        })(),
       );
     } else if (outcome !== "duplicate") {
       waitUntil(

@@ -3,6 +3,7 @@ import { integrationsSlackReadContract } from "@okouai/api-contracts/contracts/i
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 
 import {
+  SlackTransportError,
   isSlackApiClientError,
   isSlackConversationShared,
   listSharedSlackChannelsPage,
@@ -72,6 +73,17 @@ function slackRateLimitResponse(retryAfterSeconds?: number) {
 }
 
 function slackReadError(error: unknown, channel?: { id: string; url: string }) {
+  if (error instanceof SlackTransportError) {
+    return {
+      status: 502 as const,
+      body: {
+        error: {
+          code: "SLACK_UNAVAILABLE",
+          message: "Slack is temporarily unavailable. Try again later.",
+        },
+      },
+    };
+  }
   if (!isSlackApiClientError(error)) {
     throw error;
   }
@@ -149,9 +161,9 @@ function slackReadError(error: unknown, channel?: { id: string; url: string }) {
     };
   }
   if (
-    error.code === "invalid_cursor" ||
-    error.code === "invalid_ts_latest" ||
-    error.code === "invalid_ts_oldest"
+    ["invalid_cursor", "invalid_ts_latest", "invalid_ts_oldest"].includes(
+      error.code,
+    )
   ) {
     return createErrorResponse(
       "BAD_REQUEST",

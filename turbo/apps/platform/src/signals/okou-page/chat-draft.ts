@@ -1236,23 +1236,6 @@ function createComposerDraftPrepend(
   );
 }
 
-function createComposerDraftReconcile(
-  internalAttachments$: State<ChatAttachment[]>,
-  reconcileRestoredAttachments$: Command<
-    Promise<boolean>,
-    [readonly ChatAttachment[], AbortSignal]
-  >,
-) {
-  return command(({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    return set(
-      reconcileRestoredAttachments$,
-      get(internalAttachments$),
-      signal,
-    );
-  });
-}
-
 function createComposerDraftHandoffSignals({
   draftInput,
   draftDocument,
@@ -1273,9 +1256,15 @@ function createComposerDraftHandoffSignals({
     [readonly ChatAttachment[], AbortSignal]
   >;
 }) {
-  const reconcileComposerDraft$ = createComposerDraftReconcile(
-    internalAttachments$,
-    reconcileRestoredAttachments$,
+  const reconcileComposerDraft$ = command(
+    ({ get, set }, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      return set(
+        reconcileRestoredAttachments$,
+        get(internalAttachments$),
+        signal,
+      );
+    },
   );
   const composerDraftHandoffState$ = state<{
     readonly needsRemoteMerge: boolean;

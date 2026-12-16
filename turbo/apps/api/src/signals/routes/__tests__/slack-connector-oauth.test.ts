@@ -348,16 +348,11 @@ function serveSlackFile(file: SlackFileServed) {
         },
       });
     }),
+    http.get("https://files.slack.com/*", ({ request }) => {
+      fetches.push(request.url);
+      return HttpResponse.text("hello", { headers: { "content-length": "5" } });
+    }),
   );
-  context.mocks.slack.fetchFile.mockImplementation((...args: unknown[]) => {
-    fetches.push(String(args[0]));
-    return Promise.resolve(
-      new Response("hello", {
-        status: 200,
-        headers: { "content-type": "text/plain", "content-length": "5" },
-      }),
-    );
-  });
   return fetches;
 }
 

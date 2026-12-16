@@ -5,13 +5,14 @@ import {
   findPresentationRunbookPackage,
   findPresentationRunbookResource,
   listPresentationRunbookPackages,
+  resolvePresentationRunbookColorToken,
 } from "../resource-registry";
 
 describe("presentation runbook packages", () => {
   it("keeps default HTML packages and picker style ids unchanged", () => {
     const packages = listPresentationRunbookPackages();
     expect(packages).toEqual(listPresentationRunbookPackages("html"));
-    expect(packages).toHaveLength(23);
+    expect(packages).toHaveLength(24);
     expect(
       packages
         .map((pkg) => {
@@ -117,4 +118,40 @@ describe("presentation runbook packages", () => {
       }
     },
   );
+
+  it("locks fixed-theme mediterranean packages to their built-in riviera palette", () => {
+    const htmlPkg = findPresentationRunbookPackage(
+      "template:html-ppt-mediterranean",
+      "html",
+    );
+    const pptxPkg = findPresentationRunbookPackage(
+      "template:html-ppt-mediterranean",
+      "pptx",
+    );
+    expect(htmlPkg?.fixedColorSystem).toBe(true);
+    expect(htmlPkg?.defaultColorSystem).toBe("riviera");
+    expect(pptxPkg?.fixedColorSystem).toBe(true);
+    expect(pptxPkg?.defaultColorSystem).toBe("riviera");
+    expect(resolvePresentationRunbookColorToken(htmlPkg!, undefined)).toEqual({
+      token: "riviera",
+    });
+    expect(
+      resolvePresentationRunbookColorToken(htmlPkg!, "color-system:riviera"),
+    ).toEqual({
+      token: "riviera",
+    });
+    expect(
+      resolvePresentationRunbookColorToken(htmlPkg!, "color-system:prism"),
+    ).toEqual({
+      token: "riviera",
+    });
+    expect(
+      resolvePresentationRunbookColorToken(
+        htmlPkg!,
+        "color-system:does-not-exist",
+      ),
+    ).toEqual({
+      error: "unknown-color-system",
+    });
+  });
 });

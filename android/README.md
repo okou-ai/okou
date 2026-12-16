@@ -776,7 +776,7 @@ Android CI, screenshots and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
 `R2_SECRET_ACCESS_KEY`. Android objects are content-addressed and immutable at
-`android-gradle-dependencies/v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
+`android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`,
 and the bucket expires objects under `android-gradle-dependencies/` after 14
 days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
 online when build scripts change.

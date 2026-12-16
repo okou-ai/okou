@@ -105,7 +105,8 @@ export function buildExecutionContext(args: {
   const sandboxSubscriptionUsage =
     Boolean(preparedFeatureFlags[FeatureSwitchKey.SandboxSubscriptionUsage]) &&
     (args.subscriptionAccount?.providerType === "codex-oauth-token" ||
-      args.subscriptionAccount?.providerType === "antigravity") &&
+      args.subscriptionAccount?.providerType === "antigravity" ||
+      args.subscriptionAccount?.providerType === "claude-code-oauth-token") &&
     args.subscriptionAccount.usageDue === true;
   const runnerFeatureFlags = {
     ...(sandboxSubscriptionUsage

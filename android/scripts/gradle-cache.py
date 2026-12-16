@@ -4,7 +4,7 @@ Run restore or publish at the checkout root with Python 3.11+, AWS CLI, GNU
 tar and zstd. The workflow supplies R2_ACCOUNT_ID, R2_BUCKET_NAME, step-only
 AWS credentials, RUNNER_OS, RUNNER_ARCH and the GRADLE_INPUTS fingerprint.
 GRADLE_USER_HOME defaults to ~/.gradle. Archives are stored immutably by
-content SHA-256 under android-gradle-dependencies/v2/<os>-<arch>/<wrapper>/
+content SHA-256 under android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper>/
 and expired by a 14-day R2 Object Lifecycle Rule. Restore writes refresh=true
 and the restore-time inputs fingerprint to GITHUB_OUTPUT for a missing,
 corrupt, incompatible or aging (>=7d) seed. Publish takes that GRADLE_INPUTS
@@ -136,7 +136,7 @@ def transfer(operation, archive_sha256, *args, variant=None):
     account = os.environ["R2_ACCOUNT_ID"]
     wrapper = digest(Path("android/gradle/wrapper/gradle-wrapper.properties"))
     platform = f"{os.environ['RUNNER_OS']}-{os.environ['RUNNER_ARCH']}"
-    namespace = f"build-v1/{variant}" if variant else "v2"
+    namespace = f"build-v1/{variant}" if variant else "dependencies-v2"
     key = f"android-gradle-dependencies/{namespace}/{platform}/{wrapper}/{archive_sha256}.tar.zst"
     result = subprocess.run(
         ["aws", "s3api", operation, "--region", "auto", "--output", "json",

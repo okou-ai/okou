@@ -67,13 +67,17 @@ function presentationGenerationTemplateFromId(
   if (!presentationTemplate) {
     return undefined;
   }
+  const hasThemes =
+    Object.keys(presentationTemplate.cardPreviewImagesByTheme).length > 0;
   return {
     titleSnapshot: presentationTemplate.title,
     template: {
       type: "presentation",
       selection: {
         templateId: presentationTemplate.templateId,
-        colorSystemId: presentationTemplate.colorSystemId,
+        ...(hasThemes
+          ? { colorSystemId: presentationTemplate.colorSystemId }
+          : {}),
         previewUrl: presentationTemplate.embedUrl,
       },
     },

@@ -112,6 +112,16 @@ function artifactCardsInTree(
   return cards;
 }
 
+function foldedActionKey(
+  card: MarkdownCardRef | undefined,
+  url: string,
+): string {
+  // A repeated approval can have different callback wording in the final reply.
+  return card?.kind === "remote-device-approval"
+    ? `remote-device-approval:${card.signals.action.actionId}`
+    : url;
+}
+
 // Only standalone card slots carry a URL. Keep the parsed nodes so the
 // original controls, signals and any fallback link survive folding.
 function remainingActionCards(
@@ -125,14 +135,14 @@ function remainingActionCards(
   for (const message of messages) {
     for (const node of message.tree?.children ?? []) {
       if (node.type === "element" && node.data?.cardUrl !== undefined) {
-        cards.set(node.data.cardUrl, node);
+        cards.set(foldedActionKey(node.data.card, node.data.cardUrl), node);
       }
     }
   }
   for (const result of results) {
     for (const node of result.tree?.children ?? []) {
       if (node.type === "element" && node.data?.cardUrl !== undefined) {
-        cards.delete(node.data.cardUrl);
+        cards.delete(foldedActionKey(node.data.card, node.data.cardUrl));
       }
     }
   }

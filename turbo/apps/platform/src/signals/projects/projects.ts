@@ -466,42 +466,6 @@ export const createProject$ = command(
     return result.body;
   },
 );
-const persistProjectMove$ = command(
-  async (
-    { get, set },
-    {
-      projectId,
-      targetId,
-      side,
-      eventId,
-      previous,
-    }: {
-      readonly projectId: string;
-      readonly targetId: string;
-      readonly side: "before" | "after";
-      readonly eventId: string;
-      readonly previous: Promise<void> | undefined;
-    },
-    signal: AbortSignal,
-  ) => {
-    // The preceding command reports its own failure. Wait for settlement so a
-    // later user move stays serialized without inheriting that rejection.
-    await Promise.allSettled(previous ? [previous] : []);
-    signal.throwIfAborted();
-    await set(waitForProjectCreation$, projectId, signal);
-    await set(waitForProjectCreation$, targetId, signal);
-    await accept(
-      get(apiClient$)(projectsContract).reorder({
-        params: { id: projectId },
-        body: { targetId, side, eventId },
-        fetchOptions: { signal },
-      }),
-      [204],
-      signal,
-    );
-  },
-);
-
 export const reorderProject$ = command(
   async (
     { get, set },
@@ -523,11 +487,23 @@ export const reorderProject$ = command(
     const owner = get(projectState$);
     const eventId = operation();
     const previous = get(owner.moves.edits$).at(-1)?.confirmation;
-    const confirmation = set(
-      persistProjectMove$,
-      { projectId, targetId, side, eventId, previous },
-      signal,
-    );
+    const confirmation = (async () => {
+      // The preceding command reports its own failure. Wait for settlement so a
+      // later user move stays serialized without inheriting that rejection.
+      await Promise.allSettled(previous ? [previous] : []);
+      signal.throwIfAborted();
+      await set(waitForProjectCreation$, projectId, signal);
+      await set(waitForProjectCreation$, targetId, signal);
+      await accept(
+        get(apiClient$)(projectsContract).reorder({
+          params: { id: projectId },
+          body: { targetId, side, eventId },
+          fetchOptions: { signal },
+        }),
+        [204],
+        signal,
+      );
+    })();
     set(owner.moves.edits$, (moves) => {
       return [...moves, { id: eventId, updates, confirmation }];
     });

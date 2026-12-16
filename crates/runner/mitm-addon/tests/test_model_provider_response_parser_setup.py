@@ -582,3 +582,47 @@ class TestResponseHeadersSseParser:
         wire = b'{"ok":true}'
         assert response_stream(flow)(wire) == wire
         assert flow.metadata[metadata_keys.RESPONSE_STREAM_STATE]["total_bytes"] == len(wire)
+
+    @pytest.mark.parametrize(
+        ("status_code", "headers", "wire"),
+        [
+            (200, {"content-type": "application/json"}, b'{"five_hour":{"utilization":25}}'),
+            (
+                200,
+                {"content-type": "application/json", "content-encoding": "zstd"},
+                b"\x28\xb5\x2f\xfd\x00\x00\x00",
+            ),
+            (401, {"content-type": "text/plain"}, b"unauthorized"),
+            (502, {"content-type": "text/html"}, b"<html>bad gateway</html>"),
+            (200, {"content-type": "text/event-stream"}, b"data: {}\n\n"),
+        ],
+    )
+    def test_claude_code_oauth_usage_skips_model_usage_parsers(
+        self, tmp_path, real_flow, status_code, headers, wire
+    ):
+        proxy_log = tmp_path / "proxy.jsonl"
+        flow = real_flow(
+            with_response=False,
+            host="api.anthropic.com",
+            path="/api/oauth/usage",
+            method="GET",
+        )
+        flow.response = tutils.tresp(
+            status_code=status_code,
+            headers=header_map(headers),
+        )
+        flow.metadata[metadata_keys.FIREWALL_NAME] = "model-provider:claude-code-oauth-usage"
+        flow.metadata[metadata_keys.CLI_AGENT_TYPE] = "claude-code"
+        flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
+        flow.metadata[metadata_keys.SANDBOX_PROXY_LOG_PATH] = str(proxy_log)
+
+        mitm_addon.responseheaders(flow)
+
+        assert "model_json_usage_finish" not in flow.metadata
+        assert "model_sse_usage_finish" not in flow.metadata
+        assert metadata_keys.MODEL_PROVIDER_USAGE not in flow.metadata
+        assert metadata_keys.RESPONSE_STREAM_CAPTURE not in flow.metadata
+        assert response_stream(flow)(wire) == wire
+        assert flow.metadata[metadata_keys.RESPONSE_STREAM_STATE]["total_bytes"] == len(wire)
+        response_streaming.finalize_model_json_usage(flow, str(proxy_log))
+        assert not jsonl_exists_after_flush(proxy_log)

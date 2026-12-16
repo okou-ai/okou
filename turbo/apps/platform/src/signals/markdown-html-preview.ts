@@ -16,6 +16,7 @@ import {
   htmlPreviewImageData,
   htmlPreviewWithBridge,
 } from "../lib/markdown/html-preview.ts";
+import { HtmlPreviewWheelEvent } from "../lib/markdown/html-preview-bridge.ts";
 import { monotonicNow } from "../lib/time.ts";
 import { theme$ } from "./theme.ts";
 import { createAttachmentResourceUrl$ } from "./attachment-resource-url.ts";
@@ -131,6 +132,18 @@ function mountHtmlPreviewFrame(
         if (queued) {
           port.postMessage(queued);
           queued = undefined;
+        }
+        return;
+      }
+      if (data.type === "markdown-html-wheel") {
+        if (
+          (data.direction === -1 || data.direction === 1) &&
+          typeof data.startedAt === "number" &&
+          Number.isFinite(data.startedAt)
+        ) {
+          frame.dispatchEvent(
+            new HtmlPreviewWheelEvent(data.direction, data.startedAt),
+          );
         }
         return;
       }

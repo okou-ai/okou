@@ -49,48 +49,6 @@ export function artifactDeletionSurface(
   }
 }
 
-/** Leaves the surface whose artifact was just deleted. */
-const leaveDeletedArtifactSurface$ = command(
-  (
-    { get, set },
-    origin: ArtifactDeletionConfirmationOrigin,
-    signal: AbortSignal,
-  ): void => {
-    switch (origin.kind) {
-      case "catalog-row": {
-        // Catalog invalidation reloads an active preview's detail. A row action
-        // must not close a different artifact's sidebar.
-        set(artifactCatalogRowDeletionScope.dismiss$);
-        return;
-      }
-      case "artifact-page": {
-        set(detachedNavigateTo$, "/artifacts");
-        return;
-      }
-      case "preview-dialog": {
-        // The preview may belong to a chat that outlives this page.
-        set(closeLightboxWithDialogExit$, get(rootSignal$));
-        return;
-      }
-      case "catalog-sidebar": {
-        set(closeArtifactCatalogPreview$);
-        return;
-      }
-      case "thread-sidebar": {
-        const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
-          (candidate) => {
-            return candidate?.threadId === origin.threadId;
-          },
-        );
-        if (thread) {
-          set(closeDeletedThreadArtifact$, thread, signal);
-        }
-        return;
-      }
-    }
-  },
-);
-
 function artifactDeletionSession(origin: ArtifactDeletionConfirmationOrigin) {
   return origin.kind === "catalog-row"
     ? artifactCatalogRowDeletionScope.session$
@@ -127,8 +85,41 @@ export const confirmArtifactDeletion$ = command(
     await set(
       session.confirm$,
       () => {
-        if (get(artifactDeletionSession(origin)) === session) {
-          set(leaveDeletedArtifactSurface$, origin, signal);
+        if (get(artifactDeletionSession(origin)) !== session) {
+          return;
+        }
+        switch (origin.kind) {
+          case "catalog-row": {
+            // Catalog invalidation reloads an active preview's detail. A row action
+            // must not close a different artifact's sidebar.
+            set(artifactCatalogRowDeletionScope.dismiss$);
+            return;
+          }
+          case "artifact-page": {
+            set(detachedNavigateTo$, "/artifacts");
+            return;
+          }
+          case "preview-dialog": {
+            // The preview may belong to a chat that outlives this page.
+            set(closeLightboxWithDialogExit$, get(rootSignal$));
+            return;
+          }
+          case "catalog-sidebar": {
+            set(closeArtifactCatalogPreview$);
+            return;
+          }
+          case "thread-sidebar": {
+            const thread = [
+              get(currentLeftThread$),
+              get(currentRightThread$),
+            ].find((candidate) => {
+              return candidate?.threadId === origin.threadId;
+            });
+            if (thread) {
+              set(closeDeletedThreadArtifact$, thread, signal);
+            }
+            return;
+          }
         }
       },
       signal,

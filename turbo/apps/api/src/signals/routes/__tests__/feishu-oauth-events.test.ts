@@ -1,4 +1,4 @@
-import { createStore } from "ccstate";
+import { setupMembershipStore } from "./helpers/membership-store";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import {
   createCipheriv,
@@ -47,7 +47,7 @@ import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
-const memberships = createStore();
+const memberships = setupMembershipStore();
 
 beforeEach(useClerkMembershipHttp);
 
@@ -81,7 +81,7 @@ interface Actor {
 }
 
 async function signIn(actor: Actor): Promise<{ authorization: string }> {
-  await memberships.set(
+  await memberships().set(
     seedOrgMembership$,
     { ...actor, role: actor.role === "org:member" ? "member" : "admin" },
     context.signal,
