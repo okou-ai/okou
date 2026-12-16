@@ -2,13 +2,18 @@ package ai.okou.android
 
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -17,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,9 +30,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -235,6 +245,111 @@ class WorkspaceFeedbackTimingTest {
         dismiss.assertDoesNotExist()
         other.assertIsFocused()
         assertEquals(0, restores.get())
+    }
+
+    @Test
+    fun snackbarResizeKeepsBottomAnchoredAndMessageTopAligned() {
+        val snackbar = SnackbarHostState()
+        val scale = mutableFloatStateOf(1f)
+        val longMessage = "Could not refresh this workspace.\nCheck your connection.\nTry again."
+        val shortMessage = "Saved"
+        val content =
+            mutableStateOf(
+                ChatFeedbackContent(
+                    message = longMessage,
+                    actionLabel = "Undo",
+                    enabled = true,
+                    showDismiss = true,
+                ),
+            )
+        compose.setContent {
+            OkouTheme {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        WorkspaceFeedbackHost(
+                            snackbar,
+                            Modifier,
+                            manageTimeout = false,
+                            surfaceModifier = Modifier.testTag("feedback-surface"),
+                        )
+                    }
+                }
+            }
+            LaunchedEffect(snackbar) {
+                snackbar.showSnackbar(
+                    ChatFeedbackSnackbar(content, UndoSnackbarTime(), undoThreadId = "thread-1"),
+                )
+            }
+        }
+
+        val surface = compose.onNodeWithTag("feedback-surface")
+        val longText = compose.onNodeWithText(longMessage).assertIsDisplayed()
+        val shortText = compose.onNodeWithText(shortMessage)
+        val tallBounds = surface.getUnclippedBoundsInRoot()
+        val tallHeight = tallBounds.bottom - tallBounds.top
+        val restingBottom = tallBounds.bottom
+        val restingTopOffset = longText.getUnclippedBoundsInRoot().top - tallBounds.top
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { content.value = content.value.copy(message = shortMessage) }
+            compose.waitForIdle()
+            val shrinkHeights = mutableListOf<Dp>()
+            repeat(6) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val bounds = surface.getUnclippedBoundsInRoot()
+                shrinkHeights += bounds.bottom - bounds.top
+                assertTrue(
+                    "Snackbar bottom should remain anchored while shrinking: $restingBottom vs ${bounds.bottom}",
+                    abs(restingBottom.value - bounds.bottom.value) <= 1f,
+                )
+                val offset = shortText.getUnclippedBoundsInRoot().top - bounds.top
+                assertTrue(
+                    "Short message should stay top-aligned without jumping down: expected ~$restingTopOffset, saw $offset",
+                    abs(offset.value - restingTopOffset.value) <= 2f,
+                )
+            }
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+            val shortBounds = surface.getUnclippedBoundsInRoot()
+            val shortHeight = shortBounds.bottom - shortBounds.top
+            assertTrue(
+                "Expected snackbar to shrink: $tallHeight -> $shortHeight",
+                shortHeight < tallHeight,
+            )
+            assertTrue(
+                "Expected intermediate shrinking height between $shortHeight and $tallHeight, saw $shrinkHeights",
+                shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
+            )
+
+            compose.runOnIdle { content.value = content.value.copy(message = longMessage) }
+            compose.waitForIdle()
+            val growHeights = mutableListOf<Dp>()
+            repeat(6) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val bounds = surface.getUnclippedBoundsInRoot()
+                growHeights += bounds.bottom - bounds.top
+                assertTrue(
+                    "Snackbar bottom should remain anchored while growing: $restingBottom vs ${bounds.bottom}",
+                    abs(restingBottom.value - bounds.bottom.value) <= 1f,
+                )
+                val offset = longText.getUnclippedBoundsInRoot().top - bounds.top
+                assertTrue(
+                    "Growing message must stay top-aligned without top clipping: expected ~$restingTopOffset, saw $offset",
+                    offset >= 0.dp && abs(offset.value - restingTopOffset.value) <= 2f,
+                )
+            }
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+            assertTrue(
+                "Expected intermediate growing height between $shortHeight and $tallHeight, saw $growHeights",
+                growHeights.any { it > shortHeight + 2.dp && it < tallHeight - 2.dp },
+            )
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     private fun undoSnackbar(threadId: String): ChatFeedbackSnackbar =

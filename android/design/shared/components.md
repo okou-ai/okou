@@ -574,8 +574,10 @@ custom case. Standard easing is `(0.2, 0, 0, 1)`, decelerating entry is
 
 Reverse from the current visible value. App-window resizing reflows directly.
 Animate an affected region's size when a user's action changes the layout.
-Use Compose size transitions for supporting-text height and panel substeps,
-anchoring the sheet bottom or centered panel as applicable. At zero animation
+Use Compose size transitions for supporting-text height, snackbars, and panel
+substeps: let the outer modal or host anchor the sheet bottom, centered dialog,
+or snackbar bottom while keeping animated content top-aligned inside its
+changing bounds. At zero animation
 scale, update directly and keep reading anchor, focus, tracking and static
 status. Indeterminate circular progress becomes a static three-quarter arc
 with the same bounds and accessibility status. Its default color is
@@ -673,10 +675,12 @@ accessibility semantics. In sheets and centered dialogs, align a heading
 without Back to the 16dp panel start inset. Keep a 48dp minimum header row
 height at each depth so a one-line heading and body keep their vertical
 alignment. When Back appears or disappears, move and fade the whole header
-row with the body. When both levels show Back, keep it stationary and
-transition the heading text. Keep the short-window full-screen Back visible
-during the transition. If the header must scroll with the content to keep
-controls reachable, replace the header and body in place.
+row with the body, clipping at the outer sheet or dialog surface rather than
+the 16dp start inset. When both levels show Back, keep it stationary and
+clip the transitioning heading text within its title slot beside Back. Keep
+the short-window full-screen Back visible during the transition. If the
+header must scroll with the content to keep controls reachable, replace the
+header and body in place.
 
 System Back from a child level runs the compact pop transition on completion;
 root-level Back delegates to native `ModalBottomSheet` or `Dialog` dismissal,
@@ -685,7 +689,12 @@ including native sheet predictive-back scaling on Android 14 and later.
 Replace same-level states or substeps in place without horizontal
 translation. This includes changes between equal depths and panels with a
 single level. For either kind of change, use `animateSize = true` to animate
-necessary height changes, anchored to the sheet bottom or the dialog center.
+necessary height changes: keep the inner header and body top-aligned while
+the outer `ModalBottomSheet` anchors the sheet bottom and `Dialog` centers
+the card. When `animateSize = true` without a pinned footer, let the outer
+animated container clip departing body content vertically instead of clipping
+it to the shorter target height on frame 1; keep body viewport clipping when
+a pinned footer, full-screen layout, or non-animated size snap is active.
 The full-screen panel keeps its window bounds. At zero animation scale,
 settle both content and height immediately.
 
