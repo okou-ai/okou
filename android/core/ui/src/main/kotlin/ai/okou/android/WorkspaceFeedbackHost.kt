@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.chat.label
 import ai.okou.android.core.ui.R
 import android.os.SystemClock
 import androidx.compose.animation.animateContentSize
