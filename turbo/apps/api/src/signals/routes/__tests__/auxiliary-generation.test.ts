@@ -381,7 +381,7 @@ describe("auxiliary generation outcomes", () => {
   );
 
   it(
-    "auxiliary-generation-001 titles a contextual Slack request using the native thread conversation",
+    "auxiliary-generation-001 titles a Slack reply from its visible text and screenshot only",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);
@@ -422,16 +422,29 @@ describe("auxiliary generation outcomes", () => {
 
       const threadTs = "1710000100.000100";
       const mentionTs = "1710000100.000200";
-      const earlierMessage =
-        "We audited the nightly billing pipeline across every regional ledger and compared each exported batch against settled payment settlements for the entire quarter. After verifying the staging join keys and replay logs, the issue is clear: The Atlas invoice export duplicates payment rows.";
-
+      mockSlackIdentityLookup(context, {
+        id: "U_OKOU_BOT",
+        team_id: installed.slackWorkspaceId,
+        real_name: "Okou",
+        profile: { display_name: "Okou" },
+      });
+      context.mocks.slack.conversations.history.mockResolvedValue({
+        ok: true,
+        messages: [
+          {
+            ts: "1710000000.000001",
+            user: colleagueSlackUserId,
+            text: "Build an interactive music box",
+          },
+        ],
+      });
       context.mocks.slack.conversations.replies.mockResolvedValue({
         ok: true,
         messages: [
           {
             ts: threadTs,
             user: colleagueSlackUserId,
-            text: earlierMessage,
+            text: "Review the Computers page",
           },
           {
             ts: mentionTs,
@@ -483,7 +496,7 @@ describe("auxiliary generation outcomes", () => {
       ]);
       expect(titleRequests).toStrictEqual([
         [
-          { text: expect.stringContaining(earlierMessage) },
+          { text: "[File: invoice.png]\n\n@Okou Please fix this" },
           {
             inlineData: {
               mimeType: "image/png",
@@ -492,14 +505,6 @@ describe("auxiliary generation outcomes", () => {
           },
         ],
       ]);
-      expect(titleRequests[0]?.[0]).toStrictEqual({
-        text: expect.stringContaining(
-          "You are currently running inside: Slack",
-        ),
-      });
-      expect(titleRequests[0]?.[0]).toStrictEqual({
-        text: expect.stringContaining("Please fix this"),
-      });
     },
   );
 
@@ -584,7 +589,11 @@ describe("auxiliary generation outcomes", () => {
           hasTextContent: true,
           userMessage: {
             version: 1,
-            parts: [{ type: "text", text: prompt }, ...uploads],
+            parts: [
+              { type: "additional_info", text: "Unrelated music box task" },
+              { type: "text", text: prompt },
+              ...uploads,
+            ],
           },
         },
         [201],
@@ -610,7 +619,8 @@ describe("auxiliary generation outcomes", () => {
       ["note.wav", "audio/wav"],
       ["demo.mp4", "video/mp4"],
     ] as const;
-    const prompt = "Review these attachments. ".repeat(8);
+    const prompt =
+      "Review these attachments. ".repeat(8) + "Focus on release risks.";
     const requests = await requestAttachmentTitle(prompt, [
       ["data.csv", "text/csv"],
       ...media,
@@ -618,7 +628,7 @@ describe("auxiliary generation outcomes", () => {
     ]);
     expect(requests).toStrictEqual([
       [
-        { text: expect.stringContaining(prompt.slice(0, 150)) },
+        { text: expect.stringContaining(prompt) },
         ...media.map(([filename, mimeType]) => {
           return {
             inlineData: {
@@ -637,7 +647,7 @@ describe("auxiliary generation outcomes", () => {
       ["recording.mp4", "video/mp4", Buffer.alloc(10 * 1024 * 1024 + 1)],
     ]);
     expect(requests).toStrictEqual([
-      [{ text: expect.stringContaining(prompt) }],
+      [{ text: `${prompt}\n\n[File: recording.mp4]` }],
     ]);
   });
 
@@ -782,9 +792,7 @@ describe("auxiliary generation outcomes", () => {
         }),
       );
     }
-    expect(capturedUserPrompt).toContain(
-      "Listen to the attached voice clips in order",
-    );
+    expect(capturedUserPrompt).toBe("[Voice message: 2 clips]");
     expect(capturedAudio).toStrictEqual(
       orderedClips.map((clip) => {
         return { mimeType: clip.mimeType, data: clip.base64 };

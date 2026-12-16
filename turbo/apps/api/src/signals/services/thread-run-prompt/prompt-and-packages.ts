@@ -37,10 +37,9 @@ import { now } from "../../../lib/time";
 
 export interface PreparedRunPrompt {
   readonly runContext: string;
-  readonly titleContext: string | undefined;
   readonly appendedSystemPrompt: string;
   readonly userPrompt: string;
-  readonly titlePrompt: string;
+  readonly estimatePrompt: string;
   readonly incompleteRequests: readonly string[];
   readonly userTimezone: string | undefined;
   readonly selectedImageModel: ImageModel | null;
@@ -392,10 +391,9 @@ export function createPromptAndPackageSignals(
     );
     return {
       runContext: prompts.runContext,
-      titleContext: prompts.titleContext,
       appendedSystemPrompt: prompts.systemPrompt,
       userPrompt: prompts.userPrompt,
-      titlePrompt: combined.userPromptVariables.message ?? "",
+      estimatePrompt: combined.userPromptVariables.message ?? "",
       incompleteRequests: continuation?.userRequests ?? [],
       // createUserPrompt already consumed this memoized member observation.
       userTimezone:
