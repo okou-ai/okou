@@ -773,10 +773,7 @@ internal fun WorkspaceFeedbackHost(
         ) {
             FeedbackLayout(
                 modifier =
-                    Modifier.animateContentSize(
-                            OkouMotion.ContentSize,
-                            alignment = Alignment.BottomCenter,
-                        )
+                    Modifier.animateContentSize(OkouMotion.ContentSize)
                         .padding(
                             start = feedbackStartPadding,
                             end = if (dismissible) 0.dp else feedbackEndPadding,
