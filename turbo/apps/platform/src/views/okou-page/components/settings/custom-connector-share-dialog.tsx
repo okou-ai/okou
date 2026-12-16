@@ -10,7 +10,7 @@ import {
 } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { LockKeyhole, Users, Eye, Pencil } from "lucide-react";
+import { LockKeyhole, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { currentOrgInfo$ } from "../../../../signals/auth.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
@@ -35,24 +35,16 @@ function useWorkspaceName() {
 
 export function AccessBadge({
   access,
-  roleOnly,
   onClick,
 }: {
   readonly access: Access;
-  readonly roleOnly?: boolean;
   readonly onClick: () => void;
 }) {
   const { t } = useTranslation();
   const org = useWorkspaceName();
   const isPrivate = access.mode === "private";
   const editor = access.mode === "editor";
-  const Icon = roleOnly
-    ? editor
-      ? Pencil
-      : Eye
-    : isPrivate
-      ? LockKeyhole
-      : Users;
+  const Icon = isPrivate ? LockKeyhole : Users;
   const role = editor
     ? t(($) => {
         return $.artifacts.people.canEdit;
@@ -60,12 +52,11 @@ export function AccessBadge({
     : t(($) => {
         return $.artifacts.people.canView;
       });
-  const audience = isPrivate
+  const label = isPrivate
     ? t(($) => {
         return $.artifacts.sharing.onlyMeOption;
       })
-    : org;
-  const label = roleOnly ? role : audience;
+    : `${org} · ${role}`;
   if (!access.owner) {
     return (
       <span
@@ -201,6 +192,7 @@ export function CustomConnectorShareDialog({
   const [operation, save] = useLoadableSet(saveCustomConnectorAccess$);
   const signal = useGet(pageSignal$);
   const saving = operation.state === "loading";
+  const changed = mode !== connector.access?.mode;
   const isPrivate = mode === "private";
   return (
     <Dialog
@@ -239,47 +231,49 @@ export function CustomConnectorShareDialog({
           disabled={saving}
           originalMode={connector.access?.mode}
         />
-        {isPrivate && connector.access?.mode !== "private" && (
+        {changed && isPrivate && (
           <p className="text-xs text-muted-foreground">
             {t(($) => {
               return $.connectors.custom.sharing.revoke;
             })}
           </p>
         )}
-        {operation.state === "hasError" && (
+        {changed && operation.state === "hasError" && (
           <p role="alert" className="text-sm text-destructive">
             {t(($) => {
               return $.connectors.custom.sharing.failed;
             })}
           </p>
         )}
-        <DialogFooter>
-          <Button
-            variant="outline"
-            disabled={saving}
-            onClick={() => {
-              return close();
-            }}
-          >
-            {t(($) => {
-              return $.connectors.actions.cancel;
-            })}
-          </Button>
-          <Button
-            disabled={saving || mode === connector.access?.mode}
-            onClick={() => {
-              detach(save(signal), Reason.DomCallback);
-            }}
-          >
-            {saving
-              ? t(($) => {
-                  return $.connectors.actions.savingEllipsis;
-                })
-              : t(($) => {
-                  return $.connectors.actions.save;
-                })}
-          </Button>
-        </DialogFooter>
+        {changed && (
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={saving}
+              onClick={() => {
+                return close();
+              }}
+            >
+              {t(($) => {
+                return $.connectors.actions.cancel;
+              })}
+            </Button>
+            <Button
+              disabled={saving}
+              onClick={() => {
+                detach(save(signal), Reason.DomCallback);
+              }}
+            >
+              {saving
+                ? t(($) => {
+                    return $.connectors.actions.savingEllipsis;
+                  })
+                : t(($) => {
+                    return $.connectors.actions.save;
+                  })}
+            </Button>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

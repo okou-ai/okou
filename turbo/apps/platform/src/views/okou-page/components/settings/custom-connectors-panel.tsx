@@ -246,9 +246,6 @@ function CustomConnectorRow({
             connected={hasAccounts}
             status={inventoryStatus}
           />
-          {access && access.mode !== "private" && (
-            <AccessBadge roleOnly access={access} onClick={share} />
-          )}
         </div>
       </div>
       {canEdit ? (

@@ -43,18 +43,23 @@ test("members can create and only Save commits a change from the access badge", 
     return respond(204);
   });
   await setupPage({ context, path, featureSwitches });
-  const badge = await findFastControl("button", "Can edit");
-  expect(badge).not.toHaveTextContent("Can edit");
-  const audience = await findFastControl("button", "Default Org");
+  const audience = await findFastControl("button", "Default Org · Can edit");
   expect(audience).not.toHaveTextContent("Default Org");
+  expect(screen.queryByLabelText("Can edit")).toBeNull();
   click(audience);
-  const initial = await screen.findByRole("dialog");
-  click(await findFastControl("button", "Cancel", initial));
-  await waitFor(() => {
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-  click(badge);
   const dialog = await screen.findByRole("dialog");
+  const controls = within(dialog);
+  expect(controls.queryByText("Save")).toBeNull();
+  expect(controls.queryByText("Cancel")).toBeNull();
+  const role = controls.getByRole("combobox", { name: "Workspace" });
+  click(role);
+  click(screen.getByRole("option", { name: "Can view" }));
+  await findFastControl("button", "Save", dialog);
+  await findFastControl("button", "Cancel", dialog);
+  click(role);
+  click(screen.getByRole("option", { name: "Can edit" }));
+  expect(controls.queryByText("Save")).toBeNull();
+  expect(controls.queryByText("Cancel")).toBeNull();
   click(within(dialog).getByRole("combobox", { name: "Access" }));
   click(screen.getByRole("option", { name: "Only me" }));
   click(await findFastControl("button", "Cancel", dialog));
@@ -89,7 +94,7 @@ test("shared editors can edit but cannot delete or change access", async () => {
   expect(queryAllByRoleFast("menuitem")).toHaveLength(1);
 });
 
-test("viewers see status icons without sharing controls or a management menu", async () => {
+test("viewers see one status icon without sharing controls or a management menu", async () => {
   mockCustomConnectorStory(context, [
     {
       connector: {
@@ -99,7 +104,7 @@ test("viewers see status icons without sharing controls or a management menu", a
     },
   ]);
   await setupPage({ context, path, featureSwitches });
-  const badge = await screen.findByRole("img", { name: "Can view" });
+  const badge = await screen.findByRole("img", { name: / · Can view$/ });
   expect(screen.queryByLabelText("More options")).toBeNull();
   click(badge);
   expect(screen.queryByRole("dialog")).toBeNull();
