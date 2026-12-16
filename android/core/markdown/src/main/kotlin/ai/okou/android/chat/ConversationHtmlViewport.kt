@@ -67,8 +67,12 @@ class HtmlCard(initialHeight: Int) {
 
 class MarkdownHtmlPreviewHost(
     val heights: LruCache<HtmlSizeKey, Int> = LruCache(128),
-    val start: () -> CompletableDeferred<Boolean>,
-)
+    start: () -> CompletableDeferred<Boolean>,
+) {
+    private val started by lazy(LazyThreadSafetyMode.NONE, start)
+
+    fun start(): CompletableDeferred<Boolean> = started
+}
 
 /** One scrollable HTML preview host. Each AndroidView still owns and destroys its own WebView. */
 class ConversationHtmlViewport(

@@ -34,12 +34,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -291,11 +293,15 @@ class ArtifactMarkdownHtmlPreviewTest {
         val width = mutableStateOf(240.dp)
         val current = mutableStateOf(first.first)
         val startup = CompletableDeferred<Boolean>()
+        var starts = 0
         compose.setContent {
             OkouTheme(dark = false) {
                 val density = LocalDensity.current
                 val host = remember {
-                    MarkdownHtmlPreviewHost { startup }
+                    MarkdownHtmlPreviewHost {
+                        starts++
+                        startup
+                    }
                         .also {
                             with(density) {
                                 it.heights.put(
@@ -344,9 +350,11 @@ class ArtifactMarkdownHtmlPreviewTest {
         compose.runOnIdle { width.value = 240.dp }
         slot.assertHeightIsEqualTo(132.dp)
 
-        // A different document revision uses its own height scope and does not collide.
+        // A different document revision uses its own height scope and does not collide, while
+        // reusing the workspace host's single memoized WebView startup across remounts/pages.
         compose.runOnIdle { current.value = second.first }
         slot.assertHeightIsEqualTo(96.dp)
+        compose.runOnIdle { assertEquals(1, starts) }
 
         // Unsent local drafts (inlineImages = false) render only as code cards even when enabled.
         compose.runOnIdle { current.value = draft.first }
@@ -553,6 +561,79 @@ class ArtifactMarkdownHtmlPreviewTest {
             }
         }
         compose.onNodeWithText("Tail").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun fallbackHtmlPreviewRestoresFullCodeFocusOnReturn() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val previous = api.commandResponse
+            val longExternalHtml = buildString {
+                appendLine("```html-preview")
+                appendLine("""<img src="https://example.invalid/tracker.png">""")
+                repeat(20) { index -> appendLine("<p>Line $index</p>") }
+                append("```")
+            }
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                    MockResponse().setBody(longExternalHtml)
+                } else previous(request)
+            }
+            val model = compose.runOnUiThread {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.runOnUiThread {
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.summary.id)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+            val page = ArtifactPageState()
+            val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
+            val viewCodeLabel = compose.activity.getString(R.string.conversation_code_view)
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides true,
+                        LocalMarkdownHtmlPreview provides host,
+                    ) {
+                        val saveLauncher = rememberArtifactSaveLauncher(model, page)
+                        ArtifactSelectionPreview(
+                            model = model,
+                            page = page,
+                            selectedId = fixture.summary.id,
+                            wide = false,
+                            saveLauncher = saveLauncher,
+                            onBack = {},
+                            backLabel = R.string.back,
+                        )
+                    }
+                }
+            }
+            compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
+            compose.onNodeWithText(viewCodeLabel).performClick()
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.previewStore.documentOverlay is ArtifactDocumentOverlay.FullCode
+            }
+            compose.runOnUiThread { model.previewStore.closeDocumentOverlay() }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.previewStore.documentOverlay == null &&
+                    model.previewStore.documentReturn == null
+            }
+            compose.onNodeWithText(viewCodeLabel).assertIsFocused()
+        }
     }
 }
 

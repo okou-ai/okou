@@ -251,7 +251,7 @@ internal fun ArtifactPreview(
                 ConversationHtmlViewport(
                     isScrolling = { position.isScrollInProgress || latestPaging.value },
                     heights = htmlPreviewHost.heights,
-                    start = htmlPreviewHost.start,
+                    start = htmlPreviewHost::start,
                 )
             }
         } else null

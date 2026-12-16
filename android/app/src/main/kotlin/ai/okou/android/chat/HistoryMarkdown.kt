@@ -362,17 +362,15 @@ private fun RestoreMarkdownFocus(
                 onRestoreLinkReply?.invoke()
         }
     }
-    val htmlPreviewActive = LocalHtmlViewport.current != null
     val returningCode =
         code?.reader?.returning?.target?.takeIf {
             it.messageId == code.messageId && it.bodyIndex == code.index
         }
     if (code != null && returningCode != null) {
-        LaunchedEffect(returningCode, blocks, htmlPreviewActive) {
+        LaunchedEffect(returningCode, blocks) {
             val restored = blocks.codeAt(returningCode.path)
             if (
                 restored == null ||
-                    (restored.htmlPreview && htmlPreviewActive) ||
                     restored.source.lineCount <= ConversationCodePreviewLines ||
                     code.reader.open == null
             ) {
