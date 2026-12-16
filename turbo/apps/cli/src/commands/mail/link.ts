@@ -39,7 +39,7 @@ Examples:
   okou mail link <outlook-message-id> --provider outlook
 
 Notes:
-  - For Gmail listed with okou transport in okou mcp list, use okou mcp list-tools gmail and okou mcp call gmail for draft operations. Use the same draft and review link. Never use raw HTTP or gwscli with this route.
+  - Check okou mcp list --json for built-in Gmail on this account. If listed, use okou mcp list-tools builtin:gmail and okou mcp call builtin:gmail <tool> for draft operations. Add --server <id> when multiple servers are listed. Reuse the draft and review link. Never switch to HTTP or gwscli after an MCP denial.
   - Gmail HTTP accounts only: use the Gmail skill and GMAIL_TOKEN. Read GET /gmail/v1/users/me/settings/sendAs before composing. Match From or use the default. Append its HTML signature exactly once with a readable plain-text equivalent. Use multipart/alternative, HTML paragraphs and one logical line per plain-text paragraph. Use RFC822 media upload for attachments. Revise via PUT on the same draft.
   - Outlook: use outlook-mail (OUTLOOK_MAIL_TOKEN), never microsoft-365. Send X-Okou-Connector-Intent: outlook-mail and Prefer: IdType="ImmutableId" on every Graph v1.0 request. Create via /me/messages or createReply/createReplyAll, then PATCH the same draft. Use HTML paragraphs. Attachments under 3 MB use /attachments, larger ones use upload sessions. Never import Gmail signatures.
   - Web chat users send their own email. Never send directly, including via batch requests. A 202 response does not prove delivery.

@@ -1,7 +1,6 @@
 import {
   mcpEndpointFirewallBase,
   serviceServers,
-  onlyServiceRoutes,
 } from "../connector-catalog/artifacts/mcp-endpoint";
 import { createHash } from "node:crypto";
 import type { CatalogValidationConnector } from "../connector-catalog/artifacts/v5";
@@ -100,12 +99,11 @@ export function projectRunnerConnectorFirewall(
     const server = services.get(api.base);
     if (!server) continue;
     if (server.toolPermissions) api.mcpEndpoint = server.endpoint;
-    // An HTTP fallback must not preempt MCP protocol admission.
-    if (!onlyServiceRoutes(connector.mcp)) {
-      api.permissions = [
-        { name: "service:" + api.base, rules: ["POST /", "GET /", "DELETE /"] },
-      ];
-    }
+    // HTTP fallback grants can outlive the last HTTP API in a catalog.
+    // Match the MCP transport separately even on MCP-only connectors.
+    api.permissions = [
+      { name: "service:" + api.base, rules: ["POST /", "GET /", "DELETE /"] },
+    ];
   }
   const placeholders = { ...projected.placeholders };
   for (const name of extractSecretNamesFromApis(firewall.apis)) {

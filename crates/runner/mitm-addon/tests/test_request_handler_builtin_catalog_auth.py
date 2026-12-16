@@ -414,13 +414,17 @@ async def test_tool_permission_checks_the_actual_message_on_every_request(
         "firewalls": [{"kind": "builtin", "name": _BUILTIN, "sourceId": _SOURCE_ID}],
         "connectorRuntimeTargets": [{"kind": "builtin", "connectorSlug": _BUILTIN}],
         "connectorRoutingVariables": {f"builtin:{_BUILTIN}": {}},
-        "networkPolicies": {},
+        # A fallback saved while the connector exposed HTTP must not block MCP.
+        "networkPolicies": {
+            _BUILTIN: {"allow": [], "deny": [], "ask": [], "unknownPolicy": "deny"}
+        },
     }
     write_multi_sandbox_registry(registry_path, {_CLIENT_IP: sandbox})
     firewall = _firewall(_BUILTIN, oauth=True)
     api = firewall["apis"][0]
     api.pop("id")
     api["mcpEndpoint"] = _BASE
+    api["permissions"] = [{"name": f"service:{_BASE}", "rules": ["POST /", "GET /", "DELETE /"]}]
     write_catalog_cache(
         cache_path, digest="sha256:" + "a" * 64, version="protected", firewalls={_BUILTIN: firewall}
     )

@@ -555,6 +555,21 @@ describe("Catalog v5", () => {
     });
     expect(serviceServers(serviceOnly.mcp)).toHaveLength(2);
     expect(serviceOnly.permissionSummary.hasPermissions).toBe(false);
+    // A member may still have an HTTP fallback override after a catalog switch.
+    for (const storedEntry of [serviceOnly, prepare(entry)]) {
+      const mcpOnly = projectRunnerConnectorFirewall({
+        ...storedEntry,
+        slug: entry.slug,
+      });
+      for (const { endpoint } of serviceServers(storedEntry.mcp)) {
+        for (const method of ["GET", "POST", "DELETE"]) {
+          expect(
+            matchFirewallRequestDecision([mcpOnly], method, endpoint, policies)
+              .kind,
+          ).toBe("allow");
+        }
+      }
+    }
   });
 
   it("rejects duplicate server identities, conflicting defaults and malformed permissions", () => {
