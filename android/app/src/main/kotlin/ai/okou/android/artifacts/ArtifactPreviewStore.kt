@@ -243,9 +243,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     selectedEvicted += id
                 } else {
                     activeIterator.remove()
-                    for (slot in slots) {
-                        if (id != slot.selectedId) slot.adjacentIds.remove(id)
-                    }
+                    for (slot in slots) slot.adjacentIds.remove(id)
                 }
             }
         }
@@ -406,13 +404,16 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 }
             }
             if (
-                existing.state.problem != null && visitFor(slot)?.edge != ArtifactPreviewEdge.Denied
+                existing.state.problem != null &&
+                    existing.state.problem != ArtifactProblem.Unsupported &&
+                    visitFor(slot)?.edge != ArtifactPreviewEdge.Denied
             ) {
                 if (existing.state.content == null && existing.state.item == null && item != null) {
                     activePreviews[id] =
                         (activePreviews[id] ?: existing).copy(
                             state = existing.state.copy(item = item),
                         )
+                    previewObservers.sync(id)
                 }
                 readPreview(id, refresh = true)
             }
@@ -1145,8 +1146,12 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (cleared) return
         val record = activePreviews[id] ?: return
         if ((record.state.content as? ArtifactContent.Pdf)?.source === file) {
+            val readStartedAt =
+                record.state.readStartedAt.takeIf { previewJobs[id]?.isActive == true }
             activePreviews[id] =
-                record.copy(state = record.state.copy(content = null, readStartedAt = null))
+                record.copy(
+                    state = record.state.copy(content = null, readStartedAt = readStartedAt),
+                )
             previewObservers.sync(id)
         }
     }

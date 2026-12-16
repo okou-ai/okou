@@ -16,7 +16,6 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.updateFocusOutline
@@ -287,11 +286,7 @@ internal fun ImageViewerPage(
             focusOnCondition = unavailable,
         )
     val waiting = !adjacent && image == null && problem == null
-    val readStartedAt =
-        retainLivePageContent(
-            LocalDestinationInteractive.current || preview != null,
-            preview?.readStartedAt.takeIf { waiting },
-        )
+    val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
     val loading =
         when {
             chrome.startupLoading != null -> waiting && chrome.startupLoading

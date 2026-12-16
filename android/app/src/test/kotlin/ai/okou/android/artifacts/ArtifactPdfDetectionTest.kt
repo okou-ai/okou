@@ -14,6 +14,9 @@ import ai.okou.android.testImageContext
 import android.net.Uri
 import androidx.lifecycle.ViewModelStore
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1247,6 +1250,66 @@ class ArtifactPdfDetectionTest {
         } finally {
             owners.clear()
             localPdf.delete()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun refreshingUnpinnedPdfPreservesReadStartedAtWhenPreviousFileReleases() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        val refreshStarted = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                val pdfId = "10000000-1000-4000-8000-000000000098"
+                val gateRefresh = AtomicBoolean(false)
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/artifacts/catalog/$pdfId" -> {
+                            if (gateRefresh.get()) {
+                                refreshStarted.countDown()
+                                check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                            }
+                            jsonResponse(
+                                """{"id":"$pdfId","title":"Refresh PDF","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-pdf-refresh","filename":"refresh.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/refresh.pdf")}","previewImageUrl":null}}""",
+                            )
+                        }
+                        "/artifact-bytes/refresh.pdf" -> MockResponse().setBody("%PDF-1.7 refresh")
+                        else -> previous(request)
+                    }
+                }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                model.select(pdfId, ArtifactItem(pdfId, "Refresh PDF", ArtifactKind.Pdf, null))
+                val firstSource = model.awaitPdfSource(pdfId)
+                val viewerPin = checkNotNull(firstSource.pin())
+                try {
+                    gateRefresh.set(true)
+                    model.previewStore.refreshActivePreviews()
+                    runCurrent()
+                    assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
+                } finally {
+                    viewerPin.close()
+                }
+                runCurrent()
+
+                val inFlight = model.observePreview(pdfId).first { it?.content == null }
+                assertNull(inFlight?.content)
+                assertNotNull(inFlight?.readStartedAt)
+
+                releaseRefresh.countDown()
+                val reloadedSource = model.awaitPdfSource(pdfId)
+                assertNotSame(firstSource, reloadedSource)
+            }
+        } finally {
+            releaseRefresh.countDown()
+            owners.clear()
             Dispatchers.resetMain()
         }
     }

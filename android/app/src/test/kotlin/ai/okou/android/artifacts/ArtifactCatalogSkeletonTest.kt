@@ -13,12 +13,14 @@ import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.state.ArtifactPageState
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
@@ -35,9 +37,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
+import kotlin.time.TimeMark
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -272,5 +276,116 @@ class ArtifactCatalogSkeletonTest {
             videoGate.countDown()
             owners.clear()
         }
+    }
+
+    @Test
+    fun loadingPdfViewerKeepsSkeletonAcrossExitWhenPreviewClears() {
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val model =
+                    ArtifactCatalogModel(api.service.artifacts) {
+                        throw AssertionError("Unexpected session failure", it)
+                    }
+                owners.put("catalog", model)
+                val clock = TestTimeSource()
+                var interactive by mutableStateOf(true)
+                var preview by
+                    mutableStateOf<ArtifactPreviewState?>(
+                        ArtifactPreviewState("pdf-1", item = null, readStartedAt = clock.markNow()),
+                    )
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                            PdfViewerPage(
+                                source = ViewerMediaSource.Artifact(preview, model),
+                                description = "Spec PDF",
+                                modifier = Modifier.fillMaxSize(),
+                                active = true,
+                            )
+                        }
+                    }
+                }
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertIsDisplayed()
+
+                compose.runOnIdle {
+                    interactive = false
+                    preview = null
+                }
+                compose
+                    .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+                    .assertExists()
+
+                compose.runOnIdle {
+                    preview =
+                        ArtifactPreviewState(
+                            "pdf-1",
+                            item = ArtifactItem("pdf-1", "Spec PDF", ArtifactKind.Pdf, null),
+                        )
+                }
+                compose
+                    .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+                    .assertExists()
+
+                compose.runOnIdle {
+                    preview =
+                        ArtifactPreviewState("pdf-1", item = null, problem = ArtifactProblem.Denied)
+                }
+                compose
+                    .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+                    .assertDoesNotExist()
+            }
+        } finally {
+            owners.clear()
+        }
+    }
+
+    @Test
+    fun retainedPreviewReadStartHandlesExitSyntheticFallbackAndRevocation() {
+        val clock = TestTimeSource()
+        val initialMark = clock.markNow()
+        val refreshMark = clock.markNow()
+        var interactive by mutableStateOf(true)
+        var waiting by mutableStateOf(false)
+        var preview by
+            mutableStateOf<ArtifactPreviewState?>(
+                ArtifactPreviewState(
+                    "doc-1",
+                    item = null,
+                    content = ArtifactContent.Text("Loaded"),
+                    readStartedAt = initialMark,
+                ),
+            )
+        var observed: TimeMark? = initialMark
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                observed = rememberRetainedPreviewReadStart(preview, waiting)
+            }
+        }
+        compose.runOnIdle { assertNull(observed) }
+
+        // Revoking an inactive loaded preview does not synthesize a loading read start.
+        compose.runOnIdle {
+            interactive = false
+            waiting = true
+            preview = null
+        }
+        compose.runOnIdle { assertNull(observed) }
+
+        // A new read start while inactive updates immediately and survives a synthetic fallback.
+        compose.runOnIdle {
+            preview = ArtifactPreviewState("doc-1", item = null, readStartedAt = refreshMark)
+        }
+        compose.runOnIdle { assertSame(refreshMark, observed) }
+        compose.runOnIdle { preview = ArtifactPreviewState("doc-1", item = null) }
+        compose.runOnIdle { assertSame(refreshMark, observed) }
+
+        // Leaving the waiting state clears the retained start immediately even while inactive.
+        compose.runOnIdle {
+            waiting = false
+            preview = ArtifactPreviewState("doc-1", item = null, problem = ArtifactProblem.Denied)
+        }
+        compose.runOnIdle { assertNull(observed) }
     }
 }

@@ -108,8 +108,13 @@ internal fun ArtifactDetailPane(
                 currentPreview?.problem == null
         ) {
             key(selectedId) {
+                val readStartedAt =
+                    rememberRetainedPreviewReadStart(
+                        currentPreview,
+                        currentPreview?.content.awaitsViewerPresentation(),
+                    )
                 rememberContentPresentationSkeleton(
-                    currentPreview?.readStartedAt,
+                    readStartedAt,
                     preparing = model == null,
                 )
             }
@@ -208,6 +213,22 @@ internal fun ArtifactDetailPane(
         WorkspaceDetailEmptyPlaceholder(R.string.artifact_select_prompt, modifier)
     }
 }
+
+private fun ArtifactContent?.awaitsViewerPresentation(): Boolean =
+    when (this) {
+        null,
+        is ArtifactContent.PreparedImage,
+        is ArtifactContent.OriginalImage,
+        ArtifactContent.PreparedPdf,
+        ArtifactContent.LocalPdf,
+        is ArtifactContent.Pdf,
+        is ArtifactContent.HostedPresentation -> true
+        is ArtifactContent.Media -> video
+        is ArtifactContent.Text,
+        is ArtifactContent.Image,
+        is ArtifactContent.WebsiteCover,
+        ArtifactContent.Unsupported -> false
+    }
 
 /** Register with the route so a document result can arrive after a preview closes. */
 @Composable

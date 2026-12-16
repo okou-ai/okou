@@ -1,14 +1,12 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemAnimationScale
-import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import androidx.annotation.OptIn
@@ -155,11 +153,7 @@ internal fun VideoViewerPage(
     val adjacent = !active
     val showEarlySkeleton = remember { adjacent }
     val waitingForMetadata = !adjacent && !hasPlayableSource && failureLabel == null
-    val readStartedAt =
-        retainLivePageContent(
-            LocalDestinationInteractive.current || preview != null,
-            preview?.readStartedAt.takeIf { waitingForMetadata },
-        )
+    val readStartedAt = rememberRetainedPreviewReadStart(preview, waitingForMetadata)
     val metadataLoading =
         when {
             chrome.startupLoading != null -> waitingForMetadata && chrome.startupLoading

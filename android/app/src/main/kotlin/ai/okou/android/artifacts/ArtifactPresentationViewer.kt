@@ -141,9 +141,8 @@ internal fun PresentationViewerPage(
     var documentVisible by remember(documentUrl) { mutableStateOf(false) }
     val waitingForDocument = documentUrl != null && !documentVisible
     val waiting = problem == null && (content == null || waitingForDocument)
-    val waited =
-        chrome.startupLoading
-            ?: rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
+    val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
+    val waited = chrome.startupLoading ?: rememberContentReadSkeleton(readStartedAt)
     var preparedNeighbor by remember { mutableStateOf(!active) }
     LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading = waiting && (!active || preparedNeighbor || waited)

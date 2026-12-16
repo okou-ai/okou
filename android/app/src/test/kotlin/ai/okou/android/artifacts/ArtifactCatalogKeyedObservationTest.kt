@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -2533,6 +2534,80 @@ class ArtifactCatalogKeyedObservationTest {
                 }
             } finally {
                 releaseSlow.countDown()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun selectSameInSlotSyncsItemWhileInactiveAndSkipsRefetchForUnsupported() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val oversizedDetails = AtomicInteger()
+                    api.commandResponse = { request ->
+                        when (checkNotNull(request.requestUrl).encodedPath) {
+                            "/api/artifacts/catalog/art-missing" ->
+                                MockResponse().setResponseCode(404)
+                            "/api/artifacts/catalog/art-oversized" -> {
+                                oversizedDetails.incrementAndGet()
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-oversized",
+                                        title = "Oversized File",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-oversized.md")
+                                                .toString(),
+                                    ),
+                                )
+                            }
+                            "/artifact-bytes/art-oversized.md" ->
+                                MockResponse().setBody("a".repeat(MAX_TEXT_BYTES.toInt() + 1))
+                            else -> null
+                        }
+                    }
+
+                    val model =
+                        ArtifactCatalogModel(api.service.artifacts) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+                    model.setActive(true, showCatalog = false)
+
+                    model.select("art-missing", sourceChatId = CHAT_PERSONAL)
+                    val missing =
+                        model.observePreview("art-missing").first {
+                            it?.problem == ArtifactProblem.Missing
+                        }
+                    assertNull(missing?.item)
+
+                    model.setActive(false)
+                    val hydratedItem =
+                        ArtifactItem("art-missing", "Missing Doc", ArtifactKind.File, null)
+                    model.select("art-missing", item = hydratedItem, sourceChatId = CHAT_PERSONAL)
+                    assertEquals(hydratedItem, model.observePreview("art-missing").value?.item)
+
+                    model.setActive(true, showCatalog = false)
+                    model.select("art-oversized", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-oversized").first {
+                        it?.problem == ArtifactProblem.Unsupported
+                    }
+                    val callsAfterUnsupported = oversizedDetails.get()
+
+                    model.select("art-oversized", sourceChatId = CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(callsAfterUnsupported, oversizedDetails.get())
+                    assertEquals(
+                        ArtifactProblem.Unsupported,
+                        model.observePreview("art-oversized").value?.problem,
+                    )
+                    model.setActive(false)
+                }
+            } finally {
                 owners.clear()
                 Dispatchers.resetMain()
             }
