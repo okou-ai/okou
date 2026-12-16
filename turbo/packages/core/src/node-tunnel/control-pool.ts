@@ -6,6 +6,7 @@ interface Control {
   readonly ticket: string;
   readonly ticketExp: number;
 }
+type Open = (owner: AbortSignal, existing?: Control) => Promise<Control>;
 interface Entry {
   readonly owner: AbortController;
   users: number;
@@ -47,17 +48,25 @@ export function createControlPool(now: () => number) {
     entry.refreshing = false;
     return control;
   }
+  function refresh(id: string, entry: Entry, open: Open) {
+    if (
+      !entry.refreshing &&
+      entry.active &&
+      entry.active.ticketExp * 1000 - now() <= 30_000
+    ) {
+      const active = entry.active;
+      entry.refreshing = true;
+      entry.ready = connect(id, entry, open(entry.owner.signal, active));
+    }
+    return entry.ready;
+  }
   return {
     close() {
       for (const [id, entry] of entries) {
         drop(id, entry);
       }
     },
-    async acquire(
-      id: string,
-      signal: AbortSignal,
-      open: (owner: AbortSignal, existing?: Control) => Promise<Control>,
-    ) {
+    async acquire(id: string, signal: AbortSignal, open: Open) {
       signal.throwIfAborted();
       let current = entries.get(id);
       if (!current) {
@@ -65,18 +74,6 @@ export function createControlPool(now: () => number) {
         current = { owner, users: 0, ready: open(owner.signal) };
         entries.set(id, current);
         current.ready = connect(id, current, current.ready);
-      } else if (
-        !current.refreshing &&
-        current.active &&
-        current.active.ticketExp * 1000 - now() <= 30_000
-      ) {
-        const active = current.active;
-        current.refreshing = true;
-        current.ready = connect(
-          id,
-          current,
-          open(current.owner.signal, active),
-        );
       }
       const entry = current;
       entry.users++;
@@ -92,14 +89,25 @@ export function createControlPool(now: () => number) {
         }
       }
       signal.addEventListener("abort", release, { once: true });
-      const [ready] = await Promise.allSettled([entry.ready]);
+      const [ready] = await Promise.allSettled([refresh(id, entry, open)]);
       if (ready.status === "rejected") {
         release();
         throw ready.reason;
       }
       signal.throwIfAborted();
       entry.owner.signal.throwIfAborted();
-      return { ...ready.value, release };
+      return {
+        ...ready.value,
+        release,
+        // A long-running desktop may open a new clipboard stream after
+        // its original admission ticket expires. Never redial for a side stream.
+        async ensureFresh() {
+          if (released) throw new Error("Control lease released");
+          await refresh(id, entry, open);
+          entry.owner.signal.throwIfAborted();
+          signal.throwIfAborted();
+        },
+      };
     },
   };
 }

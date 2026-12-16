@@ -49,6 +49,7 @@ export const pairBrowserStream$ = command(
             session,
             stream,
             direct,
+            ensureFresh: lease.ensureFresh,
             close() {
               stream.reset("cancelled", "Interactive stream closed");
               release();

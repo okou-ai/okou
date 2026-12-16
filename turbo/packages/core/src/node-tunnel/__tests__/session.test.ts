@@ -169,26 +169,26 @@ describe("Control session ownership", () => {
       }),
     ).rejects.toThrow("denied");
     const session = await start(fakeNode());
-    const first = await pool.acquire(NODE_ID, signal, async () => {
-      return { session, direct: true, ticket: "first", ticketExp: 100 };
-    });
-    time = 75000;
     let refreshes = 0;
-    const refresh = () => {
-      return pool.acquire(NODE_ID, signal, async (_, active) => {
-        if (!active) throw new Error("Unexpected dial");
+    const first = await pool.acquire(NODE_ID, signal, async (_, active) => {
+      if (active) {
         refreshes++;
         await active.session.reauth("second");
         return { ...active, ticket: "second", ticketExp: 500 };
-      });
-    };
-    const leases = await Promise.all([refresh(), refresh()]);
+      }
+      return { session, direct: true, ticket: "first", ticketExp: 100 };
+    });
+    time = 75000;
+    const [, sibling] = await Promise.all([
+      first.ensureFresh(),
+      pool.acquire(NODE_ID, signal, async () => {
+        throw new Error("Duplicate refresh");
+      }),
+    ]);
     expect(refreshes).toBe(1);
     first.release();
-    for (const lease of leases) {
-      expect(lease.ticket).toBe("second");
-      lease.release();
-    }
+    expect(sibling.ticket).toBe("second");
+    sibling.release();
     await session.closed;
   });
 });

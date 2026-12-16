@@ -79,6 +79,7 @@ const nodeTunnelPipeGrantSchema = object({
   exp: number().int().positive(),
   clientSig: pipeTokenSchema,
   rtcSocket: string().min(1).optional(),
+  directOnly: literal(true).optional(),
   webRtcToken: string().min(1).optional(),
   rtcChannels: object({
     offer: string().min(1),

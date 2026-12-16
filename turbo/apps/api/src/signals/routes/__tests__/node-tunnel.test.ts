@@ -262,6 +262,8 @@ describe("node tunnel routes", () => {
         "node.tunnel.v2",
         "node.resources.v1",
         "node.service.v1",
+        "node.webrtc.v1",
+        "node.webrtc.trickle.v1",
         "node.screen.v2",
         "node.terminal.v1",
       ],
@@ -321,11 +323,12 @@ describe("node tunnel routes", () => {
       nodeTunnelApi.createTicket({
         headers,
         body,
-        query: { service: "control", wake: "resources" },
+        query: { service: "control", wake: "resources", rtcSocket: "1" },
       }),
       [200],
     );
     expect(issued.body.service).toBe("control");
+    expect(issued.body.grant?.directOnly).toBeTruthy();
     expect(decodeSegment(issued.body.ticket.split(".")[1])).toMatchObject({
       scope: ["svc:control"],
       operations: ["meta", "fs", "resources", "terminal", "desktop"],
@@ -340,7 +343,10 @@ describe("node tunnel routes", () => {
       [200],
     );
     expect(events).toStrictEqual([
-      expect.objectContaining({ name: "pipeWake" }),
+      expect.objectContaining({
+        name: "pipeWake",
+        data: expect.objectContaining({ directOnly: true, direct: true }),
+      }),
       expect.objectContaining({
         name: "pairStream",
         data: {

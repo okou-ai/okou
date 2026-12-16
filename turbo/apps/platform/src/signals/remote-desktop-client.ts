@@ -217,6 +217,7 @@ type DesktopOptions = (
   | {
       readonly paired: Awaited<ReturnType<typeof openBrowserService>> & {
         close(): void;
+        ensureFresh(): Promise<void>;
       };
     }
 ) & {
@@ -297,6 +298,8 @@ export async function runDesktopClient(
           {
             session,
             pairingKey: options.pairingKey,
+            ensureFresh:
+              "paired" in options ? options.paired.ensureFresh : undefined,
             canvas,
             input,
             ...events,

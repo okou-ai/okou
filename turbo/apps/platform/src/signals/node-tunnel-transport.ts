@@ -209,7 +209,10 @@ export const openTunnel$ = command(
             get(apiClient$)(nodeTunnelContract).createPipe({
               query: {
                 service: options.control ? "control" : undefined,
-                rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+                rtcSocket:
+                  !options.control && globalThis.RTCPeerConnection
+                    ? "1"
+                    : undefined,
                 rtcSession,
               },
               body: { connectionId, services: options.services },
@@ -400,12 +403,11 @@ export const acquireControl$ = command(
       "svc:resources",
     ];
     const api = get(apiClient$)(nodeTunnelContract);
-    const signaling = get(rtcSignaling$);
+
     const lease = await get(controlPool$).acquire(
       connectionId,
       signal,
       async (owner, existing) => {
-        using rtc = existing ? undefined : prepareTrickle(signaling, owner);
         const issued = await accept(
           api.createTicket({
             body: { connectionId, services },
@@ -413,7 +415,6 @@ export const acquireControl$ = command(
               service: "control",
               wake: existing ? undefined : "resources",
               rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
-              rtcSession: rtc?.session,
             },
             fetchOptions: { signal: owner },
           }),
@@ -442,7 +443,6 @@ export const acquireControl$ = command(
           {
             control: true,
             services,
-            rtc,
             onStage(stage) {
               if (stage === "relay") {
                 direct = false;

@@ -723,7 +723,13 @@ async function signaling(
     connectionGeneration: access.connectionGeneration,
   };
   if (enabled && access.rendezvous && socket) {
-    return { directSocket: nodeSignalUrl(host, grant.pipeId, grant.exp) };
+    // Older viewers expect a waiting relay. A grouped browser requests
+    // a fresh relay wake only if the prepared offer fails.
+    return {
+      directSocket: nodeSignalUrl(host, grant.pipeId, grant.exp),
+      directOnly:
+        access.service === "control" ? { directOnly: true as const } : {},
+    };
   }
   if (enabled && !access.rendezvous && session) {
     return {
@@ -800,11 +806,16 @@ const wakePipe$ = command(
       connectionGeneration: access.connectionGeneration,
     };
     signal.throwIfAborted();
-    const { directSocket, rtc } = await signaling(access, grant, auth, {
-      enabled: supportsTrickle(access, delegated),
-      socket: rtcSocket,
-      session: rtcSession,
-    });
+    const { directSocket, rtc, directOnly } = await signaling(
+      access,
+      grant,
+      auth,
+      {
+        enabled: supportsTrickle(access, delegated),
+        socket: rtcSocket,
+        session: rtcSession,
+      },
+    );
     signal.throwIfAborted();
     const relayUrl = pipeRelayUrl();
     const wake = {
@@ -821,7 +832,7 @@ const wakePipe$ = command(
     const published = access.rendezvous
       ? await nodeRequest(target, signal, {
           name: "pipeWake",
-          data: { ...wake, direct: !!directSocket },
+          data: { ...wake, ...directOnly, direct: !!directSocket },
         })
       : await publishComputerUsePipeWake(
           { ...target, userId: access.ownerId, orgId: auth.orgId },
@@ -850,6 +861,7 @@ const wakePipe$ = command(
         port: grant.port,
         exp: grant.exp,
         clientSig: grant.clientSig,
+        ...directOnly,
         ...(directSocket ? { rtcSocket: directSocket } : {}),
         ...(rtc
           ? { webRtcToken: rtc.client, rtcChannels: rtc.rtcChannels }
