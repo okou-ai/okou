@@ -38,6 +38,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -656,7 +657,11 @@ class BrowserUserActionCardTest {
         BrowserUserActionFixture().use { api ->
             api.response = browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
             api.composer.disconnectSend = true
-            render(api, changes) { BrowserUserActionCard(browserInputRequest) }
+            var model: BrowserUserActionModel? = null
+            render(api, changes) {
+                model = checkNotNull(LocalConversationActionCards.current?.browserUserActions)
+                BrowserUserActionCard(browserInputRequest)
+            }
             compose.waitUntilAtLeastOneExists(hasText("Input applied"), 5_000)
             compose.onNodeWithText("Continue").assertIsDisplayed().assertIsEnabled()
 
@@ -671,9 +676,14 @@ class BrowserUserActionCardTest {
                 )
             }
             compose.waitUntil(5_000) {
-                api.requests.count { it.method == "GET" } > getsBeforeFirstFailure
+                compose.runOnIdle {
+                    val entry = model?.currentEntry(browserInputRequest)
+                    api.requests.count { it.method == "GET" } > getsBeforeFirstFailure &&
+                        entry != null &&
+                        entry.operation == null &&
+                        entry.problem == BrowserActionProblem.ReadFailed
+                }
             }
-            compose.waitForIdle()
             compose.onNodeWithText("Input applied").assertIsDisplayed()
             compose.onNodeWithText("Couldn’t check this request.").assertDoesNotExist()
             compose.onNodeWithText("Continue").assertIsEnabled()
@@ -690,12 +700,122 @@ class BrowserUserActionCardTest {
                 )
             }
             compose.waitUntil(5_000) {
-                api.requests.count { it.method == "GET" } > getsBeforeSecondFailure
+                compose.runOnIdle {
+                    val entry = model?.currentEntry(browserInputRequest)
+                    api.requests.count { it.method == "GET" } > getsBeforeSecondFailure &&
+                        entry != null &&
+                        entry.operation == null &&
+                        entry.problem == BrowserActionProblem.ReadFailed
+                }
             }
-            compose.waitForIdle()
             compose.onNodeWithText("Couldn’t send the follow-up.").assertIsDisplayed()
             compose.onNodeWithText("Couldn’t check this request.").assertDoesNotExist()
             compose.onNodeWithText("Continue").assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun invalidFieldErrorsSurviveSheetRecreation() {
+        BrowserUserActionFixture().use { api ->
+            api.response =
+                browserInputResponse(
+                    fields =
+                        listOf(
+                            browserInputField(
+                                "password",
+                                FieldKind.PASSWORD,
+                                InputType.PASSWORD,
+                                label = "Site password",
+                            ),
+                        ),
+                )
+            val showOverlay = mutableStateOf(true)
+            render(api, showOverlay = { showOverlay.value }) {
+                BrowserUserActionCard(browserInputRequest)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+            compose.onNodeWithText("Enter input").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Site password (required)"), 5_000)
+
+            val message = "Enter a value that matches the website requirements."
+            compose.onNodeWithText("Apply input").assertIsEnabled().performClick()
+            compose.onNodeWithText(message).assertIsDisplayed()
+            assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
+
+            // Recreating the overlay host keeps model-owned invalidFields visible without
+            // resubmitting.
+            compose.runOnIdle { showOverlay.value = false }
+            compose.waitForIdle()
+            compose.onNodeWithText(message).assertDoesNotExist()
+            compose.runOnIdle { showOverlay.value = true }
+            compose.waitForIdle()
+            compose.onNodeWithTag("browser-input-sheet").assertIsDisplayed()
+            compose.onNodeWithText(message).assertIsDisplayed()
+            assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
+        }
+    }
+
+    @Test
+    fun recreatedSheetScrollsToNextStillInvalidFieldAfterFirstIsFixed() {
+        BrowserUserActionFixture().use { api ->
+            val fields =
+                listOf(
+                    browserInputField(
+                        "field-0",
+                        FieldKind.TEXT,
+                        InputType.TEXT,
+                        label = "First field",
+                    ),
+                ) +
+                    (1..10).map { index ->
+                        browserInputField(
+                            "filler-$index",
+                            FieldKind.TEXT,
+                            InputType.TEXT,
+                            label = "Optional note $index",
+                            required = false,
+                        )
+                    } +
+                    listOf(
+                        browserInputField(
+                            "field-last",
+                            FieldKind.TEXT,
+                            InputType.TEXT,
+                            label = "Final required field",
+                        ),
+                    )
+            api.response = browserInputResponse(fields = fields)
+            val showOverlay = mutableStateOf(true)
+            render(api, showOverlay = { showOverlay.value }) {
+                BrowserUserActionCard(browserInputRequest)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+            compose.onNodeWithText("Enter input").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("First field (required)"), 5_000)
+
+            val message = "Enter a value that matches the website requirements."
+            compose.onNodeWithText("Apply input").assertIsEnabled().performClick()
+            compose.waitForIdle()
+            assertEquals(
+                2,
+                compose.onAllNodes(hasText(message)).fetchSemanticsNodes().size,
+            )
+
+            // Fix the first invalid field without resubmitting.
+            compose.onAllNodes(hasSetTextAction())[0].performTextInput("valid value")
+            compose.waitForIdle()
+            assertEquals(
+                1,
+                compose.onAllNodes(hasText(message)).fetchSemanticsNodes().size,
+            )
+
+            // Recreating the sheet must scroll to the remaining invalid last field.
+            compose.runOnIdle { showOverlay.value = false }
+            compose.waitForIdle()
+            compose.runOnIdle { showOverlay.value = true }
+            compose.waitForIdle()
+            compose.onNodeWithText("Final required field (required)").assertIsDisplayed()
+            compose.onNodeWithText(message).assertIsDisplayed()
         }
     }
 
@@ -703,6 +823,7 @@ class BrowserUserActionCardTest {
         api: BrowserUserActionFixture,
         changes: Flow<ChatChanges> = emptyFlow(),
         history: MutableStateFlow<ConversationUiState>? = null,
+        showOverlay: () -> Boolean = { true },
         content: @Composable () -> Unit,
     ) {
         val owner = ViewModelStore()
@@ -736,7 +857,7 @@ class BrowserUserActionCardTest {
             OkouTheme(dark = dark.value) {
                 CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     content()
-                    ConversationCardOverlayHost(cards)
+                    if (showOverlay()) ConversationCardOverlayHost(cards)
                 }
             }
         }

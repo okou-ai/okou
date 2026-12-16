@@ -52,13 +52,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -118,7 +118,12 @@ internal fun MailBatchCapabilityPanel(model: MailDraftModel, id: String, dismiss
         showBack = true,
     ) {
         if (capability.failed) MailReviewNotice(R.string.chat_list_first_load_failed)
-        else ConversationActionSkeleton(id, "mail-review-batch-skeleton")
+        else
+            ConversationActionSkeleton(
+                id,
+                "mail-review-batch-skeleton",
+                loadingLabel = R.string.mail_review_loading,
+            )
     }
 }
 
@@ -153,14 +158,45 @@ private fun observeMailDrafts(
         }
         onDispose {}
     }
-    var resumed by remember(model, ids, reviewing) { mutableStateOf(false) }
+    val resumedIds = remember(model) { linkedSetOf<String>() }
+    val currentIds by rememberUpdatedState(ids)
+    var isResumed by remember(model) { mutableStateOf(false) }
+    var pausedBefore by remember(model) { mutableStateOf(false) }
     if (LocalDestinationInteractive.current) {
-        LifecycleResumeEffect(model, ids, reviewing) {
-            // A pause keeps mounted entries and their shared resources readable.
-            if (resumed) model.resumeDrafts(ids)
-            resumed = true
-            onPauseOrDispose {}
+        LifecycleResumeEffect(model) {
+            // A pause keeps mounted entries and their shared resources readable while stopping
+            // reads.
+            isResumed = true
+            val refresh = pausedBefore
+            pausedBefore = false
+            val added = currentIds.filter { resumedIds.add(it) }
+            if (added.isNotEmpty()) {
+                model.observeDraftsResumed(added, refresh = refresh)
+            }
+            onPauseOrDispose {
+                isResumed = false
+                pausedBefore = true
+                if (resumedIds.isNotEmpty()) {
+                    model.pauseDrafts(resumedIds.toList())
+                    resumedIds.clear()
+                }
+            }
         }
+    }
+    DisposableEffect(model, ids, isResumed) {
+        if (isResumed) {
+            val target = ids.toSet()
+            val removed = resumedIds.filter { it !in target }
+            if (removed.isNotEmpty()) {
+                resumedIds.removeAll(removed.toSet())
+                model.pauseDrafts(removed)
+            }
+            val added = ids.filter { resumedIds.add(it) }
+            if (added.isNotEmpty()) {
+                model.observeDraftsResumed(added, refresh = false)
+            }
+        }
+        onDispose {}
     }
     val state = model.state.collectAsStateWithLifecycle()
     if (ids.isEmpty()) return emptyMap()
@@ -189,9 +225,9 @@ private fun observeMailBatch(
     var resumed by remember(model, id, reviewing) { mutableStateOf(false) }
     if (LocalDestinationInteractive.current) {
         LifecycleResumeEffect(model, id, reviewing) {
-            if (resumed) model.resumeBatch(id)
+            model.observeBatchResumed(id, refresh = resumed)
             resumed = true
-            onPauseOrDispose {}
+            onPauseOrDispose { model.pauseBatch(id) }
         }
     }
     val batches = model.batches.collectAsStateWithLifecycle()
@@ -286,7 +322,13 @@ internal fun MailReviewCard(
             },
         ) {
             if (batchEntry == null && entry == null && !switchFailed) {
-                ConversationActionSkeleton(block.review, "mail-review-skeleton")
+                ConversationActionSkeleton(
+                    block.review,
+                    "mail-review-skeleton",
+                    loadingLabel = R.string.mail_review_loading,
+                    topPadding = 0.dp,
+                    lineStyle = MaterialTheme.typography.bodySmall,
+                )
             } else {
                 ConversationResourceCardTitle(title)
                 if (batch != null) {
@@ -429,11 +471,17 @@ internal fun MailReviewPanel(
             }
         }
     val closePanel = {
-        batchLink?.let { model.closeBatchReview(it.id) }
+        when (review) {
+            is MailReviewLink.Single -> model.closeDraftReview(review.id)
+            is MailReviewLink.Batch -> model.closeBatchReview(review.id)
+        }
         dismiss()
     }
     val handleUnavailable = {
-        batchLink?.let { model.closeBatchReview(it.id) }
+        when (review) {
+            is MailReviewLink.Single -> model.closeDraftReview(review.id)
+            is MailReviewLink.Batch -> model.closeBatchReview(review.id)
+        }
         (onUnavailable ?: dismiss)()
     }
     val openedBatch = batchReview.openedBatch || batch != null
@@ -532,8 +580,15 @@ internal fun MailReviewPanel(
     val switches by model.switches.collectAsStateWithLifecycle()
     val effectiveStatus = member.effectiveStatus(draft)
     val draftStatusAllowsWrite = effectiveStatus == MailDraftStatus.DRAFT
-    var deleteConfirmation by remember(id) { mutableStateOf<MailDraft?>(null) }
-    var attachment by remember(id) { mutableStateOf<MailDraftAttachment?>(null) }
+    val allDraftReviews = model.draftReviews.collectAsStateWithLifecycle()
+    val draftReview by
+        remember(allDraftReviews, id) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                id?.let { allDraftReviews.value[it] } ?: MailDraftModel.DraftReviewState()
+            }
+        }
+    val deleteConfirmation = draftReview.deleteConfirmation
+    val attachment = draftReview.attachmentPreview
     val reconnect by model.reconnect.collectAsStateWithLifecycle()
     val overlayBusy by
         remember(model) { model.overlayOccupiedByOtherOwner }
@@ -593,7 +648,7 @@ internal fun MailReviewPanel(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         TextButton(
-                            onClick = { deleteConfirmation = draft },
+                            onClick = { model.openDeleteConfirmation(id, draft) },
                             enabled = entry.canDelete,
                         ) {
                             Text(stringResource(R.string.mail_review_delete))
@@ -740,7 +795,7 @@ internal fun MailReviewPanel(
                 reconnectEnabled =
                     !overlayBusy &&
                         reconnect?.let { it.draftId == detailId && !it.presented } != false,
-                openAttachment = { attachment = it },
+                openAttachment = { model.openAttachmentPreview(detailId, it) },
                 openLink = openLink,
             )
         } else {
@@ -874,7 +929,10 @@ internal fun MailReviewPanel(
                     }
                 }
                 if (pageCount > 1) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         TextButton(
                             onClick = { model.setBatchPage(batchLink.id, page - 1) },
                             enabled = page > 0,
@@ -998,7 +1056,11 @@ internal fun MailReviewPanel(
                     else R.string.chat_list_first_load_failed,
                 )
             } else {
-                ConversationActionSkeleton(review, "mail-review-batch-skeleton")
+                ConversationActionSkeleton(
+                    review,
+                    "mail-review-batch-skeleton",
+                    loadingLabel = R.string.mail_review_loading,
+                )
             }
         }
     }
@@ -1007,11 +1069,8 @@ internal fun MailReviewPanel(
             OkouConfirmationDialog(
                 title = stringResource(R.string.mail_review_delete_title),
                 confirm = stringResource(R.string.mail_review_delete),
-                onDismiss = { deleteConfirmation = null },
-                onConfirm = {
-                    deleteConfirmation = null
-                    model.delete(id, reviewed)
-                },
+                onDismiss = { model.dismissDeleteConfirmation(id) },
+                onConfirm = { model.delete(id, reviewed) },
                 destructive = true,
                 confirmEnabled =
                     draftStatusAllowsWrite && entry?.canDelete == true && draft == reviewed,
@@ -1116,15 +1175,12 @@ internal fun MailReviewPanel(
             effectiveStatus != MailDraftStatus.DELETED &&
             it in draft.attachments
     }
-    LaunchedEffect(attachment, previewAttachment) {
-        if (attachment != null && previewAttachment == null) attachment = null
-    }
     if (id != null && draft != null && previewAttachment != null) {
         MailPartPreview(
             model = model,
             id = id,
             part = previewAttachment,
-            close = { attachment = null },
+            close = { model.closeAttachmentPreview(id) },
             revision = draft.gmailMessageId,
         )
     }
@@ -1196,7 +1252,11 @@ private fun MailDraftDetails(
         }
     }
     if (entry == null && effectiveStatus != MailDraftStatus.DELETED) {
-        ConversationActionSkeleton(id, "mail-review-detail-skeleton")
+        ConversationActionSkeleton(
+            id,
+            "mail-review-detail-skeleton",
+            loadingLabel = R.string.mail_review_loading,
+        )
     }
     if (draft == null || effectiveStatus == MailDraftStatus.DELETED) return
     if (reconnectRequired && model.authorization != null) {

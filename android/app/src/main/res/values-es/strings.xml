@@ -177,6 +177,7 @@
     <string name="conversation_browser_session_stopped">Detenido</string>
     <string name="conversation_browser_session_authorization">Se requiere autorización</string>
     <string name="conversation_browser_session_read_failed">No se pudieron cargar los detalles del navegador.</string>
+    <string name="conversation_browser_session_loading">Cargando los detalles del navegador…</string>
     <string name="banking_title">Acceso a banca personal</string>
     <string name="banking_scope">Solo lectura · Automatizaciones desactivadas</string>
     <string name="conversation_action_check_status">Comprobar estado</string>

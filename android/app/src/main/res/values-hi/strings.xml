@@ -176,6 +176,7 @@
     <string name="conversation_browser_session_stopped">बंद</string>
     <string name="conversation_browser_session_authorization">अनुमति आवश्यक है</string>
     <string name="conversation_browser_session_read_failed">ब्राउज़र की जानकारी लोड नहीं हो सकी।</string>
+    <string name="conversation_browser_session_loading">ब्राउज़र की जानकारी लोड हो रही है…</string>
     <string name="banking_title">व्यक्तिगत बैंकिंग ऐक्सेस</string>
     <string name="banking_scope">केवल पढ़ने का ऐक्सेस · ऑटोमेशन बंद</string>
     <string name="conversation_action_check_status">स्थिति जाँचें</string>

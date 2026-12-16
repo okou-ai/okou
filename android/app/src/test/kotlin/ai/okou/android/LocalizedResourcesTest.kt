@@ -518,6 +518,27 @@ class MailLocalizedResourcesTest {
     }
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 35])
+class ChatCardLocalizedResourcesTest {
+    @Test
+    fun browserSessionLoadingCopyResolvesInEveryAndroidLocale() {
+        val english = resourcesFor("en-US")
+        val englishLabel = english.getString(R.string.conversation_browser_session_loading)
+        assertEquals("Loading browser details…", englishLabel)
+
+        for (locale in UserPreferencesLocale.entries) {
+            if (locale == UserPreferencesLocale.EN_US) continue
+            val tag = locale.languageTag()
+            val label = resourcesFor(tag).getString(R.string.conversation_browser_session_loading)
+            assertTrue(
+                "$tag conversation_browser_session_loading: $label",
+                label.isNotBlank() && label != englishLabel,
+            )
+        }
+    }
+}
+
 private fun resourcesFor(tag: String): Resources {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val configuration =

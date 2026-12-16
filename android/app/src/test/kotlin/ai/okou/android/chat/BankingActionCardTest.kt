@@ -256,6 +256,36 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
             }
         }
     }
+
+    @Test
+    fun revokeConfirmationSurvivesSheetRecreation() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(granted = true)
+            val store = ViewModelStore()
+            val showOverlay = androidx.compose.runtime.mutableStateOf(true)
+            try {
+                render(api, store, showOverlay = { showOverlay.value })
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.onNodeWithText("Revoke").assertIsDisplayed().performClick()
+                compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+
+                // Recreate the overlay host against the same ViewModelStore.
+                compose.runOnIdle { showOverlay.value = false }
+                compose.waitForIdle()
+                compose.onNodeWithText("Revoke banking access?").assertDoesNotExist()
+                compose.runOnIdle { showOverlay.value = true }
+                compose.waitForIdle()
+                compose.onNodeWithText("Revoke banking access?").assertIsDisplayed()
+
+                compose.onAllNodesWithText("Revoke").onLast().performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Allow access"), 5_000)
+                assertTrue(api.requests.any { it.path == "/api/banking/workspace/grant/revoke" })
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
 }
 
 abstract class BankingActionCardFixture {
@@ -270,6 +300,7 @@ abstract class BankingActionCardFixture {
         history: StateFlow<ConversationUiState>? = null,
         onModel: (BankingActionModel) -> Unit = {},
         showCard: () -> Boolean = { true },
+        showOverlay: () -> Boolean = { true },
         unavailable: () -> Unit = {},
     ) {
         val owner =
@@ -303,7 +334,7 @@ abstract class BankingActionCardFixture {
                     LocalConversationActionCards provides cards,
                     LocalConversationBrowserUnavailable provides unavailable,
                 ) {
-                    ConversationCardOverlayHost(cards)
+                    if (showOverlay()) ConversationCardOverlayHost(cards)
                     if (showCard()) BankingActionCard(bankingBlock, "message")
                 }
             }

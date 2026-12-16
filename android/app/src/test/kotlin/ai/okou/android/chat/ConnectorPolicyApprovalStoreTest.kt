@@ -22,7 +22,11 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -444,5 +448,270 @@ class ConnectorPolicyApprovalStoreTest {
             releaseSecond.complete(Unit)
             runCurrent()
             assertEquals(Phase.Ready, book.entries.value[id]?.phase)
+        }
+
+    @Test
+    fun selectDurationIgnoresChangesDuringReadingAndReadFailedAndPreservesChosenDuration() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                    val id = "30000000-0000-4000-8000-000000000035"
+                    val request =
+                        ConnectorConversationRequest(
+                            CHAT_PERSONAL,
+                            null,
+                            ConnectorConversationAction.Permissions(
+                                listOf(calendar),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = false,
+                            ),
+                        )
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            {},
+                            { throw it },
+                            backgroundScope,
+                        )
+                    policy.activate(id, request)
+                    policy.entries.first { it[id]?.phase == Phase.Ready }
+
+                    policy.selectDuration(id, PermissionDuration.Week)
+                    assertEquals(PermissionDuration.Week, policy.entries.value[id]?.chosenDuration)
+
+                    // Ignore duration updates during Phase.Reading.
+                    val readStarted = CountDownLatch(1)
+                    val readGate = CountDownLatch(1)
+                    fixture.firewallCatalogStarted = readStarted
+                    fixture.firewallCatalogGate = readGate
+                    fixture.failPermissionReads = true
+                    try {
+                        policy.onChatChanges(ChatChanges(connectorPermissions = true))
+                        withContext(Dispatchers.IO) {
+                            assertTrue(readStarted.await(5, TimeUnit.SECONDS))
+                        }
+                        assertEquals(Phase.Reading, policy.entries.value[id]?.phase)
+                        policy.selectDuration(id, PermissionDuration.Day)
+                        assertEquals(
+                            PermissionDuration.Week,
+                            policy.entries.value[id]?.chosenDuration,
+                        )
+                    } finally {
+                        readGate.countDown()
+                    }
+
+                    // Ignore duration updates during Phase.ReadFailed while keeping chosenDuration.
+                    val failed =
+                        policy.entries.first { it[id]?.phase == Phase.ReadFailed }.getValue(id)
+                    assertEquals(PermissionDuration.Week, failed.chosenDuration)
+                    policy.selectDuration(id, PermissionDuration.Hour)
+                    assertEquals(PermissionDuration.Week, policy.entries.value[id]?.chosenDuration)
+                }
+            }
+        }
+
+    @Test
+    fun confirmPolicyUsesChosenDurationWhenDurationArgumentIsOmitted() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                    val id = "30000000-0000-4000-8000-000000000036"
+                    val request =
+                        ConnectorConversationRequest(
+                            CHAT_PERSONAL,
+                            null,
+                            ConnectorConversationAction.Permissions(
+                                listOf(calendar),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = false,
+                            ),
+                        )
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            {},
+                            { throw it },
+                            backgroundScope,
+                        )
+                    policy.activate(id, request)
+                    policy.entries.first { it[id]?.phase == Phase.Ready }
+
+                    policy.selectDuration(id, PermissionDuration.Week)
+                    val chosen = policy.entries.value.getValue(id)
+                    assertEquals(PermissionDuration.Week, chosen.chosenDuration)
+
+                    policy.confirmPolicy(id, chosen)
+                    val applied =
+                        policy.entries.first { it[id]?.phase == Phase.Applied }.getValue(id)
+                    assertNull(applied.chosenDuration)
+                    val write = fixture.firewallWrites.single()
+                    val grant = write.getValue("grants").jsonArray.single().jsonObject
+                    assertEquals(JsonPrimitive("7d"), grant["expiresIn"])
+                }
+            }
+        }
+
+    @Test
+    fun clearChosenDurationResetsUnconfirmedChoiceAndPreservesPartialSaveLock() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                    val gmail = Permission("gmail", "读取邮件")
+                    fixture.authorizeGmail()
+                    fixture.firewallWriteStatusForSlug = { if (it == "gmail") 503 else null }
+
+                    val id = "30000000-0000-4000-8000-000000000037"
+                    val request =
+                        ConnectorConversationRequest(
+                            CHAT_PERSONAL,
+                            null,
+                            ConnectorConversationAction.Permissions(
+                                listOf(calendar, gmail),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = true,
+                            ),
+                        )
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            {},
+                            { throw it },
+                            backgroundScope,
+                        )
+                    policy.activate(id, request)
+                    policy.entries.first { it[id]?.phase == Phase.Ready }
+
+                    // Dismissing before confirmation clears chosenDuration.
+                    policy.selectDuration(id, PermissionDuration.Week)
+                    assertEquals(PermissionDuration.Week, policy.entries.value[id]?.chosenDuration)
+                    policy.clearChosenDuration(id)
+                    assertNull(policy.entries.value[id]?.chosenDuration)
+
+                    // Partial save locks selectedDuration; clearChosenDuration keeps it.
+                    policy.selectDuration(id, PermissionDuration.Week)
+                    val chosen = policy.entries.value.getValue(id)
+                    policy.confirmPolicy(id, chosen)
+                    val failed =
+                        policy.entries.first { it[id]?.phase == Phase.ApplyFailed }.getValue(id)
+                    assertEquals(PermissionDuration.Week, failed.selectedDuration)
+                    assertEquals(PermissionDuration.Week, failed.chosenDuration)
+
+                    policy.clearChosenDuration(id)
+                    val dismissed = policy.entries.value.getValue(id)
+                    assertNull(dismissed.chosenDuration)
+                    assertEquals(PermissionDuration.Week, dismissed.selectedDuration)
+
+                    // Once external grants satisfy all permissions, read clears selectedDuration.
+                    fixture.setFirewallGrant(gmail.slug, gmail.name, "allow")
+                    policy.onChatChanges(ChatChanges(connectorPermissions = true))
+                    val satisfied =
+                        policy.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+                    assertFalse(satisfied.needsPolicyChange)
+                    assertNull(satisfied.selectedDuration)
+                    assertNull(satisfied.chosenDuration)
+
+                    // A read confirming all permissions are satisfied also clears chosenDuration.
+                    fixture.setFirewallGrant(gmail.slug, gmail.name, "deny")
+                    policy.onChatChanges(ChatChanges(connectorPermissions = true))
+                    policy.entries.first {
+                        it[id]?.phase == Phase.Ready && it[id]?.needsPolicyChange == true
+                    }
+                    policy.selectDuration(id, PermissionDuration.Day)
+                    assertEquals(PermissionDuration.Day, policy.entries.value[id]?.chosenDuration)
+
+                    fixture.setFirewallGrant(gmail.slug, gmail.name, "allow")
+                    policy.onChatChanges(ChatChanges(connectorPermissions = true))
+                    val resatisfied =
+                        policy.entries
+                            .first {
+                                it[id]?.phase == Phase.Ready && it[id]?.needsPolicyChange == false
+                            }
+                            .getValue(id)
+                    assertNull(resatisfied.chosenDuration)
+                }
+            }
+        }
+
+    @Test
+    fun clearChosenDurationDuringInFlightReadIsNotResurrectedByReadResult() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                    val id = "30000000-0000-4000-8000-000000000038"
+                    val request =
+                        ConnectorConversationRequest(
+                            CHAT_PERSONAL,
+                            null,
+                            ConnectorConversationAction.Permissions(
+                                listOf(calendar),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = false,
+                            ),
+                        )
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            {},
+                            { throw it },
+                            backgroundScope,
+                        )
+                    policy.activate(id, request)
+                    policy.entries.first { it[id]?.phase == Phase.Ready }
+
+                    // Dismissing while a refresh read succeeds must not resurrect chosenDuration.
+                    policy.selectDuration(id, PermissionDuration.Week)
+                    val successStarted = CountDownLatch(1)
+                    val successGate = CountDownLatch(1)
+                    fixture.firewallCatalogStarted = successStarted
+                    fixture.firewallCatalogGate = successGate
+                    try {
+                        policy.onChatChanges(ChatChanges(connectorPermissions = true))
+                        withContext(Dispatchers.IO) {
+                            assertTrue(successStarted.await(5, TimeUnit.SECONDS))
+                        }
+                        assertEquals(Phase.Reading, policy.entries.value[id]?.phase)
+                        policy.clearChosenDuration(id)
+                        assertNull(policy.entries.value[id]?.chosenDuration)
+                    } finally {
+                        successGate.countDown()
+                    }
+                    val ready = policy.entries.first { it[id]?.phase == Phase.Ready }.getValue(id)
+                    assertNull(ready.chosenDuration)
+
+                    // Dismissing while a refresh read fails must not resurrect chosenDuration.
+                    policy.selectDuration(id, PermissionDuration.Day)
+                    val failStarted = CountDownLatch(1)
+                    val failGate = CountDownLatch(1)
+                    fixture.firewallCatalogStarted = failStarted
+                    fixture.firewallCatalogGate = failGate
+                    fixture.failPermissionReads = true
+                    try {
+                        policy.onChatChanges(ChatChanges(connectorPermissions = true))
+                        withContext(Dispatchers.IO) {
+                            assertTrue(failStarted.await(5, TimeUnit.SECONDS))
+                        }
+                        assertEquals(Phase.Reading, policy.entries.value[id]?.phase)
+                        policy.clearChosenDuration(id)
+                        assertNull(policy.entries.value[id]?.chosenDuration)
+                    } finally {
+                        failGate.countDown()
+                    }
+                    val failed =
+                        policy.entries.first { it[id]?.phase == Phase.ReadFailed }.getValue(id)
+                    assertNull(failed.chosenDuration)
+                }
+            }
         }
 }

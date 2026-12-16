@@ -425,7 +425,11 @@ private constructor(
 
     internal fun closeOverlay(target: ConversationCardOverlay.Review): Boolean {
         validatedOverlay.update { if (it === target) null else it }
-        return overlays.close(target, returnFocus = true)
+        val closed = overlays.close(target, returnFocus = true)
+        if (closed && target is ConversationCardOverlay.Permissions) {
+            connectors?.policy?.clearChosenDuration(target.id)
+        }
+        return closed
     }
 
     internal fun showMailReview(target: ConversationCardOverlay.MailReview): Boolean =
@@ -441,7 +445,10 @@ private constructor(
     ): Boolean {
         val closed = overlays.close(target, returnFocus = returnFocus)
         if (closed) {
-            (target.review as? MailReviewLink.Batch)?.let { mailDrafts?.closeBatchReview(it.id) }
+            when (val review = target.review) {
+                is MailReviewLink.Single -> mailDrafts?.closeDraftReview(review.id)
+                is MailReviewLink.Batch -> mailDrafts?.closeBatchReview(review.id)
+            }
         }
         return closed
     }
@@ -457,13 +464,18 @@ private constructor(
     internal fun dismissOverlays() {
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
-        (overlays.state.value.activeMailReview?.review as? MailReviewLink.Batch)?.let {
-            mailDrafts?.closeBatchReview(it.id)
+        when (val review = overlays.state.value.activeMailReview?.review) {
+            is MailReviewLink.Single -> mailDrafts?.closeDraftReview(review.id)
+            is MailReviewLink.Batch -> mailDrafts?.closeBatchReview(review.id)
+            null -> Unit
         }
+        mailDrafts?.closeAllDraftReviews()
         when (val target = overlays.active) {
             is ConversationCardOverlay.Browser -> browserUserActions?.closeEditor(target.request)
             is ConversationCardOverlay.Form -> elicitationActions?.closeEditor(target.request)
             is ConversationCardOverlay.Banking -> bankingActions?.closeEditor(target.key)
+            is ConversationCardOverlay.Permissions ->
+                connectors?.policy?.clearChosenDuration(target.id)
             else -> Unit
         }
         validatedOverlay.update { null }
@@ -640,5 +652,5 @@ internal fun ConnectorPolicyApprovalStore.Entry.isValidPermissionOverlay(
     request == targetRequest &&
         followup == FollowupState.Idle &&
         phase != ConnectorCardPhase.Applied &&
-        phase != ConnectorCardPhase.ReadFailed &&
-        phase != ConnectorCardPhase.Unavailable
+        phase != ConnectorCardPhase.Unavailable &&
+        (phase != ConnectorCardPhase.ReadFailed || review != null)

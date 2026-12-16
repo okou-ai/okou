@@ -122,10 +122,10 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle) {
                     return@launchExclusive
                 }
-                if (!publishRecorded(id, entry)) {
+                if (!publishRecorded(id, current)) {
                     val phase =
                         if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ReadFailed
-                    put(id, withOutcome(entry, phase, entry.followup))
+                    put(id, withOutcome(current, phase, current.followup))
                 }
                 report(error)
             }

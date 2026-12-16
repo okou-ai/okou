@@ -623,6 +623,63 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
             assertEquals("", secretInput.input.text.toString())
         }
     }
+
+    @Test
+    fun invalidSubmitRecordsInvalidFieldsAndValidationAttemptAndPreflightClearsThem() = runTest {
+        withModel { api, model, _ ->
+            val passwordField =
+                browserInputField(
+                    "password",
+                    FieldKind.PASSWORD,
+                    InputType.PASSWORD,
+                    label = "Password",
+                )
+            val nameField =
+                browserInputField("name", FieldKind.TEXT, InputType.TEXT, label = "Name")
+            api.response = browserInputResponse(fields = listOf(passwordField))
+            model.open(request)
+            val opened = model.settled { it.editor?.form != null }
+            assertEquals(emptySet<String>(), opened.editor?.invalidFields)
+            assertEquals(0, opened.editor?.validationAttempt)
+
+            model.submit(request)
+            val firstInvalid = checkNotNull(model.currentEntry(request)?.editor)
+            assertEquals(setOf("password"), firstInvalid.invalidFields)
+            assertEquals(1, firstInvalid.validationAttempt)
+            assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
+
+            model.submit(request)
+            val secondInvalid = checkNotNull(model.currentEntry(request)?.editor)
+            assertEquals(setOf("password"), secondInvalid.invalidFields)
+            assertEquals(2, secondInvalid.validationAttempt)
+
+            // Preflight with unchanged fields clears invalidFields while preserving attempt count.
+            model.preflight(request)
+            val refreshedSame = model.settled { it.editor?.invalidFields?.isEmpty() == true }
+            assertEquals(2, refreshedSame.editor?.validationAttempt)
+
+            // Preflight with replaced fields resets validationAttempt back to 0.
+            api.response = browserInputResponse(fields = listOf(nameField))
+            model.preflight(request)
+            val refreshedChanged = model.settled {
+                it.editor?.form?.action?.fields?.single()?.key == "name"
+            }
+            assertEquals(emptySet<String>(), refreshedChanged.editor?.invalidFields)
+            assertEquals(0, refreshedChanged.editor?.validationAttempt)
+
+            // Valid submit clears invalidFields and completes.
+            model.submit(request)
+            assertEquals(setOf("name"), model.currentEntry(request)?.editor?.invalidFields)
+            model.edit(request, "name", BrowserFieldEdit.Text("Ada"))
+            api.apply = {
+                api.response = api.response.copy(state = ActionState.SUCCEEDED)
+                jsonResponse(kotlinx.serialization.json.Json.encodeToString(api.response))
+            }
+            model.submit(request)
+            model.settled { it.followup == FollowupState.Sent }
+            assertNull(model.currentEntry(request)?.editor)
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

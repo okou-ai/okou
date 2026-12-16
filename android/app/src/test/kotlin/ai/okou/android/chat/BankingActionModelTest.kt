@@ -807,4 +807,69 @@ class BankingActionModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun revokeConfirmationHoistsInEditorAndClearsOnDismissChangeReplacementOrExpiry() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        var now = Clock.System.now()
+        val clock =
+            object : Clock {
+                override fun now() = now
+            }
+        try {
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(granted = true)
+                val model = createModel(store, api, clock = clock)
+                model.activate(key)
+                model.state.first { !it.reading && it.activeGrant != null }
+                val grant = checkNotNull(model.state.value.activeGrant)
+
+                assertTrue(model.openEditor(key, bankingRequest))
+                assertNull(model.state.value.editor?.confirmingRevoke)
+
+                model.beginRevoke(key, grant)
+                assertEquals(grant, model.state.value.editor?.confirmingRevoke)
+
+                model.dismissRevoke(key)
+                assertNull(model.state.value.editor?.confirmingRevoke)
+
+                model.beginRevoke(key, grant)
+                model.beginChange(key, grant)
+                assertNull(model.state.value.editor?.confirmingRevoke)
+
+                // Server grant replacement clears confirmingRevoke on refresh.
+                model.closeEditor(key)
+                assertTrue(model.openEditor(key, bankingRequest))
+                model.beginRevoke(key, grant)
+                assertEquals(grant, model.state.value.editor?.confirmingRevoke)
+                val replaced = grant.copy(purpose = "Review tax records")
+                api.status = api.status.copy(grant = replaced)
+                model.refresh()
+                model.state.first { !it.reading && it.activeGrant == replaced }
+                assertNull(model.state.value.editor?.confirmingRevoke)
+
+                // Deadline expiry clears confirmingRevoke and blocks confirmRevoke from posting.
+                api.status = bankingStatusFixture(granted = true)
+                model.closeEditor(key)
+                model.refresh()
+                model.state.first { !it.reading && it.matches(bankingRequest) }
+                val expiringGrant = checkNotNull(model.state.value.activeGrant)
+                assertTrue(model.openEditor(key, bankingRequest))
+                model.beginRevoke(key, expiringGrant)
+                assertEquals(expiringGrant, model.state.value.editor?.confirmingRevoke)
+
+                now = Instant.parse(checkNotNull(expiringGrant.expiresAt))
+                model.confirmRevoke(key, expiringGrant)
+                assertNull(model.state.value.editor?.confirmingRevoke)
+                assertTrue(model.state.value.grantExpired)
+                assertTrue(api.requests.none { it.method == "POST" })
+                store.clear()
+            }
+        } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
 }

@@ -11,8 +11,8 @@ import ai.okou.android.api.generated.WalletSpendStatusStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -129,6 +129,7 @@ internal constructor(
     private val mutable = MutableStateFlow<Map<ConversationHandoff, Entry>>(emptyMap())
     internal val state = mutable.asStateFlow()
     private val cards = ConversationCardTracker<ConversationHandoff>(scope)
+    private val preReadEntry = mutableMapOf<ConversationHandoff, Entry>()
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (changes.resync || changes.wallet) refreshWallet()
@@ -149,7 +150,25 @@ internal constructor(
     }
 
     internal fun deactivate(request: ConversationHandoff) {
-        if (cards.deactivate(request)) pruneInactive(request)
+        if (!cards.deactivate(request)) return
+        cancelRead(request)
+        pruneInactive(request)
+    }
+
+    private fun cancelRead(request: ConversationHandoff) {
+        val current = mutable.value[request]
+        if (current?.busy != true || current.followup == FollowupState.Sending) return
+        cards.cancel(request)
+        restoreInterruptedRead(request)
+    }
+
+    private fun restoreInterruptedRead(request: ConversationHandoff) {
+        val previous = preReadEntry.remove(request) ?: return
+        mutable.update { current ->
+            val entry = current[request] ?: return@update current
+            if (!entry.busy || entry.followup == FollowupState.Sending) current
+            else current + (request to previous)
+        }
     }
 
     internal fun refreshWallet() {
@@ -185,8 +204,12 @@ internal constructor(
         if (entry.isSettled) return
         cards.launchExclusive(
             key = request,
-            onStarted = { put(request, entry.copy(busy = true, failed = false)) },
+            onStarted = {
+                preReadEntry[request] = entry
+                put(request, entry.copy(busy = true, failed = false))
+            },
             onFinally = {
+                restoreInterruptedRead(request)
                 if (cards.takePending(request)) refresh(request)
                 pruneInactive(request)
             },
@@ -196,6 +219,8 @@ internal constructor(
                     readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
                         readEntry(request, entry)
                     }
+                ensureActive()
+                preReadEntry.remove(request)
                 put(request, next)
                 if (
                     request is ConversationHandoff.Plan &&
@@ -204,10 +229,9 @@ internal constructor(
                 ) {
                     onPlanChanged()
                 }
-            } catch (cancelled: CancellationException) {
-                put(request, entry)
-                throw cancelled
             } catch (failure: ApiFailure) {
+                ensureActive()
+                preReadEntry.remove(request)
                 fail(request, entry, failure)
             }
         }

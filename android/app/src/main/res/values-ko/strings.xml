@@ -175,6 +175,7 @@
     <string name="conversation_browser_session_stopped">중지됨</string>
     <string name="conversation_browser_session_authorization">승인 필요</string>
     <string name="conversation_browser_session_read_failed">브라우저 세부정보를 불러올 수 없습니다.</string>
+    <string name="conversation_browser_session_loading">브라우저 세부정보를 불러오는 중…</string>
     <string name="banking_title">개인 은행 접근</string>
     <string name="banking_scope">읽기 전용 · 자동화 실행 꺼짐</string>
     <string name="conversation_action_check_status">상태 확인</string>

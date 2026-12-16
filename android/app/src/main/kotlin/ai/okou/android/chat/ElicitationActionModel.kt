@@ -71,6 +71,7 @@ internal data class ElicitationEditor(
     val request: ElicitationActionRequest,
     val draft: Map<String, JsonElement>,
     val showValidation: Boolean = false,
+    val validationAttempt: Int = 0,
     val textInputs: Map<String, ElicitationTextEditor> =
         elicitationTextEditors(request.payload.schema, draft),
 ) {
@@ -272,20 +273,30 @@ internal constructor(
             submitDraft(request, selected)
             return
         }
-        var submittedDraft: Map<String, JsonElement>? = null
+        var validSubmission: ElicitationValidation? = null
         mutable.update { current ->
             val editor = activeEditor(current)
             val currentEntry = effectiveEntry(key, current)
             if (!currentEntry.canSend || editor?.request?.resourceKey != request.resourceKey) {
-                submittedDraft = null
+                validSubmission = null
                 current
             } else {
                 val draft = editor.currentDraft() + currentValues.filterKeys { it in schema.fields }
-                submittedDraft = draft
-                current.copy(editor = editor.copy(draft = draft, showValidation = true))
+                val valid = validateElicitationDraft(schema, draft)
+                validSubmission = valid.takeIf { it.issues.isEmpty() }
+                current.copy(
+                    editor =
+                        editor.copy(
+                            draft = draft,
+                            showValidation = true,
+                            validationAttempt =
+                                if (valid.issues.isNotEmpty()) editor.validationAttempt + 1
+                                else editor.validationAttempt,
+                        ),
+                )
             }
         }
-        submitDraft(request, submittedDraft ?: return)
+        validSubmission?.let { respond(request, ElicitationResponse.Accept(it.content)) }
     }
 
     private fun submitDraft(request: ElicitationActionRequest, draft: Map<String, JsonElement>) {
