@@ -210,9 +210,10 @@ impl ServiceFile {
                 .and_then(|(_, rest)| rest.split_once("<string>"))
                 .and_then(|(_, rest)| rest.split_once("</string>"))
                 .map(|(program, _)| program);
-            Ok([exe, host.as_path()]
-                .iter()
-                .any(|p| first == Some(xml_escape(&p.to_string_lossy()).as_str())))
+            // Only the canonical sibling refreshes the signed app (see
+            // mac_bundle::service_executable). A renamed CLI is independent.
+            let matches = |path: &Path| first == Some(xml_escape(&path.to_string_lossy()).as_str());
+            Ok(matches(exe) || (exe.ends_with("okou-node") && matches(&host)))
         }
     }
 }
@@ -284,6 +285,7 @@ mod tests {
         )
         .unwrap();
         assert!(service.uses(&exe).unwrap());
+        assert!(!service.uses(&exe.with_file_name("okou-node-test")).unwrap());
         assert!(!service.uses(&home.path().join("test/okou-node")).unwrap());
     }
 

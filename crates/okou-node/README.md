@@ -215,7 +215,9 @@ using **Okou.app**. When both hosts are active, doctor reports each independentl
 
 If doctor reports a LaunchAgent that starts the CLI, rerun `okou-node install`
 locally with the original options when idle. Reinstalling reloads the agent
-and interrupts current connections. Then run `okou-node doctor --fix`. A grant
+and interrupts current connections. If an old LaunchAgent runs in foreground
+mode, run `okou-node uninstall` first to unload it. Stop any separately started
+foreground process in its own terminal. After installing, run `okou-node doctor --fix`. A grant
 for the CLI does not transfer to the app. Review both permissions on
 **Okou Node.app**.
 

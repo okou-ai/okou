@@ -44,10 +44,12 @@ struct Runtime {
     #[serde(flatten)]
     identity: Identity,
     version: Option<String>,
-    generation: Option<u64>,
 }
 
 pub struct Status {
+    // Keep this inode allocated for the entire restart check, including
+    // when a service manager launches several short-lived processes.
+    _record: File,
     pub generation: u64,
     pub version: Option<String>,
     pub identity: Identity,
@@ -93,7 +95,6 @@ impl RunningNode {
             &Runtime {
                 identity: identity.clone(),
                 version: Some(crate::config::NODE_VERSION.to_owned()),
-                generation: Some(uuid::Uuid::new_v4().as_u128() as u64),
             },
         )?;
         pending.as_file().try_lock().map_err(io::Error::from)?;
@@ -145,9 +146,10 @@ pub fn status(config: &Path) -> io::Result<Option<Status>> {
         _ => return Err(io::Error::other("Invalid node runtime status")),
     };
     let generation = file.metadata()?.ino();
-    let runtime: Runtime = serde_json::from_reader(file)?;
+    let runtime: Runtime = serde_json::from_reader(&file)?;
     Ok(Some(Status {
-        generation: runtime.generation.unwrap_or(generation),
+        _record: file,
+        generation,
         version: runtime.version,
         identity: runtime.identity,
         instance,
@@ -159,13 +161,14 @@ pub fn status(config: &Path) -> io::Result<Option<Status>> {
 pub async fn wait_connected(
     config: &Path,
     identity: &Identity,
-    previous: Option<u64>,
+    previous: Option<&Status>,
     version: &str,
 ) -> io::Result<()> {
     use tokio::time::{Duration, Instant, sleep};
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        let state = status(config)?.filter(|s| Some(s.generation) != previous);
+        let state =
+            status(config)?.filter(|s| previous.is_none_or(|old| old.generation != s.generation));
         if let Some(s) = &state {
             if s.instance != Instance::Service || s.identity != *identity {
                 return Err(io::Error::other(

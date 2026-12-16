@@ -3,46 +3,35 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-pub(super) fn inspect(ctl: &Path, target: &str) -> Result<Option<String>, String> {
+fn loaded(ctl: &Path, target: &str) -> Result<bool, String> {
     let output = Command::new(ctl)
         .args(["print", target])
         .output()
         .map_err(|e| e.to_string())?;
     if output.status.success() {
-        return Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()));
+        return Ok(true);
     }
     let error = String::from_utf8_lossy(&output.stderr);
     if output.status.code() == Some(113) || error.contains("Could not find service") {
-        return Ok(None);
+        return Ok(false);
     }
     Err(format!("Cannot inspect {target}: {error}"))
 }
 
 pub(super) fn unload(ctl: &Path, target: &str) -> Result<(), String> {
-    if inspect(ctl, target)?.is_none() {
+    if !loaded(ctl, target)? {
         return Ok(());
     }
     super::checked(Command::new(ctl).args(["bootout", target]))?;
     // Older launchctl versions have no bootout --wait.
     let deadline = Instant::now() + Duration::from_secs(30);
-    while inspect(ctl, target)?.is_some() {
+    while loaded(ctl, target)? {
         if Instant::now() >= deadline {
             return Err(format!("Timed out unloading {target}"));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
     Ok(())
-}
-
-// Early launch agents invoked plain run, sometimes through a handover shell.
-// Require the exact installed path and command in the loaded job's argv.
-pub(super) fn legacy_run(job: &str, exe: &Path) -> bool {
-    let mut lines = job.lines().map(str::trim);
-    if !job.lines().any(|l| l.trim() == "state = running") || !lines.any(|l| l == "arguments = {") {
-        return false;
-    }
-    let args: Vec<_> = lines.take_while(|l| *l != "}").collect();
-    matches!(args.as_slice(), [cli, "run"] | ["/bin/sh", "-c", _, "handover", cli, "run"] if Path::new(cli) == exe)
 }
 
 #[cfg(test)]
@@ -76,17 +65,5 @@ esac
         unload(&ctl, label).unwrap();
         fs::write(ctl.with_extension("denied"), "").unwrap();
         assert!(unload(&ctl, label).is_err());
-    }
-
-    #[test]
-    fn legacy_handover_must_run_this_installation() {
-        let job = "state = running\n arguments = {\n/bin/sh\n-c\nexec \"$@\"\nhandover\n/dir/okou-node\nrun\n}";
-        let cli = Path::new("/dir/okou-node");
-        assert!(legacy_run(job, cli));
-        assert!(!legacy_run(job, Path::new("/test/okou-node")));
-        assert!(!legacy_run(
-            &job.replace("run\n}", "run\n--service\n}"),
-            cli
-        ));
     }
 }

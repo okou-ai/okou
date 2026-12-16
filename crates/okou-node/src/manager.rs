@@ -147,17 +147,6 @@ mod platform {
         format!("{}/{}/{}", session.domain, user_id(), service.name)
     }
 
-    pub fn legacy_service() -> Result<bool, String> {
-        let home = crate::config::home_dir().map_err(|e| e.to_string())?;
-        let service = crate::service::service_file(&home).map_err(|e| e.to_string())?;
-        let session = LaunchdSession::current(service.name).map_err(|e| e.to_string())?;
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        Ok(
-            launchd::inspect("/bin/launchctl".as_ref(), &target(&service, session))?
-                .is_some_and(|job| launchd::legacy_run(&job, &exe)),
-        )
-    }
-
     pub fn start(service: &ServiceFile, session: LaunchdSession) -> Result<(), String> {
         let domain = format!("{}/{}", session.domain, user_id());
         let target = target(service, session);

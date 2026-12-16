@@ -478,21 +478,20 @@ async fn wait_for_shutdown_signal() {
     }
 }
 
-fn service_status(path: &std::path::Path, expected: &Identity) -> Result<Option<u64>, String> {
+fn service_status(
+    path: &std::path::Path,
+    expected: &Identity,
+) -> Result<Option<instance::Status>, String> {
     let Some(state) = instance::status(path).map_err(|e| e.to_string())? else {
         return Ok(None);
     };
     if state.instance == Instance::Foreground {
-        #[cfg(target_os = "macos")]
-        if state.identity == *expected && manager::legacy_service()? {
-            return Ok(Some(state.generation));
-        }
         return Err("A foreground node is running. Stop it before installing the service.".into());
     }
     if &state.identity != expected {
         return Err("A service is running with a different enrollment or name. Stop the old service before reinstalling. Check `okou-node status`.".into());
     }
-    Ok(Some(state.generation))
+    Ok(Some(state))
 }
 
 async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String> {
@@ -576,7 +575,7 @@ async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String>
     })?;
     manager::persistence_hint();
 
-    instance::wait_connected(&path, &expected, previous, NODE_VERSION)
+    instance::wait_connected(&path, &expected, previous.as_ref(), NODE_VERSION)
         .await
         .map_err(|e| {
             format!(

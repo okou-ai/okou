@@ -406,23 +406,17 @@ async fn activate(
     };
     let result = async {
         restart()?;
-        instance::wait_connected(
-            config,
-            &previous.identity,
-            Some(previous.generation),
-            version,
-        )
-        .await
+        instance::wait_connected(config, &previous.identity, Some(previous), version).await
     }
     .await;
     if let Err(error) = result {
         if let Some(backup) = rollback {
             backup.restore(exe)?;
-            let before = instance::status(config)?.map(|s| s.generation);
+            let before = instance::status(config)?;
             restart().map_err(|e| {
                 io::Error::other(format!("{error}. Restored binary but restart failed: {e}"))
             })?;
-            instance::wait_connected(config, &previous.identity, before, NODE_VERSION)
+            instance::wait_connected(config, &previous.identity, before.as_ref(), NODE_VERSION)
                 .await
                 .map_err(|e| {
                     io::Error::other(format!(
