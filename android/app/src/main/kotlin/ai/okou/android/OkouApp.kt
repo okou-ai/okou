@@ -5373,7 +5373,14 @@ internal fun OkouApp(
         val voicePlayback =
             remember(composer, workspaceReady) {
                 if (workspaceReady)
-                    composer?.voiceService?.let { VoicePlayback(it, composer.workspaceStorageKey) }
+                    composer?.voiceService?.let {
+                        VoicePlayback(
+                            it,
+                            composer.workspaceStorageKey,
+                            authorized = composer::isVoiceAuthorized,
+                            onSessionFailure = composer::reportVoiceFailure,
+                        )
+                    }
                 else null
             }
         CompositionLocalProvider(
