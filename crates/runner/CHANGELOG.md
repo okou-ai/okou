@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.272.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.7...runner-rs-v0.272.8) (2026-12-16)
+
+
+### Bug Fixes
+
+* **runner:** keep x billing independent of diagnostic response capture ([#57066](https://github.com/okou-ai/okou/issues/57066)) ([05489b3](https://github.com/okou-ai/okou/commit/05489b30f9cc4c26779f55a0de8e0827489e44da))
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
+
+### Refactoring
+
+* **runner:** require cooperative connector response parsers ([#57064](https://github.com/okou-ai/okou/issues/57064)) ([f92fda4](https://github.com/okou-ai/okou/commit/f92fda41e81fc1f0a06fafb7bb8fe34a93e8bb6d))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.272.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.6...runner-rs-v0.272.7) (2026-12-16)
 
 
