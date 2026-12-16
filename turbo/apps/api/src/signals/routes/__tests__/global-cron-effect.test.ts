@@ -1371,9 +1371,13 @@ describe("Connector tool catalog promotion", () => {
       return (await accept(catalog.release({ headers }), [200])).body.catalog;
     };
     await accept(setup.promote({ catalogHash: setup.baselineHash }), [409]);
-    // Renaming the v4 HTTP firewall must preserve every rule and default.
+    // Preparation must preserve HTTP rules and direct MCP auth exactly.
     await accept(
       setup.promote({ catalogHash: setup.publishChangedHttpPolicy() }),
+      [409],
+    );
+    await accept(
+      setup.promote({ catalogHash: setup.publishChangedServiceAuth() }),
       [409],
     );
     setup.restoreCandidate();

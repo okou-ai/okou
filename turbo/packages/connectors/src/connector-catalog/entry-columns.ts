@@ -1,14 +1,10 @@
-import type {
-  ConnectorCatalogArtifactConnector,
-  HttpFirewall,
-} from "./artifacts/artifacts";
+import type { HttpFirewall } from "./artifacts/artifacts";
 import { deriveConnectorCatalogFirewallPermissions } from "./artifacts/relationships";
-import type { CatalogV5Connector } from "./artifacts/v5";
+import type { CatalogValidationConnector } from "./artifacts/v5";
 import { eligiblePresets } from "./artifacts/tool-policy";
 
 // #56599 retires the v4 writer once v5 is the only published format.
-export type CatalogEntry =
-  ConnectorCatalogArtifactConnector | CatalogV5Connector;
+export type CatalogEntry = CatalogValidationConnector;
 export type CatalogFirewall = CatalogEntry["firewall"];
 
 export interface ConnectorCatalogPermissionSummary {
@@ -105,7 +101,7 @@ export function connectorCatalogPermissionSummary({
   };
 }
 
-/** Transport stays in mcp. Each entry has exactly one access policy. */
+/** Only direct MCP services populate the public transport column. */
 export function connectorCatalogEntryColumns(connector: CatalogEntry) {
   return {
     label: connector.label,

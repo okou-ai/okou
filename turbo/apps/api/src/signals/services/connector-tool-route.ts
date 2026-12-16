@@ -49,7 +49,6 @@ export function toolRouteSelection(owner: ToolOwner) {
         sql`case when ${httpPolicyCondition} then null else ${entries.firewall} end`.mapWith(
           nullableDriverValueDecoder(entries.firewall),
         ),
-      mcp: entries.mcp,
       catalogHash: connectorCatalog.hash,
       binding:
         sql`case when ${toolPolicyCondition} then ${currentBinding(owner)} end`.mapWith(
@@ -76,7 +75,6 @@ export function memberRoute(
   row:
     | {
         readonly firewall: typeof entries.$inferSelect.firewall | null;
-        readonly mcp: typeof entries.$inferSelect.mcp;
         readonly catalogHash: string;
         readonly binding: string | null;
       }
@@ -88,12 +86,12 @@ export function memberRoute(
   if (row.firewall === null) {
     return { kind: "http" };
   }
-  if (row.firewall.kind !== "mcp" || !row.mcp || !("servers" in row.mcp)) {
+  if (row.firewall.kind !== "mcp") {
     return { kind: "unavailable" };
   }
   return {
     kind: "mcp",
-    policy: { ...row.firewall, servers: row.mcp.servers },
+    policy: row.firewall,
     binding: row.binding,
     catalogHash: row.catalogHash,
   };

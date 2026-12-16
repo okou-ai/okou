@@ -5,7 +5,6 @@ import type { CatalogPromotion } from "@okouai/api-contracts/contracts/cron";
 import {
   CATALOG_V5,
   CATALOG_V5_ACTIVE_KEY,
-  serviceMcp,
 } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import {
   CONNECTOR_CATALOG_ACTIVE_MAX_BYTES,
@@ -78,11 +77,11 @@ const prepareCatalog$ = command(
       }
       if (
         !isDeepStrictEqual(old.authMethods, connector.authMethods) ||
-        !isDeepStrictEqual(old.mcp, serviceMcp(connector) ?? null)
+        !isDeepStrictEqual(old.mcp, connector.mcp ?? null)
       ) {
         return null;
       }
-      // Only an explicit MCP firewall can replace an existing HTTP policy and Skill.
+      // Only a per-tool policy can replace an existing HTTP policy and Skill.
       if (connector.firewall.kind === "mcp") {
         continue;
       }

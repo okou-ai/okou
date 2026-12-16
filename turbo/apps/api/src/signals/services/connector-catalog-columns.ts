@@ -44,15 +44,6 @@ export const runCatalogEntrySchema = object({
   skillSourceVersionId: string().nullable(),
 });
 
-// Only a service endpoint belongs in public metadata, Runner snapshots or
-// OAuth discovery. The validated v5 service map has exactly one entry.
-// #56599 removes the flat v4 endpoint arm once v4 readers have drained.
-const serviceMcp = sql`case
-  when ${entry.mcp} is null then null
-  when ${entry.firewall}->>'kind' in ('generated', 'http') then
-    case when ${entry.mcp} ? 'endpoint' then ${entry.mcp}
-         else jsonb_path_query_first(${entry.mcp}, '$.servers.*') end
-  end`.mapWith(zodDriverValueDecoder(runCatalogEntrySchema.shape.mcp));
 export const nullableHttpFirewallSchema = catalogHttpFirewallSchema.nullable();
 const httpFirewall = sql`case when ${toolPolicyCondition}
   then '{"kind":"none"}'::jsonb else ${entry.firewall} end`.mapWith(
@@ -62,7 +53,8 @@ const httpFirewall = sql`case when ${toolPolicyCondition}
 export const connectorCatalogCompatibilityColumns = Object.freeze({
   slug: entry.slug,
   authMethods: entry.authMethods,
-  mcp: serviceMcp,
+  // v4 and prepared v5 both expose only a direct service endpoint here.
+  mcp: entry.mcp,
 });
 
 const metadataColumns = Object.freeze({

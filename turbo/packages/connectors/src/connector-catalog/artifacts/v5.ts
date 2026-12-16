@@ -1,9 +1,11 @@
 import {
+  array,
   discriminatedUnion,
   literal,
   object,
   record,
   string,
+  union,
   enum as zEnum,
   type infer as Infer,
 } from "zod";
@@ -23,6 +25,9 @@ import {
 } from "./source";
 
 import { attempt } from "../safe";
+import { firewallAuthSchema } from "./firewall";
+import { mcpEndpointFirewallBase } from "./mcp-endpoint";
+
 export const CATALOG_V5 = 5;
 export const CATALOG_V5_ACTIVE_KEY = "connectors/v5/active.json";
 
@@ -40,130 +45,150 @@ export const toolNameSchema = string()
       !Object.hasOwn(Object.prototype, name)
     );
   });
-const servers = record(serverId, connectorMcpSchema).refine((map) => {
-  return Object.keys(map).length > 0;
-});
-const mcp = object({ servers }).strict();
+
 const preset = object({
-  server: serverId.optional(),
   defaultPolicy: zEnum(["allow", "deny"]),
   description: string().min(1).max(2048).optional(),
   category: string().min(1).max(128).optional(),
 }).strict();
-const mcpFirewallSchema = object({
-  kind: literal("mcp"),
+
+const toolPermissions = object({
   defaultUnknownPolicy: literal("deny"),
   tools: record(toolNameSchema, preset).refine((tools) => {
     return Object.keys(tools).length > 0;
   }),
 }).strict();
+
+// The API may inject only the selected account's access token. Compile the
+// declared Authorization scheme and runtime alias without reading any secret.
+function toolAuthorization(template: string) {
+  const match =
+    /^([A-Za-z][A-Za-z0-9._~-]*) \$\{\{ *secrets\.([A-Z][A-Z0-9_]*) *\}\}$/u.exec(
+      template,
+    );
+  const scheme = match?.[1];
+  const environmentName = match?.[2];
+  return scheme && environmentName ? { scheme, environmentName } : null;
+}
+
+const server = connectorMcpSchema.extend({ id: serverId });
+const serviceServer = server.extend({
+  // The v4 firewall description is optional and may differ from the label.
+  description: httpFirewallSchema.shape.config.shape.description,
+  auth: firewallAuthSchema.refine((auth) => {
+    return auth.base === undefined;
+  }),
+  permissions: literal("service"),
+});
+const toolServer = server.extend({
+  auth: object({
+    headers: object({ Authorization: string() }).strict(),
+  }).strict(),
+  permissions: toolPermissions,
+});
+const mcpFirewallSchema = object({
+  kind: literal("mcp"),
+  servers: array(union([serviceServer, toolServer])).min(1),
+}).strict();
+
+const http = httpFirewallSchema
+  .omit({ config: true })
+  .extend(httpFirewallSchema.shape.config.shape);
 const firewallSchema = discriminatedUnion("kind", [
   noFirewallSchema,
-  httpFirewallSchema,
+  http,
   mcpFirewallSchema,
 ]);
 
-export type McpFirewall = Infer<typeof mcpFirewallSchema>;
-export type ToolPolicy = McpFirewall & Infer<typeof mcp>;
-
 interface Protocol {
-  mcp?: Infer<typeof mcp>;
+  firewall: Infer<typeof firewallSchema>;
   authMethods: Parameters<
     typeof validateConnectorProtocolSemantics
   >[0]["authMethods"];
 }
 
-// Token refresh resolves a runtime environment name. Check the same mapping
-// during publication so an account cannot be switched to an unusable policy.
-export function toolAccessEnvironmentName(access: {
-  readonly envBindings: Readonly<
-    Record<string, string | { readonly valueRef: string }>
-  >;
-  readonly outputs: Readonly<Record<string, string>>;
-}) {
-  const binding = Object.entries(access.envBindings).find(([, value]) => {
-    return (
-      (typeof value === "string" ? value : value.valueRef) ===
-      access.outputs.accessToken
-    );
+function validProtocol({ firewall, authMethods }: Protocol): boolean {
+  const ids = authMethods.map((method) => {
+    return method.id;
   });
-  return binding?.[0];
-}
-
-function validProtocol({ mcp: protocol, authMethods }: Protocol): boolean {
-  const targets = Object.values(protocol?.servers ?? {});
-  if (
-    new Set(
-      authMethods.map((a) => {
-        return a.id;
-      }),
-    ).size !== authMethods.length
-  )
-    return false;
-  if (
-    new Set(
-      targets.map((t) => {
-        return t.endpoint;
-      }),
-    ).size !== targets.length
-  )
-    return false;
+  if (new Set(ids).size !== ids.length) return false;
   const checked = attempt(() => {
-    return validateConnectorProtocolSemantics({ authMethods, mcp: targets[0] });
+    return validateConnectorProtocolSemantics({
+      authMethods,
+      mcp: firewall.kind === "mcp" ? firewall.servers[0] : undefined,
+    });
   });
   return !("error" in checked);
 }
 
-function validFirewall({
-  mcp: protocol,
-  firewall,
-  authMethods,
-}: Protocol & { firewall: Infer<typeof firewallSchema> }): boolean {
-  if (!protocol) return firewall.kind !== "mcp";
-  const ids = Object.keys(protocol.servers);
-  // Direct MCP uses a single HTTP endpoint. Only the API can route by tool.
-  if (firewall.kind !== "mcp")
-    return firewall.kind === "http" && ids.length === 1;
-  // Tool transport is resolved on the API with the existing refreshable account.
-  // An Automatic grant is bound to one resource and cannot be shared here.
+function bindsAccessToken(
+  method: Protocol["authMethods"][number],
+  environmentName: string,
+) {
+  const { grant, access } = method;
   if (
-    !authMethods.every((method) => {
-      return (
-        method.grant.kind === "auth-code" &&
-        method.access.kind === "refresh-token" &&
-        method.client !== undefined &&
-        method.grant.outputs?.accessToken ===
-          method.access.outputs.accessToken &&
-        method.grant.outputs?.refreshToken ===
-          method.access.inputs.refreshToken &&
-        method.grant.outputs?.accessToken !== undefined &&
-        method.grant.outputs.refreshToken !== undefined &&
-        toolAccessEnvironmentName(method.access) !== undefined
-      );
-    })
-  )
+    grant.kind !== "auth-code" ||
+    access.kind !== "refresh-token" ||
+    !method.client
+  ) {
     return false;
-  const used = new Set<string>();
-  for (const tool of Object.values(firewall.tools)) {
-    const id = tool.server ?? (ids.length === 1 ? ids[0] : undefined);
-    if (!id || !Object.hasOwn(protocol.servers, id)) return false;
-    used.add(id);
   }
-  return used.size === ids.length;
+  const binding = access.envBindings[environmentName];
+  const token = typeof binding === "string" ? binding : binding?.valueRef;
+  return (
+    token !== undefined &&
+    token.startsWith("$secrets.") &&
+    token === access.outputs.accessToken &&
+    token === grant.outputs?.accessToken &&
+    grant.outputs.refreshToken !== undefined &&
+    token !== grant.outputs.refreshToken &&
+    grant.outputs.refreshToken === access.inputs.refreshToken
+  );
 }
 
-// connector.yaml declares transport. Firewall rules are validated at assembly.
+function validFirewall({ firewall, authMethods }: Protocol): boolean {
+  if (firewall.kind !== "mcp") return true;
+  const ids = new Set<string>();
+  const endpoints = new Set<string>();
+  const tools = new Set<string>();
+  for (const target of firewall.servers) {
+    // A direct connection to the same account would bypass tool checks.
+    if (target.permissions === "service") {
+      return firewall.servers.length === 1;
+    }
+    if (ids.has(target.id) || endpoints.has(target.endpoint)) {
+      return false;
+    }
+    ids.add(target.id);
+    endpoints.add(target.endpoint);
+    const auth = toolAuthorization(target.auth.headers.Authorization);
+    if (
+      !auth ||
+      !authMethods.every((method) => {
+        return bindsAccessToken(method, auth.environmentName);
+      })
+    ) {
+      return false;
+    }
+    for (const name of Object.keys(target.permissions.tools)) {
+      if (tools.has(name)) return false;
+      tools.add(name);
+    }
+  }
+  return true;
+}
+
 export const connectorSourceV5Schema = connectorSourceSchema
-  .extend({ mcp: mcp.optional() })
-  .refine(validProtocol, "Invalid server or authentication");
+  .omit({ mcp: true })
+  .extend({ firewall: firewallSchema })
+  .refine(validProtocol, "Invalid server or authentication")
+  .refine(validFirewall, "Invalid MCP server, credentials or permissions");
 
 export const connectorArtifactV5Schema = artifactConnectorFields
-  .extend({
-    mcp: mcp.optional(),
-    firewall: firewallSchema,
-  })
+  .omit({ mcp: true })
+  .extend({ firewall: firewallSchema })
   .refine(validProtocol, "Invalid server or authentication")
-  .refine(validFirewall, "Invalid firewall or MCP server mapping")
+  .refine(validFirewall, "Invalid MCP server, credentials or permissions")
   .refine((entry) => {
     return validSkillStorage(entry.skill);
   }, "Invalid skill storage");
@@ -187,25 +212,98 @@ export const catalogV5Schema = object({
 
 export type CatalogV5Connector = Infer<typeof connectorArtifactV5Schema>;
 
-/** Only service-level MCP has a direct endpoint. Tool servers stay on the API. */
-export function serviceMcp(
-  entry: CatalogV5Connector,
-): ConnectorCatalogArtifactConnector["mcp"] {
-  if (entry.firewall.kind !== "http" || !entry.mcp) return undefined;
-  return Object.values(entry.mcp.servers)[0];
+// Only prepared entries contain lookup tables. The published catalog has
+// exactly one declaration for each server, credential binding and tool.
+export interface ToolPolicy {
+  kind: "mcp";
+  servers: Record<
+    string,
+    Infer<typeof connectorMcpSchema> & {
+      auth: NonNullable<ReturnType<typeof toolAuthorization>>;
+    }
+  >;
+  tools: Record<string, Infer<typeof preset> & { server: string }>;
 }
 
-/** Validate the actual release version with only its service endpoints visible. */
-export function serviceCatalog(artifact: Infer<typeof catalogV5Schema>) {
-  return {
-    ...artifact,
-    connectors: artifact.connectors.map((entry) => {
-      return { ...entry, mcp: serviceMcp(entry) };
-    }),
-  };
+type PreparedConnector = Omit<CatalogV5Connector, "firewall"> & {
+  mcp?: ConnectorCatalogArtifactConnector["mcp"];
+  firewall:
+    | Infer<typeof noFirewallSchema>
+    | Infer<typeof httpFirewallSchema>
+    | ToolPolicy;
+};
+
+function prepareConnector({
+  firewall,
+  ...entry
+}: CatalogV5Connector): PreparedConnector {
+  if (firewall.kind === "none") return { ...entry, firewall };
+  if (firewall.kind === "http") {
+    const {
+      kind,
+      billable,
+      categories,
+      defaultAllowed,
+      defaultUnknownPolicy,
+      ...config
+    } = firewall;
+    return {
+      ...entry,
+      firewall: {
+        kind,
+        billable,
+        categories,
+        defaultAllowed,
+        defaultUnknownPolicy,
+        config,
+      },
+    };
+  }
+  const policy: ToolPolicy = { kind: "mcp", servers: {}, tools: {} };
+  for (const target of firewall.servers) {
+    const { endpoint, transport, id } = target;
+    if (target.permissions === "service") {
+      // Keep the full OAuth resource, including its query. Only the network
+      // matcher uses a query-free base. No tool server gets this projection.
+      return {
+        ...entry,
+        mcp: { endpoint, transport },
+        firewall: {
+          kind: "http",
+          billable: false,
+          config: {
+            ...(target.description === undefined
+              ? {}
+              : { description: target.description }),
+            apis: [
+              {
+                base: mcpEndpointFirewallBase(endpoint),
+                auth: target.auth,
+                permissions: [],
+              },
+            ],
+          },
+          categories: null,
+          defaultAllowed: null,
+          defaultUnknownPolicy: "allow",
+        },
+      };
+    }
+    const auth = toolAuthorization(target.auth.headers.Authorization);
+    if (!auth) throw new Error("Invalid MCP access-token template");
+    policy.servers[id] = { endpoint, transport, auth };
+    for (const [name, tool] of Object.entries(target.permissions.tools)) {
+      policy.tools[name] = { ...tool, server: id };
+    }
+  }
+  return { ...entry, firewall: policy };
+}
+
+export function prepareCatalogV5(artifact: Infer<typeof catalogV5Schema>) {
+  return { ...artifact, connectors: artifact.connectors.map(prepareConnector) };
 }
 
 export type CatalogValidationView =
-  ConnectorCatalogArtifact | ReturnType<typeof serviceCatalog>;
+  ConnectorCatalogArtifact | ReturnType<typeof prepareCatalogV5>;
 export type CatalogValidationConnector =
   CatalogValidationView["connectors"][number];

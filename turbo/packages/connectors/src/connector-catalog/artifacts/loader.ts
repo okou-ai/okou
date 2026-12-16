@@ -27,7 +27,7 @@ import {
 import {
   CATALOG_V5,
   catalogV5Schema,
-  serviceCatalog,
+  prepareCatalogV5,
   type CatalogValidationView,
 } from "./v5";
 
@@ -273,7 +273,7 @@ export function validateConnectorCatalogCandidateBytes(args: {
   };
 }
 
-/** Validate v5 bytes without changing the server map that will be persisted. */
+/** Check the published bytes before deriving immutable execution entries. */
 export function validateCatalogV5Candidate(args: {
   readonly pointer: ConnectorCatalogActivePointer;
   readonly rawBytes: Uint8Array;
@@ -290,6 +290,7 @@ export function validateCatalogV5Candidate(args: {
   );
   if (artifact.catalogVersion !== pointer.catalogVersion)
     fail("invalid-reference");
-  validateRelationships(serviceCatalog(artifact));
-  return { entries: artifact.connectors, pointer };
+  const prepared = prepareCatalogV5(artifact);
+  validateRelationships(prepared);
+  return { entries: prepared.connectors, pointer };
 }

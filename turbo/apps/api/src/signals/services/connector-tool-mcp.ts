@@ -19,8 +19,10 @@ import {
 import type { PendingToolCall } from "./connector-tool-form.service";
 import type { ToolView } from "./connector-tool-route";
 
+type ToolServer = ToolView["policy"]["servers"][string];
+
 function authenticatedFetch(
-  endpoint: string,
+  { endpoint, auth }: ToolServer,
   token: string,
   signal: AbortSignal,
 ): FetchLike {
@@ -31,7 +33,7 @@ function authenticatedFetch(
     }
     const request = new Request(url, init);
     const headers = new Headers(request.headers);
-    headers.set("Authorization", "Bearer " + token);
+    headers.set("Authorization", auth.scheme + " " + token);
     const response = await globalThis.fetch(request, {
       headers,
       redirect: "error",
@@ -66,7 +68,7 @@ export interface DiscoveredTool {
 
 // Only connect to the catalog endpoint. authenticatedFetch also rejects redirects.
 async function connectToolServer(
-  endpoint: string,
+  target: ToolServer,
   token: string,
   clients: Client[],
   signal: AbortSignal,
@@ -80,18 +82,21 @@ async function connectToolServer(
     },
   );
   clients.push(client);
-  const transport = new StreamableHTTPClientTransport(new URL(endpoint), {
-    fetch: authenticatedFetch(endpoint, token, signal),
-    requestInit: { redirect: "error" },
-    onInsufficientScope: "throw",
-    maxStepUpRetries: 0,
-    reconnectionOptions: {
-      maxRetries: 0,
-      initialReconnectionDelay: 1000,
-      maxReconnectionDelay: 1000,
-      reconnectionDelayGrowFactor: 1,
+  const transport = new StreamableHTTPClientTransport(
+    new URL(target.endpoint),
+    {
+      fetch: authenticatedFetch(target, token, signal),
+      requestInit: { redirect: "error" },
+      onInsufficientScope: "throw",
+      maxStepUpRetries: 0,
+      reconnectionOptions: {
+        maxRetries: 0,
+        initialReconnectionDelay: 1000,
+        maxReconnectionDelay: 1000,
+        reconnectionDelayGrowFactor: 1,
+      },
     },
-  });
+  );
   await client.connect(transport, { signal });
   return client;
 }
@@ -103,8 +108,8 @@ export async function discoverConnectorTools(
   signal: AbortSignal,
 ) {
   const discovered = new Map<string, DiscoveredTool>();
-  for (const [server, { endpoint }] of Object.entries(view.policy.servers)) {
-    const client = await connectToolServer(endpoint, token, clients, signal);
+  for (const [server, target] of Object.entries(view.policy.servers)) {
+    const client = await connectToolServer(target, token, clients, signal);
     const cursors = new Set<string>();
     let cursor: string | undefined;
     do {
@@ -154,12 +159,7 @@ export async function selectConnectorTool(
   if (!target) {
     return undefined;
   }
-  const client = await connectToolServer(
-    target.endpoint,
-    token,
-    clients,
-    signal,
-  );
+  const client = await connectToolServer(target, token, clients, signal);
   return { server, client };
 }
 

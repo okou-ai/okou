@@ -137,9 +137,11 @@ function notionProvider() {
     http.post(
       "https://mcp.notion.com/:service",
       async ({ request, params }) => {
-        if (
-          request.headers.get("Authorization") !== "Bearer notion-access-token"
-        ) {
+        const expected =
+          params.service === "comments"
+            ? "Token notion-access-token"
+            : "Bearer notion-access-token";
+        if (request.headers.get("Authorization") !== expected) {
           return new HttpResponse(null, { status: 403 });
         }
         const message: unknown = await request.json();

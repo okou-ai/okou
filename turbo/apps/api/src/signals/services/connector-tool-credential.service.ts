@@ -1,5 +1,4 @@
 import { command } from "ccstate";
-import { toolAccessEnvironmentName } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import { nowDate } from "../../lib/time";
 import {
   type BuiltinConnectorCredentialConnection,
@@ -9,9 +8,12 @@ import {
   refreshBuiltinConnectorCredentialAccess$,
 } from "./builtin-connector-credential-runtime.service";
 import { readConnectorRuntimeAuthSelection$ } from "./connector-catalog-slug-source.service";
-import type { ToolOwner } from "./connector-tool-route";
+import type { ToolOwner, ToolView } from "./connector-tool-route";
 
-function credentialBinding(connection: BuiltinConnectorCredentialConnection) {
+function credentialBinding(
+  connection: BuiltinConnectorCredentialConnection,
+  environmentName: string,
+) {
   const { grant, access } = connection.runtimeMethod.method;
   if (
     connection.needsReconnect ||
@@ -27,15 +29,30 @@ function credentialBinding(connection: BuiltinConnectorCredentialConnection) {
   ) {
     return null;
   }
-  return toolAccessEnvironmentName(access);
+  const ref = builtinConnectorCredentialRuntimeValueRef(
+    connection,
+    environmentName,
+  );
+  return ref === access.outputs.accessToken ? ref : null;
 }
 
 export const connectorToolCredential$ = command(
   async (
     { set },
     owner: ToolOwner & { connectionId: string },
+    servers: ToolView["policy"]["servers"],
+    call: { server: string | undefined } | null,
     signal: AbortSignal,
   ) => {
+    // All discovery targets bind the same account access token. A routed
+    // call uses its own server's declared alias, including after a resume.
+    const target = call?.server
+      ? servers[call.server]
+      : Object.values(servers)[0];
+    if (!target) {
+      return null;
+    }
+    const runtimeEnvironmentName = target.auth.environmentName;
     const { orgId, userId, slug, connectionId } = owner;
     const snapshot = await set(
       readConnectorRuntimeAuthSelection$,
@@ -55,8 +72,7 @@ export const connectorToolCredential$ = command(
       return null;
     }
     const { connection } = loaded;
-    const runtimeEnvironmentName = credentialBinding(connection);
-    if (!runtimeEnvironmentName) {
+    if (!credentialBinding(connection, runtimeEnvironmentName)) {
       return null;
     }
     if (
@@ -84,13 +100,7 @@ export const connectorToolCredential$ = command(
       }
     }
     const current = loaded.connection;
-    if (credentialBinding(current) !== runtimeEnvironmentName) {
-      return null;
-    }
-    const ref = builtinConnectorCredentialRuntimeValueRef(
-      current,
-      runtimeEnvironmentName,
-    );
+    const ref = credentialBinding(current, runtimeEnvironmentName);
     if (!ref) {
       return null;
     }

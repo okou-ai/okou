@@ -344,7 +344,13 @@ export const runConnectorTool$ = command(
         return set(requestPermission$, context, { ...call, server }, signal);
       }
     }
-    const credential = await set(connectorToolCredential$, owner, signal);
+    const credential = await set(
+      connectorToolCredential$,
+      owner,
+      view.policy.servers,
+      call,
+      signal,
+    );
     signal.throwIfAborted();
     if (!credential) {
       return resourceUnavailable(

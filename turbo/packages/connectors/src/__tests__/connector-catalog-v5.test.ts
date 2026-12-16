@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { connectorCatalogArtifactSchema } from "../connector-catalog/artifacts/artifacts";
 import {
   connectorArtifactV5Schema,
-  serviceMcp,
+  connectorSourceV5Schema,
 } from "../connector-catalog/artifacts/v5";
 import {
   parseConnectorCatalogActivePointer,
@@ -23,18 +23,43 @@ function catalog() {
   return {
     ...current,
     artifactSchemaVersion: 5,
-    connectors: current.connectors.map((entry) => {
+    connectors: current.connectors.map(({ mcp, firewall, ...entry }) => {
+      if (firewall.kind === "none") return { ...entry, firewall };
+      const { config, ...policy } = firewall;
+      if (!mcp)
+        return { ...entry, firewall: { ...policy, ...config, kind: "http" } };
       return {
         ...entry,
-        mcp: entry.mcp ? { servers: { service: entry.mcp } } : undefined,
-        firewall:
-          entry.firewall.kind === "generated"
-            ? { ...entry.firewall, kind: "http" }
-            : entry.firewall,
+        firewall: {
+          kind: "mcp",
+          servers: [
+            {
+              id: "primary",
+              ...mcp,
+              description: config.description,
+              auth: config.apis[0]?.auth,
+              permissions: "service",
+            },
+          ],
+        },
       };
     }),
   };
 }
+
+function toolServer(id: string, name: string, defaultPolicy: "allow" | "deny") {
+  return {
+    id,
+    transport: "streamable-http",
+    endpoint: "https://" + id + "mcp.googleapis.com/mcp/v1",
+    auth: { headers: { Authorization: "Bearer ${{ secrets.AHREFS_TOKEN }}" } },
+    permissions: {
+      defaultUnknownPolicy: "deny",
+      tools: { [name]: { defaultPolicy } },
+    },
+  };
+}
+
 function toolEntry() {
   const entry = catalog().connectors.find((c) => {
     return c.slug === "ahrefs";
@@ -45,28 +70,16 @@ function toolEntry() {
     authMethods: entry.authMethods.filter((m) => {
       return m.grant.kind === "auth-code";
     }),
-    mcp: {
-      servers: {
-        docs: {
-          transport: "streamable-http",
-          endpoint: "https://docsmcp.googleapis.com/mcp/v1",
-        },
-        slides: {
-          transport: "streamable-http",
-          endpoint: "https://slidesmcp.googleapis.com/mcp/v1",
-        },
-      },
-    },
     firewall: {
       kind: "mcp",
-      defaultUnknownPolicy: "deny",
-      tools: {
-        read_doc: { server: "docs", defaultPolicy: "allow" },
-        update_slides: { server: "slides", defaultPolicy: "deny" },
-      },
+      servers: [
+        toolServer("docs", "read_doc", "allow"),
+        toolServer("slides", "update_slides", "deny"),
+      ],
     },
   };
 }
+
 function release(artifact: {
   catalogVersion: string;
   connectors: readonly unknown[];
@@ -83,6 +96,14 @@ function release(artifact: {
   );
   return { rawBytes, bytes };
 }
+function prepare(entry: unknown) {
+  const { rawBytes, bytes } = release({ ...catalog(), connectors: [entry] });
+  const pointer = parseConnectorCatalogActivePointer(bytes, 5);
+  const [prepared] = validateCatalogV5Candidate({ pointer, rawBytes }).entries;
+  if (!prepared) throw new Error("Missing prepared connector");
+  return connectorCatalogEntryColumns(prepared);
+}
+
 describe("Catalog v5", () => {
   it("verifies the release digest without interpreting a v5 pointer as a v4 upgrade", () => {
     const artifact = catalog();
@@ -105,7 +126,7 @@ describe("Catalog v5", () => {
       return e.firewall.kind === "http" && e.mcp !== undefined;
     });
     if (!direct) throw new Error("Missing service connector");
-    expect(serviceMcp(direct)?.endpoint).toBe("https://mcp.plaud.ai/mcp");
+    expect(direct.mcp?.endpoint).toBe("https://mcp.plaud.ai/mcp");
     expect(() => {
       return validateCatalogV5Candidate({
         pointer,
@@ -118,29 +139,104 @@ describe("Catalog v5", () => {
       return c.slug === "plaud-mcp";
     });
     const endpoint = "https://mcp.plaud.ai/mcp?region=eu%2Fwest&product=test";
-    const direct = connectorArtifactV5Schema.parse({
+    const auth = {
+      headers: {
+        Authorization: "Bearer ${{ secrets.MCP_ACCESS_TOKEN }}",
+        "X-Toolsets": "files,notes",
+      },
+    };
+    const stored = prepare({
       ...entry,
       skill: toolEntry().skill,
-      mcp: {
-        servers: { service: { transport: "streamable-http", endpoint } },
+      firewall: {
+        kind: "mcp",
+        servers: [
+          {
+            id: "primary",
+            transport: "streamable-http",
+            endpoint,
+            description: "Plaud MCP service",
+            auth,
+            permissions: "service",
+          },
+        ],
       },
     });
-    const stored = connectorCatalogEntryColumns(direct);
-    expect(stored.mcp).toEqual({
-      servers: { service: { transport: "streamable-http", endpoint } },
+    expect(stored.mcp).toStrictEqual({
+      transport: "streamable-http",
+      endpoint,
     });
-    expect(serviceMcp(direct)?.endpoint).toBe(endpoint);
-    expect(stored.firewall.kind).toBe("http");
+    expect(stored.firewall).toMatchObject({
+      kind: "http",
+      config: {
+        description: "Plaud MCP service",
+        apis: [
+          {
+            base: "https://mcp.plaud.ai/mcp",
+            auth,
+            permissions: [],
+          },
+        ],
+      },
+    });
     expect(stored.skill.kind).toBe("bundled");
     expect(stored.permissionSummary.hasPermissions).toBe(false);
   });
-  it("resolves an exact name on one of two servers, without exporting a direct MCP target", () => {
+
+  it("accepts an unauthenticated service only with explicit service access", () => {
+    const entry = catalog().connectors.find((c) => {
+      return c.slug === "plaud-mcp";
+    });
+    const noAuth = {
+      ...entry,
+      authMethods: [
+        {
+          id: "public",
+          label: "Public",
+          description: null,
+          visible: true,
+          storage: { version: 1, secrets: [], variables: [] },
+          grant: { kind: "none" },
+          access: { kind: "none" },
+          revoke: { kind: "none" },
+        },
+      ],
+    };
+    expect(prepare(noAuth).mcp?.endpoint).toBe("https://mcp.plaud.ai/mcp");
+    const server = {
+      id: "primary",
+      transport: "streamable-http",
+      endpoint: "https://mcp.plaud.ai/mcp",
+      auth: {},
+    };
+    expect(
+      connectorArtifactV5Schema.safeParse({
+        ...noAuth,
+        firewall: { kind: "mcp", servers: [server] },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("indexes tools by stable server ID regardless of order and keeps servers off the direct route", () => {
     const fixture = toolEntry();
-    const entry = connectorArtifactV5Schema.parse(fixture);
-    const stored = connectorCatalogEntryColumns(entry);
-    expect(serviceMcp(entry)).toBeUndefined();
-    expect(stored.mcp).toStrictEqual(fixture.mcp);
-    expect(stored.firewall).toStrictEqual(fixture.firewall);
+    const stored = prepare(fixture);
+    expect(stored.mcp).toBeNull();
+    expect(stored.firewall).toMatchObject({
+      kind: "mcp",
+      servers: {
+        docs: {
+          endpoint: "https://docsmcp.googleapis.com/mcp/v1",
+          auth: { scheme: "Bearer", environmentName: "AHREFS_TOKEN" },
+        },
+        slides: { endpoint: "https://slidesmcp.googleapis.com/mcp/v1" },
+      },
+      tools: {
+        read_doc: { server: "docs", defaultPolicy: "allow" },
+        update_slides: { server: "slides", defaultPolicy: "deny" },
+      },
+    });
+    fixture.firewall.servers.reverse();
+    expect(prepare(fixture)).toStrictEqual(stored);
     expect(stored.authMethods).toStrictEqual(fixture.authMethods);
     expect(stored.permissionSummary).toStrictEqual({
       hasPermissions: true,
@@ -149,108 +245,167 @@ describe("Catalog v5", () => {
       hasDefaultPolicyOverrides: true,
     });
   });
-  it("rejects multiple servers for direct HTTP access and mixed firewall rules", () => {
-    const http = catalog().connectors.find((entry) => {
-      return entry.slug === "ahrefs";
-    });
-    if (!http) throw new Error("Missing HTTP fixture");
-    const { mcp, firewall } = toolEntry();
-    expect(connectorArtifactV5Schema.safeParse({ ...http, mcp }).success).toBe(
+
+  it("uses the same inline MCP firewall for source and artifact, with no legacy split declarations", () => {
+    const entry = toolEntry();
+    const {
+      label,
+      description,
+      category,
+      generation,
+      tags,
+      authMethods,
+      firewall,
+    } = entry;
+    const source = {
+      label,
+      description,
+      category,
+      generation,
+      tags,
+      authMethods,
+      firewall,
+    };
+    expect(connectorSourceV5Schema.parse(source)).toStrictEqual(source);
+    const mcp = { servers: { docs: firewall.servers[0] } };
+    expect(connectorSourceV5Schema.safeParse({ ...source, mcp }).success).toBe(
       false,
     );
-    expect(
-      connectorArtifactV5Schema.safeParse({
-        ...http,
-        firewall: { ...http.firewall, tools: firewall.tools },
-      }).success,
-    ).toBe(false);
+    for (const change of [
+      { mcp },
+      { permissions: { kind: "mcp" } },
+      { firewall: { kind: "mcp", servers: mcp.servers } },
+      { firewall: { ...firewall, tools: {} } },
+      { firewall: { ...firewall, apis: [] } },
+    ]) {
+      expect(
+        connectorArtifactV5Schema.safeParse({ ...entry, ...change }).success,
+      ).toBe(false);
+    }
   });
+
   it("rejects a private binding in a public tool description", () => {
     const entry = toolEntry();
     const privateName = entry.authMethods[0]?.storage.secrets[0];
     if (!privateName) throw new Error("Missing secret binding");
-    const { tools } = entry.firewall;
-    const { rawBytes, bytes } = release({
-      ...catalog(),
-      connectors: [
-        {
-          ...entry,
-          firewall: {
-            ...entry.firewall,
-            tools: {
-              ...tools,
-              read_doc: {
-                ...tools.read_doc,
-                description: "Look up " + privateName,
+    const docs = toolServer("docs", "read_doc", "allow");
+    expect(() => {
+      return prepare({
+        ...entry,
+        firewall: {
+          kind: "mcp",
+          servers: [
+            {
+              ...docs,
+              permissions: {
+                ...docs.permissions,
+                tools: {
+                  read_doc: {
+                    defaultPolicy: "allow",
+                    description: "Look up " + privateName,
+                  },
+                },
               },
+            },
+          ],
+        },
+      });
+    }).toThrow("public-leakage");
+  });
+
+  it("rejects ambiguous routes, missing policies and a direct path around tool permissions", () => {
+    const entry = toolEntry();
+    const docs = toolServer("docs", "read_doc", "allow");
+    const slides = toolServer("slides", "update_slides", "deny");
+    const direct = { ...docs, permissions: "service" };
+    const { permissions } = docs;
+    for (const servers of [
+      [],
+      [docs, { ...slides, id: docs.id }],
+      [docs, { ...slides, endpoint: docs.endpoint }],
+      [docs, { ...slides, permissions }],
+      [direct, slides],
+      [slides, direct],
+      [direct, { ...slides, permissions: "service" }],
+      [{ ...docs, id: undefined }],
+      [{ ...docs, id: "constructor" }],
+      [{ ...docs, endpoint: "http://docs.example.com" }],
+      [{ ...docs, permissions: undefined }],
+      [
+        {
+          ...docs,
+          permissions: { ...permissions, defaultUnknownPolicy: "allow" },
+        },
+      ],
+      [{ ...docs, permissions: { ...permissions, tools: {} } }],
+      ...["*", "__unknown__", "all"].map((name) => {
+        return [toolServer("docs", name, "deny")];
+      }),
+      [
+        {
+          ...docs,
+          permissions: {
+            ...permissions,
+            tools: {
+              read_doc: { server: "slides", defaultPolicy: "allow" },
             },
           },
         },
       ],
-    });
-    const pointer = parseConnectorCatalogActivePointer(bytes, 5);
-    expect(() => {
-      return validateCatalogV5Candidate({ pointer, rawBytes });
-    }).toThrow("public-leakage");
-  });
-  it("rejects a tool account whose refreshable access token has no runtime binding", () => {
-    const entry = toolEntry();
-    const authMethods = entry.authMethods.map((method) => {
-      return { ...method, access: { ...method.access, envBindings: {} } };
-    });
-    expect(
-      connectorArtifactV5Schema.safeParse({ ...entry, authMethods }).success,
-    ).toBe(false);
-  });
-  it("rejects unbound servers, ambiguous tool mappings, wildcard, query drift and invalid auth", () => {
-    const fixture = toolEntry();
-    const {
-      firewall,
-      mcp: { servers },
-    } = fixture;
-    for (const change of [
-      { mcp: { servers: {} } },
-      { mcp: { servers: { ...servers, slides: servers.docs } } },
-      {
-        mcp: {
-          servers: {
-            ...servers,
-            docs: { ...servers.docs, endpoint: "http://docs.example.com" },
-          },
-        },
-      },
-      { firewall: { ...firewall, defaultUnknownPolicy: "allow" } },
-      ...[undefined, "absent"].map((server) => {
-        return {
-          firewall: {
-            ...firewall,
-            tools: {
-              ...firewall.tools,
-              read_doc: { server, defaultPolicy: "allow" },
-            },
-          },
-        };
-      }),
-      {
-        firewall: {
-          ...firewall,
-          tools: {
-            ...firewall.tools,
-            __unknown__: { server: "docs", defaultPolicy: "allow" },
-          },
-        },
-      },
-      {
-        authMethods: catalog().connectors.find((c) => {
-          return c.slug === "plaud-mcp";
-        })?.authMethods,
-      },
-      { mcp: undefined },
-      { firewall: { kind: "none" } },
-      { firewall: { ...firewall, tools: {} } },
     ]) {
       expect(
-        connectorArtifactV5Schema.safeParse({ ...fixture, ...change }).success,
+        connectorArtifactV5Schema.safeParse({
+          ...entry,
+          firewall: { kind: "mcp", servers },
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("only permits templates bound to the selected OAuth method's access token on every server", () => {
+    const entry = toolEntry();
+    for (const envBindings of [
+      {},
+      { AHREFS_TOKEN: "$secrets.AHREFS_REFRESH_TOKEN" },
+    ]) {
+      const authMethods = entry.authMethods.map((method) => {
+        return { ...method, access: { ...method.access, envBindings } };
+      });
+      expect(
+        connectorArtifactV5Schema.safeParse({ ...entry, authMethods }).success,
+      ).toBe(false);
+    }
+    const automatic = catalog().connectors.find((c) => {
+      return c.slug === "plaud-mcp";
+    });
+    expect(
+      connectorArtifactV5Schema.safeParse({
+        ...entry,
+        authMethods: automatic?.authMethods,
+      }).success,
+    ).toBe(false);
+    const slides = toolServer("slides", "update_slides", "deny");
+    for (const auth of [
+      undefined,
+      {},
+      { headers: { Authorization: "Bearer literal" } },
+      { headers: { Authorization: "Bearer ${{ secrets.OTHER_TOKEN }}" } },
+      {
+        headers: {
+          Authorization: "Bearer ${{ secrets.AHREFS_REFRESH_TOKEN }}",
+        },
+      },
+      { headers: { Authorization: "Bearer ${{ vars.AHREFS_TOKEN }}" } },
+      { ...slides.auth, query: { key: "value" } },
+    ]) {
+      expect(
+        connectorArtifactV5Schema.safeParse({
+          ...entry,
+          firewall: {
+            kind: "mcp",
+            servers: [entry.firewall.servers[0], { ...slides, auth }],
+          },
+        }).success,
       ).toBe(false);
     }
   });

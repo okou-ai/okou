@@ -37,6 +37,10 @@ function skill(slug: string, version: number) {
   };
 }
 
+function tokenAuth(name: string, scheme = "Bearer") {
+  return { headers: { Authorization: `${scheme} \${{ secrets.${name} }}` } };
+}
+
 function catalogs() {
   // The same catalog can keep Calendar on HTTP while migrating Gmail and Drive.
   const entries = API_TEST_CONNECTOR_CATALOG.connectors.filter((entry) => {
@@ -94,31 +98,35 @@ function catalogs() {
     catalogVersion: "tools-next",
     artifactSchemaVersion: 5,
     connectors: [
-      ...baseline.connectors.map((entry) => {
+      ...baseline.connectors.map(({ mcp, firewall, ...entry }) => {
         const services = targets.get(entry.slug);
         if (!services) {
-          return {
-            ...entry,
-            mcp: entry.mcp ? { servers: { primary: entry.mcp } } : undefined,
-            firewall:
-              entry.firewall.kind === "generated"
-                ? { ...entry.firewall, kind: "http" }
-                : entry.firewall,
-          };
-        }
-        const servers = Object.fromEntries(
-          services.map((id) => {
-            return [
-              id,
-              {
-                transport: "streamable-http",
-                endpoint: "https://" + id + "mcp.googleapis.com/mcp/v1",
+          if (firewall.kind !== "generated") {
+            throw new Error("Missing firewall");
+          }
+          const { config, ...policy } = firewall;
+          if (mcp) {
+            return {
+              ...entry,
+              firewall: {
+                kind: "mcp",
+                servers: [
+                  {
+                    ...mcp,
+                    id: "primary",
+                    description: config.description,
+                    auth: config.apis[0]?.auth,
+                    permissions: "service",
+                  },
+                ],
               },
-            ];
-          }),
-        );
-        const tools =
-          entry.slug === "gmail"
+            };
+          }
+          return { ...entry, firewall: { ...policy, ...config, kind: "http" } };
+        }
+        const servers = services.map((id) => {
+          const gmail = id === "gmail";
+          const tools = gmail
             ? {
                 search_threads: { defaultPolicy: "allow", category: "Mail" },
                 trash_message: { defaultPolicy: "deny" },
@@ -126,43 +134,47 @@ function catalogs() {
                 reply: { defaultPolicy: "deny" },
                 forward: { defaultPolicy: "deny" },
               }
-            : Object.fromEntries(
-                services.map((id) => {
-                  return ["read_" + id, { defaultPolicy: "allow", server: id }];
-                }),
-              );
+            : { ["read_" + id]: { defaultPolicy: "allow" } };
+          return {
+            id,
+            transport: "streamable-http",
+            endpoint: "https://" + id + "mcp.googleapis.com/mcp/v1",
+            auth: tokenAuth(gmail ? "GMAIL_TOKEN" : "GOOGLE_DRIVE_TOKEN"),
+            permissions: { defaultUnknownPolicy: "deny", tools },
+          };
+        });
         return {
           ...entry,
-          mcp: { servers },
-          firewall: {
-            kind: "mcp",
-            defaultUnknownPolicy: "deny",
-            tools,
-          },
+          firewall: { kind: "mcp", servers },
           skill: skill(entry.slug, 5),
         };
       }),
       {
         ...notion,
-        mcp: {
-          servers: {
-            pages: {
-              transport: "streamable-http",
-              endpoint: "https://mcp.notion.com/mcp",
-            },
-            comments: {
-              transport: "streamable-http",
-              endpoint: "https://mcp.notion.com/comments",
-            },
-          },
-        },
         firewall: {
           kind: "mcp",
-          defaultUnknownPolicy: "deny",
-          tools: {
-            read_page: { server: "pages", defaultPolicy: "deny" },
-            read_comment: { server: "comments", defaultPolicy: "allow" },
-          },
+          servers: [
+            {
+              id: "comments",
+              transport: "streamable-http",
+              endpoint: "https://mcp.notion.com/comments",
+              auth: tokenAuth("NOTION_TOKEN", "Token"),
+              permissions: {
+                defaultUnknownPolicy: "deny",
+                tools: { read_comment: { defaultPolicy: "allow" } },
+              },
+            },
+            {
+              id: "pages",
+              transport: "streamable-http",
+              endpoint: "https://mcp.notion.com/mcp",
+              auth: tokenAuth("NOTION_TOKEN"),
+              permissions: {
+                defaultUnknownPolicy: "deny",
+                tools: { read_page: { defaultPolicy: "deny" } },
+              },
+            },
+          ],
         },
       },
     ],
@@ -286,10 +298,23 @@ export function workspaceCatalog(context: TestContext) {
       const calendar = changed.connectors.find((entry) => {
         return entry.slug === "google-calendar";
       });
-      if (!calendar || !("config" in calendar.firewall)) {
+      if (!calendar || !("apis" in calendar.firewall)) {
         throw new Error("Missing Calendar HTTP firewall");
       }
       calendar.firewall.defaultUnknownPolicy = "deny";
+      return publish(changed);
+    },
+    publishChangedServiceAuth: () => {
+      const changed = structuredClone(candidate);
+      const service = changed.connectors.find((entry) => {
+        return entry.slug === "automatic-mcp-query";
+      });
+      const target = service?.firewall.servers?.[0];
+      const headers = target?.auth?.headers;
+      if (!headers) {
+        throw new Error("Missing direct MCP credentials");
+      }
+      target.auth = { headers: { ...headers, "X-Toolsets": "changed" } };
       return publish(changed);
     },
     corruptCandidate: () => {

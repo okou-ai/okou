@@ -6,10 +6,7 @@ import {
 } from "@okouai/db/runtime/connector-catalog";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { eligiblePresets } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
-import type {
-  McpFirewall,
-  ToolPolicy,
-} from "@okouai/connectors/connector-catalog/artifacts/v5";
+import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import type { PublicConnectorCatalogPermissionDetail } from "@okouai/api-contracts/contracts/connector-catalog";
 import { db$ } from "../external/db";
 import {
@@ -106,7 +103,7 @@ export function withToolPermissions(
     PublicConnectorCatalogPermissionDetail,
     "connectorSlug" | "label" | "icon"
   >,
-  policy: McpFirewall,
+  policy: ToolPolicy,
   grantsByName: readonly { name: string }[],
 ): PublicConnectorCatalogPermissionDetail {
   const presets = eligiblePresets(detail.connectorSlug, policy);

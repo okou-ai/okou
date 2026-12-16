@@ -20,7 +20,6 @@ import {
 import {
   connectorCatalogRuntimeColumns,
   connectorCatalogSkillSourceVersionId,
-  runCatalogEntrySchema,
   nullableHttpFirewallSchema,
 } from "./connector-catalog-columns";
 import { connectorCatalogCurrentWhere } from "./connector-catalog-slug-source.service";
@@ -167,7 +166,7 @@ const emptySections = Object.freeze({
     .mapWith(nullableDriverValueDecoder(connectorCatalogEntries.authMethods))
     .as("catalog_authMethods"),
   catalog_mcp: sql`NULL::jsonb`
-    .mapWith(zodDriverValueDecoder(runCatalogEntrySchema.shape.mcp))
+    .mapWith(nullableDriverValueDecoder(connectorCatalogEntries.mcp))
     .as("catalog_mcp"),
   catalog_label: sql`NULL::text`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
@@ -463,7 +462,7 @@ function customRuntimeCatalogRows(
       catalog_hash: connectorCatalog.hash,
       catalog_slug: connectorCatalogEntries.slug,
       catalog_authMethods: connectorCatalogEntries.authMethods,
-      catalog_mcp: connectorCatalogRuntimeColumns.mcp.as("catalog_mcp"),
+      catalog_mcp: connectorCatalogEntries.mcp,
       catalog_label: connectorCatalogEntries.label,
       catalog_description: connectorCatalogEntries.description,
       catalog_category: connectorCatalogEntries.category,
