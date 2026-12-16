@@ -120,6 +120,7 @@ data class ConnectorFirewallSavePlan(
 data class ConnectorFirewallDraft(
     val edits: Map<String, ConnectorFirewallChoice> = emptyMap(),
     val resetPending: Boolean = false,
+    val usesTools: Boolean = false,
 ) {
     fun stage(permissions: List<String>, choice: ConnectorFirewallChoice): ConnectorFirewallDraft =
         copy(edits = edits + permissions.associateWith { choice })
@@ -165,6 +166,8 @@ data class ConnectorFirewallDraft(
         confirmed: Map<String, ConnectorPermissionGrant>?,
         now: Instant,
     ): ConnectorFirewallSavePlan? {
+        // A draft can outlive its catalog cache when the editor is reopened.
+        if (usesTools != catalog.usesTools) return null
         val active = confirmed?.filterValues { it.isActive(now) }
         val baseline = if (resetPending) emptyMap() else active
         val changes = edits.filter { (permission, choice) ->
@@ -177,7 +180,7 @@ data class ConnectorFirewallDraft(
         if (!resetPending) {
             return changes
                 .takeIf { it.isNotEmpty() }
-                ?.let { ConnectorFirewallSavePlan(false, it, catalog.usesTools) }
+                ?.let { ConnectorFirewallSavePlan(false, it, usesTools) }
         }
         val sameGrants =
             active != null &&
@@ -186,7 +189,7 @@ data class ConnectorFirewallDraft(
                     val grant = active.getValue(permission)
                     choice.matches(grant.policy, grant.expiresAt)
                 }
-        return if (sameGrants) null else ConnectorFirewallSavePlan(true, changes, catalog.usesTools)
+        return if (sameGrants) null else ConnectorFirewallSavePlan(true, changes, usesTools)
     }
 }
 

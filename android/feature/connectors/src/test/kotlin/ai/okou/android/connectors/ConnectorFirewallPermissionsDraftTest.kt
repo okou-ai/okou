@@ -49,10 +49,11 @@ class ConnectorFirewallPermissionsDraftTest {
         assertFalse(tools.supports(OTHER_CONNECTOR_ENDPOINTS))
         val grants =
             mapOf("create_filter" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, null))
-        val plan =
+        val draft =
             ConnectorFirewallDraft(resetPending = true)
                 .stage(listOf("trash_message"), ConnectorFirewallChoice.AllowHour)
-                .savePlan(tools, grants, now)
+        assertNull(draft.savePlan(tools, grants, now))
+        val plan = draft.copy(usesTools = true).savePlan(tools, grants, now)
         assertEquals(
             ConnectorFirewallSavePlan(
                 true,

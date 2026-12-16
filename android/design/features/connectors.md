@@ -180,7 +180,9 @@ including grants that matched the defaults.
 Reuse confirmed catalog and grant reads within the workspace's ten-minute
 memory cache. Connector permission changes refresh visible approval cards
 and invalidate cached grants. Apply a background read in place while
-preserving edits and recalculating Apply against the new baseline. Keep
+preserving edits and recalculating Apply against the new baseline. When the
+permission type changes between HTTP and tools, discard the previous draft
+and reset choice, then reload grants even if the names match. Keep
 editable drafts and show form feedback on recoverable save failure. If the
 result is unknown, mark grants stale for the next normal read and describe
 the retained rules as edits. Refresh the catalog after a stale rule is

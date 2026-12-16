@@ -38,6 +38,39 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         }
 
     @Test
+    fun rejectedHttpDraftCannotBecomeAToolGrantAfterCatalogRefresh() {
+        val permission = "read_events"
+        withModel(
+            CONNECTOR_CALENDAR,
+            configure = { fixture ->
+                fixture.firewallCatalogNamesForSlug = { listOf(permission) }
+                fixture.setFirewallGrant(CONNECTOR_CALENDAR, permission, "allow")
+            },
+        ) { fixture, model ->
+            model.showPermissions()
+            model.await { it.permissions.data != null && it.permissionGrants.data != null }
+            model.resetPermissions()
+            model.editPermissions(listOf(permission), ConnectorFirewallChoice.AllowHour)
+            assertTrue(model.uiState.value.permissionDraft.resetPending)
+
+            fixture.firewallUsesTools = true
+            fixture.setFirewallGrant(CONNECTOR_CALENDAR, permission, "deny")
+            fixture.firewallWriteStatus = 400
+            model.savePermissions()
+            val refreshed = model.await {
+                it.permissions.data?.usesTools == true && it.permissionGrants.data != null
+            }
+            assertEquals(ConnectorFirewallDraft(), refreshed.permissionDraft)
+            assertEquals(
+                ConnectorFirewallPolicy.Deny,
+                refreshed.permissionGrants.data?.get(permission)?.policy,
+            )
+            assertNull(refreshed.permissionSavePlan(Clock.System.now()))
+            assertNull(fixture.firewallWrites.single()["permissionType"])
+        }
+    }
+
+    @Test
     fun consecutiveToolChangesUseTheToolPermissionType() =
         withModel(CONNECTOR_CALENDAR, configure = { it.firewallUsesTools = true }) { fixture, model
             ->
