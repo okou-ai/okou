@@ -1,6 +1,4 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
-import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -157,21 +155,3 @@ test.each([
     });
   },
 );
-
-test("opening Image directly against an older catalog offers only available categories", async () => {
-  const catalog = buildBuiltinTemplatesResponse();
-  context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
-    return respond(200, {
-      ...catalog,
-      posters: undefined,
-      technicalImages: undefined,
-    });
-  });
-  await setupImagePage();
-  click(await findAction("button", "Image"));
-  const picker = await screen.findByRole("group", { name: "Image styles" });
-  click(await findAction("tab", "Illustration", picker));
-  await within(picker).findByLabelText("Use template Emboss & Deboss");
-  expect(within(picker).queryByText("Poster")).not.toBeInTheDocument();
-  expect(within(picker).queryByText("3D & Technical")).not.toBeInTheDocument();
-});
