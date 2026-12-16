@@ -1079,6 +1079,76 @@ describe("Unified MITM subscription usage webhook", () => {
           httpStatus: 401,
         }),
       ).resolves.toStrictEqual({ status: "auth_rejected" });
+
+      // 5. Concurrent Codex webhooks cannot clobber newer credits/resetCredits with a stale snapshot.
+      t += FIVE_MINUTES_MS + 10_000;
+      mockNow(t);
+      await expect(
+        publishUsage(execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({
+            baseMs: t,
+            planType: "pro",
+            fiveHourUsed: 20,
+            balance: 25,
+            availableCount: 3,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      t += 5000;
+      mockNow(t + 3000);
+      const [creditsClearResult, ...planOnlyResults] = await Promise.all([
+        publishUsage(execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: JSON.stringify({
+            plan_type: "pro",
+            credits: { unlimited: false, balance: "10" },
+            rate_limit_reset_credits: { available_count: 0 },
+          }),
+        }),
+        publishUsage(execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: t + 1000,
+          httpStatus: 200,
+          responseBody: JSON.stringify({ plan_type: "pro" }),
+        }),
+        publishUsage(execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: t + 2000,
+          httpStatus: 200,
+          responseBody: JSON.stringify({ plan_type: "pro" }),
+        }),
+      ]);
+      expect(
+        [creditsClearResult, ...planOnlyResults].map((result) => {
+          return result.status;
+        }),
+      ).toContain("published");
+      if (creditsClearResult.status === "published") {
+        await expect(
+          listSubscription(actor, account.providerId),
+        ).resolves.toMatchObject({
+          subscriptionCredits: { unlimited: false, balance: 10 },
+          subscriptionResetCredits: 0,
+          subscriptionResetCreditsNextExpiresAt: null,
+        });
+      } else {
+        await expect(
+          listSubscription(actor, account.providerId),
+        ).resolves.toMatchObject({
+          subscriptionCredits: { unlimited: false, balance: 25 },
+          subscriptionResetCredits: 3,
+        });
+      }
     },
   );
 });
@@ -1431,7 +1501,7 @@ describe("Antigravity running-sandbox subscription usage webhooks", () => {
         subscriptionUsageCachedAt: new Date(t).toISOString(),
       });
 
-      // Concurrent startup webhooks (load_code_assist + quota_summary) both succeed via bounded CAS retry.
+      // Concurrent startup webhooks (load_code_assist + quota_summary) both succeed via disjoint atomic cache patches.
       t += 20_000;
       mockNow(t);
       const concurrentResults = await Promise.all([
