@@ -257,10 +257,12 @@ with open("reader-pid") as reader:
 signal.pause()
 """)
         gradle.chmod(0o755)
+        # A log pipeline can close the recipe's stdout while the runner is still cleaning up.
         commit = self.commit(
             'export RECIPE_PID=$BASHPID ANDROID_HOME="$PWD/sdk"\n'
             'mkfifo android/reader-pid\n'
-            'bash android/scripts/run-capture-scenario.sh "$(dirname "$0")" flow.mp4\n')
+            'bash android/scripts/run-capture-scenario.sh "$(dirname "$0")" flow.mp4 '
+            '2>&1 | tee "$OKOU_CAPTURE_OUTPUT_DIR/build.log"\n')
         process = subprocess.Popen(
             [sys.executable, "android/scripts/capture.py", "run", "--commit", commit,
              "--driver", commit, "--script", "android/capture/pr-fixture/run.sh"],

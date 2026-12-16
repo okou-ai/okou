@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import signal
 import struct
@@ -207,12 +208,15 @@ def execute(args):
     def interrupt(*_):
         raise KeyboardInterrupt()
 
+    # The shell can redirect stdout or pipe it through tee. Keep a separate descriptor
+    # open until the recipe and native runner have both exited, including worker cleanup.
+    finished, alive = os.pipe()
     previous = signal.signal(signal.SIGTERM, interrupt)
     try:
         with (OUTPUT / "recipe.log").open("wb") as log:
             process = subprocess.Popen(["bash", str(script)], cwd=ROOT, env=env,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                       start_new_session=True)
+                                       start_new_session=True, pass_fds=(alive,))
             for line in process.stdout:
                 log.write(line)
                 sys.stdout.buffer.write(line)
@@ -229,28 +233,21 @@ def execute(args):
         raise
     finally:
         signal.signal(signal.SIGTERM, previous)
-        if process is not None:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                # The recipe group has already exited, so no termination is needed.
-                pass
-            # The recipe shell may exit before the native runner has stopped its separate
-            # Gradle and logcat sessions. Drain the inherited pipe until the runner exits.
-            try:
-                process.communicate(timeout=10)
-            except subprocess.TimeoutExpired:
-                # The group is force-stopped below even if the shell has already exited.
-                pass
-            finally:
+        os.close(alive)
+        try:
+            if process is not None:
+                process.stdout.close()
                 try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    select.select([finished], [], [], 10)
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
-                    # No background descendants remain once the group has exited.
+                    # The group may already be gone at either signal.
                     pass
                 process.wait()
-                process.stdout.close()
-        write_json(OUTPUT / "run.json", metadata)
+        finally:
+            os.close(finished)
+            write_json(OUTPUT / "run.json", metadata)
 
 
 def main():
