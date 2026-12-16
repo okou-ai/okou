@@ -571,7 +571,15 @@ test("presentation tabs filter the available designs and keep import in All", as
   expect(within(tray).getByText("Import your own deck")).toBeVisible();
   const cover = getAction("button", "Ambient Tide", tray);
   expect(cover).toHaveTextContent("Motion");
-  expect(cover.querySelector("video")).not.toHaveAttribute("src");
+  const clip = cover.querySelector("video");
+  expect(clip).not.toHaveAttribute("src");
+  await userEvent.hover(cover);
+  await waitFor(() => {
+    expect(clip).toHaveAttribute(
+      "src",
+      expect.stringContaining("/in-motion-v1/ambient-tide-hover-v2.mp4"),
+    );
+  });
   click(getAction("tab", "In Motion8", tray));
   await within(tray).findByText("The Internet Beneath the Sea");
   expect(within(tray).queryByText("Import your own deck")).toBeNull();
