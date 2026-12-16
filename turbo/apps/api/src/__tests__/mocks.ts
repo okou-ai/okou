@@ -217,7 +217,7 @@ export interface ApiTestMocks {
     readonly delay: SignalTimerDelayMock;
   };
   readonly slack: {
-    readonly useRealClient: Mock<() => boolean>;
+    readonly useRealClient: Mock<() => boolean | "members">;
     readonly createClient: Mock<
       (...args: SlackWebClientConstructorArguments) => void
     >;
@@ -445,7 +445,7 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   };
 
   const slack = {
-    useRealClient: vi.fn<() => boolean>(),
+    useRealClient: vi.fn<() => boolean | "members">(),
     createClient:
       vi.fn<(...args: SlackWebClientConstructorArguments) => void>(),
     apiCall: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1389,55 +1389,60 @@ vi.mock("stripe", async (importOriginal) => {
 
 vi.mock("@slack/web-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@slack/web-api")>();
-  return {
-    WebClient: vi.fn<
-      (
-        ...args: SlackWebClientConstructorArguments
-      ) => SlackWebClientMock | InstanceType<typeof actual.WebClient>
-    >(function (...args) {
-      apiTestMocks.slack.createClient(...args);
-      if (apiTestMocks.slack.useRealClient()) {
-        return new actual.WebClient(...args);
-      }
-      const client: SlackWebClientMock = {
-        apiCall: apiTestMocks.slack.apiCall,
-        chat: {
-          unfurl: apiTestMocks.slack.chat.unfurl,
-          getPermalink: apiTestMocks.slack.chat.getPermalink,
-          postMessage: apiTestMocks.slack.chat.postMessage,
-          postEphemeral: apiTestMocks.slack.chat.postEphemeral,
+  function createWebClient(...args: SlackWebClientConstructorArguments) {
+    apiTestMocks.slack.createClient(...args);
+    const transport = apiTestMocks.slack.useRealClient();
+    if (transport === true) {
+      return new actual.WebClient(...args);
+    }
+    const client: SlackWebClientMock = {
+      apiCall: apiTestMocks.slack.apiCall,
+      chat: {
+        unfurl: apiTestMocks.slack.chat.unfurl,
+        getPermalink: apiTestMocks.slack.chat.getPermalink,
+        postMessage: apiTestMocks.slack.chat.postMessage,
+        postEphemeral: apiTestMocks.slack.chat.postEphemeral,
+      },
+      conversations: {
+        members: apiTestMocks.slack.conversations.members,
+        list: apiTestMocks.slack.conversations.list,
+        open: apiTestMocks.slack.conversations.open,
+        history: apiTestMocks.slack.conversations.history,
+        replies: apiTestMocks.slack.conversations.replies,
+      },
+      files: {
+        info: apiTestMocks.slack.files.info,
+        getUploadURLExternal: apiTestMocks.slack.files.getUploadURLExternal,
+        completeUploadExternal: apiTestMocks.slack.files.completeUploadExternal,
+      },
+      oauth: {
+        v2: {
+          access: apiTestMocks.slack.oauth.v2.access,
         },
+      },
+      views: {
+        publish: apiTestMocks.slack.views.publish,
+        open: apiTestMocks.slack.views.open,
+        update: apiTestMocks.slack.views.update,
+      },
+      users: {
+        info: apiTestMocks.slack.users.info,
+        identities: apiTestMocks.slack.users.identities,
+      },
+    };
+    if (transport === "members") {
+      const web = new actual.WebClient(...args);
+      return {
+        ...client,
         conversations: {
-          members: apiTestMocks.slack.conversations.members,
-          list: apiTestMocks.slack.conversations.list,
-          open: apiTestMocks.slack.conversations.open,
-          history: apiTestMocks.slack.conversations.history,
-          replies: apiTestMocks.slack.conversations.replies,
-        },
-        files: {
-          info: apiTestMocks.slack.files.info,
-          getUploadURLExternal: apiTestMocks.slack.files.getUploadURLExternal,
-          completeUploadExternal:
-            apiTestMocks.slack.files.completeUploadExternal,
-        },
-        oauth: {
-          v2: {
-            access: apiTestMocks.slack.oauth.v2.access,
-          },
-        },
-        views: {
-          publish: apiTestMocks.slack.views.publish,
-          open: apiTestMocks.slack.views.open,
-          update: apiTestMocks.slack.views.update,
-        },
-        users: {
-          info: apiTestMocks.slack.users.info,
-          identities: apiTestMocks.slack.users.identities,
+          ...client.conversations,
+          members: web.conversations.members,
         },
       };
-      return client;
-    }),
-  };
+    }
+    return client;
+  }
+  return { WebClient: vi.fn<typeof createWebClient>(createWebClient) };
 });
 
 vi.mock("../signals/external/slack-file-fetcher", async () => {
