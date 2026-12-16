@@ -2359,17 +2359,20 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   `SurfaceContainerLow` placeholder for an open `html-preview` fence while
   streaming. Do not load partial HTML. Show the native conversation before
   starting the web engine. Prepare closed blocks individually when visible on
-  the active screen, even if more prose is arriving. Skip cards passed during
-  a fling. On entry and when scrolling stops, let visible blocks prepare
-  together while the web engine starts. A drawable card must not wait for
-  other cards to mount. Keep drawn cards in place during scrolling and retain
-  at most two recently hidden self-contained cards in mounted replies for
-  short reversals.
+  the active screen, even if more prose is arriving. During scrolling, start
+  loading a card after 120ms of continuous visibility so brief passes do no
+  work. On entry or as soon as scrolling stops, let visible blocks prepare
+  immediately while the web engine starts. Mount at most one new WebView per
+  frame. A drawable card need not wait for other cards to mount. Keep drawn
+  cards in place during scrolling and retain at most two recently hidden
+  self-contained cards in mounted replies for short reversals.
   Reserve the last measured height for the same block at the same width, or
-  96dp on first display. Replace the placeholder with the content-sized static
-  WebView in one step when drawable and settled. Preserve the reading position
-  or bottom follow. Unpainted areas, including the corners of rounded content,
-  show the underlying conversation. Honor explicit HTML colors.
+  96dp on first display. During a drag or fling, show drawable content within
+  the reserved height without moving adjacent text. A taller card can show
+  just its top until scrolling stops. Apply natural heights at rest, one per
+  frame, preserving the reading position or bottom follow. Unpainted areas,
+  including the corners of rounded content, show the underlying conversation.
+  Honor explicit HTML colors.
   The conversation owns vertical scrolling. The view cannot run author scripts,
   navigate, or request network resources. Only embedded images and authorized
   inline image data can appear. Keep ordinary `html` examples, disabled previews,
@@ -2379,8 +2382,10 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   system WebView provider. Check a closed
   preview followed by streamed text and width changes. Open
   a reply with twelve mixed-height blocks in light and dark mode. Check cold
-  entry, fast scrolling, stopping mid-reply and reversing direction for blank
-  frames, color flashes, redundant loads and jumps. Check the time from the
+  entry, sustained slow scrolling, fast scrolling, stopping mid-reply and
+  reversing direction for blank frames, color flashes, redundant loads and
+  jumps. Verify a newly visible card appears before finger-up and finishes
+  expanding at rest. Check the time from the
   first visible placeholder and from scroll end to the first and last visible
   cards replacing their placeholders.
 - Keep source until the Mermaid fence closes and its local preview is ready.

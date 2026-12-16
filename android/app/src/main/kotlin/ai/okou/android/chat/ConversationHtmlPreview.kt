@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 
 private const val MaxPreviewHeight = 16_000
-// Visible siblings resume together after a fling. Bound their parsing and image compression.
+// Several cards can become eligible together. Bound their parsing and image compression.
 private val htmlDispatcher = Dispatchers.Default.limitedParallelism(2)
 
 @Composable
@@ -116,7 +116,7 @@ private fun HtmlSlot(
     }
     if (resumed && page == null) {
         LaunchedEffect(card) {
-            viewport.awaitIdle()
+            viewport.awaitLoad()
             if (!card.visible) return@LaunchedEffect
             val prepared = prepareHtmlPage(source, ink, artifacts, viewport)
             android.util.Log.i("HtmlTiming", "prepared ${sizeKey.sourceHash} ${prepared?.html?.hashCode()}")
@@ -152,8 +152,15 @@ private fun HtmlSlot(
             failed = true
         }
     } else if (page.drawable && measured > 0 && (!page.shown || measured != card.height)) {
-        LaunchedEffect(page, measured) {
-            if (measured == card.height) viewport.awaitIdle() else viewport.awaitResize()
+        val holdHeight = measured != card.height && viewport.scrollingChat
+        LaunchedEffect(page, measured, holdHeight) {
+            if (holdHeight) {
+                // Reveal inside the clipped slot. Revisit the natural height when scrolling stops.
+                android.util.Log.i("HtmlTiming", "reveal ${sizeKey.sourceHash} ${card.height} $measured")
+                page.shown = true
+                return@LaunchedEffect
+            }
+            if (measured == card.height) viewport.awaitReportIdle() else viewport.awaitResize()
             if (card.page !== page || !card.visible || page.failed || measured != page.measured)
                 return@LaunchedEffect
             if (measured != card.height && card.keepTop()) beforeResize?.invoke()
@@ -182,9 +189,8 @@ private suspend fun prepareHtmlPage(
                 inlineImageSource(url)?.takeUnless {
                     parsePreviewTarget(it) is PreviewTarget.ExternalMedia
                 } ?: return@staticChatDocument null
-            // A fling can begin during parsing or startup. Do not start a managed read then.
             if (!startup.await()) return@staticChatDocument null
-            viewport.awaitIdle()
+            viewport.awaitReportIdle()
             val image =
                 images
                     .observe(InlineImageRequest(artifacts.threadId, managed, 800))
