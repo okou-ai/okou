@@ -28,7 +28,7 @@ export type VertexTextMessage = {
   | { readonly role: "system" | "assistant" }
   | {
       readonly role: "user";
-      readonly audio?: readonly {
+      readonly media?: readonly {
         readonly mimeType: string;
         readonly data: string;
       }[];
@@ -228,7 +228,7 @@ export async function generateVertexTextWithUsage(
                   parts: [
                     { text: message.content },
                     ...(message.role === "user"
-                      ? (message.audio ?? []).map((inlineData) => {
+                      ? (message.media ?? []).map((inlineData) => {
                           return { inlineData };
                         })
                       : []),

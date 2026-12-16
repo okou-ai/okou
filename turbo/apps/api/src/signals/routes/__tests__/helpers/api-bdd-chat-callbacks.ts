@@ -162,7 +162,14 @@ function isHostedMetadataKey(key: string): boolean {
   );
 }
 
-function putHostedMetadata(
+function shouldStoreObject(key: string, body: unknown): boolean {
+  return (
+    isHostedMetadataKey(key) ||
+    (key.startsWith("private-artifacts/") && body instanceof Uint8Array)
+  );
+}
+
+function putStoredObject(
   objects: StoredS3Object[],
   bucket: string,
   key: string,
@@ -176,14 +183,14 @@ function putHostedMetadata(
     (typeof input.IfMatch === "string" &&
       storedS3ObjectResponse(objects, bucket, key).ETag !== input.IfMatch)
   ) {
-    throw Object.assign(new Error("Hosted metadata condition failed"), {
+    throw Object.assign(new Error("Object condition failed"), {
       name: "PreconditionFailed",
       $metadata: { httpStatusCode: 412 },
     });
   }
   const body = input.Body;
   if (typeof body !== "string" && !(body instanceof Uint8Array)) {
-    throw new Error("Expected hosted metadata bytes");
+    throw new Error("Expected object bytes");
   }
   const bytes = Buffer.from(body);
   const object: StoredS3Object = {
@@ -414,9 +421,9 @@ export function createChatCallbacksApi(context: TestContext) {
               }),
             );
           }
-          if (isHostedMetadataKey(key)) {
+          if (shouldStoreObject(key, input.Body)) {
             return Promise.resolve(
-              putHostedMetadata(objects, bucket, key, input),
+              putStoredObject(objects, bucket, key, input),
             );
           }
         }
