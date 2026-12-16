@@ -1546,6 +1546,7 @@ export function createThreadClaimRunObjects(
         args,
         runPrompt: assembly.runPrompt,
         pricedBuiltInRoute: model.pricedBuiltInRoute,
+        creditSteerThreshold: model.creditSteerThreshold,
       }
     );
   });
@@ -1758,6 +1759,13 @@ export function createThreadClaimRunObjects(
       };
       const launchSnapshot = {
         schemaVersion: 5 as const,
+        ...(input.creditSteerThreshold !== undefined &&
+        isFeatureEnabled(
+          FeatureSwitchKey.FreeRunCreditSteer,
+          featureSwitchContext,
+        )
+          ? { creditSteerThreshold: input.creditSteerThreshold }
+          : {}),
         framework: runtime.framework,
         runnerProfile: DEFAULT_PROFILE,
       };

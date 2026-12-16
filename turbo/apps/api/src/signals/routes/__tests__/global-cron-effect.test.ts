@@ -12,6 +12,7 @@ import {
   cronCleanupSandboxesContract,
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
+  cronProcessUsageEventsContract,
   cronProactiveContract,
   cronProjectChatEventSearchContract,
   cronPruneMemoryVersionsContract,
@@ -38,6 +39,7 @@ import {
   AUTO_RUN_PROVIDER,
   PROACTIVE_USAGE_PRICING_PROVIDER,
 } from "@okouai/core/auto-run-model";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
 import { DomUtils, parseDocument } from "htmlparser2";
@@ -83,6 +85,7 @@ import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
+import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
 import { cronPruneMemoryVersionsRoutes } from "../cron-prune-memory-versions";
@@ -112,6 +115,7 @@ import { MINUTE, START } from "./helpers/browser-fixture";
 import { createBrowserInvalidationFixture } from "./helpers/browser-invalidation-fixture";
 import { createCatalogPublicationFixture } from "./helpers/catalog-publication-fixture";
 import { createChatEventSnapshotFixture } from "./helpers/chat-event-snapshot-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
@@ -3303,4 +3307,147 @@ describe("Morning Brief dispatch", () => {
       });
     },
   );
+});
+
+describe("Free run credit budget", () => {
+  const context = testContext();
+  const fixture = createChatEventsFixture(context);
+
+  async function prepare(
+    plan: "Free" | "Pro",
+    enabled: boolean,
+    settle: () => Promise<void>,
+  ) {
+    const actor = fixture.bdd.user();
+    if (!actor.orgId) {
+      throw new Error("Expected the actor's workspace");
+    }
+    fixture.chatCallbacks.acceptChatObjectStorage();
+    fixture.api.acceptStorageDownloads();
+    fixture.api.acceptTelemetryIngest();
+    mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+    fixture.chatCallbacks.disableVapid();
+    fixture.mockPiObjectStore();
+    await fixture.api.configureRunnerGroup();
+    let balance = 1000;
+    if (plan === "Pro") {
+      const entitlement = await fixture.api.grantProEntitlement(actor, {
+        stripeTransport: "http",
+      });
+      balance = entitlement.credits;
+    } else {
+      await createBddApi(context).bootstrapLimitedFreeOnboarding(actor);
+    }
+    await updateFeatureSwitchesForUser(
+      context,
+      { ...actor, orgId: actor.orgId },
+      {
+        [FeatureSwitchKey.FreeRunCreditSteer]: enabled,
+      },
+    );
+
+    async function start(prompt: string) {
+      const run = await fixture.sendChatRun(actor, { prompt, model: null });
+      const { execution, sandboxHeaders } = await fixture.runExecution(
+        run.runId,
+      );
+      async function spend(credits: number) {
+        await fixture.webhooks.requestAgentUsageEvent(
+          {
+            runId: run.runId,
+            events: [
+              {
+                idempotencyKey: randomUUID(),
+                kind: "model",
+                provider: "gpt-6-astra",
+                category: "tokens.output",
+                quantity: credits * 1000,
+              },
+            ],
+          },
+          sandboxHeaders,
+          [200],
+        );
+        await settle();
+        await flushWaitUntilForTest();
+        const { input } = await fixture.api.nextSteerableInput(
+          execution.sandboxToken,
+          run.runId,
+        );
+        return input;
+      }
+      return { run, execution, sandboxHeaders, spend };
+    }
+
+    return { start, balance };
+  }
+
+  it.each([
+    { plan: "Free", enabled: false },
+    { plan: "Pro", enabled: true },
+  ] as const)(
+    "skips $plan runs with the switch set to $enabled",
+    async ({ plan, enabled }) => {
+      // The settlement cron can charge pending usage in any workspace.
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronProcessUsageEventsRoutes,
+          isolatePg: true,
+        })
+      )(cronProcessUsageEventsContract);
+      const { start, balance } = await prepare(plan, enabled, async () => {
+        await accept(
+          cron.process({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+      });
+      const run = await start("Review a report");
+      await expect(run.spend(balance - 400)).resolves.toBeNull();
+    },
+  );
+
+  it("steers once at half the starting balance and recalculates on the next run", async () => {
+    const cron = (
+      await setupApp({
+        context,
+        routes: cronProcessUsageEventsRoutes,
+        isolatePg: true,
+      })
+    )(cronProcessUsageEventsContract);
+    const { start } = await prepare("Free", true, async () => {
+      await accept(
+        cron.process({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
+    });
+    const first = await start("Research a portfolio");
+    await expect(first.spend(499)).resolves.toBeNull();
+    const warning = await first.spend(1);
+    expect(warning?.prompt).toContain("Available credits are running low");
+    if (!warning) {
+      throw new Error("Expected a budget warning");
+    }
+    await fixture.api.declareSteeredInput(
+      first.execution.sandboxToken,
+      first.run.runId,
+      warning.eventId,
+    );
+    await expect(first.spend(100)).resolves.toBeNull();
+    await fixture.completeChatRunOk(first.run.runId, first.sandboxHeaders, {
+      cliAgentType: "pi",
+      cliAgentSessionId: first.run.threadId,
+    });
+
+    // 400 credits remain. The new threshold is 200, even on the same account.
+    const second = await start("Write a summary");
+    await expect(second.spend(199)).resolves.toBeNull();
+    expect((await second.spend(1))?.prompt).toContain(
+      "Available credits are running low",
+    );
+  });
 });

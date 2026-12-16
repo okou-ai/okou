@@ -285,6 +285,13 @@ export function settlementReceipt(
   // 0), without reading the wallet row earlier in the transaction.
   const availableBefore = Math.max(args.afterCredits + args.amount, 0);
   return {
+    chargedRunIds: [
+      ...new Set(
+        events.flatMap(({ record, grossCredits }) => {
+          return grossCredits > 0 && record.runId ? [record.runId] : [];
+        }),
+      ),
+    ],
     sharedCreditsCharged: args.amount,
     threadTargets: settledThreadTargets(events),
     lowBalanceAlert:
@@ -359,6 +366,7 @@ export function emptySettlementReceipt(
   work: SettlementWorkObservation,
 ): ProcessOrgUsageEventsResult {
   return {
+    chargedRunIds: [],
     sharedCreditsCharged: 0,
     threadTargets: [],
     lowBalanceAlert: null,
