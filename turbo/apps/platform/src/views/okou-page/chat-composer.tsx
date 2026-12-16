@@ -3863,9 +3863,7 @@ function ComposerIdleControls({
   connectorActions: ComposerConnectorActions;
 }) {
   const picker = useLastResolved(computersEnabled$) === true;
-  const imageModelPicker = useLoadable(signals.imageModelPicker.visible$);
-  const showImageModel =
-    imageModelPicker.state === "hasData" && imageModelPicker.data;
+  const showImageModel = useGet(signals.imageModelPicker.visible$);
   return (
     <>
       {/* A narrow composer lays these out as the footer's own items, at the

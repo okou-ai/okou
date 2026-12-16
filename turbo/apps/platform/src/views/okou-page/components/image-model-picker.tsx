@@ -117,20 +117,24 @@ function ImageModelOption({
 }
 
 export function ImageModelPicker({
-  composer = false,
+  composer,
   preferred,
   label,
   disabled,
   onSelect,
   upgrade,
 }: {
-  readonly composer?: boolean;
+  readonly composer?: { readonly off: boolean; readonly onTurnOff: () => void };
   readonly preferred: ImageModel | null;
   readonly label: string;
   readonly disabled: boolean;
   readonly onSelect: (model: ImageModel) => void;
   readonly upgrade: ImageModelUpgradeDialogSignals;
 }) {
+  const { t } = useTranslation();
+  const offLabel = t(($) => {
+    return $.remoteDevices.off;
+  });
   const bindTrigger = useSet(upgrade.bindTrigger$);
   const setShowUpgrade = useSet(upgrade.open$);
   const billing = useLoadable(billingStatusAsync$);
@@ -151,12 +155,19 @@ export function ImageModelPicker({
     value: string | null,
     details: SelectPrimitive.Root.ChangeEventDetails,
   ) => {
+    if (composer && value === "off" && !unavailable) {
+      if (!composer.off) {
+        composer.onTurnOff();
+      }
+      return;
+    }
     const model = value === null ? undefined : resolveImageModel(value);
     if (!model || unavailable) {
       details.cancel();
       return;
     }
     if (
+      !composer?.off &&
       model === current &&
       (details.reason === "none" || current !== preferred || composer)
     ) {
@@ -182,8 +193,10 @@ export function ImageModelPicker({
   return (
     <>
       <Select
-        items={options}
-        value={current}
+        items={
+          composer ? [...options, { value: "off", label: offLabel }] : options
+        }
+        value={composer?.off ? "off" : current}
         disabled={unavailable}
         onValueChange={handleChange}
       >
@@ -202,19 +215,21 @@ export function ImageModelPicker({
           }
         >
           <SelectValue>
-            {current &&
-              (composer ? (
-                // Beside the actions a long name ends in an ellipsis at the
-                // character, so it fills the room the line leaves. Its own
-                // block carries the ellipsis, independent of how an engine
-                // treats the clamped value box. Inline at the width rule, the
-                // value clamps as before.
-                <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
-                  {imageModelLabel(current)}
-                </span>
-              ) : (
-                imageModelLabel(current)
-              ))}
+            {composer?.off
+              ? offLabel
+              : current &&
+                (composer ? (
+                  // Beside the actions a long name ends in an ellipsis at the
+                  // character, so it fills the room the line leaves. Its own
+                  // block carries the ellipsis, independent of how an engine
+                  // treats the clamped value box. Inline at the width rule, the
+                  // value clamps as before.
+                  <span className="block truncate composer-wide:inline composer-wide:whitespace-normal">
+                    {imageModelLabel(current)}
+                  </span>
+                ) : (
+                  imageModelLabel(current)
+                ))}
           </SelectValue>
         </SelectTrigger>
         <SelectContent
@@ -233,6 +248,7 @@ export function ImageModelPicker({
               />
             );
           })}
+          {composer && <SelectItem value="off">{offLabel}</SelectItem>}
         </SelectContent>
       </Select>
       <ImageModelUpgradeDialog signals={upgrade} />
