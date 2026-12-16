@@ -86,12 +86,18 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
     runId: string;
     frame: Frame | Promise<Frame>;
   } | null>(null);
+  const pinned$ = state<string | null>(null);
+  const target$ = computed((get) => {
+    return get(pinned$) ?? get(liveRunId$);
+  });
   const frame$ = computed((get) => {
     const session = get(session$);
-    return session?.runId === get(liveRunId$) ? session.frame : undefined;
+    return session?.runId === get(target$) ? session.frame : undefined;
   });
+  const popover$ = state(false);
   const reset$ = resetSignal();
   const close$ = command(({ get, set }) => {
+    set(popover$, false);
     if (get(session$)) {
       set(reset$);
       set(session$, null);
@@ -101,11 +107,15 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
   const closeIfStale$ = command(({ get, set }, includesTail: boolean) => {
     const session = get(session$);
     if (session && (!includesTail || session.runId !== get(liveRunId$))) {
-      set(close$);
+      set(popover$, false);
+      if (!get(pinned$)) {
+        set(close$);
+      }
     }
   });
-  const openChange$ = command(({ get, set }, open: boolean) => {
-    const runId = get(liveRunId$);
+  const reconcile$ = command(({ get, set }) => {
+    const open = get(pinned$) || get(popover$);
+    const runId = get(target$);
     if (!open || !runId) {
       set(close$);
       return;
@@ -126,7 +136,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
     let misses = 0;
     setLoop(
       async () => {
-        if (get(liveRunId$) !== runId) {
+        if (get(target$) !== runId) {
           return true;
         }
         signal.throwIfAborted();
@@ -149,9 +159,10 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           await readContext(
             response.body,
             signal,
-            flags[FeatureSwitchKey.AgentLiveProgress],
+            flags[FeatureSwitchKey.AgentLiveProgress] ||
+              flags[FeatureSwitchKey.ChatRunActivity],
             (value) => {
-              if (!signal.aborted && get(liveRunId$) === runId) {
+              if (!signal.aborted && get(target$) === runId) {
                 misses = 0;
                 publish(value);
               }
@@ -178,7 +189,16 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
       { testIntervalMs: 1500 },
     );
   });
+  const pin$ = command(({ set }, pinned: string | null) => {
+    set(pinned$, pinned);
+    set(reconcile$);
+  });
+  const openChange$ = command(({ set }, open: boolean) => {
+    set(popover$, open);
+    set(reconcile$);
+  });
   return {
+    pin$,
     liveRunId$,
     frame$,
     openChange$,

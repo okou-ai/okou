@@ -32,6 +32,13 @@
     }
   },
   "agentContext": {
+    "activity": {
+      "artifacts": "Mis à jour durant cette exécution",
+      "computers": "Ordinateurs actifs",
+      "connectors": "Connecteurs utilisés",
+      "tasks": "Tâches",
+      "title": "Activité en cours"
+    },
     "averageRate": "Vitesse moyenne",
     "averageTtft": "TTFT moyen",
     "calls": "Appels d’outils",

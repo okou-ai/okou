@@ -76,6 +76,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
     enabled: false,
   },
+  [FeatureSwitchKey.ChatRunActivity]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show live tasks and resources beside active conversations on wide screens.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.AgentLiveProgress]: {
     maintainer: "ethan@okou.ai",
     description: "Receive live subagent and plan snapshots in Run diagnostics.",

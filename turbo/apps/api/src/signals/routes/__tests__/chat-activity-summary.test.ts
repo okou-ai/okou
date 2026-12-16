@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
@@ -154,6 +156,100 @@ describe("thread activity summary", () => {
       statuses,
     );
   }
+
+  it("returns a scoped task snapshot for the wide chat Beta without forwarding command text", async () => {
+    const run = await startTrackedRun();
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: run.actor.userId, orgId: run.actor.orgId! },
+      { [FeatureSwitchKey.ChatRunActivity]: true },
+    );
+    const tasks = [
+      { id: "search", label: "Check release notes", status: "inProgress" },
+    ];
+    const requests: string[] = [];
+    const connectionId = randomUUID();
+    server.use(
+      http.get(
+        `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
+        () => {
+          return HttpResponse.json({
+            revision: "live-panel",
+            entries: [
+              {
+                sequence: 1,
+                index: 0,
+                kind: "tool",
+                name: "Bash",
+                callId: "a",
+                excerpt: JSON.stringify({
+                  command: "okou slack search private-pattern",
+                }),
+              },
+              {
+                sequence: 2,
+                index: 0,
+                kind: "result",
+                name: "",
+                callId: "a",
+                excerpt: "private-pattern okou discord list",
+              },
+              {
+                sequence: 3,
+                index: 0,
+                kind: "tool",
+                name: "command",
+                callId: "codex",
+                excerpt: "/bin/bash -lc 'gh pr list --json title'",
+              },
+              {
+                sequence: 4,
+                index: 0,
+                kind: "tool",
+                name: "exec_command",
+                callId: "b",
+                excerpt: JSON.stringify({
+                  cmd: `okou remote exec --connection-id ${connectionId} ls`,
+                }),
+              },
+            ],
+          });
+        },
+      ),
+      http.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        async ({ request }) => {
+          requests.push(await request.text());
+          return HttpResponse.json({
+            choices: [{ message: { content: JSON.stringify({ tasks }) } }],
+          });
+        },
+      ),
+    );
+    const response = await accept(
+      summaryClient.summarize({
+        params: { id: run.threadId },
+        query: { panel: "1" },
+        headers: fixture.sessionHeaders(run.actor),
+        body: { runId: run.runId },
+      }),
+      [200],
+    );
+    expect(response.body.panel).toStrictEqual({
+      tasks,
+      connectors: ["Slack", "GitHub"],
+      connections: [connectionId],
+    });
+    expect(requests[0]).toContain("deepseek/deepseek-v4.1-flash-1214");
+    expect(requests[0]).not.toContain("private-pattern");
+    const regular = await requestSummary(run.actor, run.threadId, run.runId);
+    expect(regular.body).toStrictEqual({
+      runId: run.runId,
+      status: "available",
+      messages: [{ id: "search", text: "Check release notes" }],
+    });
+    expect(requests).toHaveLength(1);
+  });
 
   it(
     "chat-activity-summary-004 rejects a superseded run identity before cached or model output",

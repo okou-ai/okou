@@ -32,6 +32,13 @@
     }
   },
   "agentContext": {
+    "activity": {
+      "artifacts": "Aggiornati durante questa esecuzione",
+      "computers": "Computer attivi",
+      "connectors": "Connettori utilizzati",
+      "tasks": "Attività",
+      "title": "Attività in corso"
+    },
     "averageRate": "Velocità media",
     "averageTtft": "TTFT medio",
     "calls": "Chiamate agli strumenti",

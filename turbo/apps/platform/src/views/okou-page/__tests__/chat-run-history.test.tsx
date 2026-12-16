@@ -1,3 +1,6 @@
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
+import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import {
   billingPlanCapabilities,
@@ -10,7 +13,7 @@ import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   click,
   fill,
@@ -814,4 +817,146 @@ test("the original usage panel ignores subagents when disabled", async () => {
   const { panel } = await openProgress(false);
   expect(panel.queryByText("Plan")).toBeNull();
   expect(panel.queryByText("Subagents")).toBeNull();
+});
+
+test("wide chat follows the active plan and run files until the pane narrows or the run ends", async () => {
+  const run = crypto.randomUUID();
+  const width = vi
+    .spyOn(HTMLElement.prototype, "clientWidth", "get")
+    .mockReturnValue(1700);
+  const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
+  mockLiveDiagnostics(
+    {
+      plan: {
+        steps: [{ step: "Collect launch data", status: "inProgress" }],
+        truncated: false,
+      },
+    },
+    (send) => {
+      if (!stream.settled()) {
+        stream.resolve(send);
+      }
+    },
+  );
+  const service = createChatRunFixtures(context).installRunChat({
+    chatEvents: [
+      input(run, 1, "Check launch"),
+      output(run, 2, "Checking records"),
+    ],
+    activeRunIds: [run],
+  });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, {
+      artifacts: [
+        {
+          ...artifactSummary(crypto.randomUUID(), "file", "launch.xlsx"),
+          updatedAt: "2026-08-01T10:00:03Z",
+        },
+        {
+          ...artifactSummary(crypto.randomUUID(), "file", "old.xlsx"),
+          updatedAt: "2026-07-31T10:00:00Z",
+        },
+      ],
+      nextCursor: null,
+    });
+  });
+  context.mocks.api(
+    chatThreadActivitySummaryContract.summarize,
+    ({ query, respond }) => {
+      return respond(200, {
+        runId: run,
+        status: "available",
+        messages: [],
+        ...(query?.panel
+          ? {
+              panel: {
+                tasks: [
+                  {
+                    id: "research",
+                    label: "Review source data",
+                    status: "inProgress" as const,
+                  },
+                ],
+                connectors: ["Slack"],
+                connections: [],
+              },
+            }
+          : {}),
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+  });
+  const rail = within(
+    await screen.findByRole("complementary", { name: "Run activity" }),
+  );
+  await rail.findByText("Collect launch data");
+  await rail.findByText("launch.xlsx");
+  await rail.findByText("Slack");
+  expect(rail.queryByText("old.xlsx")).toBeNull();
+  expect(rail.queryByText("Review source data")).toBeNull();
+  const send = await stream.promise;
+  send({ plan: { steps: [], truncated: false } });
+  await rail.findByText("Review source data");
+  width.mockReturnValue(1100);
+  window.dispatchEvent(new Event("resize"));
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("complementary", { name: "Run activity" }),
+    ).toBeNull();
+  });
+  width.mockReturnValue(1800);
+  window.dispatchEvent(new Event("resize"));
+  await screen.findByRole("complementary", { name: "Run activity" });
+  service.completeRun();
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("complementary", { name: "Run activity" }),
+    ).toBeNull();
+  });
+});
+
+test("hiding the tab cancels an in-flight activity connection before a first frame", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1700);
+  const run = crypto.randomUUID();
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    nodeTunnelContract.openAgentContext,
+    async ({ request, respond }) => {
+      started.resolve(request.signal);
+      await release.promise;
+      return respond(403, {
+        error: { code: "FORBIDDEN", message: "Unavailable" },
+      });
+    },
+  );
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: [
+      input(run, 1, "Prepare release notes"),
+      output(run, 2, "Collecting changes"),
+    ],
+    activeRunIds: [run],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+  });
+  const pending = await started.promise;
+  expect(pending.aborted).toBeFalsy();
+  visibility.changeTo("hidden");
+  await waitFor(() => {
+    expect(pending.aborted).toBeTruthy();
+  });
+  release.resolve();
 });

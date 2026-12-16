@@ -46,6 +46,7 @@ export enum FeatureSwitchKey {
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
   PiDelegation = "piDelegation",
+  ChatRunActivity = "chatRunActivity",
   AgentLiveProgress = "agentLiveProgress",
   RunEstimate = "runEstimate",
 }

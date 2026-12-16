@@ -1,3 +1,4 @@
+import { readActivityPanel, summarizePanel$ } from "./activity-panel.service";
 import { randomUUID } from "node:crypto";
 import type { ActivitySummaryResponse } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
@@ -61,6 +62,7 @@ const SYSTEM_PROMPT = [
 ].join("\n");
 
 interface ActivityRunIdentity {
+  readonly panel: boolean;
   readonly runId: string;
   readonly threadId: string;
   readonly userId: string;
@@ -81,6 +83,20 @@ function storedResponse(
   runId: string,
   summary: string | null,
 ): ActivitySummaryResponse {
+  const cached = readActivityPanel(summary);
+  if (cached) {
+    const tasks = cached.panel.tasks;
+    const current =
+      tasks.find((task) => {
+        return task.status === "inProgress";
+      }) ?? tasks[0];
+    return {
+      runId,
+      status: "available",
+      panel: cached.panel,
+      messages: current ? [{ id: current.id, text: current.label }] : [],
+    };
+  }
   return {
     runId,
     messages: summary
@@ -219,6 +235,42 @@ const releaseActivityClaim$ = command(
   },
 );
 
+const describeActivity$ = command(
+  async (
+    { set },
+    {
+      identity,
+      prompt,
+      summary,
+    }: {
+      readonly identity: ActivityRunIdentity;
+      readonly prompt: string;
+      readonly summary: string | null;
+    },
+    snapshot: RunnerActivitySnapshot,
+    signal: AbortSignal,
+  ) => {
+    const trimmed = prompt.trim();
+    return identity.panel
+      ? await set(
+          summarizePanel$,
+          activityExcerpt(trimmed),
+          snapshot.entries,
+          summary,
+          signal,
+        )
+      : await generatePhrase(
+          identity,
+          {
+            messages: trimmed
+              ? [{ role: "user", content: activityExcerpt(trimmed) }]
+              : [],
+            activity: snapshot.entries,
+          },
+          signal,
+        );
+  },
+);
 const generateSummary$ = command(
   async (
     { set },
@@ -290,7 +342,10 @@ const generateSummary$ = command(
       };
     }
 
-    if (snapshot.revision === args.summaryRevision) {
+    if (
+      snapshot.revision === args.summaryRevision &&
+      (!identity.panel || readActivityPanel(args.summary))
+    ) {
       await set(releaseActivityClaim$, identity.runId, claimId, signal);
       return {
         response: storedResponse(identity.runId, args.summary),
@@ -298,17 +353,8 @@ const generateSummary$ = command(
       };
     }
 
-    const trimmed = args.prompt.trim();
-    const phrase = await generatePhrase(
-      identity,
-      {
-        messages: trimmed
-          ? [{ role: "user", content: activityExcerpt(trimmed) }]
-          : [],
-        activity: snapshot.entries,
-      },
-      signal,
-    );
+    const phrase = await set(describeActivity$, args, snapshot, signal);
+    signal.throwIfAborted();
     const [completed] = await db
       .update(activeAgentRuns)
       .set({

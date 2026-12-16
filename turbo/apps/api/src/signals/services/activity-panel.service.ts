@@ -1,0 +1,196 @@
+import { activityPanelSchema } from "@okouai/api-contracts/validators/chat-thread-activity-summary";
+import { AUTO_RUN_KEY_VENDOR } from "@okouai/core/auto-run-model";
+import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
+import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
+import { command } from "ccstate";
+import { eq } from "drizzle-orm";
+import { number, object, string, uuid } from "zod";
+import { generateActivityTasks } from "../external/activity-tasks";
+import { db$ } from "../external/db";
+import { safeJsonParse, settleIncludingAbort } from "../utils";
+
+// Only the transient active-run cache contains this envelope. Old plain-text
+// summaries stay readable and the public message format stays unchanged.
+const prefix = "okou.run-activity.v1:";
+const cacheSchema = object({
+  panel: activityPanelSchema,
+  sequence: number().int(),
+  index: number().int(),
+});
+export function readActivityPanel(summary: string | null) {
+  if (!summary?.startsWith(prefix)) {
+    return null;
+  }
+  return (
+    cacheSchema.safeParse(safeJsonParse(summary.slice(prefix.length))).data ??
+    null
+  );
+}
+
+const toolInput = object({
+  command: string().optional(),
+  cmd: string().optional(),
+  description: string().optional(),
+});
+const names = Object.freeze([
+  ["slack", "Slack"],
+  ["github", "GitHub"],
+  ["discord", "Discord"],
+  ["telegram", "Telegram"],
+  ["feishu", "Feishu"],
+  ["lark", "Lark"],
+  ["teams", "Microsoft Teams"],
+  ["imessage", "iMessage"],
+  ["whatsapp", "WhatsApp"],
+  ["wechat", "WeChat"],
+] as const);
+
+function invocation(name: string, excerpt: string) {
+  if (!/^(?:bash|exec_command|run_command|shell|command)$/iu.test(name)) {
+    return;
+  }
+  const parsed = toolInput.safeParse(safeJsonParse(excerpt)).data;
+  const line = (parsed?.command ?? parsed?.cmd ?? excerpt).trim();
+  if (/[;&|`$\n]/u.test(line) || /(?:^|\s)--help\b/u.test(line)) {
+    return;
+  }
+  // Codex command_execution stores the shell invocation as plain text.
+  return /^(?:\/bin\/)?(?:ba|z)?sh -lc (["'])(.+)\1$/u.exec(line)?.[2] ?? line;
+}
+
+function resources(entries: RunActivityEntries, previous: readonly string[]) {
+  const connectors = new Set(previous);
+  const connections = new Set<string>();
+  const results = new Set(
+    entries
+      .filter((e) => {
+        return e.kind === "result";
+      })
+      .map((e) => {
+        return e.callId;
+      }),
+  );
+  for (const e of entries) {
+    if (e.kind !== "tool") {
+      continue;
+    }
+    const line = invocation(e.name, e.excerpt);
+    if (!line) {
+      continue;
+    }
+    const action = /^okou\s+([a-z]+)\s+[a-z]/u.exec(line)?.[1];
+    const name = action
+      ? names.find(([slug]) => {
+          return slug === action;
+        })?.[1]
+      : undefined;
+    if (/^gh\s+(?:api|pr|issue|repo|run|release|workflow)\s/u.test(line)) {
+      connectors.add("GitHub");
+    }
+    if (name) {
+      connectors.add(name);
+    }
+    if (
+      // command_execution has the same shape on start and completion.
+      e.name === "command" ||
+      !e.callId ||
+      results.has(e.callId) ||
+      !/^okou\s+remote\s+(?:exec|upload|download|pipe|screenshot)\s/u.test(line)
+    ) {
+      continue;
+    }
+    const id = uuid().safeParse(
+      /\s--connection-id[=\s]+([\da-f-]+)(?:\s|$)/iu.exec(line)?.[1],
+    );
+    if (id.success) {
+      connections.add(id.data);
+    }
+  }
+  return { connectors: [...connectors], connections: [...connections] };
+}
+
+// Do not forward command lines, raw results or account identifiers to the model.
+function evidence(entries: RunActivityEntries) {
+  const calls = new Map<string, number>();
+  return entries.map((e, index) => {
+    if (e.kind === "message") {
+      return { kind: e.kind, text: e.excerpt };
+    }
+    if (e.kind === "tool") {
+      if (e.callId) {
+        calls.set(e.callId, index);
+      }
+      const input = toolInput.safeParse(safeJsonParse(e.excerpt)).data;
+      return {
+        kind: e.kind,
+        id: index,
+        name: e.name,
+        description: input?.description?.slice(0, 160),
+      };
+    }
+    const code =
+      /(?:^|\n)(?:Command exited with code |Exit code[: ]+|Process exited with code )(\d+)\b/iu.exec(
+        e.excerpt,
+      )?.[1];
+    return {
+      kind: e.kind,
+      call: calls.get(e.callId),
+      exitCode: code === undefined ? undefined : Number(code),
+    };
+  });
+}
+
+export const summarizePanel$ = command(
+  async (
+    { get },
+    goal: string,
+    entries: RunActivityEntries,
+    summary: string | null,
+    signal: AbortSignal,
+  ) => {
+    const last = entries.at(-1);
+    if (!last) {
+      return null;
+    }
+    const previous = readActivityPanel(summary);
+    const [key] = await get(db$)
+      .select({ key: builtInModelKeys.apiKey })
+      .from(builtInModelKeys)
+      .where(eq(builtInModelKeys.vendor, AUTO_RUN_KEY_VENDOR))
+      .limit(1);
+    signal.throwIfAborted();
+    if (!key?.key) {
+      return null;
+    }
+    const boundary =
+      entries.findIndex((e) => {
+        return e.sequence === previous?.sequence && e.index === previous.index;
+      }) + 1;
+    const start = Math.max(0, boundary - 8);
+    const events = evidence(entries.slice(start));
+    const result = await settleIncludingAbort(
+      generateActivityTasks(
+        key.key,
+        {
+          goal,
+          previous: previous?.panel.tasks,
+          context: events.slice(0, boundary - start),
+          events: events.slice(boundary - start),
+        },
+        signal,
+      ),
+    );
+    signal.throwIfAborted();
+    if (!result.ok || !result.value) {
+      return null;
+    }
+    const panel = {
+      tasks: result.value,
+      ...resources(entries, previous?.panel.connectors ?? []),
+    };
+    return (
+      prefix +
+      JSON.stringify({ panel, sequence: last.sequence, index: last.index })
+    );
+  },
+);

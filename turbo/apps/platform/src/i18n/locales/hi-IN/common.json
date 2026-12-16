@@ -31,6 +31,13 @@
     }
   },
   "agentContext": {
+    "activity": {
+      "artifacts": "इस बार अपडेट की गई फ़ाइलें",
+      "computers": "सक्रिय कंप्यूटर",
+      "connectors": "इस्तेमाल किए गए कनेक्टर",
+      "tasks": "कार्य",
+      "title": "मौजूदा गतिविधि"
+    },
     "averageRate": "औसत गति",
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",

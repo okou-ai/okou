@@ -18,7 +18,7 @@ const REQUEST_INTERVAL_MS = 15_000;
 
 export interface ThinkingSummaries extends Pick<
   ActivitySummaryResponse,
-  "runId"
+  "runId" | "panel"
 > {
   readonly messages: readonly ThinkingMessage[];
 }
@@ -28,6 +28,21 @@ function createThinkingSummaryDemand(
   currentActiveRunId$: Computed<string | null>,
   chatEvents$: Computed<ChatEvent[]>,
 ) {
+  const observer$ = state<string | null>(null);
+  const observe$ = command(
+    ({ set, get }, runId: string, signal: AbortSignal) => {
+      set(observer$, runId);
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (get(observer$) === runId) {
+            set(observer$, null);
+          }
+        },
+        { once: true },
+      );
+    },
+  );
   const reloadVersion$ = state(0);
   const readyRunId$ = state<string | null>(null);
   // Refresh the run's summary on its fixed interval for as long as it is the
@@ -69,6 +84,7 @@ function createThinkingSummaryDemand(
       get(apiClient$)(chatThreadActivitySummaryContract).summarize({
         params: { id: threadId },
         body: { runId },
+        ...(get(observer$) === runId ? { query: { panel: "1" as const } } : {}),
       }),
       [200, 401, 403, 404],
       undefined,
@@ -87,7 +103,11 @@ function createThinkingSummaryDemand(
     return data;
   });
 
-  return { demandSummaries$, subscribe$: subscription.subscribe$ };
+  return {
+    observe$,
+    demandSummaries$,
+    subscribe$: subscription.subscribe$,
+  };
 }
 
 export function createThreadActivitySummarySignals(
@@ -111,6 +131,7 @@ export function createThreadActivitySummarySignals(
   );
 
   return {
+    observe$: demand.observe$,
     subscribe$: demand.subscribe$,
     thinkingSummaries$: demand.demandSummaries$,
   };

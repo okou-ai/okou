@@ -1,4 +1,4 @@
-import { object, uuid, type infer as zInfer } from "zod";
+import { literal, object, uuid, type infer as zInfer } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -25,6 +25,7 @@ export const chatThreadActivitySummaryContract = c.router({
     path: "/api/chat-threads/:id/activity-summary",
     headers: authHeadersSchema,
     pathParams: object({ id: uuid() }),
+    query: object({ panel: literal("1").optional() }).optional(),
     body: object({ runId: uuid() }).strict(),
     responses: {
       200: activitySummaryResponseSchema,

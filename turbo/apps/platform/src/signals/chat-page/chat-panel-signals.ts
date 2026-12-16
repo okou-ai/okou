@@ -1,3 +1,4 @@
+import type { createRunActivity } from "./run-activity.ts";
 import type { createLiveDiagnostics } from "../agent-context.ts";
 import type { TranscriptPages } from "./chat-transcript-pages.ts";
 import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
@@ -53,6 +54,7 @@ export interface MessageListSignals {
   readonly sidebar: ThreadSidebarSignals;
   readonly latestRunId$: Computed<string | null>;
   readonly liveRunId$: Computed<string | null>;
+  readonly runActivity: ReturnType<typeof createRunActivity>;
   readonly diagnostics: ReturnType<typeof createLiveDiagnostics>;
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
   readonly transcriptPages: TranscriptPages;
@@ -160,6 +162,7 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [ChatClipboardPayload, AbortSignal]
   >;
+  readonly runActivity: ReturnType<typeof createRunActivity>;
   readonly diagnostics: ReturnType<typeof createLiveDiagnostics>;
 
   // -- Paged events (sole rendering path) ----------------------------------
