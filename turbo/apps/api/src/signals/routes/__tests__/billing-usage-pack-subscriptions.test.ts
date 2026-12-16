@@ -3897,6 +3897,88 @@ async function creditsView(owner: Admin) {
   return read.body;
 }
 
+async function invitationHttpPlan() {
+  const midPeriod = Date.parse("2035-05-15T00:00:00.000Z");
+  const { owner, subscription, period } = await httpPlan(
+    "admin",
+    "pro",
+    20,
+    new Date(midPeriod - 15 * 86_400_000).toISOString(),
+  );
+  mockNow(midPeriod);
+  stripePost("invoices/create_preview", (form) => {
+    const prorationDate = Number(
+      form.get("subscription_details[proration_date]"),
+    );
+    return {
+      id: `upcoming_${randomUUID()}`,
+      currency: "usd",
+      automatic_tax: { enabled: false },
+      lines: {
+        has_more: false,
+        data: [packPreviewLine(1000, true)(prorationDate, period.end)],
+      },
+    };
+  });
+  return { owner, subscription };
+}
+
+async function pendingInvitationPayment() {
+  const { owner, subscription } = await invitationHttpPlan();
+  stripeGet(`subscriptions/${subscription.id}`, {
+    ...subscription,
+    default_payment_method: "pm_saved_card",
+  });
+  const invitations = serveClerkInvitations(owner, { trackLimit: true });
+  const { purchaseId } = await previewInvitation(
+    owner,
+    `downgrade-${randomUUID()}@example.test`,
+  );
+  const paymentIntentId = `pi_${randomUUID()}`;
+  const refunds: { key: string | null; form: Record<string, string> }[] = [];
+  server.use(
+    http.post("https://api.stripe.com/v1/refunds", async ({ request }) => {
+      refunds.push({
+        key: request.headers.get("idempotency-key"),
+        form: Object.fromEntries(new URLSearchParams(await request.text())),
+      });
+      return HttpResponse.json({
+        id: `re_${randomUUID()}`,
+        status: "succeeded",
+        amount: 1000,
+        payment_intent: paymentIntentId,
+      });
+    }),
+  );
+  async function downgrade() {
+    const canceled = { ...subscription, status: "canceled" };
+    stripeGet(`subscriptions/${subscription.id}`, canceled);
+    await deliverSignedStripeEvent(context.signal, {
+      type: "customer.subscription.deleted",
+      data: { object: canceled },
+    });
+  }
+  function expectRefundWithoutInvitation() {
+    expect(invitations.created).toStrictEqual([]);
+    expect(refunds).toMatchObject([
+      {
+        key: `usage-pack-invitation:${purchaseId}:refund:1`,
+        form: { payment_intent: paymentIntentId, amount: "1000" },
+      },
+    ]);
+  }
+  return {
+    owner,
+    customer: subscription.customer,
+    purchaseId,
+    paymentIntentId,
+    invitations,
+    refunds,
+    downgrade,
+    expectRefundWithoutInvitation,
+  };
+}
+
 describe("paid invitation purchases", () => {
   it("billing-usage-pack-subscriptions-052 grants a paid invitation pack once on acceptance and adds it to Stripe once", async () => {
     const { owner, paid, period, subscription } = await midPeriodProWorkspace(
@@ -3979,29 +4061,97 @@ describe("paid invitation purchases", () => {
     expect(context.mocks.stripe.subscriptions.update).toHaveBeenCalledTimes(1);
   });
 
-  it("billing-usage-pack-subscriptions-057 refunds a revoked paid invitation once and checks the pending refund only after the reconciliation window", async () => {
-    const midPeriod = Date.parse("2035-05-15T00:00:00.000Z");
-    const { owner, subscription, period } = await httpPlan(
-      "admin",
-      "pro",
-      20,
-      new Date(midPeriod - 15 * 86_400_000).toISOString(),
-    );
-    mockNow(midPeriod);
-    stripePost("invoices/create_preview", (form) => {
-      const prorationDate = Number(
-        form.get("subscription_details[proration_date]"),
-      );
-      return {
-        id: `upcoming_${randomUUID()}`,
-        currency: "usd",
-        automatic_tax: { enabled: false },
-        lines: {
-          has_more: false,
-          data: [packPreviewLine(1000, true)(prorationDate, period.end)],
-        },
-      };
+  it("billing-usage-pack-subscriptions-064 refunds a payment delivered after downgrade once across repeated Stripe notifications", async () => {
+    const payment = await pendingInvitationPayment();
+    await payment.downgrade();
+    await flushWaitUntilForTest();
+    await expect(readStatus(payment.owner)).resolves.toMatchObject({
+      tier: "limited-free-1",
     });
+    expect(payment.invitations.limits).toStrictEqual([3]);
+    expect(payment.refunds).toHaveLength(0);
+
+    const event = paymentSucceeded(
+      payment.paymentIntentId,
+      payment.customer,
+      payment.purchaseId,
+    );
+    await deliverSignedStripeEvent(context.signal, event);
+    await flushWaitUntilForTest();
+    payment.expectRefundWithoutInvitation();
+
+    await deliverSignedStripeEvent(context.signal, event);
+    await deliverSignedStripeEvent(context.signal, {
+      ...event,
+      id: `evt_${randomUUID()}`,
+    });
+    await flushWaitUntilForTest();
+    payment.expectRefundWithoutInvitation();
+  });
+
+  it("billing-usage-pack-subscriptions-065 reports an unsent invitation when the plan is downgraded during invoice payment", async () => {
+    const payment = await pendingInvitationPayment();
+    const metadata: Record<string, string> = {};
+    const invoice = {
+      id: `in_${randomUUID()}`,
+      customer: payment.customer,
+      currency: "usd",
+      metadata,
+    };
+    stripePost("invoices", (form) => {
+      Object.assign(metadata, stripeMetadata(form));
+      return { ...invoice, status: "draft" };
+    });
+    stripePost("invoiceitems", () => {
+      return { id: `ii_${randomUUID()}` };
+    });
+    const path = `invoices/${invoice.id}`;
+    stripePost(`${path}/finalize`, () => {
+      return { ...invoice, status: "open" };
+    });
+    server.use(
+      http.post(`https://api.stripe.com/v1/${path}/pay`, async () => {
+        await payment.downgrade();
+        stripeGet(path, {
+          ...invoice,
+          status: "paid",
+          amount_due: 1000,
+          amount_paid: 1000,
+          payments: {
+            data: [
+              {
+                status: "paid",
+                amount_paid: 1000,
+                payment: {
+                  type: "payment_intent",
+                  payment_intent: payment.paymentIntentId,
+                },
+              },
+            ],
+          },
+        });
+        return HttpResponse.json({ ...invoice, status: "paid" });
+      }),
+    );
+    signIn(payment.owner);
+    const confirmed = await accept(
+      invite().confirmPurchase({
+        headers,
+        params: { purchaseId: payment.purchaseId },
+        body: {},
+      }),
+      [409],
+    );
+    await flushWaitUntilForTest();
+    expect(confirmed.body.error.code).toBe("INVITATION_PURCHASE_NOT_SENT");
+    await expect(readStatus(payment.owner)).resolves.toMatchObject({
+      tier: "limited-free-1",
+    });
+    payment.expectRefundWithoutInvitation();
+  });
+
+  it("billing-usage-pack-subscriptions-057 refunds a revoked paid invitation once and checks the pending refund only after the reconciliation window", async () => {
+    const { owner, subscription } = await invitationHttpPlan();
     const email = "revoked-invite@example.test";
     const invitationId = `orginv_${randomUUID()}`;
     const preview = await previewInvitation(owner, email);
