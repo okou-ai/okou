@@ -176,12 +176,20 @@ fn build_claude_args_disallowed_tools_empty_items_skipped() {
         .take_while(|a| a.as_str() != "--" && !a.starts_with("--"))
         .map(|s| s.as_str())
         .collect();
-    assert_eq!(tool_args, vec!["CronCreate", "CronDelete"]);
+    assert_eq!(
+        tool_args,
+        vec!["CronCreate", "CronDelete", "Monitor", "Workflow"]
+    );
 }
 
 #[test]
-fn build_claude_args_comma_only_disallowed_tool_values_omitted() {
-    let args = build_claude_args_for_test("", "", " , ,, ");
-    assert!(!args.contains(&"--disallowed-tools".to_string()));
-    assert_claude_prompt_is_not_positional(&args, "test");
+fn claude_disallows_background_tools_even_without_configured_restrictions() {
+    for values in ["", " , ,, "] {
+        let args = build_claude_args_for_test("", "", values);
+        assert!(
+            args.windows(3)
+                .any(|args| args == ["--disallowed-tools", "Monitor", "Workflow"])
+        );
+        assert_claude_prompt_is_not_positional(&args, "test");
+    }
 }
