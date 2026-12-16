@@ -361,6 +361,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       threadId: run.threadId,
       execution,
       runId: run.runId,
+      runnerGroup,
       actor,
     };
   }

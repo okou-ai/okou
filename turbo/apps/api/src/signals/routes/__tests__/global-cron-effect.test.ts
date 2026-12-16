@@ -1751,7 +1751,6 @@ describe("Connector tool catalog promotion", () => {
           target: notion.target,
           mode: "patch",
           grants: [
-            { permission: "read_page", action: "allow" },
             { permission: "read_content", action: "deny" },
             { permission: "read_comment", action: "deny" },
             { permission: "__unknown__", action: "deny" },
@@ -1760,6 +1759,32 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
+    const readPage = {
+      ...account,
+      action: "call" as const,
+      toolName: "read_page",
+      arguments: {},
+    };
+    const pending = await accept(
+      api.tools({ headers: agent, body: readPage }),
+      [200],
+    );
+    if (pending.body.kind !== "approval" || pending.body.source !== "okou") {
+      throw new Error("Expected a member approval for read_page");
+    }
+    // The shared HTTP rule must refresh even before Chat resumes the tool.
+    context.mocks.ably.batchPublish.mockClear();
+    await saveAnswer(pending.body.requestId, { duration: "always" });
+    expect(context.mocks.ably.batchPublish).toHaveBeenCalledExactlyOnceWith({
+      channels: [`runner-group:${run.runnerGroup}`],
+      messages: [
+        {
+          name: "connector-runtime-sync",
+          data: JSON.stringify({ runId: run.runId, target: notion.target }),
+          encoding: "json",
+        },
+      ],
+    });
     await expect(syncNotion()).resolves.toMatchObject([
       {
         state: "available",
@@ -1795,15 +1820,7 @@ describe("Connector tool catalog promotion", () => {
       }),
     );
     const page = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          action: "call",
-          toolName: "read_page",
-          arguments: {},
-        },
-      }),
+      api.tools({ headers: agent, body: readPage }),
       [200],
     );
     expect(page.body).toMatchObject({
@@ -2030,15 +2047,7 @@ describe("Connector tool catalog promotion", () => {
       },
     ]);
     const again = await accept(
-      api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          action: "call",
-          toolName: "read_page",
-          arguments: {},
-        },
-      }),
+      api.tools({ headers: agent, body: readPage }),
       [200],
     );
     expect(again.body).toMatchObject({ kind: "approval", source: "okou" });

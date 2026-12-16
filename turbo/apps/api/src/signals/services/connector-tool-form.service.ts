@@ -36,7 +36,7 @@ import { mcpElicitations as forms } from "@okouai/db/schema/mcp-elicitation";
 import { userPermissionGrantExpiresInSchema } from "@okouai/api-contracts/validators/user-permission-grants";
 import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { publishConnectorPermissionUpdatedSafely } from "../external/realtime";
+import { publishConnectorPermissionChanges$ } from "./connector-permissions.service";
 import { connectorPermissionMutationSql } from "./connector-permissions-sql";
 import { checkReverification$ } from "../auth/reverification";
 import { writeDb$ } from "../external/db";
@@ -318,11 +318,12 @@ export const answerToolForm$ = command(
         return unavailable;
       }
       const target = { kind: "builtin" as const, connectorSlug: state.slug };
+      const grantOwner = { orgId: owner.orgId, userId: owner.userId, target };
       const expiresIn = userPermissionGrantExpiresInSchema.parse(
         answer.content.duration,
       );
       const mutation = connectorPermissionMutationSql(
-        { orgId: owner.orgId, userId: owner.userId, target },
+        grantOwner,
         {
           target,
           mode: "patch",
@@ -347,8 +348,7 @@ export const answerToolForm$ = command(
           "Tool access changed or confirmation was already answered",
         );
       }
-      await publishConnectorPermissionUpdatedSafely(owner.userId);
-      signal.throwIfAborted();
+      await set(publishConnectorPermissionChanges$, grantOwner, signal);
     } else {
       const [saved] = await db
         .update(forms)

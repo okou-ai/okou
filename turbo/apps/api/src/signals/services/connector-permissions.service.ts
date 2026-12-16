@@ -22,6 +22,8 @@ import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
+import { publishConnectorPermissionUpdatedSafely } from "../external/realtime";
+import { publishConnectorRuntimeSyncWakeups$ } from "./connector-runtime-wakeup.service";
 import {
   connectorAccessAccountOwner,
   type ConnectorAccessOwner,
@@ -299,5 +301,18 @@ export const applyConnectorPermissions$ = command(
     );
     signal.throwIfAborted();
     return rows.length > 0 ? ("updated" as const) : ("not_found" as const);
+  },
+);
+
+// Settings and tool approvals can change the same HTTP rule on a running agent.
+export const publishConnectorPermissionChanges$ = command(
+  async ({ set }, owner: ConnectorAccessOwner, signal: AbortSignal) => {
+    await set(
+      publishConnectorRuntimeSyncWakeups$,
+      { scope: owner, targets: [owner.target] },
+      signal,
+    );
+    await publishConnectorPermissionUpdatedSafely(owner.userId);
+    signal.throwIfAborted();
   },
 );
