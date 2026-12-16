@@ -242,8 +242,10 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
         reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
         planKey: orgPlanEntitlements.planKey,
         planStatus: orgPlanEntitlements.status,
+        // Keep nullable fields out of the joined group. Drizzle uses its
+        // first column to decide whether the entire metadata row is absent.
+        computerAccessHours: orgMetadata.computerAccessHours,
         meta: {
-          computerAccessHours: orgMetadata.computerAccessHours,
           tier: orgMetadata.tier,
           requireReverification: orgMetadata.requireReverification,
           onboardingComplete: orgMetadata.onboardingComplete,
@@ -266,6 +268,7 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
               row.meta
                 ? {
                     ...row.meta,
+                    computerAccessHours: row.computerAccessHours,
                     planKey: row.planKey,
                     planStatus: row.planStatus,
                     computerLimit: row.computerLimit,
