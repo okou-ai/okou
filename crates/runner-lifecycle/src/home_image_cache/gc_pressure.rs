@@ -79,8 +79,8 @@ pub(super) struct GcContinuation {
 impl GcContinuation {
     pub(super) fn new(mut candidates: Vec<GcCandidate>, prospective_released_bytes: u64) -> Self {
         candidates.sort_unstable_by(|left, right| {
-            left.last_used_at
-                .cmp(&right.last_used_at)
+            left.last_completed_at
+                .cmp(&right.last_completed_at)
                 .then_with(|| left.cache_key.cmp(&right.cache_key))
         });
         // Under the entry cap only byte pressure can cause eviction. Give a
@@ -90,8 +90,11 @@ impl GcContinuation {
         {
             let now = Utc::now();
             candidates.sort_by_cached_key(|candidate| {
-                let used = DateTime::parse_from_rfc3339(&candidate.last_used_at).ok()?;
-                let idle_ms = now.signed_duration_since(used).num_milliseconds().max(0);
+                let completed = DateTime::parse_from_rfc3339(&candidate.last_completed_at).ok()?;
+                let idle_ms = now
+                    .signed_duration_since(completed)
+                    .num_milliseconds()
+                    .max(0);
                 let weight = if candidate.image_bytes >= GIB { 2 } else { 1 };
                 Some(Reverse(idle_ms * weight))
             });

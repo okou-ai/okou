@@ -2,7 +2,7 @@ use super::entry::is_cache_key_name;
 use super::fs::{
     cache_entry_dir_is_dir, entry_file_type_is_dir, is_home_tmp_path_name, measured_entry_bytes,
 };
-use super::metadata::{HomeCacheState, HomeTrust, validate_current_image_identity};
+use super::metadata::validate_current_image_identity;
 use super::types::{
     CacheBudget, FsStats, HomeImageCacheInspection, HomeImageCacheInspectionEntry,
     HomeImageCacheInspectionStatus, HomeImageCacheInspectionSummary,
@@ -104,10 +104,13 @@ impl HomeImageCache {
         if !cache_entry_dir_is_dir(&dir).await? {
             return Ok(None);
         }
-        let metadata = match self.read_metadata_file(&dir.join("metadata.json")).await {
-            Ok(value) => Some(value),
-            Err(LifecycleError::Internal(_)) => None,
-            Err(LifecycleError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
+        let (metadata, legacy) = match self
+            .read_metadata_file_for_inspection(&dir.join("metadata.json"))
+            .await
+        {
+            Ok((value, legacy)) => (Some(value), Some(legacy)),
+            Err(LifecycleError::Internal(_)) => (None, None),
+            Err(LifecycleError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
             Err(e) => return Err(e),
         };
         let paths = self.entry_paths(&key);
@@ -128,11 +131,7 @@ impl HomeImageCache {
         let total = measured_entry_bytes(&dir).await?;
         let reason = match (&metadata, &current) {
             (Some(metadata), Some(current)) => {
-                if metadata.state != HomeCacheState::Current
-                    || metadata.home_trust != HomeTrust::Clean
-                {
-                    Some("metadata is not reusable".into())
-                } else if validate_current_image_identity(metadata, current).is_err() {
+                if validate_current_image_identity(metadata, current).is_err() {
                     Some("current image identity mismatch".into())
                 } else if !self.metadata_matches_cache_key(&key, metadata) {
                     Some("cache key mismatch".into())
@@ -155,11 +154,11 @@ impl HomeImageCache {
         result.reason = reason;
         result.cache_scope = metadata.as_ref().map(|m| m.cache_scope.clone());
         result.profile_name = metadata.as_ref().map(|m| m.profile_name.clone());
-        result.rootfs_hash = metadata.as_ref().map(|m| m.rootfs_hash.clone());
-        result.working_dir = metadata.as_ref().map(|m| m.working_dir.clone());
+        result.rootfs_hash = legacy.as_ref().and_then(|l| l.rootfs_hash.clone());
+        result.working_dir = legacy.as_ref().and_then(|l| l.working_dir.clone());
         result.last_completed_at = metadata.as_ref().map(|m| m.last_completed_at.clone());
-        result.last_used_at = metadata.as_ref().map(|m| m.last_used_at.clone());
-        result.last_terminal_status = metadata.as_ref().map(|m| m.last_terminal_status);
+        result.last_used_at = legacy.as_ref().and_then(|l| l.last_used_at.clone());
+        result.last_terminal_status = legacy.as_ref().and_then(|l| l.last_terminal_status);
         result.allocated_bytes = total.saturating_sub(temporary.allocated_bytes);
         result.logical_image_size_bytes = current.as_ref().map(std::fs::Metadata::len).unwrap_or(0);
         result.temporary_path_count = temporary.path_count;

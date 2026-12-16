@@ -1,5 +1,5 @@
+use super::HomeImageCache;
 use super::metadata::HomeCacheMetadata;
-use super::{HOME_DRIVE_LAYOUT, HomeImageCache};
 use runner_host::paths::{
     home_image_cache_lock_path, home_image_cache_routine_gc_lock_path, scoped_home_image_cache_key,
 };
@@ -79,13 +79,12 @@ impl HomeImageCache {
         key: &str,
         metadata: &HomeCacheMetadata,
     ) -> bool {
-        metadata.drive_layout == HOME_DRIVE_LAYOUT
-            && scoped_home_image_cache_key(
-                &metadata.cache_scope,
-                &metadata.profile_name,
-                &metadata.reuse_key,
-                metadata.logical_image_size_bytes,
-            ) == key
+        scoped_home_image_cache_key(
+            &metadata.cache_scope,
+            &metadata.profile_name,
+            &metadata.reuse_key,
+            metadata.current_image.len,
+        ) == key
     }
     pub fn entry_paths(&self, cache_key: &str) -> CacheEntryPaths {
         CacheEntryPaths::new(self.home_image_cache_dir(), cache_key)

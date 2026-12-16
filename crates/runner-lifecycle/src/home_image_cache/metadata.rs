@@ -1,4 +1,4 @@
-use super::fs::{StagingFile, allocated_bytes, sync_directory};
+use super::fs::{StagingFile, sync_directory};
 use super::types::HomeCacheTerminalStatus;
 use super::{CACHE_FORMAT_VERSION, HOME_DRIVE_LAYOUT, HomeImageCache};
 use crate::error::{LifecycleError, LifecycleResult};
@@ -8,45 +8,119 @@ use serde::{Deserialize, Serialize};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use tokio::fs;
+use tracing::warn;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+// Rollout compatibility fallback (docs/fallback.md §6.1 / §8):
+// Release 1 continues serializing all 18 v4 fields so pre-Release-1 Runners
+// draining during deployment and pre-Release-1 rollback targets can still
+// decode newly published metadata.json under `deny_unknown_fields`.
+// Surface: existing runner / rollback.
+// Gate (§7): Release 1 deployed, draining pre-Release-1 Runners exited, and
+// `.github/rollback-floors/` excludes pre-Release-1 builds.
+// Removal: delete in Release 2 (#57153).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum HomeCacheState {
+enum HomeCacheState {
     Current,
-    Dirty,
-    Invalid,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum HomeTrust {
+enum HomeTrust {
     Clean,
 }
 
-/// The only authority selecting an immutable generation image. All fields are
-/// required: this decoder is not a reader/migrator for any prior disk format.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, Clone)]
+pub(super) struct LegacyV4MetadataWriteFields {
+    pub(super) rootfs_hash: String,
+    pub(super) working_dir: String,
+    pub(super) last_used_at: String,
+    pub(super) last_terminal_status: HomeCacheTerminalStatus,
+    pub(super) allocated_bytes: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyV4MetadataWrite<'a> {
+    format_version: u32,
+    cache_scope: &'a str,
+    profile_name: &'a str,
+    rootfs_hash: &'a str,
+    reuse_key: &'a str,
+    working_dir: &'a str,
+    fingerprint_scope: &'static str,
+    image_generation: &'a str,
+    last_completed_at: &'a str,
+    last_used_at: &'a str,
+    last_terminal_status: HomeCacheTerminalStatus,
+    home_trust: HomeTrust,
+    logical_image_size_bytes: u64,
+    allocated_bytes: u64,
+    current_image: HomeImageFileIdentity,
+    drive_layout: &'static str,
+    storage_fingerprints: &'a StorageFingerprints,
+    state: HomeCacheState,
+}
+
+// Rollout compatibility fallback (docs/fallback.md §6.1 / §8):
+// Release 1 preserves optional legacy fields on `HomeImageCacheInspectionEntry`
+// when present in 18-field v4 files, while treating missing or differently
+// typed legacy fields in slim/future files as `None`.
+// Surface: existing runner / operator CLI transition.
+// Gate (§7): Release 1 deployed and Release 2 retires these columns from
+// `HomeImageCacheInspectionEntry` and `runner home-image-cache list`.
+// Removal: delete in Release 2 (#57153).
+#[derive(Debug, Default)]
+pub(super) struct LegacyInspectionFields {
+    pub(super) rootfs_hash: Option<String>,
+    pub(super) working_dir: Option<String>,
+    pub(super) last_used_at: Option<String>,
+    pub(super) last_terminal_status: Option<HomeCacheTerminalStatus>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawLegacyInspectionFields {
+    #[serde(default)]
+    rootfs_hash: Option<serde_json::Value>,
+    #[serde(default)]
+    working_dir: Option<serde_json::Value>,
+    #[serde(default)]
+    last_used_at: Option<serde_json::Value>,
+    #[serde(default)]
+    last_terminal_status: Option<serde_json::Value>,
+}
+
+/// The only authority selecting an immutable generation image.
+/// Core identity fields are strictly validated; `storageFingerprints` is an
+/// optional, fault-tolerant optimization hint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct HomeCacheMetadata {
     pub(super) format_version: u32,
     pub(super) cache_scope: String,
     pub(super) profile_name: String,
-    /// Producer VM provenance, independent of consumer home eligibility.
-    pub(super) rootfs_hash: String,
     pub(super) reuse_key: String,
-    pub(super) working_dir: String,
-    pub(super) fingerprint_scope: String,
     pub(super) image_generation: String,
     pub(super) last_completed_at: String,
-    pub(super) last_used_at: String,
-    pub(super) last_terminal_status: HomeCacheTerminalStatus,
-    pub(super) home_trust: HomeTrust,
-    pub(super) logical_image_size_bytes: u64,
-    pub(super) allocated_bytes: u64,
     pub(super) current_image: HomeImageFileIdentity,
-    pub(super) drive_layout: String,
     pub(super) storage_fingerprints: StorageFingerprints,
-    pub(super) state: HomeCacheState,
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawHomeCacheMetadata {
+    format_version: u32,
+    cache_scope: String,
+    profile_name: String,
+    reuse_key: String,
+    image_generation: String,
+    last_completed_at: String,
+    current_image: HomeImageFileIdentity,
+    #[serde(default)]
+    storage_fingerprints: Option<serde_json::Value>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HomeCacheScopeClassification {
     Unclassified,
@@ -98,22 +172,20 @@ impl HomeImageCache {
         path: &Path,
         profile: &str,
         reuse_key: &str,
-        working_dir: &str,
         image_size_bytes: u64,
     ) -> LifecycleResult<Option<HomeCacheMetadata>> {
-        let mut metadata = match self.read_metadata_file(path).await {
+        let metadata = match self.read_metadata_file(path).await {
             Ok(value) => value,
             Err(LifecycleError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(None);
             }
             Err(e) => return Err(e),
         };
-        validate_metadata_identity_and_state(
+        validate_metadata_identity(
             &metadata,
             &self.inner.cache_scope,
             profile,
             reuse_key,
-            working_dir,
             image_size_bytes,
         )?;
         let key = self.scoped_cache_key(profile, reuse_key, image_size_bytes);
@@ -128,7 +200,6 @@ impl HomeImageCache {
         };
         validate_current_image_identity(&metadata, &observed)?;
         runner_host::host_file::validate_private_file_destination(&image, "committed home image")?;
-        metadata.allocated_bytes = allocated_bytes(&observed);
         Ok(Some(metadata))
     }
 
@@ -155,10 +226,52 @@ impl HomeImageCache {
             runner_host::state_file::OwnerCheck::None,
         )
         .await?;
-        let metadata: HomeCacheMetadata = serde_json::from_slice(&bytes)
-            .map_err(|e| LifecycleError::Internal(format!("parse {}: {e}", path.display())))?;
-        validate_metadata_structure(&metadata)?;
-        Ok(metadata)
+        parse_home_cache_metadata(&bytes, path)
+    }
+
+    pub(super) async fn read_metadata_file_for_inspection(
+        &self,
+        path: &Path,
+    ) -> LifecycleResult<(HomeCacheMetadata, LegacyInspectionFields)> {
+        let bytes = runner_host::state_file::read_to_bytes_required(
+            path,
+            runner_host::state_file::HOME_METADATA_MAX_BYTES,
+            runner_host::state_file::OwnerCheck::None,
+        )
+        .await?;
+        let metadata = parse_home_cache_metadata(&bytes, path)?;
+        let legacy = parse_legacy_inspection_fields(&bytes);
+        Ok((metadata, legacy))
+    }
+
+    /// Serialize the bounded Release 1 18-field v4 payload so draining
+    /// pre-Release-1 Runners and rollback targets remain compatible.
+    pub(super) fn serialize_legacy_v4_metadata(
+        metadata: &HomeCacheMetadata,
+        legacy: &LegacyV4MetadataWriteFields,
+    ) -> LifecycleResult<Vec<u8>> {
+        let payload = LegacyV4MetadataWrite {
+            format_version: metadata.format_version,
+            cache_scope: &metadata.cache_scope,
+            profile_name: &metadata.profile_name,
+            rootfs_hash: &legacy.rootfs_hash,
+            reuse_key: &metadata.reuse_key,
+            working_dir: &legacy.working_dir,
+            fingerprint_scope: "/home/user",
+            image_generation: &metadata.image_generation,
+            last_completed_at: &metadata.last_completed_at,
+            last_used_at: &legacy.last_used_at,
+            last_terminal_status: legacy.last_terminal_status,
+            home_trust: HomeTrust::Clean,
+            logical_image_size_bytes: metadata.current_image.len,
+            allocated_bytes: legacy.allocated_bytes,
+            current_image: metadata.current_image,
+            drive_layout: HOME_DRIVE_LAYOUT,
+            storage_fingerprints: &metadata.storage_fingerprints,
+            state: HomeCacheState::Current,
+        };
+        serde_json::to_vec(&payload)
+            .map_err(|e| LifecycleError::Internal(format!("serialize home metadata: {e}")))
     }
 
     /// Caller holds the entry lock and has already synced the pinned
@@ -171,23 +284,26 @@ impl HomeImageCache {
         run_id: RunId,
         metadata: HomeCacheMetadata,
     ) -> LifecycleResult<()> {
-        self.write_metadata_with_progress(key, run_id, metadata, &mut None)
+        let bytes = serde_json::to_vec(&metadata)
+            .map_err(|e| LifecycleError::Internal(format!("serialize home metadata: {e}")))?;
+        self.write_metadata_bytes_with_progress(key, run_id, &metadata, &bytes, &mut None)
             .await
     }
 
     /// Entry and IO admission outlive every accepted write/sync.
     /// Retain the exclusively created staging descriptor before writing, so a
     /// partial-write retry cannot adopt or overwrite another attempt's inode.
-    pub(super) async fn write_metadata_with_progress(
+    pub(super) async fn write_metadata_bytes_with_progress(
         &self,
         key: &str,
         run_id: RunId,
-        metadata: HomeCacheMetadata,
+        metadata: &HomeCacheMetadata,
+        bytes: &[u8],
         retained: &mut Option<StagingFile>,
     ) -> LifecycleResult<()> {
-        validate_metadata_structure(&metadata)?;
+        validate_metadata_structure(metadata)?;
         if metadata.image_generation != run_id.to_string()
-            || !self.metadata_matches_cache_key(key, &metadata)
+            || !self.metadata_matches_cache_key(key, metadata)
         {
             return Err(LifecycleError::Internal(
                 "home metadata publication identity mismatch".into(),
@@ -195,8 +311,6 @@ impl HomeImageCache {
         }
         let paths = self.entry_paths(key);
         self.ensure_home_cache_entry_dir(key).await?;
-        let bytes = serde_json::to_vec(&metadata)
-            .map_err(|e| LifecycleError::Internal(format!("serialize home metadata: {e}")))?;
         if bytes.len() as u64 > runner_host::state_file::HOME_METADATA_MAX_BYTES {
             return Err(LifecycleError::Internal(
                 "home metadata exceeds bound".into(),
@@ -226,7 +340,7 @@ impl HomeImageCache {
                 "injected partial metadata write".into(),
             ));
         }
-        pin.write_owned(&tmp, bytes.clone()).await?;
+        pin.write_owned(&tmp, bytes.to_vec()).await?;
         // Recovery uses the exact previously created staging file, never a
         // path-only adoption of another writer's metadata.
         if runner_host::state_file::read_to_bytes_required(
@@ -257,15 +371,79 @@ impl HomeImageCache {
     }
 }
 
+fn parse_home_cache_metadata(bytes: &[u8], path: &Path) -> LifecycleResult<HomeCacheMetadata> {
+    let raw: RawHomeCacheMetadata = serde_json::from_slice(bytes)
+        .map_err(|e| LifecycleError::Internal(format!("parse {}: {e}", path.display())))?;
+    let metadata = HomeCacheMetadata {
+        format_version: raw.format_version,
+        cache_scope: raw.cache_scope,
+        profile_name: raw.profile_name,
+        reuse_key: raw.reuse_key,
+        image_generation: raw.image_generation,
+        last_completed_at: raw.last_completed_at,
+        current_image: raw.current_image,
+        storage_fingerprints: decode_storage_fingerprints(raw.storage_fingerprints, path),
+    };
+    validate_metadata_structure(&metadata)?;
+    Ok(metadata)
+}
+
+fn decode_storage_fingerprints(raw: Option<serde_json::Value>, path: &Path) -> StorageFingerprints {
+    let Some(raw) = raw else {
+        warn!(
+            path = %path.display(),
+            reason = "missing",
+            "home cache metadata missing storageFingerprints hint; falling back to empty fingerprints"
+        );
+        return StorageFingerprints::default();
+    };
+    let decoded: StorageFingerprints = match serde_json::from_value(raw) {
+        Ok(value) => value,
+        Err(error) => {
+            warn!(
+                path = %path.display(),
+                reason = "decode_failed",
+                %error,
+                "home cache metadata storageFingerprints hint invalid; falling back to empty fingerprints"
+            );
+            return StorageFingerprints::default();
+        }
+    };
+    if super::path_safety::filter_storage_fingerprints_for_home(&decoded) != decoded {
+        warn!(
+            path = %path.display(),
+            reason = "unsafe_mount_paths",
+            "home cache metadata storageFingerprints hint contains out-of-scope paths; falling back to empty fingerprints"
+        );
+        return StorageFingerprints::default();
+    }
+    decoded
+}
+
+fn parse_legacy_inspection_fields(bytes: &[u8]) -> LegacyInspectionFields {
+    let Ok(raw) = serde_json::from_slice::<RawLegacyInspectionFields>(bytes) else {
+        return LegacyInspectionFields::default();
+    };
+    LegacyInspectionFields {
+        rootfs_hash: raw
+            .rootfs_hash
+            .and_then(|value| serde_json::from_value(value).ok()),
+        working_dir: raw
+            .working_dir
+            .and_then(|value| serde_json::from_value(value).ok()),
+        last_used_at: raw
+            .last_used_at
+            .and_then(|value| serde_json::from_value(value).ok()),
+        last_terminal_status: raw
+            .last_terminal_status
+            .and_then(|value| serde_json::from_value(value).ok()),
+    }
+}
+
 pub(super) fn validate_metadata_structure(metadata: &HomeCacheMetadata) -> LifecycleResult<()> {
     if metadata.format_version != CACHE_FORMAT_VERSION
-        || metadata.drive_layout != HOME_DRIVE_LAYOUT
-        || metadata.fingerprint_scope != "/home/user"
-        || metadata.rootfs_hash.is_empty()
         || !super::entry::valid_generation(&metadata.image_generation)
-        || metadata.logical_image_size_bytes == 0
-        || metadata.current_image.len != metadata.logical_image_size_bytes
-        || !super::path_safety::is_safe_guest_working_dir(&metadata.working_dir)
+        || metadata.current_image.len == 0
         || super::path_safety::filter_storage_fingerprints_for_home(&metadata.storage_fingerprints)
             != metadata.storage_fingerprints
     {
@@ -273,36 +451,20 @@ pub(super) fn validate_metadata_structure(metadata: &HomeCacheMetadata) -> Lifec
             "invalid canonical home metadata".into(),
         ));
     }
-    if metadata.last_terminal_status != HomeCacheTerminalStatus::Success
-        && metadata
-            .storage_fingerprints
-            .storages
-            .values()
-            .chain(metadata.storage_fingerprints.artifacts.values())
-            .any(|f| !f.is_tainted())
-    {
-        return Err(LifecycleError::Internal(
-            "non-success home metadata contains known state".into(),
-        ));
-    }
     Ok(())
 }
 
-fn validate_metadata_identity_and_state(
+fn validate_metadata_identity(
     metadata: &HomeCacheMetadata,
     scope: &str,
     profile: &str,
     reuse_key: &str,
-    working_dir: &str,
     size: u64,
 ) -> LifecycleResult<()> {
     if metadata.cache_scope != scope
         || metadata.profile_name != profile
         || metadata.reuse_key != reuse_key
-        || metadata.working_dir != working_dir
-        || metadata.logical_image_size_bytes != size
-        || metadata.state != HomeCacheState::Current
-        || metadata.home_trust != HomeTrust::Clean
+        || metadata.current_image.len != size
     {
         return Err(LifecycleError::Internal(
             "home metadata identity/state mismatch".into(),
@@ -315,22 +477,17 @@ pub(super) fn validate_current_image_identity(
     metadata: &HomeCacheMetadata,
     current: &std::fs::Metadata,
 ) -> LifecycleResult<()> {
-    validate_image_file_identity(
-        metadata.logical_image_size_bytes,
-        metadata.current_image,
-        current,
-    )
+    validate_image_file_identity(metadata.current_image, current)
 }
 
 pub(super) fn validate_image_file_identity(
-    logical_image_size_bytes: u64,
     expected: HomeImageFileIdentity,
     current: &std::fs::Metadata,
 ) -> LifecycleResult<()> {
     if !current.is_file()
         || current.nlink() != 1
+        || expected.len == 0
         || expected != HomeImageFileIdentity::from_metadata(current)
-        || logical_image_size_bytes != current.len()
     {
         return Err(LifecycleError::Internal(
             "home image identity mismatch".into(),

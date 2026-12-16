@@ -208,7 +208,7 @@ fn list_output(
     entries.sort_by(|left, right| {
         status_rank(left.status)
             .cmp(&status_rank(right.status))
-            .then_with(|| right.last_used_at.cmp(&left.last_used_at))
+            .then_with(|| right.last_completed_at.cmp(&left.last_completed_at))
             .then_with(|| left.cache_key.cmp(&right.cache_key))
     });
     let observed_entries = entries.len();
