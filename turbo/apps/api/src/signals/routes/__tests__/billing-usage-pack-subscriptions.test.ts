@@ -1,5 +1,4 @@
 import { serveClerkInvitations } from "./helpers/clerk-http";
-import Stripe from "stripe";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { useStripeHttp } from "./helpers/stripe-http";
@@ -2670,6 +2669,39 @@ async function scheduledHundredPackDowngrade() {
   return { ...plan, scheduleId, scheduled };
 }
 
+function expectPromotionUpdate(
+  deferred: boolean,
+  schedules: URLSearchParams[],
+  updates: URLSearchParams[],
+  prorationDate: string,
+) {
+  if (deferred) {
+    expect(schedules).toHaveLength(1);
+    const keys = Array.from(schedules[0]?.keys() ?? []);
+    expect(
+      keys.filter((key) => {
+        return (
+          key.startsWith("phases[0][discounts]") ||
+          key.startsWith("phases[1][discounts][1]") ||
+          key.startsWith("phases[2]")
+        );
+      }),
+    ).toStrictEqual([]);
+    expect(
+      schedules[0]?.getAll("phases[1][discounts][0][promotion_code]"),
+    ).toStrictEqual(["promo_half"]);
+  } else {
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.get("discounts[1][promotion_code]")).toBeNull();
+    expect(Object.fromEntries(updates[0] ?? [])).toMatchObject({
+      default_payment_method: "pm_saved_card",
+      "discounts[0][promotion_code]": "promo_half",
+      proration_date: String(Date.parse(prorationDate) / 1000),
+      payment_behavior: "error_if_incomplete",
+    });
+  }
+}
+
 describe("existing subscription changes", () => {
   it.each([
     "upgrade",
@@ -2685,20 +2717,20 @@ describe("existing subscription changes", () => {
     async (mode) => {
       const deferred = mode === "downgrade" || mode === "expires";
       const plan = deferred
-        ? await teamPlanWithHundredPack("member")
-        : await proPlanWithMemberPack("2035-01-01T00:00:00.000Z");
-      const stripe = context.mocks.stripe;
+        ? await httpPlan("member", "team", 100)
+        : await httpPlan("member", "pro", 20, "2035-01-01T00:00:00.000Z");
+
       const sub = {
         ...plan.subscription,
         ...(mode === "existing" ? { discounts: ["di_existing"] } : {}),
         default_payment_method: "pm_saved_card",
       };
-      stripe.subscriptions.retrieve.mockResolvedValue(sub);
-      stripe.customers.retrieve.mockResolvedValue({
+      stripeGet(`subscriptions/${sub.id}`, sub);
+      stripeGet(`customers/${sub.customer}`, {
         id: sub.customer,
         discount: null,
       });
-      stripe.promotionCodes.list.mockResolvedValue({
+      stripeGet("promotion_codes", {
         data:
           mode === "invalid"
             ? []
@@ -2722,14 +2754,9 @@ describe("existing subscription changes", () => {
       const subtotal = deferred ? 2000 : member ? 5000 : 18_000;
       const today = deferred ? 0 : member ? 750 : 4000;
       let due = subtotal / 2;
-      stripe.invoices.createPreview.mockImplementation((input: unknown) => {
-        const params = previewParamsSchema.parse(input);
-        expect(params.discounts).toStrictEqual([
-          { promotion_code: "promo_half" },
-        ]);
-        const immediate =
-          params.subscription_details?.proration_date !== undefined;
-        return Promise.resolve({
+      const previews = stripePost("invoices/create_preview", (form) => {
+        const immediate = form.has("subscription_details[proration_date]");
+        return {
           currency: "usd",
           amount_due: immediate ? today : due,
           subtotal,
@@ -2737,7 +2764,7 @@ describe("existing subscription changes", () => {
             ? []
             : [{ amount: subtotal - due, discount: "di_half" }],
           lines: { data: [], has_more: false },
-        });
+        };
       });
       const preview = await accept(
         plan.management().previewSubscriptionChange({
@@ -2776,27 +2803,46 @@ describe("existing subscription changes", () => {
         due++;
       }
       const scheduleId = "sub_sched_" + randomUUID();
-      stripe.subscriptionSchedules.create.mockResolvedValue({ id: scheduleId });
-      stripe.subscriptionSchedules.update.mockResolvedValue({ id: scheduleId });
-      stripe.subscriptions.update.mockResolvedValue({
-        ...sub,
-        latest_invoice: {
-          id: "in_" + randomUUID(),
-          status: "paid",
-          amount_due: today,
-          currency: "usd",
-          hosted_invoice_url: null,
-        },
+      stripePost("subscription_schedules", () => {
+        return { id: scheduleId };
       });
-      if (mode === "declined") {
-        stripe.subscriptions.update.mockRejectedValueOnce(
-          new Stripe.errors.StripeCardError({
-            type: "card_error",
-            code: "card_declined",
-            message: "Declined",
-          }),
-        );
-      }
+      const schedules = stripePost(
+        `subscription_schedules/${scheduleId}`,
+        () => {
+          return { id: scheduleId };
+        },
+      );
+      const updates: URLSearchParams[] = [];
+      server.use(
+        http.post(
+          `https://api.stripe.com/v1/subscriptions/${sub.id}`,
+          async ({ request }) => {
+            updates.push(new URLSearchParams(await request.text()));
+            if (mode === "declined") {
+              return HttpResponse.json(
+                {
+                  error: {
+                    type: "card_error",
+                    code: "card_declined",
+                    message: "Declined",
+                  },
+                },
+                { status: 402 },
+              );
+            }
+            return HttpResponse.json({
+              ...sub,
+              latest_invoice: {
+                id: "in_" + randomUUID(),
+                status: "paid",
+                amount_due: today,
+                currency: "usd",
+                hosted_invoice_url: null,
+              },
+            });
+          },
+        ),
+      );
       const confirmed = await accept(
         plan.management().confirmSubscriptionChange({
           headers,
@@ -2807,74 +2853,64 @@ describe("existing subscription changes", () => {
         }),
         [200, 400, 409],
       );
+      expect(previews.length).toBeGreaterThan(0);
+      for (const form of previews) {
+        expect(form.getAll("discounts[0][promotion_code]")).toStrictEqual([
+          "promo_half",
+        ]);
+        expect(form.get("discounts[1][promotion_code]")).toBeNull();
+      }
       if (mode === "declined") {
         expect(confirmed.status).toBe(400);
-        expect(stripe.subscriptions.update).toHaveBeenCalledTimes(1);
+        expect(updates).toHaveLength(1);
         return;
       }
       if (mode === "stale") {
         expect(confirmed.status).toBe(409);
-        expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+        expect(updates).toHaveLength(0);
         return;
       }
       expect(confirmed.status).toBe(200);
-      if (deferred) {
-        expect(stripe.subscriptionSchedules.update).toHaveBeenCalledWith(
-          scheduleId,
-          expect.objectContaining({
-            phases: [
-              expect.not.objectContaining({ discounts: expect.anything() }),
-              expect.objectContaining({
-                discounts: [{ promotion_code: "promo_half" }],
-              }),
-            ],
-          }),
-          expect.anything(),
-        );
-      } else {
-        expect(stripe.subscriptions.update).toHaveBeenCalledWith(
-          sub.id,
-          expect.objectContaining({
-            default_payment_method: "pm_saved_card",
-            discounts: [{ promotion_code: "promo_half" }],
-            proration_date: Date.parse(preview.body.prorationDate) / 1000,
-            payment_behavior: "error_if_incomplete",
-          }),
-          expect.anything(),
-        );
-      }
+      expectPromotionUpdate(
+        deferred,
+        schedules,
+        updates,
+        preview.body.prorationDate,
+      );
     },
   );
 
   it("billing-usage-pack-subscriptions-061 itemizes concurrency in the fully discounted renewal after a package change", async () => {
-    const plan = await teamPlanWithHundredPack("member");
-    context.mocks.stripe.invoices.createPreview.mockResolvedValue({
-      currency: "usd",
-      amount_due: 0,
-      subtotal: 28_000,
-      total_discount_amounts: [
-        {
-          amount: 28_000,
-          discount: {
-            id: "di_all",
-            source: {
-              coupon: {
-                name: "100% Free Forever",
-                duration: "forever",
-                percent_off: 100,
+    const plan = await httpPlan("member", "team", 100);
+    const previews = stripePost("invoices/create_preview", () => {
+      return {
+        currency: "usd",
+        amount_due: 0,
+        subtotal: 28_000,
+        total_discount_amounts: [
+          {
+            amount: 28_000,
+            discount: {
+              id: "di_all",
+              source: {
+                coupon: {
+                  name: "100% Free Forever",
+                  duration: "forever",
+                  percent_off: 100,
+                },
               },
             },
           },
-        },
-      ],
-      lines: {
-        has_more: false,
-        data: [
-          { price: { id: planPrice("team") }, amount: 16_000 },
-          { price: { id: CONCURRENCY_PRICE }, amount: 10_000 },
-          { price: { id: PRICE_20 }, amount: 2000 },
         ],
-      },
+        lines: {
+          has_more: false,
+          data: [
+            { price: { id: planPrice("team") }, amount: 16_000 },
+            { price: { id: CONCURRENCY_PRICE }, amount: 10_000 },
+            { price: { id: PRICE_20 }, amount: 2000 },
+          ],
+        },
+      };
     });
     const preview = await accept(
       plan.management().previewSubscriptionChange({
@@ -2889,12 +2925,13 @@ describe("existing subscription changes", () => {
       }),
       [200],
     );
-    expect(context.mocks.stripe.invoices.createPreview).toHaveBeenCalledWith(
-      expect.objectContaining({
-        preview_mode: "recurring",
-        expand: ["total_discount_amounts.discount.source.coupon"],
-      }),
-    );
+    const recurring = previews.find((form) => {
+      return form.get("preview_mode") === "recurring";
+    });
+    expect(recurring?.getAll("expand[0]")).toStrictEqual([
+      "total_discount_amounts.discount.source.coupon",
+    ]);
+    expect(recurring?.get("expand[1]")).toBeNull();
     expect(preview.body).toMatchObject({
       immediateAmountCents: 0,
       nextRecurringAmountCents: 0,
