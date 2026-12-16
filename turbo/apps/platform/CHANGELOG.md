@@ -14,6 +14,35 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1310.1](https://github.com/okou-ai/okou/compare/app-v0.1310.0...app-v0.1310.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **app:** remove counts from presentation template tabs ([#57127](https://github.com/okou-ai/okou/issues/57127)) ([6351f59](https://github.com/okou-ai/okou/commit/6351f594721b3bf6e224fd27c8c2043533fa321e))
+
+## [0.1310.0](https://github.com/okou-ai/okou/compare/app-v0.1309.0...app-v0.1310.0) (2026-12-16)
+
+
+### Features
+
+* **app:** add five styles to the 3d & technical image category ([#57087](https://github.com/okou-ai/okou/issues/57087)) ([60c9d1c](https://github.com/okou-ai/okou/commit/60c9d1ca830647cec017a1d520b5134608e8a072))
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
+
+### Bug Fixes
+
+* **app:** keep thinking summaries independent of the activity panel ([#57115](https://github.com/okou-ai/okou/issues/57115)) ([14820f0](https://github.com/okou-ai/okou/commit/14820f0ee424b3305e763e085fd05d29a570cf2c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.59.0
+    * @okouai/core bumped to 8.984.0
+    * @okouai/ui bumped to 1.31.4
+
 ## [0.1309.0](https://github.com/okou-ai/okou/compare/app-v0.1308.0...app-v0.1309.0) (2026-12-16)
 
 

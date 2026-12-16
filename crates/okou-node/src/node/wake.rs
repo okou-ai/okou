@@ -178,7 +178,19 @@ impl WakeDispatcher {
         payload: &serde_json::Value,
         signals: Option<mpsc::Receiver<super::link_webrtc::prepared::Signal>>,
     ) {
+        let direct_only = payload
+            .get("directOnly")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true);
         let _ = self.dispatch_with(payload, |request, ctx, cancel| async move {
+            if direct_only {
+                if let Some(inbox) = signals
+                    && !request.delegated
+                {
+                    super::link_webrtc::prepared::serve(request, ctx, cancel, inbox).await;
+                }
+                return "direct session ended".to_owned();
+            }
             if let Some(inbox) = signals
                 && !request.delegated
             {

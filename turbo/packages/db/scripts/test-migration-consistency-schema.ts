@@ -39,7 +39,7 @@ import { validateManagedDataRetirement } from "./test-managed-data-retirement";
  */
 
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -977,9 +977,12 @@ async function runNormalizedComparison(
 ): Promise<boolean> {
   console.log(`📸 Running normalized schema comparison...`);
   try {
-    execCommand(
-      `tsx ${path.join(dirname, "compare-schemas-normalized.ts")} "${dbUrl1}" "${dbUrl2}"`,
-      { cwd: PACKAGE_DIR },
+    // Keep the schema diff visible when the comparison exits nonzero. CI
+    // discards its temporary databases as soon as the job ends.
+    execFileSync(
+      "tsx",
+      [path.join(dirname, "compare-schemas-normalized.ts"), dbUrl1, dbUrl2],
+      { cwd: PACKAGE_DIR, stdio: "inherit" },
     );
     return true;
   } catch {

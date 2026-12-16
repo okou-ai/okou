@@ -148,6 +148,7 @@
     <string name="conversation_action_unavailable_title">Azione non disponibile</string>
     <string name="conversation_action_unavailable_description">Questa azione non appartiene a questa chat o non è più valida.</string>
     <string name="chat_remote_access">Accesso a un dispositivo remoto</string>
+    <string name="chat_remote_service_control">Controlla questo computer</string>
     <string name="chat_remote_service_exec">Esegui comandi</string>
     <string name="chat_remote_service_fs">Accedi ai file</string>
     <string name="chat_remote_service_forward">Inoltra qualsiasi porta TCP raggiungibile</string>

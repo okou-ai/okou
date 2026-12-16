@@ -208,7 +208,6 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
         }
         app.contextGate.countDown()
         val authority = "${app.packageName}.chat-attachments"
-        checkNotNull(app.contentResolver.acquireContentProviderClient(authority)).close()
         val directory = File(app.cacheDir, "chat-attachments").apply { mkdirs() }
         val file = File(directory, fileName).apply { writeText(contents) }
         val source = FileProvider.getUriForFile(app, authority, file)

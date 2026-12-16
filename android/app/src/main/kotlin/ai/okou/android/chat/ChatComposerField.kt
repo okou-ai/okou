@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
@@ -11,6 +12,7 @@ import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.ConnectorAccountTarget
+import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
@@ -294,8 +296,18 @@ internal fun ChatComposerField(
     val focus = LocalFocusManager.current
     val entry = state.entry
     val mentions = state.mentions
-    val attachments = state.attachments
+    val attachments = state.attachments.filterNot { it.voice }
+    val clips = state.attachments.filter { it.voice }
     val draftKey = state.draftKey
+    val stagedFailures =
+        remember(state.attachments) {
+            state.attachments.filter { it.staged && it.failure != null }
+        }
+    if (stagedFailures.isNotEmpty()) {
+        LaunchedWhileInteractive(model, draftKey, stagedFailures) {
+            model.checkFailedUploads(draftKey, stagedFailures)
+        }
+    }
     val input =
         rememberJournalEditor(
             state.openingText,
@@ -536,7 +548,6 @@ internal fun ChatComposerField(
             }
         }
     val workflowCatalog = model.workflowCatalog
-    val showAttachmentCount = compactAttachments && attachments.isNotEmpty()
     val workflowState =
         key(workflowCatalog) {
             workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
@@ -789,7 +800,6 @@ internal fun ChatComposerField(
             latestInput.select(resetSelection)
         }
     }
-    val sendEnabled = sendAvailable && state.canSend
     fun canRequestSend(current: ComposerState): Boolean = sendAvailable && current.canSend(target)
 
     fun send(skip: AttachmentSkip?): Boolean {
@@ -802,6 +812,28 @@ internal fun ChatComposerField(
         else submitInPlace(skip)
         return true
     }
+    val voiceAvailable =
+        editingEnabled &&
+            sendAvailable &&
+            hasDraft &&
+            entry.pending == null &&
+            !workspacePreparing &&
+            dismissOverlaysToken == 0 &&
+            !dismissChatOptions
+    val chatComposer = target.fork == null && target.suggestionId == null
+    val voice =
+        if (chatComposer) {
+            rememberVoiceControls(controller, draftKey, voiceAvailable) { send(null) }
+        } else null
+    val voiceBusy = voice?.input?.busy == true
+    val sendEnabled = sendAvailable && state.canSend && !voiceBusy
+    val showMic =
+        voice != null &&
+            entry.pending == null &&
+            state.attachments.isEmpty() &&
+            mentions.isEmpty() &&
+            input.state.text.isEmpty() &&
+            !state.canSend
     fun dismissAttachmentConfirmation() {
         val request = attachmentConfirmation ?: return
         attachmentConfirmation = null
@@ -899,11 +931,47 @@ internal fun ChatComposerField(
             )
             .testTag("chat_composer"),
     ) {
-        val textSpace = maxHeight - cardVerticalPadding * 2
+        // New Chat floats the destination above the card. Keep its touch target inside
+        // the space below the app bar, including while the chip is animating out.
+        val headroom =
+            if (sendProjects != null)
+                composerDestinationHeadroom(interactive = true) - ChatComposerTopInset
+            else 0.dp
+        val viewport =
+            (maxHeight - headroom).coerceAtLeast(
+                minOf(maxHeight, minimumTextHeight + cardVerticalPadding * 2),
+            )
+        val textSpace = viewport - cardVerticalPadding * 2
+        val recording = voice?.input?.capture?.holding == false
+        val voiceStatus =
+            recording || voice?.input?.converting == true || (voice?.input?.error ?: 0) != 0
+        val layout =
+            // For You and fork editors already have a dedicated compact mode. In regular
+            // height their image thumbnails must remain directly accessible above the IME.
+            if (!chatComposer && clips.isEmpty()) {
+                val display =
+                    if (compactAttachments && attachments.isNotEmpty()) AttachmentDisplay.Count
+                    else AttachmentDisplay.Inline
+                ComposerAttachmentLayout(display, textSpace)
+            } else
+                composerAttachmentLayout(
+                    textSpace = textSpace,
+                    minimumTextHeight = minimumTextHeight,
+                    lineHeight = lineHeight,
+                    compact = compactAttachments,
+                    hasFiles = attachments.isNotEmpty(),
+                    clips = clips.size,
+                    voiceStatus = voiceStatus,
+                )
+        // If only one row fits above the text, let the live recorder replace the
+        // summary until Stop. In compact mode the count already has a permanent slot.
+        val showAttachmentCount =
+            layout.display == AttachmentDisplay.Count && (!recording || compactAttachments)
         val availableTextHeight =
-            minOf(maximumTextHeight, textSpace).coerceAtLeast(minimumTextHeight)
+            minOf(maximumTextHeight, layout.textSpace).coerceAtLeast(minimumTextHeight)
         ComposerScroll(
             destination,
+            viewport,
             keepEditorAnchored = { inputFocused && textSpace >= minimumTextHeight },
         ) { cardAnchor ->
             Column(
@@ -984,16 +1052,40 @@ internal fun ChatComposerField(
                 }
                 // Opening the sheet can dismiss the IME and switch to the inline layout.
                 val attachmentsOpen =
-                    if (attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
+                    if (state.attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
                 LaunchedEffect(dismissOverlaysToken) {
                     if (dismissOverlaysToken > 0) attachmentsOpen?.value = false
                 }
+                val sheetOpen = attachmentsOpen?.value == true
+                val inline = !sheetOpen && layout.display == AttachmentDisplay.Inline
+                val summary = !sheetOpen && layout.display == AttachmentDisplay.Summary
+                val rows = if (inline || summary) clips else emptyList()
+                val overview = state.attachments.takeIf { summary && clips.isNotEmpty() }
+                val voicePanel =
+                    if (voice != null || clips.isNotEmpty())
+                        rememberVoicePanel(voice?.input, rows, overview != null)
+                    else null
+                voicePanel?.VoiceComposerPanel(
+                    voice?.input,
+                    model,
+                    rows,
+                    editingEnabled,
+                    overview,
+                ) {
+                    attachmentsOpen?.value = true
+                }
                 if (attachmentsOpen?.value == true)
-                    ChatDraftAttachmentsSheet(
-                        dismiss = { attachmentsOpen.value = false },
-                        content = { attachmentContent(0.dp) },
-                    )
-                else if (!compactAttachments && attachments.isNotEmpty())
+                    ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
+                        VoiceDrafts(voice?.input, model, clips, editingEnabled) {
+                            attachmentsOpen.value = false
+                        }
+                        if (attachments.isNotEmpty()) attachmentContent(0.dp)
+                    }
+                else if (summary && clips.isEmpty() && attachmentsOpen != null)
+                    ChatDraftAttachmentSummary(state.attachments, 0) {
+                        attachmentsOpen.value = true
+                    }
+                else if (inline && attachments.isNotEmpty())
                     Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent(8.dp) }
                 Row(
                     Modifier.fillMaxWidth()
@@ -1042,6 +1134,12 @@ internal fun ChatComposerField(
                             inputBeforeOptions = null
                         },
                         attachmentPickerActive = attachmentPicker?.active == true,
+                        recordVoice =
+                            voice
+                                ?.takeIf { voiceAvailable && !voiceBusy }
+                                ?.let { controls ->
+                                    { controls.request(false) }
+                                },
                         selectWorkflow =
                             workflowCatalog?.let { { item -> chooseWorkflow(item, null) } },
                         pickAttachment =
@@ -1071,7 +1169,7 @@ internal fun ChatComposerField(
                                 },
                     )
                     if (showAttachmentCount && attachmentsOpen != null)
-                        ChatDraftAttachmentCount(attachments) { attachmentsOpen.value = true }
+                        ChatDraftAttachmentCount(state.attachments) { attachmentsOpen.value = true }
                     // Scroll state saved by Compose belongs to this orientation.
                     key(shortWindow) {
                         val branchInputTransformation =
@@ -1086,6 +1184,7 @@ internal fun ChatComposerField(
                                         min = minimumTextHeight,
                                         max = availableTextHeight,
                                     )
+                                    .voiceEditorMotion(voice?.input, voicePanel)
                                     .focusRequester(editorFocus)
                                     .onFocusChanged {
                                         if (
@@ -1186,8 +1285,18 @@ internal fun ChatComposerField(
                             textStyle = textStyle,
                             cursorBrush = SolidColor(colors.onSurface),
                             lineLimits =
-                                if (shortWindow) TextFieldLineLimits.SingleLine
-                                else TextFieldLineLimits.MultiLine(),
+                                when {
+                                    shortWindow -> TextFieldLineLimits.SingleLine
+                                    chatComposer ->
+                                        TextFieldLineLimits.MultiLine(
+                                            maxHeightInLines =
+                                                ((availableTextHeight - textPadding * 2) /
+                                                        lineHeight)
+                                                    .toInt()
+                                                    .coerceAtLeast(1),
+                                        )
+                                    else -> TextFieldLineLimits.MultiLine()
+                                },
                             outputTransformation = draftDisplay,
                             decorator = { editor ->
                                 Box(
@@ -1218,38 +1327,51 @@ internal fun ChatComposerField(
                             LaunchedWhenInteractive(editorFocus) { editorFocus.requestFocus() }
                         }
                     }
-                    FilledIconButton(
-                        onClick = {
-                            controller.synchronize()
-                            val current = model.uiState.value
-                            if (canRequestSend(current)) {
-                                val skip = current.attachmentSkip(target)
-                                if (skip == null) send(null)
-                                else
-                                    attachmentConfirmation =
-                                        AttachmentSendConfirmation(skip, imeVisible)
-                            }
-                        },
-                        modifier =
-                            Modifier.focusRequester(sendFocus).semantics {
-                                contentDescription = sendLabel
-                            },
-                        enabled = sendEnabled,
-                        shape = CircleShape,
-                        colors =
-                            IconButtonDefaults.filledIconButtonColors(
-                                containerColor = colors.primary,
-                                contentColor = colors.onPrimary,
-                                disabledContainerColor = colors.surfaceVariant,
-                                disabledContentColor = colors.onSurfaceVariant,
-                            ),
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_upward),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                    val action = Modifier.focusRequester(sendFocus).contentFade(showMic)
+                    if (voice != null) {
+                        VoiceMicButton(
+                            voice.input::capture,
+                            voice.request,
+                            enabled =
+                                voiceAvailable &&
+                                    (!voiceBusy || voice.input.capture?.holding == true),
+                            modifier = action,
+                            visible = showMic,
                         )
                     }
+                    if (!showMic)
+                        FilledIconButton(
+                            onClick = {
+                                controller.synchronize()
+                                val current = model.uiState.value
+                                if (canRequestSend(current)) {
+                                    val skip = current.attachmentSkip(target)
+                                    if (skip == null) send(null)
+                                    else
+                                        attachmentConfirmation =
+                                            AttachmentSendConfirmation(skip, imeVisible)
+                                }
+                            },
+                            modifier =
+                                action.semantics {
+                                    contentDescription = sendLabel
+                                },
+                            enabled = sendEnabled,
+                            shape = CircleShape,
+                            colors =
+                                IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = colors.primary,
+                                    contentColor = colors.onPrimary,
+                                    disabledContainerColor = colors.surfaceVariant,
+                                    disabledContentColor = colors.onSurfaceVariant,
+                                ),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_upward),
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                 }
                 if (workflowOpen) {
                     ComposerWorkflowPopup(
@@ -1349,10 +1471,18 @@ internal fun ChatComposerField(
                     ),
                 )
                 Column {
-                    files.forEach {
+                    files.forEach { file ->
                         Row {
                             Text("•", Modifier.width(20.dp).clearAndSetSemantics {})
-                            Text(it.filename, Modifier.weight(1f))
+                            val name =
+                                if (file.voice) {
+                                    val voiceLabel = stringResource(R.string.voice_message)
+                                    val index = clips.indexOf(file)
+                                    if (clips.size > 1 && index >= 0)
+                                        "$voiceLabel · ${stringResource(R.string.voice_clip, index + 1, clips.size)}"
+                                    else voiceLabel
+                                } else file.filename
+                            Text(name, Modifier.weight(1f))
                         }
                     }
                 }
@@ -1465,6 +1595,37 @@ internal fun insertConversationFollowup(text: String, prompt: String): ComposerD
 
 internal val ChatComposerTopInset = 4.dp
 
+private enum class AttachmentDisplay {
+    Inline,
+    Summary,
+    Count,
+}
+
+private data class ComposerAttachmentLayout(val display: AttachmentDisplay, val textSpace: Dp)
+
+private fun composerAttachmentLayout(
+    textSpace: Dp,
+    minimumTextHeight: Dp,
+    lineHeight: Dp,
+    compact: Boolean,
+    hasFiles: Boolean,
+    clips: Int,
+    voiceStatus: Boolean,
+): ComposerAttachmentLayout {
+    // Keep the recorder, conversion progress or error within reach above the text.
+    val available = if (voiceStatus) textSpace - 48.dp else textSpace
+    if (!hasFiles && clips == 0)
+        return ComposerAttachmentLayout(AttachmentDisplay.Inline, available)
+    val room = available - minimumTextHeight
+    if (compact || room < 48.dp) return ComposerAttachmentLayout(AttachmentDisplay.Count, available)
+    // Reserve a thumbnail strip with insets and full voice rows. Replace a long list
+    // with one full-width control before it squeezes the editor down to a single line.
+    val rows = (if (hasFiles) 88.dp else 0.dp) + 56.dp * clips
+    return if (clips > 2 || room < rows + lineHeight)
+        ComposerAttachmentLayout(AttachmentDisplay.Summary, available - 48.dp)
+    else ComposerAttachmentLayout(AttachmentDisplay.Inline, available - rows)
+}
+
 internal fun composerHorizontalInset(window: IntSize) =
     when {
         isShortWindowHeight(window.height) -> 12.dp
@@ -1476,6 +1637,7 @@ internal fun composerHorizontalInset(window: IntSize) =
 @Composable
 private fun ComposerScroll(
     destination: ComposerDestination?,
+    viewport: Dp,
     keepEditorAnchored: () -> Boolean,
     content: @Composable (Modifier) -> Unit,
 ) {
@@ -1499,7 +1661,9 @@ private fun ComposerScroll(
         }
     ComposerDestinationOverlay(destination) { cardAnchor ->
         CompositionLocalProvider(LocalBringIntoViewSpec provides composerSpec) {
-            Column(Modifier.verticalScroll(scroll, reverseScrolling = true)) {
+            Column(
+                Modifier.heightIn(max = viewport).verticalScroll(scroll, reverseScrolling = true),
+            ) {
                 CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
                     content(cardAnchor)
                 }

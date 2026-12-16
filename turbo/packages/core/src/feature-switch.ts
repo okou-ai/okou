@@ -50,16 +50,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Turn image generation on or off from the composer image model picker.",
     enabled: true,
   },
-  [FeatureSwitchKey.ComposerTrayCategories]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Show type tabs when opening Create or Workflow as a whole and group document templates by category.",
-    enabled: true,
-  },
   [FeatureSwitchKey.ComposerImageCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse posters, illustrations and custom image templates by category in the composer. Requires composerTrayCategories.",
+      "Browse posters, illustrations and custom image templates by category in the composer.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -73,7 +67,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Browse website examples by purpose and search them in the composer tray. Requires composerTrayCategories.",
+      "Browse website examples by purpose and search them in the composer tray.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -290,7 +284,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.SandboxSubscriptionUsage]: {
     maintainer: "liangyou@okou.ai",
     description:
-      "Collect personal subscription quota and plan metadata via sandboxes (running sandboxes and on-demand ephemeral sandboxes) instead of direct API HTTP requests.",
+      "Observe personal subscription quota and plan metadata passively from running sandboxes.",
     enabled: false,
   },
   [FeatureSwitchKey.LarkIntegration]: {

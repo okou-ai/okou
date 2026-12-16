@@ -14,7 +14,6 @@ import ai.okou.android.testAuthenticationState
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.LocaleList
 import android.provider.Settings
@@ -49,7 +48,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -923,15 +921,6 @@ class UpdateRootTest {
     }
 
     private fun finishDownload(name: String = "install.apk") {
-        // The sandbox uses a new cache directory for each test in the same classloader.
-        val provider =
-            checkNotNull(
-                app.packageManager.resolveContentProvider(
-                    "${app.packageName}.updates",
-                    PackageManager.GET_META_DATA,
-                ),
-            )
-        FileProvider().attachInfo(app, provider)
         val file = File(app.cacheDir, "updates/$name")
         file.parentFile!!.mkdirs()
         file.writeText("verified external-service fixture")

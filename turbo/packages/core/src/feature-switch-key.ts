@@ -6,7 +6,6 @@
 export enum FeatureSwitchKey {
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerImageToggle = "composerImageToggle",
-  ComposerTrayCategories = "composerTrayCategories",
   ComposerImageCategories = "composerImageCategories",
   WebsiteMotionPreviews = "websiteMotionPreviews",
   ComposerWebsiteCategories = "composerWebsiteCategories",

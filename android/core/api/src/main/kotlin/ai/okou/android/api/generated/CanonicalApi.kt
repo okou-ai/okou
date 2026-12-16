@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import okhttp3.MultipartBody
 import okhttp3.ResponseBody
 import retrofit2.Call
 import retrofit2.Response
@@ -912,6 +913,21 @@ interface CanonicalApi {
         @Path("id") `pathId`: String,
         @Body body: RenameThreadRequest,
     ): Response<Unit>
+
+    @GET("/api/voice-io/quota")
+    suspend fun `voiceQuota`(@Header("Authorization") token: String): Response<VoiceQuota>
+
+    @POST("/api/voice-io/transcribe/segment")
+    suspend fun `transcribeVoice`(
+        @Header("Authorization") token: String,
+        @Body body: MultipartBody,
+    ): Response<VoiceTranscript>
+
+    @POST("/api/voice-io/polish/segments")
+    suspend fun `polishVoice`(
+        @Header("Authorization") token: String,
+        @Body body: PolishVoiceRequest,
+    ): Response<PolishedVoice>
 
     @POST("/api/uploads/prepare")
     suspend fun `prepareChatUpload`(

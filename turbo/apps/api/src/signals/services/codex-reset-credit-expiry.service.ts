@@ -7,7 +7,7 @@ import { array, object, string } from "zod";
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
-import { awaitWithSignal, onRejection, safeJsonParse, settle } from "../utils";
+import { awaitWithSignal, onRejection, settle } from "../utils";
 
 interface CodexExpiryOwner {
   readonly orgId: string;
@@ -176,26 +176,6 @@ function extractEarliestFutureResetCreditExpiry(
   return expiresAt;
 }
 
-export function parseCodexResetCreditDetailsJson(
-  rawJson: string,
-  nowMs: number = now(),
-):
-  | { readonly ok: true; readonly expiresAt: Date | null }
-  | { readonly ok: false } {
-  const raw = safeJsonParse(rawJson);
-  const parsed = detailsSchema.safeParse(raw);
-  if (!parsed.success) {
-    return { ok: false };
-  }
-  return {
-    ok: true,
-    expiresAt: extractEarliestFutureResetCreditExpiry(
-      parsed.data.credits,
-      nowMs,
-    ),
-  };
-}
-
 async function fetchDetails(args: Credentials, signal: AbortSignal) {
   const response = await accept(
     fetch(DETAILS_URL, {
@@ -267,7 +247,10 @@ async function load(
   }
 }
 
-function acquireEntry(
+/** Capture before credential resolution so invalidation also fences readers
+ * still awaiting credentials. The returned accessor rechecks at serialization,
+ * after the independent main usage GET/body may have finished much later. */
+export function prepareCodexResetCreditExpiryRead(
   expiryOwner: CodexExpiryOwner,
   source:
     | "connect"
@@ -320,74 +303,15 @@ function acquireEntry(
     };
   }
   cache.set(key, entry);
-  return { cache, key, entry };
-}
-
-/** Capture before credential resolution so invalidation also fences readers
- * still awaiting credentials. The returned accessor rechecks at serialization,
- * after the independent main usage GET/body may have finished much later. */
-export function prepareCodexResetCreditExpiryRead(
-  expiryOwner: CodexExpiryOwner,
-  source:
-    | "connect"
-    | {
-        readonly id: string;
-        readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
-      },
-) {
-  const { cache, key, entry } = acquireEntry(expiryOwner, source);
   return readerForEntry(cache, key, entry);
 }
 
-interface EphemeralResetCreditDetailsObservation {
-  readonly status: number | null;
-  readonly retryAfterSeconds?: number;
-}
-
-interface EphemeralResetCreditAfterDispatchInput {
-  readonly excludeDetails: boolean;
-  readonly availableCount?: number | null;
-  readonly egressObservation?: EphemeralResetCreditDetailsObservation | null;
-  readonly detailsObserved?: boolean;
-  readonly parsedExpiresAt?: Date | null;
-}
-
-function applyNonOkDetailsObservation(
-  entry: Entry,
-  observation: EphemeralResetCreditDetailsObservation,
-): boolean {
-  if (observation.status === 200) {
-    return false;
-  }
-  if (observation.status === 429) {
-    const retryMs =
-      observation.retryAfterSeconds !== undefined &&
-      observation.retryAfterSeconds > 0
-        ? observation.retryAfterSeconds * 1000
-        : COOLDOWN_MS;
-    entry.cooldownUntil = now() + retryMs;
-    record("rate_limited");
-    return true;
-  }
-  if (observation.status === 503 || observation.status === 401) {
-    entry.cooldownUntil = now() + COOLDOWN_MS;
-    record(observation.status === 503 ? "unavailable" : "unauthorized");
-    return true;
-  }
-  record("unexpected_failure");
-  return true;
-}
-
-function createEntrySession(
-  cache: Map<string, Entry>,
-  key: string,
-  entry: Entry,
-) {
+function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {
   let version = entry.version;
   const current = () => {
     return cache.get(key) === entry && entry.version === version;
   };
-  const cachedValue = () => {
+  const value = () => {
     return current() &&
       entry.trustedUntil > now() &&
       entry.expiresAt &&
@@ -395,7 +319,11 @@ function createEntrySession(
       ? entry.expiresAt
       : null;
   };
-  const syncCredentials = (args: Credentials) => {
+  return async (args: Credentials, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (!current()) {
+      return value;
+    }
     const credentialKey = digest([args.accountId, args.accessToken]);
     if (entry.credentialKey !== credentialKey) {
       if (entry.credentialKey !== undefined) {
@@ -405,96 +333,6 @@ function createEntrySession(
       entry.credentialKey = credentialKey;
       entry.accountKey = digest([args.accountId]);
     }
-  };
-  return { current, cachedValue, syncCredentials };
-}
-
-/** Coordinate warm-instance reset-credit expiry caching and upstream cooldowns
- * across EphemeralTask launches for one winning DB-claimed Codex account read. */
-export function prepareCodexEphemeralResetCreditExpiry(
-  expiryOwner: CodexExpiryOwner,
-  account: {
-    readonly id: string;
-    readonly subscriptionUsageCache: ModelProviderSubscriptionUsageCache | null;
-  },
-) {
-  const { cache, key, entry } = acquireEntry(expiryOwner, account);
-  const { current, cachedValue, syncCredentials } = createEntrySession(
-    cache,
-    key,
-    entry,
-  );
-
-  return {
-    beforeDispatch(args: Credentials): { readonly excludeDetails: boolean } {
-      if (!current()) {
-        return { excludeDetails: true };
-      }
-      syncCredentials(args);
-      const nowMs = now();
-      if (entry.cooldownUntil > nowMs) {
-        record("cooldown");
-        return { excludeDetails: true };
-      }
-      if (
-        entry.trustedUntil > nowMs &&
-        (entry.expiresAt === null || entry.expiresAt.getTime() > nowMs)
-      ) {
-        record("cached");
-        return { excludeDetails: true };
-      }
-      return { excludeDetails: false };
-    },
-
-    afterDispatch(input: EphemeralResetCreditAfterDispatchInput): Date | null {
-      if (!current()) {
-        return null;
-      }
-      if (input.availableCount === 0) {
-        entry.expiresAt = null;
-        entry.trustedUntil = 0;
-      }
-      const observation = input.egressObservation;
-      if (observation && applyNonOkDetailsObservation(entry, observation)) {
-        return null;
-      }
-      if (input.availableCount === 0) {
-        if (observation?.status === 200) {
-          record(input.detailsObserved ? "success" : "unexpected_failure");
-        }
-        return null;
-      }
-      if (input.excludeDetails) {
-        return cachedValue();
-      }
-      if (input.detailsObserved) {
-        const candidate = input.parsedExpiresAt ?? null;
-        entry.expiresAt =
-          candidate && candidate.getTime() > now() ? candidate : null;
-        entry.trustedUntil = now() + TTL_MS;
-        record("success");
-        return entry.expiresAt;
-      }
-      if (observation || (input.availableCount ?? 0) > 0) {
-        record("unexpected_failure");
-      }
-      return null;
-    },
-  };
-}
-
-function readerForEntry(cache: Map<string, Entry>, key: string, entry: Entry) {
-  const {
-    current,
-    cachedValue: value,
-    syncCredentials,
-  } = createEntrySession(cache, key, entry);
-  return async (args: Credentials, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    if (!current()) {
-      return value;
-    }
-    syncCredentials(args);
     if (entry.cooldownUntil > now()) {
       record("cooldown");
       return value;

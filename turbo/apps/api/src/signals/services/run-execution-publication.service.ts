@@ -91,7 +91,6 @@ export function buildExecutionContext(args: {
   readonly subscriptionAccount?: {
     readonly providerType: string;
     readonly accountId: string;
-    readonly usageDue?: boolean;
   };
 }) {
   const refreshes = args.networkPolicyInputs
@@ -105,9 +104,7 @@ export function buildExecutionContext(args: {
   const sandboxSubscriptionUsage =
     Boolean(preparedFeatureFlags[FeatureSwitchKey.SandboxSubscriptionUsage]) &&
     (args.subscriptionAccount?.providerType === "codex-oauth-token" ||
-      args.subscriptionAccount?.providerType === "antigravity" ||
-      args.subscriptionAccount?.providerType === "claude-code-oauth-token") &&
-    args.subscriptionAccount.usageDue === true;
+      args.subscriptionAccount?.providerType === "antigravity");
   const runnerFeatureFlags = {
     ...(sandboxSubscriptionUsage
       ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }

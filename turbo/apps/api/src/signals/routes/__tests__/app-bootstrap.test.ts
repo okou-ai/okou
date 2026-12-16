@@ -3,6 +3,7 @@ import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { appBootstrapContract } from "@okouai/api-contracts/contracts/app-bootstrap";
+import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { createStore } from "ccstate";
@@ -10,6 +11,7 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { appBootstrapRoutes } from "../app-bootstrap";
+import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { orgReadRoutes } from "../org-read";
 import { userPreferencesRoutes } from "../user-preferences";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
@@ -22,6 +24,7 @@ const app = setupApp({
   routes: [
     ...featureSwitchesRoutes,
     ...appBootstrapRoutes,
+    ...onboardingCompleteRoutes,
     ...orgReadRoutes,
     ...userPreferencesRoutes,
   ],
@@ -83,6 +86,24 @@ test("delivers onboarding before the org cache fills and keeps uninitialized pre
     org: { id: orgId, role: "member" },
     onboarding: { isAdmin: false, needsOnboarding: true },
     preferences: { status: 409 },
+  });
+});
+
+test("an admin stays onboarded when computer access has no time limit", async () => {
+  createRouteMocks(context).clerk.session(
+    `user_${randomUUID()}`,
+    `org_${randomUUID()}`,
+    "org:admin",
+  );
+  await accept(
+    app(onboardingCompleteContract).complete({ headers, body: {} }),
+    [200],
+  );
+  const next = await accept(app(appBootstrapContract).get({ headers }), [200]);
+  expect(next.body.onboarding).toMatchObject({
+    isAdmin: true,
+    onboardingComplete: true,
+    needsOnboarding: false,
   });
 });
 

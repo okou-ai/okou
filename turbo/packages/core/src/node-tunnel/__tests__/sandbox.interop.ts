@@ -74,19 +74,22 @@ async function setupRelay(controller: AbortController) {
   ];
   const sub = "org:user";
   const exp = Math.floor(Date.now() / 1000) + 300;
-  let pipeId = "",
-    nodeId = "";
+  // The Guest advertises one independently rotating pipe per target.
+  const offers = new Map<string, { pipeId: string; nodeId: string }>();
   let released = false;
-  function common() {
+  function common(pipeId: string) {
     return { mode: "tunnel", pipeId, sub, port: 1, exp, relayUrl } as const;
   }
   // Only this fixture issues peer credentials, using the test key trusted by the host.
   async function openTestPeer(target: string, native = false) {
     await expect
       .poll(() => {
-        return waiting.has("/v1/pipes/" + pipeId);
+        return waiting.has("/v1/pipes/" + offers.get(target)?.pipeId);
       })
       .toBe(true);
+    const offer = offers.get(target);
+    if (!offer) throw new Error("Missing target offer");
+    const { nodeId, pipeId } = offer;
     const input =
       encode({ alg: "EdDSA", typ: "okou-node-ticket", kid: "test" }) +
       "." +
@@ -105,7 +108,7 @@ async function setupRelay(controller: AbortController) {
       sign(null, Buffer.from(input), privateKey).toString("base64url");
     const dial = native ? dialGuestRelay(runId) : openRelayTunnel;
     return dial({
-      grant: { ...common(), clientSig: "c".repeat(43) },
+      grant: { ...common(pipeId), clientSig: "c".repeat(43) },
       ticket,
       expectedNodeId: nodeId,
       client: { kind: "cli", version: "test" },
@@ -129,15 +132,16 @@ async function setupRelay(controller: AbortController) {
       const body: { nodeId: string; targets: string[] } = JSON.parse(
         Buffer.concat(chunks).toString(),
       );
-      pipeId = randomBytes(32).toString("base64url");
-      nodeId = "sandbox:" + runId + ":" + body.nodeId;
+      const pipeId = randomBytes(32).toString("base64url");
+      const nodeId = "sandbox:" + runId + ":" + body.nodeId;
+      for (const target of body.targets) offers.set(target, { nodeId, pipeId });
       response.end(
         JSON.stringify({
           keys,
           runId,
           nodeId: body.nodeId,
           leaseSeconds: 60,
-          grant: { ...common(), hostSig: "h".repeat(43) },
+          grant: { ...common(pipeId), hostSig: "h".repeat(43) },
         }),
       );
     });

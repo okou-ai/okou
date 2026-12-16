@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.156.1](https://github.com/okou-ai/okou/compare/android-v0.156.0...android-v0.156.1) (2026-12-16)
+
+
+### Performance Improvements
+
+* **android:** warm gradle compilation caches independently on main ([#57107](https://github.com/okou-ai/okou/issues/57107)) ([0a288fe](https://github.com/okou-ai/okou/commit/0a288fe0227326410d80a92d84a7992ad671aaf1))
+
+## [0.156.0](https://github.com/okou-ai/okou/compare/android-v0.155.0...android-v0.156.0) (2026-12-16)
+
+
+### Features
+
+* **android:** render html-preview blocks in markdown report previews ([#57044](https://github.com/okou-ai/okou/issues/57044)) ([d6a47c2](https://github.com/okou-ai/okou/commit/d6a47c212d87041129bf805d67766d50db0c910b))
+* **remote:** share computer sessions by service and isolate network access ([#57009](https://github.com/okou-ai/okou/issues/57009)) ([b3f4d63](https://github.com/okou-ai/okou/commit/b3f4d6314ebc8127026d37bacde6f0054d357cdc))
+
 ## [0.155.0](https://github.com/okou-ai/okou/compare/android-v0.154.2...android-v0.155.0) (2026-12-16)
 
 

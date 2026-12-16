@@ -146,6 +146,7 @@
     <string name="conversation_action_unavailable_title">작업을 사용할 수 없음</string>
     <string name="conversation_action_unavailable_description">이 작업은 이 채팅에 속하지 않거나 더 이상 유효하지 않습니다.</string>
     <string name="chat_remote_access">원격 기기 접근</string>
+    <string name="chat_remote_service_control">이 컴퓨터 제어</string>
     <string name="chat_remote_service_exec">명령 실행</string>
     <string name="chat_remote_service_fs">파일 액세스</string>
     <string name="chat_remote_service_forward">연결 가능한 모든 TCP 포트 전달</string>

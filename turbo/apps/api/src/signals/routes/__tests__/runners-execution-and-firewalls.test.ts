@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getRunnerModelProviderFirewalls } from "../../../lib/model-provider-firewalls";
+import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../../lib/model-provider-firewalls";
 import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "@okouai/api-contracts/contracts/model-provider-env-placeholders";
 import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@okouai/connectors/connector-catalog/artifacts/mcp-auth";
@@ -43,7 +43,9 @@ function expectedRunnerFirewallCatalog() {
       const firewall = projectRunnerConnectorFirewall(connector);
       return firewall === null ? [] : [firewall];
     }),
-    ...getRunnerModelProviderFirewalls().map(projectRunnerRuntimeFirewall),
+    ...Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS).map(
+      projectRunnerRuntimeFirewall,
+    ),
   ]);
 }
 
@@ -206,15 +208,6 @@ describe("Runner execution and builtin firewalls", () => {
       );
       expect(parsed.firewalls.github?.name).toBe("github");
 
-      const auth = {
-        headers: {
-          Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
-        },
-      };
-      const placeholders = {
-        CLAUDE_CODE_OAUTH_TOKEN:
-          MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
-      };
       expect(
         parsed.firewalls["model-provider:claude-code-oauth-token"],
       ).toStrictEqual({
@@ -222,26 +215,18 @@ describe("Runner execution and builtin firewalls", () => {
         apis: [
           {
             base: "https://api.anthropic.com/v1/messages",
-            auth,
+            auth: {
+              headers: {
+                Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
+              },
+            },
             permissions: [],
           },
         ],
-        placeholders,
-      });
-      expect(
-        parsed.firewalls["model-provider:claude-code-oauth-usage"],
-      ).toStrictEqual({
-        name: "model-provider:claude-code-oauth-usage",
-        apis: [
-          {
-            base: "https://api.anthropic.com/api/oauth/usage",
-            auth,
-            permissions: [
-              { name: "claude-code:oauth-usage", rules: ["GET /"] },
-            ],
-          },
-        ],
-        placeholders,
+        placeholders: {
+          CLAUDE_CODE_OAUTH_TOKEN:
+            MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
+        },
       });
 
       const etag = resolved.headers.get("etag");

@@ -1,4 +1,4 @@
-"""Bounded streaming and buffered response-body capture shared by MITM hooks."""
+"""Bounded streaming and buffered response-body capture for MITM hooks."""
 
 from __future__ import annotations
 
@@ -159,12 +159,12 @@ class BoundedBodyCapture:
             return None
         return decoded
 
-    def finish_bytes(self, response: http.Response, *, completed: bool) -> bytes | None:
+    def finish_bytes(self, response: http.Response) -> bytes | None:
         """Finalize capture and clear retained buffers, returning decoded bytes or ``None``."""
         try:
             if self.eof_complete:
                 return None if self.failed else self.captured_bytes
-            if self.stream_started or self.failed or not completed:
+            if self.stream_started or self.failed:
                 self.mark_failed()
                 return None
             decoded = self._decode_buffered(response)

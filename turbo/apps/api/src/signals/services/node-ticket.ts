@@ -83,6 +83,7 @@ export function signNodeTicket(
       | readonly ["svc:agent"]
       | readonly [`tcp://127.0.0.1:${number}`];
     readonly ticketId?: string;
+    readonly service?: "control" | "network";
     readonly ownerSession?: boolean;
     readonly maxTtlSeconds?: number;
     /** Absolute owner-grant deadline, independent of short-lived ticket renewal. */
@@ -118,7 +119,19 @@ export function signNodeTicket(
       params.accessDeadline === undefined
         ? subject
         : `${subject}:${params.accessDeadline}`,
-    scope: params.scope,
+    scope: params.service ? ["svc:" + params.service] : params.scope,
+    ...(params.service
+      ? {
+          operations: [
+            ...params.scope.map((target) => {
+              return target.replace(/^svc:/, "");
+            }),
+            ...(params.service === "control" && params.ownerSession
+              ? ["terminal", "desktop"]
+              : []),
+          ],
+        }
+      : {}),
     ...(params.ownerSession ? { owner: true } : {}),
     iat,
     exp,

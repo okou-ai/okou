@@ -41,22 +41,34 @@ export async function delegateNodePipe(body: {
   handleError(result, "Failed to delegate node access");
 }
 
-export async function createNodeTunnelTicket(body: {
-  readonly connectionId: string;
-  readonly services: NodeTunnelService[];
-}): Promise<NodeTunnelTicket> {
+export async function createNodeTunnelTicket(
+  body: {
+    readonly connectionId: string;
+    readonly services: NodeTunnelService[];
+  },
+  service?: "control" | "network",
+): Promise<NodeTunnelTicket> {
   const client = await getNodeTunnelClient();
-  const result = await client.createTicket({ body });
+  const result = await client.createTicket({
+    body,
+    ...(service ? { query: { service } } : {}),
+  });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize the device tunnel");
 }
 
-export async function createNodeTunnelPipe(body: {
-  readonly services?: NodeTunnelService[];
-  readonly connectionId: string;
-}): Promise<NodeTunnelPipeGrant> {
+export async function createNodeTunnelPipe(
+  body: {
+    readonly services?: NodeTunnelService[];
+    readonly connectionId: string;
+  },
+  service?: "control" | "network",
+): Promise<NodeTunnelPipeGrant> {
   const client = await getNodeTunnelClient();
-  const result = await client.createPipe({ body });
+  const result = await client.createPipe({
+    body,
+    ...(service ? { query: { service } } : {}),
+  });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize the device tunnel relay");
 }

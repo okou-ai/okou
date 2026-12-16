@@ -146,6 +146,7 @@
     <string name="conversation_action_unavailable_title">アクションを利用できません</string>
     <string name="conversation_action_unavailable_description">このアクションはこのチャットのものではないか、無効になっています。</string>
     <string name="chat_remote_access">リモートデバイスへのアクセス</string>
+    <string name="chat_remote_service_control">このコンピュータを操作</string>
     <string name="chat_remote_service_exec">コマンドの実行</string>
     <string name="chat_remote_service_fs">ファイルへのアクセス</string>
     <string name="chat_remote_service_forward">接続可能な任意の TCP ポートを転送</string>

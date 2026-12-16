@@ -303,6 +303,8 @@ internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
 
 private fun parseRemoteService(value: String?): RemoteDeviceService? =
     when (value) {
+        "control" -> RemoteDeviceService.CONTROL
+        "network" -> RemoteDeviceService.NETWORK
         "exec" -> RemoteDeviceService.EXEC
         "fs" -> RemoteDeviceService.FS
         "forward" -> RemoteDeviceService.FORWARD

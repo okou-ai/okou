@@ -14,10 +14,8 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * One duration and credit estimate shown for an Okou Auto artifact Run.
- *
- * The row records exactly what the user was shown and which parameter version
- * produced it, so later reconciliation can compare it with the settled Run.
+ * One launch prediction per Okou Auto artifact Run, including estimates
+ * collected for calibration while display is disabled.
  */
 export const runEstimates = pgTable(
   "run_estimates",

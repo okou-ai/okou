@@ -126,9 +126,12 @@ pub(super) fn authorize_device_target(
     if !claims.allows(scope) {
         return Err(format!("Ticket scope does not allow {scope}"));
     }
+    let shared = claims.service == Some(super::ticket::Service::Control)
+        && claims.owner
+        && !claims.delegated();
     if scope == SCOPE_TERMINAL
         && (claims.loopback_only
-            || claims.scope.len() != 1
+            || (!shared && claims.scope.len() != 1)
             || claims.owner != (client.kind == "web"))
     {
         return Err("A dedicated terminal ticket is required".into());
@@ -138,7 +141,7 @@ pub(super) fn authorize_device_target(
             || claims.delegated()
             || client.kind != "web"
             || claims.loopback_only
-            || claims.scope.len() != 1)
+            || (!shared && claims.scope.len() != 1))
     {
         return Err("Remote desktop requires a dedicated browser ticket".into());
     }
@@ -236,6 +239,14 @@ impl SessionPolicy {
     /// until the prior ticket expires. On success, `access_deadline` stays fixed at the
     /// initial grant boundary.
     pub fn apply_reauth(&mut self, next: TicketClaims) -> Result<u64, PolicyError> {
+        if next.service != self.claims.service
+            || (next.service.is_some() && next.scope != self.claims.scope)
+        {
+            return Err(PolicyError::new(
+                "ticket_invalid",
+                "Service or operations changed",
+            ));
+        }
         if next.sub != self.claims.sub || next.owner != self.claims.owner {
             return Err(PolicyError::new("ticket_invalid", "Ticket subject changed"));
         }
@@ -373,6 +384,7 @@ mod tests {
         managed_link: Option<&str>,
     ) -> TicketClaims {
         TicketClaims {
+            service: None,
             owner,
             sub: sub.into(),
             scope: scope.iter().map(|s| (*s).into()).collect(),

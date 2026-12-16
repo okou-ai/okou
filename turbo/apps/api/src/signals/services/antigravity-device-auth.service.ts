@@ -1,11 +1,6 @@
 import { createHash } from "node:crypto";
 
 import { HttpStatusError } from "@okouai/connectors/accept";
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
 import { number, object, string } from "zod";
 
@@ -14,7 +9,6 @@ import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls"
 import { now, nowDate } from "../../lib/time";
 import { settle, settleIncludingAbort } from "../utils";
 import type { DeviceAccount } from "./model-provider-device-session.service";
-import { readAntigravityEphemeralUsage$ } from "./antigravity-ephemeral-usage.service";
 import {
   ANTIGRAVITY_TOKEN_URL,
   antigravityOAuthClient,
@@ -183,76 +177,57 @@ async function fetchGoogleIdentity(accessToken: string, signal: AbortSignal) {
   return identity.data;
 }
 
-const readInitialSubscriptionMetadata$ = command(
-  async (
-    { set },
-    args: Owner & {
-      readonly accessToken: string;
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-    signal: AbortSignal,
-  ): Promise<PersonalProviderAccountMetadata> => {
-    // The one-time Google code has already been exchanged. Both optional Cloud
-    // Code reads share a deadline so a stalled response cannot hold the grant.
-    const lookupSignal = AbortSignal.any([
-      signal,
-      AbortSignal.timeout(INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS),
-    ]);
-    const useEphemeral = isFeatureEnabled(
-      FeatureSwitchKey.SandboxSubscriptionUsage,
-      args.featureSwitchContext,
-    );
-    const result = await settleIncludingAbort(
-      useEphemeral
-        ? set(
-            readAntigravityEphemeralUsage$,
-            {
-              accessToken: args.accessToken,
-              overallDeadlineMs: INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS,
-            },
-            lookupSignal,
-          )
-        : fetchAntigravitySubscriptionMetadata(
-            {
-              accessToken: args.accessToken,
-            },
-            lookupSignal,
-          ),
-    );
-    signal.throwIfAborted();
-    if (!result.ok) {
-      const error = result.error;
-      L.warn("failed to read initial antigravity subscription metadata", {
-        errorName: error instanceof Error ? error.name : "unknown",
-        ...(error instanceof AntigravityCloudCodeForbiddenError
-          ? error.logFields
-          : error instanceof HttpStatusError
-            ? { upstreamStatus: error.status }
-            : {}),
-        orgId: args.orgId,
-        userId: args.userId,
-      });
-      return error instanceof AntigravityCloudCodeForbiddenError
-        ? {
-            subscriptionUsageCache: {
-              usageRetryAfterMs: usageAuthRetryAfterMs(now()),
-            },
-          }
-        : {};
-    }
-    const metadata = result.value;
-    if (!metadata) {
-      return {};
-    }
-    const { subscriptionUsage, ...plan } = metadata;
-    return {
-      ...plan,
-      ...(subscriptionUsage
-        ? { subscriptionUsageCache: buildUsageCacheSnapshot(metadata) }
-        : {}),
-    };
-  },
-);
+async function readInitialSubscriptionMetadata(
+  args: Owner & { readonly accessToken: string },
+  signal: AbortSignal,
+): Promise<PersonalProviderAccountMetadata> {
+  // The one-time Google code has already been exchanged. Both optional Cloud
+  // Code reads share a deadline so a stalled response cannot hold the grant.
+  const lookupSignal = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS),
+  ]);
+  const result = await settleIncludingAbort(
+    fetchAntigravitySubscriptionMetadata(
+      {
+        accessToken: args.accessToken,
+      },
+      lookupSignal,
+    ),
+  );
+  signal.throwIfAborted();
+  if (!result.ok) {
+    const error = result.error;
+    L.warn("failed to read initial antigravity subscription metadata", {
+      errorName: error instanceof Error ? error.name : "unknown",
+      ...(error instanceof AntigravityCloudCodeForbiddenError
+        ? error.logFields
+        : error instanceof HttpStatusError
+          ? { upstreamStatus: error.status }
+          : {}),
+      orgId: args.orgId,
+      userId: args.userId,
+    });
+    return error instanceof AntigravityCloudCodeForbiddenError
+      ? {
+          subscriptionUsageCache: {
+            usageRetryAfterMs: usageAuthRetryAfterMs(now()),
+          },
+        }
+      : {};
+  }
+  const metadata = result.value;
+  if (!metadata) {
+    return {};
+  }
+  const { subscriptionUsage, ...plan } = metadata;
+  return {
+    ...plan,
+    ...(subscriptionUsage
+      ? { subscriptionUsageCache: buildUsageCacheSnapshot(metadata) }
+      : {}),
+  };
+}
 
 export const importAntigravityAccount$ = command(
   async (
@@ -298,13 +273,11 @@ export const importAntigravityAccount$ = command(
       userFeatureSwitchContext(account.orgId, account.userId),
     );
     signal.throwIfAborted();
-    const subscriptionMetadata = await set(
-      readInitialSubscriptionMetadata$,
+    const subscriptionMetadata = await readInitialSubscriptionMetadata(
       {
         orgId: account.orgId,
         userId: account.userId,
         accessToken: tokens.value.accessToken,
-        featureSwitchContext,
       },
       signal,
     );

@@ -28,29 +28,7 @@ interface TemplateChatCapture {
   readonly lifecycle: ReturnType<typeof mockChatLifecycle>;
 }
 
-export async function openTemplateRecommendations(
-  task: "Presentation" | "Document" | "Website" | "Image" = "Presentation",
-): Promise<HTMLElement> {
-  await clickComposerAddMenuItem("Create");
-  const types = await screen.findByRole("radiogroup", { name: "Create" });
-  const choice = queryAllByRoleFast("radio", types).find((candidate) => {
-    return candidate.textContent?.trim() === task;
-  });
-  if (!choice) {
-    throw new Error(`Expected creation type ${task}`);
-  }
-  if (choice.getAttribute("aria-checked") !== "true") {
-    click(choice);
-  }
-  return await screen.findByRole("group", {
-    name: task === "Image" ? "Image styles" : `${task} templates`,
-  });
-}
-
-/**
- * With the tray categories switch, Create opened as a whole offers its types
- * as the tray's tabs. Opens `task`'s tab and returns its panel.
- */
+/** Open a type from the Create menu and return its panel. */
 export async function openCreateTab(
   task: "Presentation" | "Document" | "Website" | "Image",
 ): Promise<HTMLElement> {

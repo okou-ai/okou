@@ -563,7 +563,9 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
 - Shared UI chrome resources (drawables and strings owned by `:core:ui` composables, including
   `app_name` and shared navigation/dialog/feedback labels) live in `core/ui/src/main/res/` under
   namespace `ai.okou.android.core.ui`. Other modules reference them via
-  `import ai.okou.android.core.ui.R as UiR`.
+  `import ai.okou.android.core.ui.R as UiR`. Shared `:core:ui` drawables use the `okou_` prefix
+  (`okou_ic_*`, `okou_entry_mark`, `okou_content_empty`, `okou_load_failed`) so flat Android
+  resource merging cannot collide with third-party AAR drawables (such as `clerk-android-ui`).
 - Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the future
   `:feature:*` module), with zero duplicate resource names across modules.
 - Every translatable string in `:core:ui`, `:app`, and future `:feature:*` modules must be
@@ -846,46 +848,40 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 
 ### Gradle Build Cache
 
-Only Android validation opts into cross-run task reuse with
-`OKOU_ANDROID_CI_BUILD_CACHE`. Gradle matches its own cache keys. Kotlin and
-Java compilation, KSP and cacheable Gradle work such as artifact transforms
-can be reused. Other tasks, including tests, lint and APK packaging, cannot
-load or store task results in this mode. Local, screenshot and signing builds
-keep their existing behavior.
+[Android Build Cache](../.github/workflows/android-build-cache.yml) runs on
+`main` pushes that change compilation inputs or the workflow itself. It has
+its own queue so unrelated pushes cannot replace a pending refresh. Two jobs
+start with empty task stores and can restore the verified dependency seed.
 
-Each job uses one snapshot of the task outputs from its own Gradle invocation.
-On main pushes the following jobs start with empty task stores and upload
-after their checks. The remaining test shards read the previous snapshots.
+| Snapshot  | Compiled together                        | Validation readers                                     |
+| --------- | ---------------------------------------- | ------------------------------------------------------ |
+| `debug`   | App, JVM tests and device tests          | `build`, all `build-test` and `instrumentation` shards |
+| `release` | App with the Release smoke configuration | `release-smoke`                                        |
 
-| Snapshot       | Main push writer          | Readers                      |
-| -------------- | ------------------------- | ---------------------------- |
-| `debug`        | `build`                   | `build`                      |
-| `unit-test`    | `build-test` shard 0      | All `build-test` shards      |
-| `android-test` | `instrumentation` shard 0 | All `instrumentation` shards |
-| `release`      | `release-smoke`           | `release-smoke`              |
-
-Writers upload the hash-named files from `caches/build-cache-1` to the
+Each job uploads the hash-named files from `caches/build-cache-1` to the
 development bucket under
 `android-gradle-dependencies/build-v1/<snapshot>/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`.
-The same 14-day lifecycle applies. Only after all jobs and native coverage
-pass does `ci-gate-android` save all four SHA-256 values together in Actions
-cache. A failed upload or gate leaves the previous set in place.
+After both compiles and uploads succeed, the workflow saves both SHA-256
+values in one main-scoped Actions cache entry (`android-gradle-build-v2-...`).
+Publication fails if a lookup cannot find this attempt's exact entry.
+An older rerun skips publication if a newer pair exists. Publication is
+independent of `ci-gate-android` and can precede a test failure.
 
-On subsequent PRs with matching inputs, look for `FROM-CACHE` on
-`:app:compileDebugUnitTestKotlin` in JVM jobs and
-`:app:compileDebugAndroidTestKotlin` in device jobs. Each shard still runs
-its tests. Check the test reports alongside the cache hits.
+Android validation reads these snapshots on all eligible events, including
+main pushes. The helper verifies each archive against its trusted digest
+before extraction. The 14-day lifecycle, 256 MiB compressed limit and 512 MiB
+expanded limit apply per snapshot. An absent, invalid or unavailable snapshot
+leaves Gradle to compile normally. Dependency and task misses are independent.
 
-The trusted dependency helper checks the independent digest before staging
-files. Each snapshot is limited to 256 MiB compressed and 512 MiB expanded.
-An absent, expired, invalid or unavailable snapshot leaves Gradle to build
-normally. Dependency and task cache misses are independent.
+With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle matches its own input keys for
+Kotlin and Java compilation, KSP and cacheable artifact transforms. Tests,
+lint and packaging still run. Screenshot, signing and local builds do not
+consume the shared task snapshots.
 
-After rollout, compare `Android Build Cache` bytes and times, compilation
-tasks marked `FROM-CACHE`, test counts, total runner minutes and gate P50/P90
-on similar changes. Include the cost of compiling common modules on both
-cold test shards and uploading their snapshots. Revert this integration if
-the overhead outweighs reuse. No bucket or credential changes are needed.
+Check for `FROM-CACHE` on `:app:compileDebugKotlin`,
+`:app:compileDebugUnitTestKotlin`, `:app:compileDebugAndroidTestKotlin` and
+`:app:compileReleaseKotlin` on matching inputs. Compare test reports, total
+runner minutes including both producers, and gate P50/P90 on similar changes.
 
 To check reuse across version bumps, run the following twice from `android/`
 in a clean checkout with complete Git history. Change only `version.txt` to

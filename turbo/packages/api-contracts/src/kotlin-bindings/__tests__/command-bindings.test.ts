@@ -3,6 +3,36 @@ import { renderKotlinFiles, renderKotlinTypes } from "../generate";
 import { initContract } from "../../contracts/base";
 
 describe("canonical Kotlin command protocol proof", () => {
+  it("binds a multipart recording with typed speech and explicit silence", () => {
+    const c = initContract();
+    const receipt = object({ transcript: string() });
+    const route = {
+      method: "POST",
+      path: "/api/fixture",
+      contentType: "multipart/form-data",
+      body: c.type<FormData>(),
+      responses: { 200: receipt, 204: c.noBody() },
+    };
+    const render = (input: typeof route) => {
+      return renderKotlinFiles({
+        types: [{ name: "Receipt", schema: receipt, direction: "output" }],
+        routes: [
+          {
+            name: "transcribe",
+            request: "MultipartBody",
+            response: "Receipt",
+            route: input,
+          },
+        ],
+      }).get("CanonicalApi.kt");
+    };
+    expect(render(route)).toContain("@Body body: MultipartBody");
+    expect(render(route)).toContain("Response<Receipt>");
+    expect(() => {
+      return render({ ...route, contentType: "application/json" });
+    }).toThrow(/does not match/u);
+  });
+
   it("represents an explicit no-body success as Unit and rejects body/Unit mismatches", () => {
     const c = initContract();
     const receipt = object({ id: string() });

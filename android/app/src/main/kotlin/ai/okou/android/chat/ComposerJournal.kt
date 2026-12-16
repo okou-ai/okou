@@ -37,7 +37,7 @@ data class PendingText(
     internal val resolvedAttachments: List<ChatAttachmentReference> by
         lazy(LazyThreadSafetyMode.PUBLICATION) {
             attachmentReferences.ifEmpty {
-                firstInput?.draft?.attachments?.mapNotNull { it.reference }
+                firstInput?.draft?.attachments?.filterNot { it.voice }?.mapNotNull { it.reference }
                     ?: send.userMessage.parts
                         .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
                         .map {

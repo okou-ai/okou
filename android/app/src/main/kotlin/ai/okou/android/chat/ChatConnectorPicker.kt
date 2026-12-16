@@ -141,6 +141,7 @@ internal fun ChatConnectorOptionsButton(
     attachmentPickerActive: Boolean = false,
     pickAttachment: ((photos: Boolean) -> Unit)? = null,
     takePhoto: (() -> Unit)? = null,
+    recordVoice: (() -> Unit)? = null,
     selectWorkflow: ((ComposerWorkflowsItem) -> Unit)? = null,
     buttonFocus: FocusRequester = remember { FocusRequester() },
     workspacePreparing: Boolean = false,
@@ -678,6 +679,19 @@ internal fun ChatConnectorOptionsButton(
                             icon = R.drawable.ic_folder,
                             chevron = false,
                         )
+                        if (recordVoice != null) {
+                            ConnectorOptionRow(
+                                stringResource(R.string.voice_record),
+                                onClick = {
+                                    close()
+                                    recordVoice()
+                                },
+                                modifier = Modifier.testTag("chat-options-voice"),
+                                enabled = canPickAttachments,
+                                icon = R.drawable.ic_mic,
+                                chevron = false,
+                            )
+                        }
                         if (showModel || showConnectors || selectWorkflow != null)
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     }

@@ -1,3 +1,4 @@
+import { pairBrowserStream$ } from "./pair-browser-stream.ts";
 import { reverify$ } from "./reverification.ts";
 import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
@@ -45,6 +46,63 @@ interface TerminalNavigation {
   active$: Computed<boolean>;
   empty$: Command<void, []>;
 }
+const openTerminal$ = command(
+  async ({ get, set }, connectionId: string, signal: AbortSignal) => {
+    const issue = get(apiClient$)(nodeTunnelContract);
+    const paired = await set(
+      pairBrowserStream$,
+      connectionId,
+      "terminal",
+      signal,
+    );
+    signal.throwIfAborted();
+    using rtc = paired ? undefined : prepareTrickle(get(rtcSignaling$), signal);
+    const response =
+      paired ??
+      (await accept(
+        issue.openTerminal({
+          query: {
+            rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+            rtcSession: rtc?.session,
+          },
+          body: { connectionId },
+          fetchOptions: { signal },
+        }),
+        [200, 400, 403, 404, 409, 503],
+        signal,
+        { showErrorToast: false },
+      ));
+    signal.throwIfAborted();
+    if (response.status !== 200) {
+      return response;
+    }
+    const opened =
+      "paired" in response.body
+        ? response.body.paired
+        : await openBrowserService({
+            ...response.body,
+            rtc,
+            target: "svc:terminal",
+            version: __OKOU_APP_VERSION__,
+            signal,
+          });
+    const { stream } = opened;
+    const close = () => {
+      if ("paired" in response.body) {
+        response.body.paired.close();
+      } else {
+        opened.session.close();
+      }
+    };
+    return {
+      status: 200 as const,
+      stream,
+      close,
+      pairingKey: response.body.pairingKey,
+    };
+  },
+);
+
 export function createTerminalSignals(sidebar?: TerminalNavigation) {
   const { view$, client$, ...controls } = createTerminalState();
   const resetView$ = resetSignal();
@@ -73,7 +131,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
         );
         set(view$, initial());
         set(client$, null);
-        const issue = get(apiClient$)(nodeTunnelContract);
+
         const update = (change: Partial<View>) => {
           if (!signal.aborted) {
             set(view$, (current) => {
@@ -83,20 +141,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
         };
         async function connect(connectionId: string) {
           await set(reverify$, signal);
-          using rtc = prepareTrickle(get(rtcSignaling$), signal);
-          const response = await accept(
-            issue.openTerminal({
-              query: {
-                rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
-                rtcSession: rtc?.session,
-              },
-              body: { connectionId },
-              fetchOptions: { signal },
-            }),
-            [200, 400, 403, 404, 409, 503],
-            signal,
-            { showErrorToast: false },
-          );
+          const response = await set(openTerminal$, connectionId, signal);
           signal.throwIfAborted();
           if (response.status !== 200) {
             update({
@@ -108,16 +153,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
             return;
           }
 
-          const { session, stream } = await openBrowserService({
-            ...response.body,
-            rtc,
-            target: "svc:terminal",
-            version: __OKOU_APP_VERSION__,
-            signal,
-          });
-          const close = () => {
-            return session.close();
-          };
+          const { stream, close, pairingKey } = response;
           signal.addEventListener("abort", close, { once: true });
           const owner = set(resetView$, signal);
           const [outcome] = await Promise.allSettled([
@@ -144,7 +180,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
                   set(client$, { send });
                 },
               },
-              terminalChannel(stream, response.body.pairingKey),
+              terminalChannel(stream, pairingKey),
               owner,
             ),
           ]);

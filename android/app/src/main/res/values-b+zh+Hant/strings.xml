@@ -146,6 +146,7 @@
     <string name="conversation_action_unavailable_title">操作不可用</string>
     <string name="conversation_action_unavailable_description">這個操作不屬於當前對話，或者已經失效。</string>
     <string name="chat_remote_access">遠端裝置存取</string>
+    <string name="chat_remote_service_control">控制這台電腦</string>
     <string name="chat_remote_service_exec">執行命令</string>
     <string name="chat_remote_service_fs">存取檔案</string>
     <string name="chat_remote_service_forward">轉送任意可連線的 TCP 連接埠</string>

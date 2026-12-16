@@ -211,17 +211,7 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     else:
         ci_restores.add(reader['run'])
     writers = [s for s in steps if s.get('id') == 'publish-gradle']
-    build_writers = [s for s in steps if s.get('id') == 'publish-build-cache']
-    if consumer is screenshots:
-        assert not build_writers
-    else:
-        build_writer, = build_writers
-        assert build_writer['if'] == (
-            "github.event_name == 'push' && github.ref == 'refs/heads/main' && "
-            "(github.job == 'build' || github.job == 'release-smoke' || env.SHARD_INDEX == '0')"
-        )
-        assert build_writer['env'] == credentials
-        assert consumer['outputs']['build-cache-sha256'] == '${{ steps.publish-build-cache.outputs.sha256 }}'
+    assert not any('publish-build' in s.get('run', '') for s in steps)
     saves = [s for s in steps if s.get('uses', '').startswith('actions/cache/save@')]
     if consumer is android['instrumentation']:
         writer, = writers
@@ -240,7 +230,7 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     else:
         assert not saves and not writers
     for step in steps:
-        if step is not reader and step is not authorize and step not in writers + build_writers:
+        if step is not reader and step is not authorize and step not in writers:
             assert 'secrets.R2_' not in str(step)
 assert len(cache_drivers) == 1
 assert len(ci_restores) == 1
@@ -248,46 +238,89 @@ ci_restore, = ci_restores
 assert screenshot_restore.endswith(ci_restore)
 assert all(spec == checksums[0] for spec in checksums)
 
-# Only trust a complete set from a successful main validation, after device coverage.
+# Compilation is the only producer of task outputs. The CI gate still checks device coverage.
 gate_steps = android['ci-gate-android']['steps']
-prepare, = (s for s in gate_steps if s.get('id') == 'build-checksums')
-save, = (s for s in gate_steps if s.get('uses', '').startswith('actions/cache/save@'))
-coverage, = (s for s in gate_steps if 'check-native-results.py' in s.get('run', ''))
-assert gate_steps.index(coverage) < gate_steps.index(prepare) < gate_steps.index(save)
-assert "success() && github.event_name == 'push' && github.ref == 'refs/heads/main'" in prepare['if']
+assert any('check-native-results.py' in s.get('run', '') for s in gate_steps)
+assert not any(s.get('uses', '').startswith('actions/cache/save@') for s in gate_steps)
+cache = json.loads(subprocess.check_output(
+    ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android-build-cache.yml')], text=True))
+assert set(cache['on']) == {'push'} and cache['on']['push']['branches'] == ['main']
+assert cache['on']['push']['paths']
+assert cache['concurrency']['group'] != android_workflow['concurrency']['group']
+assert cache['concurrency']['cancel-in-progress'] is False
+assert cache['env']['GRADLE_OPTS'] == android_workflow['env']['GRADLE_OPTS']
+assert cache['env']['OKOU_ANDROID_CI_BUILD_CACHE'] == 'true'
+publish = cache['jobs']['publish']
+assert set(publish['needs']) == {'warm-debug', 'warm-release'} and 'if' not in publish
+for name in publish['needs']:
+    producer = cache['jobs'][name]
+    steps = producer['steps']
+    deps, = (s for s in steps if s.get('id') == 'gradle-checksum')
+    restore, = (s for s in steps if 'gradle-cache.py restore' in s.get('run', ''))
+    compile_step, = (s for s in steps if './gradlew' in s.get('run', ''))
+    upload, = (s for s in steps if 'gradle-cache.py publish-build' in s.get('run', ''))
+    assert steps.index(deps) < steps.index(restore) < steps.index(compile_step) < steps.index(upload)
+    assert (deps['uses'], deps['with'], restore['env']['GRADLE_INPUTS']) == checksums[0]
+    assert credentials.items() <= restore['env'].items() and upload['env'] == credentials
+    assert all('secrets.' not in str(s) for s in steps if s not in (restore, upload))
+    assert not compile_step.get('continue-on-error') and 'if' not in upload
+    assert producer['outputs']['sha256'] == '${{ steps.upload.outputs.sha256 }}'
+    tasks = {arg for arg in shlex.split(compile_step['run']) if arg.startswith(':')}
+    if name == 'warm-debug':
+        assert tasks == {':app:compileDebugKotlin', ':app:compileDebugUnitTestKotlin',
+                         ':app:compileDebugAndroidTestKotlin'}
+    else:
+        assert tasks == {':app:compileReleaseKotlin'}
+        assert compile_step['env']['SENTRY_DSN_ANDROID'] == smoke['env']['SENTRY_DSN_ANDROID']
+
+lookup, prepare, save, verify, require_hit = publish['steps']
+assert lookup['with']['lookup-only'] and lookup['with']['key'].endswith('-${{ github.run_number }}')
 assert prepare['env'] == {
-    'DEBUG_SHA': '${{ needs.build.outputs.build-cache-sha256 }}',
-    'UNIT_TEST_SHA': '${{ needs.build-test.outputs.build-cache-sha256 }}',
-    'ANDROID_TEST_SHA': '${{ needs.instrumentation.outputs.build-cache-sha256 }}',
-    'RELEASE_SHA': '${{ needs.release-smoke.outputs.build-cache-sha256 }}',
+    'LATEST_KEY': '${{ steps.latest.outputs.cache-matched-key }}',
+    'DEBUG_SHA': '${{ needs.warm-debug.outputs.sha256 }}',
+    'RELEASE_SHA': '${{ needs.warm-release.outputs.sha256 }}',
 }
-assert save['if'] == "steps.build-checksums.outputs.ready == 'true'"
+assert save['if'] == "steps.checksums.outputs.ready == 'true'"
+assert save['uses'].startswith('actions/cache/save@')
+assert save['with']['key'] == '${{ steps.latest.outputs.cache-primary-key }}'
+# A cache save can warn without failing. An older entry must not satisfy this attempt.
+assert verify['if'] == require_hit['if'] == save['if']
+assert verify['uses'] == lookup['uses'] and verify['with'] == {
+    **save['with'], 'lookup-only': True, 'fail-on-cache-miss': True,
+}
+assert require_hit['env'] == {'CACHE_HIT': '${{ steps.' + verify['id'] + '.outputs.cache-hit }}'}
+for hit in ('true', 'false', ''):
+    result = subprocess.run(['bash', '-e', '-c', require_hit['run']], env={'CACHE_HIT': hit})
+    assert (result.returncode == 0) == (hit == 'true')
+
 for name in ('build', 'build-test', 'instrumentation', 'release-smoke'):
     steps = android[name]['steps']
     pointer, = (s for s in steps if s.get('id') == 'build-checksums')
     reader, = (s for s in steps if s.get('id') == 'gradle-r2')
-    assert pointer['if'] == "github.event_name != 'push' || (env.SHARD_INDEX != '' && env.SHARD_INDEX != '0')"
-    assert steps.index(pointer) < steps.index(reader)
-    assert pointer['with']['path'] == save['with']['path']
-    assert pointer['with']['key'] == save['with']['key']
-    assert save['with']['key'].startswith(pointer['with']['restore-keys'])
+    assert 'if' not in pointer and steps.index(pointer) < steps.index(reader)
+    assert pointer['with']['path'] == lookup['with']['path'] == save['with']['path']
+    assert pointer['with']['restore-keys'] == lookup['with']['restore-keys']
+    assert lookup['with']['key'].startswith(pointer['with']['restore-keys'])
     assert 'steps.build-checksums.outputs.cache-matched-key' in reader['if']
 
-digests = dict(DEBUG_SHA='a' * 64, UNIT_TEST_SHA='b' * 64, ANDROID_TEST_SHA='c' * 64, RELEASE_SHA='d' * 64)
-for invalid in [{}, *({name: ''} for name in digests), {'RELEASE_SHA': 'd' * 64 + '\nready=true'}]:
+# Missing uploads, malformed outputs and older reruns cannot replace a usable pair.
+digests = dict(DEBUG_SHA='a' * 64, RELEASE_SHA='d' * 64)
+for previous, invalid in [('', {}), ('9', {}), ('11', {}), ('9', {'DEBUG_SHA': ''}),
+                          ('9', {'RELEASE_SHA': ''}), ('9', {'RELEASE_SHA': 'd' * 64 + '\nready=true'})]:
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp) / 'output'
         output.touch()
-        subprocess.run(['bash', '-e', '-c', prepare['run']], check=True,
-                       env=dict(os.environ, HOME=tmp, GITHUB_OUTPUT=str(output)) | digests | invalid)
-        assert output.read_text() == ('' if invalid else 'ready=true\n')
+        key = lookup['with']['key'].replace('${{ github.run_number }}', previous) if previous else ''
+        result = subprocess.run(['bash', '-e', '-c', prepare['run']], capture_output=True, text=True,
+                                env=dict(os.environ, HOME=tmp, GITHUB_OUTPUT=str(output), LATEST_KEY=key,
+                                         GITHUB_RUN_NUMBER='10') | digests | invalid)
+        assert result.returncode == (1 if invalid else 0), result.stderr
         saved = Path(save['with']['path'].replace('~', tmp))
-        if invalid:
-            assert not saved.exists()
+        if invalid or previous == '11':
+            assert not output.read_text() and not saved.exists()
         else:
+            assert output.read_text() == 'ready=true\n'
             assert (saved / 'debug.sha256').read_text().strip() == digests['DEBUG_SHA']
-            assert (saved / 'unit-test.sha256').read_text().strip() == digests['UNIT_TEST_SHA']
-            assert (saved / 'android-test.sha256').read_text().strip() == digests['ANDROID_TEST_SHA']
             assert (saved / 'release.sha256').read_text().strip() == digests['RELEASE_SHA']
 
 # A PR or screenshot target can contain its own helper and merge history.

@@ -66,7 +66,10 @@ export interface NodeTunnelSession {
   readonly closed: Promise<string>;
   openStream(
     target: string,
-    options?: NodeActivityLabels & { readonly signal?: AbortSignal },
+    options?: NodeActivityLabels & {
+      readonly signal?: AbortSignal;
+      readonly pairId?: string;
+    },
   ): Promise<NodeTunnelStream>;
   /** Round trip to the node, including both legs of a relay connection. */
   ping(): Promise<number>;
@@ -78,6 +81,26 @@ const HANDSHAKE_TIMEOUT_MS = 10_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+// v2 requests name an operation in target. A service ticket instead
+// advertises one target, and each stream selects an operation within it.
+function streamRoute(services: readonly string[], target: string) {
+  const [service] = services;
+  if (
+    services.length !== 1 ||
+    (service !== "svc:control" && service !== "svc:network")
+  )
+    return { target };
+  if (target.startsWith("tcp://"))
+    return {
+      target: service,
+      operation: "tcp",
+      address: target.slice("tcp://".length),
+    };
+  const operation =
+    target === "svc:screen" ? "desktop" : target.replace(/^svc:/, "");
+  return { target: service, operation };
 }
 
 function parseWelcome(
@@ -239,7 +262,10 @@ class TunnelSessionImpl implements NodeTunnelSession {
 
   async openStream(
     target: string,
-    options: NodeActivityLabels & { readonly signal?: AbortSignal } = {},
+    options: NodeActivityLabels & {
+      readonly signal?: AbortSignal;
+      readonly pairId?: string;
+    } = {},
   ): Promise<NodeTunnelStream> {
     options.signal?.throwIfAborted();
 
@@ -269,7 +295,11 @@ class TunnelSessionImpl implements NodeTunnelSession {
     channel.onClose(cleanup);
     try {
       signal?.throwIfAborted();
-      await channel.sendHeader({ target, ...definedLabels(options) });
+      await channel.sendHeader({
+        ...streamRoute(this.welcome.services, target),
+        pairId: options.pairId,
+        ...definedLabels(options),
+      });
       const reply = await channel.readHeader();
       if (reply.type === "error") throw controlError(reply);
       if (reply.type !== "opened")
