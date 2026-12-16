@@ -128,7 +128,8 @@ def tokenize(source: str, relative_path: str) -> tuple[list[Token], list[str]]:
                 if c == "\n":
                     break
                 if c == "\\":
-                    if i + 1 >= length:
+                    if i + 1 >= length or source[i + 1] == "\n":
+                        i += 1
                         break
                     nxt = source[i + 1]
                     if nxt in ('"', "\\", "$", "'"):
@@ -169,6 +170,9 @@ def tokenize(source: str, relative_path: str) -> tuple[list[Token], list[str]]:
                 if c == "\n":
                     break
                 if c == "\\":
+                    if i + 1 >= length or source[i + 1] == "\n":
+                        i += 1
+                        break
                     i += 2
                     continue
                 if c == "'":
@@ -184,9 +188,10 @@ def tokenize(source: str, relative_path: str) -> tuple[list[Token], list[str]]:
         if ch == "`":
             start_line = line
             end = source.find("`", i + 1)
-            if end < 0 or "\n" in source[i + 1 : end]:
+            newline = source.find("\n", i + 1)
+            if end < 0 or (newline >= 0 and newline < end):
                 errors.append(f"{relative_path}:{start_line}: unterminated backtick identifier")
-                i = length if end < 0 else end + 1
+                i = length if newline < 0 else newline
                 continue
             tokens.append(Token("IDENT", source[i + 1 : end], start_line))
             i = end + 1
@@ -297,7 +302,7 @@ def parse_settings(root: Path) -> tuple[dict[str, int], list[str]]:
                     f"settings.gradle.kts:{tok.line}: apply(...) script plugins in settings.gradle.kts are unsupported"
                 )
             elif tok.value == "enableFeaturePreview" and next_is_call:
-                args, end = read_call_args(tokens, i + 1)
+                args, _ = read_call_args(tokens, i + 1)
                 if args is None or len(args) != 1 or len(args[0]) != 1 or args[0][0].kind != "STRING" or args[0][0].interpolated:
                     errors.append(
                         f"settings.gradle.kts:{tok.line}: enableFeaturePreview(...) must use a literal feature name"
@@ -306,10 +311,8 @@ def parse_settings(root: Path) -> tuple[dict[str, int], list[str]]:
                     errors.append(
                         f"settings.gradle.kts:{tok.line}: TYPESAFE_PROJECT_ACCESSORS is unsupported; declare project(\":...\") paths directly"
                     )
-                i = end + 1
-                continue
             elif tok.value == "include" and next_is_call:
-                args, end = read_call_args(tokens, i + 1)
+                args, _ = read_call_args(tokens, i + 1)
                 if args is None or not args:
                     errors.append(
                         f"settings.gradle.kts:{tok.line}: malformed or empty include(...) declaration"
@@ -333,8 +336,6 @@ def parse_settings(root: Path) -> tuple[dict[str, int], list[str]]:
                             )
                             continue
                         modules[normalized] = arg[0].line
-                i = end + 1
-                continue
         i += 1
 
     if not modules and not errors:
@@ -373,8 +374,15 @@ def extract_project_target(
 ) -> tuple[str | None, str | None]:
     if args is None or not args:
         return None, f"{relative_path}:{line}: malformed project(...) call"
+    if len(args) > 2:
+        return (
+            None,
+            f"{relative_path}:{line}: project(...) accepts at most path and configuration arguments",
+        )
 
     path_tokens: list[Token] | None = None
+    config_tokens: list[Token] | None = None
+    seen_named = False
     for index, arg in enumerate(args):
         if (
             len(arg) >= 2
@@ -382,12 +390,46 @@ def extract_project_target(
             and arg[1].kind == "PUNCT"
             and arg[1].value == "="
         ):
-            if arg[0].value == "path":
+            seen_named = True
+            name = arg[0].value
+            value = arg[2:]
+            if name == "path":
                 if path_tokens is not None:
                     return None, f"{relative_path}:{line}: duplicate path argument in project(...)"
-                path_tokens = arg[2:]
+                path_tokens = value
+            elif name == "configuration":
+                if config_tokens is not None:
+                    return (
+                        None,
+                        f"{relative_path}:{line}: duplicate configuration argument in project(...)",
+                    )
+                config_tokens = value
+            else:
+                return (
+                    None,
+                    f"{relative_path}:{line}: unsupported named argument {name!r} in project(...)",
+                )
+        elif seen_named:
+            return (
+                None,
+                f"{relative_path}:{line}: positional argument after named argument in project(...)",
+            )
         elif index == 0:
             path_tokens = arg
+        else:
+            config_tokens = arg
+
+    if config_tokens is not None and not (
+        len(config_tokens) == 1
+        and (
+            (config_tokens[0].kind == "STRING" and not config_tokens[0].interpolated)
+            or (config_tokens[0].kind == "IDENT" and config_tokens[0].value == "null")
+        )
+    ):
+        return (
+            None,
+            f"{relative_path}:{line}: project(...) configuration argument must be a plain string literal or null",
+        )
 
     if (
         path_tokens is None
@@ -450,14 +492,21 @@ def scan_build_script(
                     errors.append(
                         f"{relative_path}:{tok.line}: project(...) dependencies must be declared in module build.gradle.kts files, not the root build script"
                     )
+                elif (
+                    args is not None
+                    and end + 1 < len(tokens)
+                    and tokens[end + 1].kind == "PUNCT"
+                    and tokens[end + 1].value == "{"
+                ):
+                    errors.append(
+                        f"{relative_path}:{tok.line}: cross-project configuration block project(...) {{ ... }} is unsupported; declare dependencies in the target module's build.gradle.kts"
+                    )
                 else:
                     target, error = extract_project_target(args, relative_path, tok.line)
                     if error is not None:
                         errors.append(error)
                     elif target is not None:
                         edges.append(Edge(module_path, target, relative_path, tok.line))
-                i = end + 1
-                continue
         i += 1
 
     return edges, errors

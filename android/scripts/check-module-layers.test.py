@@ -180,6 +180,7 @@ class CheckModuleLayersTest(unittest.TestCase):
                         "        )\n"
                         "    )\n"
                         '    implementation(project(configuration = "default", path = ":core:ui"))\n'
+                        '    implementation(project(":core:api", null)) { isTransitive = false }\n'
                         '    testFixtures(project(":core:ui"))\n'
                         "}\n"
                     ),
@@ -195,7 +196,7 @@ class CheckModuleLayersTest(unittest.TestCase):
             errors, module_count, edge_count = MODULE.audit(root)
             self.assertEqual([], errors)
             self.assertEqual(3, module_count)
-            self.assertEqual(4, edge_count)
+            self.assertEqual(5, edge_count)
 
     def test_rejects_unclassified_modules_and_missing_or_orphan_build_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -292,6 +293,79 @@ class CheckModuleLayersTest(unittest.TestCase):
                 "Groovy Gradle script",
             ):
                 self.assertTrue(any(snippet in e for e in errors), (snippet, errors))
+
+    def test_rejects_cross_project_configuration_and_nested_project_args(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_project(
+                root,
+                {
+                    ":app": (
+                        'project(":core:api") {\n'
+                        '    dependencies { implementation(project(":feature:settings")) }\n'
+                        "}\n"
+                        'project(":core:api", Action { dependencies { implementation(project(":checks")) } })\n'
+                        'project(":core:api", configureAction)\n'
+                        'dependencies {\n'
+                        '    implementation(project(path = ":core:api", configuration = pick(project(":checks"))))\n'
+                        "}\n"
+                    ),
+                    ":checks": "",
+                    ":core:api": "",
+                    ":feature:settings": "",
+                },
+            )
+            errors = MODULE.violations(root)
+            self.assertTrue(
+                any("app/build.gradle.kts:1: cross-project configuration block" in e for e in errors),
+                errors,
+            )
+            self.assertTrue(
+                any("app/build.gradle.kts:4: project(...) configuration argument" in e for e in errors),
+                errors,
+            )
+            self.assertTrue(
+                any("app/build.gradle.kts:5: project(...) configuration argument" in e for e in errors),
+                errors,
+            )
+            self.assertTrue(
+                any("app/build.gradle.kts:7: project(...) configuration argument" in e for e in errors),
+                errors,
+            )
+            # Nested project(":checks") inside Action / configuration must still be scanned.
+            self.assertTrue(
+                any("app/build.gradle.kts:4: :app (app) must not depend on :checks (checks)" in e for e in errors),
+                errors,
+            )
+            self.assertTrue(
+                any("app/build.gradle.kts:7: :app (app) must not depend on :checks (checks)" in e for e in errors),
+                errors,
+            )
+
+    def test_tokenizer_preserves_line_numbers_after_unterminated_literals(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_project(
+                root,
+                {
+                    ":core:api": (
+                        'val badString = "unterminated\\\n'
+                        "val badChar = '\\\n"
+                        "val badBacktick = `unterminated\n"
+                        "val ok = `another`\n"
+                        'dependencies { implementation(project(":feature:settings")) }\n'
+                    ),
+                    ":feature:settings": "",
+                },
+            )
+            errors = MODULE.violations(root)
+            self.assertTrue(any("core/api/build.gradle.kts:1: unterminated string literal" in e for e in errors), errors)
+            self.assertTrue(any("core/api/build.gradle.kts:2: unterminated character literal" in e for e in errors), errors)
+            self.assertTrue(any("core/api/build.gradle.kts:3: unterminated backtick identifier" in e for e in errors), errors)
+            self.assertTrue(
+                any("core/api/build.gradle.kts:5: :core:api (core) must not depend on :feature:settings (feature)" in e for e in errors),
+                errors,
+            )
 
     def test_cli_exit_codes_and_output(self) -> None:
         android_root = Path(__file__).resolve().parent.parent
