@@ -181,7 +181,6 @@ import { createBrowserAuthorizationCardSignalsRegistry } from "./browser-authori
 import { createConnectorAccountActionCardSignalsRegistry } from "./connector-account-action-block.ts";
 import { createRemoteDeviceApprovalRegistry } from "./remote-device-approval-block.ts";
 import { createConnectorCardSignalsRegistry } from "./connector-action-block.ts";
-import { createSharedBuiltinConnectorReaders } from "./shared-builtin-connector-readers.ts";
 import { createWalletCardSignalsRegistry } from "./wallet-action-block.ts";
 import {
   createMailDraftCardSignalsRegistry,
@@ -1403,17 +1402,9 @@ function createPagedEventResources({
   const subscriptionResetCardSignals =
     createSubscriptionResetCardSignalsRegistry();
   const receipts$ = createCardInputReceipts(chatEvents.chatEvents$);
-  const sharedBuiltinConnectorReaders = createSharedBuiltinConnectorReaders();
-  const connectorCardSignals = createConnectorCardSignalsRegistry(
-    receipts$,
-    sharedBuiltinConnectorReaders,
-  );
+  const connectorCardSignals = createConnectorCardSignalsRegistry(receipts$);
   const connectorAccountActionCardSignals =
-    createConnectorAccountActionCardSignalsRegistry(
-      connector,
-      receipts$,
-      sharedBuiltinConnectorReaders,
-    );
+    createConnectorAccountActionCardSignalsRegistry(connector, receipts$);
   const permissionCardSignals = createPermissionCardSignalsRegistry(receipts$);
   const permissionBatchCardSignals =
     createPermissionBatchCardSignalsRegistry(receipts$);
