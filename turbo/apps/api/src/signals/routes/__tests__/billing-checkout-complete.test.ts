@@ -1,3 +1,12 @@
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
+import { useStripeHttp } from "./helpers/stripe-http";
+import {
+  stripeGet,
+  stripePost,
+  stripeMetadata,
+} from "./helpers/stripe-requests";
+import { deliverSignedStripeEvent } from "./helpers/signed-stripe-event";
 import { randomUUID } from "node:crypto";
 import {
   billingCheckoutCompletionContract,
@@ -153,33 +162,38 @@ function setup() {
   }
 
   /** Stripe catalog for the configured usage-pack prices. */
-  function mockUsagePackCatalog() {
+  function usagePackPrice(id: string) {
     const packs = new Map<string, readonly [number, number]>([
       [apiTestEnvironment.OKOU_PRICE_USAGE_PACK_20, [20, 400]],
       [apiTestEnvironment.OKOU_PRICE_USAGE_PACK_50, [50, 2600]],
       [apiTestEnvironment.OKOU_PRICE_USAGE_PACK_100, [100, 8700]],
       [apiTestEnvironment.OKOU_PRICE_USAGE_PACK_200, [200, 22_200]],
     ]);
-    context.mocks.stripe.prices.retrieve.mockImplementation((id: unknown) => {
-      const pack = typeof id === "string" ? packs.get(id) : undefined;
-      const [usd, bonusCredits] = pack ?? [20, 0];
-      return Promise.resolve({
-        id,
-        active: true,
-        currency: "usd",
-        type: "recurring",
-        recurring: { interval: "month", interval_count: 1 },
-        unit_amount: usd * 100,
-        tax_behavior: "exclusive",
-        product: pack
-          ? {
-              id: `prod_usage_${usd}`,
-              name: `$${usd} usage pack`,
-              metadata: { bonusCredits: String(bonusCredits) },
-              tax_code: "txcd_10000000",
-            }
-          : { id: `prod_${String(id)}`, metadata: {} },
-      });
+
+    const pack = typeof id === "string" ? packs.get(id) : undefined;
+    const [usd, bonusCredits] = pack ?? [20, 0];
+    return {
+      id,
+      active: true,
+      currency: "usd",
+      type: "recurring",
+      recurring: { interval: "month", interval_count: 1 },
+      unit_amount: usd * 100,
+      tax_behavior: "exclusive",
+      product: pack
+        ? {
+            id: `prod_usage_${usd}`,
+            name: `$${usd} usage pack`,
+            metadata: { bonusCredits: String(bonusCredits) },
+            tax_code: "txcd_10000000",
+          }
+        : { id: `prod_${String(id)}`, metadata: {} },
+    };
+  }
+
+  function mockUsagePackCatalog() {
+    context.mocks.stripe.prices.retrieve.mockImplementation((id) => {
+      return Promise.resolve(usagePackPrice(String(id)));
     });
   }
 
@@ -187,7 +201,7 @@ function setup() {
     admin,
     checkout,
     usagePackCheckout,
-    mockUsagePackCatalog,
+    usagePackPrice,
     readStatus,
     readCredits,
     complete,
@@ -472,7 +486,7 @@ describe("POST /api/billing/checkout/complete", () => {
   async function settleUsagePackCheckout(tier: "team" | "pro", price: string) {
     mockNow(Date.parse("2026-03-02T00:00:00.000Z"));
     const api = setup();
-    api.mockUsagePackCatalog();
+    await useStripeHttp(context.signal);
     context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
       {
         data: [
@@ -489,50 +503,45 @@ describe("POST /api/billing/checkout/complete", () => {
     );
     const customerId = `cus_${randomUUID().slice(0, 8)}`;
     const sessionId = `cs_${randomUUID()}`;
-    context.mocks.stripe.customers.create.mockResolvedValueOnce({
-      id: customerId,
+    stripePost("customers", () => {
+      return { id: customerId };
     });
+    stripeGet(`customers/${customerId}`, {
+      id: customerId,
+      metadata: { orgId: api.admin.orgId },
+    });
+    stripeGet("subscriptions", { data: [], has_more: false });
+    server.use(
+      http.get("https://api.stripe.com/v1/prices/:price", ({ params }) => {
+        return HttpResponse.json(api.usagePackPrice(String(params.price)));
+      }),
+    );
     if (tier === "team") {
       const bdd = createBddApi(context);
       await bdd.bootstrapLimitedFreeOnboarding(bdd.user(api.admin));
       mockEnv("OKOU_PRICE_PLAN_GRANT_TEAM", teamPrice);
-      context.mocks.stripe.subscriptions.list.mockResolvedValue({
-        data: [],
-        has_more: false,
-      });
       const grant = grantInvoice(customerId, teamPrice, 1, {
         orgId: api.admin.orgId,
         planExpiresAt: new Date(now() + 7 * 86_400_000).toISOString(),
       });
-      await accept(
-        api.deliverStripeEvent({
-          type: "invoice.paid",
-          data: { object: grant },
-        }),
-        [200],
-      );
+      await deliverSignedStripeEvent(context.signal, {
+        type: "invoice.paid",
+        data: { object: grant },
+      });
       await expect(api.readStatus()).resolves.toMatchObject({
         tier: "team",
         hasSubscription: false,
       });
     }
     const before = await api.readCredits();
-    let checkoutMetadata: Record<string, unknown> = {};
-    context.mocks.stripe.checkout.sessions.create.mockImplementationOnce(
-      (input: unknown) => {
-        if (
-          typeof input === "object" &&
-          input !== null &&
-          "metadata" in input
-        ) {
-          checkoutMetadata = { ...(input.metadata as Record<string, unknown>) };
-        }
-        return Promise.resolve({
-          id: sessionId,
-          url: `https://checkout.stripe.test/${sessionId}`,
-        });
-      },
-    );
+    let checkoutMetadata: Record<string, string> = {};
+    stripePost("checkout/sessions", (body) => {
+      checkoutMetadata = stripeMetadata(body);
+      return {
+        id: sessionId,
+        url: `https://checkout.stripe.test/${sessionId}`,
+      };
+    });
     await accept(
       api.usagePackCheckout.create({
         headers,
@@ -545,7 +554,7 @@ describe("POST /api/billing/checkout/complete", () => {
       }),
       [200],
     );
-    api.stripeCustomerFor(customerId);
+
     const shape: SubscriptionShape = {
       subscriptionId: `sub_${randomUUID().slice(0, 8)}`,
       customerId,
@@ -556,11 +565,12 @@ describe("POST /api/billing/checkout/complete", () => {
     const invoiceId = `in_${randomUUID().slice(0, 8)}`;
     const openInvoice = stripeInvoice(shape, invoiceId, "open", 2000);
     const paidInvoice = stripeInvoice(shape, invoiceId, "paid", 2000);
-    context.mocks.stripe.checkout.sessions.retrieve.mockResolvedValue({
+    stripeGet(`checkout/sessions/${sessionId}`, {
       ...completedSession(sessionId, customerId, shape.subscriptionId),
       metadata: checkoutMetadata,
     });
-    context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
+    stripeGet(
+      `subscriptions/${shape.subscriptionId}`,
       stripeSubscription(shape, openInvoice),
     );
 
@@ -575,7 +585,8 @@ describe("POST /api/billing/checkout/complete", () => {
       expect((await api.readStatus()).tier).not.toBe("pro");
     }
 
-    context.mocks.stripe.subscriptions.retrieve.mockResolvedValue(
+    stripeGet(
+      `subscriptions/${shape.subscriptionId}`,
       stripeSubscription(shape, paidInvoice),
     );
     const concurrent = await Promise.all([
@@ -604,14 +615,10 @@ describe("POST /api/billing/checkout/complete", () => {
       before.creditGrants.length + 2,
     );
 
-    await accept(
-      api.deliverStripeEvent({
-        type: "invoice.paid",
-        data: { object: paidInvoice },
-      }),
-      [200],
-    );
-
+    await deliverSignedStripeEvent(context.signal, {
+      type: "invoice.paid",
+      data: { object: paidInvoice },
+    });
     await expect(api.readStatus()).resolves.toStrictEqual(reconciled);
     await expect(api.readCredits()).resolves.toStrictEqual(reconciledCredits);
     return reconciled;

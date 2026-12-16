@@ -4013,29 +4013,6 @@ type TabClosingContext = ControllerContext<
   | "targetRevision$"
 >;
 
-function createCloseInventoryWait(
-  context: ControllerContext<"assertAvailable$" | "model">,
-  links$: ControllerDependencies<
-    "canRetryDiscovery$" | "discovery$" | "retryDiscovery$"
-  >,
-) {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    set(context.assertAvailable$, signal);
-    const selectionIntent = get(context.model.intent$).selection;
-    // Input can be ready before the inventory is complete. Revalidate a failed
-    // read or join the current scan before counting survivors for a close.
-    if (get(get(links$).canRetryDiscovery$)) {
-      await set(get(links$).retryDiscovery$, signal);
-    }
-    const snapshot = await set(
-      get(get(links$).discovery$)!.readComplete$,
-      signal,
-    );
-    set(context.assertAvailable$, signal);
-    return { snapshot, selectionIntent };
-  });
-}
-
 function createTabClosingGraph(
   context: TabClosingContext,
   links$: ControllerDependencies<
@@ -4056,17 +4033,24 @@ function createTabClosingGraph(
     directory$,
     tabOpening,
   } = context;
-  const waitForInventory$ = createCloseInventoryWait(context, links$);
   const closeTab$ = command(
     async (
       { get, set },
       targetId: string,
       signal: AbortSignal,
     ): Promise<void> => {
-      const { snapshot, selectionIntent } = await set(
-        waitForInventory$,
+      set(assertAvailable$, signal);
+      const selectionIntent = get(model.intent$).selection;
+      // Input can be ready before the inventory is complete. Revalidate a failed
+      // read or join the current scan before counting survivors for a close.
+      if (get(get(links$).canRetryDiscovery$)) {
+        await set(get(links$).retryDiscovery$, signal);
+      }
+      const snapshot = await set(
+        get(get(links$).discovery$)!.readComplete$,
         signal,
       );
+      set(assertAvailable$, signal);
       const index = snapshot.inventory.targets.findIndex((target) => {
         return target.id === targetId;
       });
@@ -4158,37 +4142,6 @@ function createTabClosingGraph(
     },
   );
   return { closeTab$ };
-}
-
-function createTabsGraph(
-  context: ControllerContext<
-    | "assertAvailable$"
-    | "available$"
-    | "clientState$"
-    | "closingTargets$"
-    | "connection"
-    | "creationOwner$"
-    | "directory$"
-    | "model"
-    | "resetCreate$"
-    | "tabOpening"
-    | "targetRevision$"
-  >,
-  links$: ControllerDependencies<
-    | "canCreate$"
-    | "canRetryDiscovery$"
-    | "discovery$"
-    | "discoveryChanged$"
-    | "restoreSelection$"
-    | "retireCurrent$"
-    | "retryDiscovery$"
-    | "selectTab$"
-  >,
-): Pick<ControllerLinks, "createTab$" | "creatingTab$" | "closeTab$"> {
-  return {
-    ...createTabCreationGraph(context, links$),
-    ...createTabClosingGraph(context, links$),
-  };
 }
 
 function createCrashedPageReload(
@@ -4896,66 +4849,6 @@ function createAuthoritySettingsGraph(
   return { revokeAuthority$, refreshAuthority$ };
 }
 
-function createSettingsGraph(
-  context: ControllerContext<
-    | "assertAvailable$"
-    | "attachedState$"
-    | "authority$"
-    | "authorityRevoked$"
-    | "available$"
-    | "bootstrapping$"
-    | "captureSize$"
-    | "chosenOnce$"
-    | "clientState$"
-    | "crashed$"
-    | "creationOwner$"
-    | "displaySize$"
-    | "disposedState$"
-    | "model"
-    | "nativeHost"
-    | "readinessFailure$"
-    | "resetCreate$"
-    | "selectedOwner$"
-    | "wake$"
-  >,
-  links$: ControllerDependencies<
-    | "cancelCapture$"
-    | "captureFailed$"
-    | "configureCapture$"
-    | "discovery$"
-    | "displayGraph$"
-    | "restoreSelection$"
-    | "retireCurrent$"
-    | "scheduleCapture$"
-    | "select$"
-    | "selectedSession$"
-    | "waitSelection$"
-  >,
-): Pick<
-  ControllerLinks,
-  | "changeCapture$"
-  | "changeWindowSizeSync$"
-  | "measure$"
-  | "syncDisplay$"
-  | "restoreSelection$"
-  | "reconcileSelection$"
-  | "pause$"
-  | "revokeAuthority$"
-  | "refreshAuthority$"
-  | "rejectFavicon$"
-> {
-  const { model } = context;
-  const display = createDisplaySettingsGraph(context, links$);
-  const selection = createSelectionSettingsGraph(context, links$);
-  const authority = createAuthoritySettingsGraph(context, links$);
-  const rejectFavicon$ = command(
-    ({ set }, targetId: string, iconUrl: string) => {
-      set(model.rejectFavicon$, targetId, iconUrl);
-    },
-  );
-  return { ...display, ...selection, ...authority, rejectFavicon$ };
-}
-
 function createDisposalInputDrain(
   context: ControllerContext<
     | "disposedState$"
@@ -5181,10 +5074,16 @@ export function createBrowserController(
   const events = createEventsGraph(context, links$);
   const framesConnection = createFramesConnectionGraph(context, links$);
   const connectionActions = createConnectionGraph(context, links$);
-  const tabs = createTabsGraph(context, links$);
   const navigation = createNavigationGraph(context, links$);
   const imageRetry = createImageRetryGraph(context, links$);
-  const settings = createSettingsGraph(context, links$);
+  const displaySettings = createDisplaySettingsGraph(context, links$);
+  const selectionSettings = createSelectionSettingsGraph(context, links$);
+  const authoritySettings = createAuthoritySettingsGraph(context, links$);
+  const rejectFavicon$ = command(
+    ({ set }, targetId: string, iconUrl: string) => {
+      set(context.model.rejectFavicon$, targetId, iconUrl);
+    },
+  );
   const disposal = createDisposalGraph(context, links$);
   const graph: ControllerLinks = {
     waitForAdmission$: admission.waitForAdmission$,
@@ -5202,10 +5101,14 @@ export function createBrowserController(
     ...events,
     ...framesConnection,
     ...connectionActions,
-    ...tabs,
+    ...createTabCreationGraph(context, links$),
+    ...createTabClosingGraph(context, links$),
     ...navigation,
     ...imageRetry,
-    ...settings,
+    ...displaySettings,
+    ...selectionSettings,
+    ...authoritySettings,
+    rejectFavicon$,
     ...disposal,
   };
   return {

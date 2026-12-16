@@ -2658,6 +2658,7 @@ describe("invoice grant reconciliation", () => {
       }),
     );
     await runs.grantProEntitlement(purchased.admin, {
+      stripeTransport: "http",
       customerId: purchased.customer,
     });
     await expect(legacy.status()).resolves.toMatchObject({

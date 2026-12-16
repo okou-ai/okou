@@ -1,13 +1,14 @@
 //! Isolated subscription-usage trigger module and pre-init CLI helper.
 //!
 //! EphemeralTasks invoke the packaged rootfs entry point
-//! `/usr/local/bin/guest-agent subscription-usage <provider>` (`codex` or
-//! `antigravity`), dispatched before ordinary Guest Agent initialization via
-//! [`run_from_args`], which runs the official provider CLI in an isolated
-//! workspace so the host MITM proxy observes and forwards the upstream
-//! response to the API.
+//! `/usr/local/bin/guest-agent subscription-usage <provider>` (`codex`,
+//! `antigravity`, or `claude`), dispatched before ordinary Guest Agent
+//! initialization via [`run_from_args`], which runs the official provider CLI
+//! in an isolated workspace so the host MITM proxy observes and forwards the
+//! upstream response to the API.
 
 mod antigravity;
+mod claude;
 mod codex;
 mod workspace;
 
@@ -28,7 +29,8 @@ use tokio_util::sync::CancellationToken;
 use crate::workload_containment::WorkloadContainment;
 
 /// ExecutionContext feature flag requesting running-sandbox subscription-usage
-/// collection (including one background Codex usage probe during the turn).
+/// collection (including one background Codex or Claude Code usage probe during
+/// the turn).
 pub(crate) const SANDBOX_SUBSCRIPTION_USAGE_FEATURE_FLAG: &str = "_sandboxSubscriptionUsage";
 
 const RUNNING_SANDBOX_TRIGGER_TIMEOUT: Duration = Duration::from_secs(14);
@@ -38,6 +40,17 @@ pub(crate) fn has_test_codex_binary_override() -> bool {
     #[cfg(debug_assertions)]
     {
         codex::has_test_codex_binary_override()
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        false
+    }
+}
+
+pub(crate) fn has_test_claude_binary_override() -> bool {
+    #[cfg(debug_assertions)]
+    {
+        claude::has_test_claude_binary_override()
     }
     #[cfg(not(debug_assertions))]
     {
@@ -97,6 +110,57 @@ impl Drop for BackgroundCodexUsageTrigger {
     }
 }
 
+/// Best-effort background Claude Code usage trigger scoped to one running
+/// sandbox turn.
+///
+/// Spawns the isolated `/usage` probe once in the background and ignores its
+/// output so the host MITM proxy observes the upstream `/api/oauth/usage`
+/// response. Always call [`Self::cancel_and_cleanup`] before exiting the turn;
+/// `Drop` remains a synchronous cancellation safety net.
+pub(crate) struct BackgroundClaudeUsageTrigger {
+    cancel: CancellationToken,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl BackgroundClaudeUsageTrigger {
+    pub(crate) fn start(containment: Option<WorkloadContainment>) -> Self {
+        let cancel = CancellationToken::new();
+        let task_cancel = cancel.clone();
+        let request = ClaudeSubscriptionUsageRequest {
+            timeout: RUNNING_SANDBOX_TRIGGER_TIMEOUT,
+            proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+        };
+        let task = tokio::spawn(async move {
+            let _ = claude::trigger(&request, containment.as_ref(), task_cancel).await;
+        });
+        Self {
+            cancel,
+            task: Some(task),
+        }
+    }
+
+    pub(crate) async fn cancel_and_cleanup(mut self) {
+        self.cancel.cancel();
+        if let Some(mut task) = self.task.take()
+            && tokio::time::timeout(RUNNING_SANDBOX_CLEANUP_GRACE, &mut task)
+                .await
+                .is_err()
+        {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for BackgroundClaudeUsageTrigger {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
+
 /// Trusted proxy CA environment variables forwarded to the isolated probe child.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProxyCaEnv {
@@ -147,6 +211,15 @@ pub struct AntigravitySubscriptionUsageRequest {
     pub proxy_ca_env: ProxyCaEnv,
 }
 
+/// Request options for an isolated Claude Code subscription-usage probe.
+#[derive(Debug, Clone)]
+pub struct ClaudeSubscriptionUsageRequest {
+    /// Wall-clock deadline for spawning and completing `claude -p /usage`.
+    pub timeout: Duration,
+    /// Trusted proxy CA environment passed to the isolated `claude` child.
+    pub proxy_ca_env: ProxyCaEnv,
+}
+
 /// Trigger an isolated, bounded Antigravity `agy usage --json` invocation so
 /// the host MITM proxy observes the upstream Cloud Code responses.
 pub async fn collect_antigravity(
@@ -159,6 +232,20 @@ pub async fn collect_antigravity(
     }
 
     antigravity::trigger(request, cancel).await
+}
+
+/// Trigger an isolated, bounded Claude Code `claude -p /usage` invocation so
+/// the host MITM proxy observes `GET https://api.anthropic.com/api/oauth/usage`.
+pub async fn collect_claude(
+    request: &ClaudeSubscriptionUsageRequest,
+    cancel: CancellationToken,
+) -> bool {
+    let timeout_ms = u64::try_from(request.timeout.as_millis()).unwrap_or(u64::MAX);
+    if !is_valid_timeout_ms(timeout_ms) {
+        return false;
+    }
+
+    claude::trigger(request, None, cancel).await
 }
 
 /// Trigger an isolated, bounded Codex `account/rateLimits/read` in-process so
@@ -288,6 +375,13 @@ pub fn run_from_args(args: impl IntoIterator<Item = OsString>) -> i32 {
                 };
                 collect_antigravity(&request, cancel).await
             }
+            SubscriptionUsageProvider::Claude => {
+                let request = ClaudeSubscriptionUsageRequest {
+                    timeout: Duration::from_millis(parsed.timeout_ms),
+                    proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+                };
+                collect_claude(&request, cancel).await
+            }
         }
     });
 
@@ -387,6 +481,28 @@ mod tests {
         assert!(
             parse_cli_args(os_args(&["antigravity", "--exclude-reset-credit-details"])).is_err()
         );
+    }
+
+    #[test]
+    fn parses_valid_claude_cli_arguments_and_rejects_codex_only_flags() {
+        let minimal = parse_cli_args(os_args(&["claude"])).unwrap();
+        assert_eq!(
+            minimal,
+            ParsedCliInvocation {
+                provider: SubscriptionUsageProvider::Claude,
+                account_id: None,
+                exclude_reset_credit_details: false,
+                timeout_ms: SUBSCRIPTION_USAGE_DEFAULT_TIMEOUT_MS,
+            }
+        );
+
+        let timed = parse_cli_args(os_args(&["claude", "--timeout-ms", "2000"])).unwrap();
+        assert_eq!(timed.provider, SubscriptionUsageProvider::Claude);
+        assert_eq!(timed.timeout_ms, 2_000);
+
+        assert!(parse_cli_args(os_args(&["claude", "--account-id", "acct_123"])).is_err());
+        assert!(parse_cli_args(os_args(&["claude", "--exclude-reset-credit-details"])).is_err());
+        assert!(parse_cli_args(os_args(&["claude", "--timeout-ms", "10"])).is_err());
     }
 
     #[test]

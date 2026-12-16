@@ -167,71 +167,6 @@ function usableTemporaryAuthorization(account: TemporaryPickerAccount) {
   );
 }
 
-const rememberTemporaryAccount$ = command(
-  (
-    { get, set },
-    owner: string,
-    email: string,
-    authorization: GoogleDriveAuthorization,
-  ) => {
-    const id = `temporary:${email.toLowerCase()}`;
-    const accounts = get(temporaryDriveAccounts$)?.accounts ?? [];
-    set(temporaryDriveSelection$, {
-      owner,
-      accounts: [
-        ...accounts.filter((account) => {
-          return account.id !== id && usableTemporaryAuthorization(account);
-        }),
-        { id, email, authorization },
-      ],
-      selectedId: id,
-    });
-  },
-);
-
-const selectSavedAccount$ = command(
-  (
-    { get, set },
-    preference: ReturnType<typeof localStorageSignals> | null,
-    connectionId: string,
-  ) => {
-    if (preference) {
-      set(preference.set$, connectionId);
-    }
-    const temporary = get(temporaryDriveAccounts$);
-    if (temporary) {
-      set(temporaryDriveSelection$, { ...temporary, selectedId: null });
-    }
-  },
-);
-
-const savedDriveToken$ = command(
-  async (
-    { get },
-    account: PickerAccount,
-    threadId: string | undefined,
-    signal: AbortSignal,
-  ) => {
-    const response = await accept(
-      get(apiClient$)(googleDrivePickerContract).getSession({
-        body: {
-          connectionId: account.connectionId,
-          ...(threadId ? { chatThreadId: threadId } : {}),
-        },
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-      { showErrorToast: false },
-    );
-    const session = response.body;
-    return session.kind === "ready" &&
-      session.connectionId === account.connectionId
-      ? session.accessToken
-      : null;
-  },
-);
-
 type PickerChoice =
   | { readonly kind: "saved"; readonly account: PickerAccount }
   | { readonly kind: "temporary"; readonly account: TemporaryPickerAccount }
@@ -251,12 +186,24 @@ const pickDriveFiles$ = command(
     }
     const locale = get(locale$);
     if (choice.kind === "saved") {
-      const token = await set(
-        savedDriveToken$,
-        choice.account,
-        options.threadId,
+      const response = await accept(
+        get(apiClient$)(googleDrivePickerContract).getSession({
+          body: {
+            connectionId: choice.account.connectionId,
+            ...(options.threadId ? { chatThreadId: options.threadId } : {}),
+          },
+          fetchOptions: { signal },
+        }),
+        [200],
         signal,
+        { showErrorToast: false },
       );
+      const session = response.body;
+      const token =
+        session.kind === "ready" &&
+        session.connectionId === choice.account.connectionId
+          ? session.accessToken
+          : null;
       if (!token) {
         throw new Error("The saved Google Drive authorization is unavailable");
       }
@@ -270,7 +217,13 @@ const pickDriveFiles$ = command(
         locale,
         token,
         () => {
-          set(selectSavedAccount$, preference, choice.account.connectionId);
+          if (preference) {
+            set(preference.set$, choice.account.connectionId);
+          }
+          const temporary = get(temporaryDriveAccounts$);
+          if (temporary) {
+            set(temporaryDriveSelection$, { ...temporary, selectedId: null });
+          }
         },
         signal,
       );
@@ -302,7 +255,18 @@ const pickDriveFiles$ = command(
       locale,
       authorization.accessToken,
       () => {
-        set(rememberTemporaryAccount$, owner, email, authorization);
+        const id = `temporary:${email.toLowerCase()}`;
+        const accounts = get(temporaryDriveAccounts$)?.accounts ?? [];
+        set(temporaryDriveSelection$, {
+          owner,
+          accounts: [
+            ...accounts.filter((account) => {
+              return account.id !== id && usableTemporaryAuthorization(account);
+            }),
+            { id, email, authorization },
+          ],
+          selectedId: id,
+        });
       },
       signal,
     );

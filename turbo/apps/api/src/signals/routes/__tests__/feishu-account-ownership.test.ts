@@ -22,8 +22,9 @@ import { feishuConnectRoutes } from "../feishu-connect";
 import { integrationsFeishuMessageRoutes } from "../integrations-feishu-message";
 import { integrationsFeishuFileRoutes } from "../integrations-feishu-files";
 import { createBddApi } from "./helpers/api-bdd";
-import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
-import { installHostedUploadTransport } from "./helpers/api-bdd-host-files";
+import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
+import { mockEnv } from "../../../lib/env";
+
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
@@ -269,6 +270,9 @@ test.each(["feishu", "lark"] as const)(
   "%s confines shared-bot file reads and uploads to the connected member's source chat",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async (platform) => {
+    const endpoint = `https://${randomUUID()}.r2.example.com`;
+    mockEnv("S3_ENDPOINT", endpoint);
+    mockEnv("S3_FORCE_PATH_STYLE", "true");
     const orgId = `org_external_files_${randomUUID()}`;
     const actor = { ...createBddApi(context).user({ orgId }), orgId };
     const external = await publicChatActor(context, { actor });
@@ -348,10 +352,7 @@ test.each(["feishu", "lark"] as const)(
       [403],
     );
     inbox.history.permitted = true;
-    installHostedUploadTransport(
-      context,
-      createChatCallbacksApi(context).acceptChatObjectStorage(),
-    );
+    installArtifactStorageHttp(context, endpoint);
     const files = setupApp({ context, routes: integrationsFeishuFileRoutes });
     const init =
       platform === "feishu"
@@ -375,6 +376,13 @@ test.each(["feishu", "lark"] as const)(
       }),
       [200],
     );
+    const body = {
+      uploadId: prepared.body.uploadId,
+      installationId: inbox.installation.installationId,
+      chat: inbox.chatId,
+    };
+    await accept(complete.complete({ headers, body }), [404]);
+    expect(uploaded).toStrictEqual([]);
     expect(
       (
         await fetch(prepared.body.uploadUrl, {
@@ -384,15 +392,11 @@ test.each(["feishu", "lark"] as const)(
         })
       ).status,
     ).toBe(200);
-    const body = {
-      uploadId: prepared.body.uploadId,
-      installationId: inbox.installation.installationId,
-      chat: inbox.chatId,
-    };
     await accept(
       complete.complete({ headers, body: { ...body, chat: "oc_other" } }),
       [404],
     );
+    expect(uploaded).toStrictEqual([]);
     await accept(complete.complete({ headers, body }), [200]);
     expect(uploaded).toStrictEqual([bytes]);
     await inbox.finish(execution);

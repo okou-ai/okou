@@ -682,6 +682,33 @@ describe("Slack reads with a Run credential", () => {
     },
   );
 
+  it("returns 502 without retrying or reading history when the membership connection resets", async () => {
+    const { headers } = await slackMemberRun();
+    const membership = providerPage("users.conversations", () => {
+      // MSW clones the response before using it as the fetch TypeError's cause.
+      return Object.assign(HttpResponse.error(), {
+        clone() {
+          return Object.assign(HttpResponse.error(), { code: "ECONNRESET" });
+        },
+      });
+    });
+    const history = providerPage("conversations.history", () => {
+      return HttpResponse.json({ ok: true, messages: [] });
+    });
+
+    const response = await accept(
+      slackRead.history({ headers, query: { channel: "C123", limit: 15 } }),
+      [502],
+    );
+
+    expect(response.body.error).toStrictEqual({
+      code: "SLACK_UNAVAILABLE",
+      message: "Slack is temporarily unavailable. Try again later.",
+    });
+    expect(membership).toHaveLength(1);
+    expect(history).toStrictEqual([]);
+  });
+
   it(
     "integrations-slack-read-014 returns Slack's Retry-After without retrying the history request",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

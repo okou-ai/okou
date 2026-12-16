@@ -552,37 +552,6 @@ function createDiscoveryStart(
   });
 }
 
-function createCompleteInventoryRead(
-  nodes: DiscoveryState,
-  model: DiscoveryModel,
-  start$: Command<Promise<void>, [AbortSignal]>,
-  waitForDrain$: Command<Promise<void>, [AbortSignal]>,
-) {
-  return command(async ({ get, set }, signal: AbortSignal) => {
-    await set(start$, signal);
-    // A concurrent invalidation can start another drain before an observer resumes.
-    while (get(nodes.running$)) {
-      await set(waitForDrain$, signal);
-    }
-    signal.throwIfAborted();
-    if (get(model.intent$).paused) {
-      throw new DOMException(
-        "The browser operation was cancelled.",
-        "AbortError",
-      );
-    }
-    const snapshot = get(model.snapshot$);
-    const inventory = snapshot.inventory;
-    if (!get(nodes.admitted$) || inventory.status !== "complete") {
-      throw new CdpFault(
-        "protocol",
-        "Browser target inventory is not complete.",
-      );
-    }
-    return { ...snapshot, inventory };
-  });
-}
-
 function createDiscoveryTargets(
   nodes: DiscoveryState,
   model: DiscoveryModel,
@@ -729,12 +698,29 @@ export function createTargetDiscovery(
     refresh$,
     waitForDrain$,
   );
-  const readComplete$ = createCompleteInventoryRead(
-    nodes,
-    model,
-    start$,
-    waitForDrain$,
-  );
+  const readComplete$ = command(async ({ get, set }, signal: AbortSignal) => {
+    await set(start$, signal);
+    // A concurrent invalidation can start another drain before an observer resumes.
+    while (get(nodes.running$)) {
+      await set(waitForDrain$, signal);
+    }
+    signal.throwIfAborted();
+    if (get(model.intent$).paused) {
+      throw new DOMException(
+        "The browser operation was cancelled.",
+        "AbortError",
+      );
+    }
+    const snapshot = get(model.snapshot$);
+    const inventory = snapshot.inventory;
+    if (!get(nodes.admitted$) || inventory.status !== "complete") {
+      throw new CdpFault(
+        "protocol",
+        "Browser target inventory is not complete.",
+      );
+    }
+    return { ...snapshot, inventory };
+  });
   const targets = createDiscoveryTargets(nodes, model, lifecycle);
   const event$ = createDiscoveryEvents(
     nodes,

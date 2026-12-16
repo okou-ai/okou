@@ -1,3 +1,12 @@
+export class HtmlPreviewWheelEvent extends Event {
+  constructor(
+    readonly direction: -1 | 1,
+    readonly startedAt: number,
+  ) {
+    super("okou:html-preview-wheel", { bubbles: true });
+  }
+}
+
 // Self-contained application code embedded in an opaque-origin document.
 export const htmlPreviewBridge = String.raw`
 // This application-owned module runs only in an opaque-origin preview frame.
@@ -6,6 +15,24 @@ const { document, parent } = globalThis;
 const script = document.querySelector("script[data-session]");
 const session = script.dataset.session;
 const targetOrigin = decodeURIComponent(script.dataset.targetOrigin);
+// The browser can scroll the surrounding chat, but wheel events stay in
+// this document. Leave scrolling native and timestamp the gesture across documents.
+if (script.dataset.surface === "chat") {
+  globalThis.addEventListener("wheel", (event) => {
+    if (event.isTrusted && !event.defaultPrevented && !event.ctrlKey &&
+        Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      parent.postMessage(
+        {
+          type: "markdown-html-wheel",
+          session,
+          direction: Math.sign(event.deltaY),
+          startedAt: performance.timeOrigin + event.timeStamp,
+        },
+        targetOrigin,
+      );
+    }
+  }, { passive: true });
+}
 let previousHeight = 0;
 let initialized = false;
 const root = document.body.firstElementChild;

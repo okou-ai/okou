@@ -14,6 +14,33 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1302.0](https://github.com/okou-ai/okou/compare/app-v0.1301.2...app-v0.1302.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** add mediterranean presentation template ([#56678](https://github.com/okou-ai/okou/issues/56678)) ([a7f05f3](https://github.com/okou-ai/okou/commit/a7f05f3abc6955727db8e2133e99a6804ab47492))
+
+
+### Bug Fixes
+
+* **app:** deduplicate folded remote approvals by action id ([#56847](https://github.com/okou-ai/okou/issues/56847)) ([97eacb9](https://github.com/okou-ai/okou/commit/97eacb94e337a74a23d8d8ed429dac20a242866f))
+* **app:** sync the chat bottom button when scrolling over html previews ([#56880](https://github.com/okou-ai/okou/issues/56880)) ([b589c85](https://github.com/okou-ai/okou/commit/b589c85036e282346777c69bf32d3fb0d08f1d0a))
+
+
+### Refactoring
+
+* eliminate redundant signal wrappers, forwarding layers, and fix G03 connector card refetch ([#56858](https://github.com/okou-ai/okou/issues/56858)) ([39f4c2f](https://github.com/okou-ai/okou/commit/39f4c2f5feac1eb2d15db1e94ca7c1839ea4f41f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.52.0
+    * @okouai/core bumped to 8.976.0
+    * @okouai/ui bumped to 1.30.8
+
 ## [0.1301.2](https://github.com/okou-ai/okou/compare/app-v0.1301.1...app-v0.1301.2) (2026-12-16)
 
 

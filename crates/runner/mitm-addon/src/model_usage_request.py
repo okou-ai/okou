@@ -9,6 +9,9 @@ import runtime_url_parsing
 import usage
 
 ANTIGRAVITY_FIREWALL_NAME = "model-provider:antigravity"
+# Keep aligned with turbo/apps/api/src/lib/model-provider-firewalls.ts
+# (CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME).
+CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME = "model-provider:claude-code-oauth-usage"
 
 # Keep aligned with non-inference POST rules in
 # turbo/apps/api/src/lib/model-provider-firewalls.ts (MODEL_PROVIDER_FIREWALL_CONFIGS.antigravity).
@@ -68,14 +71,16 @@ def explicit_protocol(target: str) -> usage.ModelUsageProtocol | None:
     return google_generate_content_protocol(target)
 
 
-def is_non_inference_antigravity_request(
+def is_non_inference_request(
     flow: http.HTTPFlow,
     *,
     namespace: str,
     target: str,
     websocket: bool = False,
 ) -> bool:
-    """Return whether a model-provider:antigravity request is a known non-inference call."""
+    """Return whether a model-provider request is a known non-inference call."""
+    if namespace == CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME:
+        return True
     if namespace != ANTIGRAVITY_FIREWALL_NAME:
         return False
     if flow.request.method.upper() != "POST":

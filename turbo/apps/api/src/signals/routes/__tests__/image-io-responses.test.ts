@@ -20,6 +20,8 @@ import {
   mockOpenAiImageResponses,
 } from "./helpers/openai-image-responses";
 import { createImageResponseFixture } from "./helpers/image-response-fixture";
+
+const INITIAL_CREDITS = 20_000;
 const GENERATED_IMAGE_BASE64 = Buffer.from("generated image bytes").toString(
   "base64",
 );
@@ -218,7 +220,7 @@ test("image-io-responses-013 preserves definitive provider rejection moderation_
   );
   expect(submissions).toHaveLength(1);
   expect(retrievals).toStrictEqual([]);
-  await expect(readCredits(admin)).resolves.toBe(10_000);
+  await expect(readCredits(admin)).resolves.toBe(INITIAL_CREDITS);
 });
 
 test("image-io-responses-004 (1/2) submits the background Responses request and keeps the first reconcile running without charging", async () => {
@@ -243,7 +245,8 @@ test("image-io-responses-004 (1/2) submits the background Responses request and 
 
   const submission = openAi.submission();
   expect(submission.body).toMatchObject({
-    model: "gpt-4.1",
+    model: "gpt-6-luna",
+    reasoning: { effort: "none" },
     background: true,
     store: true,
     metadata: { generation_id: generationId },
@@ -284,7 +287,7 @@ test("image-io-responses-004 (1/2) submits the background Responses request and 
   );
   expect(firstReconcile.body.status).toBe("running");
   expect(firstReconcile.body.result).toBeUndefined();
-  await expect(readCredits(admin)).resolves.toBe(10_000);
+  await expect(readCredits(admin)).resolves.toBe(INITIAL_CREDITS);
   expect(JSON.stringify(context.mocks.ably.publish.mock.calls)).not.toContain(
     "A private revised prompt",
   );
@@ -372,7 +375,7 @@ test("image-io-responses-004 (2/2) settles the provider tool ledger on second re
   expect(finalRead.body).toStrictEqual(secondReconcile.body);
   expect(openAi.submissions).toHaveLength(1);
   expect(openAi.retrievals).toHaveLength(1);
-  await expect(readCredits(admin)).resolves.toBe(9991);
+  await expect(readCredits(admin)).resolves.toBe(INITIAL_CREDITS - 9);
 
   const privatePngUploads = readUploadedPrivateKeys().filter((upload) => {
     return (
@@ -481,7 +484,7 @@ test.each([
     });
     const replay = await accept(builtInGeneration.reconcile(request), [200]);
     expect(replay.body).toStrictEqual(settled.body);
-    await expect(readCredits(admin)).resolves.toBe(10_000 - charged);
+    await expect(readCredits(admin)).resolves.toBe(INITIAL_CREDITS - charged);
     expect(provider.submissions).toHaveLength(1);
     expect(provider.retrievals).toStrictEqual([submission.id]);
   },
@@ -525,7 +528,7 @@ test.each([
     const pending = await accept(builtInGeneration.reconcile(request), [200]);
     expect(pending.body.status).toBe("running");
     expect(pending.body.result).toBeUndefined();
-    await expect(readCredits(admin)).resolves.toBe(10_000);
+    await expect(readCredits(admin)).resolves.toBe(INITIAL_CREDITS);
 
     provider.responses.set(
       submission.id,
@@ -533,13 +536,13 @@ test.each([
     );
     const recovered = await accept(builtInGeneration.reconcile(request), [200]);
     expect(recovered.body.status).toBe("running");
-    await expect(readCredits(admin)).resolves.toBe(10_000);
+    await expect(readCredits(admin)).resolves.toBe(INITIAL_CREDITS);
     const settled = await accept(builtInGeneration.reconcile(request), [200]);
     expect(settled.body).toMatchObject({
       status: "completed",
       result: { creditsCharged: 9 },
     });
-    await expect(readCredits(admin)).resolves.toBe(9991);
+    await expect(readCredits(admin)).resolves.toBe(INITIAL_CREDITS - 9);
     expect(provider.submissions).toHaveLength(1);
   },
 );
