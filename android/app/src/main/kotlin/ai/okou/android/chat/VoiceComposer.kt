@@ -183,10 +183,8 @@ internal fun Transition<VoicePanel>.VoiceComposerPanel(
     summary: List<DraftChatAttachment>?,
     openSummary: () -> Unit,
 ) {
-    val panel = targetState
     @Composable
-    fun Content(state: VoicePanel) {
-        val active = state == panel
+    fun Content(state: VoicePanel, active: Boolean) {
         val rows = retainLivePageContent(active, clips)
         val overview = retainLivePageContent(active, summary)
         Column(Modifier.fillMaxWidth()) {
@@ -196,7 +194,7 @@ internal fun Transition<VoicePanel>.VoiceComposerPanel(
         }
     }
     if (rememberReducedMotion()) {
-        Content(panel)
+        Content(targetState, active = true)
         return
     }
     AnimatedContent(
@@ -207,7 +205,7 @@ internal fun Transition<VoicePanel>.VoiceComposerPanel(
         },
         contentAlignment = Alignment.BottomStart,
     ) { displayed ->
-        val active = displayed == panel
+        val active = displayed == this@VoiceComposerPanel.targetState
         if (displayed.empty) {
             Box(Modifier.fillMaxWidth())
         } else
@@ -216,7 +214,7 @@ internal fun Transition<VoicePanel>.VoiceComposerPanel(
                 if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED,
                 Modifier,
             ) {
-                Content(displayed)
+                Content(displayed, active)
             }
     }
 }
@@ -253,6 +251,7 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
             )
             if (failure == R.string.voice_permission) {
                 TextButton(
+                    enabled = LocalDestinationInteractive.current,
                     onClick = {
                         input?.error = 0
                         val intent =
@@ -292,7 +291,7 @@ internal fun VoiceDrafts(
     onConvert: () -> Unit,
 ) {
     if (clips.isEmpty()) return
-    val canEdit = enabled && input?.busy != true
+    val canEdit = enabled && input?.busy != true && LocalDestinationInteractive.current
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -414,7 +413,11 @@ private fun VoiceUploadFailure(
 
 @Composable
 private fun VoiceButton(icon: Int, label: Int, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled && LocalDestinationInteractive.current,
+        modifier = Modifier.size(48.dp),
+    ) {
         Icon(painterResource(icon), stringResource(label))
     }
 }

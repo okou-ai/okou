@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -180,6 +181,14 @@ internal class ChatDraftAttachmentLayoutTest {
         }
     }
 
+    // Flush layout after each frame so the paused host measures the transition as it draws.
+    private fun advanceVoiceFrames() {
+        repeat(5) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+    }
+
     @Test
     @OptIn(ExperimentalTestApi::class)
     fun aMultilineTranscriptIsEditableWhileTheVoiceControlsCollapse() {
@@ -206,13 +215,15 @@ internal class ChatDraftAttachmentLayoutTest {
             compose.mainClock.autoAdvance = false
             try {
                 compose.runOnIdle { result.complete(lines) }
-                compose.mainClock.advanceTimeBy(80)
-                compose.waitForIdle()
+                advanceVoiceFrames()
                 val growing = height()
                 editor.assertIsEnabled()
                 compose.onNodeWithText(lines).assertIsDisplayed()
-                compose.onNodeWithContentDescription("Delete voice draft").assertDoesNotExist()
+                compose
+                    .onNode(hasContentDescription("Delete voice draft") and isEnabled())
+                    .assertDoesNotExist()
                 compose.mainClock.advanceTimeBy(300)
+                compose.onNodeWithContentDescription("Delete voice draft").assertDoesNotExist()
                 val expanded = height()
                 assertTrue(
                     "Editor height $before -> $growing -> $expanded",
@@ -258,21 +269,29 @@ internal class ChatDraftAttachmentLayoutTest {
             try {
                 fun show(visible: Boolean) {
                     compose.runOnIdle { clips.value = if (visible) listOf(clip) else emptyList() }
-                    compose.mainClock.advanceTimeBy(64)
-                    compose.waitForIdle()
+                    advanceVoiceFrames()
                 }
 
                 show(false)
-                delete.assertDoesNotExist()
                 val closing = bounds()
-                assertTrue(closing.height > 0f && closing.height < full.height)
+                assertTrue(
+                    "Expected an intermediate height between $full and empty, got $closing",
+                    closing.height > 0f && closing.height < full.height,
+                )
+                compose
+                    .onNode(hasContentDescription("Delete voice draft") and isEnabled())
+                    .assertDoesNotExist()
                 assertEquals(full.bottom, closing.bottom, 0f)
                 compose.mainClock.advanceTimeBy(300)
+                delete.assertDoesNotExist()
                 assertEquals(0f, bounds().height, 0f)
 
                 show(true)
                 val opening = bounds()
-                assertTrue(opening.height > 0f && opening.height < full.height)
+                assertTrue(
+                    "Expected an intermediate height between empty and $full, got $opening",
+                    opening.height > 0f && opening.height < full.height,
+                )
                 assertEquals(full.bottom, opening.bottom, 0f)
                 compose.mainClock.advanceTimeBy(300)
                 assertEquals(full, bounds())
