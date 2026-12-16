@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.R
@@ -107,12 +109,13 @@ internal fun BankingAccessSheet(
                     ),
                 supportingContent = { Text(stringResource(R.string.banking_repair_needed)) },
                 trailingContent = {
-                    TextButton(
+                    OkouActionButton(
+                        label = stringResource(R.string.banking_repair),
                         onClick = { model.startConnect(key, institution.institutionLoginId) },
                         enabled = enabled,
-                    ) {
-                        Text(stringResource(R.string.banking_repair))
-                    }
+                        treatment = OkouActionTreatment.Text,
+                        retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                    )
                 },
             ) {
                 Text(
@@ -124,12 +127,13 @@ internal fun BankingAccessSheet(
         if (showEditor) {
             if (healthy.isEmpty()) {
                 ConversationActionText(stringResource(R.string.banking_no_accounts))
-                TextButton(
+                OkouActionButton(
+                    label = stringResource(R.string.banking_connect),
                     onClick = { model.startConnect(key) },
                     enabled = enabled,
-                ) {
-                    Text(stringResource(R.string.banking_connect))
-                }
+                    treatment = OkouActionTreatment.Text,
+                    retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                )
             }
             for (account in healthy) key(account.id) {
                 val details =
@@ -208,6 +212,8 @@ internal fun BankingAccessSheet(
 
 private val bankingFormStatusLabels =
     listOf(
+        R.string.banking_connecting,
+        R.string.banking_revoking,
         R.string.chat_connector_followup_failed,
         R.string.banking_write_failed,
         R.string.banking_connect_start_failed,

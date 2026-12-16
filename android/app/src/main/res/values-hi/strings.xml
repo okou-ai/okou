@@ -157,7 +157,7 @@
     <string name="conversation_action_checking">अनुरोध की जाँच हो रही है…</string>
     <string name="conversation_action_check_failed">इस अनुरोध की जाँच नहीं हो सकी।</string>
     <string name="chat_remote_approving">ऐक्सेस की अनुमति दी जा रही है…</string>
-    <string name="chat_remote_approval_failed">Okou से कनेक्ट नहीं हो सका।</string>
+    <string name="chat_remote_approval_failed">ऐक्सेस की अनुमति नहीं दी जा सकी।</string>
     <string name="chat_remote_allowed">ऐक्सेस की अनुमति दी गई</string>
     <string name="conversation_action_access_sending_followup">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश भेजा जा रहा है…</string>
     <string name="conversation_action_access_followup_failed">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश नहीं भेजा जा सका।</string>
@@ -183,6 +183,8 @@
     <string name="banking_connect_start_failed">बैंक कनेक्शन शुरू नहीं हो सका। फिर से कोशिश करें।</string>
     <string name="banking_revoke_failed">बैंकिंग ऐक्सेस रद्द नहीं हो सका। फिर से कोशिश करें।</string>
     <string name="banking_read_failed">बैंकिंग ऐक्सेस लोड नहीं हुआ।</string>
+    <string name="banking_connecting">बैंक कनेक्शन शुरू हो रहा है…</string>
+    <string name="banking_revoking">बैंकिंग ऐक्सेस रद्द हो रहा है…</string>
     <string name="banking_pending">बैंक कनेक्शन की प्रतीक्षा है…</string>
     <string name="banking_connect_failed">बैंक कनेक्शन विफल रहा। फिर कनेक्ट करें।</string>
     <string name="banking_repair_needed">बैंक कनेक्शन सुधारना ज़रूरी है।</string>

@@ -12,6 +12,7 @@
     <string name="conversation_reset_unsupported">La réinitialisation de l’utilisation est indisponible pour ce compte.</string>
     <string name="conversation_reset_credits_unknown">Le solde de crédits de réinitialisation est indisponible.</string>
     <string name="conversation_reset_no_credit">Aucun crédit de réinitialisation disponible.</string>
+    <string name="conversation_reset_applying">Réinitialisation de l’utilisation de Codex…</string>
     <string name="conversation_reset_done">Utilisation de Codex réinitialisée</string>
     <string name="conversation_reset_nothing">Aucune utilisation à réinitialiser.</string>
     <string name="conversation_reset_already_redeemed">Cette demande de réinitialisation a déjà été utilisée.</string>

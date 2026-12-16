@@ -156,7 +156,7 @@
     <string name="conversation_action_checking">Memeriksa permintaan…</string>
     <string name="conversation_action_check_failed">Permintaan ini tidak dapat diperiksa.</string>
     <string name="chat_remote_approving">Memberikan akses…</string>
-    <string name="chat_remote_approval_failed">Tidak dapat terhubung ke Okou.</string>
+    <string name="chat_remote_approval_failed">Tidak dapat mengizinkan akses.</string>
     <string name="chat_remote_allowed">Akses diizinkan</string>
     <string name="conversation_action_access_sending_followup">Akses diizinkan. Mengirim pesan tindak lanjut…</string>
     <string name="conversation_action_access_followup_failed">Akses diizinkan. Pesan tindak lanjut tidak dapat dikirim.</string>
@@ -182,6 +182,8 @@
     <string name="banking_connect_start_failed">Tidak dapat memulai koneksi bank. Coba lagi.</string>
     <string name="banking_revoke_failed">Tidak dapat mencabut akses perbankan. Coba lagi.</string>
     <string name="banking_read_failed">Akses bank tidak dapat dimuat.</string>
+    <string name="banking_connecting">Memulai koneksi bank…</string>
+    <string name="banking_revoking">Mencabut akses perbankan…</string>
     <string name="banking_pending">Menunggu koneksi bank…</string>
     <string name="banking_connect_failed">Koneksi bank gagal. Hubungkan kembali.</string>
     <string name="banking_repair_needed">Koneksi bank perlu diperbaiki.</string>

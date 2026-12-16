@@ -9,6 +9,7 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
@@ -286,11 +287,12 @@ internal fun ConversationCodeCard(
                     }
                 }
             }
+            val reducedMotion = rememberReducedMotion()
             val retainSource = { if (diagram == null) sourceExpansion?.value = true }
             Column(
                 // Start measuring the animation with the diagram's source padding. Even
                 // snap() otherwise reuses the unpadded loading height for one frame.
-                if (diagram != null)
+                if (diagram != null && !reducedMotion)
                     Modifier.animateContentSize(
                         animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
                     )

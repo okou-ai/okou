@@ -13,6 +13,7 @@
     <string name="recovery_billing">Okou 积分</string>
     <string name="recovery_no_credit">上次重置时没有可用额度。</string>
     <string name="recovery_submitted">继续请求已接受，等待会话历史确认。</string>
+    <string name="recovery_reset_newer_message">用量已重置。已发送的消息会正常继续。</string>
     <string name="recovery_failed">恢复未完成，请先核实原操作再重试。</string>
     <string name="recovery_credits">可用重置次数</string>
     <string name="recovery_account">模型账号</string>
