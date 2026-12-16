@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.28.0](https://github.com/okou-ai/okou/compare/desktop-v1.27.0...desktop-v1.28.0) (2026-12-16)
+
+
+### Features
+
+* show computer versions and let owners update desktop and node remotely ([#56966](https://github.com/okou-ai/okou/issues/56966)) ([b47d563](https://github.com/okou-ai/okou/commit/b47d56344deaba10c628d6d98b5587774a315afa))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.27.0](https://github.com/okou-ai/okou/compare/desktop-v1.26.2...desktop-v1.27.0) (2026-12-16)
 
 

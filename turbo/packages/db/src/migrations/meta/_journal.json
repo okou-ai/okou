@@ -4877,8 +4877,15 @@
     {
       "idx": 1775,
       "version": "7",
-      "when": 1797409568828,
-      "tag": "1775_invitation_observer_lookup",
+      "when": 1797408834793,
+      "tag": "1775_chat_events_autovacuum",
+      "breakpoints": true
+    },
+    {
+      "idx": 1776,
+      "version": "7",
+      "when": 1797410085868,
+      "tag": "1776_invitation_observer_lookup",
       "breakpoints": true
     }
   ]

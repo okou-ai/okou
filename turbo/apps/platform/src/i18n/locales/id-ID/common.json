@@ -1075,7 +1075,8 @@
     },
     "sidebar": {
       "description": "Lebih banyak kredit dan komputer cloud",
-      "getPlan": "Dapatkan {{plan}}"
+      "getPlan": "Dapatkan {{plan}}",
+      "topUpFrom": "Isi saldo mulai {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Isi ulang otomatis diperbarui",

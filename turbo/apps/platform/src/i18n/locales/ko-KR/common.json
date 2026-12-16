@@ -1075,7 +1075,8 @@
     },
     "sidebar": {
       "description": "더 많은 크레딧과 클라우드 컴퓨터",
-      "getPlan": "{{plan}} 받기"
+      "getPlan": "{{plan}} 받기",
+      "topUpFrom": "{{amount}}부터 충전"
     },
     "toasts": {
       "autoRechargeUpdated": "자동 충전이 업데이트되었습니다",

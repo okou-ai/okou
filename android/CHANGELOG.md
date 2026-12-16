@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.154.0](https://github.com/okou-ai/okou/compare/android-v0.153.2...android-v0.154.0) (2026-12-16)
+
+
+### Features
+
+* **presentation:** refresh precision-minimal, bold-signal, and editorial-luxury preview assets ([#56999](https://github.com/okou-ai/okou/issues/56999)) ([fba4652](https://github.com/okou-ai/okou/commit/fba465251be24d2ae65a63cdbb0b279b245e2e55))
+* show computer versions and let owners update desktop and node remotely ([#56966](https://github.com/okou-ai/okou/issues/56966)) ([b47d563](https://github.com/okou-ai/okou/commit/b47d56344deaba10c628d6d98b5587774a315afa))
+
+
+### Refactoring
+
+* **android:** align preview components with design principles and deduplicate shared helpers ([#56994](https://github.com/okou-ai/okou/issues/56994)) ([3d8f7a7](https://github.com/okou-ai/okou/commit/3d8f7a70b4c0caf9d85a9eeca3322c6e1162c0d0))
+* **android:** replace shrink-card back motion with horizontal slide and retain exiting chrome ([#56984](https://github.com/okou-ai/okou/issues/56984)) ([be2f556](https://github.com/okou-ai/okou/commit/be2f55651b638472712362d067a7ea883c0932c3))
+
 ## [0.153.2](https://github.com/okou-ai/okou/compare/android-v0.153.1...android-v0.153.2) (2026-12-16)
 
 

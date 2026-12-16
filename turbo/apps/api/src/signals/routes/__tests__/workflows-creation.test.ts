@@ -121,3 +121,46 @@ test("workflows-creation-002 publishes one readable Workflow for duplicate creat
 
   expect(read.body.fileContents).toStrictEqual(files);
 });
+
+test("owned summaries paginate without returning instructions or other members' workflows", async () => {
+  const org = `org_${randomUUID()}`;
+  const mock = createRouteMocks(context);
+  mock.clerk.session(`user_${randomUUID()}`, org);
+  installWorkflowVolumeS3Fixture(context);
+  const client = app(workflowsCollectionContract);
+  const name = workflowName();
+  await accept(create(name, { files: [...files] }), [201]);
+  await accept(create(name + "-two", { files: [...files] }), [201]);
+  const first = await accept(
+    client.ownedSummaries({ headers, query: { q: name, limit: "1" } }),
+    [200],
+  );
+  expect(first.body.items).toHaveLength(1);
+  const cursor = first.body.nextCursor;
+  if (!cursor) {
+    throw new Error("Missing next page");
+  }
+  const next = await accept(
+    client.ownedSummaries({ headers, query: { q: name, cursor } }),
+    [200],
+  );
+  expect(next.body.items).toHaveLength(1);
+  expect(next.body.items[0]?.id).not.toBe(cursor);
+  const detail = await accept(
+    client.ownedSummaries({ headers, query: { id: cursor } }),
+    [200],
+  );
+  expect(Object.keys(detail.body.items[0] ?? {}).sort()).toStrictEqual([
+    "description",
+    "hasRecap",
+    "id",
+    "recap",
+    "title",
+    "updatedAt",
+  ]);
+  mock.clerk.session(`user_${randomUUID()}`, org);
+  await accept(
+    client.ownedSummaries({ headers, query: { id: cursor } }),
+    [404],
+  );
+});

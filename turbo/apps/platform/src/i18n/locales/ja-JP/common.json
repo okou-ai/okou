@@ -1075,7 +1075,8 @@
     },
     "sidebar": {
       "description": "クレジットとクラウドコンピューターを増やす",
-      "getPlan": "{{plan}} を取得"
+      "getPlan": "{{plan}} を取得",
+      "topUpFrom": "{{amount}} からチャージ"
     },
     "toasts": {
       "autoRechargeUpdated": "オートリチャージが更新されました",

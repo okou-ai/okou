@@ -1090,7 +1090,8 @@
     },
     "sidebar": {
       "description": "Più crediti e computer cloud",
-      "getPlan": "Ottieni {{plan}}"
+      "getPlan": "Ottieni {{plan}}",
+      "topUpFrom": "Ricarica da {{amount}}"
     },
     "toasts": {
       "autoRechargeUpdated": "Ricarica automatica aggiornata",

@@ -74,7 +74,7 @@ type DowngradeTargetTier = "limited-free-1" | "pro";
 export type CreditCheckoutSelection =
   | { readonly credits: number; readonly customAmount?: false }
   | { readonly credits: number; readonly customAmount: true };
-type CreditPurchaseOrigin = "billing" | "chat";
+type CreditPurchaseOrigin = "billing" | "chat" | "sidebar" | "pwa_me";
 type ConcurrencyPurchaseOrigin = "billing" | "queue";
 export type ConcurrencyChangeMode = "quantity" | "cancel";
 
@@ -1385,10 +1385,15 @@ export const startCreditCheckout$ = command(
   ) => {
     const entry = get(billingEntryAttribution$);
     if (origin !== "billing" || entry?.entry_point !== "credit_balance") {
-      set(
-        recordBillingEntry$,
-        origin === "chat" ? "chat_credits" : "billing_credits",
-      );
+      const creditEntryPoint =
+        origin === "chat"
+          ? "chat_credits"
+          : origin === "sidebar"
+            ? "sidebar_credits"
+            : origin === "pwa_me"
+              ? "pwa_me_credits"
+              : "billing_credits";
+      set(recordBillingEntry$, creditEntryPoint);
     }
     const attribution = set(billingCheckoutAttribution$, "credits");
     const { successUrl, cancelUrl } = buildStripeCheckoutUrls(
