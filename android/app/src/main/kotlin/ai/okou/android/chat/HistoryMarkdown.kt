@@ -1636,7 +1636,7 @@ private fun Node.historyMarkdownBlock(
                 htmlPreview &&
                 info?.trim() == "html-preview" &&
                 (closingFenceLength != null || requireUrlTerminator) &&
-                (literal.isNotEmpty() || closingFenceLength == null)
+                (literal.isNotBlank() || closingFenceLength == null)
         ) {
             val source =
                 reply.lineEndings?.let { conversationCodeSource(it.value) }

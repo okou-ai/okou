@@ -187,9 +187,9 @@ vertical scrolling nor horizontal paging is in progress, while keeping matching
 placeholder or cached height geometry on passive neighbor pages and Back
 underlays. Retain measured heights across overlay returns, pager eviction and
 document revisits at the same revision, width, scale and theme ink. Keep
-unclosed fences, ordinary `html` blocks, unsent local Markdown drafts, disabled
-previews and unavailable or failed previews readable as standard code cards,
-falling back immediately when the switch turns off.
+unclosed fences, ordinary `html` blocks, local draft and mail attachment
+previews, disabled previews and unavailable or failed previews readable as
+standard code cards, falling back immediately when the switch turns off.
 
 Browse inline images and videos together in document order, excluding
 media with an active outer link. Full Code, Mermaid diagrams, inline media

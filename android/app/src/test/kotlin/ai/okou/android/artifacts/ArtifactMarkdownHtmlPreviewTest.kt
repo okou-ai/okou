@@ -111,6 +111,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                 .trimIndent()
         val (preview, document) = markdownPreview("report-1", source)
         assertTrue(document.hasHtmlPreviews)
+        assertFalse(ArtifactMarkdownDocument("```html-preview\n   \n```").hasHtmlPreviews)
         val enabled = mutableStateOf(true)
         val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
         compose.setContent {
