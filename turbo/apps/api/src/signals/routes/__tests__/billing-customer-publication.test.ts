@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingPortalRoutes } from "../billing-portal";
@@ -95,6 +95,7 @@ async function stripePortal(
     fresh?: boolean;
     outage?: boolean;
     existingOrgId?: string;
+    customerMetadata?: Record<string, string>;
     ambiguous?: boolean;
     lookupOutage?: boolean;
   } = {},
@@ -120,10 +121,21 @@ async function stripePortal(
         );
       }
       const data = options.existingOrgId
-        ? [{ id: customerId, metadata: { orgId: options.existingOrgId } }]
+        ? [
+            {
+              id: customerId,
+              metadata: {
+                orgId: options.existingOrgId,
+                ...options.customerMetadata,
+              },
+            },
+          ]
         : [];
       return HttpResponse.json({
-        data: options.ambiguous ? [...data, ...data] : data,
+        data:
+          options.ambiguous && data[0]
+            ? [data[0], { ...data[0], id: stripeCustomerId() }]
+            : data,
         has_more: false,
       });
     }),
@@ -200,6 +212,23 @@ describe("billing customer publication", () => {
     await expect(readStatus()).resolves.toMatchObject({
       tier: "limited-free-1",
     });
+  });
+
+  it("billing-customer-publication-009 recovers only the customer routed to the current preview job", async () => {
+    const { admin, openPortal } = setup();
+    const jobRef = "pr-56916";
+    mockEnv("ENV", "preview");
+    mockOptionalEnv("OKOU_PREVIEW_JOB_REF", jobRef);
+    const { customerId, customers, sessions, lookups } = await stripePortal({
+      existingOrgId: admin.orgId,
+      customerMetadata: { vm0_environment: "preview", job_ref: jobRef },
+    });
+    await openPortal();
+    expect(lookups).toStrictEqual([
+      `metadata['orgId']:'${admin.orgId}' AND metadata['vm0_environment']:'preview' AND metadata['job_ref']:'${jobRef}'`,
+    ]);
+    expect(sessions[0]?.customer).toBe(customerId);
+    expect(customers).toStrictEqual([]);
   });
 
   it.each(["ambiguous", "lookupOutage"] as const)(
