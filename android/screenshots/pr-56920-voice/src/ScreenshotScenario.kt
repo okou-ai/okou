@@ -12,6 +12,8 @@ import android.graphics.Point
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
@@ -20,6 +22,7 @@ import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import java.nio.file.Files
@@ -27,6 +30,10 @@ import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.model.MultipleFailureException
@@ -48,7 +55,20 @@ class ScreenshotScenario {
             Files.createTempDirectory(app.cacheDir.toPath(), "composer-drafts-").toFile()
         val journal = ComposerJournalStore(app, directory)
         val fixture = ComposerApiFixture()
-        // Replace only the storage boundary. Capture, gestures, journal and draft HTTP are real.
+        // The emulator is silent. Use deterministic service responses and a private storage
+        // fixture.
+        val originalResponse = fixture.chats.commandResponse
+        fun json(text: String) =
+            MockResponse().setHeader("Content-Type", "application/json").setBody(text)
+        fixture.chats.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/voice-io/quota" -> json("""{"allowed":true,"count":0,"limit":null}""")
+                "/api/voice-io/transcribe/segment" ->
+                    json("""{"transcript":"summarize my notes","language":"en"}""")
+                "/api/voice-io/polish/segments" -> json("""{"text":"Summarize my notes"}""")
+                else -> originalResponse(request)
+            }
+        }
         app.chatService = fixture.service
         app.composerService =
             object : ChatComposerService by fixture.service {
@@ -102,7 +122,7 @@ class ScreenshotScenario {
             device.waitForIdle()
             ScreenshotCapture.capture("empty.png")
             val origin = mic().visibleCenter
-            val started = SystemClock.uptimeMillis()
+            var started = SystemClock.uptimeMillis()
             fun inject(action: Int, point: Point) {
                 val event =
                     MotionEvent.obtain(
@@ -146,12 +166,65 @@ class ScreenshotScenario {
             nav.await(desc(R.string.voice_stop))
             ScreenshotCapture.capture("tap.png")
             nav.await(desc(R.string.voice_stop)).click()
-            nav.await(desc(R.string.voice_delete)) { it.isEnabled }.click()
-            nav.await(editText).text = "Summarize my notes"
+            nav.await(desc(R.string.voice_text)) { it.isEnabled }.click()
+            nav.await(editText) { it.text == "Summarize my notes" }
             nav.await(desc(R.string.composer_send)) { it.isEnabled }
             check(!device.hasObject(desc(R.string.voice_record)))
             check(fixture.inputs.isEmpty())
             ScreenshotCapture.capture("typed.png")
+            nav.await(editText).text = ""
+            nav.await(editText).click()
+            fun await(condition: () -> Boolean) {
+                check(
+                    device.wait(
+                        object : Condition<UiDevice, Boolean> {
+                            override fun apply(device: UiDevice) = condition()
+                        },
+                        10_000,
+                    ),
+                )
+            }
+            await {
+                var visible = false
+                checkNotNull(scenario).onActivity {
+                    visible =
+                        ViewCompat.getRootWindowInsets(it.window.decorView)
+                            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                }
+                visible
+            }
+            device.waitForIdle()
+            val elevated = mic().visibleCenter
+            check(elevated.y < origin.y)
+            started = SystemClock.uptimeMillis()
+            inject(MotionEvent.ACTION_DOWN, elevated)
+            var release = elevated
+            try {
+                nav.await(label(R.string.voice_release_draft))
+                val bubble = nav.await(label(R.string.composer_send)).visibleCenter
+                inject(MotionEvent.ACTION_MOVE, bubble)
+                nav.await(label(R.string.voice_release_send))
+                ScreenshotCapture.capture("keyboard.png")
+                release = bubble
+            } finally {
+                inject(MotionEvent.ACTION_UP, release)
+            }
+            await { fixture.inputs.isNotEmpty() }
+            val part =
+                fixture.inputs.values
+                    .single()
+                    .getValue("userMessage")
+                    .jsonObject
+                    .getValue("parts")
+                    .jsonArray
+                    .single()
+                    .jsonObject
+            check(part.getValue("type").jsonPrimitive.content == "voice")
+            check(part.getValue("clips").jsonArray.size == 1)
+            nav.await(desc(R.string.voice_play))
+            nav.await(desc(R.string.voice_record)) { it.isEnabled }
+            check(!device.hasObject(desc(R.string.voice_delete)))
+            ScreenshotCapture.capture("sent.png")
         } catch (error: Throwable) {
             failures += error
             try {

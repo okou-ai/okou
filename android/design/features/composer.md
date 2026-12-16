@@ -92,7 +92,10 @@ with the error color in the final ten seconds. Use actual microphone levels.
 
 A system long press opens a full-window recording surface. Keep the mic at
 the touch origin. Place two large circular targets within a thumb sweep,
-To text towards the centre and Send above. Highlight and provide haptic
+To text towards the centre and Send above. When a landscape keyboard leaves
+too little space above the mic, place both targets towards the centre.
+Keep the mic touch area neutral. Match hit testing to the actual on-screen
+circles even when system bars inset the overlay. Highlight and provide haptic
 feedback on crossing without moving either target. Show the current release
 action outside the finger. There is no lock or cancel bubble.
 

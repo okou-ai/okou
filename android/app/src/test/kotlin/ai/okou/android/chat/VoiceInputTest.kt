@@ -98,6 +98,37 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun changingTheDestinationWhileRecordingDisarmsTheRelease() = check { service, _, create ->
+        service.enableAttachments()
+        val model = create(false, identity)
+        val target = ComposerTarget()
+        model.open(target)
+        runCurrent()
+        val recording = CompletableDeferred<VoiceResult>()
+        val voice =
+            VoiceInput(
+                ComposerTextController(JournalEditor(TextFieldState()), model, target),
+                model.uiState.value.draftKey(target),
+                Speech(null),
+                null,
+                record = { recording.await() },
+            ) {
+                error("A changed destination requires a fresh send")
+            }
+        voice.start(true)
+        runCurrent()
+        val destination = DraftSendDestination(projectName = "New project")
+        model.selectDestination(target, destination)
+        recording.complete(VoiceResult(wave, VoiceAction.Send))
+        val ready = model.uiState.first { it.attachments(target).singleOrNull()?.reference != null }
+        advanceUntilIdle()
+        assertEquals(destination, ready.entry(target).sendDestination)
+        assertTrue(ready.canSend(target))
+        assertFalse(voice.busy)
+        assertTrue(service.firstInputs.isEmpty())
+    }
+
+    @Test
     fun silenceKeepsOriginalAudioAndTextWithoutDispatch() = check { service, _, create ->
         service.enableAttachments()
         val model = create(false, identity)

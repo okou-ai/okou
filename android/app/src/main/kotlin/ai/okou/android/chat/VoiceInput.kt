@@ -31,10 +31,11 @@ internal class VoiceCapture(val holding: Boolean) {
     }
 }
 
-private data class DictationTarget(
+private data class VoiceEditorSnapshot(
     val text: String,
     val selection: TextRange,
     val mentions: List<ComposerInlineMention>,
+    val destination: DraftSendDestination?,
 )
 
 /** Scoped to one live editor. A pending slide-to-send intent is never persisted. */
@@ -71,13 +72,15 @@ internal class VoiceInput(
         pending?.cancel()
     }
 
-    private fun snapshot(): DictationTarget {
+    private fun snapshot(): VoiceEditorSnapshot {
         editor.synchronize()
-        val mentions = model.uiState.value.mentions(target)
-        return DictationTarget(
+        val state = model.uiState.value
+        val mentions = state.mentions(target)
+        return VoiceEditorSnapshot(
             editor.editor.text,
             snapMentionSelection(editor.editor.selection, null, mentions),
             mentions,
+            state.entry(target).sendDestination,
         )
     }
 
@@ -130,35 +133,38 @@ internal class VoiceInput(
         return key
     }
 
-    private fun sendAfterUpload(key: String, input: DictationTarget) {
-        val destination = model.uiState.value.entry(target).sendDestination
+    private fun sendAfterUpload(key: String, input: VoiceEditorSnapshot) {
+        // A single emission can contain both upload completion and a newer draft. Check
+        // the same invariants while waiting and again before handing off to the composer.
+        fun ComposerState.pendingClip(): DraftChatAttachment? {
+            val entry = entry(target)
+            if (
+                draftKey(target) != draftKey ||
+                    entry.sendDestination != input.destination ||
+                    entry.text.isNotEmpty() ||
+                    mentions(target).isNotEmpty()
+            )
+                return null
+            return attachments(target).singleOrNull()?.takeIf {
+                it.key == key && it.failure == null
+            }
+        }
         sending = true
         pending =
             model.viewModelScope.launch {
                 try {
                     val state =
                         model.uiState.first { state ->
-                            val clip = state.attachments(target).singleOrNull()
-                            state.draftKey(target) != draftKey ||
-                                clip?.key != key ||
-                                clip.reference != null ||
-                                clip.failure != null ||
-                                state.entry(target).sendDestination != destination ||
-                                state.entry(target).text.isNotEmpty() ||
-                                state.mentions(target).isNotEmpty()
+                            val clip = state.pendingClip()
+                            clip == null || clip.reference != null
                         }
-                    val clip = state.attachments(target).singleOrNull()
                     sending = false
                     if (
-                        state.draftKey(target) == draftKey &&
-                            clip?.key == key &&
-                            clip.reference != null &&
-                            state.entry(target).sendDestination == destination &&
+                        state.pendingClip()?.reference != null &&
                             input.text.isEmpty() &&
                             input.mentions.isEmpty() &&
                             snapshot() == input &&
-                            state.canSend(target) &&
-                            state.attachmentSkip(target) == null
+                            state.canSend(target)
                     ) {
                         val _ = send()
                     }
@@ -172,7 +178,11 @@ internal class VoiceInput(
         if (!busy && editor.editingEnabled) dictate(snapshot(), null, clip)
     }
 
-    private fun dictate(input: DictationTarget, recording: ByteArray?, clip: DraftChatAttachment?) {
+    private fun dictate(
+        input: VoiceEditorSnapshot,
+        recording: ByteArray?,
+        clip: DraftChatAttachment?,
+    ) {
         playback?.active = null
         error = 0
         converting = true

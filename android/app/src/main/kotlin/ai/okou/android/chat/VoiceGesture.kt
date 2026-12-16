@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,12 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -65,6 +67,8 @@ import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 
 internal data class VoiceTargets(val text: Offset, val send: Offset, val radius: Float) {
+    fun onScreen(popup: Offset) = copy(text = text + popup, send = send + popup)
+
     fun hit(position: Offset) =
         when {
             (position - send).getDistance() <= radius -> VoiceAction.Send
@@ -73,12 +77,21 @@ internal data class VoiceTargets(val text: Offset, val send: Offset, val radius:
         }
 }
 
-/** All positions use the same window coordinates, including the final pointer-up sample. */
+/** Place both targets in the recording surface, leaving the entire mic touch area neutral. */
 internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceTargets {
     // The mic can sit just above the IME. Preserve room for the timer above the Send target.
     val reachRatio = 2.55f
     val aboveMic = ((origin.y - 116f * density) / (1f + reachRatio)).coerceAtLeast(40f * density)
-    val radius = minOf(52f * density, size.width / 5f, size.height / 6f, aboveMic)
+    val short = origin.y < 238f * density
+    val radius =
+        if (short) {
+            val room = maxOf(origin.x, size.width - origin.x)
+            minOf(
+                40f * density,
+                size.height * .45f,
+                ((room - 44f * density) / 4).coerceAtLeast(24f * density),
+            )
+        } else minOf(52f * density, size.width / 5f, size.height / 6f, aboveMic)
     val inset = radius + 4f * density
     val direction = if (origin.x >= size.width / 2f) -1 else 1
     val reach = radius * reachRatio
@@ -87,6 +100,12 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
             (origin.x + direction * dx).coerceIn(inset, maxOf(inset, size.width - inset)),
             (origin.y - dy).coerceIn(inset, maxOf(inset, size.height - inset)),
         )
+    if (short) {
+        // With a landscape IME the mic can be almost at the top. Clamping Send above it
+        // would put the release target under a stationary thumb.
+        val near = radius + 32f * density
+        return VoiceTargets(center(near + 2 * radius + 8f * density, 0f), center(near, 0f), radius)
+    }
     return VoiceTargets(center(reach, radius * .44f), center(radius * .44f, reach), radius)
 }
 
@@ -111,7 +130,7 @@ internal fun VoiceMicButton(
             modifier
                 .semantics { contentDescription = label }
                 .onGloballyPositioned {
-                    corner = it.positionInWindow()
+                    corner = it.positionOnScreen()
                     center = corner + Offset(it.size.width / 2f, it.size.height / 2f)
                 }
                 .pointerInput(enabled) {
@@ -120,6 +139,7 @@ internal fun VoiceMicButton(
                         // Start on Main after the icon button has seen this down. Starting on
                         // Initial would feed its consumed down back to the long-press detector.
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val start = corner + down.position
                         awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                         latestRequest(true)
                         val session = currentCapture()?.takeIf { it.holding }
@@ -134,9 +154,14 @@ internal fun VoiceMicButton(
                                 pointer.consume()
                                 if (cancelled) break
                                 if (session != null && session === currentCapture()) {
+                                    val position = corner + pointer.position
                                     val hit =
-                                        session.targets?.hit(corner + pointer.position)
-                                            ?: VoiceAction.Draft
+                                        if (
+                                            (position - start).getDistance() <=
+                                                viewConfiguration.touchSlop
+                                        )
+                                            VoiceAction.Draft
+                                        else session.targets?.hit(position) ?: VoiceAction.Draft
                                     if (hit != session.action) {
                                         session.action = hit
                                         haptic.performHapticFeedback(
@@ -172,7 +197,7 @@ private object VoiceWindowPosition : PopupPositionProvider {
 }
 
 @Composable
-internal fun VoiceOverlay(capture: VoiceCapture, origin: Offset) {
+internal fun VoiceOverlay(capture: VoiceCapture, micOnScreen: Offset) {
     // Keep input focus and the gesture stream on the original mic through the entire hold.
     Popup(
         popupPositionProvider = VoiceWindowPosition,
@@ -184,22 +209,45 @@ internal fun VoiceOverlay(capture: VoiceCapture, origin: Offset) {
             ),
     ) {
         val colors = MaterialTheme.colorScheme
-        BoxWithConstraints(Modifier.fillMaxSize().background(colors.surface.copy(alpha = .98f))) {
+        // The platform can inset the popup below system bars independently of the activity.
+        var popup by remember { mutableStateOf(Offset.Unspecified) }
+        BoxWithConstraints(
+            Modifier.fillMaxSize().background(colors.surface).onGloballyPositioned {
+                popup = it.positionOnScreen()
+            },
+        ) {
+            if (!popup.isSpecified || !micOnScreen.isSpecified) return@BoxWithConstraints
+            val origin = micOnScreen - popup
             val density = LocalDensity.current
             val size = IntSize(constraints.maxWidth, constraints.maxHeight)
             val targets = voiceTargets(origin, size, density.density)
-            SideEffect { capture.targets = targets }
+            SideEffect { capture.targets = targets.onScreen(popup) }
             val available = with(density) { (targets.send.y - targets.radius).toDp() }
             val compact = available < 244.dp * density.fontScale
+            val beside = available < 96.dp
+            val feedback =
+                if (beside) {
+                    val rightHand = origin.x >= size.width / 2f
+                    val reserved =
+                        with(density) {
+                            ((if (rightHand) size.width - targets.text.x else targets.text.x) +
+                                    targets.radius)
+                                .toDp()
+                        }
+                    Modifier.fillMaxSize()
+                        .absolutePadding(
+                            left = if (rightHand) 0.dp else reserved,
+                            right = if (rightHand) reserved else 0.dp,
+                        )
+                } else Modifier.fillMaxWidth().height(available)
             Column(
-                Modifier.fillMaxWidth()
-                    .height(available.coerceAtLeast(0.dp))
+                feedback
                     .windowInsetsPadding(
                         WindowInsets.safeDrawing.only(
                             WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
                         ),
                     )
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = if (beside) 4.dp else 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement =
                     Arrangement.spacedBy(if (compact) 6.dp else 16.dp, Alignment.CenterVertically),

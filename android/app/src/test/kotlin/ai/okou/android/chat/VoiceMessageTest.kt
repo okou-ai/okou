@@ -121,6 +121,25 @@ class VoiceMessageTest {
     }
 
     @Test
+    fun shortLandscapeWindowNeverPutsSendUnderTheFinger() {
+        val inset = Offset(16f, 24f)
+        for (edge in listOf(32f, 608f)) {
+            val origin = Offset(edge, 40f)
+            val local = voiceTargets(origin, IntSize(640, 100), 1f)
+            val targets = local.onScreen(inset)
+            assertTrue((targets.text - targets.send).getDistance() > 2 * targets.radius)
+            for (dx in listOf(-24f, 0f, 24f)) {
+                for (dy in listOf(-24f, 0f, 24f)) {
+                    assertEquals(VoiceAction.Draft, targets.hit(inset + origin + Offset(dx, dy)))
+                }
+            }
+            assertEquals(VoiceAction.Send, targets.hit(inset + local.send))
+            assertEquals(VoiceAction.Text, targets.hit(inset + local.text))
+            assertEquals(VoiceAction.Draft, targets.hit(local.send - Offset(0f, 30f)))
+        }
+    }
+
+    @Test
     fun waveLimitsAndLittleEndianSegmentPreserveSelection() {
         val wave = encodeVoiceWav(shortArrayOf(0, -1234, 32767, 1), 3)
         val data = ByteBuffer.wrap(wave).order(ByteOrder.LITTLE_ENDIAN)
