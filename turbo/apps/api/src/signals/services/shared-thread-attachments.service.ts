@@ -13,7 +13,7 @@ import {
   sanitizeArtifactFilename,
 } from "../../lib/file-url";
 import type { PrivateArtifactRecord } from "./private-artifact-storage.service";
-import { resolveUploadedArtifact$ } from "./uploaded-artifact.service";
+import { resolveStoredUpload$ } from "./uploaded-artifact.service";
 import { copyPublicArtifactObject$ } from "../external/s3";
 
 export interface SharedThreadAttachmentCopy {
@@ -31,18 +31,20 @@ const prepareSharedThreadAttachment$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly shareId: string;
+      readonly records: ReadonlyMap<string, PrivateArtifactRecord>;
       readonly part: Extract<UserMessagePart, { type: "file" }>;
     },
     signal: AbortSignal,
   ): Promise<SharedThreadAttachmentCopy> => {
     const fileId = args.part.annotatedFileId ?? args.part.fileId;
     const resolved = await set(
-      resolveUploadedArtifact$,
+      resolveStoredUpload$,
       {
         id: fileId,
         userId: args.userId,
         orgId: args.orgId,
       },
+      args.records.get(fileId.toLowerCase()) ?? null,
       signal,
     );
     signal.throwIfAborted();
@@ -80,6 +82,7 @@ export const prepareSharedThreadMessageAttachments$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly shareId: string;
+      readonly records: ReadonlyMap<string, PrivateArtifactRecord>;
       readonly document: UserMessageDocument | null;
       readonly copies: Map<string, SharedThreadAttachmentCopy>;
     },

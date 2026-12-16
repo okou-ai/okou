@@ -660,6 +660,53 @@ describe("artifact favorites page batching", () => {
     );
     expect(getSignedGetKeys()).toHaveLength(1);
     expect(getSignedGetKeys()[0]).toContain(missingObj.fileId);
+
+    // A viewer in another workspace should receive the edited bytes, even
+    // alongside a different public file whose access has since been revoked.
+    const viewer = bdd.user();
+    mockDirectory([owner, viewer]);
+    for (const { artifactId } of [versionedDoc, missingObj]) {
+      await accept(
+        api(owner)(artifactAccessContract).updateVisibility({
+          headers,
+          params: { artifactId },
+          body: { visibility: "public" },
+        }),
+        [200],
+      );
+      await accept(
+        api(viewer)(artifactFavoritesContract).create({
+          headers,
+          body: { artifactId },
+        }),
+        [200],
+      );
+    }
+    await accept(
+      api(owner)(artifactAccessContract).updateVisibility({
+        headers,
+        params: { artifactId: missingObj.artifactId },
+        body: { visibility: "private" },
+      }),
+      [200],
+    );
+    const shared = await accept(
+      api(viewer)(artifactFavoritesContract).list({ headers, query: {} }),
+      [200],
+    );
+    const visible = shared.body.favorites.find((row) => {
+      return row.artifactId === versionedDoc.artifactId;
+    });
+    const revoked = shared.body.favorites.find((row) => {
+      return row.artifactId === missingObj.artifactId;
+    });
+    expect(revoked?.artifact).toBeNull();
+    const url = visible?.artifact?.sourceUrl;
+    if (!url) {
+      throw new Error("Missing shared revision");
+    }
+    const content = await fetch(url);
+    await expect(content.text()).resolves.toBe(updatedBytes);
   });
 
   it("preserves non-owner redaction, share revocation, cross-org isolation, and empty-page cursors", async () => {

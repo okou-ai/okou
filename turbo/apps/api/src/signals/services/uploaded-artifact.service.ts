@@ -23,6 +23,7 @@ import {
 import {
   allocatePrivateArtifact$,
   completePrivateArtifact$,
+  type PrivateArtifactRecord,
   privateArtifactRecord$,
   resolvePrivateArtifactUrl$,
 } from "./private-artifact-storage.service";
@@ -240,11 +241,26 @@ export const uploadedArtifactPreviewImageUrl$ = command(
 );
 
 export const resolveUploadedArtifact$ = command(
-  async ({ get, set }, args: UploadedArtifactIdentity, signal: AbortSignal) => {
+  async ({ set }, args: UploadedArtifactIdentity, signal: AbortSignal) => {
     const record = await set(privateArtifactRecord$, args.id, signal);
+    return set(resolveStoredUpload$, args, record, signal);
+  },
+);
+
+export const resolveStoredUpload$ = command(
+  async (
+    { get, set },
+    args: UploadedArtifactIdentity,
+    record: PrivateArtifactRecord | null,
+    signal: AbortSignal,
+  ) => {
     if (record) {
       // A private ID must pass ownership checks before any storage access.
-      if (record.userId !== args.userId || record.orgId !== args.orgId) {
+      if (
+        record.id !== args.id.toLowerCase() ||
+        record.userId !== args.userId ||
+        record.orgId !== args.orgId
+      ) {
         return null;
       }
       const head = await get(s3ObjectHead(record.bucket, record.key));
