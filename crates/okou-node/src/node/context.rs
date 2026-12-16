@@ -220,8 +220,12 @@ impl NodeContext {
         self.goaway.send_replace(Some(reason.to_string()));
     }
 
+    pub fn active_sessions(&self) -> usize {
+        self.goaway.receiver_count()
+    }
+
     pub fn has_active_sessions(&self) -> bool {
-        self.goaway.receiver_count() > 0
+        self.active_sessions() > 0
     }
 
     pub fn shutdown(&self) {

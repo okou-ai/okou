@@ -83,6 +83,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+// v2 requests name an operation in target. A service ticket instead
+// advertises one target, and each stream selects an operation within it.
+function streamRoute(services: readonly string[], target: string) {
+  const [service] = services;
+  if (
+    services.length !== 1 ||
+    (service !== "svc:control" && service !== "svc:network")
+  )
+    return { target };
+  if (target.startsWith("tcp://"))
+    return {
+      target: service,
+      operation: "tcp",
+      address: target.slice("tcp://".length),
+    };
+  const operation =
+    target === "svc:screen" ? "desktop" : target.replace(/^svc:/, "");
+  return { target: service, operation };
+}
+
 function parseWelcome(
   value: Record<string, unknown>,
 ): NodeTunnelWelcome | null {
@@ -276,7 +296,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     try {
       signal?.throwIfAborted();
       await channel.sendHeader({
-        target,
+        ...streamRoute(this.welcome.services, target),
         pairId: options.pairId,
         ...definedLabels(options),
       });

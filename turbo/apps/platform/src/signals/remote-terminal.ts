@@ -73,7 +73,9 @@ const openTerminal$ = command(
         { showErrorToast: false },
       ));
     signal.throwIfAborted();
-    if (response.status !== 200) return response;
+    if (response.status !== 200) {
+      return response;
+    }
     const opened =
       "paired" in response.body
         ? response.body.paired

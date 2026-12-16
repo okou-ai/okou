@@ -294,16 +294,18 @@ describe("Rust node ↔ TypeScript client", () => {
       sub,
       owner: true,
       scope: ["svc:control"],
-      operations: ["svc:meta", "svc:resources", "svc:terminal", "svc:screen"],
+      operations: ["meta", "resources", "terminal", "desktop"],
     });
     const control = await connectNode(signed, "web");
     const network = await connectNode(
       ticket({ scope: ["svc:network"], operations: ["tcp"] }),
     );
     const agent = await connectNode(
-      ticket({ scope: ["svc:control"], operations: ["svc:meta", "svc:exec"] }),
+      ticket({ scope: ["svc:control"], operations: ["meta", "exec"] }),
     );
     try {
+      expect(control.welcome.services).toStrictEqual(["svc:control"]);
+      expect(network.welcome.services).toStrictEqual(["svc:network"]);
       await expect(control.openStream("svc:terminal")).rejects.toMatchObject({
         code: "unauthorized",
       });
@@ -334,7 +336,7 @@ describe("Rust node ↔ TypeScript client", () => {
       await agent.reauth(
         ticket({
           scope: ["svc:control"],
-          operations: ["svc:meta", "svc:exec"],
+          operations: ["meta", "exec"],
         }),
       );
       notify("accessRevoked", "control");

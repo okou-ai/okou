@@ -130,7 +130,9 @@ public struct ChatRemoteDevices: Sendable {
       ServiceChange(service: "control", action: action, expiresIn: duration), deviceID: deviceID)
   }
 
-  public func approve(_ action: ChatRemoteDeviceApprovalAction, on device: ChatRemoteDevice) async throws {
+  public func approve(_ action: ChatRemoteDeviceApprovalAction, on device: ChatRemoteDevice)
+    async throws
+  {
     guard device.id == action.deviceID, device.permitsRequest(action) else {
       throw URLError(.noPermissionsToReadFile)
     }

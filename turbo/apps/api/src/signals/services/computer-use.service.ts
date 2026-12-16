@@ -17,7 +17,10 @@ import {
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
+import type {
+  ComputerService,
+  RemoteService,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   computerAccessAllowed,
   serviceDeadline$,
@@ -995,7 +998,7 @@ const availableCommandHosts$ = command(
 );
 
 interface NodeAccessParams {
-  readonly control?: boolean;
+  readonly service?: ComputerService;
   readonly terminal?: boolean;
   readonly orgId: string;
   readonly userId: string;
@@ -1106,24 +1109,6 @@ export const resolveGrantedNodeAccess$ = command(
       {
         ...params,
         runId: params.runId ?? undefined,
-        ...(params.control
-          ? {
-              services: [
-                ...new Set<RemoteService>([
-                  ...params.services,
-                  "exec",
-                  "fs",
-                  ...(host.userId === params.userId
-                    ? ["resources" as const]
-                    : []),
-                  ...(host.userId === params.userId &&
-                  host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY)
-                    ? ["desktop" as const]
-                    : []),
-                ]),
-              ],
-            }
-          : {}),
       },
       host.connectionGeneration,
       signal,

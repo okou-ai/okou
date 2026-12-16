@@ -42,6 +42,10 @@ pub struct OpenPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pair_id: Option<uuid::Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// Chat thread the stream works for, shown in the Desktop activity log.
     #[serde(default, skip_serializing_if = "Option::is_none")]

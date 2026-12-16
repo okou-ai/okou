@@ -117,7 +117,9 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
 
 describe("Control session ownership", () => {
   it("coalesces simultaneous opens and keeps sibling streams alive when one view closes", async () => {
-    const pool = createControlPool(() => 0);
+    const pool = createControlPool(() => {
+      return 0;
+    });
     let dials = 0;
     const open = async () => {
       dials++;
@@ -157,7 +159,9 @@ describe("Control session ownership", () => {
   });
   it("evicts failed negotiations and coalesces reauthorization without redialing", async () => {
     let time = 0;
-    const pool = createControlPool(() => time);
+    const pool = createControlPool(() => {
+      return time;
+    });
     const { signal } = new AbortController();
     await expect(
       pool.acquire(NODE_ID, signal, () => {

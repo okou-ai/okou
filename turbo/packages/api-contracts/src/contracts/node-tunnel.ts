@@ -18,8 +18,9 @@ import { apiErrorSchema } from "./errors";
 /** Capability a Desktop/Node host advertises when it runs the resident node tunnel. */
 export const NODE_SERVICE_CAPABILITY = "node.service.v1";
 
-export function supportsServiceSessions(capabilities: readonly string[]) {
+export function supportsServiceSessions(capabilities: readonly string[] = []) {
   return (
+    capabilities.includes(NODE_TUNNEL_CAPABILITY) &&
     capabilities.includes(NODE_SERVICE_CAPABILITY) &&
     capabilities.includes(NODE_RENDEZVOUS_CAPABILITY) &&
     capabilities.includes(NODE_RESOURCES_CAPABILITY)

@@ -166,6 +166,7 @@ const readResources$ = command(
         const at = monotonicNow();
         if (traffic.length === 0) {
           captureNodeResourceStartup({
+            direct: control?.direct,
             stages,
             bundled: transport.bundled,
             authenticatedMs,

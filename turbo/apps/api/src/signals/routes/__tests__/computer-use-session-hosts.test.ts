@@ -1402,6 +1402,125 @@ describe("Native Computer Use session authentication", () => {
     await accept(bind("/another"), [404]);
   });
 
+  it("issues only fully approved service tickets across mixed legacy grants and independent revocation", async () => {
+    const { owner } = standaloneOwner();
+    const chat = await publicChatActor(context, {
+      actor: owner,
+      tier: "team",
+      skipPersonalModel: true,
+    });
+    await chat.requestSendEvent(
+      owner,
+      {
+        prompt: "Review system load",
+        model: null,
+        clientEventId: randomUUID(),
+      },
+      [201],
+    );
+    const execution = await createRunsApi(context).nextReceivedExecution(
+      chat.runnerGroup,
+    );
+    chat.rememberExecution(execution.runId, execution.sandboxToken);
+    const agentHeaders = {
+      authorization: "Bearer " + okouTokenFromExecution(execution),
+    };
+    const { connection } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      rendezvous: true,
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.service.v1",
+        "node.resources.v1",
+        "node.screen.v2",
+      ],
+    });
+    const connectionId = connection.hostId;
+    const prefix =
+      "/v1/nodes/" + connectionId + "/" + connection.connectionGeneration + "/";
+    server.use(
+      http.get("*" + prefix + "presence", () => {
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*" + prefix + "event", () => {
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    signInDesktop(owner);
+    const node = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const allow = (
+      service: "control" | "forward" | "exec" | "fs",
+      expiresIn: "1h" | "24h",
+    ) => {
+      return accept(
+        devices.setServiceAccess({
+          headers: sessionHeaders,
+          params: { deviceId: connectionId },
+          body: { service, action: "allow", expiresIn },
+        }),
+        [204],
+      );
+    };
+    const control = () => {
+      return node.createTicket({
+        headers: agentHeaders,
+        query: { service: "control" },
+        body: {
+          connectionId,
+          services: ["svc:exec", "svc:fs", "svc:resources"],
+        },
+      });
+    };
+    const network = () => {
+      return node.createTicket({
+        headers: agentHeaders,
+        query: { service: "network" },
+        body: { connectionId, services: ["tcp"] },
+      });
+    };
+    await allow("exec", "1h");
+    await accept(control(), [403]);
+    await allow("control", "24h");
+    await allow("fs", "1h");
+    const ticket = await accept(control(), [200]);
+    const claims: unknown = JSON.parse(
+      Buffer.from(
+        ticket.body.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(claims).toMatchObject({
+      scope: ["svc:control"],
+      operations: ["exec", "fs", "resources"],
+    });
+    await accept(network(), [403]);
+    await allow("forward", "24h");
+    await accept(
+      devices.setServiceAccess({
+        headers: sessionHeaders,
+        params: { deviceId: connectionId },
+        body: { service: "fs", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(control(), [403]);
+    const forwarded = await accept(network(), [200]);
+    expect(
+      JSON.parse(
+        Buffer.from(
+          forwarded.body.ticket.split(".")[1] ?? "",
+          "base64url",
+        ).toString(),
+      ),
+    ).toMatchObject({ scope: ["svc:network"], operations: ["tcp"] });
+  });
+
   it("shares an enrolled node without inheriting grants and waits for per-service relay revocation", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const recipient = {

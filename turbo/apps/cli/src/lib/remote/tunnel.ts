@@ -85,6 +85,7 @@ export async function openCliTunnel(options: {
       throw new Error("Service session negotiation failed");
     return issued;
   }
+  const started = Date.now();
   const issued = await authorize();
   const ticket = issued.ticket;
   const base = {
@@ -118,6 +119,21 @@ export async function openCliTunnel(options: {
     },
   });
 
+  if (
+    options.service &&
+    (session.welcome.services.length !== 1 ||
+      session.welcome.services[0] !== "svc:" + options.service)
+  ) {
+    session.close("Service negotiation failed");
+    throw new Error("Unexpected tunnel service");
+  }
+  if (options.service)
+    options.log?.(
+      "service=" +
+        options.service +
+        " service_version=1 transport=relay reason=cli setup_ms=" +
+        (Date.now() - started),
+    );
   return manageTunnel(session, issued, authorize, options.log);
 }
 

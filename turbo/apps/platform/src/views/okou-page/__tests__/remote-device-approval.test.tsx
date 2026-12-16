@@ -1290,7 +1290,7 @@ test("a recipient can open the shared desktop and terminal without agent permiss
   expect(items[1]).toHaveAccessibleName("Terminal");
 });
 
-function mockResourceDirectory() {
+function mockResourceDirectory(serviceSessions = false) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -1299,6 +1299,7 @@ function mockResourceDirectory() {
           displayName: "Build Mac",
           ownerAccess: true,
           supportsResources: true,
+          serviceSessions,
           accessAllowed: false,
           accessExpiresAt: null,
           services: [],
@@ -1327,11 +1328,12 @@ function mockResourceDevice(
     country: "US",
     colo: "SEA",
   },
+  serviceSessions = false,
 ) {
   context.mocks.api(nodeTunnelContract.relayCity, ({ query, respond }) => {
     return respond(200, { city: query.colo === "SEA" ? "Seattle" : null });
   });
-  mockResourceDirectory();
+  mockResourceDirectory(serviceSessions);
   const sample = {
     host: "office",
     os: "macOS",
@@ -1352,6 +1354,7 @@ function mockResourceDevice(
   mockRelayNode(context, {
     nodeId: deviceId,
     bundleResourceGrant,
+    serviceSessions,
     resources: [
       // The initial spike should be outside both 30-second peaks by the final frame.
       { ...sample, tx: 900, rx: 800 },
@@ -1566,56 +1569,60 @@ test("opens terminal and desktop beside the directory and returns to the same de
   });
 });
 
-test("opening the node sidebar starts one resource stream and closing it leaves permissions independent", async () => {
-  const user = userEvent.setup();
-  const analytics = context.mocks.posthog();
-  mockResourceDevice(true);
-  // A bundled grant must be usable even if the standalone Pipe endpoint is down.
-  context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
-    return respond(503, {
-      error: { code: "UNAVAILABLE", message: "Unavailable" },
+test.each([false, true])(
+  "the sidebar opens one resource stream and closes independently with service sessions %s",
+  async (serviceSessions) => {
+    const user = userEvent.setup();
+    const analytics = context.mocks.posthog();
+    mockResourceDevice(true, undefined, serviceSessions);
+    // A bundled grant must be usable even if the standalone Pipe endpoint is down.
+    context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
+      return respond(503, {
+        error: { code: "UNAVAILABLE", message: "Unavailable" },
+      });
     });
-  });
-  mockResourceHost();
-  await setupPage({
-    context,
-    host: "app.okou.ai",
-    path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
-  });
-  const link = await findFastControl("link", /Build Mac.*Online/);
-  await user.click(link);
-  const sidebar = within(
-    await screen.findByRole("region", { name: "Build Mac" }),
-  );
-  await sidebar.findByTitle("macOS · office");
-  expect(
-    analytics.events
-      .filter((event) => {
-        return event.name === "node_resource_startup";
-      })
-      .map((event) => {
-        return event.properties;
+    mockResourceHost();
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: "/connectors?scope=remote-control",
+      featureSwitches: { [FeatureSwitchKey.Computers]: true },
+    });
+    const link = await findFastControl("link", /Build Mac.*Online/);
+    await user.click(link);
+    const sidebar = within(
+      await screen.findByRole("region", { name: "Build Mac" }),
+    );
+    await sidebar.findByTitle("macOS · office");
+    expect(
+      analytics.events
+        .filter((event) => {
+          return event.name === "node_resource_startup";
+        })
+        .map((event) => {
+          return event.properties;
+        }),
+    ).toStrictEqual([
+      expect.objectContaining({
+        bundled: true,
+        service_version: serviceSessions ? 1 : 0,
+        transport: "relay",
+        grant_ms: expect.any(Number),
+        relay_start_ms: expect.any(Number),
+        authenticated_ms: expect.any(Number),
+        first_data_ms: expect.any(Number),
       }),
-  ).toStrictEqual([
-    expect.objectContaining({
-      bundled: true,
-      transport: "relay",
-      grant_ms: expect.any(Number),
-      relay_start_ms: expect.any(Number),
-      authenticated_ms: expect.any(Number),
-      first_data_ms: expect.any(Number),
-    }),
-  ]);
-  expect(sidebar.getByText("37 ms")).toBeInTheDocument();
-  expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
-  await user.click(await findFastControl("button", "Disconnect"));
-  await waitFor(() => {
-    expect(screen.queryByTitle("macOS · office")).toBeNull();
-  });
-  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
-  await findFastControl("menuitem", "Allow for 1h");
-});
+    ]);
+    expect(sidebar.getByText("37 ms")).toBeInTheDocument();
+    expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
+    await user.click(await findFastControl("button", "Disconnect"));
+    await waitFor(() => {
+      expect(screen.queryByTitle("macOS · office")).toBeNull();
+    });
+    await user.click(screen.getByLabelText("Manage Build Mac permissions"));
+    await findFastControl("menuitem", "Allow for 1h");
+  },
+);
 
 test("devices only request resource tickets when selected, including when the endpoint is offline", async () => {
   const user = userEvent.setup();

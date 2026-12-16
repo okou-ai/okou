@@ -122,10 +122,14 @@ export function signNodeTicket(
     scope: params.service ? ["svc:" + params.service] : params.scope,
     ...(params.service
       ? {
-          operations:
-            params.service === "control" && params.ownerSession
-              ? [...params.scope, "svc:terminal", "svc:screen"]
-              : params.scope,
+          operations: [
+            ...params.scope.map((target) => {
+              return target.replace(/^svc:/, "");
+            }),
+            ...(params.service === "control" && params.ownerSession
+              ? ["terminal", "desktop"]
+              : []),
+          ],
         }
       : {}),
     ...(params.ownerSession ? { owner: true } : {}),

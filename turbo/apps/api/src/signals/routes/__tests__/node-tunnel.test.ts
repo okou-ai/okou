@@ -328,7 +328,7 @@ describe("node tunnel routes", () => {
     expect(issued.body.service).toBe("control");
     expect(decodeSegment(issued.body.ticket.split(".")[1])).toMatchObject({
       scope: ["svc:control"],
-      operations: [...services, "svc:terminal", "svc:screen"],
+      operations: ["meta", "fs", "resources", "terminal", "desktop"],
       owner: true,
     });
     const sessionId = randomUUID();
@@ -339,7 +339,7 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    expect(events).toEqual([
+    expect(events).toStrictEqual([
       expect.objectContaining({ name: "pipeWake" }),
       expect.objectContaining({
         name: "pairStream",

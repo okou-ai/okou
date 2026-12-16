@@ -49,6 +49,7 @@ interface NodeOptions {
   ) => void;
   readonly resources?: readonly unknown[];
   readonly bundleResourceGrant?: boolean;
+  readonly serviceSessions?: boolean;
   /** Answers one `svc:fs` GET; `null` leaves it unanswered. */
   readonly fs: (request: NodeFsRequest) => NodeFsResponse | null;
   /** The node received a request that `fs` leaves unanswered. */
@@ -89,6 +90,9 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
           },
         });
       }
+      if (options.serviceSessions && query.service !== "control") {
+        throw new Error("Expected a Control ticket");
+      }
       const ticket = `node-ticket-${tickets.size + 1}`;
       const ticketExp =
         Math.floor(now() / 1000) +
@@ -97,6 +101,7 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
       return respond(200, {
         ticket,
         ticketExp,
+        service: query.service,
         nodeId: options.nodeId,
         localPort: null,
         ...(options.bundleResourceGrant && query.wake === "resources"
@@ -159,11 +164,13 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
               nodeId: options.nodeId,
               kind: options.diagnostics ? "sandbox" : "desktop",
               nodeVersion: "1.8.0",
-              services: options.diagnostics
-                ? ["svc:agent"]
-                : options.resources
-                  ? ["svc:resources"]
-                  : ["svc:meta", "svc:fs"],
+              services: options.serviceSessions
+                ? ["svc:control"]
+                : options.diagnostics
+                  ? ["svc:agent"]
+                  : options.resources
+                    ? ["svc:resources"]
+                    : ["svc:meta", "svc:fs"],
               limits: { maxStreams: MAX_STREAMS },
               sessionId: `session-${peer.id}`,
               ticketExp,
@@ -182,7 +189,16 @@ export function mockRelayNode(context: TestContext, options: NodeOptions) {
           return { type: "reauthOk", ticketExp: tickets.get(ticket) };
         },
         async open(stream, header) {
-          const { target } = openSchema.parse(header);
+          const { target } = options.serviceSessions
+            ? {
+                target:
+                  "svc:" +
+                  object({
+                    target: literal("svc:control"),
+                    operation: string(),
+                  }).parse(header).operation,
+              }
+            : openSchema.parse(header);
           if (target === "svc:agent" && options.diagnostics) {
             await stream.accept();
             const send = (frame: LiveRunDiagnostics) => {

@@ -109,7 +109,7 @@ type NodeAccess =
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly serviceSessions: boolean;
-      readonly control: boolean;
+      readonly service?: "control" | "network";
       readonly browser: boolean;
       readonly terminal: boolean;
       readonly ownerSession?: boolean;
@@ -124,16 +124,23 @@ type NodeAccessDenied =
   | typeof hostUnsupported
   | ReturnType<typeof notFound>;
 
+function selectedService(
+  purpose?: "terminal" | "delegate" | "control" | "network",
+) {
+  return purpose === "control" || purpose === "network" ? purpose : undefined;
+}
+
 const resolveNodeAccess$ = command(
   async (
     { get, set },
     connectionId: string,
     signal: AbortSignal,
     services: readonly RemoteService[] = [],
-    purpose?: "terminal" | "delegate" | "control",
+    purpose?: "terminal" | "delegate" | "control" | "network",
   ): Promise<NodeAccess> => {
     const auth = get(organizationAuthContext$);
     const terminal = purpose === "terminal";
+    const service = selectedService(purpose);
     const requiredCapability =
       purpose === "delegate"
         ? NODE_DELEGATE_CAPABILITY
@@ -171,7 +178,7 @@ const resolveNodeAccess$ = command(
             orgId: auth.orgId,
             userId: auth.userId,
             runId,
-            control: purpose === "control",
+            service,
             terminal,
             services: effectiveServices,
             targetHostId: connectionId.toLowerCase(),
@@ -210,7 +217,7 @@ const resolveNodeAccess$ = command(
       accessDeadline:
         "accessDeadline" in access ? access.accessDeadline : undefined,
       serviceSessions: access.serviceSessions,
-      control: purpose === "control",
+      service,
       browser: isBrowserSession,
       terminal,
       ownerSession: "ownerSession" in access ? access.ownerSession : undefined,
@@ -280,7 +287,9 @@ function matchesService(
   operations: readonly NodeTunnelService[] | undefined,
   service: "control" | "network" | undefined,
 ) {
-  if (!service) return true;
+  if (!service) {
+    return true;
+  }
   return (
     operations?.length &&
     operations.every((op) => {
@@ -310,8 +319,9 @@ const createTicketInner$ = command(
     const auth = get(organizationAuthContext$);
     const query = get(queryOf(nodeTunnelContract.createTicket));
     const service = query.service;
-    if (!matchesService(body.data.services, service))
+    if (!matchesService(body.data.services, service)) {
       return deviceAccessRequired;
+    }
     if (hasDisallowedBrowserServices(auth.tokenType, body.data.services)) {
       return servicesNotAllowed;
     }
@@ -321,7 +331,7 @@ const createTicketInner$ = command(
       body.data.connectionId,
       signal,
       mapNodeTunnelServices(body.data.services),
-      service === "control" ? "control" : undefined,
+      service,
     );
     signal.throwIfAborted();
     if (access.status === "denied") {
@@ -355,7 +365,7 @@ const createTicketInner$ = command(
 
     const pipe =
       access.browser &&
-      canBundleWake(body.data.services, access.control) &&
+      canBundleWake(body.data.services, access.service === "control") &&
       query.wake === "resources"
         ? await set(
             wakePipe$,
@@ -406,13 +416,15 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { rtcSession, rtcSocket, service } = get(
     queryOf(nodeTunnelContract.createPipe),
   );
-  if (!matchesService(body.data.services, service)) return deviceAccessRequired;
+  if (!matchesService(body.data.services, service)) {
+    return deviceAccessRequired;
+  }
   const access = await set(
     resolveNodeAccess$,
     body.data.connectionId,
     signal,
     mapNodeTunnelServices(body.data.services),
-    service === "control" ? "control" : undefined,
+    service,
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
@@ -508,7 +520,9 @@ const pairStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  if (result.error) return result.error;
+  if (result.error) {
+    return result.error;
+  }
   const { auth, access, recordAccess } = result;
   if (!access.serviceSessions || !access.ownerSession) {
     return hostUnsupported;
@@ -561,7 +575,9 @@ function pairedService(terminal: boolean) {
       signal,
     );
     signal.throwIfAborted();
-    if (result.error) return result.error;
+    if (result.error) {
+      return result.error;
+    }
     const { auth, access, recordAccess } = result;
     const ticketId = randomUUID();
     const pairingKey = randomBytes(32).toString("base64url");
@@ -760,7 +776,7 @@ const wakePipe$ = command(
           // Agent service revocations only match pipes carrying grant names.
           services: access.browser
             ? []
-            : access.control
+            : access.service === "control"
               ? ["exec", "fs", "desktop", "resources"]
               : [...new Set(access.services)],
           expiresAt: new Date(grant.exp * 1000),
@@ -772,13 +788,7 @@ const wakePipe$ = command(
         access.hostId,
         signal,
         access.services,
-        access.terminal
-          ? "terminal"
-          : delegated
-            ? "delegate"
-            : access.control
-              ? "control"
-              : undefined,
+        access.terminal ? "terminal" : delegated ? "delegate" : access.service,
       );
       signal.throwIfAborted();
       if (invalidGrant(access, fresh, grant.exp)) {

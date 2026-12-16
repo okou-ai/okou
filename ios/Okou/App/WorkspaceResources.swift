@@ -281,8 +281,10 @@ final class RemoteDeviceResources {
 
   func approve(_ action: ChatRemoteDeviceApprovalAction) async throws {
     guard !closed else { throw CancellationError() }
-    guard let device = try await graph.get(directory).value.first(where: { $0.id == action.deviceID })
-    else { throw CancellationError() }
+    let devices = try await graph.get(directory).value
+    guard let device = devices.first(where: { $0.id == action.deviceID }) else {
+      throw CancellationError()
+    }
     try await service.approve(action, on: device)
     try Task.checkCancellation()
     refresh()

@@ -28,6 +28,28 @@ pub enum Service {
     Network,
 }
 
+impl Service {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Control => "svc:control",
+            Self::Network => "svc:network",
+        }
+    }
+
+    pub fn operation(self, value: &str) -> Option<&'static str> {
+        match (self, value) {
+            (Self::Control, "meta") => Some(SCOPE_META),
+            (Self::Control, "exec") => Some(SCOPE_EXEC),
+            (Self::Control, "fs") => Some(SCOPE_FS),
+            (Self::Control, "resources") => Some(SCOPE_RESOURCES),
+            (Self::Control, "desktop") => Some(SCOPE_SCREEN),
+            (Self::Control, "terminal") => Some(SCOPE_TERMINAL),
+            (Self::Network, "tcp") => Some(SCOPE_TCP),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
     pub service: Option<Service>,
@@ -182,22 +204,24 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         Some(_) => return Err(TicketError::Invalid),
     };
     let (service, scope) = match (payload.scope.as_slice(), payload.operations) {
-        ([name], Some(operations))
-            if name == "svc:control"
-                && !operations.is_empty()
-                && operations.iter().all(|op| match op.as_str() {
-                    SCOPE_EXEC => !payload.owner,
-                    SCOPE_SCREEN | SCOPE_TERMINAL => payload.owner,
-                    SCOPE_META | SCOPE_FS | SCOPE_RESOURCES => true,
-                    _ => false,
-                }) =>
-        {
-            (Some(Service::Control), operations)
-        }
-        ([name], Some(operations))
-            if name == "svc:network" && !payload.owner && operations == [SCOPE_TCP] =>
-        {
-            (Some(Service::Network), operations)
+        ([name], Some(operations)) if !operations.is_empty() => {
+            let group = match name.as_str() {
+                "svc:control" => Service::Control,
+                "svc:network" if !payload.owner => Service::Network,
+                _ => return Err(TicketError::Invalid),
+            };
+            let mut scopes = Vec::new();
+            for operation in operations {
+                let target = group.operation(&operation).ok_or(TicketError::Invalid)?;
+                if scopes.iter().any(|scope| scope == target)
+                    || (target == SCOPE_EXEC && payload.owner)
+                    || (matches!(target, SCOPE_SCREEN | SCOPE_TERMINAL) && !payload.owner)
+                {
+                    return Err(TicketError::Invalid);
+                }
+                scopes.push(target.to_owned());
+            }
+            (Some(group), scopes)
         }
         (_, None)
             if !payload

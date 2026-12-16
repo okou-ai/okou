@@ -494,6 +494,8 @@ mod tests {
                     &mut stream,
                     &OpenPayload {
                         pair_id: None,
+                        operation: None,
+                        address: None,
                         target,
                         reason: None,
                         thread_id: None,

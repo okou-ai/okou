@@ -299,7 +299,7 @@ function directoryDevice(
       : undefined;
   return {
     ...remoteDeviceView(row),
-    ...(supported && supportsServiceSessions(row.capabilities ?? [])
+    ...(supportsServiceSessions(row.capabilities)
       ? { serviceSessions: true }
       : {}),
     ...(!runActive ? features : {}),
