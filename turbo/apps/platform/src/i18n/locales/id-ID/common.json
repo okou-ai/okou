@@ -3212,7 +3212,6 @@
       "edit": {
         "title": "Edit konektor kustom"
       },
-      "emptyMember": "Org Anda belum mendaftarkan konektor kustom apa pun.",
       "icon": {
         "errors": {
           "dimensions": "Setiap sisi gambar harus berukuran 32 hingga 4096 px.",

@@ -3238,7 +3238,6 @@
       "edit": {
         "title": "Benutzerdefinierte Integration bearbeiten"
       },
-      "emptyMember": "Ihre Organisation hat noch keine benutzerdefinierten Integrationen registriert.",
       "icon": {
         "errors": {
           "dimensions": "Jede Bildseite muss zwischen 32 und 4096 px groß sein.",

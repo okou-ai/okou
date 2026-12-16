@@ -3236,7 +3236,6 @@
       "edit": {
         "title": "Edit custom connector"
       },
-      "emptyMember": "Your org hasn't registered any custom connectors yet.",
       "icon": {
         "errors": {
           "dimensions": "Choose an image between 32 and 4096 px on each side.",

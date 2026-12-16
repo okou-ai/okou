@@ -1,4 +1,3 @@
-import { canCreateCustomConnector$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { ComputersDirectory } from "./computers-directory.tsx";
 import { NotFoundPage } from "../not-found-page.tsx";
@@ -47,7 +46,6 @@ import {
   type DirectoryCatalogItem,
 } from "../../signals/okou-page/settings/connector-directory-page.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
-import { isOrgAdmin$ } from "../../signals/org.ts";
 import {
   CustomConnectorDirectoryDialogs,
   CustomConnectorGrid,
@@ -364,7 +362,6 @@ function DirectoryControls() {
   const categoryFilter = useGet(connectorsCategoryFilter$);
   const setCategoryFilter = useSet(setConnectorsCategoryFilter$);
   const catalog = useLastLoadable(connectorCatalogDiscovery$);
-  const canCreate = useLastResolved(canCreateCustomConnector$);
   const categoryCounts = discoveryCategoryCounts(catalog);
   const categories = categoryFilterSections(
     connectorCategoryLabels(Object.keys(categoryCounts ?? {})),
@@ -397,9 +394,7 @@ function DirectoryControls() {
           onChange={setSearch}
         />
         {scope === "connected" ? null : scope === "custom" ? (
-          canCreate ? (
-            <NewCustomConnectorButton />
-          ) : null
+          <NewCustomConnectorButton />
         ) : (
           <DirectoryCategoryFilterMenu
             categories={categories}
@@ -889,7 +884,6 @@ function ConnectedDirectoryPanel() {
   const targets = useLastLoadable(connectedConnectorTargetKeys$);
   const customLoadable = useLastLoadable(filteredDirectoryCustomConnectors$);
   const inventoryStatus = connectorInventoryStatus(targets.state);
-  const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const targetKeys = targets.state === "hasData" ? targets.data : null;
   const connected =
     catalog.state === "hasData" && targetKeys
@@ -913,7 +907,6 @@ function ConnectedDirectoryPanel() {
       {connectedCustom.length > 0 && (
         <CustomConnectorGrid
           connectors={connectedCustom}
-          isAdmin={isAdmin}
           className="contents"
         />
       )}

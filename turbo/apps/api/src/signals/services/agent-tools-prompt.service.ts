@@ -6,7 +6,6 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 /** Captured Run settings that select the agent tools prompt text. */
 export interface AgentToolsPromptInputs {
-  readonly customConnectorSharing?: boolean;
   readonly disabledPaidTools: readonly string[];
   readonly dataRouterEnabled: boolean;
   readonly bankingEnabled: boolean;
@@ -24,10 +23,6 @@ export function buildAgentToolsPromptInputs(args: {
 }): AgentToolsPromptInputs {
   const context = args.featureSwitchContext;
   return {
-    customConnectorSharing: isFeatureEnabled(
-      FeatureSwitchKey.CustomConnectorSharing,
-      context,
-    ),
     markdownHtmlPreviewEnabled: isFeatureEnabled(
       FeatureSwitchKey.MarkdownHtmlPreview,
       context,
@@ -86,8 +81,7 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
       isManagedToolEnabled("web-search", args.disabledPaidTools) &&
       "Search: okou data tools --family web-search.",
     "Private: skill and okou connector search. Diagnose before requesting access.",
-    args.customConnectorSharing &&
-      "Custom connectors: members create private definitions. Check okou connector custom show. Only creators can delete or change access with okou connector custom share <selector> --access private|viewer|editor. Share with the workspace only on explicit request. Editors can update definitions. Each member connects their own account.",
+    "Custom connectors: members create private definitions. Check okou connector custom show. Only creators can delete or change access with okou connector custom share <selector> --access private|viewer|editor. Share with the workspace only on explicit request. Editors can update definitions. Each member connects their own account.",
     "Workflows, schedules, monitoring, reminders: workflow-setup first. Triggers denote existing executions.",
     "Payments: okou wallet guide. Require separate approval per purchase.",
     args.bankingEnabled &&
