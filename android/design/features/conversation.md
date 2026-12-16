@@ -2345,8 +2345,11 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   streaming. Do not load partial HTML. Show the native conversation before
   starting the web engine. Prepare closed blocks individually when visible on
   the active screen, even if more prose is arriving. Skip cards passed during
-  a fling. Keep drawn cards in place during scrolling and retain at most two
-  recently hidden self-contained cards in mounted replies for short reversals.
+  a fling. On entry and when scrolling stops, let visible blocks prepare
+  together while the web engine starts. A drawable card must not wait for
+  other cards to mount. Keep drawn cards in place during scrolling and retain
+  at most two recently hidden self-contained cards in mounted replies for
+  short reversals.
   Reserve the last measured height for the same block at the same width, or
   96dp on first display. Replace the placeholder with the content-sized static
   WebView in one step when drawable and settled. Preserve the reading position
@@ -2362,7 +2365,9 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   preview followed by streamed text and width changes. Open
   a reply with twelve mixed-height blocks in light and dark mode. Check cold
   entry, fast scrolling, stopping mid-reply and reversing direction for blank
-  frames, color flashes, redundant loads and jumps.
+  frames, color flashes, redundant loads and jumps. Check the time from the
+  first visible placeholder and from scroll end to the first and last visible
+  cards replacing their placeholders.
 - Keep source until the Mermaid fence closes and its local preview is ready.
   Render supported flowcharts, sequence, state, class, entity-relationship,
   XY, pie, Gantt, mindmap, and timeline diagrams in current and earlier replies.

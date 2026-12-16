@@ -1,5 +1,5 @@
 {
-  "id": "e5c15202-1032-4261-834f-064986f0cb89",
+  "id": "311bf8d5-3172-4e4e-97fe-aea2944fed22",
   "prevId": "aed443a7-a655-49a4-a718-5f4120c7a1e8",
   "version": "7",
   "dialect": "postgresql",
@@ -2977,6 +2977,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_background_jobs_invitation_lookup": {
+          "name": "idx_background_jobs_invitation_lookup",
+          "columns": [
+            {
+              "expression": "(\"input\"->>'claimId')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(\"input\"->>'invitationId')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"background_jobs\".\"handler_version\" = 1\n            AND \"background_jobs\".\"input\"->>'claimId' IS NOT NULL\n            AND \"background_jobs\".\"input\"->>'invitationId' IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -8473,6 +8495,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "framework": {
+          "name": "framework",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "framework_session_id": {
+          "name": "framework_session_id",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "framework_session_run_id": {
+          "name": "framework_session_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "computer_use_host_id": {
           "name": "computer_use_host_id",

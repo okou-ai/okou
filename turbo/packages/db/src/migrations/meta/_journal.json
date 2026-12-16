@@ -4891,8 +4891,15 @@
     {
       "idx": 1777,
       "version": "7",
-      "when": 1797413551473,
-      "tag": "1777_retire_thread_framework_session",
+      "when": 1797413294366,
+      "tag": "1777_invitation_observer_lookup",
+      "breakpoints": true
+    },
+    {
+      "idx": 1778,
+      "version": "7",
+      "when": 1797414901060,
+      "tag": "1778_retire_thread_framework_session",
       "breakpoints": true
     }
   ]
