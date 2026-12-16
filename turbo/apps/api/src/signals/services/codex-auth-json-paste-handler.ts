@@ -37,96 +37,6 @@ interface CodexImport {
   readonly featureSwitchContext: FeatureSwitchContext;
 }
 
-type ParsedCodexAuthJson = ReturnType<typeof parseCodexAuthJson>;
-
-function codexSecretValues(parsed: ParsedCodexAuthJson) {
-  return {
-    CHATGPT_ACCESS_TOKEN: parsed.accessToken,
-    CHATGPT_REFRESH_TOKEN: parsed.refreshToken,
-    CHATGPT_ACCOUNT_ID: parsed.accountId,
-    CHATGPT_ID_TOKEN: parsed.idToken,
-  };
-}
-
-const importCodexAccount$ = command(
-  async (
-    { set },
-    args: {
-      readonly input: CodexImport;
-      readonly parsed: ParsedCodexAuthJson;
-      readonly invalidateExpiry: () => void;
-    },
-    signal: AbortSignal,
-  ) => {
-    const { input, parsed, invalidateExpiry } = args;
-    const usageResult = await settle(
-      fetchCodexUsageMetadata(
-        {
-          accessToken: parsed.accessToken,
-          accountId: parsed.accountId,
-          idToken: parsed.idToken,
-          readResetCreditExpiry: prepareCodexResetCreditExpiryRead(
-            { orgId: input.orgId, userId: input.userId },
-            "connect",
-          ),
-        },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    const usageMetadata = usageResult.ok ? usageResult.value : null;
-    const usageAuthRejected =
-      !usageResult.ok &&
-      isCodexUsageRequestError(usageResult.error) &&
-      usageResult.error.status === 401;
-
-    const upserted = await set(
-      upsertPersonalModelProviderAccount$,
-      {
-        orgId: input.orgId,
-        userId: input.userId,
-        type: "codex-oauth-token",
-        mode: input.mode,
-        authSession: input.authSession,
-        featureSwitchContext: input.featureSwitchContext,
-        authMethod: "auth_json",
-        secretValues: codexSecretValues(parsed),
-        metadata: {
-          externalAccountId: parsed.accountId,
-          accountEmail:
-            usageMetadata?.accountEmail ??
-            extractCodexAccountEmailFromIdToken(parsed.idToken),
-          tokenExpiresAt: usageAuthRejected ? null : parsed.tokenExpiresAt,
-          workspaceName: usageMetadata?.workspaceName ?? parsed.workspaceName,
-          planType: usageMetadata?.planType ?? parsed.planType,
-          ...(usageMetadata
-            ? {
-                subscriptionResetPeriod: usageMetadata.subscriptionResetPeriod,
-                subscriptionNextResetAt: usageMetadata.subscriptionNextResetAt,
-              }
-            : usageAuthRejected
-              ? {
-                  subscriptionUsageCache: {
-                    usageRetryAfterMs: usageAuthRetryAfterMs(now()),
-                  },
-                }
-              : {}),
-        },
-      },
-      signal,
-    ).finally(invalidateExpiry);
-    signal.throwIfAborted();
-    if ("status" in upserted) {
-      if (!input.authSession) {
-        throw new Error(upserted.body.error.message);
-      }
-      return upserted;
-    }
-    return upserted;
-  },
-);
-
 // Paste and device sign-in store the four derived secrets, never the raw auth.json.
 export const importCodexAuthJson$ = command(
   async ({ set }, args: CodexImport, signal: AbortSignal) => {
@@ -141,11 +51,76 @@ export const importCodexAuthJson$ = command(
           });
         };
         invalidateExpiry();
-        return await set(
-          importCodexAccount$,
-          { input: args, parsed, invalidateExpiry },
+        const usageResult = await settle(
+          fetchCodexUsageMetadata(
+            {
+              accessToken: parsed.accessToken,
+              accountId: parsed.accountId,
+              idToken: parsed.idToken,
+              readResetCreditExpiry: prepareCodexResetCreditExpiryRead(
+                logContext,
+                "connect",
+              ),
+            },
+            signal,
+          ),
           signal,
         );
+        signal.throwIfAborted();
+        const usageMetadata = usageResult.ok ? usageResult.value : null;
+        const usageAuthRejected =
+          !usageResult.ok &&
+          isCodexUsageRequestError(usageResult.error) &&
+          usageResult.error.status === 401;
+
+        const upserted = await set(
+          upsertPersonalModelProviderAccount$,
+          {
+            orgId: args.orgId,
+            userId: args.userId,
+            type: "codex-oauth-token",
+            mode: args.mode,
+            authSession: args.authSession,
+            featureSwitchContext: args.featureSwitchContext,
+            authMethod: "auth_json",
+            secretValues: {
+              CHATGPT_ACCESS_TOKEN: parsed.accessToken,
+              CHATGPT_REFRESH_TOKEN: parsed.refreshToken,
+              CHATGPT_ACCOUNT_ID: parsed.accountId,
+              CHATGPT_ID_TOKEN: parsed.idToken,
+            },
+            metadata: {
+              externalAccountId: parsed.accountId,
+              accountEmail:
+                usageMetadata?.accountEmail ??
+                extractCodexAccountEmailFromIdToken(parsed.idToken),
+              tokenExpiresAt: usageAuthRejected ? null : parsed.tokenExpiresAt,
+              workspaceName:
+                usageMetadata?.workspaceName ?? parsed.workspaceName,
+              planType: usageMetadata?.planType ?? parsed.planType,
+              ...(usageMetadata
+                ? {
+                    subscriptionResetPeriod:
+                      usageMetadata.subscriptionResetPeriod,
+                    subscriptionNextResetAt:
+                      usageMetadata.subscriptionNextResetAt,
+                  }
+                : usageAuthRejected
+                  ? {
+                      subscriptionUsageCache: {
+                        usageRetryAfterMs: usageAuthRetryAfterMs(now()),
+                      },
+                    }
+                  : {}),
+            },
+          },
+          signal,
+        ).finally(invalidateExpiry);
+        signal.throwIfAborted();
+        if ("status" in upserted && !args.authSession) {
+          throw new Error(upserted.body.error.message);
+        }
+        return upserted;
       })(),
       signal,
     );
