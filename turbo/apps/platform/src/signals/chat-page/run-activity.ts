@@ -10,6 +10,8 @@ import {
 } from "ccstate";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { createLiveDiagnostics } from "../agent-context.ts";
+import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
+import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
 import { waitForBrowserPaint } from "../utils.ts";
 import type { createThreadActivitySummarySignals } from "./thread-activity-summary.ts";
@@ -100,6 +102,26 @@ export function createRunActivity(
     const panel$ = computed(async (get) => {
       return (await get(diagnostics.frame$))?.panel;
     });
+    // Keep one lookup per observed slug for the lifetime of this Run.
+    const builtins = new Map<
+      string,
+      ReturnType<typeof connectorCatalogItemBySlug>
+    >();
+    const connectors$ = computed(async (get) => {
+      const ids = (await get(panel$))?.connectors ?? [];
+      return [...new Set(ids)].map((id) => {
+        if (id.startsWith("custom:")) {
+          return { id, customId: id.slice("custom:".length) };
+        }
+        const slug = connectorSlugSchema.safeParse(id);
+        if (!slug.success) {
+          return { id };
+        }
+        const item$ = builtins.get(id) ?? connectorCatalogItemBySlug(slug.data);
+        builtins.set(id, item$);
+        return { id, item$ };
+      });
+    });
     const devices$ = computed(async (get) => {
       const ids = (await get(panel$))?.connections;
       if (!ids?.length) {
@@ -132,7 +154,14 @@ export function createRunActivity(
         );
       });
     });
-    return { runId, panel$, devices$, files$, frame$: diagnostics.frame$ };
+    return {
+      runId,
+      panel$,
+      connectors$,
+      devices$,
+      files$,
+      frame$: diagnostics.frame$,
+    };
   });
   return { setup$, syncLayout$, current$ };
 }

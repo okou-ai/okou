@@ -26,6 +26,7 @@ export async function piControlFixture() {
     await rm(path, { force: true });
   });
   return {
+    node,
     env: {
       OKOU_RUN_ID: runId,
       OKOU_TOKEN: "vm0_sandbox_header." + payload + ".signature",

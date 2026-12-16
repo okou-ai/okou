@@ -62,7 +62,10 @@ async fn reads_typed_snapshots_and_rejects_incoherent_payloads() {
     proxy.set_control_directory_for_test(directory.path().join("replacement"));
     let mut valid = snapshot(reader.run_id);
     valid["liveRates"] = json!({"tps": vec![55.0; 30], "averageTtftMs": 234});
+    valid["connectors"] = json!(["axiom", "clerk"]);
     let defects = [
+        ("/connectors", json!(vec!["axiom"; 33])),
+        ("/connectors/0", json!("https://private.example")),
         ("/liveRates/tps/0", json!(-1)),
         ("/liveRates/tps", json!([1, 2])),
         ("/liveRates/averageTtftMs", json!(1_u64 << 53)),
@@ -108,6 +111,7 @@ async fn reads_typed_snapshots_and_rejects_incoherent_payloads() {
     let RunUsageObservation::Available(observed) = reader.snapshot().await.unwrap() else {
         panic!("expected available observation");
     };
+    assert_eq!(observed.connectors, ["axiom", "clerk"]);
     assert_eq!(observed.totals.total, 70);
     assert_eq!(observed.live_rates.unwrap().average_ttft_ms, Some(234));
     for _ in 1..count {

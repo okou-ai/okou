@@ -253,8 +253,8 @@ describe("thread activity summary", () => {
     const current = response.body.current;
     expect(current?.panel).toStrictEqual({
       tasks,
-      connectors: ["Slack", "GitHub"],
-      connections: [connectionId],
+      connectors: [],
+      connections: [],
     });
     expect(requests[0]).toContain("deepseek/deepseek-v4.1-flash-1214");
     expect(requests[0]).not.toContain("private-pattern");

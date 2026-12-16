@@ -16,6 +16,9 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import { openThreadCatalogArtifact$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import { Subagents } from "./agent-context.tsx";
 
 type Props = { readonly thread: ChatPanelSignals };
@@ -30,6 +33,54 @@ export function RunActivity({ thread }: Props) {
 type Activity = NonNullable<
   ReturnType<ChatPanelSignals["runActivity"]["current$"]["read"]>
 >;
+type ActivityConnector = Awaited<
+  ReturnType<Activity["connectors$"]["read"]>
+>[number];
+
+function BuiltinBadge({
+  id,
+  item$,
+}: {
+  id: string;
+  item$: NonNullable<ActivityConnector["item$"]>;
+}) {
+  const result = useLoadable(item$);
+  const item = result.state === "hasData" ? result.data : null;
+  return (
+    <Badge render={<li />} className="text-xs">
+      {item && <ConnectorIcon icon={item.icon} size={14} />}
+      {item?.label ?? id}
+    </Badge>
+  );
+}
+
+function CustomBadge({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const result = useLoadable(customConnectors$);
+  const item =
+    result.state === "hasData"
+      ? result.data.find((candidate) => {
+          return candidate.id === id;
+        })
+      : null;
+  const label =
+    item?.displayName ??
+    t(($) => {
+      return $.chat.connectorAccountApproval.customConnector;
+    });
+  return (
+    <Badge render={<li />} className="text-xs">
+      <CustomConnectorIcon
+        id={id}
+        displayName={label}
+        iconDataUrl={item?.iconDataUrl}
+        size={14}
+      />
+      {label}
+    </Badge>
+  );
+}
+
 function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
   const { t } = useTranslation();
   const { tasks, agents, devices, files, connectors, truncated } =
@@ -66,10 +117,16 @@ function ActivityPanel({ thread, run }: Props & { readonly run: Activity }) {
               })}
             </h3>
             <ul className="flex flex-wrap gap-1.5">
-              {connectors.map((name) => {
+              {connectors.map(({ id, item$, customId }) => {
+                if (customId) {
+                  return <CustomBadge key={id} id={customId} />;
+                }
+                if (item$) {
+                  return <BuiltinBadge key={id} id={id} item$={item$} />;
+                }
                 return (
-                  <Badge render={<li />} key={name} className="text-xs">
-                    {name}
+                  <Badge render={<li />} key={id} className="text-xs">
+                    {id}
                   </Badge>
                 );
               })}
@@ -212,7 +269,8 @@ function useActivity(run: Activity) {
       })
     : (panel?.tasks ?? []);
   const agents = snapshot?.subagents ?? [];
-  const connectors = panel?.connectors ?? [];
+  const resources = useLastLoadable(run.connectors$);
+  const connectors = resources.state === "hasData" ? resources.data : [];
   return {
     tasks,
     agents,
