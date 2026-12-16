@@ -665,4 +665,74 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
             assertTrue(model.uiState.value.attachments(existing).isEmpty())
         }
     }
+
+    @Test
+    fun retiredDictationCompletionLeavesEditorAndDraftUntouched() {
+        var authorized = true
+        val failures = mutableListOf<Exception>()
+        check(authorized = { authorized }, onFailure = failures::add) { service, _, create ->
+            service.enableAttachments()
+            val clip = voiceReference("12345678-1234-4234-8234-123456789abc")
+            service.drafts[ServerDraftTarget(CHAT_PERSONAL)] =
+                plainDraftDocument("Original", listOf(clip))
+            val model = create(false, identity)
+            model.open(existing)
+            advanceUntilIdle()
+            val originalAttachments = model.uiState.value.attachments(existing)
+            val recording = originalAttachments.single { it.voice }
+
+            val converted = CompletableDeferred<String?>()
+            val editor = JournalEditor(TextFieldState("Original", TextRange(0, 8)))
+            val convertSpeech =
+                object : VoiceService by Speech(converted::await) {
+                    override suspend fun readClip(file: File?, fileId: String?) = wave
+                }
+            val convertVoice =
+                VoiceInput(
+                    ComposerTextController(editor, model, existing),
+                    existing.key,
+                    convertSpeech,
+                    null,
+                ) {
+                    error("Retired conversion must not send")
+                }
+            convertVoice.convert(recording)
+            runCurrent()
+            assertTrue(convertVoice.converting)
+
+            authorized = false
+            converted.complete("Updated")
+            advanceUntilIdle()
+            assertFalse(convertVoice.converting)
+            assertEquals(0, convertVoice.error)
+            assertEquals(0, convertVoice.insertions)
+            assertEquals("Original", editor.text)
+            assertEquals(originalAttachments, model.uiState.value.attachments(existing))
+            assertTrue(failures.isEmpty())
+
+            authorized = true
+            val silence = CompletableDeferred<String?>()
+            val freshVoice =
+                VoiceInput(
+                    ComposerTextController(editor, model, existing),
+                    existing.key,
+                    Speech(silence::await),
+                    null,
+                    record = { VoiceResult(wave, VoiceAction.Text) },
+                ) {
+                    error("Retired dictation must not send")
+                }
+            freshVoice.start(holding = false)
+            runCurrent()
+            assertTrue(freshVoice.converting)
+
+            authorized = false
+            silence.complete(null)
+            advanceUntilIdle()
+            assertFalse(freshVoice.converting)
+            assertEquals(0, freshVoice.error)
+            assertEquals(originalAttachments, model.uiState.value.attachments(existing))
+            assertTrue(failures.isEmpty())
+        }
+    }
 }

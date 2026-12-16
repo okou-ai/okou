@@ -209,8 +209,16 @@ internal class VoiceInput(
                                 clip?.takeIf { it.staged }?.let { model.attachmentFile(it.key) },
                                 clip?.reference?.id,
                             )
+                    if (!model.isVoiceAuthorized()) {
+                        settled = true
+                        return@launch
+                    }
                     val range = input.selection
                     val transcript = voiceService.dictate(wav, input.text, range.min, range.max)
+                    if (!model.isVoiceAuthorized()) {
+                        settled = true
+                        return@launch
+                    }
                     if (transcript.isNullOrBlank()) {
                         error = R.string.voice_no_speech
                         return@launch
