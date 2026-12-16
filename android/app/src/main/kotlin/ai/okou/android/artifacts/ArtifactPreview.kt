@@ -11,7 +11,10 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationHtmlViewport
 import ai.okou.android.chat.ConversationTextAction
+import ai.okou.android.chat.LocalHtmlViewport
+import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
@@ -72,6 +75,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -118,6 +122,7 @@ internal fun ArtifactReadingPreviewFrame(
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
     scrollEnabled: Boolean = true,
+    htmlViewport: ConversationHtmlViewport? = null,
     headerExtra: (@Composable ColumnScope.() -> Unit)? = null,
     afterHeader: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -125,8 +130,19 @@ internal fun ArtifactReadingPreviewFrame(
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide) 32.dp else 20.dp
     val feedback = saveResult?.toMessageRes()
-    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    CompositionLocalProvider(
+        LocalContentColor provides colors.onSurface,
+        LocalHtmlViewport provides htmlViewport,
+    ) {
+        Box(
+            modifier
+                .fillMaxSize()
+                .then(
+                    if (htmlViewport == null) Modifier
+                    else Modifier.layoutBounds(htmlViewport.bounds),
+                ),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             Column(
                 Modifier.widthIn(max = 768.dp)
                     .fillMaxWidth()
@@ -226,6 +242,20 @@ internal fun ArtifactPreview(
     // Keep a saved offset until the page has a reading range again.
     val atTop by remember(position) { derivedStateOf { position.value == 0 } }
     val scrollEnabled = preview?.content != null || preview?.problem != null || atTop
+    val htmlPreviewHost = LocalMarkdownHtmlPreview.current
+    val latestPaging = rememberUpdatedState(paging)
+    val hasHtmlPreviews =
+        (preview?.content as? ArtifactContent.Text)?.markdown?.hasHtmlPreviews == true
+    val htmlViewport =
+        if (htmlPreviewHost != null && hasHtmlPreviews) {
+            remember(htmlPreviewHost, position) {
+                ConversationHtmlViewport(
+                    isScrolling = { position.isScrollInProgress || latestPaging.value },
+                    heights = htmlPreviewHost.heights,
+                    start = htmlPreviewHost::start,
+                )
+            }
+        } else null
     val header =
         preview?.item?.let { item ->
             val kind = stringResource(item.kind.label())
@@ -269,6 +299,7 @@ internal fun ArtifactPreview(
                 .focusGroup(),
         scrollState = position,
         scrollEnabled = scrollEnabled,
+        htmlViewport = htmlViewport,
         headerExtra =
             sourceChat?.let { chat ->
                 {

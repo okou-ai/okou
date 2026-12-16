@@ -408,7 +408,7 @@ test("Computers offers a plan upgrade for a full Pro workspace", async () => {
   ).toBeNull();
 });
 
-test("A workspace member can see the limit on Computers without billing controls", async () => {
+test("A workspace member sees available capacity on Computers without billing controls", async () => {
   installQueuePageFixture(context, {
     role: "member",
     billing: billingStatus({}),
@@ -425,7 +425,10 @@ test("A workspace member can see the limit on Computers without billing controls
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  await screen.findByText("0 / 10 active in workspace");
+  const usageSummary = (await screen.findByText("Available now")).closest(
+    '[role="status"]',
+  );
+  expect(usageSummary).toHaveTextContent(/10\s*Available now/);
   await screen.findByText(
     "No active chats. Start a new chat to give Okou a task.",
   );

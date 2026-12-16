@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use crate::common;
+use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
 use cli_test_support::json_fixture::read_json_lines;
 
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
@@ -12,7 +13,7 @@ use serde_json::{Value, json};
 use shell_quote::quote_shell_arg;
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -126,8 +127,28 @@ async fn claude_uses_continue_only_for_same_family() -> TestResult {
             .skip_while(|a| *a != "--settings")
             .nth(1)
             .unwrap();
+        let settings: Value = serde_json::from_str(settings)?;
+        let hooks = &settings["hooks"]["SessionStart"];
+        if same_family {
+            let hook = &hooks[0];
+            assert_eq!(hook["matcher"], "startup");
+            let action = &hook["hooks"][0];
+            assert_eq!(action["type"], "command");
+            let output = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(action["command"].as_str().unwrap())
+                .output()?;
+            assert!(output.status.success());
+            let response: Value = serde_json::from_slice(&output.stdout)?;
+            assert_eq!(
+                response["hookSpecificOutput"],
+                json!({"hookEventName": "SessionStart", "additionalContext": NATIVE_CONTEXT_RECOVERY_PROMPT})
+            );
+        } else {
+            assert!(hooks.is_null());
+        }
         assert_eq!(
-            serde_json::from_str::<Value>(settings)?["autoMemoryDirectory"],
+            settings["autoMemoryDirectory"],
             home.path()
                 .join(".agents/memory")
                 .to_string_lossy()
@@ -136,14 +157,11 @@ async fn claude_uses_continue_only_for_same_family() -> TestResult {
     }
     Ok(())
 }
-#[tokio::test]
-async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResult {
-    common::ensure_canonical_workspace_for_test()?;
+
+fn capture_codex_rpc(home: &Path) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock_codex()?;
-    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let home = tempfile::tempdir()?;
-    let capture = home.path().join("rpc");
-    let binary = home.path().join("codex");
+    let capture = home.join("rpc");
+    let binary = home.join("codex");
     executable(
         &binary,
         &format!(
@@ -152,6 +170,15 @@ async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResul
             quote_shell_arg(&mock.to_string_lossy()),
         ),
     )?;
+    Ok((binary, capture))
+}
+
+#[tokio::test]
+async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResult {
+    common::ensure_canonical_workspace_for_test()?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let home = tempfile::tempdir()?;
+    let (binary, capture) = capture_codex_rpc(home.path())?;
     let user_env = HashMap::from([(
         "MOCK_CODEX_SESSION_TIMESTAMP".to_owned(),
         "2026-10-14T00:00:00Z".to_owned(),
@@ -168,6 +195,7 @@ async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResul
     let memory_file = home.path().join(".agents/memory/MEMORY.md");
     std::fs::write(&memory_file, "earlier framework")?;
     execute(&first).await?;
+    assert!(!std::fs::read_to_string(&capture)?.contains("thread/inject_items"));
     let alias = home.path().join(".codex/memories");
     assert!(alias.is_symlink());
     assert_eq!(
@@ -206,6 +234,11 @@ async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResul
     let second = runtime(home.path(), &server, "codex", &binary, true, "", user_env)?;
     execute(&second).await?;
     let messages = read_json_lines(capture)?;
+    assert!(
+        messages
+            .iter()
+            .all(|m| m["method"] != "thread/inject_items")
+    );
     let resumed = messages
         .iter()
         .find(|message| message["method"] == "thread/resume")
@@ -219,5 +252,48 @@ async fn codex_continues_a_first_turn_from_the_same_retained_home() -> TestResul
         list["params"],
         json!({"cwd":"/home/user/workspace","sortKey":"updated_at","sortDirection":"desc","limit":1})
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn codex_injects_history_before_the_turn_when_continuation_starts_fresh() -> TestResult {
+    common::ensure_canonical_workspace_for_test()?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let home = tempfile::tempdir()?;
+    let (binary, capture) = capture_codex_rpc(home.path())?;
+    // First the list is empty. Then the listed rollout disappears before resume.
+    for missing_rollout in [false, true] {
+        let mut env = HashMap::new();
+        if missing_rollout {
+            env.insert(
+                "MOCK_CODEX_APP_SERVER_SCENARIO".into(),
+                "resume-rollout-missing".into(),
+            );
+        }
+        let run = runtime(home.path(), &server, "codex", &binary, true, "", env)?;
+        execute(&run).await?;
+        let messages = read_json_lines(&capture)?;
+        let methods: Vec<_> = messages
+            .iter()
+            .filter_map(|m| m["method"].as_str())
+            .collect();
+        assert_eq!(methods.contains(&"thread/resume"), missing_rollout);
+        let start = methods.iter().position(|m| *m == "thread/start").unwrap();
+        assert_eq!(
+            &methods[start..start + 3],
+            ["thread/start", "thread/inject_items", "turn/start"]
+        );
+        let inject = messages
+            .iter()
+            .find(|m| m["method"] == "thread/inject_items")
+            .unwrap();
+        assert_eq!(
+            inject["params"]["items"],
+            json!([{
+                "type": "message", "role": "developer",
+                "content": [{"type":"input_text", "text":NATIVE_CONTEXT_RECOVERY_PROMPT}]
+            }])
+        );
+    }
     Ok(())
 }

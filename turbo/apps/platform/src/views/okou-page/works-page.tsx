@@ -56,6 +56,7 @@ import {
 import {
   disconnectTeamsOrg$,
   teamsOrgData$,
+  lastTeamsStatus$,
   showTeamsUninstallDialog$,
   setShowTeamsUninstallDialog$,
   uninstallTeamsOrg$,
@@ -330,6 +331,7 @@ function SlackCard({ displayName }: SlackCardProps) {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={slackDataLoadable.state === "loading"}
           actionsPlacement={isConnected ? "footer" : "header"}
           icon={
             <img src={slackIconImg} alt="" className="size-5 scale-[2.2]" />
@@ -545,6 +547,7 @@ function DiscordCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={status.state === "loading"}
           actionsPlacement={data?.isConnected ? "footer" : "header"}
           showDescription={!data?.isConnected || !data.isAvailable}
           icon={<DiscordMark size={20} />}
@@ -618,8 +621,13 @@ function TeamsCard({ displayName }: { displayName: string }) {
   // Keep the settled status visible while realtime refreshes are in flight so
   // a connected card does not collapse into its loading layout and back.
   const teamsDataLoadable = useLastLoadable(teamsOrgData$);
+  const snapshot = useGet(lastTeamsStatus$);
   const teamsData =
-    teamsDataLoadable.state === "hasData" ? teamsDataLoadable.data : null;
+    teamsDataLoadable.state === "hasData"
+      ? teamsDataLoadable.data
+      : teamsDataLoadable.state === "loading"
+        ? snapshot
+        : null;
   const [disconnectLoadable, disconnect] = useLoadableSet(disconnectTeamsOrg$);
   const disconnecting = disconnectLoadable.state === "loading";
   const pageSignal = useGet(pageSignal$);
@@ -634,13 +642,9 @@ function TeamsCard({ displayName }: { displayName: string }) {
     ? t(($) => {
         return $.works.channelExamples.teams;
       })
-    : teamsDataLoadable.state === "hasError"
-      ? t(($) => {
-          return $.connectors.providerConnect.teams.statusFailed;
-        })
-      : t(($) => {
-          return $.connectors.providerConnect.common.checkingTitle;
-        });
+    : t(($) => {
+        return $.connectors.providerConnect.teams.statusFailed;
+      });
 
   const cardActions = (
     <ProviderCardActions
@@ -683,6 +687,7 @@ function TeamsCard({ displayName }: { displayName: string }) {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={teamsDataLoadable.state === "loading" && !teamsData}
           actionsPlacement={isConnected ? "footer" : "header"}
           icon={<img src={teamsIconImg} alt="" className="size-5" />}
           title={t(($) => {
@@ -751,6 +756,7 @@ function GithubCard() {
       className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
     >
       <WorksChannelCardContent
+        loading={githubDataLoadable.state === "loading"}
         actionsPlacement={githubData?.isConnected ? "footer" : "header"}
         showDescription={!githubData?.isConnected || adminInstallRequired}
         icon={<img src={githubIconImg} alt="" className="size-5" />}
@@ -888,7 +894,6 @@ function TelegramCard() {
   );
   const connecting = connectLoadable.state === "loading";
   const disconnecting = disconnectLoadable.state === "loading";
-  const loading = botsLoadable.state === "loading";
   const configured = bot && bot.official?.configured !== false;
   const connectedDetail = telegramConnectedDetail(bot);
 
@@ -898,6 +903,7 @@ function TelegramCard() {
       className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
     >
       <WorksChannelCardContent
+        loading={botsLoadable.state === "loading"}
         actionsPlacement={bot?.isConnected ? "footer" : "header"}
         showDescription={!bot?.isConnected || !configured}
         icon={<img src={telegramIconImg} alt="" className="size-5" />}
@@ -909,7 +915,7 @@ function TelegramCard() {
             ? t(($) => {
                 return $.connectors.providerSettings.telegram.loadError;
               })
-            : !loading && !configured
+            : !configured
               ? t(($) => {
                   return $.connectors.providerSettings.telegram.officialMissing;
                 })
@@ -980,7 +986,7 @@ function TelegramCard() {
                 aria-label={t(($) => {
                   return $.works.actions.connect;
                 })}
-                disabled={loading || !configured || connecting}
+                disabled={!configured || connecting}
                 onClick={() => {
                   detach(
                     connect(OFFICIAL_TELEGRAM_BOT_ID, "works", pageSignal),

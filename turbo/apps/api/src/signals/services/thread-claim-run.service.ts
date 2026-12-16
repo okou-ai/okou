@@ -179,10 +179,8 @@ import type {
   ChatQueueHeadContext,
   ChatQueueHeadRejection,
 } from "./chat-queue-run-assembly";
-import {
-  NATIVE_CONTEXT_RECOVERY_PROMPT,
-  type ChatThreadContinuation,
-} from "./chat-session-continuity.service";
+import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "@okouai/api-contracts/contracts/native-context-recovery";
+import type { ChatThreadContinuation } from "./chat-session-continuity.service";
 
 import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-context.service";
 import { WechatLaunchUnavailableError } from "./wechat-context.service";

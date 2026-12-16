@@ -16,7 +16,6 @@ import { connectorCatalogItemBySlug } from "../external/connectors.ts";
 import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
 import { remoteDeviceDirectory$ } from "../remote-devices.ts";
 import { waitForBrowserPaint } from "../utils.ts";
-import type { createThreadActivitySummarySignals } from "./thread-activity-summary.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
 
 // Preserve the 900px transcript and composer, with a 320px rail and
@@ -25,7 +24,6 @@ const MIN_WIDTH = 1604;
 
 export function createRunActivitySync(
   chatEvents: Pick<ChatEventSignals, "liveRunId$" | "activeRunId$">,
-  activity: ReturnType<typeof createThreadActivitySummarySignals>,
 ) {
   const diagnostics = createLiveDiagnostics(chatEvents.liveRunId$);
   // null outside the lifetime of a thread with the feature enabled.
@@ -34,9 +32,7 @@ export function createRunActivitySync(
     return get(wide$) ? get(chatEvents.activeRunId$) : null;
   });
   const syncRun$ = command(({ get, set }, includesTail: boolean) => {
-    const runId = get(activityRunId$);
-    set(activity.observe$, runId);
-    set(diagnostics.syncRows$, runId, includesTail);
+    set(diagnostics.syncRows$, get(activityRunId$), includesTail);
   });
   return { diagnostics, wide$, syncRun$ };
 }

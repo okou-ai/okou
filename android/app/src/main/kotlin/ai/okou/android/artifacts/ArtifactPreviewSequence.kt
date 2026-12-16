@@ -10,6 +10,7 @@ import ai.okou.android.R
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
+import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationActivated
@@ -400,7 +401,12 @@ private fun ArtifactPreviewSequenceContent(
             chatReturn.consumeUnavailable(selected)
         }
     }
-    if (LocalDestinationInteractive.current && currentMarkdown?.hasInlineMedia == true) {
+    val htmlPreviewEnabled = LocalMarkdownHtmlPreview.current != null
+    if (
+        LocalDestinationInteractive.current &&
+            (currentMarkdown?.hasInlineMedia == true ||
+                (htmlPreviewEnabled && currentMarkdown?.hasHtmlPreviews == true))
+    ) {
         LifecycleResumeEffect(model, selected) {
             model.inlineImages.revisit(artifactDocumentImageScope(selected))
             onPauseOrDispose {}

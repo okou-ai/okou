@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.29.0](https://github.com/okou-ai/okou/compare/desktop-v1.28.0...desktop-v1.29.0) (2026-12-16)
+
+
+### Features
+
+* let team admins limit computer access duration ([#57059](https://github.com/okou-ai/okou/issues/57059)) ([f24e630](https://github.com/okou-ai/okou/commit/f24e63078d4887d8a0d211f7e6cd7ec554fd54c0))
+
+
+### Bug Fixes
+
+* **desktop:** reverify the clerk session before granting mac agent access ([#57045](https://github.com/okou-ai/okou/issues/57045)) ([5f7487a](https://github.com/okou-ai/okou/commit/5f7487a8510a42fcd1fecd494a7878ce75f61131))
+
 ## [1.28.0](https://github.com/okou-ai/okou/compare/desktop-v1.27.0...desktop-v1.28.0) (2026-12-16)
 
 

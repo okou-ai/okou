@@ -203,6 +203,7 @@ import {
   ambientShowcase,
   defaultPresentationTemplateThemeId,
   hasPresentationTemplateThemes,
+  lightPresentationCovers,
   presentationTemplateColorSystemId,
   toDocumentGenerationTemplate,
   toPresentationGenerationTemplate,
@@ -1721,19 +1722,23 @@ export function TemplateImportCard({
 
 function ComposerPresentationSuggestion({
   title,
-  caption,
+  previewTone,
   children,
   onSelect,
   onPreview,
 }: {
-  readonly caption?: string | undefined;
+  readonly previewTone?: "light" | "dark";
   readonly title: string;
   readonly children: ReactNode;
   readonly onSelect: () => void;
   readonly onPreview: () => void;
 }) {
   return (
-    <ComposerTemplateSuggestion title={title} onPreview={onPreview}>
+    <ComposerTemplateSuggestion
+      title={title}
+      onPreview={onPreview}
+      previewTone={previewTone}
+    >
       <TemplateCard
         title={title}
         label={title}
@@ -1742,11 +1747,6 @@ function ComposerPresentationSuggestion({
       >
         {children}
       </TemplateCard>
-      {caption && (
-        <div className="-mt-1 truncate px-2 pb-1 text-xs text-muted-foreground">
-          {caption}
-        </div>
-      )}
     </ComposerTemplateSuggestion>
   );
 }
@@ -1970,7 +1970,9 @@ function PresentationRail({
                 <ComposerPresentationSuggestion
                   key={item.slug}
                   title={item.title}
-                  caption={!all ? showcase?.title : undefined}
+                  previewTone={
+                    lightPresentationCovers.has(item.slug) ? "light" : "dark"
+                  }
                   onPreview={() => {
                     previewRecommendation({
                       type: "presentation",
