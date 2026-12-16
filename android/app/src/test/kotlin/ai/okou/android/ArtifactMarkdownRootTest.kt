@@ -376,7 +376,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         compose.onNodeWithText("Open chat", substring = true).performFirstLinkClick()
         awaitText(app.getString(R.string.conversation_link_unavailable))
         compose.onNodeWithTag("conversation").assertDoesNotExist()
-        assertNull(ready.chatArtifacts.documentReturn)
+        assertNull(ready.chatArtifacts.previewStore.documentReturn)
 
         compose.onNodeWithText("Checklist", substring = true).performFirstLinkClick()
         awaitText("Overlay chat", partial = true)
@@ -386,7 +386,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         compose.onNodeWithText("Overlay chat", substring = true).performFirstLinkClick()
         awaitText(app.getString(R.string.conversation_link_unavailable))
         compose.onNodeWithTag("conversation").assertDoesNotExist()
-        assertNull(ready.chatArtifacts.documentReturn)
+        assertNull(ready.chatArtifacts.previewStore.documentReturn)
 
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         awaitText("Open chat", partial = true)
@@ -812,7 +812,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             .performFirstLinkClick()
         awaitText(app.getString(R.string.conversation_link_unavailable))
         compose.onNodeWithTag("conversation").assertDoesNotExist()
-        assertNull(artifactModel.documentReturn)
+        assertNull(artifactModel.previewStore.documentReturn)
 
         compose.onNodeWithContentDescription("Back to artifact preview").performClick()
         assertLinkFocused("Checklist")

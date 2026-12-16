@@ -9,16 +9,16 @@ import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.MessageArtifact
-import ai.okou.android.artifacts.artifactHttpsUrl
+import ai.okou.android.artifacts.PreviewTarget
 import ai.okou.android.artifacts.icon
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.label
 import ai.okou.android.artifacts.messageArtifactIdentity
 import ai.okou.android.artifacts.messageArtifactLink
 import ai.okou.android.artifacts.parseMessageArtifact
+import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.BorderStroke
@@ -1798,8 +1798,9 @@ internal fun List<ReplyArtifact>.afterLatestReply(
         markdown.indexedImages().forEach { (_, image) ->
             image.source?.let { source ->
                 latestIdentities.add(source)
-                messageArtifactIdentity(source.removePrefix(ExternalImagePreviewPrefix))
-                    ?.let(latestIdentities::add)
+                val identitySource =
+                    (parsePreviewTarget(source) as? PreviewTarget.ExternalMedia)?.rawUrl ?: source
+                messageArtifactIdentity(identitySource)?.let(latestIdentities::add)
             }
         }
         endsWithCard = markdown.lastOrNull()?.endsWithVisibleCard(showArtifactCards = true) == true
@@ -2165,8 +2166,7 @@ private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String,
             }
         }
         if (source.startsWith("/artifacts/")) return webLink(source)
-        if (!source.startsWith(ExternalImagePreviewPrefix)) return null
-        return artifactHttpsUrl(source.removePrefix(ExternalImagePreviewPrefix))?.stableTarget()
+        return (parsePreviewTarget(source) as? PreviewTarget.ExternalMedia)?.url?.stableTarget()
     }
 
     private fun webLink(value: String): String =

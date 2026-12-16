@@ -21,6 +21,7 @@ import ai.okou.android.artifacts.LocalPdfDocumentOpener
 import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.PdfViewerPage
+import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.jsonResponse
@@ -741,8 +742,7 @@ internal class PdfEntrySurfacesTest {
                         OkouTheme {
                             if (mounted.value) {
                                 PdfViewerPage(
-                                    preview = preview,
-                                    model = model,
+                                    source = ViewerMediaSource.Artifact(preview, model),
                                     description = "Rotate.pdf",
                                     modifier = Modifier.fillMaxSize(),
                                     active = true,

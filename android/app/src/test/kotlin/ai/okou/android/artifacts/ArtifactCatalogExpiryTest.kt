@@ -227,7 +227,7 @@ class ArtifactCatalogExpiryTest {
                     model.observeCatalog(all).first { it.reading == null }
 
                     // Detouring with retainSourcePreview keeps All pinned across hub exit + 10m.
-                    model.retainSourcePreview()
+                    model.previewStore.retainSourcePreview()
                     model.showArtifactVisit(null)
                     model.setActive(false)
                     clock += 10.minutes
@@ -241,7 +241,7 @@ class ArtifactCatalogExpiryTest {
                     assertNull(model.observeCatalog(all).value.initialReadRound)
                     releaseDetour.countDown()
                     model.observeCatalog(all).first { it.reading == null }
-                    model.finishSourceDetour(restore = false)
+                    model.previewStore.finishSourceDetour(restore = false)
 
                     // Switching back to unpinned expired Files evicts it and starts a first read.
                     model.query(files, debounce = false)

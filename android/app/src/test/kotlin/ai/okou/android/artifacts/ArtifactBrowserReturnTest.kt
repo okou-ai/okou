@@ -52,16 +52,14 @@ class ArtifactBrowserReturnTest {
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                 MaterialTheme {
                     ArtifactPreview(
-                        preview.value,
-                        rememberScrollState(),
+                        source = ViewerMediaSource.Artifact(preview.value, model = null),
+                        position = rememberScrollState(),
                         wide = false,
-                        source = null,
+                        sourceChat = null,
                         restoreSourceFocus = false,
                         onSourceFocusRestored = {},
                         onSource = {},
-                        saveResult = null,
-                        sharing = false,
-                        shareSnackbar = remember { SnackbarHostState() },
+                        chrome = ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }),
                         onBrowserLaunchFailure = null,
                     )
                 }

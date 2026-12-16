@@ -172,7 +172,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         openFile(fixture.checklist.title)
         fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
         compose.runOnIdle {
-            artifactModel.expectSaveConfirmation(fixture.checklist.id)
+            artifactModel.previewStore.expectSaveConfirmation(fixture.checklist.id)
             artifactModel.save(fixture.checklist.id) { ByteArrayOutputStream() }
         }
         awaitText("File saved")

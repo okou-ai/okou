@@ -25,7 +25,7 @@ internal suspend fun shareArtifactOriginal(
     original: ArtifactSave,
 ): ArtifactSaveResult =
     shareOriginalFile(context, original.filename, original.contentType) { copy ->
-        model.prepareOriginalShare(id, original) { copy.outputStream() }
+        model.previewStore.prepareOriginalShare(id, original) { copy.outputStream() }
     }
 
 internal suspend fun shareOriginalFile(

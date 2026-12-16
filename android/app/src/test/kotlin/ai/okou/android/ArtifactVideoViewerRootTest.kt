@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.AudioArtifactPreview
 import ai.okou.android.artifacts.VideoViewerPage
+import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ComposerJournal
@@ -808,8 +809,11 @@ class ArtifactMediaNarrowLargeFontTest {
                         Box(Modifier.size(320.dp, 640.dp)) {
                             if (!showAudio.value) {
                                 VideoViewerPage(
-                                    preview = ArtifactPreviewState(item.id, item, content = media),
-                                    model = null,
+                                    source =
+                                        ViewerMediaSource.Artifact(
+                                            ArtifactPreviewState(item.id, item, content = media),
+                                            model = null,
+                                        ),
                                     description = item.title,
                                     modifier = Modifier.size(320.dp, 640.dp),
                                     active = true,
@@ -821,11 +825,18 @@ class ArtifactMediaNarrowLargeFontTest {
                             } else {
                                 Column(Modifier.size(320.dp, 640.dp).padding(horizontal = 20.dp)) {
                                     AudioArtifactPreview(
-                                        content = audioMedia,
+                                        source =
+                                            ViewerMediaSource.Artifact(
+                                                ArtifactPreviewState(
+                                                    item.id,
+                                                    item,
+                                                    content = audioMedia,
+                                                ),
+                                                model = null,
+                                            ),
                                         active = true,
                                         playerOpened = remember { mutableStateOf(false) },
                                         playbackPosition = remember { mutableLongStateOf(0L) },
-                                        failed = false,
                                         onPlaybackFailure = {},
                                     )
                                 }

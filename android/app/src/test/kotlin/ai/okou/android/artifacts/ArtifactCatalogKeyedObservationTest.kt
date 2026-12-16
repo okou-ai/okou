@@ -631,7 +631,7 @@ class ArtifactCatalogKeyedObservationTest {
                         model.observePreview(fixture.checklist.id).first {
                             it?.content is ArtifactContent.Text
                         }
-                        model.expectSaveConfirmation(fixture.checklist.id)
+                        model.previewStore.expectSaveConfirmation(fixture.checklist.id)
                         model.save(fixture.checklist.id) { saved }
                         model.saveResult.first {
                             it == (fixture.checklist.id to ArtifactSaveResult.Saved)
@@ -793,7 +793,7 @@ class ArtifactCatalogKeyedObservationTest {
                     model.showArtifactVisit(visit)
                     model.select("seq-1", firstItem, sourceChatId = CHAT_PERSONAL)
                     model.observePreview("seq-1").first { it?.content is ArtifactContent.Text }
-                    model.prepareNeighbors(visit, 0, ready = true)
+                    model.previewStore.prepareNeighbors(visit, 0, ready = true)
                     model.observePreview("seq-2").first { it?.content is ArtifactContent.Text }
 
                     val seq2States = mutableListOf<ArtifactPreviewState?>()
@@ -812,8 +812,8 @@ class ArtifactCatalogKeyedObservationTest {
 
                         val detailsBefore = detailRequests.size
                         val catalogsBefore = catalogRequests.size
-                        model.prepareNeighbors(visit, 0, ready = true)
-                        model.loadPreviewEdge(visit)
+                        model.previewStore.prepareNeighbors(visit, 0, ready = true)
+                        model.previewStore.loadPreviewEdge(visit)
                         model.select("seq-2", secondItem, sourceChatId = CHAT_PERSONAL)
                         runCurrent()
 
@@ -1894,7 +1894,7 @@ class ArtifactCatalogKeyedObservationTest {
                         }
                     val mountedKey = MemoryCache.Key("test-revoked-mounted")
                     memoryCache?.set(mountedKey, MemoryCache.Value(decoded.asImage()))
-                    model.retainDecodedImage(
+                    model.previewStore.retainDecodedImage(
                         mountedId,
                         loadedMounted?.content as ArtifactContent.OriginalImage,
                         decoded,
@@ -1942,7 +1942,7 @@ class ArtifactCatalogKeyedObservationTest {
                         }
                     val cachedKey = MemoryCache.Key("test-revoked-cached")
                     memoryCache?.set(cachedKey, MemoryCache.Value(decoded.asImage()))
-                    model.retainDecodedImage(
+                    model.previewStore.retainDecodedImage(
                         cachedId,
                         loadedCached?.content as ArtifactContent.OriginalImage,
                         decoded,
@@ -2275,11 +2275,11 @@ class ArtifactCatalogKeyedObservationTest {
                     // Advance to entry 2 so entry 0 leaves activePreviews while staying in
                     // revokedPreviews for the active visit.
                     model.select(items[1].id, items[1], CHAT_PERSONAL)
-                    model.prepareNeighbors(visit, index = 1, ready = true)
+                    model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
                     model.observePreview(items[1].id).first { it?.content is ArtifactContent.Text }
 
                     model.select(items[2].id, items[2], CHAT_PERSONAL)
-                    model.prepareNeighbors(visit, index = 2, ready = true)
+                    model.previewStore.prepareNeighbors(visit, index = 2, ready = true)
                     model.observePreview(items[2].id).first { it?.content is ArtifactContent.Text }
 
                     // Mount an observer on entry 0 while it is only represented by revokedPreviews.
