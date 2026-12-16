@@ -1,3 +1,5 @@
+import { nodeCredentials } from "../services/pipe-grant";
+import { NODE_RENDEZVOUS_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
 import { trace } from "@opentelemetry/api";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
 import { logger } from "../../lib/log";
@@ -327,12 +329,29 @@ const register$ = command(
     if (!body.ok) {
       return body.response;
     }
+    // Old APIs store capabilities verbatim but ignore the separate opt-in.
+    // Retire negotiation after old hosts drain, floors exclude them and
+    // pre-rendezvous APIs are no longer serving or retained for rollback.
+    const supportedCapabilities = body.data.supportedCapabilities.filter(
+      (name) => {
+        return name !== NODE_RENDEZVOUS_CAPABILITY;
+      },
+    );
+    const rendezvous =
+      body.data.rendezvous &&
+      body.data.livenessMode === "presence" &&
+      body.data.presenceOnly &&
+      supportedCapabilities.length < 50;
+    if (rendezvous) {
+      supportedCapabilities.push(NODE_RENDEZVOUS_CAPABILITY);
+    }
+    const registration = { ...body.data, supportedCapabilities };
     const result =
       auth.kind === "node"
         ? await set(
             startNodeComputerUseHost$,
             {
-              ...body.data,
+              ...registration,
               hostId: auth.identity.boundHostId,
               userId: auth.identity.userId,
               orgId: auth.identity.orgId,
@@ -342,7 +361,7 @@ const register$ = command(
           )
         : await set(
             startComputerUseHost$,
-            { ...body.data, ...auth.identity },
+            { ...registration, ...auth.identity },
             signal,
           );
     if (result.status === "upgrade_required") {
@@ -362,6 +381,7 @@ const register$ = command(
           ? { presenceOnly: true }
           : {}),
         connectionGeneration: result.connectionGeneration,
+        ...(rendezvous ? { rendezvous: true } : {}),
         commandNotifications: {
           channelName: computerUseHostChannelName(
             auth.identity.userId,
@@ -415,12 +435,29 @@ function createHeartbeatHandler(
 const heartbeat$ = createHeartbeatHandler(contract.heartbeat, false);
 const state$ = createHeartbeatHandler(contract.state, true);
 
+const rendezvous$ = hostBodyHandler(
+  pathParamsOf(contract.rendezvous),
+  bodyResultOf(contract.rendezvous),
+  async ({ set }, { auth, params, body }, signal) => {
+    const authority = { ...params, ...body, ...auth.identity };
+    const host = await set(resolveComputerUseHost$, authority, signal);
+    if (!host?.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+      return invalidConnection;
+    }
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    return { status: 200 as const, body: nodeCredentials(authority) };
+  },
+);
 const realtimeToken$ = hostBodyHandler(
   pathParamsOf(contract.realtimeToken),
   bodyResultOf(contract.realtimeToken),
   async ({ set }, { auth, params, body }, signal) => {
     const authority = { ...params, ...body, ...auth.identity };
-    if (!(await set(resolveComputerUseHost$, authority, signal))) {
+    const host = await set(resolveComputerUseHost$, authority, signal);
+    if (
+      !host ||
+      host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)
+    ) {
       return invalidConnection;
     }
     const token = await createComputerUseHostRealtimeToken(authority, signal);
@@ -632,6 +669,7 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.register, handler: hostRoute(register$) },
   { route: contract.heartbeat, handler: hostRoute(heartbeat$) },
   { route: contract.state, handler: hostRoute(state$) },
+  { route: contract.rendezvous, handler: hostRoute(rendezvous$) },
   { route: contract.realtimeToken, handler: hostRoute(realtimeToken$) },
   { route: contract.connectionEvent, handler: hostRoute(connectionEvent$) },
   { route: contract.stop, handler: hostRoute(stop$) },

@@ -38,7 +38,7 @@ listeners can still use loopback addresses.
 
 - The client asks the API for a tunnel pipe for one Remote Device connection.
   The API creates a relay pairing grant (the existing HMAC grant between API and
-  `pipe-worker`) and publishes Ably `pipeWake` with `mode: "tunnel"` on the
+  `pipe-worker`) and publishes a private `pipeWake` with `mode: "tunnel"` on the
   node's host channel. Only nodes that advertise the `node.tunnel.v2`
   capability receive `mode: "tunnel"`.
 - The node dials `wss://pipe.okou.site/v1/pipes/{pipeId}?mode=tunnel&role=host&...`; the
@@ -87,7 +87,39 @@ returns `REVOCATION_PENDING` with HTTP 409 for device deletion and HTTP 503 for
 sharing or service changes. Retrying the change retries unconfirmed IDs.
 An interrupted stream cannot recall data or guarantee a remote process stopped.
 
-### Optional direct WebRTC link
+### Node rendezvous
+
+A capable host requests `rendezvous: true` at registration. Only an API that
+accepts the opt-in persists `node.rendezvous.v1` and echoes the flag. The
+host includes this capability in subsequent state reports only after acceptance. The authenticated host exchanges its current generation at
+`POST /api/computer-use/hosts/:hostId/rendezvous` for a short-lived WebSocket
+URL and a generation-specific event key. Desktop passes both on child stdin.
+The Pipe Worker routes by host ID to one `NodeRendezvous` Durable Object.
+A replacement socket fences the previous socket and its clients. A lower
+generation cannot replace a newer one. Presence requires the active socket
+and a recent heartbeat, in addition to API session and permission checks.
+A disconnected node ends its sessions and requests fresh credentials.
+
+The Worker checks HMAC-SHA256 over `node-v1:{path}:{exp}:{body}` for each
+admission. The path identifies the host, generation and action (host,
+presence, event or a single browser pipe ID). The API encrypts the event
+name, data and expiry with AES-256-GCM under a separate per-generation key.
+Only the API and node have this key. Never log event bodies or signed URLs.
+Wakes, access changes, revocation and workspace changes travel on this socket.
+
+For eligible direct sessions the browser requests `rtcSocket=1`. The node
+prepares one offer with its ICE candidates and holds the peer open. The DO
+retains the offer for up to 20 seconds and consumes it once on browser admission.
+The host refreshes after 17 seconds and keeps the previous sockets until
+the DO acknowledges the replacement, so an in-flight claim remains valid.
+On a cache miss the node gathers a fresh offer for that pipe. The browser
+answers and trickles candidates over its scoped socket. Both peers use
+negotiated data channel ID 0. The signed ticket, managed deadlines and
+three-second setup budget still apply. Delegated sessions stay on Pipe.
+Older viewers can use Pipe with new hosts. A failed DO operation never
+dispatches a second wake through Ably.
+
+### Legacy host WebRTC signaling
 
 Desktop and standalone Node advertise `node.webrtc.v1`. Ordinary sessions on
 `node.team.v1` also require `node.webrtc.managed.v1` because older managed
@@ -216,7 +248,7 @@ continue.
 
 ### Revocation
 
-An Ably `accessRevoked` message with data `"agents"` closes non-owner sessions,
+An `accessRevoked` message with data `"agents"` closes non-owner sessions,
 including WebRTC sessions. All other payloads (including legacy null) close
 all sessions and clear pending desktop pairings. Old nodes close all sessions
 for both messages. The signed owner claim, never the client's kind, controls

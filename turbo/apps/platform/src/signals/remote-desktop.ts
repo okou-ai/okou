@@ -54,7 +54,11 @@ const requestDesktopPairing$ = command(
   ) => {
     return accept(
       get(apiClient$)(nodeTunnelContract).openDesktop({
-        query: { screen: "native", rtcSession },
+        query: {
+          rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
+          screen: "native",
+          rtcSession,
+        },
         body: { connectionId },
         fetchOptions: { signal },
       }),

@@ -8,6 +8,7 @@ import Foundation
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
     hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false)
+  case rendezvous(JSONValue)
   case pipeWake(JSONValue)
   case rtcSignal(String, JSONValue)
   case prepareUpdate
@@ -34,6 +35,8 @@ public enum NodeControlMessage: Sendable, Equatable {
       ])
     case .rtcSignal(let pipeId, let data):
       value = .object(["type": .string("rtcSignal"), "pipeId": .string(pipeId), "data": data])
+    case .rendezvous(let credentials):
+      value = .object(["type": .string("rendezvous"), "credentials": credentials])
     case .pipeWake(let payload):
       value = .object(["type": .string("pipeWake"), "payload": payload])
     case .prepareUpdate:
@@ -124,6 +127,8 @@ public actor NodeProcessManager {
   private var restartAttempt = 0
   private var restartTask: Task<Void, Never>?
   public private(set) var isReady = false
+  private var nodeEvents: AsyncStream<String>.Continuation?
+  public private(set) var supportsRendezvous = false
   public private(set) var supportsTrickle = false
   private var hostId: String?
   private var workspaces: [String: String] = [:]
@@ -202,6 +207,9 @@ public actor NodeProcessManager {
     restartTask?.cancel()
     restartTask = nil
     isReady = false
+    supportsRendezvous = false
+    nodeEvents?.finish()
+    nodeEvents = nil
     hostId = nil
     guard let running = process else { return }
     let generation = processGeneration
@@ -249,6 +257,14 @@ public actor NodeProcessManager {
     sendConfiguration()
   }
 
+  func rendezvous(_ credentials: JSONValue) -> AsyncStream<String>? {
+    guard isReady, supportsRendezvous, send(.rendezvous(credentials)) else { return nil }
+    let stream = AsyncStream<String>.makeStream()
+    nodeEvents?.finish()
+    nodeEvents = stream.continuation
+    return stream.stream
+  }
+
   public func forwardRtcSignal(pipeId: String, data: JSONValue) {
     guard isReady, supportsTrickle else { return }
     _ = send(.rtcSignal(pipeId, data))
@@ -293,6 +309,15 @@ public actor NodeProcessManager {
   private func handleOutput(_ line: Data, generation: Int) {
     guard generation == processGeneration, wanted else { return }
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
+    if value["type"].string == "rendezvous", let event = value["event"].string {
+      if event == "disconnected" {
+        nodeEvents?.finish()
+        nodeEvents = nil
+      } else {
+        nodeEvents?.yield(event)
+      }
+      return
+    }
     if value["type"].string == "rtcDone", let channel = value["channel"].string, let offerRelease {
       Task { await offerRelease(channel) }
       return
@@ -302,6 +327,7 @@ public actor NodeProcessManager {
       return
     }
     guard !isReady, NodeControlMessage.isReady(line) else { return }
+    supportsRendezvous = value["rendezvous"].bool == true
     supportsTrickle = value["trickle"].bool == true
     isReady = true
     notifyReadinessObserver()
@@ -311,8 +337,11 @@ public actor NodeProcessManager {
     guard generation == processGeneration, process != nil else { return }
     finishUpdateWait(ready: false)
     process = nil
+    nodeEvents?.finish()
+    nodeEvents = nil
     let wasReady = isReady
     isReady = false
+    supportsRendezvous = false
     if wasReady { notifyReadinessObserver() }
     if wanted { scheduleRestart() }
   }

@@ -6,6 +6,7 @@
  */
 import {
   openWebRtcLink,
+  type AnswerNode,
   type PreparedRtc,
   type RtcChannels,
   type WebRtcStage,
@@ -24,6 +25,7 @@ export interface NodeTunnelPipeGrant {
   readonly port: number;
   readonly exp: number;
   readonly clientSig: string;
+  readonly rtcSocket?: string;
   readonly webRtcToken?: string;
   readonly rtcChannels?: RtcChannels;
 }
@@ -65,6 +67,7 @@ interface RelayTunnelOptions {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly rtc?: PreparedRtc;
+  readonly answerNode?: AnswerNode;
   readonly onStage?: (stage: TunnelStage) => void;
 }
 
@@ -81,26 +84,26 @@ type TunnelOptions = RelayTunnelOptions & { readonly dial?: RelayDial };
 
 async function tryDirect(options: RelayTunnelOptions) {
   options.onStage?.("grant");
-  const { webRtcToken, rtcChannels, port } = options.grant;
-  const { rtc } = options;
-  if (!rtc) return;
-  if (!webRtcToken || !rtcChannels || port === DELEGATED_PORT) {
-    rtc[Symbol.dispose]();
+  const { webRtcToken, rtcChannels, rtcSocket, port } = options.grant;
+  const { rtc, answerNode } = options;
+  const transport =
+    rtcSocket && answerNode
+      ? { socket: rtcSocket, answerNode }
+      : rtc && webRtcToken && rtcChannels
+        ? { rtc, token: webRtcToken, channels: rtcChannels }
+        : undefined;
+  if (!transport || port === DELEGATED_PORT) {
+    rtc?.[Symbol.dispose]();
     return;
   }
+  if (rtcSocket) rtc?.[Symbol.dispose]();
 
   const signal = AbortSignal.any([
     options.signal,
     AbortSignal.timeout(DIRECT_SETUP_MS),
   ]);
   try {
-    const link = await openWebRtcLink(
-      rtc,
-      rtcChannels,
-      webRtcToken,
-      signal,
-      options.onStage,
-    );
+    const link = await openWebRtcLink(transport, signal, options.onStage);
     return await startTunnelSession(link, { ...options, signal });
   } catch {
     // Only setup may fall back. Both carriers verify the same signed ticket.
@@ -186,6 +189,7 @@ export async function openWokenRelayTunnel(options: {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly rtc?: PreparedRtc;
+  readonly answerNode?: AnswerNode;
   readonly onStage?: (stage: TunnelStage) => void;
   /** Called before attempt `attempt` (from 2) of `total` wakes the node again. */
   readonly onRewake?: (attempt: number, total: number) => void;

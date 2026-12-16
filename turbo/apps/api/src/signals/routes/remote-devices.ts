@@ -259,6 +259,7 @@ const notifyDesktopHostsAccessChanged$ = command(
     const hosts = await get(db$)
       .select({
         id: computerUseHosts.id,
+        supportedCapabilities: computerUseHosts.supportedCapabilities,
         connectionGeneration: computerUseHosts.connectionGeneration,
       })
       .from(computerUseHosts)
@@ -277,6 +278,7 @@ const notifyDesktopHostsAccessChanged$ = command(
         userId: input.owner.userId,
         orgId: input.owner.orgId,
         hostId: host.id,
+        supportedCapabilities: host.supportedCapabilities,
         connectionGeneration: host.connectionGeneration,
       };
       if (input.revoked) {
@@ -514,6 +516,10 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     .where(managedConnection(table, owner, deviceId))
     .returning({
       id: table.id,
+      supportedCapabilities:
+        table === computerUseHosts
+          ? computerUseHosts.supportedCapabilities
+          : sql`'[]'::jsonb`.mapWith(computerUseHosts.supportedCapabilities),
       generation:
         table === computerUseHosts
           ? computerUseHosts.connectionGeneration
@@ -565,6 +571,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
       orgId: owner.orgId,
       userId: owner.userId,
       hostId: deleted.id,
+      supportedCapabilities: deleted.supportedCapabilities,
       connectionGeneration: deleted.generation,
     });
     await publishUserSignal([owner.userId], "computerUseHostsChanged");

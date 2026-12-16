@@ -37,6 +37,7 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let connectionGeneration: Int
   public let hostId: String
   public let commandNotifications: CommandNotifications
+  public let rendezvous: Bool?
   public let livenessMode: LivenessMode?
   public let presenceOnly: Bool?
 
@@ -44,12 +45,14 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
     connectionGeneration: Int,
     hostId: String,
     commandNotifications: CommandNotifications,
+    rendezvous: Bool? = nil,
     livenessMode: LivenessMode? = nil,
     presenceOnly: Bool? = nil
   ) {
     self.connectionGeneration = connectionGeneration
     self.hostId = hostId
     self.commandNotifications = commandNotifications
+    self.rendezvous = rendezvous
     self.livenessMode = livenessMode
     self.presenceOnly = presenceOnly
   }

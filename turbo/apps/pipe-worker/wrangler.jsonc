@@ -15,13 +15,17 @@
       "head_sampling_rate": 1,
     },
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PipeRendezvous"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PipeRendezvous"] },
+    { "tag": "v2", "new_sqlite_classes": ["NodeRendezvous"] },
+  ],
   "env": {
     "test": {
       "name": "okou-pipe-test",
       "workers_dev": true,
       "durable_objects": {
         "bindings": [
+          { "name": "NODE_RENDEZVOUS", "class_name": "NodeRendezvous" },
           { "name": "PIPE_RENDEZVOUS", "class_name": "PipeRendezvous" },
         ],
       },
@@ -32,6 +36,7 @@
       "routes": [{ "pattern": "pipe.okou.site", "custom_domain": true }],
       "durable_objects": {
         "bindings": [
+          { "name": "NODE_RENDEZVOUS", "class_name": "NodeRendezvous" },
           { "name": "PIPE_RENDEZVOUS", "class_name": "PipeRendezvous" },
         ],
       },

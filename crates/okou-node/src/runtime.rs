@@ -152,8 +152,14 @@ pub async fn run_node_service(
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
     let runtime_cancel = shutdown.child_token();
 
-    // Start Ably presence + realtime wake/revocation subscription.
-    let mut ably_sub = {
+    if registration.rendezvous {
+        capabilities.push("node.rendezvous.v1".to_string());
+    }
+    // Retire legacy registration after pre-rendezvous APIs stop serving
+    // and are excluded from production rollback.
+    let mut ably_sub = if registration.rendezvous {
+        None
+    } else {
         let api_for_token = api.clone();
         let host_id_for_ably = host_id.clone();
         let mut config = SubscribeConfig::new(
@@ -210,7 +216,7 @@ pub async fn run_node_service(
 
     // Optional heartbeat fallback when server is not in presence mode, or when
     // Ably failed to connect initially.
-    let use_heartbeat = !uses_presence || ably_sub.is_none();
+    let use_heartbeat = !registration.rendezvous && (!uses_presence || ably_sub.is_none());
     let heartbeat_handle = if use_heartbeat || cfg!(target_os = "macos") {
         let api_hb = api.clone();
         let node_hb = node.clone();
@@ -277,10 +283,43 @@ pub async fn run_node_service(
         None
     };
 
-    // Main event loop: handle Ably `pipeWake`, immediate `accessRevoked`
-    // termination, and presence transitions.
+    // A generation uses one control transport for both wakes and revocation.
     let mut wakes = WakeDispatcher::new(node.clone(), options.shareable);
-    if let Some(mut sub) = ably_sub {
+    if registration.rendezvous {
+        let serve = async {
+            let mut delay = 1;
+            loop {
+                match api.rendezvous(&host_id, generation).await {
+                    Ok(credentials) => {
+                        let mut connection =
+                            crate::node::rendezvous::Connection::start(credentials);
+                        loop {
+                            match connection.next(&node, &mut wakes, true).await {
+                                "ready" => {
+                                    delay = 1;
+                                    let _ = running.set_connected(true);
+                                }
+                                "disconnected" => {
+                                    let _ = running.set_connected(false);
+                                    break;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    Err(err) if is_fatal_authority(&err) => {
+                        *fatal_tx.lock().await = Some(err.to_string());
+                        break;
+                    }
+                    Err(_) => {}
+                }
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+                delay = (delay * 2).min(30);
+            }
+        };
+        tokio::select! {()=runtime_cancel.cancelled()=>{},()=serve=>{}}
+        let _ = running.set_connected(false);
+    } else if let Some(mut sub) = ably_sub {
         loop {
             tokio::select! {
                 _ = runtime_cancel.cancelled() => break,

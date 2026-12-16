@@ -53,16 +53,18 @@ export interface PreparedRtc extends Disposable {
 }
 
 export function openWebRtcLink(
-  rtc: PreparedRtc,
-  channels: RtcChannels,
-  token: string,
+  transportOptions:
+    | { rtc: PreparedRtc; channels: RtcChannels; token: string }
+    | { socket: string; answerNode: AnswerNode },
   signal: AbortSignal,
   onStage?: (stage: WebRtcStage) => void,
 ): Promise<TunnelLink> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const direct = rtc.take();
-    const { peer, channel, send } = direct;
+    const { peer, channel, send, start } =
+      "socket" in transportOptions
+        ? transportOptions.answerNode(transportOptions.socket)
+        : legacyOffer(transportOptions);
     const exchange = new AbortController();
     channel.binaryType = "arraybuffer";
     let finish!: (reason: string) => void;
@@ -138,8 +140,27 @@ export function openWebRtcLink(
       if (!exchange.signal.aborted) close("WebRTC signaling failed");
     };
     onStage?.("trickle");
-    void direct
-      .start({ channels, token, signal: exchange.signal, onStage, failed })
-      .catch(failed);
+    void start({ signal: exchange.signal, onStage, failed }).catch(failed);
   });
 }
+
+type Setup = Omit<Exchange, "channels" | "token">;
+function legacyOffer({
+  rtc,
+  channels,
+  token,
+}: {
+  rtc: PreparedRtc;
+  channels: RtcChannels;
+  token: string;
+}) {
+  const direct = rtc.take();
+  return {
+    ...direct,
+    start: (setup: Setup) => {
+      return direct.start({ ...setup, channels, token });
+    },
+  };
+}
+
+export type AnswerNode = (url: string) => ReturnType<typeof legacyOffer>;
