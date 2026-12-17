@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.162.2](https://github.com/okou-ai/okou/compare/android-v0.162.1...android-v0.162.2) (2026-12-17)
+
+
+### CI
+
+* **android:** split debug lint from build checks ([#57325](https://github.com/okou-ai/okou/issues/57325)) ([ed27a68](https://github.com/okou-ai/okou/commit/ed27a68c99b65b2b5f21747791db12752d17b50c))
+
+
+### Refactoring
+
+* **android:** decompose root okou app navigation actions and pane hosts ([#57266](https://github.com/okou-ai/okou/issues/57266)) ([bbfbe5b](https://github.com/okou-ai/okou/commit/bbfbe5bb5b4e098aa9a2cf3059bd89fe4cefca36))
+
 ## [0.162.1](https://github.com/okou-ai/okou/compare/android-v0.162.0...android-v0.162.1) (2026-12-17)
 
 
