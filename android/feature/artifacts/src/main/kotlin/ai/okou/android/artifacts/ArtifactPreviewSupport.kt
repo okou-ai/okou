@@ -202,10 +202,12 @@ fun ArtifactPreviewViewportBody(
 data class ArtifactExportControls(
     val enabled: Boolean,
     val sharing: Boolean,
+    val opening: Boolean,
     val snackbar: SnackbarHostState,
     val result: ArtifactSaveResult?,
     val save: (ArtifactSave) -> Unit,
     val share: (() -> Unit)?,
+    val openWith: (() -> Unit)?,
     val onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit,
     val onBrowserLaunchFailure: () -> Unit,
     val leavePreview: () -> Unit,
@@ -226,6 +228,7 @@ fun rememberArtifactExportControls(
         val actionFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
         var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
         var sharing by remember { mutableStateOf(false) }
+        var opening by remember { mutableStateOf(false) }
         val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
         val saveResult = activeSaveResult?.takeIf { it.first == id }
         val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
@@ -254,6 +257,7 @@ fun rememberArtifactExportControls(
         fun isBusyNow(): Boolean =
             model.saveResult.value?.second == ArtifactSaveResult.Saving ||
                 sharing ||
+                opening ||
                 page.pickerArtifactId != null
 
         val share: (() -> Unit)? = shareableOriginal?.let { file ->
@@ -275,9 +279,32 @@ fun rememberArtifactExportControls(
                 }
             }
         }
+        val openWith: (() -> Unit)? =
+            shareableOriginal
+                ?.takeIf { canOpenOriginalExternally(it.contentType, it.filename) }
+                ?.let { file ->
+                    {
+                        if (!isBusyNow()) {
+                            model.previewStore.clearSaveResult()
+                            opening = true
+                            scope.launch {
+                                val outcome =
+                                    try {
+                                        executeExportOpen {
+                                            openArtifactOriginal(context, model, id, file)
+                                        }
+                                    } finally {
+                                        opening = false
+                                    }
+                                outcome.toOpenFailureMessageRes()?.let(::reportFailure)
+                            }
+                        }
+                    }
+                }
         ArtifactExportControls(
-            enabled = !saving && !sharing && page.pickerArtifactId == null,
+            enabled = !saving && !sharing && !opening && page.pickerArtifactId == null,
             sharing = sharing,
+            opening = opening,
             snackbar = snackbar,
             result = saveResult?.second,
             save = { file ->
@@ -291,6 +318,7 @@ fun rememberArtifactExportControls(
                 }
             },
             share = share,
+            openWith = openWith,
             onLinkCopyFeedback = { notice ->
                 if (notice.isError) reportFailure(notice.message)
                 else copyResult = FeedbackReceipt(notice.message)

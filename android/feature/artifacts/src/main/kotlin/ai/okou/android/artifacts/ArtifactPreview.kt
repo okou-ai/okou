@@ -104,6 +104,7 @@ fun ArtifactReadingPreviewFrame(
     sharing: Boolean,
     shareSnackbar: SnackbarHostState?,
     modifier: Modifier = Modifier,
+    opening: Boolean = false,
     scrollState: ScrollState = rememberScrollState(),
     scrollEnabled: Boolean = true,
     htmlViewport: ConversationHtmlViewport? = null,
@@ -113,7 +114,8 @@ fun ArtifactReadingPreviewFrame(
 ) {
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide) 32.dp else 20.dp
-    val feedback = resolveViewerActionFeedback(sharing = sharing, saveResult = saveResult)
+    val feedback =
+        resolveViewerActionFeedback(sharing = sharing, saveResult = saveResult, opening = opening)
     CompositionLocalProvider(
         LocalContentColor provides colors.onSurface,
         LocalHtmlViewport provides htmlViewport,
@@ -200,6 +202,8 @@ fun ArtifactPreview(
         null,
     zipReturnFocusKey: String? = null,
     onConsumeZipReturnFocus: () -> Unit = {},
+    onOpenWith: (() -> Unit)? = null,
+    openWithEnabled: Boolean = true,
 ) {
     val preview = source.preview
     val dates = rememberLocalActivityDates()
@@ -277,6 +281,7 @@ fun ArtifactPreview(
         wide = wide,
         saveResult = chrome.saveResult,
         sharing = chrome.sharing,
+        opening = chrome.opening,
         shareSnackbar = chrome.shareSnackbar,
         modifier =
             modifier
@@ -337,6 +342,8 @@ fun ArtifactPreview(
             onOpenZipEntry = onOpenZipEntry,
             zipReturnFocusKey = zipReturnFocusKey,
             onConsumeZipReturnFocus = onConsumeZipReturnFocus,
+            onOpenWith = onOpenWith,
+            openWithEnabled = openWithEnabled,
         )
         if (preview?.hasReadableContent == true) {
             preview.problem?.let { PreviewFeedback(it.previewLabel()) }
@@ -408,6 +415,8 @@ private fun PreviewContent(
     onOpenZipEntry: ((archiveName: String, index: ZipArchiveIndex, entryIndex: Int) -> Unit)?,
     zipReturnFocusKey: String?,
     onConsumeZipReturnFocus: () -> Unit,
+    onOpenWith: (() -> Unit)?,
+    openWithEnabled: Boolean,
 ) {
     val preview = source.preview
     val content = preview?.content
@@ -492,11 +501,32 @@ private fun PreviewContent(
         content is ArtifactContent.ZipEmpty ->
             Box(surface) { PreviewStatus(R.string.artifact_zip_empty) }
         content is ArtifactContent.ZipOversized ->
-            Box(surface) { PreviewStatus(R.string.artifact_zip_too_large) }
+            Box(surface) {
+                PreviewStatus(
+                    R.string.artifact_zip_too_large,
+                    onOpenWith = onOpenWith.takeIf { problem == null },
+                    openWithEnabled = openWithEnabled,
+                    openWithFocusable = interactiveActive,
+                )
+            }
         content is ArtifactContent.ZipTooManyEntries ->
-            Box(surface) { PreviewStatus(R.string.artifact_zip_too_many_entries) }
+            Box(surface) {
+                PreviewStatus(
+                    R.string.artifact_zip_too_many_entries,
+                    onOpenWith = onOpenWith.takeIf { problem == null },
+                    openWithEnabled = openWithEnabled,
+                    openWithFocusable = interactiveActive,
+                )
+            }
         content is ArtifactContent.ZipInvalid ->
-            Box(surface) { PreviewStatus(R.string.artifact_zip_invalid) }
+            Box(surface) {
+                PreviewStatus(
+                    R.string.artifact_zip_invalid,
+                    onOpenWith = onOpenWith.takeIf { problem == null },
+                    openWithEnabled = openWithEnabled,
+                    openWithFocusable = interactiveActive,
+                )
+            }
         !checkingLocalAudio &&
             ((content is ArtifactContent.Media && !content.video) || readableLocalAudio) ->
             key(preview?.id) {
@@ -522,6 +552,12 @@ private fun PreviewContent(
                 PreviewStatus(
                     problem?.previewLabel() ?: MediaR.string.artifact_preview_unsupported,
                     ratio = preview.item?.kind != ArtifactKind.Audio,
+                    onOpenWith =
+                        onOpenWith.takeIf {
+                            problem == null && content == ArtifactContent.Unsupported
+                        },
+                    openWithEnabled = openWithEnabled,
+                    openWithFocusable = interactiveActive,
                 )
             }
         showLoading ->
@@ -598,7 +634,13 @@ fun PreviewLoading(
 }
 
 @Composable
-fun PreviewStatus(@StringRes label: Int, ratio: Boolean = true) {
+fun PreviewStatus(
+    @StringRes label: Int,
+    ratio: Boolean = true,
+    onOpenWith: (() -> Unit)? = null,
+    openWithEnabled: Boolean = true,
+    openWithFocusable: Boolean = true,
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val height = if (ratio) maxWidth / PreviewAspectRatio else AudioPreviewHeight
         val inset = if (maxWidth >= 600.dp) 32.dp else 16.dp
@@ -606,13 +648,43 @@ fun PreviewStatus(@StringRes label: Int, ratio: Boolean = true) {
             Modifier.fillMaxWidth().heightIn(min = height).padding(inset),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                stringResource(label),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    stringResource(label),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (onOpenWith != null) {
+                    OutlinedButton(
+                        onClick = { if (openWithFocusable) onOpenWith() },
+                        enabled = openWithEnabled,
+                        modifier =
+                            Modifier.focusProperties { canFocus = openWithFocusable }
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape)
+                                .testTag("artifact_open_with_button"),
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                    ) {
+                        FlowRow(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(ButtonDefaults.IconSpacing),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painterResource(UiR.drawable.okou_ic_open_in_new),
+                                null,
+                                Modifier.size(ButtonDefaults.IconSize),
+                            )
+                            Text(stringResource(MediaR.string.artifact_open_with))
+                        }
+                    }
+                }
+            }
         }
     }
 }

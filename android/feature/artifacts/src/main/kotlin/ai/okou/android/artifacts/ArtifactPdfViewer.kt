@@ -593,6 +593,7 @@ fun PdfViewerPage(
                                 preview?.access?.previewOnly == true
                             }
                     } else null,
+                opening = chrome.opening,
             )
         ViewerActionFeedbackOverlay(
             feedback = feedback,

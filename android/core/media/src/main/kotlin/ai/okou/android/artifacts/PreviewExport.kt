@@ -105,6 +105,17 @@ suspend fun executeExportShare(
         ArtifactSaveResult.Failed
     }
 
+suspend fun executeExportOpen(
+    performOpen: suspend () -> ArtifactOpenResult,
+): ArtifactOpenResult =
+    try {
+        performOpen()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        ArtifactOpenResult.Failed
+    }
+
 @StringRes
 fun ArtifactSaveResult.toShareFailureMessageRes(): Int? =
     when (this) {
@@ -112,6 +123,15 @@ fun ArtifactSaveResult.toShareFailureMessageRes(): Int? =
         ArtifactSaveResult.Failed -> R.string.artifact_share_failed
         ArtifactSaveResult.Saving,
         ArtifactSaveResult.Saved -> null
+    }
+
+@StringRes
+fun ArtifactOpenResult.toOpenFailureMessageRes(): Int? =
+    when (this) {
+        ArtifactOpenResult.NoApp -> R.string.artifact_open_no_app
+        ArtifactOpenResult.Denied -> R.string.artifact_open_denied
+        ArtifactOpenResult.Failed -> R.string.artifact_open_failed
+        ArtifactOpenResult.Opened -> null
     }
 
 @Stable
@@ -194,9 +214,11 @@ class LocalPreviewExport(
     val snackbar: SnackbarHostState,
     val enabled: Boolean,
     private val sharingKey: String?,
+    private val openingKey: String?,
     private val saveResult: Pair<String, ArtifactSaveResult>?,
     private val saveAction: (key: String, filename: String, contentType: String) -> Unit,
     private val shareAction: (key: String, performShare: suspend () -> ArtifactSaveResult) -> Unit,
+    private val openAction: (key: String, performOpen: suspend () -> ArtifactOpenResult) -> Unit,
     private val feedbackAction: (CopyFeedbackNotice) -> Unit,
 ) {
     fun saveResultFor(key: String): ArtifactSaveResult? =
@@ -204,11 +226,16 @@ class LocalPreviewExport(
 
     fun isSharing(key: String): Boolean = sharingKey == key
 
+    fun isOpening(key: String): Boolean = openingKey == key
+
     fun save(key: String, filename: String, contentType: String) =
         saveAction(key, filename, contentType)
 
     fun share(key: String, performShare: suspend () -> ArtifactSaveResult) =
         shareAction(key, performShare)
+
+    fun openWith(key: String, performOpen: suspend () -> ArtifactOpenResult) =
+        openAction(key, performOpen)
 
     fun reportFeedback(notice: CopyFeedbackNotice) = feedbackAction(notice)
 }
@@ -231,6 +258,7 @@ fun rememberLocalPreviewExport(
     val actionFailures = remember(feedbackKey) { mutableStateListOf<FeedbackReceipt<Int>>() }
     val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
     var sharingKey by remember { mutableStateOf<String?>(null) }
+    var openingKey by remember { mutableStateOf<String?>(null) }
     var saveResult by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
     LaunchedEffect(feedbackKey) {
         if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
@@ -275,12 +303,13 @@ fun rememberLocalPreviewExport(
         dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
     )
 
-    fun isBusyNow(): Boolean = documentSave.busy || sharingKey != null
+    fun isBusyNow(): Boolean = documentSave.busy || sharingKey != null || openingKey != null
 
     return LocalPreviewExport(
         snackbar = snackbar,
         enabled = !isBusyNow(),
         sharingKey = sharingKey,
+        openingKey = openingKey,
         saveResult = effectiveSaveResult,
         saveAction = { key, filename, contentType ->
             if (!isBusyNow() && currentCanStartExport(key)) {
@@ -308,6 +337,26 @@ fun rememberLocalPreviewExport(
                             sharingKey = null
                         }
                     val message = outcome.toShareFailureMessageRes()
+                    if (message != null && currentShouldReportShareFailure(key)) {
+                        reportFailure(message)
+                    }
+                }
+            }
+        },
+        openAction = { key, performOpen ->
+            if (!isBusyNow() && currentCanStartExport(key)) {
+                saveResult = null
+                currentCopyResult.value = null
+                currentActionFailures.clear()
+                openingKey = key
+                scope.launch {
+                    val outcome =
+                        try {
+                            executeExportOpen(performOpen)
+                        } finally {
+                            openingKey = null
+                        }
+                    val message = outcome.toOpenFailureMessageRes()
                     if (message != null && currentShouldReportShareFailure(key)) {
                         reportFailure(message)
                     }

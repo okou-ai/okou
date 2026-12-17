@@ -15,6 +15,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
 import ai.okou.android.state.rememberArtifactPageState
+import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,6 +33,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -505,6 +507,73 @@ class ArtifactZipPreviewUiTest {
             compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
             compose.waitUntilExactlyOneExists(hasText("Kotlin"), 5_000)
             compose.onNodeWithText("fun main()", substring = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun zipEntryUnsupportedOfficeFileSupportsOpenWithAndBlocksApk() {
+        val docxBytes = "PK\u0003\u0004zip-docx-payload".toByteArray()
+        val zipBytes =
+            buildZipBytes(
+                listOf(
+                    "installer.apk" to "apk-bytes".toByteArray(),
+                    "report.docx" to docxBytes,
+                ),
+            )
+        val moreDesc = compose.activity.getString(UiR.string.chat_more_actions)
+        val openWithLabel = compose.activity.getString(MediaR.string.artifact_open_with)
+        val saveLabel = compose.activity.getString(MediaR.string.artifact_save)
+        val shareLabel = compose.activity.getString(MediaR.string.artifact_share_file)
+
+        mountZipArtifact(zipBytes, title = "deliverables.zip", downloadAllowed = true) { _, _ ->
+            // Open report.docx -> unsupported fallback shows inline Open with and launches
+            // ACTION_VIEW with concrete Office MIME.
+            compose.waitUntilExactlyOneExists(hasText("report.docx"), 5_000)
+            compose.onNodeWithText("report.docx").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_open_with_button"), 5_000)
+            compose.onNodeWithTag("artifact_open_with_button").performClick()
+
+            var launched: Intent? = null
+            compose.waitUntil(5_000) {
+                launched = shadowOf(compose.activity).nextStartedActivity
+                launched != null
+            }
+            val view = checkNotNull(launched)
+            assertEquals(Intent.ACTION_VIEW, view.action)
+            assertEquals(
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                view.type,
+            )
+            assertEquals(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                view.flags and
+                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+            )
+            val uri = checkNotNull(view.data)
+            assertEquals("content", uri.scheme)
+            assertEquals("report.docx", view.clipData?.description?.label)
+            assertEquals(
+                docxBytes.toList(),
+                compose.activity.contentResolver
+                    .openInputStream(uri)
+                    ?.use { it.readBytes() }
+                    ?.toList(),
+            )
+
+            // Swipe right to installer.apk -> blocked from Open with while keeping Save/Share.
+            compose.onNodeWithTag("artifact_preview").performTouchInput { swipeRight() }
+            compose.waitUntilExactlyOneExists(hasText("installer.apk"), 5_000)
+            compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+            compose
+                .onNode(
+                    hasContentDescription(moreDesc) and
+                        hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+                )
+                .performClick()
+            compose.waitUntilExactlyOneExists(hasText(saveLabel), 5_000)
+            compose.onNodeWithText(shareLabel).assertIsDisplayed()
+            compose.onNodeWithText(openWithLabel).assertDoesNotExist()
         }
     }
 }

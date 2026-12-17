@@ -42,10 +42,12 @@ import ai.okou.android.artifacts.ZipInspectResult
 import ai.okou.android.artifacts.ZipReturnFocus
 import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactPreviewTransition
+import ai.okou.android.artifacts.canOpenOriginalExternally
 import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.nextZipOverlayId
 import ai.okou.android.artifacts.openDocumentOutputStream
+import ai.okou.android.artifacts.openOriginalFile
 import ai.okou.android.artifacts.parseArtifactStructuredText
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.rememberReadableFileState
@@ -461,6 +463,32 @@ internal fun LocalFileViewer(
         }
     }
     LiveDestinationBackHandler(enabled = handleSystemBack && zipStack.isEmpty(), onBack = onBack)
+    val openSelectedExternally: (() -> Unit)? =
+        activeReadyFile
+            ?.takeIf { canOpenOriginalExternally(selectedMediaType, selectedSafeFilename) }
+            ?.let {
+                {
+                    val openKey = selectedItem.accessKey
+                    export.openWith(openKey) {
+                        openOriginalFile(context, selectedSafeFilename, selectedMediaType) { copy ->
+                            val targetFile = targetFileFor(openKey)
+                            when {
+                                !currentCanAccess(openKey) -> ArtifactSaveResult.Denied
+                                targetFile == null -> ArtifactSaveResult.Failed
+                                else -> {
+                                    val copied =
+                                        copyLocalFileToOutput(targetFile) { copy.outputStream() }
+                                    when {
+                                        !currentCanAccess(openKey) -> ArtifactSaveResult.Denied
+                                        targetFileFor(openKey) == null -> ArtifactSaveResult.Failed
+                                        else -> copied
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
     val rootViewer: @Composable () -> Unit = {
         ImageViewerGroup(
             pager = pager,
@@ -524,6 +552,7 @@ internal fun LocalFileViewer(
                     scopeTitle = scopeTitle,
                     imageActions = selectedItem.kind == LocalFilePreviewKind.Image,
                     wideDetailInset = !selectedItem.kind.isFullViewport,
+                    onOpenWith = openSelectedExternally,
                 )
             },
         ) { index, zoom, viewer, pagingActions, pageModifier, animationScale ->
@@ -536,11 +565,13 @@ internal fun LocalFileViewer(
             val pageSaveResult = export.saveResultFor(item.accessKey)
             val pageSnackbar = export.snackbar.takeIf { index == selectedIndex }
             val pageSharing = export.isSharing(item.accessKey) && index == selectedIndex
+            val pageOpening = export.isOpening(item.accessKey) && index == selectedIndex
             val pageSource = ViewerMediaSource.Local(pageFile)
             val pageChrome =
                 ViewerPageChrome(
                     saveResult = pageSaveResult,
                     sharing = pageSharing,
+                    opening = pageOpening,
                     shareSnackbar = pageSnackbar,
                     onFeedback = export::reportFeedback.takeIf { index == selectedIndex },
                 )
@@ -595,6 +626,7 @@ internal fun LocalFileViewer(
                             saveResult = pageSaveResult,
                             shareSnackbar = pageSnackbar,
                             sharing = pageSharing,
+                            opening = pageOpening,
                             modifier = pageModifier,
                         )
                     LocalFilePreviewKind.Document ->
@@ -608,6 +640,9 @@ internal fun LocalFileViewer(
                             saveResult = pageSaveResult,
                             shareSnackbar = pageSnackbar,
                             sharing = pageSharing,
+                            opening = pageOpening,
+                            onOpenWith = openSelectedExternally.takeIf { index == selectedIndex },
+                            openWithEnabled = export.enabled,
                             onFeedback = export::reportFeedback,
                             modifier = pageModifier,
                         )
@@ -627,6 +662,9 @@ internal fun LocalFileViewer(
                             saveResult = pageSaveResult,
                             shareSnackbar = pageSnackbar,
                             sharing = pageSharing,
+                            opening = pageOpening,
+                            onOpenWith = openSelectedExternally.takeIf { index == selectedIndex },
+                            openWithEnabled = export.enabled,
                             onOpenEntry = { readyFile, zipIndex, entryIndex ->
                                 openLocalRootZipEntry(
                                     accessKey = item.accessKey,
@@ -770,6 +808,7 @@ private fun LocalAudioPreviewPage(
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
+    opening: Boolean,
     modifier: Modifier,
 ) {
     val loading = file is LocalFileState.Loading
@@ -785,6 +824,7 @@ private fun LocalAudioPreviewPage(
         wide = wideDetail,
         saveResult = saveResult,
         sharing = sharing,
+        opening = opening,
         shareSnackbar = shareSnackbar,
         modifier = modifier,
     ) {
@@ -933,6 +973,9 @@ private fun LocalDocumentPreviewPage(
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
+    opening: Boolean,
+    onOpenWith: (() -> Unit)?,
+    openWithEnabled: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
     modifier: Modifier,
 ) {
@@ -999,6 +1042,7 @@ private fun LocalDocumentPreviewPage(
         wide = wideDetail,
         saveResult = saveResult,
         sharing = sharing,
+        opening = opening,
         shareSnackbar = shareSnackbar,
         modifier = modifier,
     ) {
@@ -1017,7 +1061,14 @@ private fun LocalDocumentPreviewPage(
             LocalDocumentLoadState.Unavailable ->
                 Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
             LocalDocumentLoadState.Unsupported ->
-                Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unsupported) }
+                Box(surface) {
+                    PreviewStatus(
+                        MediaR.string.artifact_preview_unsupported,
+                        onOpenWith = onOpenWith,
+                        openWithEnabled = openWithEnabled,
+                        openWithFocusable = interactiveActive,
+                    )
+                }
             LocalDocumentLoadState.Loading ->
                 if (showLoading) {
                     Box(surface) {
@@ -1058,6 +1109,9 @@ private fun LocalZipPreviewPage(
     saveResult: ArtifactSaveResult?,
     shareSnackbar: SnackbarHostState?,
     sharing: Boolean,
+    opening: Boolean,
+    onOpenWith: (() -> Unit)?,
+    openWithEnabled: Boolean,
     onOpenEntry: (File, ZipArchiveIndex, Int) -> Unit,
     returnFocusKey: String?,
     onReturnFocusConsumed: () -> Unit,
@@ -1110,6 +1164,7 @@ private fun LocalZipPreviewPage(
         wide = wideDetail,
         saveResult = saveResult,
         sharing = sharing,
+        opening = opening,
         shareSnackbar = shareSnackbar,
         modifier = modifier,
     ) {
@@ -1129,13 +1184,34 @@ private fun LocalZipPreviewPage(
             LocalZipLoadState.Unavailable ->
                 Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
             LocalZipLoadState.Oversized ->
-                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_too_large) }
+                Box(surface) {
+                    PreviewStatus(
+                        ArtifactsR.string.artifact_zip_too_large,
+                        onOpenWith = onOpenWith,
+                        openWithEnabled = openWithEnabled,
+                        openWithFocusable = interactiveActive,
+                    )
+                }
             LocalZipLoadState.Empty ->
                 Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_empty) }
             LocalZipLoadState.TooManyEntries ->
-                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_too_many_entries) }
+                Box(surface) {
+                    PreviewStatus(
+                        ArtifactsR.string.artifact_zip_too_many_entries,
+                        onOpenWith = onOpenWith,
+                        openWithEnabled = openWithEnabled,
+                        openWithFocusable = interactiveActive,
+                    )
+                }
             LocalZipLoadState.Invalid ->
-                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_invalid) }
+                Box(surface) {
+                    PreviewStatus(
+                        ArtifactsR.string.artifact_zip_invalid,
+                        onOpenWith = onOpenWith,
+                        openWithEnabled = openWithEnabled,
+                        openWithFocusable = interactiveActive,
+                    )
+                }
             LocalZipLoadState.Loading ->
                 if (showLoading) {
                     Box(surface) {

@@ -19,7 +19,12 @@
     <string name="artifact_image_zoom_in">확대</string>
     <string name="artifact_image_zoom_out">축소</string>
     <string name="artifact_next_item">다음 항목</string>
+    <string name="artifact_open_denied">이 파일을 열 수 없습니다.</string>
+    <string name="artifact_open_failed">이 파일을 열 준비를 할 수 없습니다.</string>
+    <string name="artifact_open_no_app">이 파일을 열 수 있는 앱이 없습니다.</string>
+    <string name="artifact_open_preparing">열기 준비 중…</string>
     <string name="artifact_open_website">브라우저에서 열기</string>
+    <string name="artifact_open_with">다른 앱에서 열기</string>
     <string name="artifact_pause">일시중지</string>
     <string name="artifact_pdf_loading">PDF 불러오는 중…</string>
     <string name="artifact_play">재생</string>

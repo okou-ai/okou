@@ -182,10 +182,12 @@ class ArtifactDocumentOverlayTest {
         ArtifactExportControls(
             enabled = false,
             sharing = false,
+            opening = false,
             snackbar = SnackbarHostState(),
             result = null,
             save = {},
             share = null,
+            openWith = null,
             onLinkCopyFeedback = onLinkCopyFeedback,
             onBrowserLaunchFailure = {},
             leavePreview = {},

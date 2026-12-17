@@ -5,8 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -369,6 +371,192 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText("Save file").assertDoesNotExist()
         compose.onNodeWithText(fixture.preview).assertIsDisplayed()
         assertNull(shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    @Test
+    fun unsupportedRemoteOfficeFileShowsInlineOpenWithAndLaunchesActionViewWithConcreteMime() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val docxBody = "PK\u0003\u0004remote-office-report"
+        stubChecklistAsFile(
+            fixture = fixture,
+            filename = "quarterly-report.docx",
+            contentType = "application/octet-stream",
+            body = docxBody,
+            downloadAllowed = true,
+        )
+
+        openFile(fixture.checklist.title)
+        awaitText("No preview is available for this file")
+        val inlineButton =
+            compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed().assertIsEnabled()
+        inlineButton.assertHeightIsAtLeast(48.dp)
+
+        // Overflow menu also exposes Open with alongside Share file and Save file.
+        openArtifactActions()
+        compose.onNodeWithText("Share file").assertIsDisplayed()
+        compose.onNodeWithText("Save file").assertIsDisplayed()
+        closeArtifactActions()
+
+        inlineButton.performClick()
+
+        var launched: Intent? = null
+        compose.waitUntil(10_000) {
+            launched = shadowOf(compose.activity).nextStartedActivity
+            launched != null
+        }
+        val view = checkNotNull(launched)
+        assertEquals(Intent.ACTION_VIEW, view.action)
+        assertEquals(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            view.type,
+        )
+        assertEquals(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            view.flags and
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+        )
+        val uri = checkNotNull(view.data)
+        assertEquals("content", uri.scheme)
+        assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
+        assertEquals(uri, view.clipData?.getItemAt(0)?.uri)
+        assertEquals("quarterly-report.docx", view.clipData?.description?.label)
+        assertEquals(
+            docxBody,
+            compose.activity.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                it.readText()
+            },
+        )
+    }
+
+    @Test
+    fun openWithReportsDeniedAccessAndRemovesInlineAndOverflowActions() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        stubChecklistAsFile(
+            fixture = fixture,
+            filename = "quarterly-report.docx",
+            contentType = "application/octet-stream",
+            body = "docx",
+            downloadAllowed = true,
+            downloadStatusCode = 403,
+        )
+
+        openFile(fixture.checklist.title)
+        awaitText("No preview is available for this file")
+        compose.onNodeWithTag("artifact_open_with_button").assertIsDisplayed().performClick()
+
+        awaitText("Couldn’t open this file.")
+        compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+        openArtifactActions()
+        compose.onNodeWithText("Open with").assertDoesNotExist()
+        compose.onNodeWithText("Share file").assertDoesNotExist()
+        compose.onNodeWithText("Save file").assertDoesNotExist()
+        closeArtifactActions()
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    @Test
+    fun leavingWhilePreparingOpenWithCancelsDownloadAndDeletesTempCopy() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        val release = CountDownLatch(1)
+        fixture.beforeDownload = { check(release.await(10, TimeUnit.SECONDS)) }
+        fixture.install()
+        stubChecklistAsFile(
+            fixture = fixture,
+            filename = "quarterly-report.docx",
+            contentType = "application/octet-stream",
+            body = "docx",
+            downloadAllowed = true,
+        )
+
+        openFile(fixture.checklist.title)
+        awaitText("No preview is available for this file")
+        val cache = File(compose.activity.cacheDir, "artifact-shares")
+        val prior = cache.list()?.toSet().orEmpty()
+        try {
+            val inlineButton = compose.onNodeWithTag("artifact_open_with_button").assertIsEnabled()
+            inlineButton.performClick()
+            awaitText("Preparing to open…")
+            compose.onNodeWithTag("artifact_open_with_button").assertIsNotEnabled()
+            compose.waitUntil(10_000) { fixture.requestedDownloads.isNotEmpty() }
+            assertNotNull(cache.list()?.firstOrNull { it !in prior })
+            compose.onNodeWithContentDescription("Back to artifacts").performClick()
+        } finally {
+            release.countDown()
+        }
+        compose.waitUntil(10_000) { cache.list()?.toSet().orEmpty() == prior }
+        assertNull(shadowOf(compose.activity).nextStartedActivity)
+    }
+
+    @Test
+    fun previewOnlyAndBlockedApkHideOpenWithActions() {
+        val fixture = ArtifactApiFixture(app.fixture, summaryDownloadAllowed = false)
+        fixture.install()
+        stubChecklistAsFile(
+            fixture = fixture,
+            filename = "release-build.apk",
+            contentType = "application/vnd.android.package-archive",
+            body = "apk",
+            downloadAllowed = true,
+        )
+
+        // Blocked APK hides both inline and overflow Open with while preserving Save/Share.
+        openFile(fixture.checklist.title)
+        awaitText("No preview is available for this file")
+        compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+        openArtifactActions()
+        compose.onNodeWithText("Open with").assertDoesNotExist()
+        compose.onNodeWithText("Save file").assertIsDisplayed()
+        compose.onNodeWithText("Share file").assertIsDisplayed()
+        closeArtifactActions()
+
+        // previewOnly remote file hides Open with, Share file, and Save file.
+        compose.onNodeWithContentDescription("Back to artifacts").performClick()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        fixture.summaryBody.lines().forEach { awaitText(it.substringAfter(". ")) }
+        compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+        compose.onNodeWithText("Open with").assertDoesNotExist()
+    }
+
+    private fun stubChecklistAsFile(
+        fixture: ArtifactApiFixture,
+        filename: String,
+        contentType: String,
+        body: String,
+        downloadAllowed: Boolean,
+        downloadStatusCode: Int = 200,
+    ) {
+        val prior = app.fixture.commandResponse
+        val bytesUrl = app.fixture.server.url("/artifact-bytes/custom-file").toString()
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/artifacts/catalog/${fixture.checklist.id}" ->
+                    jsonResponse(
+                        """{"id":"${fixture.checklist.id}","kind":"file","title":"${fixture.checklist.title}","thumbnail":null,"createdAt":"2026-12-17T10:00:00.000Z","updatedAt":"2026-12-17T10:00:00.000Z","file":{"id":"${fixture.checklist.id}","filename":"$filename","contentType":"$contentType","size":${body.length},"url":"/artifacts/checklist1.md","previewImageUrl":null}}""",
+                    )
+                "/api/artifact-references/checklist1.md" ->
+                    jsonResponse(
+                        """{"artifactId":"${fixture.checklist.id}","url":"$bytesUrl","expiresAt":"2026-12-18T10:00:00.000Z","downloadUrl":"$bytesUrl","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$contentType","target":{"kind":"file","id":"${fixture.checklist.id}"}}""",
+                    )
+                "/api/artifact-references/checklist1.md/download" -> {
+                    fixture.requestedDownloads.add(
+                        "/api/artifact-references/checklist1.md/download",
+                    )
+                    fixture.beforeDownload()
+                    if (downloadStatusCode != 200) {
+                        MockResponse().setResponseCode(downloadStatusCode)
+                    } else {
+                        jsonResponse(
+                            """{"kind":"file","filename":"$filename","contentType":"$contentType","url":"$bytesUrl"}""",
+                        )
+                    }
+                }
+                "/artifact-bytes/custom-file" -> MockResponse().setBody(body)
+                else -> prior(request)
+            }
+        }
     }
 
     private fun openChatFile(fixture: ChatFilePreviewFixture) {
