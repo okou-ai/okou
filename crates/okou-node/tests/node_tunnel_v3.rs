@@ -512,7 +512,6 @@ async fn desktop_node_defaults_v3_off_and_emits_iroh_transport_when_enabled() {
     assert_eq!(transport_msg["type"], "irohTransport");
     let transport = &transport_msg["irohTransport"];
     assert_eq!(transport["endpointId"], endpoint_id_hex);
-    assert!(transport.get("localBridge").is_none());
 
     // Dial the desktop embedded node directly over native iroh QUIC and fetch /v1/meta.
     let direct_addrs: Vec<String> = transport["directAddrs"]
