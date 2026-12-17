@@ -26,6 +26,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
+const val WorkspacePageExitMillis = 90
 const val WorkspaceSearchMotionMillis = OkouMotion.Medium1
 
 @Composable

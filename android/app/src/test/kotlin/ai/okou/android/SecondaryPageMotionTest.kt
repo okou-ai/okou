@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
@@ -45,7 +47,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
     @Test
-    fun findKeepsItsHorizontalPositionWhileNavigatingAndChangingImeInsets() {
+    fun findSlidesInsideDetailPaneWhileNavigatingAndChangingImeInsets() {
         app.fixture.setHistoryEvents(
             CHAT_PERSONAL,
             listOf(
@@ -64,22 +66,65 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
 
         compose.onNodeWithContentDescription("Chat actions").performClick()
         val findAction = compose.onNodeWithText("Find messages").assertIsDisplayed()
-        checkPositionInMotion(find, paneStart, imeHeight = 210.dp) {
+        checkSlideOverInMotion(
+            target = find,
+            exitingTag = "conversation",
+            settledStart = paneStart,
+            push = true,
+            imeHeight = 210.dp,
+            list = chatList,
+            listBounds = listBounds,
+        ) {
             findAction.performClick()
         }
         val query = compose.onNodeWithTag("conversation_find_query")
         query.performTextReplacement("checklist")
         compose.waitUntilExactlyOneExists(hasFindMatchCount(1), 10_000)
-        checkPositionInMotion(conversation, paneStart, imeHeight = 0.dp) {
+        checkSlideOverInMotion(
+            target = conversation,
+            exitingTag = "conversation_find",
+            settledStart = paneStart,
+            push = false,
+            imeHeight = 0.dp,
+            list = chatList,
+            listBounds = listBounds,
+        ) {
             compose
                 .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
                 .performClick()
         }
-        checkPositionInMotion(find, paneStart) {
+        checkSlideOverInMotion(
+            target = find,
+            exitingTag = "conversation",
+            settledStart = paneStart,
+            push = true,
+            list = chatList,
+            listBounds = listBounds,
+            onMidMotion = {
+                val backBounds =
+                    compose
+                        .onAllNodesWithContentDescription("Back", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                        .map { it.boundsInRoot.left }
+                assertEquals(
+                    "Expected departing match conversation and entering Find to both keep Back " +
+                        "buttons during exit, saw $backBounds",
+                    2,
+                    backBounds.size,
+                )
+            },
+        ) {
             compose.onNodeWithContentDescription("Back").performClick()
         }
         query.assertTextContains("checklist")
-        checkPositionInMotion(conversation, paneStart) {
+        checkSlideOverInMotion(
+            target = conversation,
+            exitingTag = "conversation_find",
+            settledStart = paneStart,
+            push = false,
+            list = chatList,
+            listBounds = listBounds,
+        ) {
             compose.onNodeWithContentDescription("Back").performClick()
         }
         assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
@@ -276,10 +321,15 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         assertEquals(scrolledOffset, scrollOffset(), 1f)
     }
 
-    private fun checkPositionInMotion(
+    private fun checkSlideOverInMotion(
         target: SemanticsNodeInteraction,
+        exitingTag: String,
         settledStart: Dp,
+        push: Boolean,
         imeHeight: Dp? = null,
+        list: SemanticsNodeInteraction,
+        listBounds: DpRect,
+        onMidMotion: () -> Unit = {},
         navigate: () -> Unit,
     ) {
         compose.mainClock.autoAdvance = false
@@ -299,15 +349,44 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                 }
                 compose.mainClock.advanceTimeByFrame()
             }
-            assertEquals(
-                settledStart.value,
-                target.getUnclippedBoundsInRoot().left.value,
-                1f,
-            )
+            val targetLeft = target.getUnclippedBoundsInRoot().left
+            val exitingLeft =
+                compose
+                    .onNodeWithTag(exitingTag, useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+            if (push) {
+                assertTrue(
+                    "Expected pushed page to enter right of $settledStart, saw $targetLeft",
+                    targetLeft > settledStart,
+                )
+                assertTrue(
+                    "Expected departing underlay to parallax left of $settledStart, " +
+                        "saw $exitingLeft",
+                    exitingLeft < settledStart,
+                )
+            } else {
+                assertTrue(
+                    "Expected returning underlay to parallax from left of $settledStart, " +
+                        "saw $targetLeft",
+                    targetLeft < settledStart,
+                )
+                assertTrue(
+                    "Expected exiting page to slide right of $settledStart, saw $exitingLeft",
+                    exitingLeft > settledStart,
+                )
+            }
+            val currentList = list.getUnclippedBoundsInRoot()
+            assertEquals(listBounds.left, currentList.left)
+            assertEquals(listBounds.right, currentList.right)
+            assertEquals(listBounds.top, currentList.top)
+            onMidMotion()
+            compose.mainClock.advanceTimeBy(300)
         } finally {
             compose.mainClock.autoAdvance = true
         }
         target.assertIsDisplayed()
+        assertEquals(settledStart.value, target.getUnclippedBoundsInRoot().left.value, 1f)
     }
 }
 
@@ -366,7 +445,7 @@ internal class SecondaryPageDirectionTest {
     }
 
     @Test
-    fun conversationUsesFadeThroughForFindAndSharedAxisForResources() {
+    fun conversationUsesStandardMotionForFindAndResources() {
         val conversation = main(original)
         val find =
             conversation.copy(
@@ -383,13 +462,14 @@ internal class SecondaryPageDirectionTest {
             )
         val resources = conversation.copy(page = WorkspaceDetailPage.Resources(original.id))
         assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Push, WorkspacePageMotion.FadeThrough),
+            WorkspacePageTransition(WorkspacePageDirection.Push),
             workspaceDetailTransition(conversation, find),
         )
         assertEquals(
-            WorkspacePageTransition(WorkspacePageDirection.Pop, WorkspacePageMotion.FadeThrough),
+            WorkspacePageTransition(WorkspacePageDirection.Pop),
             workspaceDetailTransition(find, conversation),
         )
+        assertNull(workspaceDetailTransition(find, main(peer)))
         assertEquals(
             WorkspacePageTransition(WorkspacePageDirection.Push),
             workspaceDetailTransition(conversation, resources),

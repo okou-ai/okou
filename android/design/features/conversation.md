@@ -2478,12 +2478,14 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
 
 ## Find messages
 
-Use the [250ms fade-through](../shared/components.md#motion) when opening
-Find, jumping to a match, returning to results and closing Find. Keep the
-query, result position and existing keyboard behavior across these changes.
-Predictive Back from Find results uses the fixed-position fade in
-[Motion](../shared/components.md#motion). Cancelling keeps the query, selection
-and result position. Back from an open match returns to Find results on release.
+Use the standard [250ms horizontal slide-over](../shared/components.md#motion)
+when opening Find, jumping to a match, returning to results, and closing Find,
+clipped to the detail pane on wide windows. Keep the query, result position,
+and existing keyboard behavior across these changes; keyboard insets can reflow
+the pane during the transition. Predictive Back from Find results uses the same
+slide-over page gesture in [Motion](../shared/components.md#motion). Cancelling
+keeps the query, selection, and result position. Back from an open match
+returns to Find results on release.
 When Workspace Search and Find are both open in a wide layout, system Back
 previews and closes Workspace Search first. Find keeps its results or selected
 match while Search moves. Find's toolbar Back still acts within Find.
@@ -2587,8 +2589,9 @@ are reached through Find.
 ## Acceptance scenarios
 
 - Open Find, jump to a match, return to results and close it while the keyboard
-  shows or hides. Verify a fixed horizontal position, retained query and anchor,
-  and focus on the active page. Repeat at zero animation scale.
+  shows or hides. Verify horizontal slide-over clipped to the pane (leaving the
+  wide start pane stationary), retained query and anchor, and focus on the
+  active page. Repeat at zero animation scale.
 - Browse and search Find across local midnight and across years. Verify
   separate day headings for older dates in the current year, headings with a
   year for other years, and clock times on older rows in both modes. Open a hit

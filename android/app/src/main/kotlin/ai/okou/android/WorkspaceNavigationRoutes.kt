@@ -245,12 +245,6 @@ internal fun workspaceDetailTransition(
     val destination = to.page
     val direction =
         when {
-            isFindPair(source, destination) ->
-                return WorkspacePageTransition(
-                    if (destination is WorkspaceDetailPage.Find) WorkspacePageDirection.Push
-                    else WorkspacePageDirection.Pop,
-                    WorkspacePageMotion.FadeThrough,
-                )
             to.linkGeneration == from.linkGeneration && to.linkDepth > from.linkDepth ->
                 WorkspacePageDirection.Push
             to.linkGeneration == from.linkGeneration && to.linkDepth < from.linkDepth ->
@@ -272,14 +266,6 @@ internal fun workspaceDetailTransition(
     return WorkspacePageTransition(direction)
 }
 
-private fun isFindPair(source: WorkspaceDetailPage, destination: WorkspaceDetailPage): Boolean =
-    (source is WorkspaceDetailPage.Main &&
-        destination is WorkspaceDetailPage.Find &&
-        source.target == WorkspaceTarget.Chat(destination.visit.threadId)) ||
-        (source is WorkspaceDetailPage.Find &&
-            destination is WorkspaceDetailPage.Main &&
-            destination.target == WorkspaceTarget.Chat(source.visit.threadId))
-
 private fun WorkspaceDetailPage.opensImageViewer(): Boolean =
     when (this) {
         is WorkspaceDetailPage.InlineArtifact -> opensImage
@@ -294,6 +280,7 @@ private fun isConversationSubpage(
     val main = source as? WorkspaceDetailPage.Main ?: return false
     val threadId = (main.target as? WorkspaceTarget.Chat)?.id
     return when (destination) {
+        is WorkspaceDetailPage.Find -> threadId == destination.visit.threadId
         is WorkspaceDetailPage.Resources -> threadId == destination.threadId
         is WorkspaceDetailPage.FullCode -> threadId == destination.visit.threadId
         is WorkspaceDetailPage.InlineArtifact -> main.key == destination.ownerKey
