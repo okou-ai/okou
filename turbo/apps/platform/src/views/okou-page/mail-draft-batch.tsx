@@ -1,3 +1,4 @@
+import { GmailSendReview } from "./gmail-send-review.tsx";
 import { useGoogleRemediation } from "./google-approval.tsx";
 import { Collapsible } from "@base-ui/react/collapsible";
 import type {
@@ -918,6 +919,12 @@ function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
   );
 }
 
+function BatchApproval({ signals }: BatchProps) {
+  const pending = useGet(signals.pending$);
+  return pending?.approval$ ? (
+    <GmailSendReview review$={pending.approval$} />
+  ) : null;
+}
 function MailDraftBatchFooter({
   signals,
   standalone,
@@ -974,36 +981,39 @@ function MailDraftBatchFooter({
     );
   }
   return (
-    <footer className="relative flex min-h-[57px] shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
-      <div className="mr-auto flex min-w-0 items-center">{status}</div>
-      {noDrafts ? null : (
-        <Button
-          type="button"
-          size="sm"
-          className={mailSendClass(google, standalone)}
-          disabled={pending !== null || !count}
-          onClick={() => {
-            detach(prepare("send", signal), Reason.DomCallback);
-          }}
-        >
-          {progress ? (
-            <Loader2 size={15} className="motion-safe:animate-spin" />
-          ) : (
-            <Send size={15} />
-          )}
-          {!shownCount
-            ? t(($) => {
-                return $.chat.actions.send;
-              })
-            : t(
-                ($) => {
-                  return $.chat.mail.batch.sendEmails;
-                },
-                { count: shownCount },
-              )}
-        </Button>
-      )}
-    </footer>
+    <>
+      <BatchApproval signals={signals} />
+      <footer className="relative flex min-h-[57px] shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
+        <div className="mr-auto flex min-w-0 items-center">{status}</div>
+        {noDrafts ? null : (
+          <Button
+            type="button"
+            size="sm"
+            className={mailSendClass(google, standalone)}
+            disabled={pending !== null || !count}
+            onClick={() => {
+              detach(prepare("send", signal), Reason.DomCallback);
+            }}
+          >
+            {progress ? (
+              <Loader2 size={15} className="motion-safe:animate-spin" />
+            ) : (
+              <Send size={15} />
+            )}
+            {!shownCount
+              ? t(($) => {
+                  return $.chat.actions.send;
+                })
+              : t(
+                  ($) => {
+                    return $.chat.mail.batch.sendEmails;
+                  },
+                  { count: shownCount },
+                )}
+          </Button>
+        )}
+      </footer>
+    </>
   );
 }
 

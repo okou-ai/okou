@@ -1,3 +1,8 @@
+import {
+  reviewedGmailEnabled$,
+  reviewedGmailSend$,
+} from "./gmail-reviewed-send.service";
+
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
@@ -5,6 +10,7 @@ import {
   mailDraftSchema,
   mailDraftStatusSchema,
   mailProviderSchema,
+  type ReviewedSend,
   type MailBounce,
   type MailDraft,
   type MailDraftStatus,
@@ -3036,6 +3042,87 @@ const markGmailSent$ = command(
   },
 );
 
+export const sendReviewedMailDraft$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly mailDraftId: string;
+      readonly review: ReviewedSend;
+    },
+    signal: AbortSignal,
+  ) => {
+    const loaded = await set(
+      loadOwnedMailDraftAccess$,
+      {
+        ...args,
+        requiredDraftConflictMessage: "This draft is no longer available",
+      },
+      signal,
+    );
+    if (loaded.kind !== "ok") {
+      return loaded;
+    }
+    const { row, access } = loaded;
+    if (
+      row.provider !== "gmail" ||
+      !row.connectorId ||
+      row.messageId !== args.review.messageId ||
+      !(await set(reviewedGmailEnabled$, args, signal))
+    ) {
+      return {
+        kind: "blocked" as const,
+        message: "Review unavailable. Refresh the draft before sending.",
+      };
+    }
+    const sent = await set(
+      reviewedGmailSend$,
+      {
+        ...args,
+        draftId: row.draftId,
+        connectorId: row.connectorId,
+        chatThreadId: row.chatThreadId,
+        accessToken: access.accessToken,
+      },
+      signal,
+    );
+    if (sent.kind !== "sent") {
+      return sent;
+    }
+    const m = sent.message;
+    const current: MailDraftValue = {
+      draftId: row.draftId,
+      messageId: row.messageId,
+      threadId: row.threadId,
+      details: {
+        from: row.senderAddress,
+        fromName: row.senderName ?? undefined,
+        subject: m.subject ?? row.subject,
+        to: m.toRecipients,
+        cc: m.ccRecipients,
+        bcc: m.bccRecipients,
+        body: m.plaintextBody ?? "",
+        bodyHtml: m.htmlBody,
+        references: [],
+        attachments: [],
+      },
+    };
+    const draft = await set(
+      markGmailSent$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        row,
+        current,
+        sent: { messageId: m.id, threadId: m.threadId },
+      },
+      signal,
+    );
+    return okResult(row.id, draft);
+  },
+);
+
 export const sendMailDraft$ = command(
   async (
     { set },
@@ -3073,6 +3160,12 @@ export const sendMailDraft$ = command(
         signal.throwIfAborted();
       }
       return outlookResult;
+    }
+    if (await set(reviewedGmailEnabled$, args, signal)) {
+      return {
+        kind: "conflict",
+        message: "Open the draft in Okou to review this Gmail send.",
+      };
     }
     const gmail = await set(sendGmailDraftWithAccess$, { access, row }, signal);
     signal.throwIfAborted();
@@ -3513,13 +3606,7 @@ export const sendMailDrafts$ = command(
     },
     signal: AbortSignal,
   ): Promise<readonly SendMailDraftBatchItem[]> => {
-    const uniqueIds = [
-      ...new Set(
-        args.mailDraftIds.map((id) => {
-          return id.toLowerCase();
-        }),
-      ),
-    ];
+    const uniqueIds = normalizedMailIds(args.mailDraftIds);
     if (uniqueIds.length === 0) {
       return [];
     }
@@ -3546,6 +3633,7 @@ export const sendMailDrafts$ = command(
       return loaded;
     };
 
+    const reviewGmail = await set(reviewedGmailEnabled$, args, signal);
     const resultsById = new Map<string, SendMailDraftBatchItem>();
     const sentImmediateForConnector = new Set<string>();
     const blockedGmailConnectors = new Map<string, string>();
@@ -3567,6 +3655,14 @@ export const sendMailDrafts$ = command(
         );
         signal.throwIfAborted();
         resultsById.set(id, outlookItem);
+        continue;
+      }
+      if (reviewGmail) {
+        resultsById.set(id, {
+          mailDraftId: id,
+          outcome: "not_started",
+          message: "Open the draft in Okou to review this Gmail send.",
+        });
         continue;
       }
       const connectorId = row.connectorId;
@@ -3690,6 +3786,31 @@ const claimGmailSendQueueBatch$ = command(
   },
 );
 
+function normalizedMailIds(ids: readonly string[]) {
+  return [
+    ...new Set(
+      ids.map((id) => {
+        return id.toLowerCase();
+      }),
+    ),
+  ];
+}
+
+const retireReviewedQueueItem$ = command(
+  async ({ set }, item: ClaimedGmailQueueRow, signal: AbortSignal) => {
+    const owner = { orgId: item.org_id, userId: item.user_id };
+    if (!(await set(reviewedGmailEnabled$, owner, signal))) {
+      return false;
+    }
+    await set(revertQueuedDraftStatus$, {
+      ...owner,
+      mailDraftId: item.mail_draft_id,
+      nextStatus: "draft",
+    });
+    signal.throwIfAborted();
+    return true;
+  },
+);
 const processClaimedGmailQueueItem$ = command(
   async (
     { set },
@@ -3711,6 +3832,9 @@ const processClaimedGmailQueueItem$ = command(
       return "skipped";
     }
 
+    if (await set(retireReviewedQueueItem$, item, signal)) {
+      return "skipped";
+    }
     const cacheKey = `${item.org_id}:${item.user_id}:${item.connector_id}`;
     const access = await set(
       cachedMailAccess$,

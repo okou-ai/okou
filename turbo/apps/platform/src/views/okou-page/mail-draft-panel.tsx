@@ -1,3 +1,4 @@
+import { GmailSendReview } from "./gmail-send-review.tsx";
 import {
   useGoogleRemediation,
   approvalButtonClass,
@@ -1279,6 +1280,7 @@ function MailDraftActions({
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const [deleteLoadable, deleteDraft] = useLoadableSet(signals.delete$);
+  const approval = useGet(signals.approval$);
   const [sendLoadable, send] = useLoadableSet(signals.send$);
   const google = useGoogleRemediation() && draft.provider === "gmail";
   const active = draft.status === "draft";
@@ -1314,6 +1316,9 @@ function MailDraftActions({
     };
     detach(sendAndNotify(), Reason.DomCallback);
   };
+  if (approval) {
+    return <GmailSendReview compact review$={signals.approval$} />;
+  }
   return (
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
       {active ? (
