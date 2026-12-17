@@ -152,50 +152,21 @@ internal data class WorkspaceModels(
     val renderContext: Context,
     val mermaidRenderer: ConversationMermaidRenderer,
 ) {
-    val chats: ChatListModel?
-        get() = dependencies.chats
-
-    val cachedStartupChats: ChatListModel?
-        get() = dependencies.cachedStartupChats
-
-    val composer: ChatComposerModel?
-        get() = dependencies.composer
-
-    val controls: RunControlsModel?
-        get() = dependencies.controls
-
-    val projectExpansion: ProjectExpansionModel?
-        get() = dependencies.projectExpansion
-
-    val recovery: AssistantRecoveryModel?
-        get() = dependencies.recovery
-
-    val artifacts: ArtifactCatalogModel?
-        get() = dependencies.artifacts
-
-    val chatArtifacts: ArtifactCatalogModel?
-        get() = dependencies.chatArtifacts
-
-    val workspaceSearch: WorkspaceSearchModel?
-        get() = dependencies.workspaceSearch
-
-    val connectors: ConnectorModel?
-        get() = dependencies.connectors
-
-    val workflows: WorkflowModel?
-        get() = dependencies.workflows
-
-    val defaultModel: DefaultModelSettings?
-        get() = dependencies.defaultModel
-
-    val memberPreferences: MemberPreferencesModel?
-        get() = dependencies.memberPreferences
-
-    val forYou: ForYouModel?
-        get() = dependencies.forYou
-
-    val namePresentation: WorkspaceNamePresentation?
-        get() = dependencies.namePresentation
+    val chats: ChatListModel? = dependencies.chats
+    val cachedStartupChats: ChatListModel? = dependencies.cachedStartupChats
+    val composer: ChatComposerModel? = dependencies.composer
+    val controls: RunControlsModel? = dependencies.controls
+    val projectExpansion: ProjectExpansionModel? = dependencies.projectExpansion
+    val recovery: AssistantRecoveryModel? = dependencies.recovery
+    val artifacts: ArtifactCatalogModel? = dependencies.artifacts
+    val chatArtifacts: ArtifactCatalogModel? = dependencies.chatArtifacts
+    val workspaceSearch: WorkspaceSearchModel? = dependencies.workspaceSearch
+    val connectors: ConnectorModel? = dependencies.connectors
+    val workflows: WorkflowModel? = dependencies.workflows
+    val defaultModel: DefaultModelSettings? = dependencies.defaultModel
+    val memberPreferences: MemberPreferencesModel? = dependencies.memberPreferences
+    val forYou: ForYouModel? = dependencies.forYou
+    val namePresentation: WorkspaceNamePresentation? = dependencies.namePresentation
 }
 
 @Stable
