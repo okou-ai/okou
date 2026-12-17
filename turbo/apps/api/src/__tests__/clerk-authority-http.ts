@@ -41,58 +41,61 @@ async function response(
   throw result.error;
 }
 
-/** Keep existing Clerk identities at the HTTP boundary used by cancellable authority reads. */
-export function installClerkAuthorityHttp(): void {
-  const clerk = getApiTestMocks().clerk;
-  server.use(
-    // Optional background authority reads need an explicit fixture for real facts.
-    // Other journeys exercise the unavailable-provider path rather than inventing a miss.
-    http.get(
-      "https://api.clerk.com/v1/organizations/:orgId/invitations/:invitationId",
+const clerk = getApiTestMocks().clerk;
+
+const clerkAuthorityHandlers = [
+  // Optional background authority reads need an explicit fixture for real facts.
+  // Other journeys exercise the unavailable-provider path rather than inventing a miss.
+  http.get(
+    "https://api.clerk.com/v1/organizations/:orgId/invitations/:invitationId",
+    () => {
+      return new HttpResponse(null, { status: 503 });
+    },
+  ),
+  http.get("https://api.clerk.com/v1/sessions/:sessionId", ({ params }) => {
+    return response(
       () => {
-        return new HttpResponse(null, { status: 503 });
+        return clerk.sessions.getSession(params.sessionId);
       },
-    ),
-    http.get("https://api.clerk.com/v1/sessions/:sessionId", ({ params }) => {
+      (value) => {
+        const session = sessionSchema.parse(value);
+        return {
+          id: session.id,
+          user_id: session.userId,
+          status: session.status,
+        };
+      },
+    );
+  }),
+  http.get(
+    "https://api.clerk.com/v1/organizations/:orgId/memberships",
+    ({ params, request }) => {
+      const query = new URL(request.url).searchParams;
       return response(
         () => {
-          return clerk.sessions.getSession(params.sessionId);
+          return clerk.organizations.getOrganizationMembershipList({
+            organizationId: params.orgId,
+            userId: query.getAll("user_id"),
+            limit: Number(query.get("limit")),
+          });
         },
         (value) => {
-          const session = sessionSchema.parse(value);
           return {
-            id: session.id,
-            user_id: session.userId,
-            status: session.status,
+            data: membershipsSchema.parse(value).data.map((member) => {
+              return {
+                public_user_data: member.publicUserData
+                  ? { user_id: member.publicUserData.userId }
+                  : member.publicUserData,
+              };
+            }),
           };
         },
       );
-    }),
-    http.get(
-      "https://api.clerk.com/v1/organizations/:orgId/memberships",
-      ({ params, request }) => {
-        const query = new URL(request.url).searchParams;
-        return response(
-          () => {
-            return clerk.organizations.getOrganizationMembershipList({
-              organizationId: params.orgId,
-              userId: query.getAll("user_id"),
-              limit: Number(query.get("limit")),
-            });
-          },
-          (value) => {
-            return {
-              data: membershipsSchema.parse(value).data.map((member) => {
-                return {
-                  public_user_data: member.publicUserData
-                    ? { user_id: member.publicUserData.userId }
-                    : member.publicUserData,
-                };
-              }),
-            };
-          },
-        );
-      },
-    ),
-  );
+    },
+  ),
+] as const;
+
+/** Keep existing Clerk identities at the HTTP boundary used by cancellable authority reads. */
+export function installClerkAuthorityHttp(): void {
+  server.use(...clerkAuthorityHandlers);
 }

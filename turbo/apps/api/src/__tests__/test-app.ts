@@ -8,6 +8,7 @@ import {
 } from "@okouai/api-contracts/contracts/trpc-contract";
 
 import { createAppWithRoutes } from "../app-factory-core";
+import { singleton } from "../lib/singleton";
 import type { RouteEntry } from "../signals/route-entry";
 import type { TestContext } from "./test-context";
 
@@ -57,22 +58,67 @@ async function requestApp(
   };
 }
 
+interface CachedAppNode {
+  app?: ReturnType<typeof createAppWithRoutes>;
+  rethrowApp?: ReturnType<typeof createAppWithRoutes>;
+  readonly children: WeakMap<RouteEntry, CachedAppNode>;
+}
+
+const cachedAppsBySignal = singleton(() => {
+  return new WeakMap<AbortSignal, CachedAppNode>();
+});
+
+function getOrCreateTestApp(options: {
+  readonly signal: AbortSignal;
+  readonly routes: readonly RouteEntry[];
+  readonly rethrowErrors: boolean;
+}): ReturnType<typeof createAppWithRoutes> {
+  const signalApps = cachedAppsBySignal();
+  let node: CachedAppNode | undefined = signalApps.get(options.signal);
+  if (!node) {
+    node = { children: new WeakMap() };
+    signalApps.set(options.signal, node);
+  }
+  for (const entry of options.routes) {
+    let next: CachedAppNode | undefined = node.children.get(entry);
+    if (!next) {
+      next = { children: new WeakMap() };
+      node.children.set(entry, next);
+    }
+    node = next;
+  }
+  const existing = options.rethrowErrors ? node.rethrowApp : node.app;
+  if (existing) {
+    return existing;
+  }
+  const app = createAppWithRoutes({
+    signal: options.signal,
+    routes: options.routes,
+  });
+  if (options.rethrowErrors) {
+    app.onError((error) => {
+      throw error;
+    });
+    node.rethrowApp = app;
+  } else {
+    node.app = app;
+  }
+  return app;
+}
+
 function createAppFetcher({
   context,
   routes,
   signal,
   rethrowErrors,
 }: SetupAppWithRoutesOptions): ApiFetcher {
+  const rethrow = Boolean(rethrowErrors);
   return (args) => {
-    const app = createAppWithRoutes({
+    const app = getOrCreateTestApp({
       signal: signal ?? context.signal,
       routes,
+      rethrowErrors: rethrow,
     });
-    if (rethrowErrors) {
-      app.onError((error) => {
-        throw error;
-      });
-    }
     return requestApp(app, args);
   };
 }
@@ -95,9 +141,10 @@ export function setupRawAppRequestWithRoutes({
     readonly body: unknown;
     readonly headers: Headers;
   }> => {
-    const app = createAppWithRoutes({
+    const app = getOrCreateTestApp({
       signal: signal ?? context.signal,
       routes,
+      rethrowErrors: false,
     });
     const response = await app.request(path, init);
     return {

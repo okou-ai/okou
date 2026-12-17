@@ -17,6 +17,10 @@ import {
 
 const PERMISSION_BUNDLE_REF_PATTERN = /^builtin:([^@]+)@1$/u;
 
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 type FirewallPermissions = NonNullable<
   ExpandedFirewallConfig["apis"][number]["permissions"]
 >;
@@ -87,18 +91,14 @@ export async function loadCustomConnectorPermissionBundle(args: {
   }
 
   const permissionNames = new Set(
-    [...permissionIndex.permissionNames].sort((left, right) => {
-      return left.localeCompare(right);
-    }),
+    [...permissionIndex.permissionNames].sort(compareStrings),
   );
   const permissions: FirewallPermissions = [...permissionNames].map((name) => {
     const description = permissionIndex.permissionDescription(name);
     return {
       name,
       ...(description ? { description } : {}),
-      rules: [...(rulesByPermission.get(name) ?? [])].sort((left, right) => {
-        return left.localeCompare(right);
-      }),
+      rules: [...(rulesByPermission.get(name) ?? [])].sort(compareStrings),
     };
   });
   return {

@@ -829,6 +829,12 @@ export function browserUseCdpHandler(
 
 vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   type RequestOptions = { readonly abortSignal?: AbortSignal };
+  let actualS3Module: typeof import("@aws-sdk/client-s3") | undefined;
+  async function loadActualS3() {
+    actualS3Module ??=
+      await importOriginal<typeof import("@aws-sdk/client-s3")>();
+    return actualS3Module;
+  }
   class AbortMultipartUploadCommand {
     readonly input: unknown;
 
@@ -979,8 +985,7 @@ vi.mock("@aws-sdk/client-s3", (importOriginal) => {
         | CompleteMultipartUploadCommand,
       options?: RequestOptions,
     ) {
-      const actual =
-        await importOriginal<typeof import("@aws-sdk/client-s3")>();
+      const actual = await loadActualS3();
       this.#httpClient ??= new actual.S3Client(this.#sdkConfig);
       if (command instanceof GetObjectCommand) {
         return await this.#httpClient.send(

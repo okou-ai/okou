@@ -3,9 +3,10 @@ import type {
   ConnectorCatalogSyncAttemptReport,
   ConnectorCatalogSyncFailureCode,
 } from "@okouai/api-contracts/contracts/connector-catalog-sync";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import {
   CONNECTOR_CATALOG_ACTIVE_KEY,
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
@@ -40,7 +41,7 @@ import {
   type ConnectorCatalogSource,
 } from "./connector-catalog-source";
 import { materializeConnectorRuntimeSnapshot } from "./connector-catalog-runtime.service";
-import { loadAcceptedConnectorCatalogSnapshot$ } from "./connector-catalog-external-reader.service";
+import { loadConnectorCatalogSnapshotByIdentity$ } from "./connector-catalog-external-reader.service";
 import { publishCatalogRuntimeWakeups$ } from "./connector-catalog-runtime-wakeup.service";
 import { publishRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 
@@ -297,24 +298,85 @@ const prepareUnchangedCatalog$ = command(
   },
 );
 
-const loadPreviousRuntime$ = command(async ({ set }, signal: AbortSignal) => {
-  const previous = await settle(
-    (async () => {
-      return materializeConnectorRuntimeSnapshot(
-        await set(loadAcceptedConnectorCatalogSnapshot$),
-      );
-    })(),
-    signal,
-  );
-  signal.throwIfAborted();
-  if (previous.ok) {
-    return previous.value;
-  }
-  log.warn("Failed to load previous connector runtime snapshot", {
-    error: previous.error,
-  });
-  return undefined;
-});
+const notifySwitchedCatalogRuntimeWakeups$ = command(
+  async (
+    { set },
+    args: {
+      readonly currentEntries: ValidatedConnectorCatalogCandidate["entries"];
+      readonly servingCatalog: {
+        readonly schemaVersion: number;
+        readonly hash: string;
+      } | null;
+    },
+    signal: AbortSignal,
+  ) => {
+    const activeRunResult = await settle(
+      set(writeDb$)
+        .select({ runId: activeAgentRuns.runId })
+        .from(activeAgentRuns)
+        .where(
+          and(
+            eq(activeAgentRuns.status, "running"),
+            isNotNull(activeAgentRuns.runnerGroup),
+          ),
+        )
+        .limit(1),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!activeRunResult.ok) {
+      log.warn("Failed to check active runs for connector catalog wakeups", {
+        error: activeRunResult.error,
+      });
+      return;
+    }
+    if (activeRunResult.value.length === 0) {
+      return;
+    }
+    // Load the retired generation by its immutable hash only when active runs
+    // exist to compare permission bundles and publish wakeups.
+    const { servingCatalog } = args;
+    const previousSnapshotResult =
+      servingCatalog === null
+        ? undefined
+        : await settle(
+            (async () => {
+              return materializeConnectorRuntimeSnapshot(
+                await set(loadConnectorCatalogSnapshotByIdentity$, {
+                  schemaVersion: servingCatalog.schemaVersion,
+                  catalogDigest: servingCatalog.hash,
+                }),
+              );
+            })(),
+            signal,
+          );
+    signal.throwIfAborted();
+    if (previousSnapshotResult && !previousSnapshotResult.ok) {
+      log.warn("Failed to load previous connector runtime snapshot", {
+        error: previousSnapshotResult.error,
+      });
+    }
+    await set(publishCatalogRuntimeWakeups$, {
+      currentArtifact: {
+        connectors: args.currentEntries.map(
+          ({ slug, label, mcp, authMethods, firewall }) => {
+            return {
+              slug,
+              label,
+              mcp,
+              authMethods,
+              firewall: networkFirewall(firewall),
+            };
+          },
+        ),
+      },
+      previousSnapshot: previousSnapshotResult?.ok
+        ? previousSnapshotResult.value
+        : undefined,
+    });
+    signal.throwIfAborted();
+  },
+);
 
 /** The manual trigger pins both sides of the same publication as cron. */
 export const syncConnectorCatalog$ = command(
@@ -387,10 +449,6 @@ export const syncConnectorCatalog$ = command(
 
     // A preview seed only initializes its own database. It must never publish
     // workspace notifications or a Run snapshot to a shared bucket.
-    const previousSnapshot =
-      servingHash && !preview
-        ? await set(loadPreviousRuntime$, signal)
-        : undefined;
 
     const published = await set(
       publishCandidate$,
@@ -416,23 +474,14 @@ export const syncConnectorCatalog$ = command(
       previousHash: servingHash,
       rawBytes: candidate.byteLength,
     });
-    await set(publishCatalogRuntimeWakeups$, {
-      currentArtifact: {
-        connectors: candidate.entries.map(
-          ({ slug, label, mcp, authMethods, firewall }) => {
-            return {
-              slug,
-              label,
-              mcp,
-              authMethods,
-              firewall: networkFirewall(firewall),
-            };
-          },
-        ),
+    await set(
+      notifySwitchedCatalogRuntimeWakeups$,
+      {
+        currentEntries: candidate.entries,
+        servingCatalog,
       },
-      previousSnapshot,
-    });
-    signal.throwIfAborted();
+      signal,
+    );
     await set(
       tryPublishRunCatalogSnapshot$,
       candidate.pointer.catalogDigest,

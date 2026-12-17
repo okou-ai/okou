@@ -371,6 +371,45 @@ export const loadAcceptedConnectorCatalogSnapshot$ = command(
   },
 );
 
+export const loadConnectorCatalogSnapshotByIdentity$ = command(
+  async (
+    { get },
+    args: {
+      readonly schemaVersion: number;
+      readonly catalogDigest: string;
+    },
+  ): Promise<ConnectorCatalogView> => {
+    const capability = connectorCatalogExecutableCapabilityState();
+    const identity = catalogIdentityFromCapture(
+      { schemaVersion: args.schemaVersion, hash: args.catalogDigest },
+      capability.digest,
+    );
+    const cache = preparedCatalogCache();
+    const { catalog: cached } = readCachedConnectorCatalogSnapshot({
+      cache,
+      identity,
+    });
+    if (cached) {
+      return cached;
+    }
+    const plan = acceptedCatalogEntriesReadPlan(identity.catalogDigest);
+    const rows = await get(db$)
+      .select(plan.runtimeColumns)
+      .from(connectorCatalogEntries)
+      .where(plan.condition)
+      .orderBy(plan.orderBy);
+    if (rows.length === 0) {
+      throw new ExternalConnectorCatalogUnavailableError("missing_entries");
+    }
+    // Keep preparedCatalogCache focused on the current serving generation.
+    return materializeAcceptedConnectorCatalog({
+      identity,
+      capability,
+      connectors: rows,
+    });
+  },
+);
+
 /**
  * Applies rollout policy to discovery projections only. Feature switches must
  * never be reused as connector authorization or execution checks;

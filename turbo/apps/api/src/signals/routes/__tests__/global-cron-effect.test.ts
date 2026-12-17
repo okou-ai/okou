@@ -68,7 +68,6 @@ import {
   it,
   onTestFinished,
   type TestContext,
-  vi,
 } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -687,33 +686,46 @@ describe("connector catalog preparation", () => {
     "cron-connector-catalog-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const [app] = await joinAll([
-        setupApp({
-          context,
-          routes: builtinConnectorsRoutes,
-          isolatePg: true,
-        }),
-        // The R2 HTTP fixture needs the real SDK on its first request.
-        vi.importActual("@aws-sdk/client-s3"),
-      ]);
-      const manualGrant = app(builtinConnectorManualGrantContract);
+      const appPromise = setupApp({
+        context,
+        routes: builtinConnectorsRoutes,
+        isolatePg: true,
+      });
       const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
 
-      const fixture = createChatEventsFixture(context);
+      const bdd = createBddApi(context);
       const runs = createRunsApi(context);
-      const actor = fixture.bdd.user();
+      const chat = createChatFilesBddApi(context);
+      const webhooks = createWebhookCallbackApi(context);
+      const chatCallbacks = createChatCallbacksApi(context);
+      const actor = bdd.user();
       const owner = publicRunOwner(context, actor);
-      fixture.chatCallbacks.acceptChatObjectStorage();
+      chatCallbacks.acceptChatObjectStorage();
       runs.acceptStorageDownloads();
       runs.acceptTelemetryIngest();
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
-      fixture.chatCallbacks.disableVapid();
+      chatCallbacks.disableVapid();
       const catalogStorage = useCatalogR2Http();
 
+      const rotationConnectors = API_TEST_CONNECTOR_CATALOG.connectors.filter(
+        ({ slug }) => {
+          return slug === "figma" || slug === "reap" || slug === "runtime";
+        },
+      );
+      const initialDigest = catalogStorage.registerRelease({
+        ...API_TEST_CONNECTOR_CATALOG,
+        catalogVersion: `20261205-${randomUUID().slice(0, 8)}`,
+        connectors: rotationConnectors.filter(({ slug }) => {
+          return slug !== "runtime";
+        }),
+      });
       createRouteMocks(context).clerk.session(
         actor.userId,
         actor.orgId,
         actor.orgRole,
+      );
+      const manualGrant = (await appPromise)(
+        builtinConnectorManualGrantContract,
       );
       const [runnerGroup] = await joinAll([
         runs.configureRunnerGroup(),
@@ -742,13 +754,13 @@ describe("connector catalog preparation", () => {
           [200],
         ),
         owner.run(() => {
-          return fixture.bdd.provisionWorkspace(actor);
+          return bdd.provisionWorkspace(actor);
         }),
       ]);
 
-      async function launchAndComplete(prompt: string) {
+      async function launch(prompt: string) {
         const sent = await owner.run(() => {
-          return fixture.chat.requestSendEvent(
+          return chat.requestSendEvent(
             actor,
             { prompt, model: null, clientEventId: randomUUID() },
             [201],
@@ -762,7 +774,12 @@ describe("connector catalog preparation", () => {
         expect(execution.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(
           sent.body.threadId,
         );
-        await fixture.webhooks.requestAgentComplete(
+        return execution;
+      }
+
+      async function launchAndComplete(prompt: string) {
+        const execution = await launch(prompt);
+        await webhooks.requestAgentComplete(
           {
             runId: execution.runId,
             exitCode: 0,
@@ -776,18 +793,6 @@ describe("connector catalog preparation", () => {
         return execution;
       }
 
-      const rotationConnectors = API_TEST_CONNECTOR_CATALOG.connectors.filter(
-        ({ slug }) => {
-          return slug === "figma" || slug === "reap" || slug === "runtime";
-        },
-      );
-      const initialDigest = catalogStorage.registerRelease({
-        ...API_TEST_CONNECTOR_CATALOG,
-        catalogVersion: `20261205-${randomUUID().slice(0, 8)}`,
-        connectors: rotationConnectors.filter(({ slug }) => {
-          return slug !== "runtime";
-        }),
-      });
       mockOptionalEnv("VERCEL_REGION", "iad1");
       const cron = setupApp({
         context,
@@ -989,7 +994,7 @@ describe("connector catalog preparation", () => {
         ]),
       });
 
-      const fourthExecution = await launchAndComplete(
+      const fourthExecution = await launch(
         "Run 4 immediately after catalog generation rotation",
       );
       await flushWaitUntilForTest();
@@ -1030,34 +1035,51 @@ describe("connector catalog preparation", () => {
     "cron-connector-catalog-012 resolves custom permission-bundle metadata dependencies and delisted connectors across folded bootstrap reads",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const manualGrant = (
-        await setupApp({
-          context,
-          routes: builtinConnectorsRoutes,
-          isolatePg: true,
-        })
-      )(builtinConnectorManualGrantContract);
+      const appPromise = setupApp({
+        context,
+        routes: builtinConnectorsRoutes,
+        isolatePg: true,
+      });
       const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
 
-      const fixture = createChatEventsFixture(context);
       const bdd = createBddApi(context);
+      const runs = createRunsApi(context);
+      const chat = createChatFilesBddApi(context);
+      const webhooks = createWebhookCallbackApi(context);
+      const chatCallbacks = createChatCallbacksApi(context);
+      const connectors = createConnectorBddApi(context);
       const actor = bdd.user();
       const owner = publicRunOwner(context, actor);
-      fixture.chatCallbacks.acceptChatObjectStorage();
-      fixture.api.acceptStorageDownloads();
-      fixture.api.acceptTelemetryIngest();
+      chatCallbacks.acceptChatObjectStorage();
+      runs.acceptStorageDownloads();
+      runs.acceptTelemetryIngest();
       mockOptionalEnv("OPENROUTER_API_KEY", undefined);
-      fixture.chatCallbacks.disableVapid();
+      chatCallbacks.disableVapid();
       const catalogStorage = useCatalogR2Http();
 
+      // A positive-only v1 snapshot covers Reap. Slack is a metadata-only
+      // dependency and has no connected builtin account at publication.
+      const rotationConnectors = API_TEST_CONNECTOR_CATALOG.connectors.filter(
+        ({ slug }) => {
+          return slug === "reap" || slug === "slack";
+        },
+      );
+      const initialDigest = catalogStorage.registerRelease({
+        ...API_TEST_CONNECTOR_CATALOG,
+        catalogVersion: `20261206-${randomUUID().slice(0, 8)}`,
+        connectors: rotationConnectors,
+      });
       createRouteMocks(context).clerk.session(
         actor.userId,
         actor.orgId,
         actor.orgRole,
       );
-      const [customConnector] = await Promise.all([
-        owner.run(() => {
-          return fixture.connectors.createCustomConnector(
+      const manualGrant = (await appPromise)(
+        builtinConnectorManualGrantContract,
+      );
+      const [customConnector, runnerGroup] = await joinAll([
+        owner.run(async () => {
+          const created = await connectors.createCustomConnector(
             actor,
             manualHttpCustomConnectorCreateBody({
               displayName: "Folded Slack Metadata Overlay",
@@ -1065,7 +1087,14 @@ describe("connector catalog preparation", () => {
               permissionBundleRef: "builtin:slack@1",
             }),
           );
+          await connectors.setCustomConnectorSecret(
+            actor,
+            created.id,
+            "folded-custom-slack-secret",
+          );
+          return created;
         }),
+        runs.configureRunnerGroup(),
         accept(
           manualGrant.connect({
             headers,
@@ -1081,27 +1110,35 @@ describe("connector catalog preparation", () => {
           }),
           [200],
         ),
-        fixture.api.configureRunnerGroup(),
         owner.run(() => {
-          return bdd.bootstrapLimitedFreeOnboarding(actor);
+          return bdd.provisionWorkspace(actor);
         }),
       ]);
-      await owner.run(() => {
-        return fixture.connectors.setCustomConnectorSecret(
-          actor,
-          customConnector.id,
-          "folded-custom-slack-secret",
+
+      async function launch(prompt: string) {
+        const sent = await owner.run(() => {
+          return chat.requestSendEvent(
+            actor,
+            { prompt, model: null, clientEventId: randomUUID() },
+            [201],
+          );
+        });
+        if (sent.status !== 201) {
+          throw new Error("Expected chat send to be accepted");
+        }
+        const execution = await runs.nextReceivedExecution(runnerGroup);
+        owner.rememberExecution(execution.runId, execution.sandboxToken);
+        expect(execution.platformEnvironment.OKOU_CHAT_THREAD_ID).toBe(
+          sent.body.threadId,
         );
-      });
+        return execution;
+      }
 
       async function launchAndComplete(prompt: string) {
-        const launched = await owner.run(() => {
-          return fixture.sendChatRun(actor, { prompt, model: null });
-        });
-        const execution = await owner.executionInput(launched.runId);
-        await createWebhookCallbackApi(context).requestAgentComplete(
+        const execution = await launch(prompt);
+        await webhooks.requestAgentComplete(
           {
-            runId: launched.runId,
+            runId: execution.runId,
             exitCode: 0,
             completion: {
               storageOutputs: [],
@@ -1113,12 +1150,6 @@ describe("connector catalog preparation", () => {
         return execution;
       }
 
-      // A positive-only v1 snapshot covers Reap. Slack is a metadata-only
-      // dependency and has no connected builtin account at publication.
-      const initialDigest = catalogStorage.registerRelease({
-        ...API_TEST_CONNECTOR_CATALOG,
-        catalogVersion: `20261206-${randomUUID().slice(0, 8)}`,
-      });
       mockOptionalEnv("VERCEL_REGION", "iad1");
       const cron = setupApp({
         context,
@@ -1184,11 +1215,9 @@ describe("connector catalog preparation", () => {
       const rotatedArtifact = {
         ...API_TEST_CONNECTOR_CATALOG,
         catalogVersion: rotatedVersion,
-        connectors: API_TEST_CONNECTOR_CATALOG.connectors.filter(
-          (connector) => {
-            return connector.slug !== "reap";
-          },
-        ),
+        connectors: rotationConnectors.filter((connector) => {
+          return connector.slug !== "reap";
+        }),
       };
       const rotatedDigest = catalogStorage.registerRelease(rotatedArtifact);
       const rotatedSync = await accept(
@@ -1237,7 +1266,7 @@ describe("connector catalog preparation", () => {
           ?.deny,
       ).toContain("chat:write");
 
-      const thirdExecution = await launchAndComplete(
+      const thirdExecution = await launch(
         "Run 3 warm reuse with delisted Reap cached as absent",
       );
       await flushWaitUntilForTest();

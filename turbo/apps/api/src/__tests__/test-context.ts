@@ -17,7 +17,10 @@ import { updateMaxAutonomyBudgetForTest$ } from "../signals/autonomy-budget-limi
 import { clearMockListStripeInvoices } from "../signals/external/stripe-client";
 import { clearAllDetached, settleIncludingAbort } from "../signals/utils";
 import { flushWaitUntilForTest } from "../signals/context/wait-until";
-import { beginCaseDatabase } from "../test-fixtures/case-database";
+import {
+  beginCaseDatabase,
+  closeCaseDatabaseControlPools,
+} from "../test-fixtures/case-database";
 import { getApiTestMocks, type ApiTestMocks } from "./mocks";
 
 export interface TestContext {
@@ -129,7 +132,19 @@ export function testContext(): TestContext {
   });
 
   afterAll(async () => {
-    await closeDbPool();
+    const dbClosed = await settleIncludingAbort(closeDbPool);
+    const controlClosed = await settleIncludingAbort(
+      closeCaseDatabaseControlPools,
+    );
+    const errors = [dbClosed, controlClosed].flatMap((result) => {
+      return result.ok ? [] : [result.error];
+    });
+    if (errors.length === 1) {
+      throw errors[0];
+    }
+    if (errors.length > 1) {
+      throw new AggregateError(errors, "Database pool cleanup failed");
+    }
   });
 
   return context;

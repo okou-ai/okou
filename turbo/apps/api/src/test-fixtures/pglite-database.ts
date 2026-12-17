@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { deserialize, serialize } from "node:v8";
 import { MemoryFS, PGlite, type PGliteOptions } from "@electric-sql/pglite";
@@ -21,11 +22,13 @@ import {
   object,
   string,
   tuple,
+  type infer as zInfer,
   instanceof as zInstanceof,
   url as zUrl,
 } from "zod";
 import { API_DATABASE_SEED_FILES } from "./database-seeds";
 import type { ApiDb } from "../lib/db-types";
+import { optionalEnv } from "../lib/env";
 import { singleton } from "../lib/singleton";
 import { settleIncludingAbort } from "../signals/utils";
 
@@ -339,10 +342,142 @@ const descriptorSchema = discriminatedUnion("backend", [
   }).strict(),
 ]);
 
+type IsolatedDatabaseDescriptor = zInfer<typeof descriptorSchema>;
+
+const descriptors = singleton(() => {
+  return new Map<string, IsolatedDatabaseDescriptor>();
+});
+
+function readIsolatedDescriptor(path: string): IsolatedDatabaseDescriptor {
+  const cache = descriptors();
+  const cached = cache.get(path);
+  if (cached) {
+    return cached;
+  }
+  const decoded: unknown = JSON.parse(readFileSync(path, "utf8"));
+  const descriptor = descriptorSchema.parse(decoded);
+  cache.set(path, descriptor);
+  return descriptor;
+}
+
+interface ControlPoolEntry {
+  readonly pool: Pool;
+  readonly errors: Error[];
+}
+
+const controlPools = singleton(() => {
+  return new Map<string, ControlPoolEntry>();
+});
+
+const evictedControlPools = singleton(() => {
+  return new Set<ControlPoolEntry>();
+});
+
+function getControlPool(connectionString: string): ControlPoolEntry {
+  const pools = controlPools();
+  const existing = pools.get(connectionString);
+  if (existing) {
+    return existing;
+  }
+  const pool = new Pool({
+    connectionString,
+    max: 1,
+    allowExitOnIdle: true,
+  });
+  const errors: Error[] = [];
+  const entry: ControlPoolEntry = { pool, errors };
+  pool.on("error", (error: Error) => {
+    errors.push(error);
+    if (pools.get(connectionString) === entry) {
+      pools.delete(connectionString);
+      evictedControlPools().add(entry);
+    }
+  });
+  pools.set(connectionString, entry);
+  return entry;
+}
+
+async function runWorkerControlQuery(
+  connectionString: string,
+  sql: string,
+): Promise<void> {
+  const entry = getControlPool(connectionString);
+  const result = await settleIncludingAbort(() => {
+    return entry.pool.query(sql);
+  });
+  const poolErrors = entry.errors.splice(0);
+  if (!result.ok) {
+    if (poolErrors.length > 0) {
+      throw new AggregateError(
+        [result.error, ...poolErrors],
+        "Isolated database control connection failed",
+      );
+    }
+    throw result.error;
+  }
+  if (poolErrors.length > 0) {
+    throw new AggregateError(
+      poolErrors,
+      "Isolated database control connection failed",
+    );
+  }
+}
+
+export async function closeIsolatedDatabaseControlPools(): Promise<void> {
+  const pools = controlPools.peek();
+  const evicted = evictedControlPools.peek();
+  const entries = [
+    ...(pools ? pools.values() : []),
+    ...(evicted ? evicted.values() : []),
+  ];
+  if (entries.length === 0) {
+    return;
+  }
+  pools?.clear();
+  evicted?.clear();
+  const errors: unknown[] = [];
+  for (const entry of entries) {
+    const closed = await settleIncludingAbort(() => {
+      return entry.pool.end();
+    });
+    if (!closed.ok) {
+      errors.push(closed.error);
+    }
+    errors.push(...entry.errors.splice(0));
+  }
+  if (errors.length === 1) {
+    throw errors[0];
+  }
+  if (errors.length > 1) {
+    throw new AggregateError(
+      errors,
+      "Isolated database control pool cleanup failed",
+    );
+  }
+}
+
 function databaseUrl(connectionString: string, name: string): string {
   const url = new URL(connectionString);
   url.pathname = `/${name}`;
   return url.toString();
+}
+
+function caseDatabasePoolConfig(
+  connectionString: string,
+  name: string,
+): { readonly connectionString: string; readonly options: string } {
+  const url = new URL(connectionString);
+  url.pathname = `/${name}`;
+  const inheritedOptions =
+    url.searchParams.get("options") ?? optionalEnv("PGOPTIONS");
+  url.searchParams.delete("options");
+  // Each isolated case database is dropped after its case. Keep per-commit
+  // disk WAL flushes out of test deadlines while preserving full transaction
+  // isolation and cross-connection visibility (matching CI's PGOPTIONS).
+  const options = inheritedOptions
+    ? `-c synchronous_commit=off ${inheritedOptions}`
+    : "-c synchronous_commit=off";
+  return { connectionString: url.toString(), options };
 }
 
 // Names are generated and validated here, never derived from case input.
@@ -380,10 +515,29 @@ async function withNativeClient<T>(
   );
 }
 
-async function dropDatabase(connectionString: string, name: string) {
+type ControlQueryRunner = (
+  connectionString: string,
+  sql: string,
+) => Promise<void>;
+
+async function runNativeClientQuery(
+  connectionString: string,
+  sql: string,
+): Promise<void> {
   await withNativeClient(connectionString, async (client) => {
-    await client.query(`DROP DATABASE IF EXISTS ${identifier(name)}`);
+    await client.query(sql);
   });
+}
+
+async function dropDatabase(
+  connectionString: string,
+  name: string,
+  runQuery: ControlQueryRunner = runNativeClientQuery,
+) {
+  await runQuery(
+    connectionString,
+    `DROP DATABASE IF EXISTS ${identifier(name)}`,
+  );
 }
 
 // CREATE is never retried. A conflicting database is not ours to remove;
@@ -392,15 +546,15 @@ async function createDatabase(
   connectionString: string,
   name: string,
   template: string,
+  runQuery: ControlQueryRunner = runNativeClientQuery,
 ): Promise<boolean> {
   const created = await settleIncludingAbort(async () => {
-    await withNativeClient(connectionString, async (client) => {
-      const source =
-        template === "template0" ? "template0" : identifier(template);
-      await client.query(
-        `CREATE DATABASE ${identifier(name)} TEMPLATE ${source}`,
-      );
-    });
+    const source =
+      template === "template0" ? "template0" : identifier(template);
+    await runQuery(
+      connectionString,
+      `CREATE DATABASE ${identifier(name)} TEMPLATE ${source}`,
+    );
   });
   if (!created.ok) {
     const code = object({ code: string() }).safeParse(created.error);
@@ -411,7 +565,7 @@ async function createDatabase(
       throw created.error;
     }
     return await releaseAfter(Promise.reject(created.error), async () => {
-      await dropDatabase(connectionString, name);
+      await dropDatabase(connectionString, name, runQuery);
     });
   }
   return true;
@@ -512,24 +666,26 @@ export async function createApiDatabaseSnapshot(
 export async function createIsolatedDatabase(
   path: string,
 ): Promise<IsolatedTestDatabase> {
-  const decoded: unknown = JSON.parse(await readFile(path, "utf8"));
-  const descriptor = descriptorSchema.parse(decoded);
+  const descriptor = readIsolatedDescriptor(path);
   if (descriptor.backend === "pglite") {
     return await createPgliteDatabase(descriptor.path);
   }
   const { connectionString, namespace } = descriptor;
   const name = `${namespace}_case_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
   if (
-    !(await createDatabase(connectionString, name, `${namespace}_template`))
+    !(await createDatabase(
+      connectionString,
+      name,
+      `${namespace}_template`,
+      runWorkerControlQuery,
+    ))
   ) {
     // Capability is frozen by global setup; never switch an individual case.
     throw new Error(
       "Isolated database creation permission changed during the run",
     );
   }
-  const pool = new Pool({
-    connectionString: databaseUrl(connectionString, name),
-  });
+  const pool = new Pool(caseDatabasePoolConfig(connectionString, name));
   const errors: Error[] = [];
   pool.on("error", (error: Error) => {
     errors.push(error);
@@ -538,7 +694,7 @@ export async function createIsolatedDatabase(
   const close = () => {
     closing ??= releaseAfter(
       releaseAfter(pool.end(), async () => {
-        await dropDatabase(connectionString, name);
+        await dropDatabase(connectionString, name, runWorkerControlQuery);
       }),
       () => {
         if (errors.length) {
@@ -553,7 +709,15 @@ export async function createIsolatedDatabase(
   };
   const ready = await settleIncludingAbort(async () => {
     const result = await pool.query("SHOW TimeZone");
-    object({ TimeZone: literal("UTC") }).parse(result.rows[0]);
+    const row: unknown = result.rows[0];
+    if (
+      typeof row !== "object" ||
+      row === null ||
+      !("TimeZone" in row) ||
+      row.TimeZone !== "UTC"
+    ) {
+      throw new Error("Expected isolated PostgreSQL TimeZone to be UTC");
+    }
     return { database: nativeDrizzle(pool), close };
   });
   if (!ready.ok) {

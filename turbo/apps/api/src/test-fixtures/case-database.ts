@@ -1,6 +1,7 @@
 import { singleton } from "../lib/singleton";
 import { settleIncludingAbort } from "../signals/utils";
 import {
+  closeIsolatedDatabaseControlPools,
   createIsolatedDatabase,
   type IsolatedTestDatabase,
 } from "./pglite-database";
@@ -60,6 +61,10 @@ export async function initializeCaseDatabase(): Promise<void> {
     current.isolated = createIsolatedDatabase(snapshotPath);
   }
   current.ready = await current.isolated;
+}
+
+export function closeCaseDatabaseControlPools(): Promise<void> {
+  return closeIsolatedDatabaseControlPools();
 }
 
 export function caseDatabase() {
