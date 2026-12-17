@@ -235,7 +235,7 @@ test("host detail reports only fresh Ably latency without changing availability"
 });
 
 test("the host list reports registration state while presence is unavailable", async () => {
-  const host = await presentAdminHost();
+  const host = await presentAdminHost({ presenceOnly: true });
   context.mocks.ably.presenceGet.mockRejectedValue(
     new Error("Presence unavailable"),
   );

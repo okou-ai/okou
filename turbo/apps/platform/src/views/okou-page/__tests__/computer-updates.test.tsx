@@ -129,10 +129,10 @@ test("a desktop update is confirmed by its new version while presence is unavail
   );
   const online = await screen.findByText("Online");
   click(await findFastControl("button", "Update now", dialog));
-  const updating = await screen.findByText("Updating…");
+  await screen.findByText("Updating…");
   losePresence();
   await waitForElementToBeRemoved(online);
-  expect(updating).toBeInTheDocument();
+  expect(screen.getByText("Updating…")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   reconnect();
   await screen.findByText("v1.10.0");

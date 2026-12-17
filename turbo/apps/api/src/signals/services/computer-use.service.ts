@@ -1357,8 +1357,15 @@ function ownedHostsCondition(params: {
 }
 
 /**
- * Registration state only. Installed clients still read `status` from the
- * list, so it stays present without contacting a presence provider.
+ * Registration state only, kept so installed clients that still read the
+ * list's `status` decode it without a presence provider. Rollout fallback:
+ * - Old web App -> API: pages from before the per-host detail route read
+ *   list `status` for presence. Gate: `web-client-compatibility.json`
+ *   excludes those builds.
+ * - iOS -> API: `ChatComputerHost` decodes `status` from
+ *   `/api/remotes/overview` as required. Gate: iOS stops decoding it and
+ *   `ios-client-compatibility.json` excludes builds that still do.
+ * Remove this and `status` from the list contract once both gates pass.
  */
 function registeredAvailability(
   host: ComputerUseHostRow,
