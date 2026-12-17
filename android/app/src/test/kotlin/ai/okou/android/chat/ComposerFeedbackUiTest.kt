@@ -10,6 +10,8 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.auth.WorkspaceFeatureSwitches
+import android.os.Looper
+import android.widget.Magnifier
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -62,14 +65,18 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     application = TestOkouApplication::class,
     qualifiers = "en-rUS-w412dp-h892dp-mdpi",
+    shadows = [NoOpMagnifierShadow::class],
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerFeedbackUiTest {
@@ -101,8 +108,24 @@ internal class ComposerFeedbackUiTest {
         }
     }
 
+    private fun await(condition: () -> Boolean) {
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            condition()
+        }
+    }
+
+    private fun readMenuItems(provider: CapturingToolbarProvider): List<TextContextMenuItem> =
+        compose.runOnIdle {
+            checkNotNull(provider.dataProvider)
+                .data()
+                .components
+                .filterIsInstance<TextContextMenuItem>()
+        }
+
     private fun withComposerModel(
         draft: EditableComposerDraft = EditableComposerDraft(),
+        content: @Composable (ChatComposerModel, ComposerTarget) -> Unit,
         test: (ChatComposerModel, ComposerTarget) -> Unit,
     ) {
         ComposerApiFixture().use { fixture ->
@@ -141,7 +164,9 @@ internal class ComposerFeedbackUiTest {
                             },
                         )[ChatComposerModel::class]
                 compose.runOnUiThread { model.open(target) }
-                compose.waitUntil(5_000) { model.uiState.value.journal != null }
+                compose.setContent { content(model, target) }
+                await { model.uiState.value.journal != null }
+                compose.waitForIdle()
                 test(model, target)
             } finally {
                 viewModels.clear()
@@ -193,17 +218,18 @@ internal class ComposerFeedbackUiTest {
             )
         val initial =
             EditableComposerDraft(
+                dirty = true,
                 feedbackBlocks = listOf(firstBlock),
                 textGaps = listOf(ComposerTextGap("g-0"), ComposerTextGap("g-1")),
             )
-        withComposerModel(initial) { model, target ->
-            compose.setContent {
+        withComposerModel(
+            draft = initial,
+            content = { model, target ->
                 CompositionLocalProvider(LocalDestinationInteractive provides true) {
                     OkouTheme { ChatComposerField(model, target) }
                 }
-            }
-            compose.waitForIdle()
-
+            },
+        ) { model, target ->
             compose.onNodeWithTag("composer_feedback_blocks").assertIsDisplayed()
             compose.onNodeWithTag("composer_quote_q-1").assertIsDisplayed()
             compose.onNodeWithText("Quoted from an email draft").assertIsDisplayed()
@@ -219,25 +245,27 @@ internal class ComposerFeedbackUiTest {
                 .assertIsEnabled()
 
             compose.onNodeWithTag("composer_quote_note_q-1").performTextInput("Tighten phrasing")
-            compose.waitForIdle()
-            assertEquals(
-                "Tighten phrasing",
-                model.uiState.value.draft(target)?.feedbackBlocks?.single()?.noteText,
-            )
+            await {
+                model.uiState.value.draft(target)?.feedbackBlocks?.single()?.noteText ==
+                    "Tighten phrasing"
+            }
 
             compose.runOnIdle {
                 assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Second excerpt")))
             }
+            await { model.uiState.value.draft(target)?.feedbackBlocks?.size == 2 }
             compose.waitForIdle()
             compose.onNodeWithTag("composer_quote_count").assertIsDisplayed()
             compose.onNodeWithText("2 quotes").assertIsDisplayed()
 
             val secondId = model.uiState.value.draft(target)!!.feedbackBlocks[1].id
             compose.onNodeWithTag("composer_quote_remove_q-1").performClick()
+            await { model.uiState.value.draft(target)?.feedbackBlocks?.size == 1 }
             compose.waitForIdle()
             compose.onNodeWithTag("composer_quote_count").assertDoesNotExist()
 
             compose.onNodeWithTag("composer_quote_remove_$secondId").performClick()
+            await { !model.uiState.value.hasFeedback(target) }
             compose.waitForIdle()
             compose.onNodeWithTag("composer_feedback_blocks").assertDoesNotExist()
             compose.onNodeWithTag("message_input").assertIsDisplayed()
@@ -248,6 +276,7 @@ internal class ComposerFeedbackUiTest {
     fun optionAQuoteLayoutFitsIn320dpAt200PercentFontScale() {
         val draft =
             EditableComposerDraft(
+                dirty = true,
                 feedbackBlocks =
                     listOf(
                         ComposerFeedbackBlock(
@@ -268,8 +297,9 @@ internal class ComposerFeedbackUiTest {
                         ComposerTextGap("g-2"),
                     ),
             )
-        withComposerModel(draft) { model, target ->
-            compose.setContent {
+        withComposerModel(
+            draft = draft,
+            content = { model, target ->
                 val scaled = Density(LocalDensity.current.density, fontScale = 2f)
                 CompositionLocalProvider(
                     LocalDensity provides scaled,
@@ -281,9 +311,8 @@ internal class ComposerFeedbackUiTest {
                         }
                     }
                 }
-            }
-            compose.waitForIdle()
-
+            },
+        ) { _, _ ->
             val cardBounds =
                 compose
                     .onNodeWithTag("chat_input_card")
@@ -308,21 +337,22 @@ internal class ComposerFeedbackUiTest {
     fun optionAQuoteHeaderRespectsRtlLayoutDirection() {
         val draft =
             EditableComposerDraft(
+                dirty = true,
                 feedbackBlocks =
                     listOf(ComposerFeedbackBlock(id = "q-rtl", quote = "RTL quoted passage")),
                 textGaps = listOf(ComposerTextGap("g-0"), ComposerTextGap("g-1")),
             )
-        withComposerModel(draft) { model, target ->
-            compose.setContent {
+        withComposerModel(
+            draft = draft,
+            content = { model, target ->
                 CompositionLocalProvider(
                     LocalLayoutDirection provides LayoutDirection.Rtl,
                     LocalDestinationInteractive provides true,
                 ) {
                     OkouTheme { ChatComposerField(model, target) }
                 }
-            }
-            compose.waitForIdle()
-
+            },
+        ) { _, _ ->
             val quoteTextBounds =
                 compose
                     .onNodeWithText("RTL quoted passage")
@@ -374,13 +404,9 @@ internal class ComposerFeedbackUiTest {
         compose
             .onNodeWithText("Alpha bravo charlie delta echo.", substring = true)
             .performTouchInput { longClick() }
-        compose.waitUntil(5_000) { provider.dataProvider != null }
+        await { provider.dataProvider != null }
 
-        val items =
-            checkNotNull(provider.dataProvider)
-                .data()
-                .components
-                .filterIsInstance<TextContextMenuItem>()
+        val items = readMenuItems(provider)
         assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
         val quoteIndex = items.indexOfFirst { it.key == ConversationTextContextMenuKeys.Quote }
         val forkIndex = items.indexOfFirst { it.key == ConversationTextContextMenuKeys.Fork }
@@ -389,7 +415,7 @@ internal class ComposerFeedbackUiTest {
 
         val quoteSession = FakeSession()
         compose.runOnIdle { items[quoteIndex].onClick.invoke(quoteSession) }
-        compose.waitForIdle()
+        await { provider.dataProvider == null }
         assertTrue(quoteSession.closed)
         val capturedQuote = checkNotNull(quoted)
         assertEquals(CHAT_EVENT, capturedQuote.eventId)
@@ -402,16 +428,12 @@ internal class ComposerFeedbackUiTest {
         compose
             .onNodeWithText("Alpha bravo charlie delta echo.", substring = true)
             .performTouchInput { longClick() }
-        compose.waitUntil(5_000) { provider.dataProvider != null }
+        await { provider.dataProvider != null }
         val forkItem =
-            checkNotNull(provider.dataProvider)
-                .data()
-                .components
-                .filterIsInstance<TextContextMenuItem>()
-                .single { it.key == ConversationTextContextMenuKeys.Fork }
+            readMenuItems(provider).single { it.key == ConversationTextContextMenuKeys.Fork }
         val forkSession = FakeSession()
         compose.runOnIdle { forkItem.onClick.invoke(forkSession) }
-        compose.waitForIdle()
+        await { provider.dataProvider == null }
         assertTrue(forkSession.closed)
         val (forkedMessage, forkedSelection) = checkNotNull(forked)
         assertEquals(reply.id, forkedMessage.id)
@@ -448,12 +470,8 @@ internal class ComposerFeedbackUiTest {
         compose.onNodeWithText("Streaming alpha bravo.", substring = true).performTouchInput {
             longClick()
         }
-        compose.waitUntil(5_000) { streamingProvider.dataProvider != null }
-        val streamingItems =
-            checkNotNull(streamingProvider.dataProvider)
-                .data()
-                .components
-                .filterIsInstance<TextContextMenuItem>()
+        await { streamingProvider.dataProvider != null }
+        val streamingItems = readMenuItems(streamingProvider)
         assertTrue(streamingItems.any { it.key == TextContextMenuKeys.CopyKey })
         assertFalse(streamingItems.any { it.key == ConversationTextContextMenuKeys.Quote })
         assertFalse(streamingItems.any { it.key == ConversationTextContextMenuKeys.Fork })
@@ -502,12 +520,8 @@ internal class ComposerFeedbackUiTest {
         compose.onNodeWithText("Completed nonforkable text.", substring = true).performTouchInput {
             longClick()
         }
-        compose.waitUntil(5_000) { provider.dataProvider != null }
-        val items =
-            checkNotNull(provider.dataProvider)
-                .data()
-                .components
-                .filterIsInstance<TextContextMenuItem>()
+        await { provider.dataProvider != null }
+        val items = readMenuItems(provider)
         assertTrue(items.any { it.key == ConversationTextContextMenuKeys.Quote })
         assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Fork })
     }
@@ -549,19 +563,15 @@ internal class ComposerFeedbackUiTest {
             compose
                 .onNodeWithText("Quarterly forecast summary approved.", substring = true)
                 .performTouchInput { longClick() }
-            compose.waitUntil(5_000) { provider.dataProvider != null }
+            await { provider.dataProvider != null }
 
-            val items =
-                checkNotNull(provider.dataProvider)
-                    .data()
-                    .components
-                    .filterIsInstance<TextContextMenuItem>()
+            val items = readMenuItems(provider)
             assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
             assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Fork })
             val quoteItem = items.single { it.key == ConversationTextContextMenuKeys.Quote }
             val session = FakeSession()
             compose.runOnIdle { quoteItem.onClick.invoke(session) }
-            compose.waitForIdle()
+            await { provider.dataProvider == null }
             assertTrue(session.closed)
             val selection = checkNotNull(captured)
             assertNull(selection.eventId)
@@ -611,12 +621,8 @@ internal class ComposerFeedbackUiTest {
             compose.onNodeWithText("Deleted email body text.", substring = true).performTouchInput {
                 longClick()
             }
-            compose.waitUntil(5_000) { provider.dataProvider != null }
-            val items =
-                checkNotNull(provider.dataProvider)
-                    .data()
-                    .components
-                    .filterIsInstance<TextContextMenuItem>()
+            await { provider.dataProvider != null }
+            val items = readMenuItems(provider)
             assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
             assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Quote })
             assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Fork })
@@ -624,4 +630,26 @@ internal class ComposerFeedbackUiTest {
             scope.cancel()
         }
     }
+}
+
+/** Robolectric API 35 lacks a Surface-backed Magnifier popup; avoid NPE on selection dismiss. */
+@Implements(Magnifier::class)
+class NoOpMagnifierShadow {
+    @Implementation fun show(sourceCenterX: Float, sourceCenterY: Float) = Unit
+
+    @Implementation
+    fun show(
+        sourceCenterX: Float,
+        sourceCenterY: Float,
+        magnifierCenterX: Float,
+        magnifierCenterY: Float,
+    ) = Unit
+
+    @Implementation fun update() = Unit
+
+    @Implementation fun dismiss() = Unit
+
+    @Implementation fun getWidth(): Int = 100
+
+    @Implementation fun getHeight(): Int = 48
 }

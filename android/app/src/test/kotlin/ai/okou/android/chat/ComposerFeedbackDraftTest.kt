@@ -24,7 +24,7 @@ internal class ComposerFeedbackDraftTest {
     private val project = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
     private val file =
         ChatAttachmentReference("file-1", "notes.txt", "text/plain", 42, "/artifacts/file-1.txt")
-    private val voice = voiceReference("voice-1")
+    private val voice = voiceReference("11111111-1111-4111-8111-111111111111")
 
     @Test
     fun singleAndMultiQuoteDraftsRoundTripCanonicalDocumentAndPreserveRawWhitespace() {
