@@ -277,8 +277,17 @@ def safe_cli_filter(member, destination):
         tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE, tarfile.SYMTYPE
     ):
         raise tarfile.FilterError(f"unexpected member in CLI cache archive: {member.name}")
-    if member.issym() and PurePosixPath(member.linkname).is_absolute():
-        raise tarfile.FilterError(f"absolute symlink in CLI cache archive: {member.name}")
+    if member.issym():
+        link_path = PurePosixPath(member.linkname)
+        if link_path.is_absolute():
+            raise tarfile.FilterError(f"absolute symlink in CLI cache archive: {member.name}")
+        seen_non_parent = False
+        for part in link_path.parts:
+            if part == "..":
+                if seen_non_parent:
+                    raise tarfile.FilterError(f"non-canonical symlink in CLI cache archive: {member.name}")
+            elif part != ".":
+                seen_non_parent = True
     if member.size < 0:
         raise tarfile.FilterError(f"negative member size: {member.name}")
     total_bytes += member.size
