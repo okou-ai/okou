@@ -1,3 +1,5 @@
+import { workspaceMcpOnly } from "./google-workspace-access";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
 import { resolveBuiltinRuntimeConfiguration } from "./builtin-connector-runtime-configuration";
 import { builtinRuntimeValueColumns } from "./builtin-connector-runtime-values";
@@ -743,6 +745,20 @@ const resolveBuiltinRuntimeRouting$ = command(
   },
 );
 
+const refreshGmailPolicy$ = command(
+  async (
+    { set },
+    scope: { orgId: string; userId: string },
+    slugs: readonly string[],
+  ) => {
+    return (
+      slugs.includes("gmail") &&
+      workspaceMcpOnly(
+        await set(loadUserFeatureSwitchContext$, scope.orgId, scope.userId),
+      )
+    );
+  },
+);
 const resolveConnectorRuntimeTargetStates$ = command(
   async (
     { get, set },
@@ -766,6 +782,11 @@ const resolveConnectorRuntimeTargetStates$ = command(
       await Promise.all([
         builtinCatalogSelection
           ? set(readActiveNetworkPolicyRefreshes$, {
+              workspaceMcpOnly: await set(
+                refreshGmailPolicy$,
+                args.scope,
+                catalogBuiltinConnectorSlugs,
+              ),
               connectorSlugs: catalogBuiltinConnectorSlugs,
               snapshot: builtinCatalogSelection,
               memberRules,
