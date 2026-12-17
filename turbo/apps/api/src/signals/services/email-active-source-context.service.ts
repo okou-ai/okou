@@ -1,3 +1,4 @@
+import { workspaceMcpOnly } from "./google-workspace-access";
 import { db$ } from "../external/db";
 import { readConnectorRuntimeAuthSelection$ } from "./connector-catalog-slug-source.service";
 import { loadEmailSourceMessageContext$ } from "./email-source-message.service";
@@ -161,9 +162,14 @@ export const loadActiveEmailIntegrationContext$ = command(
     signal: AbortSignal,
   ): Promise<string> => {
     const selection = await set(readActiveEmailMailboxes$, args, signal);
+    const mcpOnly = workspaceMcpOnly(args.featureSwitchContext);
+    const backgroundMailboxes =
+      selection?.mailboxes.filter((mailbox) => {
+        return !mcpOnly || mailbox.connectorSlug !== "gmail";
+      }) ?? [];
     let messageContext = "";
-    if (selection && selection.mailboxes.length > 0) {
-      const connectorSlugs = selection.mailboxes.map((mailbox) => {
+    if (selection && backgroundMailboxes.length > 0) {
+      const connectorSlugs = backgroundMailboxes.map((mailbox) => {
         return mailbox.connectorSlug;
       });
       const snapshot = await set(
@@ -184,7 +190,7 @@ export const loadActiveEmailIntegrationContext$ = command(
         loadEmailSourceMessageContext$,
         {
           ...args,
-          mailboxes: selection.mailboxes,
+          mailboxes: backgroundMailboxes,
           snapshot,
           networkPolicies: Object.fromEntries(
             refreshes.map((refresh) => {
@@ -204,6 +210,7 @@ export const loadActiveEmailIntegrationContext$ = command(
       }),
       mailboxes,
       messageContext,
+      { includeHeaders: true, mcpOnly },
     );
   },
 );

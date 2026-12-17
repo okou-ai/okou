@@ -6,6 +6,10 @@ function okouEnvironmentValue(suffix: string): string | undefined {
   return environmentValue(`OKOU_${suffix}`);
 }
 
+export function workspaceMcpOnly() {
+  return okouEnvironmentValue("WORKSPACE_MCP_ONLY") === "1";
+}
+
 export function getOkouToken(): string | undefined {
   return okouEnvironmentValue("TOKEN");
 }

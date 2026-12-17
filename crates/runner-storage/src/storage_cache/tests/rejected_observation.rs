@@ -347,7 +347,7 @@ async fn missing_source_lock_is_recreated_and_busy_source_keeps_its_background_o
         let cache = decoded::DecodedCache::new(home.clone());
         let name = "rejection-source-lock";
         let bytes = seed_rejection(&home, &cache, name).await;
-        let (api_url, api) = telemetry_capture_server(2).await;
+        let (api_url, api) = telemetry_capture_server(1).await;
         let mut telemetry = new_telemetry_for_api_url(&api_url);
         let deferred = prepare(
             &home,
@@ -378,7 +378,9 @@ async fn missing_source_lock_is_recreated_and_busy_source_keeps_its_background_o
         } else {
             STORAGE_CACHE_BACKGROUND_FILL_ALREADY_CACHED
         };
-        assert!(requests.iter().any(|request| request.contains(outcome)));
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].contains("storage_cache_background_fill_scheduled_count_1"));
+        assert!(requests[0].contains(outcome));
         assert!(home.storage_lock(name, VERSION).exists());
         assert_eq!(
             std::fs::read(home.storage_cache_dir(name, VERSION).join("archive.tar.gz")).unwrap(),
@@ -406,8 +408,7 @@ async fn warm_decoded_and_cached_fill_use_shared_archive_lock_without_blocking_f
             write_cached_archive(&home, name, VERSION, &bytes);
             write_storage_lock(&home, name, VERSION);
         }
-        let (api_url, api) =
-            telemetry_capture_server(if already_cached_before_prepare { 2 } else { 1 }).await;
+        let (api_url, api) = telemetry_capture_server(1).await;
         let mut telemetry = new_telemetry_for_api_url(&api_url);
         let deferred = prepare(
             &home,
@@ -476,16 +477,19 @@ async fn warm_decoded_and_cached_fill_use_shared_archive_lock_without_blocking_f
         );
 
         let requests = api.assert_finished_with_requests().await;
+        assert_eq!(requests.len(), 1);
+        if already_cached_before_prepare {
+            assert!(
+                requests[0].contains("storage_cache_background_fill_scheduled_count_1"),
+                "expected classified WarmDecoded admission marker in combined batch: {requests:?}"
+            );
+        }
         assert!(
-            requests
-                .iter()
-                .any(|request| request.contains(STORAGE_CACHE_BACKGROUND_FILL_ALREADY_CACHED)),
+            requests[0].contains(STORAGE_CACHE_BACKGROUND_FILL_ALREADY_CACHED),
             "expected AlreadyCached outcome while foreground shared lock was held, got: {requests:?}"
         );
         assert!(
-            !requests
-                .iter()
-                .any(|request| request.contains(STORAGE_CACHE_BACKGROUND_FILL_BUSY)),
+            !requests[0].contains(STORAGE_CACHE_BACKGROUND_FILL_BUSY),
             "background fill should not report Busy under a foreground shared lock: {requests:?}"
         );
         let files = cache
@@ -508,7 +512,7 @@ async fn warm_decoded_recreates_missing_storage_lock_and_populates_decoded_cache
     write_cached_archive(&home, name, VERSION, &bytes);
     write_storage_lock(&home, name, VERSION);
 
-    let (api_url, api) = telemetry_capture_server(2).await;
+    let (api_url, api) = telemetry_capture_server(1).await;
     let mut telemetry = new_telemetry_for_api_url(&api_url);
     let deferred = prepare(
         &home,
@@ -550,10 +554,10 @@ async fn warm_decoded_recreates_missing_storage_lock_and_populates_decoded_cache
     );
 
     let requests = api.assert_finished_with_requests().await;
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].contains("storage_cache_background_fill_scheduled_count_1"));
     assert!(
-        requests
-            .iter()
-            .any(|request| request.contains(STORAGE_CACHE_BACKGROUND_FILL_ALREADY_CACHED)),
+        requests[0].contains(STORAGE_CACHE_BACKGROUND_FILL_ALREADY_CACHED),
         "expected AlreadyCached outcome after recreating missing storage_lock, got: {requests:?}"
     );
     let files = cache
@@ -653,7 +657,7 @@ async fn malformed_rejection_fails_background_work_without_failing_archive_prepa
     let name = "malformed-rejection";
     let bytes = seed_rejection(&home, &cache, name).await;
     std::fs::write(entry_dir(&home, name, true).join("index.json"), b"{").unwrap();
-    let (api_url, api) = telemetry_capture_server(2).await;
+    let (api_url, api) = telemetry_capture_server(1).await;
     let mut telemetry = new_telemetry_for_api_url(&api_url);
     let deferred = prepare(
         &home,
@@ -669,11 +673,9 @@ async fn malformed_rejection_fails_background_work_without_failing_archive_prepa
     idle(&coordinator).await;
     coordinator.shutdown().await;
     let requests = api.assert_finished_with_requests().await;
-    assert!(
-        requests
-            .iter()
-            .any(|request| request.contains(STORAGE_CACHE_BACKGROUND_FILL_FAILED))
-    );
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].contains("storage_cache_background_fill_scheduled_count_1"));
+    assert!(requests[0].contains(STORAGE_CACHE_BACKGROUND_FILL_FAILED));
     assert_eq!(
         std::fs::read(home.storage_cache_dir(name, VERSION).join("archive.tar.gz")).unwrap(),
         bytes
@@ -693,13 +695,10 @@ async fn shutdown_joins_classified_work_and_reporting_before_rejecting_later_war
         write_storage_lock(&home, name, VERSION);
     }
     let (release, released) = tokio::sync::oneshot::channel();
-    let mut api = RawHttpTestServer::spawn(vec![
-        RawHttpAction::WaitThenRespond {
-            release: released,
-            response: json_response("200 OK", r#"{"success":true}"#),
-        },
-        RawHttpAction::Respond(json_response("200 OK", r#"{"success":true}"#)),
-    ])
+    let mut api = RawHttpTestServer::spawn(vec![RawHttpAction::WaitThenRespond {
+        release: released,
+        response: json_response("200 OK", r#"{"success":true}"#),
+    }])
     .await;
     let mut telemetry = new_telemetry_for_api_url(&api.url());
     let first = prepare(

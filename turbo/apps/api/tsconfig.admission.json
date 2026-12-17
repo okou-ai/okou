@@ -42,6 +42,7 @@
     "src/signals/services/agent-run-cancellation.ts",
     "src/signals/services/agent-run-metadata-write.service.ts",
     "src/signals/services/agent-tools-prompt.service.ts",
+    "src/signals/services/google-workspace-access.ts",
     "src/signals/services/agent-suggestions-lifecycle.ts",
     "src/signals/services/suggestion-feedback-context.service.ts",
     "src/signals/services/suggestion-feedback-instructions.ts",
