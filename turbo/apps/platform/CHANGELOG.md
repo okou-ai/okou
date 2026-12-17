@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1313.5](https://github.com/okou-ai/okou/compare/app-v0.1313.4...app-v0.1313.5) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** read computer presence per host instead of in the host list ([#57240](https://github.com/okou-ai/okou/issues/57240)) ([c99f7d9](https://github.com/okou-ai/okou/commit/c99f7d9819843ca5fb8a729f7a05958ededfcf68))
+* **platform:** treat dismissed clerk reverification as a cancelled outcome ([#57261](https://github.com/okou-ai/okou/issues/57261)) ([a7f6f53](https://github.com/okou-ai/okou/commit/a7f6f53786d2ebe53e04fe05ae560bb902bda274)) [#57218](https://github.com/okou-ai/okou/issues/57218)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.4
+    * @okouai/core bumped to 8.986.4
+    * @okouai/ui bumped to 1.31.11
+
 ## [0.1313.4](https://github.com/okou-ai/okou/compare/app-v0.1313.3...app-v0.1313.4) (2026-12-17)
 
 

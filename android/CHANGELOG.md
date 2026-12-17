@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.160.2](https://github.com/okou-ai/okou/compare/android-v0.160.1...android-v0.160.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **android:** hand off horizontal scroll boundaries to preview pager ([#57260](https://github.com/okou-ai/okou/issues/57260)) ([aa3c484](https://github.com/okou-ai/okou/commit/aa3c484c3ed28ca66768e574c35bbca88024b050))
+
 ## [0.160.1](https://github.com/okou-ai/okou/compare/android-v0.160.0...android-v0.160.1) (2026-12-17)
 
 

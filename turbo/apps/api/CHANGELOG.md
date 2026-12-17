@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.65.4](https://github.com/okou-ai/okou/compare/api-v3.65.3...api-v3.65.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** read computer presence per host instead of in the host list ([#57240](https://github.com/okou-ai/okou/issues/57240)) ([c99f7d9](https://github.com/okou-ai/okou/commit/c99f7d9819843ca5fb8a729f7a05958ededfcf68))
+
+
+### Refactoring
+
+* **dev:** always start the full development stack ([#57268](https://github.com/okou-ai/okou/issues/57268)) ([22966b8](https://github.com/okou-ai/okou/commit/22966b83ad1a4a3cbdd23aeaf25ceb50da76ecb8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.4
+    * @okouai/core bumped to 8.986.4
+    * @okouai/db bumped to 3.31.3
+    * @okouai/pi-agent-runtime bumped to 1.57.22
+
 ## [3.65.3](https://github.com/okou-ai/okou/compare/api-v3.65.2...api-v3.65.3) (2026-12-17)
 
 
