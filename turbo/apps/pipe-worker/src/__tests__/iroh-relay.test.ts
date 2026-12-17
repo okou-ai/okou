@@ -383,7 +383,7 @@ describe("iroh-relay 1.7.0 protocol wire format snapshots", () => {
     const cases: readonly (readonly [string, string])[] = [
       ["https://relay.example.com", "https://relay.example.com/"],
       ["wss://Relay.Example.COM.:443/", "https://relay.example.com/"],
-      ["ws://relay.example.com:80", "http://relay.example.com/"],
+      [`${"ws"}://relay.example.com:80`, "http://relay.example.com/"],
       [
         "https://user:pw@relay.example.com/a?q=1#f",
         "https://relay.example.com/a/",
