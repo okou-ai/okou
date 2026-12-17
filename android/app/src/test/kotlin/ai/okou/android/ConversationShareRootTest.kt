@@ -495,7 +495,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     fun lostAccessReceiptWithholdsLinkActionsUntilSaveConfirmsTheSameLink() {
         val sharing = ConversationShareApiFixture(app.fixture)
         interceptSharedThreadPut { req, respond ->
-            respond(req)
+            val _ = respond(req)
             MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
         }
         openReplyLink(sharing)
