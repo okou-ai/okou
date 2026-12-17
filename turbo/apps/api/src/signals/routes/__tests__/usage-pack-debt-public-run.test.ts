@@ -146,7 +146,7 @@ async function preparePurchase(
   context.mocks.stripe.subscriptions.retrieve.mockImplementation(
     restoreSubscription,
   );
-  return { actor, owner, invoice, restoreSubscription };
+  return { actor, owner, orgId, invoice, restoreSubscription };
 }
 
 type Workspace = Awaited<ReturnType<typeof prepareWorkspace>>;
