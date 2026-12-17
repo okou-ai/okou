@@ -65,26 +65,34 @@ object ScreenCapture {
         val previous = Settings.Global.getString(resolver, key)?.toFloat()
         if (previous == scale) return record()
 
+        fun runtimeScale() =
+            if (Build.VERSION.SDK_INT >= 33) ValueAnimator.getDurationScale() else null
+
+        // Deleting the setting leaves WindowManager at the last applied scale, even if it isn't 1.
+        val restoreScale = previous ?: runtimeScale() ?: 1f
+
         fun set(value: Float) {
             device.executeShellCommand("settings put global $key $value")
             val applied =
                 object : Condition<UiDevice, Boolean> {
-                    override fun apply(device: UiDevice) =
-                        Settings.Global.getFloat(resolver, key, -1f) == value &&
-                            (Build.VERSION.SDK_INT < 33 ||
-                                ValueAnimator.getDurationScale() == value)
+                    override fun apply(device: UiDevice): Boolean {
+                        val runtime = runtimeScale()
+                        return Settings.Global.getFloat(resolver, key, -1f) == value &&
+                            (runtime == null || runtime == value)
+                    }
                 }
-            check(device.wait(applied, 5_000) == true) { "Could not set $key to $value" }
+            check(device.wait(applied, 5_000) == true) {
+                "Expected $key=$value, stored=${Settings.Global.getString(resolver, key)}, runtime=${runtimeScale()}"
+            }
         }
 
-        val restore = Closeable {
-            // WindowManager retains the last scale when the setting is absent.
-            set(previous ?: 1f)
+        val clearOverride = Closeable {
             if (previous == null) {
                 device.executeShellCommand("settings delete global $key")
                 check(Settings.Global.getString(resolver, key) == null)
             }
         }
+        val restore = Closeable { clearOverride.use { set(restoreScale) } }
         restore.use {
             set(scale)
             record()
