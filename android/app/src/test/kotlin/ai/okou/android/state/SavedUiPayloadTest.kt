@@ -1,6 +1,5 @@
 package ai.okou.android.state
 
-import ai.okou.android.CommittedSearchInput
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
@@ -51,6 +50,39 @@ import org.robolectric.annotation.Config
 class SavedUiPayloadTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private inner class ParcelHarness<T : Any>(
+        private val restoration: StateRestorationTester,
+        private val read: () -> T,
+    ) {
+        fun mutate(block: (T) -> Unit) = compose.runOnIdle { block(read()) }
+
+        fun restore(verify: (T) -> Unit) {
+            restoration.emulateSavedInstanceStateRestore()
+            compose.runOnIdle { verify(read()) }
+        }
+    }
+
+    private fun <T : Any> withParcel(
+        rememberState: @Composable () -> T,
+        transform: (Any?) -> Any? = { it },
+        block: ParcelHarness<T>.() -> Unit,
+    ) {
+        val restoration = StateRestorationTester(compose)
+        lateinit var holder: T
+        restoration.setContent {
+            ThroughParcel(transform) {
+                val current = rememberState()
+                SideEffect { holder = current }
+            }
+        }
+        ParcelHarness(restoration) { holder }.block()
+    }
+
+    private fun boundDraft(): Pair<FollowUpDraft, DraftInput> {
+        val followUp = FollowUpDraft("new:project")
+        return followUp to DraftInput("new:", "new:project").apply { bind(null, followUp) }
+    }
+
     @Test
     fun externalResultsFollowTheLiveDraftWhenConfirmationComesAfterRecreation() {
         lateinit var selection: MutableState<AttachmentPickerSelection?>
@@ -58,17 +90,16 @@ class SavedUiPayloadTest {
         fun attach() {
             compose.activityRule.scenario.onActivity { activity ->
                 activity.setContent {
-                    val pickerState = rememberAttachmentPickerSelection()
-                    val cameraState = rememberPendingCameraCapture()
+                    val p = rememberAttachmentPickerSelection()
+                    val c = rememberPendingCameraCapture()
                     SideEffect {
-                        selection = pickerState
-                        camera = cameraState
+                        selection = p
+                        camera = c
                     }
                 }
             }
         }
-        val followUp = FollowUpDraft("new:project")
-        val draft = DraftInput("new:", "new:project").apply { bind(null, followUp) }
+        val (followUp, draft) = boundDraft()
         attach()
         compose.runOnIdle {
             selection.value = AttachmentPickerSelection(draft, "replace")
@@ -80,58 +111,52 @@ class SavedUiPayloadTest {
         compose.runOnIdle {
             assertNotSame(previous, selection)
             followUp.moveTo("created")
-            assertEquals("thread:created", selection.value?.draft?.key)
-            assertEquals("replace", selection.value?.replacing)
-            assertEquals("thread:created", camera.value?.draft?.key)
-            assertEquals("photo", camera.value?.captureId)
+            assertEquals(
+                "thread:created" to "replace",
+                selection.value?.draft?.key to selection.value?.replacing,
+            )
+            assertEquals(
+                "thread:created" to "photo",
+                camera.value?.draft?.key to camera.value?.captureId,
+            )
         }
     }
 
     @Test
     fun externalResultsRestoreFromSavedKeysWithoutALiveComposer() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var selection: MutableState<AttachmentPickerSelection?>
-        lateinit var camera: MutableState<PendingCameraCapture?>
-        restoration.setContent {
-            ThroughParcel {
-                selection = rememberAttachmentPickerSelection()
-                camera = rememberPendingCameraCapture()
+        val (followUp, draft) = boundDraft()
+        withParcel({ rememberAttachmentPickerSelection() to rememberPendingCameraCapture() }) {
+            mutate { (selection, camera) ->
+                selection.value = AttachmentPickerSelection(draft, null)
+                camera.value = PendingCameraCapture("workspace", draft, "photo", "image.jpg", true)
+                followUp.moveTo("created")
             }
-        }
-        val followUp = FollowUpDraft("new:project")
-        val draft = DraftInput("new:", "new:project").apply { bind(null, followUp) }
-        compose.runOnIdle {
-            selection.value = AttachmentPickerSelection(draft, null)
-            camera.value = PendingCameraCapture("workspace", draft, "photo", "image.jpg", true)
-            followUp.moveTo("created")
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            val file = checkNotNull(selection.value)
-            val photo = checkNotNull(camera.value)
-            for (restored in listOf(file.draft, photo.draft)) {
-                assertNotSame(draft, restored)
-                assertEquals("thread:created", restored.key)
-                assertEquals("new:project", restored.source)
+            restore { (selection, camera) ->
+                val file = checkNotNull(selection.value)
+                val photo = checkNotNull(camera.value)
+                for ((label, restored) in listOf("file" to file.draft, "photo" to photo.draft)) {
+                    assertNotSame(label, draft, restored)
+                    assertEquals(
+                        label,
+                        "thread:created" to "new:project",
+                        restored.key to restored.source,
+                    )
+                }
+                assertNull(file.replacing)
+                assertTrue(photo.captured)
             }
-            assertNull(file.replacing)
-            assertTrue(photo.captured)
         }
     }
 
     @Test
     fun navigationAndReturnRecordsRoundTripNestedFieldsThroughParcel() {
-        val navigation =
+        val nav =
             WorkspaceNavigation(
                 target = WorkspaceTarget.Chat("thread"),
                 settings = SettingsDestination.Account,
                 search = SearchRoute.OpenBeforeLink,
                 artifacts =
-                    ArtifactsDestination(
-                        sourceId = "source",
-                        searchResultId = "result",
-                        searchResultMode = ArtifactPreviewMode.Presentation,
-                    ),
+                    ArtifactsDestination("source", "result", ArtifactPreviewMode.Presentation),
                 chatResourcesId = "resources",
                 chatArtifactLink = "https://example.com/" + "x".repeat(520),
                 chatArtifactFocusKey = "artifact:result",
@@ -139,44 +164,38 @@ class SavedUiPayloadTest {
                 forYouReturnThread = "feed-thread",
                 settingsReturnDirectly = true,
             )
-        val expected = navigation.copy(chatArtifactLink = RetainedExternalImagePreview)
-        val source = ConversationLinkSource("message", ConversationAnchor("anchor", 17.5f))
+        val expected = nav.copy(chatArtifactLink = RetainedExternalImagePreview)
+        val src = ConversationLinkSource("message", ConversationAnchor("anchor", 17.5f))
+        val draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, true)
         val route =
             WorkflowsRoute(
-                mode = WorkflowsMode.Directory,
-                id = "workflow",
-                tab = WorkflowTab.Automations,
-                scope = WorkflowScope.Shared,
-                draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, true),
-                sourceReturnRow = "workflow:row",
-                triggerSource = source,
+                WorkflowsMode.Directory,
+                "workflow",
+                WorkflowTab.Automations,
+                WorkflowScope.Shared,
+                draftReturn,
+                "workflow:row",
+                src,
             )
-        val link = ConversationLinkReturn(navigation, "linked", source, fromPreview = true)
-        val restoration = StateRestorationTester(compose)
-        lateinit var set: () -> Unit
-        lateinit var verify: () -> Unit
-        restoration.setContent {
-            ThroughParcel {
-                val workspace = rememberWorkspaceNavigation()
-                val links = rememberConversationLinkReturns()
-                val workflows = rememberWorkflowChatReturns()
-                SideEffect {
-                    set = {
-                        workspace.value = navigation
-                        links.value = listOf(link)
-                        workflows.value = listOf(WorkflowChatReturn(navigation, route))
-                    }
-                    verify = {
-                        assertEquals(expected, workspace.value)
-                        assertEquals(listOf(link.copy(navigation = expected)), links.value)
-                        assertEquals(listOf(WorkflowChatReturn(expected, route)), workflows.value)
-                    }
-                }
+        val link = ConversationLinkReturn(nav, "linked", src, fromPreview = true)
+        withParcel({
+            Triple(
+                rememberWorkspaceNavigation(),
+                rememberConversationLinkReturns(),
+                rememberWorkflowChatReturns(),
+            )
+        }) {
+            mutate { (workspace, links, workflows) ->
+                workspace.value = nav
+                links.value = listOf(link)
+                workflows.value = listOf(WorkflowChatReturn(nav, route))
+            }
+            restore { (workspace, links, workflows) ->
+                assertEquals(expected, workspace.value)
+                assertEquals(listOf(link.copy(navigation = expected)), links.value)
+                assertEquals(listOf(WorkflowChatReturn(expected, route)), workflows.value)
             }
         }
-        compose.runOnIdle { set() }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { verify() }
     }
 
     @Test
@@ -189,284 +208,203 @@ class SavedUiPayloadTest {
                 previewOffsetPx = 72,
                 expanded = true,
             )
-        val restoration = StateRestorationTester(compose)
-        lateinit var host: ConversationFindHost
-        lateinit var codeState: MutableState<ConversationCodeVisit?>
-        restoration.setContent {
-            ThroughParcel {
-                val find = rememberConversationFindHost()
-                val reader = rememberConversationCodeVisit()
-                SideEffect {
-                    host = find
-                    codeState = reader
-                }
-            }
-        }
-        compose.runOnIdle {
-            host.visit =
-                ConversationFindVisit(
-                        transcript = null,
-                        rows = emptyList(),
-                        artifactCards = false,
-                        restoreActionsFocus = true,
-                        threadId = "thread",
-                        initialQuery = "query",
-                        initialSelection = TextRange(1, 4),
-                        initialFirstVisibleItemIndex = 2,
-                        initialFirstVisibleItemScrollOffset = 29,
-                        initialFocusedResult = "focused",
-                        initialOpeningRow = DirectoryOpeningRow(3, 11),
-                        initialTarget =
-                            ConversationFindTarget("run", "block", true, 6, "image", true),
-                        initialFocusOnEntry = true,
-                    )
-                    .also {
-                        it.returnFocus.returningFrom(
-                            "return",
-                            InputMode.Keyboard,
-                            previousIndex = 7,
-                            rowOffset = 13,
+        withParcel({ rememberConversationFindHost() to rememberConversationCodeVisit() }) {
+            mutate { (host, codeState) ->
+                host.visit =
+                    ConversationFindVisit(
+                            transcript = null,
+                            rows = emptyList(),
+                            artifactCards = false,
+                            restoreActionsFocus = true,
+                            threadId = "thread",
+                            initialQuery = "query",
+                            initialSelection = TextRange(1, 4),
+                            initialFirstVisibleItemIndex = 2,
+                            initialFirstVisibleItemScrollOffset = 29,
+                            initialFocusedResult = "focused",
+                            initialOpeningRow = DirectoryOpeningRow(3, 11),
+                            initialTarget =
+                                ConversationFindTarget("run", "block", true, 6, "image", true),
+                            initialFocusOnEntry = true,
                         )
-                    }
-            codeState.value = code
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertEquals(code, codeState.value)
-            val find = checkNotNull(host.visit)
-            assertEquals("thread", find.threadId)
-            assertEquals("query", find.input.text.toString())
-            assertEquals(TextRange(1, 4), find.input.selection)
-            assertEquals(2, find.position.firstVisibleItemIndex)
-            assertEquals(29, find.position.firstVisibleItemScrollOffset)
-            assertEquals("focused", find.focusedResult)
-            assertEquals(DirectoryOpeningRow(3, 11), find.openingRow)
-            assertTrue(find.restoreActionsFocus)
-            assertTrue(find.focusOnEntry)
-            assertTrue(find.needsSnapshot)
-            val focus = checkNotNull(find.returnFocus.pending)
-            assertEquals("return", focus.rowKey)
-            assertEquals(InputMode.Keyboard, focus.inputMode)
-            assertEquals(7, focus.previousIndex)
-            assertEquals(13, focus.rowOffset)
-            val target = checkNotNull(find.target)
-            assertEquals("run", target.id)
-            assertEquals("block", target.markdownBlockPath)
-            assertTrue(target.isRun)
-            assertEquals(6, target.bodyIndex)
-            assertEquals("image", target.markdownImage)
-            assertTrue(target.positioned)
+                        .also {
+                            it.returnFocus.returningFrom(
+                                "return",
+                                InputMode.Keyboard,
+                                previousIndex = 7,
+                                rowOffset = 13,
+                            )
+                        }
+                codeState.value = code
+            }
+            restore { (host, codeState) ->
+                assertEquals(code, codeState.value)
+                val find = checkNotNull(host.visit)
+                assertEquals("thread" to "query", find.threadId to find.input.text.toString())
+                assertEquals(
+                    TextRange(1, 4) to "focused",
+                    find.input.selection to find.focusedResult,
+                )
+                assertEquals(
+                    2 to 29,
+                    find.position.firstVisibleItemIndex to
+                        find.position.firstVisibleItemScrollOffset,
+                )
+                assertEquals(DirectoryOpeningRow(3, 11), find.openingRow)
+                assertTrue(find.restoreActionsFocus && find.focusOnEntry && find.needsSnapshot)
+                val f = checkNotNull(find.returnFocus.pending)
+                assertEquals("return" to InputMode.Keyboard, f.rowKey to f.inputMode)
+                assertEquals(7 to 13, f.previousIndex to f.rowOffset)
+                val t = checkNotNull(find.target)
+                assertEquals("run" to "block", t.id to t.markdownBlockPath)
+                assertEquals(true to 6, t.isRun to t.bodyIndex)
+                assertEquals("image" to true, t.markdownImage to t.positioned)
+            }
         }
     }
 
     @Test
     fun artifactPageRetainsAllMetadataAndUsesTheResolvedPreviewKind() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var page: ArtifactPageState
-        restoration.setContent {
-            ThroughParcel {
-                val state = rememberArtifactPageState { ArtifactKind.Video }
-                SideEffect { page = state }
-            }
-        }
         val opening =
             ArtifactCatalogOpening(
                 ArtifactQuery(ArtifactFilter.Images, "diagram"),
                 ArtifactPreviewMode.Image,
             )
-        compose.runOnIdle {
-            page.filter = ArtifactFilter.Files
-            page.selectedId = "video"
-            page.restoreSourceArtifactId = "source"
-            page.pickerArtifactId = "picker"
-            page.openingRow = DirectoryOpeningRow(5, 24)
-            page.catalogOpening = opening
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertEquals(ArtifactFilter.Files, page.filter)
-            assertEquals("video", page.selectedId)
-            assertEquals("source", page.restoreSourceArtifactId)
-            assertEquals("picker", page.pickerArtifactId)
-            assertEquals(DirectoryOpeningRow(5, 24), page.openingRow)
-            assertEquals(opening.copy(mode = ArtifactPreviewMode.Video), page.catalogOpening)
+        withParcel({ rememberArtifactPageState { ArtifactKind.Video } }) {
+            mutate { page ->
+                page.filter = ArtifactFilter.Files
+                page.selectedId = "video"
+                page.restoreSourceArtifactId = "source"
+                page.pickerArtifactId = "picker"
+                page.openingRow = DirectoryOpeningRow(5, 24)
+                page.catalogOpening = opening
+            }
+            restore { p ->
+                assertEquals(ArtifactFilter.Files to "video", p.filter to p.selectedId)
+                assertEquals("source" to "picker", p.restoreSourceArtifactId to p.pickerArtifactId)
+                assertEquals(DirectoryOpeningRow(5, 24), p.openingRow)
+                assertEquals(opening.copy(mode = ArtifactPreviewMode.Video), p.catalogOpening)
+            }
         }
     }
 
     @Test
     fun artifactPageResolvesAvatarAsVideoAndSeparatesHostedFromFilePresentations() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var avatarPage: ArtifactPageState
-        lateinit var presentationPage: ArtifactPageState
-        lateinit var pptxFilePage: ArtifactPageState
-        restoration.setContent {
-            ThroughParcel {
-                val avatar = rememberArtifactPageState { ArtifactKind.Avatar }
-                val presentation = rememberArtifactPageState { ArtifactKind.Presentation }
-                val pptxFile = rememberArtifactPageState { ArtifactKind.PresentationFile }
-                SideEffect {
-                    avatarPage = avatar
-                    presentationPage = presentation
-                    pptxFilePage = pptxFile
-                }
-            }
-        }
         val query = ArtifactQuery(ArtifactFilter.All, "demo")
-        compose.runOnIdle {
-            avatarPage.selectedId = "avatar-1"
-            avatarPage.catalogOpening = ArtifactCatalogOpening(query)
-            presentationPage.selectedId = "slides-1"
-            presentationPage.catalogOpening = ArtifactCatalogOpening(query)
-            pptxFilePage.selectedId = "pptx-1"
-            pptxFilePage.catalogOpening =
-                ArtifactCatalogOpening(query, ArtifactPreviewMode.Presentation)
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertEquals(
-                ArtifactCatalogOpening(query, ArtifactPreviewMode.Video),
-                avatarPage.catalogOpening,
+        fun open(mode: ArtifactPreviewMode) = ArtifactCatalogOpening(query, mode)
+        withParcel({
+            Triple(
+                rememberArtifactPageState { ArtifactKind.Avatar },
+                rememberArtifactPageState { ArtifactKind.Presentation },
+                rememberArtifactPageState { ArtifactKind.PresentationFile },
             )
-            assertEquals(
-                ArtifactCatalogOpening(query, ArtifactPreviewMode.Presentation),
-                presentationPage.catalogOpening,
-            )
-            assertEquals(
-                ArtifactCatalogOpening(query, ArtifactPreviewMode.Standard),
-                pptxFilePage.catalogOpening,
-            )
+        }) {
+            mutate { (avatar, presentation, pptx) ->
+                avatar.selectedId = "avatar-1"
+                avatar.catalogOpening = ArtifactCatalogOpening(query)
+                presentation.selectedId = "slides-1"
+                presentation.catalogOpening = ArtifactCatalogOpening(query)
+                pptx.selectedId = "pptx-1"
+                pptx.catalogOpening = open(ArtifactPreviewMode.Presentation)
+            }
+            restore { (avatar, presentation, pptx) ->
+                assertEquals(open(ArtifactPreviewMode.Video), avatar.catalogOpening)
+                assertEquals(open(ArtifactPreviewMode.Presentation), presentation.catalogOpening)
+                assertEquals(open(ArtifactPreviewMode.Standard), pptx.catalogOpening)
+            }
         }
     }
 
     @Test
     fun legacyBooleanSavedBundlesRestorePreviewModes() {
-        val restoration = StateRestorationTester(compose)
         val query = ArtifactQuery(ArtifactFilter.All, "demo")
-        lateinit var workspace: MutableState<WorkspaceNavigation>
-        lateinit var page: ArtifactPageState
-        var legacyNavKey: String? = null
-        var legacyPageKey: String? = null
+        var legacySuffix: String? = null
         var transformedNav = false
         var transformedPage = false
-        fun rewriteLegacyMap(saved: Map<*, *>): Map<Any?, Any?> {
+        fun rewrite(saved: Map<*, *>): Map<Any?, Any?> {
             val copy = HashMap<Any?, Any?>(saved)
+            val suffix = legacySuffix
             if (copy["hasArtifacts"] == true) {
                 copy.remove("artifactOpening")
-                legacyNavKey?.let { copy[it] = true }
+                if (suffix != null) copy["artifactIs$suffix"] = true
                 transformedNav = true
             }
             if (copy["openingFilter"] != null) {
                 copy.remove("openingMode")
-                legacyPageKey?.let { copy[it] = true }
+                if (suffix != null) copy["opening$suffix"] = true
                 transformedPage = true
             }
             return copy
         }
-        restoration.setContent {
-            ThroughParcel(
-                transform = { saved ->
-                    val rawMap =
-                        when (saved) {
-                            is Map<*, *> -> saved
-                            is MutableState<*> -> saved.value as? Map<*, *>
-                            else -> null
-                        }
-                    when {
-                        rawMap == null -> saved
-                        saved is MutableState<*> -> mutableStateOf(rewriteLegacyMap(rawMap))
-                        else -> rewriteLegacyMap(rawMap)
-                    }
-                },
-            ) {
-                val nav = rememberWorkspaceNavigation()
-                val artifactPage = rememberArtifactPageState()
-                SideEffect {
-                    workspace = nav
-                    page = artifactPage
+        withParcel(
+            { rememberWorkspaceNavigation() to rememberArtifactPageState() },
+            transform = { saved ->
+                when (saved) {
+                    is Map<*, *> -> rewrite(saved)
+                    is MutableState<*> ->
+                        (saved.value as? Map<*, *>)?.let { mutableStateOf(rewrite(it)) } ?: saved
+                    else -> saved
                 }
-            }
-        }
-        val cases =
-            listOf(
-                Triple("artifactIsImage", "openingImage", ArtifactPreviewMode.Image),
-                Triple("artifactIsVideo", "openingVideo", ArtifactPreviewMode.Video),
-                Triple("artifactIsPdf", "openingPdf", ArtifactPreviewMode.Pdf),
-                Triple(
-                    "artifactIsPresentation",
-                    "openingPresentation",
-                    ArtifactPreviewMode.Presentation,
-                ),
-                Triple(null, null, ArtifactPreviewMode.Standard),
-            )
-        for ((navKey, pageKey, expected) in cases) {
-            compose.runOnIdle {
-                legacyNavKey = navKey
-                legacyPageKey = pageKey
-                transformedNav = false
-                transformedPage = false
-                workspace.value =
-                    WorkspaceNavigation(
-                        artifacts =
-                            ArtifactsDestination(sourceId = "source", searchResultId = "result"),
+            },
+        ) {
+            val cases =
+                listOf(
+                    "Image" to ArtifactPreviewMode.Image,
+                    "Video" to ArtifactPreviewMode.Video,
+                    "Pdf" to ArtifactPreviewMode.Pdf,
+                    "Presentation" to ArtifactPreviewMode.Presentation,
+                    null to ArtifactPreviewMode.Standard,
+                )
+            for ((suffix, expected) in cases) {
+                mutate { (workspace, page) ->
+                    legacySuffix = suffix
+                    transformedNav = false
+                    transformedPage = false
+                    workspace.value =
+                        WorkspaceNavigation(artifacts = ArtifactsDestination("source", "result"))
+                    page.selectedId = "result"
+                    page.catalogOpening = ArtifactCatalogOpening(query)
+                }
+                restore { (workspace, page) ->
+                    val label = expected.name
+                    assertTrue(label, transformedNav && transformedPage)
+                    assertEquals(
+                        label,
+                        expected to expected,
+                        workspace.value.artifacts?.searchResultMode to page.catalogOpening?.mode,
                     )
-                page.selectedId = "result"
-                page.catalogOpening = ArtifactCatalogOpening(query)
-            }
-            restoration.emulateSavedInstanceStateRestore()
-            compose.runOnIdle {
-                assertTrue(transformedNav)
-                assertTrue(transformedPage)
-                assertEquals(expected, workspace.value.artifacts?.searchResultMode)
-                assertEquals(expected, page.catalogOpening?.mode)
+                }
             }
         }
     }
 
     @Test
     fun imageViewerStateRoundTripsViewpointAndRestoresLegacyBundles() {
-        val restoration = StateRestorationTester(compose)
         val expected = ArtifactImageViewpoint(2.5f, 0.4f, 0.6f)
-        lateinit var viewer: ArtifactImageViewerState
         var current: ArtifactImageViewpoint? = expected
         var overrideSaved: List<Any>? = null
-        restoration.setContent {
-            ThroughParcel(transform = { saved -> overrideSaved ?: saved }) {
-                val state = rememberArtifactImageViewerState { current }
-                SideEffect { viewer = state }
+        withParcel(
+            { rememberArtifactImageViewerState { current } },
+            transform = { overrideSaved ?: it },
+        ) {
+            restore { assertEquals(expected, it.pendingViewpoint) }
+            fun check(label: String, saved: List<Any>?, want: ArtifactImageViewpoint?) {
+                mutate { v ->
+                    current = null
+                    v.pendingViewpoint = null
+                    overrideSaved = saved
+                }
+                restore { assertEquals(label, want, it.pendingViewpoint) }
             }
+            check(
+                "legacy 4-tuple",
+                listOf(true, expected.scale, expected.centerX, expected.centerY),
+                expected,
+            )
+            check("truncated legacy", listOf(true), null)
+            check("wrong order", listOf(1.5f, 10f, 20f, true), null)
+            check("null viewpoint", null, null)
         }
-
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertEquals(expected, viewer.pendingViewpoint) }
-
-        compose.runOnIdle {
-            current = null
-            viewer.pendingViewpoint = null
-            overrideSaved = listOf(true, expected.scale, expected.centerX, expected.centerY)
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertEquals(expected, viewer.pendingViewpoint) }
-
-        compose.runOnIdle {
-            viewer.pendingViewpoint = null
-            overrideSaved = listOf(true)
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertNull(viewer.pendingViewpoint) }
-
-        compose.runOnIdle {
-            viewer.pendingViewpoint = null
-            overrideSaved = listOf(1.5f, 10f, 20f, true)
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertNull(viewer.pendingViewpoint) }
-
-        compose.runOnIdle {
-            viewer.pendingViewpoint = null
-            overrideSaved = null
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertNull(viewer.pendingViewpoint) }
     }
 
     @Test
@@ -474,18 +412,18 @@ class SavedUiPayloadTest {
         lateinit var links: MutableState<List<ConversationLinkReturn>>
         lateinit var workflows: MutableState<List<WorkflowChatReturn>>
         compose.setContent {
-            val linkReturns = rememberConversationLinkReturns()
-            val workflowReturns = rememberWorkflowChatReturns()
+            val l = rememberConversationLinkReturns()
+            val w = rememberWorkflowChatReturns()
             SideEffect {
-                links = linkReturns
-                workflows = workflowReturns
+                links = l
+                workflows = w
             }
         }
         compose.runOnIdle {
             val visits =
-                List(16) { index ->
-                    val id = "10000000-0000-4000-8000-" + index.toString().padStart(12, '0')
-                    val navigation =
+                List(16) { i ->
+                    val id = "10000000-0000-4000-8000-" + i.toString().padStart(12, '0')
+                    val nav =
                         WorkspaceNavigation(
                             target = WorkspaceTarget.Chat(id),
                             chatResourcesId = id,
@@ -493,18 +431,18 @@ class SavedUiPayloadTest {
                             chatArtifactFocusKey = "artifact:$id",
                             searchMessageAnchor = SearchMessageAnchor(23, 1..8),
                         )
-                    val source = ConversationLinkSource("message:$id", ConversationAnchor(id, 15f))
-                    ConversationLinkReturn(navigation, id, source, fromPreview = true)
+                    ConversationLinkReturn(
+                        nav,
+                        id,
+                        ConversationLinkSource("message:$id", ConversationAnchor(id, 15f)),
+                        fromPreview = true,
+                    )
                 }
             links.value = visits
-            workflows.value = visits.map { visit ->
+            workflows.value = visits.map {
                 WorkflowChatReturn(
-                    visit.navigation,
-                    WorkflowsRoute(
-                        mode = WorkflowsMode.Chat,
-                        id = visit.threadId,
-                        triggerSource = visit.source,
-                    ),
+                    it.navigation,
+                    WorkflowsRoute(WorkflowsMode.Chat, it.threadId, triggerSource = it.source),
                 )
             }
             val saved = Bundle()
@@ -516,77 +454,57 @@ class SavedUiPayloadTest {
 
     @Test
     fun licenseSearchInputRoundTripsWithinLimitAndDropsOversizedQuery() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var search: CommittedSearchInput
-        restoration.setContent {
-            ThroughParcel {
-                val input = rememberLicenseSearchInput()
-                SideEffect { search = input }
+        withParcel({ rememberLicenseSearchInput() }) {
+            mutate { search ->
+                search.state.edit {
+                    replace(0, length, "commonmark")
+                    selection = TextRange(2, 6)
+                }
             }
-        }
-        compose.runOnIdle {
-            search.state.edit {
-                replace(0, length, "commonmark")
-                selection = TextRange(2, 6)
+            restore { s ->
+                assertEquals(
+                    "commonmark" to "commonmark",
+                    s.state.text.toString() to s.committedText,
+                )
+                assertEquals(TextRange(2, 6), s.state.selection)
+                s.state.setTextAndSelectAll("x".repeat(300))
             }
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertEquals("commonmark", search.state.text.toString())
-            assertEquals("commonmark", search.committedText)
-            assertEquals(TextRange(2, 6), search.state.selection)
-            search.state.setTextAndSelectAll("x".repeat(300))
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertEquals("", search.state.text.toString())
-            assertEquals("", search.committedText)
+            restore { s -> assertEquals("" to "", s.state.text.toString() to s.committedText) }
         }
     }
 
     @Test
     fun composerDestinationPanelRoundTripsThroughParcelAndDropsOversizedInput() {
-        val restoration = StateRestorationTester(compose)
-        lateinit var panel: MutableState<ComposerDestinationPanel?>
-        restoration.setContent {
-            ThroughParcel {
-                val state = rememberComposerDestinationPanel("new:")
-                SideEffect { panel = state }
+        val raw = "  " + "x".repeat(ProjectNameLimit + 1) + "  "
+        withParcel({ rememberComposerDestinationPanel("new:") }) {
+            mutate { it.value = ComposerDestinationPanel.Picker }
+            restore { panel ->
+                assertEquals(ComposerDestinationPanel.Picker, panel.value)
+                val editor =
+                    ProjectCreationEditor(
+                        restoreFocus = false,
+                        initialName = raw,
+                        initialSelection = TextRange(2, 6),
+                    )
+                editor.field.submitProjectName()
+                panel.value = ComposerDestinationPanel.NewProject(editor)
             }
-        }
-        compose.runOnIdle { panel.value = ComposerDestinationPanel.Picker }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            assertEquals(ComposerDestinationPanel.Picker, panel.value)
-            val raw = "  " + "x".repeat(ProjectNameLimit + 1) + "  "
-            val editor =
-                ProjectCreationEditor(
-                    restoreFocus = false,
-                    initialName = raw,
-                    initialSelection = TextRange(2, 6),
+            restore { panel ->
+                val f = (panel.value as ComposerDestinationPanel.NewProject).editor.field
+                assertEquals(raw to raw.trim(), f.input.text.toString() to f.overlongSubmission)
+                assertEquals(
+                    TextRange(2, 6) to TextRange(2, 6),
+                    f.input.selection to f.focusedSelection,
                 )
-            editor.field.submitProjectName()
-            panel.value = ComposerDestinationPanel.NewProject(editor)
-        }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle {
-            val restored = panel.value as ComposerDestinationPanel.NewProject
-            val expected = "  " + "x".repeat(ProjectNameLimit + 1) + "  "
-            assertEquals(expected, restored.editor.field.input.text.toString())
-            assertEquals(TextRange(2, 6), restored.editor.field.input.selection)
-            assertEquals(TextRange(2, 6), restored.editor.field.focusedSelection)
-            assertEquals(expected.trim(), restored.editor.field.overlongSubmission)
-
-            panel.value =
-                ComposerDestinationPanel.NewProject(
+                val tooLong =
                     ProjectCreationEditor(
                         restoreFocus = false,
                         initialName = "x".repeat(ComposerProjectNameInputLimit + 1),
-                    ),
-                )
+                    )
+                panel.value = ComposerDestinationPanel.NewProject(tooLong)
+            }
+            restore { assertNull(it.value) }
         }
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertNull(panel.value) }
     }
 
     @Composable
@@ -598,10 +516,7 @@ class SavedUiPayloadTest {
         val registry =
             remember(parent) {
                 object : SaveableStateRegistry by parent {
-                    override fun registerProvider(
-                        key: String,
-                        valueProvider: () -> Any?,
-                    ): SaveableStateRegistry.Entry =
+                    override fun registerProvider(key: String, valueProvider: () -> Any?) =
                         parent.registerProvider(key) { parcelRoundTrip(transform(valueProvider())) }
                 }
             }

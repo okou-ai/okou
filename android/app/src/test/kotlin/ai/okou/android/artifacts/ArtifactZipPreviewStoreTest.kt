@@ -16,7 +16,9 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -44,6 +46,41 @@ import org.robolectric.annotation.Config
 class ArtifactZipPreviewStoreTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    private class ZipRoutes(private val api: ChatListApiFixture) {
+        private val routes = LinkedHashMap<String, () -> MockResponse>()
+
+        fun zip(
+            id: String,
+            file: String,
+            bytes: ByteArray,
+            ref: String? = null,
+            size: Long = bytes.size.toLong(),
+            type: String = "application/zip",
+            date: String = "2026-12-10T10:00:00.000Z",
+            path: String = "/artifact-bytes/$file",
+            deny: () -> Boolean = { false },
+            body: (() -> MockResponse)? = null,
+        ) {
+            val fileUrl = ref?.let { "/artifacts/$it" } ?: api.server.url(path).toString()
+            val detailJson =
+                """{"id":"$id","title":"$file","kind":"file","createdAt":"$date","updatedAt":"$date","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-$id","filename":"$file","contentType":"$type","size":$size,"url":"$fileUrl","previewImageUrl":null}}"""
+            routes["/api/artifacts/catalog/$id"] = {
+                if (deny()) MockResponse().setResponseCode(403) else jsonResponse(detailJson)
+            }
+            if (ref != null) {
+                val dl = api.server.url(path)
+                val refJson =
+                    """{"artifactId":"$id","url":"$dl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$dl","downloadAllowed":true,"filename":"$file","contentType":"application/zip","target":{"kind":"file","id":"file-$id"}}"""
+                routes["/api/artifact-references/$ref"] = { jsonResponse(refJson) }
+            }
+            routes[path] = body ?: { MockResponse().setBody(Buffer().write(bytes)) }
+        }
+
+        fun resolve(path: String?): MockResponse? = path?.let(routes::get)?.invoke()
+    }
+
+    private fun zipId(n: Int) = "10000000-2000-4000-8000-" + n.toString().padStart(12, '0')
+
     private fun buildZipBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zos ->
@@ -56,44 +93,51 @@ class ArtifactZipPreviewStoreTest {
         return baos.toByteArray()
     }
 
-    private fun zipResponse(bytes: ByteArray): MockResponse =
-        MockResponse().setBody(Buffer().write(bytes))
+    private fun textZip(vararg entries: Pair<String, String>) =
+        buildZipBytes(entries.map { (name, text) -> name to text.toByteArray() })
+
+    private fun zipResponse(bytes: ByteArray) = MockResponse().setBody(Buffer().write(bytes))
+
+    private suspend inline fun <reified T : ArtifactContent> ArtifactCatalogModel.await(
+        id: String,
+    ) = checkNotNull(observePreview(id).first { it?.content is T })
+
+    private suspend fun ArtifactCatalogModel.awaitZip(id: String) =
+        await<ArtifactContent.Zip>(id).content as ArtifactContent.Zip
+
+    private suspend fun ArtifactCatalogModel.awaitProblem(id: String, problem: ArtifactProblem) =
+        checkNotNull(observePreview(id).first { it?.problem == problem })
+
+    private fun ArtifactCatalogModel.pauseResume() {
+        pause()
+        resume()
+    }
 
     private fun withZipCatalog(
-        unavailableThreads: MutableStateFlow<Set<String>>? = null,
+        unavailable: Flow<Set<String>> = emptyFlow(),
         query: ArtifactQuery? = null,
-        routes: ChatListApiFixture.(String?) -> MockResponse? = { null },
-        block:
-            suspend TestScope.(
-                ChatListApiFixture,
-                ArtifactApiFixture,
-                ArtifactCatalogModel,
-            ) -> Unit,
+        setup: ZipRoutes.() -> Unit,
+        block: suspend TestScope.(ArtifactCatalogModel) -> Unit,
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val owners = ViewModelStore()
         try {
             ChatListApiFixture().use { api ->
-                val fixture = ArtifactApiFixture(api).apply { install() }
+                ArtifactApiFixture(api).install()
+                val zipRoutes = ZipRoutes(api)
+                zipRoutes.setup()
                 val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    api.routes(request.requestUrl?.encodedPath) ?: previous(request)
+                api.commandResponse = { req ->
+                    zipRoutes.resolve(req.requestUrl?.encodedPath) ?: previous(req)
                 }
                 val model =
-                    if (unavailableThreads != null) {
-                        ArtifactCatalogModel(
-                            api.service.artifacts,
-                            unavailableThreads = unavailableThreads,
-                        ) {
-                            throw it
-                        }
-                    } else {
-                        ArtifactCatalogModel(api.service.artifacts) { throw it }
+                    ArtifactCatalogModel(api.service.artifacts, unavailableThreads = unavailable) {
+                        throw it
                     }
                 owners.put("catalog", model)
                 if (query != null) model.setActive(true, query)
                 else model.setActive(true, showCatalog = false)
-                block(api, fixture, model)
+                block(model)
             }
         } finally {
             owners.clear()
@@ -103,35 +147,19 @@ class ArtifactZipPreviewStoreTest {
 
     @Test
     fun rejectsOversizedZipFromMetadataBeforeDownloadWhilePreservingSave() {
-        val zipId = "10000000-2000-4000-8000-000000000001"
+        val id = zipId(1)
         val downloads = AtomicInteger()
-        val oversized = MAX_ZIP_BYTES + 1L
+        val sample = textZip("a.txt" to "hi")
         withZipCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$zipId" ->
-                        jsonResponse(
-                            """{"id":"$zipId","title":"Huge Archive","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-big","filename":"huge.zip","contentType":"application/zip","size":$oversized,"url":"/artifacts/zipbig0001.zip","previewImageUrl":null}}""",
-                        )
-                    "/api/artifact-references/zipbig0001.zip" ->
-                        jsonResponse(
-                            """{"artifactId":"$zipId","url":"${server.url("/artifact-bytes/huge.zip")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${server.url("/artifact-bytes/huge.zip")}","downloadAllowed":true,"filename":"huge.zip","contentType":"application/zip","target":{"kind":"file","id":"file-zip-big"}}""",
-                        )
-                    "/artifact-bytes/huge.zip" -> {
-                        downloads.incrementAndGet()
-                        zipResponse(buildZipBytes(listOf("a.txt" to "hi".toByteArray())))
-                    }
-                    else -> null
+            setup = {
+                zip(id, "huge.zip", sample, "zipbig0001.zip", MAX_ZIP_BYTES + 1L) {
+                    downloads.incrementAndGet()
+                    zipResponse(sample)
                 }
             },
-        ) { _, _, model ->
-            model.select(zipId, ArtifactItem(zipId, "Huge Archive", ArtifactKind.File, null))
-            val state =
-                checkNotNull(
-                    model.observePreview(zipId).first {
-                        it?.content is ArtifactContent.ZipOversized
-                    },
-                )
+        ) { model ->
+            model.select(id, ArtifactItem(id, "Huge Archive", ArtifactKind.File, null))
+            val state = model.await<ArtifactContent.ZipOversized>(id)
             assertEquals(ArtifactKind.Zip, state.item?.kind)
             assertTrue(state.isZip)
             assertNotNull(state.access?.save)
@@ -141,366 +169,197 @@ class ArtifactZipPreviewStoreTest {
 
     @Test
     fun rejectsOversizedZipDuringStreamingWhilePreservingSave() {
-        val zipId = "10000000-2000-4000-8000-000000000002"
-        val oversizedBytes = ByteArray((MAX_ZIP_BYTES + 64L).toInt()) { 'A'.code.toByte() }
-        withZipCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$zipId" ->
-                        jsonResponse(
-                            """{"id":"$zipId","title":"Streamed Huge","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-stream-big","filename":"stream.zip","contentType":"application/zip","size":1024,"url":"/artifacts/zipstr0001.zip","previewImageUrl":null}}""",
-                        )
-                    "/api/artifact-references/zipstr0001.zip" ->
-                        jsonResponse(
-                            """{"artifactId":"$zipId","url":"${server.url("/artifact-bytes/stream.zip")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${server.url("/artifact-bytes/stream.zip")}","downloadAllowed":true,"filename":"stream.zip","contentType":"application/zip","target":{"kind":"file","id":"file-zip-stream-big"}}""",
-                        )
-                    "/artifact-bytes/stream.zip" -> zipResponse(oversizedBytes)
-                    else -> null
-                }
-            },
-        ) { _, _, model ->
-            model.select(zipId, ArtifactItem(zipId, "Streamed Huge", ArtifactKind.File, null))
-            val state =
-                checkNotNull(
-                    model.observePreview(zipId).first {
-                        it?.content is ArtifactContent.ZipOversized
-                    },
-                )
-            assertNotNull(state.access?.save)
+        val id = zipId(2)
+        val oversized = ByteArray((MAX_ZIP_BYTES + 64L).toInt()) { 'A'.code.toByte() }
+        withZipCatalog(setup = { zip(id, "stream.zip", oversized, "zipstr0001.zip", 1024L) }) {
+            model ->
+            model.select(id, ArtifactItem(id, "Streamed Huge", ArtifactKind.File, null))
+            assertNotNull(model.await<ArtifactContent.ZipOversized>(id).access?.save)
         }
     }
 
     @Test
     fun defersUncachedNeighborZipAndPromotesOnSelect() {
-        val firstId = "10000000-2000-4000-8000-000000000003"
-        val neighborId = "10000000-2000-4000-8000-000000000004"
-        val firstDownloads = AtomicInteger()
-        val neighborDownloads = AtomicInteger()
-        val firstZip = buildZipBytes(listOf("readme.md" to "# Hello".toByteArray()))
-        val neighborZip = buildZipBytes(listOf("docs/guide.txt" to "Guide".toByteArray()))
+        val id1 = zipId(3)
+        val id2 = zipId(4)
+        val dl1 = AtomicInteger()
+        val dl2 = AtomicInteger()
+        val z1 = textZip("readme.md" to "# Hello")
+        val z2 = textZip("docs/guide.txt" to "Guide")
         withZipCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$firstId" ->
-                        jsonResponse(
-                            """{"id":"$firstId","title":"First ZIP","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-1","filename":"first.zip","contentType":"application/zip","size":${firstZip.size},"url":"${server.url("/artifact-bytes/first.zip")}","previewImageUrl":null}}""",
-                        )
-                    "/api/artifacts/catalog/$neighborId" ->
-                        jsonResponse(
-                            """{"id":"$neighborId","title":"Neighbor ZIP","kind":"file","createdAt":"2026-12-10T09:00:00.000Z","updatedAt":"2026-12-10T09:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-2","filename":"neighbor.zip","contentType":"application/octet-stream","size":${neighborZip.size},"url":"${server.url("/artifact-bytes/neighbor.zip")}","previewImageUrl":null}}""",
-                        )
-                    "/artifact-bytes/first.zip" -> {
-                        firstDownloads.incrementAndGet()
-                        zipResponse(firstZip)
-                    }
-                    "/artifact-bytes/neighbor.zip" -> {
-                        neighborDownloads.incrementAndGet()
-                        zipResponse(neighborZip)
-                    }
-                    else -> null
+            setup = {
+                zip(id1, "first.zip", z1) {
+                    dl1.incrementAndGet()
+                    zipResponse(z1)
+                }
+                zip(
+                    id2,
+                    "neighbor.zip",
+                    z2,
+                    type = "application/octet-stream",
+                    date = "2026-12-10T09:00:00.000Z",
+                ) {
+                    dl2.incrementAndGet()
+                    zipResponse(z2)
                 }
             },
-        ) { _, _, model ->
-            val item1 = ArtifactItem(firstId, "First ZIP", ArtifactKind.File, null)
-            val item2 = ArtifactItem(neighborId, "Neighbor ZIP", ArtifactKind.File, null)
-            val visit =
-                ArtifactPreviewVisit(
-                    CHAT_PERSONAL,
-                    listOf(
-                        ArtifactPreviewEntry(firstId, item1.title, item = item1),
-                        ArtifactPreviewEntry(neighborId, item2.title, item = item2),
-                    ),
-                    start = 0,
-                )
+        ) { model ->
+            val item1 = ArtifactItem(id1, "First ZIP", ArtifactKind.File, null)
+            val item2 = ArtifactItem(id2, "Neighbor ZIP", ArtifactKind.File, null)
+            val entries =
+                listOf(item1, item2).map { ArtifactPreviewEntry(it.id, it.title, item = it) }
+            val visit = ArtifactPreviewVisit(CHAT_PERSONAL, entries, start = 0)
             model.showArtifactVisit(visit)
-            model.select(firstId, item1)
-
-            val loaded =
-                checkNotNull(
-                    model.observePreview(firstId).first { it?.content is ArtifactContent.Zip },
-                )
-            assertEquals(1, (loaded.content as ArtifactContent.Zip).index.entries.size)
-            assertEquals(1, firstDownloads.get())
+            model.select(id1, item1)
+            assertEquals(1 to 1, model.awaitZip(id1).index.entries.size to dl1.get())
 
             model.previewStore.prepareNeighbors(visit, index = 0, ready = true)
-            val prepared =
-                model.observePreview(neighborId).first {
-                    it?.content is ArtifactContent.PreparedZip
-                }
-            assertNull(prepared?.access?.save)
-            assertEquals(0, neighborDownloads.get())
+            assertNull(model.await<ArtifactContent.PreparedZip>(id2).access?.save)
+            assertEquals(0, dl2.get())
 
             visit.selectedIndex = 1
-            model.select(neighborId, item2)
-            val promoted =
-                checkNotNull(
-                    model.observePreview(neighborId).first { it?.content is ArtifactContent.Zip },
-                )
-            assertFalse((promoted.content as ArtifactContent.Zip).prepared)
-            assertEquals(1, neighborDownloads.get())
+            model.select(id2, item2)
+            assertFalse(model.awaitZip(id2).prepared)
+            assertEquals(1, dl2.get())
         }
     }
 
     @Test
     fun evictsCorruptZipFromDiskCacheAndSetsZipInvalidWhileKeepingSave() {
-        val zipId = "10000000-2000-4000-8000-000000000005"
+        val id = zipId(5)
         val downloads = AtomicInteger()
         var serveValid = false
-        val validZip = buildZipBytes(listOf("ok.txt" to "valid".toByteArray()))
+        val validZip = textZip("ok.txt" to "valid")
         withZipCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$zipId" ->
-                        jsonResponse(
-                            """{"id":"$zipId","title":"Broken Archive","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-corrupt","filename":"broken.zip","contentType":"application/zip","size":128,"url":"/artifacts/zipbad0001.zip","previewImageUrl":null}}""",
-                        )
-                    "/api/artifact-references/zipbad0001.zip" ->
-                        jsonResponse(
-                            """{"artifactId":"$zipId","url":"${server.url("/artifact-bytes/broken.zip")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${server.url("/artifact-bytes/broken.zip")}","downloadAllowed":true,"filename":"broken.zip","contentType":"application/zip","target":{"kind":"file","id":"file-zip-corrupt"}}""",
-                        )
-                    "/artifact-bytes/broken.zip" -> {
-                        downloads.incrementAndGet()
-                        if (serveValid) zipResponse(validZip)
-                        else MockResponse().setBody("not-a-valid-zip-file")
-                    }
-                    else -> null
+            setup = {
+                zip(id, "broken.zip", validZip, "zipbad0001.zip", 128L) {
+                    downloads.incrementAndGet()
+                    if (serveValid) zipResponse(validZip)
+                    else MockResponse().setBody("not-a-valid-zip-file")
                 }
             },
-        ) { _, _, model ->
-            val item = ArtifactItem(zipId, "Broken Archive", ArtifactKind.Zip, null)
-            model.select(zipId, item)
-            val invalid =
-                checkNotNull(
-                    model.observePreview(zipId).first { it?.content is ArtifactContent.ZipInvalid },
-                )
-            assertNotNull(invalid.access?.save)
+        ) { model ->
+            val item = ArtifactItem(id, "Broken Archive", ArtifactKind.Zip, null)
+            model.select(id, item)
+            assertNotNull(model.await<ArtifactContent.ZipInvalid>(id).access?.save)
             assertEquals(1, downloads.get())
 
-            // Corrupt bytes were discarded from disk cache, so reopening downloads fresh bytes.
             serveValid = true
             model.select(null)
-            model.select(zipId, item)
-            val recovered =
-                checkNotNull(
-                    model.observePreview(zipId).first { it?.content is ArtifactContent.Zip },
-                )
-            assertEquals(
-                "ok.txt",
-                (recovered.content as ArtifactContent.Zip).index.entries.single().filename,
-            )
+            model.select(id, item)
+            assertEquals("ok.txt", model.awaitZip(id).index.entries.single().filename)
             assertEquals(2, downloads.get())
         }
     }
 
     @Test
     fun classifiesEmptyAndTooManyEntriesZipArchives() {
-        val emptyId = "10000000-2000-4000-8000-000000000006"
-        val hugeCountId = "10000000-2000-4000-8000-000000000007"
+        val emptyId = zipId(6)
+        val manyId = zipId(7)
         val emptyZip = buildZipBytes(emptyList())
         val manyZip = buildZipBytes((1..(MAX_ZIP_ENTRIES + 1)).map { "f$it.txt" to ByteArray(0) })
         withZipCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$emptyId" ->
-                        jsonResponse(
-                            """{"id":"$emptyId","title":"Empty Archive","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-empty","filename":"empty.zip","contentType":"application/zip","size":${emptyZip.size},"url":"/artifacts/zipemp0001.zip","previewImageUrl":null}}""",
-                        )
-                    "/api/artifact-references/zipemp0001.zip" ->
-                        jsonResponse(
-                            """{"artifactId":"$emptyId","url":"${server.url("/artifact-bytes/empty.zip")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${server.url("/artifact-bytes/empty.zip")}","downloadAllowed":true,"filename":"empty.zip","contentType":"application/zip","target":{"kind":"file","id":"file-zip-empty"}}""",
-                        )
-                    "/api/artifacts/catalog/$hugeCountId" ->
-                        jsonResponse(
-                            """{"id":"$hugeCountId","title":"Many Archive","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-many","filename":"many.zip","contentType":"application/zip","size":${manyZip.size},"url":"/artifacts/zipmny0001.zip","previewImageUrl":null}}""",
-                        )
-                    "/api/artifact-references/zipmny0001.zip" ->
-                        jsonResponse(
-                            """{"artifactId":"$hugeCountId","url":"${server.url("/artifact-bytes/many.zip")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${server.url("/artifact-bytes/many.zip")}","downloadAllowed":true,"filename":"many.zip","contentType":"application/zip","target":{"kind":"file","id":"file-zip-many"}}""",
-                        )
-                    "/artifact-bytes/empty.zip" -> zipResponse(emptyZip)
-                    "/artifact-bytes/many.zip" -> zipResponse(manyZip)
-                    else -> null
-                }
+            setup = {
+                zip(emptyId, "empty.zip", emptyZip, "zipemp0001.zip")
+                zip(manyId, "many.zip", manyZip, "zipmny0001.zip")
             },
-        ) { _, _, model ->
+        ) { model ->
             model.select(emptyId)
-            val emptyState =
-                checkNotNull(
-                    model.observePreview(emptyId).first { it?.content is ArtifactContent.ZipEmpty },
-                )
-            assertNotNull(emptyState.access?.save)
-
-            model.select(hugeCountId)
-            val manyState =
-                checkNotNull(
-                    model.observePreview(hugeCountId).first {
-                        it?.content is ArtifactContent.ZipTooManyEntries
-                    },
-                )
-            assertNotNull(manyState.access?.save)
+            assertNotNull(model.await<ArtifactContent.ZipEmpty>(emptyId).access?.save)
+            model.select(manyId)
+            assertNotNull(model.await<ArtifactContent.ZipTooManyEntries>(manyId).access?.save)
         }
     }
 
     @Test
     fun supportsUnboundedNestedZipStackPushPopAndFocusRestoration() {
-        val zipId = "10000000-2000-4000-8000-000000000008"
-        val leafZip =
-            buildZipBytes(
-                listOf("leaf-a.txt" to "A".toByteArray(), "leaf-b.txt" to "B".toByteArray()),
-            )
+        val id = zipId(8)
+        val leafZip = textZip("leaf-a.txt" to "A", "leaf-b.txt" to "B")
         val midZip = buildZipBytes(listOf("leaf.zip" to leafZip, "mid.txt" to "M".toByteArray()))
         val rootZip = buildZipBytes(listOf("mid.zip" to midZip, "root.txt" to "R".toByteArray()))
-        withZipCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$zipId" ->
-                        jsonResponse(
-                            """{"id":"$zipId","title":"Nested Bundle","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-nested","filename":"nested.zip","contentType":"application/zip","size":${rootZip.size},"url":"${server.url("/artifact-bytes/nested.zip")}","previewImageUrl":null}}""",
-                        )
-                    "/artifact-bytes/nested.zip" -> zipResponse(rootZip)
-                    else -> null
-                }
-            },
-        ) { _, _, model ->
-            model.select(zipId)
-            val loaded =
-                checkNotNull(
-                    model.observePreview(zipId).first { it?.content is ArtifactContent.Zip },
-                )
-            val rootContent = loaded.content as ArtifactContent.Zip
+        withZipCatalog(setup = { zip(id, "nested.zip", rootZip) }) { model ->
+            val store = model.previewStore
+            fun push(
+                parent: ZipEntryOverlay,
+                idx: ZipArchiveIndex,
+                name: String,
+            ): Pair<ZipEntryOverlay, ZipArchiveIndex> {
+                val entry = idx.entries.first { it.filename == name }
+                val ext =
+                    ZipArchiveReader.extractEntryToFile(parent.archiveFile, entry, parent.tempDir)
+                        as ZipExtractResult.Ready
+                val nested = (ZipArchiveReader.inspect(ext.file) as ZipInspectResult.Ready).index
+                assertTrue(store.pushNestedZipOverlay(parent, name, ext.file, nested, 0))
+                return store.zipEntryStack.last() to nested
+            }
+            fun popAt1(layer: ZipEntryOverlay) {
+                layer.settledEntryIndex = 1
+                store.popZipOverlay(layer)
+            }
 
-            assertTrue(
-                model.previewStore.openRootZipEntry(zipId, "Nested Bundle", rootContent.index, 0),
-            )
-            assertEquals(1, model.previewStore.zipEntryStack.size)
-            val layer0 = model.previewStore.zipEntryStack.last()
-            val midEntry = rootContent.index.entries.first { it.filename == "mid.zip" }
-            val midExtracted =
-                ZipArchiveReader.extractEntryToFile(layer0.archiveFile, midEntry, layer0.tempDir)
-                    as ZipExtractResult.Ready
-            val midIndex =
-                (ZipArchiveReader.inspect(midExtracted.file) as ZipInspectResult.Ready).index
+            model.select(id)
+            val root = model.awaitZip(id)
+            assertTrue(store.openRootZipEntry(id, "Nested Bundle", root.index, 0))
+            assertEquals(1, store.zipEntryStack.size)
+            val layer0 = store.zipEntryStack.last()
 
-            assertTrue(
-                model.previewStore.pushNestedZipOverlay(
-                    parent = layer0,
-                    archiveName = "mid.zip",
-                    archiveFile = midExtracted.file,
-                    index = midIndex,
-                    entryIndex = 0,
-                ),
-            )
-            val layer1 = model.previewStore.zipEntryStack.last()
+            val (layer1, midIdx) = push(layer0, root.index, "mid.zip")
             assertEquals(1, layer1.depth)
-            val leafEntry = midIndex.entries.first { it.filename == "leaf.zip" }
-            val leafExtracted =
-                ZipArchiveReader.extractEntryToFile(layer1.archiveFile, leafEntry, layer1.tempDir)
-                    as ZipExtractResult.Ready
-            val leafIndex =
-                (ZipArchiveReader.inspect(leafExtracted.file) as ZipInspectResult.Ready).index
+            val (layer2, leafIdx) = push(layer1, midIdx, "leaf.zip")
+            assertEquals(3 to 2, store.zipEntryStack.size to layer2.depth)
 
-            assertTrue(
-                model.previewStore.pushNestedZipOverlay(
-                    parent = layer1,
-                    archiveName = "leaf.zip",
-                    archiveFile = leafExtracted.file,
-                    index = leafIndex,
-                    entryIndex = 0,
-                ),
-            )
-            assertEquals(3, model.previewStore.zipEntryStack.size)
-            val layer2 = model.previewStore.zipEntryStack.last()
-            assertEquals(2, layer2.depth)
-
-            // User swiped to leaf-b.txt before pressing Back.
-            layer2.settledEntryIndex = 1
-            model.previewStore.popZipOverlay(layer2)
-            assertEquals(2, model.previewStore.zipEntryStack.size)
+            popAt1(layer2)
+            assertEquals(2, store.zipEntryStack.size)
             assertEquals(
-                ZipReturnFocus(zipId, layer1.overlayId, leafIndex.entries[1].key),
-                model.previewStore.zipReturnFocus,
+                ZipReturnFocus(id, layer1.overlayId, leafIdx.entries[1].key),
+                store.zipReturnFocus,
             )
 
-            // Pop layer 1 -> focus returns to layer0.
-            layer1.settledEntryIndex = 1
-            model.previewStore.popZipOverlay(layer1)
-            assertEquals(1, model.previewStore.zipEntryStack.size)
-            assertEquals(layer0.overlayId, model.previewStore.zipReturnFocus?.targetOverlayId)
-
-            // Pop layer 0 -> focus returns to root archive (targetOverlayId == null).
-            layer0.settledEntryIndex = 1
-            model.previewStore.popZipOverlay(layer0)
-            assertTrue(model.previewStore.zipEntryStack.isEmpty())
-            assertTrue(model.previewStore.hasPendingZipReturn(zipId))
+            popAt1(layer1)
             assertEquals(
-                ZipReturnFocus(zipId, null, rootContent.index.entries[1].key),
-                model.previewStore.zipReturnFocus,
+                1 to layer0.overlayId,
+                store.zipEntryStack.size to store.zipReturnFocus?.targetOverlayId,
             )
+
+            popAt1(layer0)
+            assertTrue(store.zipEntryStack.isEmpty() && store.hasPendingZipReturn(id))
+            assertEquals(ZipReturnFocus(id, null, root.index.entries[1].key), store.zipReturnFocus)
         }
     }
 
     @Test
     fun clearsZipStackAndTempDirsOnRevocationChatEvictionAndSelectionSwitch() {
-        val zipId = "10000000-2000-4000-8000-000000000009"
-        val zipBytes = buildZipBytes(listOf("notes.txt" to "hello".toByteArray()))
-        val unavailableThreads = MutableStateFlow<Set<String>>(emptySet())
+        val id = zipId(9)
+        val zipBytes = textZip("notes.txt" to "hello")
+        val unavailable = MutableStateFlow<Set<String>>(emptySet())
         var denied = false
         withZipCatalog(
-            unavailableThreads = unavailableThreads,
+            unavailable = unavailable,
             query = ArtifactQuery(chatThreadId = CHAT_PERSONAL),
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$zipId" ->
-                        if (denied) MockResponse().setResponseCode(403)
-                        else
-                            jsonResponse(
-                                """{"id":"$zipId","title":"Private ZIP","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-priv","filename":"private.zip","contentType":"application/zip","size":${zipBytes.size},"url":"${server.url("/artifact-bytes/private.zip")}","previewImageUrl":null}}""",
-                            )
-                    "/artifact-bytes/private.zip" -> zipResponse(zipBytes)
-                    else -> null
-                }
-            },
-        ) { _, _, model ->
-            model.select(zipId)
-            val state =
-                checkNotNull(
-                    model.observePreview(zipId).first { it?.content is ArtifactContent.Zip },
-                )
-            val index = (state.content as ArtifactContent.Zip).index
-            assertTrue(model.previewStore.openRootZipEntry(zipId, "Private ZIP", index, 0))
-            val dir1 = model.previewStore.zipEntryStack.single().tempDir
-            dir1.mkdirs()
+            setup = { zip(id, "private.zip", zipBytes, deny = { denied }) },
+        ) { model ->
+            val store = model.previewStore
+            model.select(id)
+            assertTrue(store.openRootZipEntry(id, "Private ZIP", model.awaitZip(id).index, 0))
+            val dir1 = store.zipEntryStack.single().tempDir
+            assertTrue(dir1.mkdirs() || dir1.isDirectory)
             File(dir1, "marker.txt").writeText("x")
             assertTrue(dir1.exists())
 
-            // Chat eviction clears stack and schedules temp dir deletion.
-            unavailableThreads.value = setOf(CHAT_PERSONAL)
-            model.observePreview(zipId).first { it?.problem == ArtifactProblem.Missing }
-            assertTrue(model.previewStore.zipEntryStack.isEmpty())
+            unavailable.value = setOf(CHAT_PERSONAL)
+            model.awaitProblem(id, ArtifactProblem.Missing)
+            assertTrue(store.zipEntryStack.isEmpty())
 
-            // Reopen and verify 403 revocation also clears stack.
-            unavailableThreads.value = emptySet()
+            unavailable.value = emptySet()
             runCurrent()
             model.select(null)
-            model.select(zipId)
-            val reopened =
-                checkNotNull(
-                    model.observePreview(zipId).first { it?.content is ArtifactContent.Zip },
-                )
-            assertTrue(
-                model.previewStore.openRootZipEntry(
-                    zipId,
-                    "Private ZIP",
-                    (reopened.content as ArtifactContent.Zip).index,
-                    0,
-                ),
-            )
-            assertEquals(1, model.previewStore.zipEntryStack.size)
+            model.select(id)
+            assertTrue(store.openRootZipEntry(id, "Private ZIP", model.awaitZip(id).index, 0))
+            assertEquals(1, store.zipEntryStack.size)
             denied = true
-            model.pause()
-            model.resume()
-            model.observePreview(zipId).first { it?.problem == ArtifactProblem.Denied }
-            assertTrue(model.previewStore.zipEntryStack.isEmpty())
+            model.pauseResume()
+            model.awaitProblem(id, ArtifactProblem.Denied)
+            assertTrue(store.zipEntryStack.isEmpty())
             assertTrue(
                 (testImageContext().applicationContext as OkouApplication).zipDiskCache.size >= 0L,
             )
@@ -511,132 +370,95 @@ class ArtifactZipPreviewStoreTest {
     fun skipsThumbnailFetchForDirectZipUrlsAndNormalizesOctetStreamSaveType() = runTest {
         ChatListApiFixture().use { api ->
             val zipFetches = AtomicInteger()
+            val dl = api.server.url("/artifact-bytes/direct.zip")
             val previous = api.commandResponse
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
+            api.commandResponse = { req ->
+                when (req.requestUrl?.encodedPath) {
                     "/artifact-bytes/direct.zip" -> {
                         zipFetches.incrementAndGet()
                         MockResponse().setBody("PK")
                     }
                     "/api/web/file-url" ->
                         jsonResponse(
-                            """{"url":"${api.server.url("/artifact-bytes/direct.zip")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/direct.zip")}","publicUrl":null,"previewImageUrl":null}""",
+                            """{"url":"$dl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$dl","publicUrl":null,"previewImageUrl":null}""",
                         )
-                    else -> previous(request)
+                    else -> previous(req)
                 }
             }
-            val directZipUrl =
+            val directUrl =
                 api.server.url("/artifact-bytes/direct.zip?X-Amz-Signature=sig1").toString()
-            val read = api.service.artifacts.thumbnail(directZipUrl, edge = 120)
+            val read = api.service.artifacts.thumbnail(directUrl, edge = 120)
             assertNotNull(read)
             assertNull(read?.image)
             assertEquals(0, zipFetches.get())
 
             val chatZipId =
-                ChatAttachmentReference(
-                        "chat-octet-zip",
-                        "Bundle.ZIP",
-                        "application/octet-stream",
-                    )
+                ChatAttachmentReference("chat-octet-zip", "Bundle.ZIP", "application/octet-stream")
                     .attachmentPreviewId()
-            val chatInfo = api.service.artifacts.info(chatZipId)
-            assertEquals(ArtifactKind.Zip, chatInfo.item.kind)
-            assertEquals("application/zip", chatInfo.resolvedAccess?.save?.contentType)
+            val info = api.service.artifacts.info(chatZipId)
+            assertEquals(
+                ArtifactKind.Zip to "application/zip",
+                info.item.kind to info.resolvedAccess?.save?.contentType,
+            )
         }
     }
 
     @Test
     fun marksNonSaveableZipOverlayPreviewOnlyAndInvalidatesLocalZipOnRevocation() {
-        val directZipId = "10000000-2000-4000-8000-000000000010"
-        val localZipId = "10000000-2000-4000-8000-000000000011"
-        val zipBytes = buildZipBytes(listOf("readme.txt" to "hi".toByteArray()))
-        val localFile = temporary.newFile("sent-local.zip").apply { writeBytes(zipBytes) }
+        val directId = zipId(10)
+        val localId = zipId(11)
+        val zipBytes = textZip("readme.txt" to "hi")
+        val localFile = temporary.newFile("sent-local.zip")
+        localFile.writeBytes(zipBytes)
         var revokeLocal = false
         withZipCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$directZipId" ->
-                        jsonResponse(
-                            """{"id":"$directZipId","title":"Direct ZIP","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-direct","filename":"direct.zip","contentType":"application/zip","size":${zipBytes.size},"url":"${server.url("/artifact-bytes/direct-nosave.zip")}","previewImageUrl":null}}""",
-                        )
-                    "/artifact-bytes/direct-nosave.zip" -> zipResponse(zipBytes)
-                    "/api/artifacts/catalog/$localZipId" ->
-                        if (revokeLocal) MockResponse().setResponseCode(403)
-                        else
-                            jsonResponse(
-                                """{"id":"$localZipId","title":"Local ZIP","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-local","filename":"sent-local.zip","contentType":"application/zip","size":${zipBytes.size},"url":"${server.url("/artifact-bytes/local-remote.zip")}","previewImageUrl":null}}""",
-                            )
-                    "/artifact-bytes/local-remote.zip" -> zipResponse(zipBytes)
-                    else -> null
-                }
-            },
-        ) { _, _, model ->
-            // Direct URL without artifact reference has access.save == null -> overlay is
-            // previewOnly so entries cannot bypass export restrictions.
-            model.select(directZipId)
-            val direct =
-                checkNotNull(
-                    model.observePreview(directZipId).first { it?.content is ArtifactContent.Zip },
+            setup = {
+                zip(directId, "direct.zip", zipBytes, path = "/artifact-bytes/direct-nosave.zip")
+                zip(
+                    localId,
+                    "sent-local.zip",
+                    zipBytes,
+                    path = "/artifact-bytes/local-remote.zip",
+                    deny = { revokeLocal },
                 )
+            },
+        ) { model ->
+            val store = model.previewStore
+            model.select(directId)
+            val direct = model.await<ArtifactContent.Zip>(directId)
             assertNull(direct.access?.save)
             assertTrue(
-                model.previewStore.openRootZipEntry(
-                    directZipId,
+                store.openRootZipEntry(
+                    directId,
                     "Direct ZIP",
                     (direct.content as ArtifactContent.Zip).index,
                     0,
                 ),
             )
-            assertTrue(model.previewStore.zipEntryStack.single().previewOnly)
-            model.previewStore.clearZipOverlays()
+            assertTrue(store.zipEntryStack.single().previewOnly)
+            store.clearZipOverlays()
 
-            // Local ZIP renders immediately, then once revoked on 403 does not fall back to stale
-            // local bytes on retry.
-            val localItem = ArtifactItem(localZipId, "Local ZIP", ArtifactKind.Zip, null)
-            val visit =
-                ArtifactPreviewVisit(
-                    CHAT_PERSONAL,
-                    listOf(
-                        ArtifactPreviewEntry(
-                            localZipId,
-                            localItem.title,
-                            item = localItem,
-                            localFile = localFile,
-                        ),
-                    ),
-                    start = 0,
+            val localItem = ArtifactItem(localId, "Local ZIP", ArtifactKind.Zip, null)
+            val entry =
+                ArtifactPreviewEntry(
+                    localId,
+                    localItem.title,
+                    item = localItem,
+                    localFile = localFile,
                 )
-            model.showArtifactVisit(visit)
-            model.select(localZipId, localItem)
-            val localState =
-                checkNotNull(
-                    model.observePreview(localZipId).first {
-                        it?.content is ArtifactContent.LocalZip
-                    },
-                )
-            assertTrue(localState.content is ArtifactContent.LocalZip)
+            model.showArtifactVisit(ArtifactPreviewVisit(CHAT_PERSONAL, listOf(entry), start = 0))
+            model.select(localId, localItem)
+            assertTrue(
+                model.await<ArtifactContent.LocalZip>(localId).content is ArtifactContent.LocalZip,
+            )
 
             revokeLocal = true
-            model.pause()
-            model.resume()
-            val denied =
-                checkNotNull(
-                    model.observePreview(localZipId).first {
-                        it?.problem == ArtifactProblem.Denied
-                    },
-                )
-            assertNull(denied.content)
+            model.pauseResume()
+            assertNull(model.awaitProblem(localId, ArtifactProblem.Denied).content)
 
-            // Even if remote info briefly returns again in the same visit, localZip was marked
-            // failed so it does not serve stale local bytes.
             revokeLocal = false
-            model.pause()
-            model.resume()
-            val remoteAfterRevoke =
-                checkNotNull(
-                    model.observePreview(localZipId).first { it?.content is ArtifactContent.Zip },
-                )
-            assertTrue(remoteAfterRevoke.content is ArtifactContent.Zip)
+            model.pauseResume()
+            assertTrue(model.await<ArtifactContent.Zip>(localId).content is ArtifactContent.Zip)
         }
     }
 }
