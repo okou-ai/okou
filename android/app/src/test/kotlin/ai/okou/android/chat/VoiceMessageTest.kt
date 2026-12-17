@@ -104,6 +104,11 @@ class VoiceMessageTest {
             assertEquals(VoiceAction.Draft, voiceActionAtStop(action, 60_000, 8192))
             assertEquals(VoiceAction.Draft, voiceActionAtStop(action, 59_999, MaxVoiceCaptureBytes))
         }
+        assertEquals(VoiceAction.Text, voiceActionAtStop(null, 60_000, 8192, dictationOnly = true))
+        assertEquals(
+            VoiceAction.Draft,
+            voiceActionAtStop(VoiceAction.Draft, 60_000, 8192, dictationOnly = true),
+        )
     }
 
     @Test

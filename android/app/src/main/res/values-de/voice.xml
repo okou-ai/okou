@@ -25,4 +25,8 @@
     <string name="voice_no_speech">Keine Sprache erkannt. Aufnahme gespeichert.</string>
     <string name="voice_dictation_failed">Transkription fehlgeschlagen. Aufnahme gespeichert.</string>
     <string name="voice_changed">Text wurde geändert. Aufnahme gespeichert.</string>
+    <string name="dictation_quota">Diktierlimit erreicht.</string>
+    <string name="dictation_no_speech">Keine Sprache erkannt.</string>
+    <string name="dictation_failed">Transkription fehlgeschlagen.</string>
+    <string name="dictation_changed">Text wurde geändert.</string>
 </resources>

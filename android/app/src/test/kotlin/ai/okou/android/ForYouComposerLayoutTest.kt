@@ -4,6 +4,7 @@ import ai.okou.android.core.ui.R as UiR
 import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
@@ -131,7 +132,11 @@ class ForYouComposerLayoutTest {
             )
         compose.waitUntilExactlyOneExists(hasContentDescription(directionLabel), 10_000)
         if (imeHeight > 0.dp) applyIme(imeHeight)
-        val forYou = frame(R.string.composer_send)
+        val forYou = frame(R.string.voice_record)
+        compose.onNodeWithContentDescription(app.getString(R.string.voice_record)).assertIsEnabled()
+        compose
+            .onNodeWithContentDescription(app.getString(R.string.composer_send))
+            .assertDoesNotExist()
         assertEquals(existingChat.left, newChat.left)
         assertEquals(existingChat.right, newChat.right)
         assertEquals(newChat.left, forYou.left)

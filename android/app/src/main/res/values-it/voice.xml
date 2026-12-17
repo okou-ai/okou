@@ -25,4 +25,8 @@
     <string name="voice_no_speech">Nessuna voce rilevata. Registrazione salvata.</string>
     <string name="voice_dictation_failed">Trascrizione non riuscita. Registrazione salvata.</string>
     <string name="voice_changed">Il testo è cambiato. Registrazione salvata.</string>
+    <string name="dictation_quota">Limite di dettatura raggiunto.</string>
+    <string name="dictation_no_speech">Nessuna voce rilevata.</string>
+    <string name="dictation_failed">Trascrizione non riuscita.</string>
+    <string name="dictation_changed">Il testo è cambiato.</string>
 </resources>

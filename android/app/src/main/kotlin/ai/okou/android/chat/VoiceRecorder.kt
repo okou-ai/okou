@@ -31,9 +31,14 @@ internal enum class VoiceAction {
     Send,
 }
 
-internal fun voiceActionAtStop(action: VoiceAction?, elapsedMillis: Long, bytes: Int): VoiceAction =
+internal fun voiceActionAtStop(
+    action: VoiceAction?,
+    elapsedMillis: Long,
+    bytes: Int,
+    dictationOnly: Boolean = false,
+): VoiceAction =
     if (elapsedMillis >= VoiceCaptureSeconds * 1000L || bytes >= MaxVoiceCaptureBytes)
-        VoiceAction.Draft
+        if (dictationOnly && action != VoiceAction.Draft) VoiceAction.Text else VoiceAction.Draft
     else action ?: VoiceAction.Draft
 
 internal data class VoiceResult(val wav: ByteArray, val action: VoiceAction)
@@ -96,7 +101,7 @@ internal suspend fun voicePreview(file: File): List<Float> =
     }
 
 /** One capture, owned by the foreground composer. Only the audio worker operates the device. */
-internal class VoiceRecorder {
+internal class VoiceRecorder(private val dictationOnly: Boolean = false) {
     private val stop = AtomicReference<VoiceAction?>(null)
 
     val requestedAction: VoiceAction?
@@ -175,6 +180,7 @@ internal class VoiceRecorder {
                         requestedAction,
                         SystemClock.elapsedRealtime() - start,
                         VoiceHeaderBytes + size * 2,
+                        dictationOnly,
                     )
                 VoiceResult(encodeVoiceWav(samples, size), action)
             } finally {

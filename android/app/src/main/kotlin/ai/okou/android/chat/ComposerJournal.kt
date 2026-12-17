@@ -422,10 +422,10 @@ internal constructor(
             ?.takeIf { it.startsWith("new:") }
             ?.let { ComposerTarget(projectId = it.removePrefix("new:").ifEmpty { null }) }
 
-    fun canSend(target: ComposerTarget): Boolean {
-        val entry = entry(target)
-        val draftKey = draftKey(target)
-        val attachments = journal?.drafts?.get(draftKey)?.attachments.orEmpty()
+    internal fun canStartSend(
+        target: ComposerTarget,
+        entry: ComposerEntry = entry(target),
+    ): Boolean {
         return journal != null &&
             (target.fork == null || target.key in journal.drafts) &&
             (target.key !in busy || target.key in checking) &&
@@ -436,13 +436,21 @@ internal constructor(
                 target.fork != null ||
                 !firstInputPending) &&
             target.threadId?.let(::pendingFirstInputKey) == null &&
-            (entry.createdThreadId == null || target.suggestionId != null) &&
-            readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
+            (entry.createdThreadId == null || target.suggestionId != null)
+    }
+
+    fun canSend(target: ComposerTarget): Boolean {
+        val entry = entry(target)
+        if (!canStartSend(target, entry)) return false
+        val draftKey = draftKey(target)
+        val draft = journal?.drafts?.get(draftKey)
+        val attachments = draft?.attachments.orEmpty()
+        return readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
             attachments.all { it.reference != null || it.failure != null } &&
             (!entry.text.isBlankWebDraft() ||
                 mentions(target).isNotEmpty() ||
                 attachments.any { it.reference != null } ||
-                journal.drafts[draftKey]?.hasStructuredContent == true)
+                draft?.hasStructuredContent == true)
     }
 }
 

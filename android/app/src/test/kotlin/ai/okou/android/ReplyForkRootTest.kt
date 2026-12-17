@@ -122,10 +122,18 @@ class ReplyForkRootTest {
         assertEquals(sourceBounds.left, forkBounds.left)
         assertEquals(sourceBounds.right, forkBounds.right)
         assertTrue(app.fixture.created.isEmpty())
+        compose
+            .onNode(
+                hasContentDescription(app.getString(R.string.voice_record)) and
+                    sheet and
+                    isEnabled(),
+            )
+            .assertIsDisplayed()
         compose.onNode(editor and sheet).performTextInput("Try another approach")
         compose.onNode(hasTestTag("chat-options-button") and sheet).performClick()
         val row = hasTestTag("chat-options-model") and isEnabled()
         compose.waitUntilExactlyOneExists(row, 10_000)
+        compose.onNode(hasTestTag("chat-options-voice") and isEnabled()).assertIsDisplayed()
         compose.onNode(row).performClick()
         val picker = hasTestTag("model-picker")
         val choice = hasText("Claude Sonnet 5") and hasAnyAncestor(picker)

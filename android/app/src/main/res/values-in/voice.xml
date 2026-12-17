@@ -25,4 +25,8 @@
     <string name="voice_no_speech">Suara tidak terdeteksi. Rekaman disimpan.</string>
     <string name="voice_dictation_failed">Gagal menyalin. Rekaman disimpan.</string>
     <string name="voice_changed">Teks berubah. Rekaman disimpan.</string>
+    <string name="dictation_quota">Batas dikte tercapai.</string>
+    <string name="dictation_no_speech">Suara tidak terdeteksi.</string>
+    <string name="dictation_failed">Gagal menyalin.</string>
+    <string name="dictation_changed">Teks berubah.</string>
 </resources>

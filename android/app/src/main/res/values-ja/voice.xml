@@ -25,4 +25,8 @@
     <string name="voice_no_speech">音声が検出されませんでした。録音は保存されています。</string>
     <string name="voice_dictation_failed">文字起こしできませんでした。録音は保存されています。</string>
     <string name="voice_changed">テキストが変更されました。録音は保存されています。</string>
+    <string name="dictation_quota">音声入力の上限に達しました。</string>
+    <string name="dictation_no_speech">音声が検出されませんでした。</string>
+    <string name="dictation_failed">文字起こしできませんでした。</string>
+    <string name="dictation_changed">テキストが変更されました。</string>
 </resources>

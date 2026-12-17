@@ -90,12 +90,22 @@ when space above the keyboard is limited.
 
 ## Voice input
 
-In Home, Project New Chat and conversation replies, share the trailing
+In Home, Project New Chat, conversation replies, reply forks and
+[For You directions](for-you.md#directions-and-send-outcomes), share the trailing
 48dp action slot between a Material Symbols Outlined microphone and Send.
 Any text, mention, file or voice clip restores Send. Keep Send disabled
 while the previous submission awaits confirmation. Never add a second
 trailing action or reduce the text width. Record voice also appears in
 Chat Options so the user can add to a draft without clearing it.
+
+In a reply fork, keep voice clips in the sheet's temporary draft until
+submission. Dismissing an unsent fork also discards unfinished recordings.
+In chats where the user can type the next draft during confirmation,
+allow recording and dictation. Omit the Send target for the entire hold
+if confirmation was pending when recording started. Acknowledge the
+previous message independently and keep the new recording with its chat.
+For You supports dictation only. The voice draft and send actions below
+apply to chats and forks.
 
 Ask for microphone permission only after an explicit action. A tap starts
 inline recording without changing keyboard visibility. Stop keeps a draft
@@ -264,8 +274,8 @@ or tap Send directly.
 
 Open the shared sheet titled `Fork chat` over the source conversation.
 Label the source `Forked from <chat title>` beside the `fork_right` icon.
-Show the original Project if present and the standard composer with model
-and attachment controls. Focus the editor and keep Send reachable with
+Show the original Project if present and the standard composer with model,
+attachment and voice controls. Focus the editor and keep Send reachable with
 the keyboard and at large text sizes.
 Keep this visit's editor and model separate from both saved drafts.
 

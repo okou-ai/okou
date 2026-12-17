@@ -90,10 +90,13 @@ class VoiceGestureTest {
             }
         }
 
-    private fun mountMic(accepted: Boolean = true): SemanticsNodeInteraction {
+    private fun mountMic(
+        accepted: Boolean = true,
+        mode: VoiceMode = VoiceMode.Message,
+    ): SemanticsNodeInteraction {
         val request: (Boolean) -> Unit = { hold ->
             requests += hold
-            if (accepted) recording = VoiceCapture(hold)
+            if (accepted) recording = VoiceCapture(hold, mode)
         }
         compose.setContent {
             OkouTheme(false) {
@@ -120,8 +123,11 @@ class VoiceGestureTest {
         )
     }
 
-    private fun holdMic(accepted: Boolean = true): SemanticsNodeInteraction {
-        val mic = mountMic(accepted)
+    private fun holdMic(
+        accepted: Boolean = true,
+        mode: VoiceMode = VoiceMode.Message,
+    ): SemanticsNodeInteraction {
+        val mic = mountMic(accepted, mode)
         mic.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(1000)
         compose.runOnIdle {
@@ -422,6 +428,37 @@ class VoiceGestureTest {
             assertEquals(1, hides)
             assertEquals(false, recording?.holding)
         }
+    }
+
+    @Test
+    fun directionReleasesToTextWithoutMessageTargets() {
+        val mic = holdMic(mode = VoiceMode.Dictation)
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.voice_release_text))
+            .assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.voice_text)).assertDoesNotExist()
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.composer_send))
+            .assertDoesNotExist()
+        mic.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(VoiceAction.Text, recording?.recorder?.requestedAction) }
+    }
+
+    @Test
+    fun pendingMessageKeepsToTextAndDisarmsTheSendArea() {
+        val mic = holdMic(mode = VoiceMode.Draft)
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.composer_send))
+            .assertDoesNotExist()
+        mic.performTouchInput { moveTo(center - Offset(132.dp.toPx(), 28.dp.toPx())) }
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.voice_release_text))
+            .assertIsDisplayed()
+        mic.performTouchInput {
+            moveTo(center - Offset(28.dp.toPx(), 132.dp.toPx()))
+            up()
+        }
+        compose.runOnIdle { assertEquals(VoiceAction.Draft, recording?.recorder?.requestedAction) }
     }
 
     @Test

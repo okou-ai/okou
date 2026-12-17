@@ -809,30 +809,25 @@ internal fun ChatComposerField(
     }
     val voiceAvailable =
         editingEnabled &&
-            sendAvailable &&
+            (sendAvailable || target.suggestionId != null) &&
             hasDraft &&
-            entry.pending == null &&
             !workspacePreparing &&
             dismissOverlaysToken == 0 &&
             !dismissChatOptions
-    val chatComposer = target.fork == null && target.suggestionId == null
     val voice =
-        if (chatComposer) {
-            rememberVoiceControls(
-                controller,
-                draftKey,
-                voiceAvailable,
-                onHoldToText = { restoreKeyboard = true },
-                send = { send(null) },
-            )
-        } else null
+        rememberVoiceControls(
+            controller,
+            draftKey,
+            voiceAvailable,
+            onHoldToText = { restoreKeyboard = true },
+            send = { send(null) },
+        )
     val voiceBusy = voice?.input?.busy == true
     val micEnabled = voiceAvailable && (!voiceBusy || voice.input.capture?.holding == true)
     val sendEnabled = sendAvailable && state.canSend && !voiceBusy
     val micRequest =
         voice?.request?.takeIf {
-            entry.pending == null &&
-                state.attachments.isEmpty() &&
+            state.attachments.isEmpty() &&
                 mentions.isEmpty() &&
                 input.state.text.isEmpty() &&
                 !state.canSend
@@ -969,10 +964,12 @@ internal fun ChatComposerField(
         val recording = voice?.input?.capture?.holding == false
         val voiceStatus =
             recording || voice?.input?.converting == true || (voice?.input?.error ?: 0) != 0
+        val useSheetLayout =
+            (target.fork != null || target.suggestionId != null) && clips.isEmpty() && !voiceStatus
         val layout =
             // For You and fork editors already have a dedicated compact mode. In regular
             // height their image thumbnails must remain directly accessible above the IME.
-            if (!chatComposer && clips.isEmpty()) {
+            if (useSheetLayout) {
                 val display =
                     if (compactAttachments && attachments.isNotEmpty()) AttachmentDisplay.Count
                     else AttachmentDisplay.Inline
@@ -1313,7 +1310,7 @@ internal fun ChatComposerField(
                             lineLimits =
                                 when {
                                     shortWindow -> TextFieldLineLimits.SingleLine
-                                    chatComposer ->
+                                    !useSheetLayout ->
                                         TextFieldLineLimits.MultiLine(
                                             maxHeightInLines =
                                                 ((availableTextHeight - textPadding * 2) /

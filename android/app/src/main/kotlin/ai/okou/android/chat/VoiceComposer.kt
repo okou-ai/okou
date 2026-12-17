@@ -246,7 +246,11 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
             VoiceButton(R.drawable.ic_speech_to_text, R.string.voice_text) {
                 active.finish(VoiceAction.Text)
             }
-            VoiceButton(R.drawable.ic_stop, R.string.voice_stop) { active.finish() }
+            if (active.mode == VoiceMode.Dictation)
+                VoiceButton(UiR.drawable.okou_ic_close, UiR.string.settings_cancel) {
+                    active.finish()
+                }
+            else VoiceButton(R.drawable.ic_stop, R.string.voice_stop) { active.finish() }
         }
     }
     if (failure != 0) {

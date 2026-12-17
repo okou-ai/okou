@@ -1019,11 +1019,7 @@ internal class ChatComposerOwner(
                         return@launch
                     val journal = mutable.value.journal ?: return@launch
                     val key = selection.destination(journal)
-                    if (
-                        key.startsWith(ForkDraftPrefix) &&
-                            (key !in journal.drafts || journal.entries[key]?.pending != null)
-                    )
-                        return@launch
+                    if (journal.forkLocked(key)) return@launch
                     val draft = journal.drafts[key] ?: EditableComposerDraft()
                     val old = draft.attachments
                     val fresh = selected.map { it.second.attachment }
@@ -1060,6 +1056,9 @@ internal class ChatComposerOwner(
         if (preparingLocal && !work.isCompleted) retainLocalWork(work)
     }
 
+    private fun ComposerJournal.forkLocked(key: String) =
+        key.startsWith(ForkDraftPrefix) && (key !in drafts || entries[key]?.pending != null)
+
     fun addVoice(
         connection: Connection,
         draftKey: String,
@@ -1068,6 +1067,7 @@ internal class ChatComposerOwner(
     ): String? {
         if (!connection.current()) return null
         val journal = mutable.value.journal ?: return null
+        if (journal.forkLocked(draftKey)) return null
         val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
         if (!draft.attachments.canAddVoice(wav.size.toLong())) return null
         val clip =
@@ -1126,11 +1126,7 @@ internal class ChatComposerOwner(
                     }
                     val journal = mutable.value.journal ?: return@launch
                     val key = selection.destination(journal)
-                    if (
-                        key.startsWith(ForkDraftPrefix) &&
-                            (key !in journal.drafts || journal.entries[key]?.pending != null)
-                    )
-                        return@launch
+                    if (journal.forkLocked(key)) return@launch
                     val rawSize =
                         withContext(store.dispatcher) {
                             if (!file.isFile) -1L else file.length()
@@ -1186,12 +1182,7 @@ internal class ChatComposerOwner(
                         }
                     val latestJournal = mutable.value.journal ?: return@launch
                     val latestKey = selection.destination(latestJournal)
-                    if (
-                        latestKey.startsWith(ForkDraftPrefix) &&
-                            (latestKey !in latestJournal.drafts ||
-                                latestJournal.entries[latestKey]?.pending != null)
-                    )
-                        return@launch
+                    if (latestJournal.forkLocked(latestKey)) return@launch
                     val draft = latestJournal.drafts[latestKey] ?: EditableComposerDraft()
                     val remote = connections.firstOrNull {
                         it.canUseRemote() && it.service.attachmentService != null
