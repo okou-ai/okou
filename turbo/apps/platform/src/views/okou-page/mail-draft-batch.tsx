@@ -1,3 +1,4 @@
+import { useGoogleRemediation } from "./google-approval.tsx";
 import { Collapsible } from "@base-ui/react/collapsible";
 import type {
   MailDraft,
@@ -51,7 +52,7 @@ import {
   getMailDraftProviderUrl,
   MailBounceNotice,
   MailDraftDetails,
-  STANDALONE_ACTION_CLASS_NAME,
+  mailSendClass,
 } from "./mail-draft-panel.tsx";
 
 /** Focus ring that stays visible on a checked (primary-filled) box. */
@@ -931,6 +932,12 @@ function MailDraftBatchFooter({
   const prepare = useSet(signals.prepare$);
   const signal = useGet(pageSignal$);
   const count = selected.state === "hasData" ? selected.data.length : null;
+  const google =
+    useGoogleRemediation() &&
+    rows.state === "hasData" &&
+    rows.data.some((row) => {
+      return row.draft?.provider === "gmail";
+    });
   const noDrafts =
     rows.state === "hasData" &&
     rows.data.every((row) => {
@@ -973,7 +980,7 @@ function MailDraftBatchFooter({
         <Button
           type="button"
           size="sm"
-          className={standalone ? STANDALONE_ACTION_CLASS_NAME : undefined}
+          className={mailSendClass(google, standalone)}
           disabled={pending !== null || !count}
           onClick={() => {
             detach(prepare("send", signal), Reason.DomCallback);
