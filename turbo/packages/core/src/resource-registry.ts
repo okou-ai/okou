@@ -3281,6 +3281,20 @@ const PRESENTATION_RUNBOOK_ARCHIVE_SHA256: Record<string, string> = {
     "1f35bf0411a528948e94e8fdccb530aea3f2ee81681277bf720161937c2c47c2",
   chalkboard:
     "3b322e386913f2e0c281d403a81afcb814f21c7cbcb6c7539f59dc7864043eac",
+  "cmf-anodized-aluminium":
+    "b46a6d6f622c45266b7e3b4e805046e455a7803b280e6d07dfa2beadfe0503ad",
+  "cmf-brushed-steel":
+    "c325739ee4c2d11a37f47abe773290ad3f8e8853533a814763f4df764cc216c5",
+  "cmf-celadon-glaze":
+    "4f5442731622d0556f67fd170696c349bafd50968997a8f9629bd0dfb46aaeaa",
+  "cmf-cnc-chamfer":
+    "d123f78bd28f7b0c3aebb5660cd28b87c1b52e91e1dad4a5a6c146de4b2e7c9c",
+  "cmf-fluted-glass":
+    "d2978676e5de3cf467e16d0a0f4829dcc9b54a98a2eaf9985f4f98e504101849",
+  "cmf-liquid-metal":
+    "0b19f41ad6efa45b7389ac2f2d0195bfe19d75fe69bf7548236d5081748703dc",
+  "cmf-smoked-titanium":
+    "98cd0fb8e7baa8e19c2e2ade6ec5b46ef584d2c97887e49ad3e47b4c3a4edd97",
   crayon: "24547aae70248b373e13b32bfcba39a53bb4d0ddc8b5ded502e9e0f4d967629a",
   "creative-agency":
     "98d4308b77075181a9bc25c97eb5aab63d406f08fbbdc11240b5242c18695ba0",
@@ -3484,6 +3498,76 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
     name: "Chalkboard Presentation",
     description:
       "Hand-drawn colored chalk on a deep forest blackboard with freeform compositions, custom chalk illustrations, and step-by-step click reveals for classes, science explainers, and interactive talks.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-fluted-glass",
+    slug: "cmf-fluted-glass",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-fluted-glass",
+    fixedColorSystem: true,
+    name: "Fluted Glass Presentation",
+    description:
+      "Luminous architectural ribbed glass with chromatic caustics on crisp daylight paper for optical engineering, architecture, and design monographs.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-cnc-chamfer",
+    slug: "cmf-cnc-chamfer",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-cnc-chamfer",
+    fixedColorSystem: true,
+    name: "CNC Chamfer Presentation",
+    description:
+      "Bead-blasted obsidian aluminum with diamond-cut chamfer highlights and bold industrial typography for audio hardware, acoustics, and flagship product launches.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-celadon-glaze",
+    slug: "cmf-celadon-glaze",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-celadon-glaze",
+    fixedColorSystem: true,
+    name: "Celadon Glaze Presentation",
+    description:
+      "Translucent celadon porcelain ribbons on calm jade-tinted paper with literary serif headings for hospitality, craft brands, and cultural storytelling.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-liquid-metal",
+    slug: "cmf-liquid-metal",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-liquid-metal",
+    fixedColorSystem: true,
+    name: "Liquid Metal Presentation",
+    description:
+      "Dark obsidian space with living chrome-mercury reflections and crisp editorial contrast for AI tools, creative software, and frontier technology decks.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-anodized-aluminium",
+    slug: "cmf-anodized-aluminium",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-anodized-aluminium",
+    fixedColorSystem: true,
+    name: "Anodized Aluminium Presentation",
+    description:
+      "Warm bead-blasted champagne aluminum with precision concentric machining for consumer hardware, industrial design reviews, and tactile instrument briefs.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-smoked-titanium",
+    slug: "cmf-smoked-titanium",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-smoked-titanium",
+    fixedColorSystem: true,
+    name: "Smoked Titanium Presentation",
+    description:
+      "Fine-brushed gunmetal titanium rings over deep slate with horological serif restraint for luxury engineering, precision instruments, and executive keynotes.",
+  },
+  {
+    templateId: "template:html-ppt-cmf-brushed-steel",
+    slug: "cmf-brushed-steel",
+    supportedFormats: ["html"],
+    defaultColorSystem: "cmf-brushed-steel",
+    fixedColorSystem: true,
+    name: "Brushed Steel Presentation",
+    description:
+      "Directional stainless-steel ribbons on bright architectural aluminum for mobility, robotics, infrastructure, and high-clarity technical briefings.",
   },
   {
     templateId: "template:html-ppt-mediterranean",
