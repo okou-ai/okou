@@ -35,6 +35,7 @@ import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.settings.ModelAccountProvider
 import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
@@ -930,7 +931,7 @@ class FormAndChoiceControlsTest {
                 WorkspaceToolFilterButton(
                     active = false,
                     stateDescription = "All",
-                    contentDescription = R.string.workflow_scope_filter,
+                    contentDescription = WorkflowsR.string.workflow_scope_filter,
                     testTag = "test_tool_filter",
                     onMenuOpened = {},
                     enabled = enabled,

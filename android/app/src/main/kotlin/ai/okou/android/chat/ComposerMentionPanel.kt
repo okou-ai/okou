@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.retainSearchResultsWhileComposing
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -192,7 +193,9 @@ private fun MentionRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                painterResource(if (project) R.drawable.ic_folder else R.drawable.ic_chat_bubble),
+                painterResource(
+                    if (project) R.drawable.ic_folder else UiR.drawable.okou_ic_chat_bubble,
+                ),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
                 tint = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,

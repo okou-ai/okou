@@ -22,6 +22,7 @@
     <string name="chat_rename_save_failed">Impossibile salvare. Le modifiche sono state mantenute.</string>
     <string name="chat_search_all">Tutto</string>
     <string name="chat_search_no_results">Nessun risultato corrispondente</string>
+    <string name="connector_accounts_failed">Impossibile caricare gli account.</string>
     <string name="instructions_save">Salva</string>
     <string name="settings_saving">Salvataggio…</string>
     <string name="updates_close">Chiudi</string>

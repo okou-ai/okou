@@ -1,6 +1,5 @@
 <resources>
     <string name="chat_syncing">正在同步聊天…</string>
-    <string name="workspace_workflows">工作流</string>
     <string name="chat_undo_archived">已封存</string>
     <string name="chat_undo_unarchived">已取消封存</string>
     <string name="chat_undo_marked_read">已標為已讀</string>
@@ -93,4 +92,8 @@
     <string name="chat_options_model">模型</string>
     <string name="chat_connector_manage">管理連接器</string>
     <string name="chat_connector_policies_failed">暫時無法載入存取政策。</string>
+    <string name="workflow_creation_prompt">幫我建立私人工作流。請使用 workflow-setup 技能，先問我想重複執行什麼任務，並在儲存前讓我確認說明。只有我明確要求時才建立自動化。</string>
+    <string name="workflow_draft_unavailable">無法開啟新聊天草稿。已保留現有草稿。</string>
+    <string name="workflow_search">搜尋工作流</string>
+    <string name="workflow_history_scheduled">排程觸發</string>
 </resources>

@@ -10,6 +10,7 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.previewMode
 import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ComposerPrefillResult
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationFindTarget
@@ -1086,7 +1087,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 promoteManageConnectors,
                 draftReturn,
             ) {
-                activeComposer.prefillNew(prefix)
+                activeComposer.prefillNew(prefix) == ComposerPrefillResult.Ready
             }
         if (!started) return
         platform.cancelNotificationRouting()
@@ -1466,11 +1467,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         )
     }
 
-    fun changeWorkflowDetailRoute(next: WorkflowsRoute) {
-        if (next.id != state.workflowRoute.id && state.workflowDraftError?.workflowId != null) {
-            state.workflowDraftError = null
-        }
-        changeWorkflowRoute(next.copy(draftReturn = null))
+    fun changeWorkflowDetailTab(route: WorkflowsRoute, tab: WorkflowTab) {
+        changeWorkflowRoute(route.copy(tab = tab, draftReturn = null))
     }
 
     fun clearWorkflowDraftFocus() {

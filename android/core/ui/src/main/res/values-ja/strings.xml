@@ -22,6 +22,7 @@
     <string name="chat_rename_save_failed">保存できませんでした。変更内容は保持されています。</string>
     <string name="chat_search_all">すべて</string>
     <string name="chat_search_no_results">一致する結果はありません</string>
+    <string name="connector_accounts_failed">アカウントを読み込めませんでした。</string>
     <string name="instructions_save">保存</string>
     <string name="settings_saving">保存中…</string>
     <string name="updates_close">閉じる</string>

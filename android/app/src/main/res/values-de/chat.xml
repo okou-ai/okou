@@ -1,6 +1,5 @@
 <resources>
     <string name="chat_syncing">Chats werden synchronisiert…</string>
-    <string name="workspace_workflows">Workflows</string>
     <string name="chat_undo_archived">Chat archiviert</string>
     <string name="chat_undo_unarchived">Chat aus dem Archiv geholt</string>
     <string name="chat_undo_marked_read">Chat als gelesen markiert</string>
@@ -93,4 +92,8 @@
     <string name="chat_options_model">Modell</string>
     <string name="chat_connector_manage">Konnektoren verwalten</string>
     <string name="chat_connector_policies_failed">Zugriffsrichtlinien konnten nicht geladen werden.</string>
+    <string name="workflow_creation_prompt">Hilf mir, einen privaten Workflow zu erstellen. Verwende den Skill workflow-setup. Frage mich nach der Aufgabe, die ich wiederholen möchte, und zeige mir vor dem Speichern die Anweisungen zur Bestätigung. Erstelle nur auf meine ausdrückliche Bitte eine Automatisierung.</string>
+    <string name="workflow_draft_unavailable">Der neue Chatentwurf konnte nicht geöffnet werden. Dein vorhandener Entwurf bleibt erhalten.</string>
+    <string name="workflow_search">Workflows suchen</string>
+    <string name="workflow_history_scheduled">Zeitgesteuerter Auslöser</string>
 </resources>
