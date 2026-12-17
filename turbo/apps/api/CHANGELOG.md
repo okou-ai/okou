@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.67.1](https://github.com/okou-ai/okou/compare/api-v3.67.0...api-v3.67.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **antigravity:** gate native image generation and allow experiment polling ([#57314](https://github.com/okou-ai/okou/issues/57314)) ([c769440](https://github.com/okou-ai/okou/commit/c769440ec479381aac3580e78e5a1a8cd62f5879))
+* **api:** skip Antigravity quota summary and back off when loadCodeAssist reports ineligible account ([#57312](https://github.com/okou-ai/okou/issues/57312)) ([e32fa3a](https://github.com/okou-ai/okou/commit/e32fa3aac278b773f8a4f69df49828dd0b1dbee8))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.989.0
+    * @okouai/db bumped to 3.33.0
+    * @okouai/pi-agent-runtime bumped to 1.57.27
+
 ## [3.67.0](https://github.com/okou-ai/okou/compare/api-v3.66.1...api-v3.67.0) (2026-12-17)
 
 

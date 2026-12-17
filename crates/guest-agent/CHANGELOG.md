@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.134.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.134.0...guest-agent-v0.134.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **antigravity:** gate native image generation and allow experiment polling ([#57314](https://github.com/okou-ai/okou/issues/57314)) ([c769440](https://github.com/okou-ai/okou/commit/c769440ec479381aac3580e78e5a1a8cd62f5879))
+
 ## [0.134.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.133.0...guest-agent-v0.134.0) (2026-12-17)
 
 
