@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.3](https://github.com/okou-ai/okou/compare/desktop-v1.31.2...desktop-v1.31.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **ios,desktop:** accept web passkeys in session reverification ([#57277](https://github.com/okou-ai/okou/issues/57277)) ([9ac11da](https://github.com/okou-ai/okou/commit/9ac11da7aa2eb7d77688f4cfdcee38958600444d))
+
 ## [1.31.2](https://github.com/okou-ai/okou/compare/desktop-v1.31.1...desktop-v1.31.2) (2026-12-17)
 
 

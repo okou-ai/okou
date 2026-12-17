@@ -13,6 +13,7 @@ import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback
 import { onboardingRecommendationRoutes } from "../onboarding-recommendations";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
+  createConnectorBddApi,
   mockGitHubConnectorOAuth,
   mockGmailConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
@@ -187,12 +188,24 @@ function mockRecommendationModel() {
   return captured;
 }
 
-async function runGmailWithFailingGithubRecommendation() {
+async function runGmailWithFailingGithubRecommendation(mcpOnly = false) {
   mockGmailConnectorOAuth();
   mockGitHubConnectorOAuth();
   const admin = createBddApi(context).user();
   await Promise.all([connect(admin, "gmail"), connect(admin, "github")]);
   mockGmailInbox();
+  let mailboxReads = 0;
+  if (mcpOnly) {
+    await createConnectorBddApi(context).updateFeatureSwitches(admin, {
+      _googleOAuthRemediation: true,
+    });
+    server.use(
+      http.get("https://gmail.googleapis.com/*", () => {
+        mailboxReads++;
+        return HttpResponse.error();
+      }),
+    );
+  }
   const captured = mockRecommendationModel();
   createRouteMocks(context).clerk.session(
     admin.userId,
@@ -207,7 +220,7 @@ async function runGmailWithFailingGithubRecommendation() {
     [202],
   );
   await flushWaitUntilForTest();
-  return { started, captured };
+  return { started, captured, mailboxReads };
 }
 
 test("onboarding-recommendations-002 (1/2) returns the completed recommendation when GitHub fails and Gmail succeeds", async () => {
@@ -277,4 +290,12 @@ test("onboarding-recommendations-002 (2/2) sends redacted Gmail context and unav
   ]) {
     expect(model.raw).not.toContain(secret);
   }
+});
+
+test("workspace remediation keeps onboarding capability hints without mailbox reads", async () => {
+  const { mailboxReads, captured } =
+    await runGmailWithFailingGithubRecommendation(true);
+  expect(mailboxReads).toBe(0);
+  expect(captured.latest?.raw).toContain("gmail");
+  expect(captured.latest?.raw).not.toContain("Recent email subject");
 });

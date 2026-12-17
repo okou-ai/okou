@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.274.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.274.0...runner-rs-v0.274.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **antigravity:** gate native image generation and allow experiment polling ([#57314](https://github.com/okou-ai/okou/issues/57314)) ([c769440](https://github.com/okou-ai/okou/commit/c769440ec479381aac3580e78e5a1a8cd62f5879))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.274.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.273.5...runner-rs-v0.274.0) (2026-12-17)
 
 

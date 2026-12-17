@@ -54,8 +54,8 @@ const replaySchema = object({
   }),
 });
 const pendingSchema = object({
-  tool: literal(["get_draft", "send_message"]).default("send_message"),
-  payload: mcpElicitationPayloadSchema.optional(),
+  tool: literal(["get_draft", "send_message"]),
+  payload: mcpElicitationPayloadSchema,
   priorSend: replaySchema.optional(),
   kind: literal("gmail-reviewed-send"),
   mailDraftId: string(),
@@ -249,7 +249,6 @@ const restoreApproval$ = command(
       }
       const p = parsed.data;
       if (
-        p.payload &&
         p.mailDraftId === args.mailDraftId &&
         p.draftId === args.draftId &&
         p.messageId === args.review.messageId
