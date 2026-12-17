@@ -3767,7 +3767,7 @@ async fn preview_cloudflare_container_e2e_and_benchmark() {
 
     ensure_crypto_provider();
     let _ = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::WARN)
+        .with_max_level(tracing::Level::INFO)
         .try_init();
     let relay_url = std::env::var("OKOU_TEST_EXTERNAL_IROH_RELAY_URL")
         .expect("OKOU_TEST_EXTERNAL_IROH_RELAY_URL must be set");

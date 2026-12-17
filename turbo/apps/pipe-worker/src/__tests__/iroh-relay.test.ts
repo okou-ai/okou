@@ -1,5 +1,7 @@
 import { Buffer } from "node:buffer";
 import { createHmac, hkdfSync, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { useRelay } from "./relay";
 
@@ -339,5 +341,14 @@ describe("pipe-worker Worker + Container iroh-relay admission, proxy & revocatio
         ws.close();
       }
     }
+  });
+
+  it("registers IrohRelayContainer.outboundByHost via assignment so ES2022 class fields do not shadow Container's setter", () => {
+    const bundlePath = fileURLToPath(
+      new URL("../../dist/index.js", import.meta.url).href,
+    );
+    const bundle = readFileSync(bundlePath, "utf8");
+    expect(bundle).not.toMatch(/\bstatic\s+outboundByHost\s*=/u);
+    expect(bundle).toMatch(/\bIrohRelayContainer\.outboundByHost\s*=/u);
   });
 });

@@ -8,6 +8,7 @@ import {
   hkdfSync,
   randomBytes,
 } from "node:crypto";
+import { request as httpsRequest } from "node:https";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
@@ -120,6 +121,53 @@ async function probeEdge(origin) {
   console.log(
     `[CF-CONTAINER-BENCH] phase=edge_probe url=${origin} cf_ray=${cfRay} edge_min_ms=${edgeRttsMs[0]} edge_p50_ms=${edgeRttsMs[Math.floor(edgeRttsMs.length / 2)]} edge_max_ms=${edgeRttsMs[edgeRttsMs.length - 1]} samples=[${edgeRttsMs.join(",")}]`,
   );
+}
+
+function probeRawWebsocketUpgrade(origin) {
+  return new Promise((resolve) => {
+    const url = new URL(`${origin}/relay`);
+    const req = httpsRequest(
+      {
+        hostname: url.hostname,
+        port: 443,
+        path: url.pathname,
+        method: "GET",
+        headers: {
+          Upgrade: "websocket",
+          Connection: "Upgrade",
+          "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+          "Sec-WebSocket-Version": "13",
+          "Sec-WebSocket-Protocol": "iroh-relay-v2",
+        },
+        timeout: 20_000,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => {
+          chunks.push(chunk);
+        });
+        res.on("end", () => {
+          const body = Buffer.concat(chunks).toString("utf8").slice(0, 400);
+          console.error(
+            `[CF-CONTAINER-DIAG] raw_ws_upgrade status=${res.statusCode} cf_ray=${res.headers["cf-ray"] ?? "none"} body=${JSON.stringify(body)}`,
+          );
+          resolve();
+        });
+      },
+    );
+    req.on("upgrade", (res, socket) => {
+      console.error(
+        `[CF-CONTAINER-DIAG] raw_ws_upgrade status=${res.statusCode} proto=${res.headers["sec-websocket-protocol"] ?? "none"} cf_ray=${res.headers["cf-ray"] ?? "none"}`,
+      );
+      socket.destroy();
+      resolve();
+    });
+    req.on("error", (err) => {
+      console.error(`[CF-CONTAINER-DIAG] raw_ws_upgrade error=${err.message}`);
+      resolve();
+    });
+    req.end();
+  });
 }
 
 async function main() {
@@ -252,6 +300,7 @@ async function main() {
       },
     );
     if (cargoRun.status !== 0) {
+      await probeRawWebsocketUpgrade(origin);
       process.exitCode = cargoRun.status ?? 1;
     }
   } finally {

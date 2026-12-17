@@ -406,12 +406,28 @@ async function handleRelayUpgrade(
   const containerStub = env.IROH_RELAY_CONTAINER.get(
     env.IROH_RELAY_CONTAINER.idFromName(SINGLETON_CONTAINER_NAME),
   );
-  return containerStub.fetch(
+  const response = await containerStub.fetch(
     new Request("http://relay/relay", {
       method: "GET",
       headers: forwardHeaders,
     }),
   );
+  if (response.status !== 101) {
+    const snippet = await response
+      .clone()
+      .text()
+      .catch(() => {
+        return "";
+      });
+    console.error(
+      JSON.stringify({
+        event: "iroh.relay.container_upgrade_failed",
+        status: response.status,
+        body: snippet.slice(0, 200),
+      }),
+    );
+  }
+  return response;
 }
 
 /**
@@ -720,15 +736,6 @@ export class IrohRelayContainer extends Container<IrohRelayEnv> {
   override enableInternet = false;
   override pingEndpoint = "relay/ping";
 
-  static override outboundByHost = {
-    [INTERNAL_AUTH_HOST]: async (
-      request: Request,
-      env: IrohRelayEnv,
-    ): Promise<Response> => {
-      return handleContainerAuthorizeRequest(request, env);
-    },
-  };
-
   override async fetch(request: Request): Promise<Response> {
     if (!this.env.PIPE_SIGNING_SECRET) {
       return new Response("Pipe signing secret is not configured", {
@@ -780,3 +787,16 @@ export class IrohRelayContainer extends Container<IrohRelayEnv> {
     );
   }
 }
+
+// Assign outside the class body (never `static outboundByHost = ...`) so ES2022
+// `useDefineForClassFields` invokes `Container`'s inherited static setter
+// (`outboundByHostRegistry`) instead of shadowing it with an own property
+// (see cloudflare/containers#247).
+IrohRelayContainer.outboundByHost = {
+  [INTERNAL_AUTH_HOST]: async (
+    request: Request,
+    env: unknown,
+  ): Promise<Response> => {
+    return handleContainerAuthorizeRequest(request, env as IrohRelayEnv);
+  },
+};
