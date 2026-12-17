@@ -53,6 +53,16 @@ impl MitmJsonlFlushHandle {
         Self { control }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test_control(directory: PathBuf, generation: impl Into<String>) -> Self {
+        let handle = Self::default();
+        handle.control.set_target(Some(ControlTarget {
+            directory,
+            generation: generation.into(),
+        }));
+        handle
+    }
+
     #[cfg(test)]
     pub(super) fn set_target(&self, target: Option<ControlTarget>) {
         self.control.set_target(target);
@@ -72,6 +82,11 @@ impl MitmRunLogFlush {
     /// True means this generation processed the prefix, including failed append
     /// attempts. It never confirms persistence or follows a replacement launch.
     pub async fn flush(&self) -> bool {
+        self.flush_with_timeout(FLUSH_TIMEOUT).await
+    }
+
+    /// Bounded variant of [`Self::flush`] for latency-sensitive host diagnostics.
+    pub async fn flush_with_timeout(&self, timeout: Duration) -> bool {
         let Some(target) = &self.target else {
             return false;
         };
@@ -83,7 +98,7 @@ impl MitmRunLogFlush {
                 run_id: self.run_id,
                 path: &self.path,
             },
-            tokio::time::Instant::now() + FLUSH_TIMEOUT,
+            tokio::time::Instant::now() + timeout,
         )
         .await;
         match result {

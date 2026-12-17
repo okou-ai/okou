@@ -15,9 +15,11 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+use runner_host::paths::LogPaths;
+use runner_network::proxy::MitmJsonlFlushHandle;
 use runner_types::{ids::RunId, types::ExecutionContext};
 
-use crate::{browser, run_usage};
+use crate::{browser, provider_auth, run_usage};
 
 const RUN_REQUEST_CAPACITY: usize = 8;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -64,6 +66,7 @@ pub struct Runtime {
     pub usage: Option<run_usage::Runtime>,
     pub debug_events: Option<crate::debug_events::Sink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
+    provider_auth: Option<provider_auth::Runtime>,
 }
 
 impl runner_provider::AblySideMessageHandler for Runtime {
@@ -93,6 +96,7 @@ struct Consumers {
     usage: Option<Arc<run_usage::Run>>,
     debug_events: Option<crate::debug_events::RunSink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
+    provider_auth: Option<Arc<provider_auth::Run>>,
 }
 
 #[derive(Default)]
@@ -100,6 +104,7 @@ struct RunServices {
     usage: Option<Arc<run_usage::Run>>,
     debug_events: Option<crate::debug_events::RunSink>,
     browser_endpoint: Option<Arc<dyn LazyGuestRpcEndpoint>>,
+    provider_auth: Option<Arc<provider_auth::Run>>,
 }
 
 impl Runtime {
@@ -109,6 +114,7 @@ impl Runtime {
             usage,
             connectors: None,
             debug_events: None,
+            provider_auth: None,
         }
     }
 
@@ -122,6 +128,15 @@ impl Runtime {
         sync: runner_provider::ConnectorRuntimeSyncHandle,
     ) -> Self {
         self.connectors = Some(sync);
+        self
+    }
+
+    pub fn with_provider_auth_diagnostics(
+        mut self,
+        log_paths: LogPaths,
+        mitm_jsonl_flush: Option<MitmJsonlFlushHandle>,
+    ) -> Self {
+        self.provider_auth = Some(provider_auth::Runtime::new(log_paths, mitm_jsonl_flush));
         self
     }
 
@@ -148,6 +163,10 @@ impl Runtime {
         } else {
             None
         };
+        let provider_auth = self
+            .provider_auth
+            .as_ref()
+            .map(|runtime| runtime.for_context(context));
         Some(self.start_assigned(
             acceptor,
             sandbox.id().to_owned(),
@@ -157,6 +176,7 @@ impl Runtime {
                 usage,
                 debug_events,
                 browser_endpoint,
+                provider_auth,
             },
         ))
     }
@@ -193,6 +213,27 @@ impl Runtime {
         )
     }
 
+    #[cfg(test)]
+    fn start_with_provider_auth(
+        &self,
+        acceptor: Arc<dyn GuestRpcAcceptor>,
+        sandbox: String,
+        run: RunId,
+        cancel: &CancellationToken,
+        provider_auth: Option<Arc<provider_auth::Run>>,
+    ) -> Run {
+        self.start_assigned(
+            acceptor,
+            sandbox,
+            run,
+            cancel,
+            RunServices {
+                provider_auth,
+                ..RunServices::default()
+            },
+        )
+    }
+
     fn start_assigned(
         &self,
         acceptor: Arc<dyn GuestRpcAcceptor>,
@@ -205,6 +246,7 @@ impl Runtime {
             usage,
             debug_events,
             browser_endpoint,
+            provider_auth,
         } = services;
         let cancel = cancel.child_token();
         let browser = self
@@ -222,6 +264,7 @@ impl Runtime {
                 usage,
                 debug_events,
                 connectors: self.connectors.clone(),
+                provider_auth,
             },
         ));
         Run {
@@ -300,6 +343,7 @@ async fn dispatch(
         usage,
         debug_events,
         connectors,
+        provider_auth,
     } = consumers;
     let _cancel_on_drop = scope.cancelled.clone().drop_guard();
     let started = Instant::now();
@@ -358,6 +402,23 @@ async fn dispatch(
     } else if matches!(request.method.as_str(), "run.usage" | "run.diagnostics") {
         if let Some(usage) = usage {
             usage
+                .dispatch(Request {
+                    input,
+                    lease,
+                    run,
+                    started,
+                    deadline: scope.deadline,
+                    cancelled: scope.cancelled,
+                    sandbox_cancelled: scope.sandbox_cancelled,
+                    request,
+                })
+                .await;
+        } else {
+            scope.error(input, ErrorCode::Unavailable).await;
+        }
+    } else if request.method == provider_auth::METHOD {
+        if let Some(provider_auth) = provider_auth {
+            provider_auth
                 .dispatch(Request {
                     input,
                     lease,

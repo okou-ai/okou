@@ -343,3 +343,249 @@ async fn antigravity_reconnect_discards_evidence_superseded_by_later_provider_re
         Some(FailureDetailSource::AntigravityResult)
     );
 }
+
+#[tokio::test]
+async fn antigravity_local_firewall_auth_failures_override_misclassified_bootstrap_and_mid_run_errors()
+ {
+    let http = test_executor_http_client();
+    for (method, url, status, firewall_error, initial_reason, error) in [
+        (
+            "POST",
+            "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+            502,
+            "auth_failed",
+            Some(FailureReason::UnsupportedModel),
+            "Antigravity reported that the selected model is unavailable",
+        ),
+        (
+            "GET",
+            "https://www.googleapis.com/oauth2/v2/userinfo?alt=json",
+            502,
+            "auth_failed",
+            Some(FailureReason::InvalidCredentials),
+            "Antigravity requires a signed-in Google account",
+        ),
+        (
+            "POST",
+            "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+            503,
+            "firewall_auth_fetch_saturated",
+            Some(FailureReason::UnsupportedModel),
+            "Antigravity reported that the selected model is unavailable",
+        ),
+        (
+            "POST",
+            "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+            502,
+            "invalid_auth_expiry",
+            None,
+            "Antigravity reported an execution error",
+        ),
+        (
+            "POST",
+            "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
+            502,
+            "invalid_resolved_auth_header",
+            Some(FailureReason::ProviderServerError),
+            "Antigravity's model provider returned a server error",
+        ),
+    ] {
+        let entry = json!({
+            "type": "http",
+            "action": "ALLOW",
+            "method": method,
+            "url": url,
+            "status": status,
+            "firewall_name": "model-provider:antigravity",
+            "firewall_error": firewall_error,
+        });
+        let failure = run_antigravity_failure(
+            &http,
+            Some(&jsonl(&entry)),
+            AgentFramework::Antigravity,
+            initial_reason,
+            error,
+        )
+        .await;
+
+        let diagnostic = failure.diagnostic.unwrap();
+        assert_eq!(
+            diagnostic.failure_reason,
+            Some(FailureReason::FirewallAuthFailed),
+            "{method} {url} {status} {firewall_error}"
+        );
+        assert_eq!(diagnostic.failure_detail_source, None);
+    }
+
+    // Earlier auth_failed followed by a later successful fetchAvailableModels 200
+    // must preserve genuine UnsupportedModel.
+    let mut recovered = jsonl(&json!({
+        "type": "http",
+        "action": "ALLOW",
+        "method": "POST",
+        "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+        "status": 502,
+        "firewall_name": "model-provider:antigravity",
+        "firewall_error": "auth_failed",
+    }));
+    recovered.extend_from_slice(&jsonl(&json!({
+        "type": "http",
+        "action": "ALLOW",
+        "method": "POST",
+        "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+        "status": 200,
+        "firewall_name": "model-provider:antigravity",
+    })));
+    let failure = run_antigravity_failure(
+        &http,
+        Some(&recovered),
+        AgentFramework::Antigravity,
+        Some(FailureReason::UnsupportedModel),
+        "Antigravity reported that the selected model is unavailable",
+    )
+    .await;
+    let diagnostic = failure.diagnostic.unwrap();
+    assert_eq!(
+        diagnostic.failure_reason,
+        Some(FailureReason::UnsupportedModel)
+    );
+    assert_eq!(
+        diagnostic.failure_detail_source,
+        Some(FailureDetailSource::AntigravityResult)
+    );
+
+    // Upstream 502 without firewall_error must preserve ProviderServerError.
+    let upstream_502 = jsonl(&json!({
+        "type": "http",
+        "action": "ALLOW",
+        "method": "POST",
+        "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
+        "status": 502,
+        "firewall_name": "model-provider:antigravity",
+    }));
+    let failure = run_antigravity_failure(
+        &http,
+        Some(&upstream_502),
+        AgentFramework::Antigravity,
+        Some(FailureReason::ProviderServerError),
+        "Antigravity's model provider returned a server error",
+    )
+    .await;
+    assert_eq!(
+        failure.diagnostic.unwrap().failure_reason,
+        Some(FailureReason::ProviderServerError)
+    );
+}
+
+#[tokio::test]
+async fn antigravity_enrichment_flushes_mitm_jsonl_before_reading_network_log() {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::PermissionsExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::UnixListener;
+
+    let http = test_executor_http_client();
+    let dir = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let mut config = test_executor_config_with_http(dir.path(), http).await;
+    let context = antigravity_oauth_context();
+    let network_log_path = config.log_paths.network_log(context.run_id);
+
+    let control_dir = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let dir_fd = std::fs::File::open(control_dir.path()).unwrap();
+    let listener =
+        UnixListener::bind(format!("/proc/self/fd/{}/control.sock", dir_fd.as_raw_fd())).unwrap();
+    let expected_run_id = context.run_id;
+    let write_path = network_log_path.clone();
+    let flush_server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let size = stream.read_u32().await.unwrap() as usize;
+        let mut bytes = vec![0; size];
+        stream.read_exact(&mut bytes).await.unwrap();
+        let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(request["method"], "logs.flush");
+        assert_eq!(request["params"]["runId"], json!(expected_run_id));
+
+        let row = json!({
+            "type": "http",
+            "action": "ALLOW",
+            "method": "POST",
+            "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+            "status": 502,
+            "firewall_name": "model-provider:antigravity",
+            "firewall_error": "auth_failed",
+        });
+        tokio::fs::write(&write_path, jsonl(&row)).await.unwrap();
+
+        let response = serde_json::to_vec(&json!({
+            "requestId": request["requestId"],
+            "generation": request["generation"],
+            "type": "result",
+            "data": {
+                "runId": expected_run_id,
+                "path": write_path,
+                "boundary": 1,
+                "pending": 0,
+                "state": "processed",
+            }
+        }))
+        .unwrap();
+        stream.write_u32(response.len() as u32).await.unwrap();
+        stream.write_all(&response).await.unwrap();
+    });
+
+    config.mitm_jsonl_flush = Some(
+        runner_network::proxy::MitmJsonlFlushHandle::for_test_control(
+            control_dir.path().to_path_buf(),
+            "gen-1",
+        ),
+    );
+
+    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+    let (sender, receiver) = tokio::sync::mpsc::channel(1);
+    drop(sender);
+    overrides.push_start_agent_process_handle(GuestProcessHandle::new(
+        42,
+        Some(receiver),
+        Some(GuestProcessControlHandle::new_with_outcome(
+            |message_id, _, _| {
+                Box::pin(async move {
+                    ProcessControlOutcome::Delivered(ProcessControlAck { message_id })
+                })
+            },
+        )),
+        GuestProcessWaiter::new(|_| {
+            Box::pin(async { Ok(ProcessExit::new(42, 1, Vec::new(), Vec::new())) })
+        }),
+    ));
+    let mut diagnostic = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_cli_exit_code(1)
+    .with_failure_detail_source(FailureDetailSource::AntigravityResult);
+    diagnostic.failure_reason = Some(FailureReason::UnsupportedModel);
+    overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
+    overrides.push_read_file_result(Ok(Some(
+        b"Antigravity reported that the selected model is unavailable".to_vec(),
+    )));
+    let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
+
+    let outcome = run_new_sandbox_outcome(&factory, &context, &config, &default_params())
+        .await
+        .unwrap();
+    flush_server.await.unwrap();
+
+    let diagnostic = outcome.failure.unwrap().diagnostic.unwrap();
+    assert_eq!(
+        diagnostic.failure_reason,
+        Some(FailureReason::FirewallAuthFailed)
+    );
+    assert_eq!(diagnostic.failure_detail_source, None);
+}

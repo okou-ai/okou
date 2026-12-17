@@ -180,6 +180,7 @@ async fn dispatch_without_consumers_rejects_known_unavailable_and_unknown_method
     let h = Harness::new();
     for (method, code) in [
         ("run.usage", "unavailable"),
+        ("run.provider_auth_failure", "unavailable"),
         (runner_rpc_proto::debug_events::METHOD, "unavailable"),
         ("connector.account.sync", "unavailable"),
         ("run.usage.extra", "unknown_method"),
@@ -369,5 +370,289 @@ async fn incomplete_requests_expire_and_release_admission() {
     let mut guest = h.open("assigned-sandbox").await;
     send(&mut guest, br#"{"version":1,"method":"query","params":{}}"#).await;
     assert_eq!(frames(guest).await, error("unknown_method"));
+    h.shutdown().await;
+}
+
+struct TestTempDir(std::path::PathBuf);
+
+impl TestTempDir {
+    fn new(prefix: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TestTempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[tokio::test]
+async fn provider_auth_failure_dispatches_and_enforces_host_authority() {
+    use runner_network::provider_auth_diagnostics::ProviderNetworkAuthKind;
+
+    let dir = TestTempDir::new("runner-remote-provider-auth");
+    let log_path = dir.path().join("network.jsonl");
+
+    for (kind, entry, expected) in [
+        (
+            Some(ProviderNetworkAuthKind::Antigravity),
+            Some(json!({
+                "type": "http",
+                "action": "ALLOW",
+                "method": "POST",
+                "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+                "status": 502,
+                "firewall_name": "model-provider:antigravity",
+                "firewall_error": "auth_failed",
+            })),
+            json!("firewall_auth_failed"),
+        ),
+        (
+            Some(ProviderNetworkAuthKind::Antigravity),
+            Some(json!({
+                "type": "http",
+                "action": "ALLOW",
+                "method": "POST",
+                "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+                "status": 502,
+                "firewall_name": "model-provider:antigravity",
+                "firewall_error": "antigravity_oauth_reconnect_required",
+            })),
+            json!("reconnect_required"),
+        ),
+        (
+            Some(ProviderNetworkAuthKind::Antigravity),
+            Some(json!({
+                "type": "http",
+                "action": "ALLOW",
+                "method": "POST",
+                "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+                "status": 200,
+                "firewall_name": "model-provider:antigravity",
+            })),
+            Value::Null,
+        ),
+        (
+            Some(ProviderNetworkAuthKind::Codex),
+            Some(json!({
+                "type": "http",
+                "action": "ALLOW",
+                "method": "GET",
+                "url": "https://chatgpt.com/backend-api/wham/accounts/check",
+                "status": 502,
+                "firewall_name": "model-provider:codex-oauth-token",
+                "firewall_error": "auth_failed",
+            })),
+            json!("firewall_auth_failed"),
+        ),
+        // Non-target framework (e.g. claude-code / pi) always returns null.
+        (
+            None,
+            Some(json!({
+                "type": "http",
+                "action": "ALLOW",
+                "method": "POST",
+                "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+                "status": 502,
+                "firewall_name": "model-provider:antigravity",
+                "firewall_error": "auth_failed",
+            })),
+            Value::Null,
+        ),
+    ] {
+        if let Some(entry) = entry {
+            let mut bytes = serde_json::to_vec(&entry).unwrap();
+            bytes.push(b'\n');
+            tokio::fs::write(&log_path, bytes).await.unwrap();
+        }
+        let (incoming, receiver) = mpsc::channel(16);
+        let cancelled = CancellationToken::new();
+        let run_id = runner_types::ids::RunId::new_v4();
+        let runtime = Runtime::new(None);
+        let run = runtime.start_with_provider_auth(
+            Arc::new(Acceptor(Mutex::new(receiver))),
+            "assigned-sandbox".into(),
+            run_id,
+            &cancelled,
+            Some(crate::provider_auth::Run::for_test(
+                kind,
+                log_path.clone(),
+                None,
+            )),
+        );
+        let h = Harness {
+            run_id,
+            run: Some(run),
+            incoming,
+            cancelled,
+            lifecycle: CancellationToken::new(),
+        };
+
+        let mut guest = h.open("assigned-sandbox").await;
+        send(
+            &mut guest,
+            br#"{"version":1,"method":"run.provider_auth_failure","remaining_ms":60000,"params":{}}"#,
+        )
+        .await;
+        let result = frames(guest).await;
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0]["type"], "result");
+        assert_eq!(result[0]["data"]["failureReason"], expected);
+
+        for params in [
+            json!({"runId": "guest-authority"}),
+            json!({"framework": "antigravity"}),
+            json!({"path": "/etc/passwd"}),
+        ] {
+            let mut guest = h.open("assigned-sandbox").await;
+            send(
+                &mut guest,
+                json!({
+                    "version": 1,
+                    "method": "run.provider_auth_failure",
+                    "remaining_ms": 60000,
+                    "params": params,
+                })
+                .to_string()
+                .as_bytes(),
+            )
+            .await;
+            assert_eq!(frames(guest).await, error("invalid_request"));
+        }
+
+        for remaining in [None, Some(0), Some(1000)] {
+            let mut request = json!({
+                "version": 1,
+                "method": "run.provider_auth_failure",
+                "params": {},
+            });
+            if let Some(remaining) = remaining {
+                request["remaining_ms"] = json!(remaining);
+            }
+            let mut guest = h.open("assigned-sandbox").await;
+            send(&mut guest, request.to_string().as_bytes()).await;
+            assert_eq!(frames(guest).await, error("invalid_request"));
+        }
+
+        h.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn provider_auth_failure_flushes_mitm_and_handles_unconfigured_runtime() {
+    use runner_network::{
+        provider_auth_diagnostics::ProviderNetworkAuthKind, proxy::MitmJsonlFlushHandle,
+    };
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::PermissionsExt;
+
+    // Without provider_auth wired on Runtime, the RPC returns unavailable.
+    let unconfigured = Harness::new();
+    let mut guest = unconfigured.open("assigned-sandbox").await;
+    send(
+        &mut guest,
+        br#"{"version":1,"method":"run.provider_auth_failure","remaining_ms":60000,"params":{}}"#,
+    )
+    .await;
+    assert_eq!(frames(guest).await, error("unavailable"));
+    unconfigured.shutdown().await;
+
+    // With MITM flush wired, `logs.flush` completes before `network.jsonl` is read.
+    let dir = TestTempDir::new("runner-remote-provider-auth-flush");
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let run_id = runner_types::ids::RunId::new_v4();
+    let log_path = dir.path().join(format!("network-{run_id}.jsonl"));
+    let dir_fd = std::fs::File::open(dir.path()).unwrap();
+    let listener = tokio::net::UnixListener::bind(format!(
+        "/proc/self/fd/{}/control.sock",
+        dir_fd.as_raw_fd()
+    ))
+    .unwrap();
+    let write_path = log_path.clone();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let size = stream.read_u32().await.unwrap() as usize;
+        let mut bytes = vec![0; size];
+        stream.read_exact(&mut bytes).await.unwrap();
+        let request: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(request["method"], "logs.flush");
+        assert_eq!(request["params"]["runId"], json!(run_id));
+        assert_eq!(request["params"]["path"], json!(write_path));
+
+        let mut row = serde_json::to_vec(&json!({
+            "type": "http",
+            "action": "ALLOW",
+            "method": "POST",
+            "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
+            "status": 502,
+            "firewall_name": "model-provider:antigravity",
+            "firewall_error": "auth_failed",
+        }))
+        .unwrap();
+        row.push(b'\n');
+        tokio::fs::write(&write_path, row).await.unwrap();
+
+        let response = serde_json::to_vec(&json!({
+            "requestId": request["requestId"],
+            "generation": request["generation"],
+            "type": "result",
+            "data": {
+                "runId": run_id,
+                "path": write_path,
+                "boundary": 1,
+                "pending": 0,
+                "state": "processed",
+            }
+        }))
+        .unwrap();
+        stream.write_u32(response.len() as u32).await.unwrap();
+        stream.write_all(&response).await.unwrap();
+    });
+
+    let flush_handle = MitmJsonlFlushHandle::for_test_control(dir.path().to_path_buf(), "gen-1");
+    let run_flush = flush_handle.for_run(run_id, log_path.clone());
+    let (incoming, receiver) = mpsc::channel(16);
+    let cancelled = CancellationToken::new();
+    let runtime = Runtime::new(None);
+    let run = runtime.start_with_provider_auth(
+        Arc::new(Acceptor(Mutex::new(receiver))),
+        "assigned-sandbox".into(),
+        run_id,
+        &cancelled,
+        Some(crate::provider_auth::Run::for_test(
+            Some(ProviderNetworkAuthKind::Antigravity),
+            log_path,
+            Some(run_flush),
+        )),
+    );
+    let h = Harness {
+        run_id,
+        run: Some(run),
+        incoming,
+        cancelled,
+        lifecycle: CancellationToken::new(),
+    };
+
+    let mut guest = h.open("assigned-sandbox").await;
+    send(
+        &mut guest,
+        br#"{"version":1,"method":"run.provider_auth_failure","remaining_ms":60000,"params":{}}"#,
+    )
+    .await;
+    let result = frames(guest).await;
+    server.await.unwrap();
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0]["type"], "result");
+    assert_eq!(
+        result[0]["data"]["failureReason"],
+        json!("firewall_auth_failed")
+    );
     h.shutdown().await;
 }

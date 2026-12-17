@@ -40,14 +40,19 @@ use api_contracts::generated::types::webhooks::agent::complete;
 use guest_contracts::deferred_completion::{
     DeferredCompletion, GuestOutputs, RESULT_DIR, RESULT_FILE,
 };
-use guest_contracts::diagnostics::FailureReason;
+use guest_contracts::diagnostics::{FailureDiagnostic, FailureReason};
 use guest_contracts::stdout_framing::CompletionOwner;
 use guest_telemetry::{log_info, log_warn};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::time::Instant;
 
 const LOG_TAG: &str = "sandbox:guest-agent";
+const PROVIDER_AUTH_FAILURE_METHOD: &str = "run.provider_auth_failure";
+// Leave headroom above the host's 1s MITM flush budget so a slow or timed-out
+// flush can still return already-written network.jsonl evidence.
+const PROVIDER_AUTH_FAILURE_RPC_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_millis(1500);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,6 +93,84 @@ async fn final_diagnostics(enabled: bool) -> Option<serde_json::Value> {
         return None;
     }
     read_diagnostics(runner_rpc_client::connect_vsock).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProviderAuthFailureResponse {
+    failure_reason: Option<FailureReason>,
+}
+
+async fn read_provider_auth_failure_reason<
+    F: Future<Output = std::io::Result<tokio::net::UnixStream>>,
+>(
+    connect: impl FnOnce() -> F,
+) -> Option<FailureReason> {
+    let rpc = runner_rpc_client::call(PROVIDER_AUTH_FAILURE_METHOD, serde_json::json!({}), connect);
+    // Keep completion bounded if host RPC is unavailable or stalled.
+    let response = tokio::time::timeout(PROVIDER_AUTH_FAILURE_RPC_TIMEOUT, rpc)
+        .await
+        .ok()?;
+    let runner_rpc_proto::Response::Result { data } = response else {
+        return None;
+    };
+    let parsed: ProviderAuthFailureResponse = serde_json::from_str(data.get()).ok()?;
+    match parsed.failure_reason {
+        Some(reason @ (FailureReason::FirewallAuthFailed | FailureReason::ReconnectRequired)) => {
+            Some(reason)
+        }
+        _ => None,
+    }
+}
+
+/// Refine an eligible non-cancelled failure reason from host-owned network auth
+/// diagnostics before guest completion settles the run.
+///
+/// Missing, unavailable, or non-matching host evidence preserves the guest's
+/// existing failure reason.
+pub async fn resolve_recovery_failure_reason(
+    diagnostic: Option<&FailureDiagnostic>,
+    failure_message: Option<&str>,
+    exit_code: i32,
+    cancelled: bool,
+) -> Option<FailureReason> {
+    resolve_recovery_failure_reason_with(
+        diagnostic,
+        failure_message,
+        exit_code,
+        cancelled,
+        runner_rpc_client::connect_vsock,
+    )
+    .await
+}
+
+async fn resolve_recovery_failure_reason_with<
+    F: Future<Output = std::io::Result<tokio::net::UnixStream>>,
+>(
+    diagnostic: Option<&FailureDiagnostic>,
+    failure_message: Option<&str>,
+    exit_code: i32,
+    cancelled: bool,
+    connect: impl FnOnce() -> F,
+) -> Option<FailureReason> {
+    let initial_reason = diagnostic.and_then(|d| d.failure_reason);
+    if exit_code == 0 || cancelled {
+        return initial_reason;
+    }
+    if !diagnostic
+        .is_some_and(|d| d.eligible_for_provider_network_auth_classification(failure_message))
+    {
+        return initial_reason;
+    }
+    if let Some(refined) = read_provider_auth_failure_reason(connect).await {
+        log_info!(
+            LOG_TAG,
+            "Refined failure reason from host network auth diagnostics: {}",
+            refined.as_str()
+        );
+        return Some(refined);
+    }
+    initial_reason
 }
 
 fn as_optional(value: &str) -> Option<&str> {

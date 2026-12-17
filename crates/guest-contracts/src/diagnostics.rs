@@ -110,6 +110,35 @@ impl FailureDiagnostic {
             })
     }
 
+    /// Whether host-observed provider network authentication diagnostics
+    /// (`ReconnectRequired` or `FirewallAuthFailed`) may classify this failure.
+    #[must_use]
+    pub fn eligible_for_provider_network_auth_classification(
+        &self,
+        error_message: Option<&str>,
+    ) -> bool {
+        if self.failure_class != FailureClass::CliNonzero {
+            return false;
+        }
+        match self.framework {
+            AgentFramework::Codex => {
+                self.failure_reason.is_none()
+                    && error_message.is_some_and(|message| {
+                        message.trim() == "workspace routing discovery failed"
+                    })
+            }
+            AgentFramework::Antigravity => matches!(
+                self.failure_reason,
+                None | Some(
+                    FailureReason::InvalidCredentials
+                        | FailureReason::ProviderServerError
+                        | FailureReason::UnsupportedModel
+                )
+            ),
+            AgentFramework::ClaudeCode | AgentFramework::Pi => false,
+        }
+    }
+
     /// Create a diagnostic with required fields and empty optional details.
     #[must_use]
     pub fn new(

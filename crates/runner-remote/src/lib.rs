@@ -7,6 +7,7 @@ mod connector_accounts;
 pub mod debug_events;
 mod destination;
 pub mod guest_rpc;
+mod provider_auth;
 pub mod run_usage;
 mod tls;
 

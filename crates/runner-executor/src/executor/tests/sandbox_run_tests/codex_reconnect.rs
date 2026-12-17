@@ -302,3 +302,29 @@ async fn codex_reconnect_only_uses_complete_rows_in_a_bounded_log_suffix() {
     .await;
     assert_eq!(failure.diagnostic.unwrap().failure_reason, None);
 }
+
+#[tokio::test]
+async fn codex_discovery_local_firewall_auth_failure_classifies_firewall_auth_failed() {
+    let entry = json!({
+        "type": "http",
+        "action": "ALLOW",
+        "method": "GET",
+        "url": "https://chatgpt.com/backend-api/wham/accounts/check?workspace=default",
+        "status": 502,
+        "firewall_name": "model-provider:codex-oauth-token",
+        "firewall_error": "auth_failed",
+    });
+    let failure = run_discovery_failure(
+        Some(&jsonl(&entry)),
+        AgentFramework::Codex,
+        None,
+        "workspace routing discovery failed",
+    )
+    .await;
+    let diagnostic = failure.diagnostic.unwrap();
+    assert_eq!(
+        diagnostic.failure_reason,
+        Some(FailureReason::FirewallAuthFailed)
+    );
+    assert_eq!(diagnostic.failure_detail_source, None);
+}

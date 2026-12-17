@@ -708,7 +708,8 @@ async fn run_start_observed(
         None
     };
     let guest_rpc = local_group_dir.is_none().then(|| {
-        let mut runtime = crate::guest_rpc::Runtime::new(usage);
+        let mut runtime = crate::guest_rpc::Runtime::new(usage)
+            .with_provider_auth_diagnostics(log_paths.clone(), Some(mitm.jsonl_flush_handle()));
         if let Some(browser) = browser {
             runtime = runtime.with_browser(browser);
         }

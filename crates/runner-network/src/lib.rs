@@ -10,6 +10,7 @@ pub mod network_log_manager;
 pub mod network_log_process;
 pub mod network_log_transport;
 pub mod network_logs;
+pub mod provider_auth_diagnostics;
 pub mod proxy;
 
 pub use error::{NetworkError, NetworkResult};

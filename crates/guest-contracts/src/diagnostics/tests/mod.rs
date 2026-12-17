@@ -623,6 +623,88 @@ fn failure_reason_maps_exhaustively_to_the_public_completion_contract() {
 }
 
 #[test]
+fn provider_network_auth_classification_eligibility_matches_expected_failures() {
+    let make = |class, framework, reason| {
+        let mut diagnostic =
+            FailureDiagnostic::new(class, framework, PromptMetadata::from_prompt("continue"));
+        diagnostic.failure_reason = reason;
+        diagnostic
+    };
+
+    for reason in [
+        None,
+        Some(FailureReason::InvalidCredentials),
+        Some(FailureReason::ProviderServerError),
+        Some(FailureReason::UnsupportedModel),
+    ] {
+        assert!(
+            make(
+                FailureClass::CliNonzero,
+                AgentFramework::Antigravity,
+                reason
+            )
+            .eligible_for_provider_network_auth_classification(None),
+            "Antigravity {reason:?} should be eligible"
+        );
+    }
+    for reason in [
+        Some(FailureReason::UsageLimit),
+        Some(FailureReason::ContextWindowExceeded),
+        Some(FailureReason::FirewallAuthFailed),
+        Some(FailureReason::ReconnectRequired),
+    ] {
+        assert!(
+            !make(
+                FailureClass::CliNonzero,
+                AgentFramework::Antigravity,
+                reason
+            )
+            .eligible_for_provider_network_auth_classification(None),
+            "Antigravity {reason:?} should not be eligible"
+        );
+    }
+    assert!(
+        !make(
+            FailureClass::CliExecutionError,
+            AgentFramework::Antigravity,
+            None
+        )
+        .eligible_for_provider_network_auth_classification(None)
+    );
+
+    assert!(
+        make(FailureClass::CliNonzero, AgentFramework::Codex, None)
+            .eligible_for_provider_network_auth_classification(Some(
+                "  workspace routing discovery failed\n"
+            ))
+    );
+    assert!(
+        !make(FailureClass::CliNonzero, AgentFramework::Codex, None)
+            .eligible_for_provider_network_auth_classification(Some("other error"))
+    );
+    assert!(
+        !make(
+            FailureClass::CliNonzero,
+            AgentFramework::Codex,
+            Some(FailureReason::ProviderServerError)
+        )
+        .eligible_for_provider_network_auth_classification(Some(
+            "workspace routing discovery failed"
+        ))
+    );
+    assert!(
+        !make(FailureClass::CliNonzero, AgentFramework::ClaudeCode, None)
+            .eligible_for_provider_network_auth_classification(Some(
+                "workspace routing discovery failed"
+            ))
+    );
+    assert!(
+        !make(FailureClass::CliNonzero, AgentFramework::Pi, None)
+            .eligible_for_provider_network_auth_classification(None)
+    );
+}
+
+#[test]
 fn failure_diagnostic_serializes_provider_overloaded_reason() {
     assert_eq!(
         FailureReason::ProviderOverloaded.as_str(),

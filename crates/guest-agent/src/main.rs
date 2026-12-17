@@ -756,13 +756,17 @@ async fn complete_execution(
 
     log_info!(LOG_TAG, "▷ Cleanup");
     let published = success && prepared.as_ref().is_ok_and(|f| f.memory_published());
+    let failure_reason = complete::resolve_recovery_failure_reason(
+        state.failure_diagnostic.as_ref(),
+        failure_message,
+        exit_code,
+        user_cancelled,
+    )
+    .await;
     let (owner, result) = complete::finish_run(
         runtime,
         exit_code,
-        state
-            .failure_diagnostic
-            .as_ref()
-            .and_then(|d| d.failure_reason),
+        failure_reason,
         user_cancelled,
         state.last_event_sequence,
         prepared,
