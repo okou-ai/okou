@@ -110,6 +110,30 @@ impl FailureDiagnostic {
             })
     }
 
+    /// Whether this failure is eligible for host-owned MITM network-log auth
+    /// classification (`ReconnectRequired` or `FirewallAuthFailed`).
+    #[must_use]
+    pub fn eligible_for_provider_network_auth_classification(&self, failure_error: &str) -> bool {
+        if self.failure_class != FailureClass::CliNonzero || self.cli_termination.is_some() {
+            return false;
+        }
+        match self.framework {
+            AgentFramework::Codex => {
+                self.failure_reason.is_none()
+                    && failure_error.trim() == "workspace routing discovery failed"
+            }
+            AgentFramework::Antigravity => matches!(
+                self.failure_reason,
+                None | Some(
+                    FailureReason::InvalidCredentials
+                        | FailureReason::UnsupportedModel
+                        | FailureReason::ProviderServerError
+                )
+            ),
+            AgentFramework::ClaudeCode | AgentFramework::Pi => false,
+        }
+    }
+
     /// Create a diagnostic with required fields and empty optional details.
     #[must_use]
     pub fn new(
