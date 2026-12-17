@@ -1829,6 +1829,8 @@ pub struct HeartbeatState {
 // Complete
 // ---------------------------------------------------------------------------
 
+pub use guest_contracts::deferred_completion::{DeferredCompletion, GuestOutputs};
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompleteRequest {
@@ -1844,6 +1846,8 @@ pub struct CompleteRequest {
     /// reuse status.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox_id: Option<SandboxId>,
+    #[serde(flatten)]
+    pub guest: Option<Box<GuestOutputs>>,
 }
 
 /// Outcome of the sandbox-reuse decision made at job dispatch time. `Reused`

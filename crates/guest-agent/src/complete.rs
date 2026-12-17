@@ -1,13 +1,16 @@
 //! Guest-side `/webhooks/run/complete` caller.
 //!
-//! The guest sends native history metadata and published file versions to
+//! The guest sends its terminal result and published file versions to
 //! `/complete` after execution or recovery. The API saves those outputs and the
-//! terminal state together before final telemetry and shutdown work.
+//! terminal state together. Normally that happens before final telemetry.
+//! Under Home pressure only the assigned Runner reports, after publication
+//! or abandonment, even if output preparation failed.
 //!
 //! After the executor returns, the API-backed runner posts a finalization-less
 //! fallback concurrently with sandbox park-or-destroy finalization
 //! (`ConcurrentWithFinalization`). A subsequent call for an already-terminal run
-//! is idempotent. The VM may remain alive for reuse, and a parked sandbox retains
+//! is idempotent. A deferred report waits for
+//! finalization. The VM may remain alive for reuse, and a parked sandbox retains
 //! capacity. Completion alone does not prove that sandbox ownership or active
 //! status has settled, or that capacity has been released.
 //!
@@ -32,12 +35,16 @@
 use crate::constants;
 use crate::error::AgentError;
 use crate::finalization::PreparedFinalization;
-use crate::http::HttpClient;
 use crate::run_context::GuestRuntime;
 use api_contracts::generated::types::webhooks::agent::complete;
+use guest_contracts::deferred_completion::{
+    DeferredCompletion, GuestOutputs, RESULT_DIR, RESULT_FILE,
+};
 use guest_contracts::diagnostics::FailureReason;
+use guest_contracts::stdout_framing::CompletionOwner;
 use guest_telemetry::{log_info, log_warn};
 use serde::Serialize;
+use std::io::Write;
 use std::time::Instant;
 
 const LOG_TAG: &str = "sandbox:guest-agent";
@@ -87,6 +94,99 @@ fn as_optional(value: &str) -> Option<&str> {
     if value.is_empty() { None } else { Some(value) }
 }
 
+pub(crate) fn completion_dir() -> std::path::PathBuf {
+    crate::disk_cleanup::filesystem_root(
+        guest_contracts::disk_cleanup::DiskCleanupFilesystem::Rootfs,
+    )
+    .join(RESULT_DIR)
+}
+
+/// Choose once for the whole report, including a failed writeback or cancellation.
+/// A failed read of Home capacity cannot authorize an early release.
+pub async fn finish_run(
+    runtime: &GuestRuntime,
+    exit_code: i32,
+    failure_reason: Option<FailureReason>,
+    cancelled: bool,
+    last_event_sequence: Option<u32>,
+    prepared: Result<PreparedFinalization, AgentError>,
+) -> (Option<CompletionOwner>, Result<(), AgentError>) {
+    let reusable = runtime.config.defer_on_home_pressure;
+    if reusable
+        && !crate::reuse_preparation::home_capacity()
+            .is_ok_and(|home| home.home_rejection_reason().is_none())
+    {
+        let staged = stage_completion(
+            runtime,
+            exit_code,
+            failure_reason,
+            cancelled,
+            last_event_sequence,
+            prepared.as_ref().ok(),
+        )
+        .await;
+        return (Some(CompletionOwner::Runner), prepared.and(staged));
+    }
+
+    let result = match prepared {
+        Ok(finalization) => {
+            report_finalization_for_run(
+                runtime,
+                exit_code,
+                failure_reason,
+                cancelled,
+                last_event_sequence,
+                finalization,
+            )
+            .await
+        }
+        Err(error) => Err(error),
+    };
+    if cancelled && result.is_err() {
+        report_user_cancellation_for_run(runtime, last_event_sequence).await;
+    }
+    (reusable.then_some(CompletionOwner::Guest), result)
+}
+
+/// Store the prepared result away from both full volumes. Never race the
+/// Runner with a direct webhook, even if writing this file fails.
+async fn stage_completion(
+    runtime: &GuestRuntime,
+    exit_code: i32,
+    failure_reason: Option<FailureReason>,
+    cancelled: bool,
+    last_event_sequence: Option<u32>,
+    prepared: Option<&PreparedFinalization>,
+) -> Result<(), AgentError> {
+    // A full Home can prevent the Runner from reading diagnostics. Preserve
+    // the outcome and delivered event sequence even without writeback.
+    let payload = payload_for_runtime(
+        runtime,
+        exit_code,
+        failure_reason,
+        cancelled,
+        last_event_sequence,
+        prepared.map(PreparedFinalization::request),
+    );
+    let result = DeferredCompletion::Guest {
+        exit_code: payload.exit_code,
+        failure_reason: payload.failure_reason,
+        outputs: Box::new(GuestOutputs {
+            completion: payload.completion.cloned(),
+            last_event_sequence,
+            diagnostics: run_diagnostics(runtime).await,
+        }),
+    };
+    let config = &runtime.config;
+    let bytes = result.encode(&config.run_id, &config.api_token)?;
+    let dir = completion_dir();
+    let mut file = tempfile::NamedTempFile::new_in(&dir)?;
+    file.write_all(&bytes)?;
+    file.persist(dir.join(RESULT_FILE))
+        .map_err(|error| error.error)?;
+    Ok(())
+}
+
 /// Atomically persist a prepared finalization and complete the run.
 ///
 /// Sandbox and home reuse fields are relayed analytics values;
@@ -109,7 +209,7 @@ pub async fn report_finalization_for_run(
     finalization: PreparedFinalization,
 ) -> Result<(), AgentError> {
     let api_started_at = Instant::now();
-    let mut payload = payload_for_runtime(
+    let payload = payload_for_runtime(
         runtime,
         exit_code,
         failure_reason,
@@ -117,20 +217,11 @@ pub async fn report_finalization_for_run(
         last_event_sequence,
         Some(finalization.request()),
     );
-    payload.diagnostics = final_diagnostics(
-        runtime
-            .config
-            .user_env
-            .get("OKOU_LIVE_AGENT_CONTEXT")
-            .is_some_and(|v| v == "1"),
-    )
-    .await;
-    let result = report_payload(&runtime.http, payload, constants::HTTP_MAX_ATTEMPTS).await;
+    let result = report_payload(runtime, payload, constants::HTTP_MAX_ATTEMPTS).await;
     let api_elapsed = api_started_at.elapsed();
     match result {
         Ok(()) => {
             finalization.acknowledge(api_elapsed);
-            log_info!(LOG_TAG, "Complete webhook acknowledged");
             Ok(())
         }
         Err(error) => {
@@ -145,26 +236,20 @@ pub async fn report_finalization_for_run(
 /// Fire-and-forget. A failed request is logged and swallowed so runner
 /// completion remains the fallback.
 pub async fn report_user_cancellation_for_run(
-    http: &HttpClient,
-    run_id: &str,
-    sandbox_id: &str,
+    runtime: &GuestRuntime,
     last_event_sequence: Option<u32>,
-    diagnostics_enabled: bool,
 ) {
-    if !http.has_api() {
+    if !runtime.http.has_api() {
         return;
     }
 
-    let mut payload = metadata_free_payload_for_run(run_id, 1, sandbox_id, last_event_sequence);
-    payload.diagnostics = final_diagnostics(diagnostics_enabled).await;
-    if let Err(error) = report_payload(http, payload, 1).await {
+    let payload = payload_for_runtime(runtime, 1, None, true, last_event_sequence, None);
+    if let Err(error) = report_payload(runtime, payload, 1).await {
         log_warn!(
             LOG_TAG,
             "Complete webhook failed (runner will retry): {error}"
         );
-        return;
     }
-    log_info!(LOG_TAG, "Complete webhook acknowledged");
 }
 
 fn payload_for_runtime<'a>(
@@ -176,18 +261,25 @@ fn payload_for_runtime<'a>(
     completion: Option<&'a complete::RequestCompletion>,
 ) -> CompletePayload<'a> {
     let config = &runtime.config;
-    CompletePayload {
-        run_id: &config.run_id,
-        exit_code,
-        failure_reason: if exit_code == 0 || cancelled {
-            None
-        } else {
+    // Writeback failure changes a successful execution into a persistence
+    // failure. It must never replace a CLI failure or a cancellation.
+    let (exit_code, failure_reason) = match exit_code {
+        _ if cancelled => (exit_code, None),
+        0 if completion.is_none() => (1, Some(complete::RequestFailureReason::FinalizationFailed)),
+        0 => (0, None),
+        code => (
+            code,
             Some(
                 failure_reason
                     .map(Into::into)
                     .unwrap_or(complete::RequestFailureReason::Unknown),
-            )
-        },
+            ),
+        ),
+    };
+    CompletePayload {
+        run_id: &config.run_id,
+        exit_code,
+        failure_reason,
         last_event_sequence,
         sandbox_id: as_optional(&config.sandbox_id),
         diagnostics: None,
@@ -195,30 +287,26 @@ fn payload_for_runtime<'a>(
     }
 }
 
-fn metadata_free_payload_for_run<'a>(
-    run_id: &'a str,
-    exit_code: i32,
-    sandbox_id: &'a str,
-    last_event_sequence: Option<u32>,
-) -> CompletePayload<'a> {
-    CompletePayload {
-        run_id,
-        exit_code,
-        failure_reason: None,
-        last_event_sequence,
-        sandbox_id: as_optional(sandbox_id),
-        diagnostics: None,
-        completion: None,
-    }
+async fn run_diagnostics(runtime: &GuestRuntime) -> Option<serde_json::Value> {
+    final_diagnostics(
+        runtime
+            .config
+            .user_env
+            .get("OKOU_LIVE_AGENT_CONTEXT")
+            .is_some_and(|v| v == "1"),
+    )
+    .await
 }
 
 async fn report_payload(
-    http: &HttpClient,
-    payload: CompletePayload<'_>,
+    runtime: &GuestRuntime,
+    mut payload: CompletePayload<'_>,
     max_attempts: u32,
 ) -> Result<(), AgentError> {
-    let url = http.complete_url()?;
-    http.post_json(url, &payload, max_attempts).await?;
+    payload.diagnostics = run_diagnostics(runtime).await;
+    let url = runtime.http.complete_url()?;
+    runtime.http.post_json(url, &payload, max_attempts).await?;
+    log_info!(LOG_TAG, "Complete webhook acknowledged");
     Ok(())
 }
 

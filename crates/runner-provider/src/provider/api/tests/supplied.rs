@@ -50,6 +50,7 @@ async fn supplied_publication_binds_run_scoped_controls_and_completion() {
                     failure_reason: None,
                     error: None,
                     sandbox_id: None,
+                    guest: None,
                 },
                 completion_auth,
             )

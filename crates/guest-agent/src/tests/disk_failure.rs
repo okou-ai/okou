@@ -19,13 +19,14 @@ const TMPFS_MAGIC: rustix::fs::FsWord = 0x0102_1994;
 const ENOSPC_MESSAGE: &str = "ENOSPC: no space left on device, write";
 const SESSION_ID: &str = "48210000-0000-4000-8000-000000000001";
 
-// Both mounts exist only in the child namespace. Preserve the original home
+// The mounts exist only in the child namespace. Preserve the original home
 // first because Cargo may have placed this test executable below /home/user.
 const PRIVATE_HOME_CHILD: &str = r#"
 set -eu
 /usr/bin/mount --make-rprivate /
 /usr/bin/mount --bind /home/user "$OKOU_TEST_ORIGINAL_HOME"
 /usr/bin/mount -t tmpfs -o size=8m,nr_inodes=256 tmpfs /home/user
+/usr/bin/mount -t tmpfs -o size=2m tmpfs /dev/shm
 exec "$OKOU_TEST_BINARY" --ignored --exact "$OKOU_TEST_NAME" --test-threads=1 --nocapture
 "#;
 
@@ -580,9 +581,113 @@ async fn assert_full_home_completions() -> TestResult {
         );
     }
 
+    assert_deferred_without_writeback(server, &guest_paths, config).await?;
     assert_eq!(std::fs::read(session_path)?, native_history);
     assert!(std::fs::read(guest_paths.finalization_error_file())?.is_empty());
     assert!(std::fs::read(guest_paths.failure_diagnostic_file())?.is_empty());
+    Ok(())
+}
+
+// Neither a failed upload nor a cancellation may release the thread early.
+async fn assert_deferred_without_writeback(
+    server: &MockServer,
+    paths: &paths::GuestPaths,
+    mut config: env::GuestConfig,
+) -> TestResult {
+    use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
+    use guest_contracts::deferred_completion::{DeferredCompletion, result_path};
+    server.reset_async().await;
+    let complete = server.mock(|when, then| {
+        when.method(POST).path("/api/webhooks/run/complete");
+        then.status(200);
+    });
+    let _telemetry = server.mock(|when, then| {
+        when.method(POST).path("/api/webhooks/run/telemetry");
+        then.status(200).json_body(json!({}));
+    });
+    config.defer_on_home_pressure = true;
+    config.artifacts.push(env::ArtifactEnv {
+        name: "workspace".into(),
+        mount_path: "/home/user/missing-workspace".into(),
+        storage_id: "workspace-storage".into(),
+        version_id: "parent".into(),
+        missing_root_policy: None,
+    });
+    let runtime = GuestRuntime {
+        config,
+        paths: paths.clone(),
+        http: test_http_client(server),
+        workload_containment: None,
+        process_control_endpoint: None,
+    };
+    let config = &runtime.config;
+    let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), paths, runtime.http.clone());
+    let diagnostic = failure_diagnostics::base_failure_diagnostic_for_config(
+        config,
+        FailureClass::CliExecutionError,
+    );
+    for (status, diagnostic, expected_exit, expected_reason) in [
+        (
+            42,
+            Some(
+                diagnostic
+                    .clone()
+                    .with_failure_reason(FailureReason::ProviderRateLimited),
+            ),
+            42,
+            Some(RequestFailureReason::ProviderRateLimited),
+        ),
+        (0, None, 1, Some(RequestFailureReason::FinalizationFailed)),
+        (
+            1,
+            Some(
+                diagnostic.with_cli_termination(CliTerminationDiagnostic::new(
+                    CliTerminationReason::UserCancellation,
+                )),
+            ),
+            1,
+            None,
+        ),
+    ] {
+        let (exit, hints) = complete_execution(
+            status,
+            status,
+            Duration::ZERO,
+            CompletionState {
+                last_event_sequence: Some(23),
+                failure_message: None,
+                disk_evidence: DiskEvidence::None,
+                failure_diagnostic: diagnostic,
+                session_metadata: None,
+            },
+            &telemetry,
+            &runtime,
+        )
+        .await;
+        assert_eq!(exit, expected_exit);
+        assert_eq!(hints.owner, Some(CompletionOwner::Runner));
+        let staged = DeferredCompletion::decode(
+            &std::fs::read(result_path())?,
+            &config.run_id,
+            &config.api_token,
+        );
+        let Some(DeferredCompletion::Guest {
+            exit_code,
+            failure_reason,
+            outputs,
+        }) = staged
+        else {
+            return Err(
+                format!("missing Guest outcome for CLI status {status} without writeback").into(),
+            );
+        };
+        assert_eq!(exit_code, expected_exit);
+        assert_eq!(failure_reason, expected_reason);
+        assert_eq!(outputs.last_event_sequence, Some(23));
+        assert!(outputs.completion.is_none());
+    }
+    telemetry.shutdown().await;
+    complete.assert_calls_async(0).await;
     Ok(())
 }
 

@@ -138,6 +138,16 @@ pub(crate) fn shared_guest_paths() -> guest_agent::paths::GuestPaths {
     guest_agent::paths::GuestPaths::from_runtime_dir(MOCK_RUNTIME_DIR.as_path())
 }
 
+pub(crate) fn finalization_runtime() -> Result<guest_agent::run_context::GuestRuntime, String> {
+    Ok(guest_agent::run_context::GuestRuntime {
+        config: shared_guest_config()?,
+        paths: shared_guest_paths(),
+        http: http_client!(),
+        workload_containment: None,
+        process_control_endpoint: None,
+    })
+}
+
 pub(crate) fn shared_guest_config() -> Result<guest_agent::env::GuestConfig, String> {
     let server = &*MOCK_SERVER;
     let run_payload_file = crate::common::write_run_payload_file_for_test(

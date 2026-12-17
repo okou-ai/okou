@@ -13,6 +13,7 @@ pub mod codex_failure;
 pub mod codex_session_path;
 pub mod codex_thread_id;
 pub mod connector_account_context;
+pub mod deferred_completion;
 pub mod diagnostics;
 pub mod disk_cleanup;
 pub mod dns_readiness;

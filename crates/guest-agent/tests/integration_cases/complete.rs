@@ -34,14 +34,8 @@ async fn cancellation_fallback_posts_full_payload_when_metadata_present() {
         }));
     });
 
-    guest_agent::complete::report_user_cancellation_for_run(
-        &http_client!(),
-        TEST_RUN_ID,
-        TEST_SANDBOX_ID,
-        Some(7),
-        false,
-    )
-    .await;
+    let runtime = finalization_runtime().unwrap();
+    guest_agent::complete::report_user_cancellation_for_run(&runtime, Some(7)).await;
 
     mock.assert_calls_async(1).await;
 }
@@ -64,14 +58,9 @@ async fn cancellation_fallback_omits_metadata_when_env_absent() {
         then.status(200).json_body(json!({"success": true}));
     });
 
-    guest_agent::complete::report_user_cancellation_for_run(
-        &http_client!(),
-        TEST_RUN_ID,
-        "",
-        None,
-        false,
-    )
-    .await;
+    let mut runtime = finalization_runtime().unwrap();
+    runtime.config.sandbox_id.clear();
+    guest_agent::complete::report_user_cancellation_for_run(&runtime, None).await;
 
     mock.assert_calls_async(1).await;
 }
@@ -88,14 +77,8 @@ async fn cancellation_fallback_swallows_server_error() {
 
     // 1 attempt — no retry, no panic. Fire-and-forget semantics mean the
     // runner fallback is the correctness guarantee.
-    guest_agent::complete::report_user_cancellation_for_run(
-        &http_client!(),
-        TEST_RUN_ID,
-        TEST_SANDBOX_ID,
-        None,
-        false,
-    )
-    .await;
+    let runtime = finalization_runtime().unwrap();
+    guest_agent::complete::report_user_cancellation_for_run(&runtime, None).await;
 
     mock.assert_calls_async(1).await;
 }
@@ -117,14 +100,8 @@ async fn cancellation_fallback_swallows_4xx_auth_error() {
         }));
     });
 
-    guest_agent::complete::report_user_cancellation_for_run(
-        &http_client!(),
-        TEST_RUN_ID,
-        TEST_SANDBOX_ID,
-        None,
-        false,
-    )
-    .await;
+    let runtime = finalization_runtime().unwrap();
+    guest_agent::complete::report_user_cancellation_for_run(&runtime, None).await;
 
     mock.assert_calls_async(1).await;
 }

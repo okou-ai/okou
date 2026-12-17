@@ -188,7 +188,21 @@ async fn run_case(
         }
         vm.bind_run_control(&uuid::Uuid::new_v4().to_string())?;
         vm.unpark().await?;
-        exec(&*vm, "test \"$(cat /home/user/.home-rebind-written)\" = persisted").await
+        exec(&*vm, "test \"$(cat /home/user/.home-rebind-written)\" = persisted").await?;
+        if combined && iteration == 0 {
+            // Terminal recovery must also work after a seeded activation.
+            vm.replace_home_drive(&home(None)).await?;
+            exec(&*vm, concat!(
+                "test ! -e /home/user/.home-rebind-written && ",
+                "test ! -e /home/user/.home-rebind-cached && ",
+                "test \"$(stat -c %u /home/user)\" = \"$(id -u user)\" && ",
+                "test -d /home/user/workspace"
+            )).await?;
+            if vm.backing_process().map(|process| process.identity()) != Some(backing) {
+                return Err(io::Error::other("terminal replacement changed the VMM").into());
+            }
+        }
+        Ok(())
     }
     .await;
     factory.destroy(vm).await;

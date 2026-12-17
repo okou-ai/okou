@@ -199,3 +199,151 @@ async fn assert_exhausted_home_cleanup() {
         env.assert_startup_report_calls(1);
     }
 }
+
+#[tokio::test]
+async fn immediate_continuation_gets_the_replacement_only_after_terminal_completion() {
+    use guest_contracts::deferred_completion::{DeferredCompletion, HOME_COMPLETION_ENV};
+    use guest_contracts::home_cache_history::{
+        SessionRecoveryReport, TerminalHomeCachePreparationReport,
+    };
+    use sandbox::{ExecResult, HomeDriveSeedImage, ProcessOutputChunk};
+
+    const KEY: &str = "thread:full-home";
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    let wait = MockLifecycleGate::new();
+    let stop = MockLifecycleGate::new();
+    overrides.set_wait_process_lifecycle_gate(wait.clone());
+    overrides.set_stop_lifecycle_gate(stop.clone());
+    overrides.set_kill_lifecycle_gate(stop.clone());
+
+    let mut cleanup = runner_lifecycle::idle_reuse_preparation::healthy_reuse_preparation_report();
+    let healthy = cleanup.home;
+    cleanup.home.available_bytes = 0;
+    for (cmd, bytes) in [
+        ("prepare-for-reuse", serde_json::to_vec(&cleanup).unwrap()),
+        (
+            "prepare-for-cache",
+            serde_json::to_vec(&TerminalHomeCachePreparationReport { cleanup }).unwrap(),
+        ),
+        (
+            "stage-home-session",
+            serde_json::to_vec(&SessionRecoveryReport::Staged).unwrap(),
+        ),
+        (
+            "install-home-session",
+            serde_json::to_vec(&SessionRecoveryReport::Installed(healthy)).unwrap(),
+        ),
+    ] {
+        overrides.add_exec_result_matcher(cmd, ExecResult::new(0, bytes, vec![]));
+    }
+    let first = RunId::new_v4();
+    let mut ctx = context_with_session(first, "full-home");
+    ctx.reuse_key = Some(KEY.into());
+    let report: DeferredCompletion = serde_json::from_value(serde_json::json!({
+        "guest":{"exitCode":0,"outputs":{"completion":{},"lastEventSequence":17}}
+    }))
+    .unwrap();
+    overrides.push_read_file_result(Ok(Some(
+        report
+            .encode(&first.to_string(), &ctx.sandbox_token)
+            .unwrap(),
+    )));
+    // A truncated log is not proof that the Guest reported directly.
+    let direct = guest_contracts::stdout_framing::CompletionOwner::Guest.marker();
+    overrides.push_start_process_stdout_chunks(vec![ProcessOutputChunk {
+        bytes: direct.to_vec(),
+        truncated: true,
+    }]);
+    overrides.push_start_process_stdout_chunks(vec![ProcessOutputChunk {
+        bytes: direct.to_vec(),
+        truncated: false,
+    }]);
+
+    let mut profiles = test_profiles();
+    profiles.get_mut("vm0/default").unwrap().home_disk_mb = 16;
+    let (mut config, env) =
+        mock_run_config_with_overrides(profiles, 8, 16384, 2, overrides.clone());
+    let paths = RunnerPaths::new(config.paths.base_dir.clone());
+    let cache = HomeImageCache::shared(paths.clone(), &config.paths.home, &config.runner.group);
+    Arc::get_mut(&mut config.exec_config).unwrap().home_cache = Some(cache);
+    let task = tokio::spawn(run(config));
+    push_job(&env, first, "vm0/default", Some(ctx));
+    assert!(
+        wait.wait_entered(1, WAIT).await.is_ok(),
+        "first job never started: {:?}",
+        env.handle.completions.lock().unwrap()
+    );
+    assert!(
+        overrides.start_agent_process_calls()[0]
+            .env
+            .iter()
+            .any(|(key, value)| key == HOME_COMPLETION_ENV && value == "1")
+    );
+    wait.release_one();
+
+    stop.wait_entered(1, WAIT).await.unwrap();
+    assert_eq!(overrides.home_drive_replacements().len(), 1);
+    assert!(env.handle.completions.lock().unwrap().is_empty());
+    // The mock hypervisor does not write the replacement image itself.
+    let active = paths.active_home_image(&overrides.create_configs()[0].id);
+    tokio::fs::create_dir_all(active.parent().unwrap())
+        .await
+        .unwrap();
+    tokio::fs::write(&active, b"restored-session")
+        .await
+        .unwrap();
+    tokio::fs::OpenOptions::new()
+        .write(true)
+        .open(&active)
+        .await
+        .unwrap()
+        .set_len(16 * 1024 * 1024)
+        .await
+        .unwrap();
+    stop.release_many(4);
+
+    let completed = env.handle.wait_completion(first, WAIT).await.unwrap();
+    assert_eq!(completed.exit_code, 0);
+    assert_eq!(completed.guest.unwrap().last_event_sequence, Some(17));
+    let next = RunId::new_v4();
+    let mut continuation = context_with_session(next, "full-home");
+    continuation.reuse_key = Some(KEY.into());
+    push_job(&env, next, "vm0/default", Some(continuation));
+    wait.wait_entered(2, WAIT).await.unwrap();
+    let configs = overrides.create_configs();
+    let seed = configs[1]
+        .home_drive
+        .as_ref()
+        .unwrap()
+        .seed_image
+        .as_ref()
+        .unwrap();
+    let (HomeDriveSeedImage::Copy(path) | HomeDriveSeedImage::Move(path)) = seed;
+    use tokio::io::AsyncReadExt;
+    let mut header = [0; 16];
+    tokio::fs::File::open(path)
+        .await
+        .unwrap()
+        .read_exact(&mut header)
+        .await
+        .unwrap();
+    assert_eq!(&header, b"restored-session");
+    wait.release_one();
+    assert_eq!(
+        env.handle
+            .wait_completion(next, WAIT)
+            .await
+            .unwrap()
+            .exit_code,
+        0
+    );
+    assert_eq!(
+        overrides
+            .read_file_calls()
+            .iter()
+            .filter(|read| read.path == guest_contracts::deferred_completion::result_path())
+            .count(),
+        1
+    );
+    shutdown(&env, task).await;
+}

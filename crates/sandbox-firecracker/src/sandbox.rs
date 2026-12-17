@@ -3285,7 +3285,7 @@ impl Sandbox for FirecrackerSandbox {
         &mut self,
         config: &sandbox::HomeDriveConfig,
     ) -> sandbox::Result<()> {
-        self.replace_blank_home(config).await
+        self.rebind_home(config).await
     }
 
     async fn mount_home_drive(&self) -> sandbox::Result<ExecResult> {

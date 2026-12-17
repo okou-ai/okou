@@ -1,16 +1,6 @@
 use crate::support::*;
 use guest_agent::paths::CANONICAL_GUEST_HOME_DIR;
 
-pub(super) fn finalization_runtime() -> Result<guest_agent::run_context::GuestRuntime, String> {
-    Ok(guest_agent::run_context::GuestRuntime {
-        config: shared_guest_config()?,
-        paths: shared_guest_paths(),
-        http: http_client!(),
-        workload_containment: None,
-        process_control_endpoint: None,
-    })
-}
-
 // The shared API fixture owns both these files and the producer lock. Clear
 // the process-global sink before that fixture cleans its files or unlocks.
 pub(super) struct FinalizationTelemetryGuard<'a> {

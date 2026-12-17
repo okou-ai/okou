@@ -261,6 +261,7 @@ impl ExecutorInvocation {
                         home_reuse_result: None,
                         startup_report: None,
                         memory_published: false,
+                        deferred_completion: None,
                     },
                     exit_code,
                     err,
@@ -351,6 +352,7 @@ impl FinalizationPhase {
             };
         }
         let executor::ExecuteOutcome {
+            deferred_completion: _,
             failure: _,
             sandbox_reuse_disposition,
             storage_fingerprints,
@@ -751,7 +753,7 @@ pub(super) async fn run_job(
             executor_result.outcome.failure.as_ref(),
         );
 
-        let completion_payload = CompletionPayload::new(
+        let mut completion_payload = CompletionPayload::new(
             run_id,
             executor_result.exit_code,
             failure_reason,
@@ -759,6 +761,7 @@ pub(super) async fn run_job(
             active_sandbox.current(),
             completion_auth,
         );
+        completion_payload.deferred_completion = executor_result.outcome.deferred_completion.take();
         let warm_memory = executor_result.outcome.memory_published
             && executor_result.exit_code == 0
             && !cancelled_for_log;

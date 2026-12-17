@@ -189,6 +189,11 @@ async fn run_scenario(scenario: Scenario) -> Result<(), Box<dyn std::error::Erro
             )
             .env("SHELL", "/bin/sh")
             .env("HOME", &home)
+            .env("OKOU_TEST_HOME_CAPACITY_ROOT", &home)
+            .env(
+                guest_contracts::deferred_completion::HOME_COMPLETION_ENV,
+                "1",
+            )
             .env(
                 guest_contracts::env::CANONICAL_API_URL_ENV,
                 server.base_url(),
@@ -261,6 +266,12 @@ async fn run_scenario(scenario: Scenario) -> Result<(), Box<dyn std::error::Erro
         String::from_utf8_lossy(&output.stderr)
     );
 
+    // A healthy reusable Home still completes directly, including on cancellation.
+    assert!(
+        output
+            .stdout
+            .ends_with(guest_contracts::stdout_framing::CompletionOwner::Guest.marker())
+    );
     combined_complete
         .assert_calls_async(scenario.combined_completion_attempts)
         .await;

@@ -13,3 +13,22 @@ pub const ORDINARY_CLI_STDOUT_MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 /// Optional terminal guest-agent output after an acknowledged nonempty Memory publication.
 /// Runner treats it only as a hint to query the authoritative API.
 pub const MEMORY_PUBLISHED_MARKER: &str = "\n[okou:memory-published]\n";
+
+/// Only a hint about whether to read a result. This carries no webhook data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompletionOwner {
+    /// Ordinary Guest webhook and concurrent Runner fallback.
+    Guest,
+    /// The Runner reports after Home finalization.
+    Runner,
+}
+
+impl CompletionOwner {
+    /// Keep terminal hints small even when the result contains many outputs.
+    pub const fn marker(self) -> &'static [u8] {
+        match self {
+            Self::Guest => b"\n[okou:completion=guest]\n",
+            Self::Runner => b"\n[okou:completion=runner]\n",
+        }
+    }
+}
