@@ -62,8 +62,33 @@ struct PreparedNotificationIngest {
     terminal_exit_code: Option<i32>,
 }
 
+// The native tool tells Codex its images are already visible. Okou Web needs
+// artifact links, so remind the model once per turn, including multi-image runs.
+const WEB_IMAGE_UPLOAD_REMINDER: &str = "Okou Web delivery reminder: The user cannot see native Codex images, even if the tool reports that they are already displayed. For each generated image you intend to deliver this turn, use its saved path from the tool output with `okou web upload-file -f <savedPath> --json` unless already uploaded. Choose the appropriate returned presentation for your reply: inlineMarkdownLink or previewMarkdownBlock.";
+
+#[derive(Default, PartialEq, Eq)]
+enum ImageUploadReminder {
+    #[default]
+    Off,
+    AwaitingImage,
+    Pending,
+}
+
+impl ImageUploadReminder {
+    fn for_turn(runtime: &CliRuntimeConfig<'_>) -> Self {
+        if runtime.framework_image_generation_enabled()
+            && user_env_value(runtime.user_env, "OKOU_CURRENT_INTEGRATION") == "web"
+        {
+            Self::AwaitingImage
+        } else {
+            Self::Off
+        }
+    }
+}
+
 #[derive(Default)]
 struct CodexNotificationState {
+    image_upload: ImageUploadReminder,
     thread_started_emitted: bool,
     secondary_thread_notification_logged: bool,
     progress: Option<live_progress::LiveProgress>,
@@ -432,6 +457,7 @@ async fn run_codex_app_server(
             std::process::Stdio::piped(),
         )
         .and_then(live_progress::LiveProgress::new);
+        notification_state.image_upload = ImageUploadReminder::for_turn(runtime);
         let mut active_input_open = true;
         let mut turn_started_observed = false;
 
@@ -449,6 +475,29 @@ async fn run_codex_app_server(
         }
 
         let exit_code = loop {
+            // Both normal ingestion and the queue drained during a user steer
+            // reach this point only while the turn is still active.
+            if notification_state.image_upload == ImageUploadReminder::Pending {
+                notification_state.image_upload = ImageUploadReminder::Off;
+                let input = inputs.prepare(WEB_IMAGE_UPLOAD_REMINDER, None).await;
+                let params = json!({
+                    "threadId": thread_identity.wire_id,
+                    "expectedTurnId": turn_id,
+                    "input": input,
+                });
+                app_server_with_heartbeat(
+                    async {
+                        match client.request_value("turn/steer", params).await {
+                            Ok(_) => Ok(()),
+                            // Completion may already be in flight. Consume it normally.
+                            Err(error) if is_inactive_turn_steer_rejection(&error) => Ok(()),
+                            Err(error) => Err(error),
+                        }
+                    },
+                    heartbeat_monitor,
+                )
+                .await?;
+            }
             let event = next_codex_run_event(
                 &mut client,
                 &mut active_input,
@@ -1196,6 +1245,16 @@ fn prepare_notification_ingest(
         });
     };
     validate_event_scope(&event, expected_thread_id, active_turn_id)?;
+    if notification_state.image_upload == ImageUploadReminder::AwaitingImage
+        && event["type"] == "item.completed"
+        && event["item"]["type"] == "image_generation"
+        && event["item"]["status"] == "completed"
+        && event["item"]["saved_path"]
+            .as_str()
+            .is_some_and(|path| !path.trim().is_empty())
+    {
+        notification_state.image_upload = ImageUploadReminder::Pending;
+    }
     if let Some(live) = &mut notification_state.progress {
         if notification.method == "turn/plan/updated" {
             live.replace_plan(&event);
