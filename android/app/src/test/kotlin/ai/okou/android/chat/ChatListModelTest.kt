@@ -996,7 +996,6 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
     fun archiveReadbackUsesItsRetryAfterForTheNextListAttempt() = runTest {
         val source = ArchiveService()
         withRefreshedModel(source) { model ->
-
             val startedAt = testScheduler.currentTime
             val reads = mutableListOf<Long>()
             source.beforeEvents = {
@@ -1399,8 +1398,8 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
         val oldStore = ViewModelStore()
         val newStore = ViewModelStore()
         val gate = CompletableDeferred<ChatEvents>()
-        withMainDispatcher(oldStore, newStore, onFinally = { gate.complete(page()) }) {
-            dispatcher ->
+        withMainDispatcher(oldStore, newStore, onFinally = { gate.complete(page()) }) { dispatcher
+            ->
             val cache = cache(temporary.newFolder(), dispatcher)
             val oldService =
                 Service().apply { listRead = { withContext(NonCancellable) { gate.await() } } }
@@ -5241,7 +5240,6 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
                 }
             }
         withRefreshedModel(source) { model ->
-
             assertTrue(model.performRowAction(first, ChatRowAction.Pin))
             runCurrent()
 
@@ -5355,7 +5353,6 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
                 }
             }
         withRefreshedModel(source) { model ->
-
             assertTrue(model.performRowAction(first, ChatRowAction.Pin))
             runCurrent()
             assertTrue(model.performRowAction(second, ChatRowAction.Pin))
@@ -5764,7 +5761,6 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
                     }
                 }
             withRefreshedModel(source) { model ->
-
                 assertTrue(model.performRowAction(outsideFirst, ChatRowAction.MovePinDown))
                 runCurrent()
 
@@ -6284,8 +6280,7 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
                 }
                 .apply {
                     statusRead = {
-                        if (confirmedReadAt == null)
-                            unreadIndicators()
+                        if (confirmedReadAt == null) unreadIndicators()
                         else Indicators(emptyMap(), emptyMap())
                     }
                 }
