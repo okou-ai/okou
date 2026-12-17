@@ -43,14 +43,9 @@ const backups = setupApp({ context, routes: runnerHomeBackupRoutes })(
 
 const bytes = Buffer.from("compressed Home");
 const archive = {
-  kind: "full",
-  layoutVersion: 1,
   framework: "claude-code",
-  sessionIdentitySha256: "a".repeat(64),
   compressedBytes: bytes.length,
   compressedSha256: createHash("sha256").update(bytes).digest("hex"),
-  uncompressedBytes: 128,
-  uncompressedSha256: "b".repeat(64),
 } as const;
 
 function access(body: HomeBackupRequest) {
@@ -265,7 +260,7 @@ async function completedHome(entitled: EntitledChatActor) {
   async function upload(
     kind: "session" | "full" = "full",
     source = producer,
-    chunks = [Buffer.from(source.sourceRunId)],
+    chunks = [Buffer.from(`${kind}:${source.sourceRunId}`)],
   ) {
     const parts = chunks.map((chunk) => {
       return {
@@ -275,7 +270,6 @@ async function completedHome(entitled: EntitledChatActor) {
     });
     const descriptor = {
       ...archive,
-      kind,
       compressedBytes: chunks.reduce((size, chunk) => {
         return size + chunk.length;
       }, 0),
@@ -421,10 +415,17 @@ describe("Runner Home backups", () => {
       if (result.body.action !== "read") {
         throw new Error("Expected a download grant");
       }
-      expect(result.body.metadata).toMatchObject({
-        version: 1,
-        archive: first.descriptor,
+      expect(home.storage.current()?.Metadata).toStrictEqual({
+        "source-run-id": read.sourceRunId,
+        "attempt-id": first.attemptId,
+        framework: first.descriptor.framework,
+        "compressed-bytes": String(first.descriptor.compressedBytes),
+        "compressed-sha256": first.descriptor.compressedSha256,
+      });
+      expect(result.body.metadata).toStrictEqual({
+        sourceRunId: read.sourceRunId,
         attemptId: first.attemptId,
+        ...first.descriptor,
       });
       const ifMatch = home.storage.current()?.ETag;
       expect(ifMatch).toBeDefined();
@@ -467,7 +468,8 @@ describe("Runner Home backups", () => {
       await accept(access(first.commit), [200]);
       await accept(access(first.commit), [200]);
       expect(home.storage.completions.at(-1)?.IfNoneMatch).toBe("*");
-      const competing = await home.upload("session");
+      // A second attempt can upload the same bytes and still lose the race.
+      const competing = await home.upload();
       competing.finish();
       await accept(access(competing.commit), [409]);
       const read = await home.startReader();
@@ -593,8 +595,8 @@ describe("Runner Home backups", () => {
       expect(restored.body).toMatchObject({
         metadata: {
           attemptId: second.attemptId,
-          scope: { sourceRunId: read.runId },
-          archive: second.descriptor,
+          sourceRunId: read.runId,
+          ...second.descriptor,
         },
         headers: { "if-match": home.storage.current()?.ETag },
       });
@@ -656,7 +658,12 @@ describe("Runner Home backups", () => {
       const head = home.storage.current();
       context.mocks.s3.send.mockResolvedValueOnce({
         ...head,
-        Metadata: { "home-backup": "!" },
+        Metadata: { ...head?.Metadata, "compressed-sha256": "!" },
+      });
+      await accept(access(read), [404]);
+      context.mocks.s3.send.mockResolvedValueOnce({
+        ...head,
+        Metadata: { ...head?.Metadata, framework: "codex" },
       });
       await accept(access(read), [404]);
       context.mocks.s3.send.mockResolvedValueOnce({

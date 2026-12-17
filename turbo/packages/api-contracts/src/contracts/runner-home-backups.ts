@@ -33,17 +33,12 @@ const processIdentity = {
   heartbeatGeneration: runnerHeartbeatGenerationSchema,
 };
 
-// The file identity covers the native Session selection, including sidecars.
-// It is opaque to storage. Only the exporter and importer interpret the files.
+// The archive carries its own layout and Session proof. Storage only needs
+// the framework for admission and the expected length and digest for transfer.
 const archive = object({
-  kind: zEnum(["full", "session"]),
-  layoutVersion: literal(1),
   framework,
-  sessionIdentitySha256: sha256,
   compressedBytes: number().int().positive(),
   compressedSha256: sha256,
-  uncompressedBytes: number().int().positive(),
-  uncompressedSha256: sha256,
 }).strict();
 
 export const homeBackupScopeSchema = object({
@@ -54,10 +49,9 @@ export const homeBackupScopeSchema = object({
 }).strict();
 
 export const homeBackupMetadataSchema = object({
-  version: literal(1),
-  scope: homeBackupScopeSchema,
+  sourceRunId: generation.sourceRunId,
   attemptId: uuid(),
-  archive,
+  ...archive.shape,
 }).strict();
 
 // The Runner submits parts in order and returns their ETags in that order.

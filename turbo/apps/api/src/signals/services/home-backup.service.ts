@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   homeBackupMetadataSchema,
+  homeBackupScopeSchema,
   type HomeBackupMetadata,
   type HomeBackupRequest,
   type HomeBackupScope,
@@ -26,7 +27,7 @@ import {
   signPresignedGetUrl$,
   type S3ObjectHead,
 } from "../external/s3";
-import { safeJsonParse, settle } from "../utils";
+import { settle } from "../utils";
 import { resolveHomeBackupScope$ } from "./home-backup-access.service";
 import { sharedThreadMember$ } from "./shared-thread-access.service";
 
@@ -56,24 +57,27 @@ export const deleteThreadHomeBackup$ = command(
 const uploadSchema = object({
   uploadId: string().min(1),
   partCount: number().int().positive(),
+  scope: homeBackupScopeSchema,
   metadata: homeBackupMetadataSchema,
 });
 
 function readMetadata(head: S3ObjectHead) {
-  if (head.kind === "missing" || !head.etag) {
+  // Compare the producer's declared size with the bytes actually stored.
+  if (
+    head.kind === "missing" ||
+    !head.etag ||
+    head.metadata["compressed-bytes"] !== String(head.contentLength)
+  ) {
     return null;
   }
-  const encoded = head.metadata["home-backup"];
-  if (!encoded) {
-    return null;
-  }
-  const parsed = homeBackupMetadataSchema.safeParse(
-    safeJsonParse(Buffer.from(encoded, "base64url").toString("utf8")),
-  );
-  return parsed.success &&
-    parsed.data.archive.compressedBytes === head.contentLength
-    ? parsed.data
-    : null;
+  const parsed = homeBackupMetadataSchema.safeParse({
+    sourceRunId: head.metadata["source-run-id"],
+    attemptId: head.metadata["attempt-id"],
+    framework: head.metadata.framework,
+    compressedBytes: head.contentLength,
+    compressedSha256: head.metadata["compressed-sha256"],
+  });
+  return parsed.success ? parsed.data : null;
 }
 
 // The initial assignment scopes private metadata reads. Check membership
@@ -140,10 +144,9 @@ const prepare$ = command(
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
     const key = homeKey(scope);
     const metadata: HomeBackupMetadata = {
-      version: 1,
-      scope,
+      sourceRunId: scope.sourceRunId,
       attemptId: randomUUID(),
-      archive: input.archive,
+      ...input.archive,
     };
     const uploadId = await get(
       createMultipartS3Upload(
@@ -151,9 +154,11 @@ const prepare$ = command(
         key,
         "application/zstd",
         {
-          "home-backup": Buffer.from(JSON.stringify(metadata)).toString(
-            "base64url",
-          ),
+          "source-run-id": metadata.sourceRunId,
+          "attempt-id": metadata.attemptId,
+          framework: metadata.framework,
+          "compressed-bytes": String(metadata.compressedBytes),
+          "compressed-sha256": metadata.compressedSha256,
         },
         signal,
       ),
@@ -195,7 +200,7 @@ const prepare$ = command(
         action: input.action,
         attemptId: metadata.attemptId,
         uploadToken: signJsonToken(
-          { uploadId, partCount: parts.length, metadata },
+          { uploadId, partCount: parts.length, scope, metadata },
           uploadDomain,
         ),
         parts,
@@ -211,7 +216,7 @@ function verifyUpload(
   const upload = verifyJsonToken(input.uploadToken, uploadSchema, uploadDomain);
   return upload &&
     upload.partCount === input.partEtags.length &&
-    isDeepStrictEqual(upload.metadata.scope, scope)
+    isDeepStrictEqual(upload.scope, scope)
     ? upload
     : null;
 }
@@ -243,7 +248,7 @@ const commit$ = command(
       return unavailable;
     }
     const current = readMetadata(head);
-    if (current?.scope.sourceRunId === scope.sourceRunId) {
+    if (current?.sourceRunId === scope.sourceRunId) {
       return isDeepStrictEqual(current, metadata) ? receipt : changed;
     }
     const etag = head.kind === "missing" ? null : head.etag;
@@ -320,8 +325,8 @@ export const accessHomeBackup$ = command(
       head.kind === "missing" ||
       !head.etag ||
       !metadata ||
-      metadata.archive.framework !== input.framework ||
-      !isDeepStrictEqual(metadata.scope, scope)
+      metadata.sourceRunId !== scope.sourceRunId ||
+      metadata.framework !== input.framework
     ) {
       return unavailable;
     }
