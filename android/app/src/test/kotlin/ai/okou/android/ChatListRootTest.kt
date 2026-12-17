@@ -578,11 +578,10 @@ internal abstract class ChatListRootTestFixture {
 
     protected fun readySession() = compose.runOnIdle { sessionReady() }
 
-    protected fun startList(): ChatListApplication =
-        chatApp.also {
-            it.responseGate.countDown()
-            awaitListAndNames()
-        }
+    protected fun startList(): ChatListApplication = chatApp.also {
+        it.responseGate.countDown()
+        awaitListAndNames()
+    }
 
     protected fun awaitInlineLink(label: String): SemanticsNodeInteraction {
         val link =
@@ -682,8 +681,9 @@ private fun stateDesc(value: String) =
 
 private fun inTag(tag: String) = hasAnyAncestor(hasTestTag(tag))
 
-private fun SemanticsNodeInteraction.longPress(): SemanticsNodeInteraction =
-    performTouchInput { longClick() }
+private fun SemanticsNodeInteraction.longPress(): SemanticsNodeInteraction = performTouchInput {
+    longClick()
+}
 
 private fun SemanticsNodeInteraction.focusAndPress(key: Key): SemanticsNodeInteraction {
     performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -774,17 +774,19 @@ private fun ChatListRootTestFixture.waitOne(
 private fun ChatListRootTestFixture.waitAny(
     matcher: SemanticsMatcher,
     timeoutMillis: Long = 10_000,
-) = compose.waitUntil(timeoutMillis) {
-    compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-}
+) =
+    compose.waitUntil(timeoutMillis) {
+        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+    }
 
 private fun ChatListRootTestFixture.waitAnyText(
     text: String,
     substring: Boolean = false,
     timeoutMillis: Long = 10_000,
-) = compose.waitUntil(timeoutMillis) {
-    compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
-}
+) =
+    compose.waitUntil(timeoutMillis) {
+        compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
+    }
 
 private fun ChatListApiFixture.setInitialEvents(events: String) {
     this.events = { request ->

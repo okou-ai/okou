@@ -883,8 +883,9 @@ class ConnectorConversationCardTest {
             ),
         )
 
-    private fun singlePermissionBlock(prompt: String? = "Continue after the review"):
-        ConversationActionBlock.Connector {
+    private fun singlePermissionBlock(
+        prompt: String? = "Continue after the review",
+    ): ConversationActionBlock.Connector {
         val batch = batchRequest(prompt)
         val permission = batch.request.action as ConnectorConversationAction.Permissions
         return batch.copy(

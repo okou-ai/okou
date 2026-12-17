@@ -377,12 +377,11 @@ class ConnectorConversationModelTest {
         val memberRequest = memberApprovalRequest("member", policy, "Continue")
         var failSends = true
         val sent = mutableListOf<String?>()
-        val composer =
-            composerService { request ->
-                sent += request.clientEventId
-                if (failSends) throw ApiFailure.Http(503, null, null, null)
-                AcceptedInput(checkNotNull(request.threadId))
-            }
+        val composer = composerService { request ->
+            sent += request.clientEventId
+            if (failSends) throw ApiFailure.Http(503, null, null, null)
+            AcceptedInput(checkNotNull(request.threadId))
+        }
         withFixtureModel(
             composer = composer,
             configureFixture = { fixture ->
@@ -432,11 +431,10 @@ class ConnectorConversationModelTest {
         val connectionId = "33333333-3333-4333-8333-333333333333"
         val requestId = "22222222-2222-4222-8222-222222222222"
         val sent = mutableListOf<SendRequestVariant1>()
-        val composer =
-            composerService { request ->
-                sent += request
-                AcceptedInput(threadId)
-            }
+        val composer = composerService { request ->
+            sent += request
+            AcceptedInput(threadId)
+        }
         withMockConnectorService(
             configure = { server ->
                 server.dispatcher =
@@ -553,11 +551,10 @@ class ConnectorConversationModelTest {
             val chat = calendarChat(threadId)
             val history = MutableStateFlow(ConversationUiState(thread = chat))
             val sentInputs = mutableListOf<String?>()
-            val composer =
-                composerService { request ->
-                    sentInputs += request.clientEventId
-                    throw ApiFailure.Http(status, null, null, null)
-                }
+            val composer = composerService { request ->
+                sentInputs += request.clientEventId
+                throw ApiFailure.Http(status, null, null, null)
+            }
             withFixtureModel(
                 composer = composer,
                 history = history,
@@ -625,11 +622,10 @@ class ConnectorConversationModelTest {
         val authId = "30000000-0000-4000-8000-000000000021"
         val history = MutableStateFlow(ConversationUiState(thread = chat))
         val sent = mutableListOf<SendRequestVariant1>()
-        val composer =
-            composerService { request ->
-                sent += request
-                AcceptedInput(chat.id)
-            }
+        val composer = composerService { request ->
+            sent += request
+            AcceptedInput(chat.id)
+        }
         withFixtureModel(
             includeGrantExamples = true,
             composer = composer,
@@ -764,11 +760,10 @@ class ConnectorConversationModelTest {
     fun reuseAccountBypassesOccupiedAuthorizationOverlay() = runConnectorTest {
         val id = "30000000-0000-4000-8000-000000000027"
         val sent = mutableListOf<SendRequestVariant1>()
-        val composer =
-            composerService { request ->
-                sent += request
-                AcceptedInput(threadId)
-            }
+        val composer = composerService { request ->
+            sent += request
+            AcceptedInput(threadId)
+        }
         withFixtureModel(
             composer = composer,
             configureFixture = { fixture ->
@@ -875,8 +870,7 @@ class ConnectorConversationModelTest {
                 send(request)
         }
 
-    private fun unexpectedSendComposer() =
-        composerService { error("Unexpected continuation send") }
+    private fun unexpectedSendComposer() = composerService { error("Unexpected continuation send") }
 
     private fun calendarChat(threadId: String) =
         ConfirmedChat(
@@ -898,7 +892,8 @@ class ConnectorConversationModelTest {
                 thread = threadId,
                 type = "input.prompt",
                 run = null,
-                payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
             ),
         )
 

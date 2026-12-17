@@ -792,10 +792,9 @@ class CustomConnectorConversationModelTest {
                         return MockResponse().setResponseCode(it)
                     }
                     val accountsJson = initialAccounts.joinToString(",") { accountJson(it) }
-                    val defaultAccount =
-                        defaultConnectionId?.let { id ->
-                            initialAccounts.firstOrNull { it.id == id }
-                        }
+                    val defaultAccount = defaultConnectionId?.let { id ->
+                        initialAccounts.firstOrNull { it.id == id }
+                    }
                     val defaultJson = defaultAccount?.let(::accountJson) ?: "null"
                     json(
                         """{"connections":[$accountsJson],"nextCursor":null,"defaultConnection":$defaultJson}""",

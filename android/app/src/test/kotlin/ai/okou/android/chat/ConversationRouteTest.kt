@@ -343,9 +343,7 @@ class ConversationRouteTest {
             ConversationRoute(model.history, CHAT_IN_PROJECT, it, visible = visible.value)
         }
         compose.mainClock.advanceTimeBy(300)
-        compose
-            .onNode(hasContentDescription(str(R.string.history_loading)))
-            .assertDoesNotExist()
+        compose.onNode(hasContentDescription(str(R.string.history_loading))).assertDoesNotExist()
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
         awaitReadAcknowledgment(model, 1)
         compose.onNodeWithText("Native history", substring = true).assertIsDisplayed()
@@ -1473,7 +1471,7 @@ class ConversationRouteTest {
     private fun withDirectHistoryModel(
         ioDispatcher: CoroutineDispatcher,
         scopeDispatcher: CoroutineDispatcher,
-        createModel: (ChatCacheLease, CoroutineScope) -> ConversationHistoryModel,
+        createModel: (ChatCacheStore.Lease, CoroutineScope) -> ConversationHistoryModel,
         block: (ConversationHistoryModel) -> Unit,
     ) {
         val storage =

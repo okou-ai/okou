@@ -136,10 +136,7 @@ class ConnectorReadTest {
             denyPrimary(draft)
             val firstFailure =
                 withTimeout(10.seconds) {
-                    options.state
-                        .first { it.policyFailures.isNotEmpty() }
-                        .policyFailures
-                        .single()
+                    options.state.first { it.policyFailures.isNotEmpty() }.policyFailures.single()
                 }
             assertEquals(ConnectorPolicyOrigin.Composer(draft), firstFailure.value.origin)
             assertTrue(options.state.value.pendingPolicies.isEmpty())
@@ -160,72 +157,80 @@ class ConnectorReadTest {
         }
 
     @Test
-    fun aLostPolicyResponseRechecksOnlyPoliciesOnReentry() = withConnectorOptions(onError = {}) {
-        val id = CONNECTOR_CALENDAR_PRIMARY
-        openCalendar()
-        val original = awaitCalendar { it.policies.confirmedAt != null }
-        val initialReads = fixture.chatConnectorReads.toList()
-        fixture.losePolicyReply = true
+    fun aLostPolicyResponseRechecksOnlyPoliciesOnReentry() =
+        withConnectorOptions(onError = {}) {
+            val id = CONNECTOR_CALENDAR_PRIMARY
+            openCalendar()
+            val original = awaitCalendar { it.policies.confirmedAt != null }
+            val initialReads = fixture.chatConnectorReads.toList()
+            fixture.losePolicyReply = true
 
-        denyPrimary("draft")
-        awaitPolicyFailureSettled()
-        val invalidated = checkNotNull(options.state.value.details[CONNECTOR_CALENDAR])
-        assertEquals(original.accounts, invalidated.accounts)
-        assertNull(invalidated.policies.confirmedAt)
-        assertEquals(original.policies.data?.minus(id), invalidated.policies.data)
-        assertEquals(initialReads, fixture.chatConnectorReads.toList())
-        openCalendar()
-        val refreshed = awaitCalendar { it.policies.confirmedAt != null }
-        assertEquals(false, refreshed.policies.data?.get(id)?.enabled)
-        assertEquals(initialReads + POLICY_READ, fixture.chatConnectorReads.toList())
-    }
+            denyPrimary("draft")
+            awaitPolicyFailureSettled()
+            val invalidated = checkNotNull(options.state.value.details[CONNECTOR_CALENDAR])
+            assertEquals(original.accounts, invalidated.accounts)
+            assertNull(invalidated.policies.confirmedAt)
+            assertEquals(original.policies.data?.minus(id), invalidated.policies.data)
+            assertEquals(initialReads, fixture.chatConnectorReads.toList())
+            openCalendar()
+            val refreshed = awaitCalendar { it.policies.confirmedAt != null }
+            assertEquals(false, refreshed.policies.data?.get(id)?.enabled)
+            assertEquals(initialReads + POLICY_READ, fixture.chatConnectorReads.toList())
+        }
 
     @Test
-    fun aMissingAccountOnPolicySaveIsRemovedOnReentry() = withConnectorOptions(onError = {}) {
-        openCalendar()
-        awaitCalendar { it.policies.confirmedAt != null }
-        fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+    fun aMissingAccountOnPolicySaveIsRemovedOnReentry() =
+        withConnectorOptions(onError = {}) {
+            openCalendar()
+            awaitCalendar { it.policies.confirmedAt != null }
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
 
-        denyPrimary("draft")
-        awaitPolicyFailureSettled()
-        openCalendar()
-        val detail = awaitCalendar { it.accounts.data != null && it.policies.confirmedAt != null }
-        val summary =
-            checkNotNull(options.state.value.overview.data).single {
-                it.entry.slug == CONNECTOR_CALENDAR
+            denyPrimary("draft")
+            awaitPolicyFailureSettled()
+            openCalendar()
+            val detail = awaitCalendar {
+                it.accounts.data != null && it.policies.confirmedAt != null
             }
-        assertEquals(listOf(CONNECTOR_CALENDAR_SECONDARY), summary.accounts.map { it.connectionId })
-        assertEquals(listOf(CONNECTOR_CALENDAR_SECONDARY), detail.accounts.data?.map { it.id })
-        assertEquals(setOf(CONNECTOR_CALENDAR_SECONDARY), detail.policies.data?.keys)
-    }
+            val summary =
+                checkNotNull(options.state.value.overview.data).single {
+                    it.entry.slug == CONNECTOR_CALENDAR
+                }
+            assertEquals(
+                listOf(CONNECTOR_CALENDAR_SECONDARY),
+                summary.accounts.map { it.connectionId },
+            )
+            assertEquals(listOf(CONNECTOR_CALENDAR_SECONDARY), detail.accounts.data?.map { it.id })
+            assertEquals(setOf(CONNECTOR_CALENDAR_SECONDARY), detail.policies.data?.keys)
+        }
 
     @Test
-    fun openingAccountsWaitsForAnInvalidatedOverview() = withConnectorOptions(onError = {}) {
-        val slug = CONNECTOR_CALENDAR
-        openCalendar()
-        awaitCalendar { it.policies.confirmedAt != null }
-        val initialReads = readCount(ACCOUNT_READ)
-        val overviewStarted = latch()
-        val reply = latch()
-        fixture.overviewReplyStarted = overviewStarted
-        fixture.overviewReplyGate = reply
-        fixture.accountsReplyGate = reply
-        fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-        options.invalidate(slug, CONNECTOR_CALENDAR_PRIMARY)
-        options.showOverview(opening = false)
-        awaitLatch(overviewStarted)
-        options.showAccounts(slug, opening = true)
-        yield()
-        assertNull(options.state.value.details[slug]?.accounts?.startedAt)
-        assertEquals(initialReads, readCount(ACCOUNT_READ))
+    fun openingAccountsWaitsForAnInvalidatedOverview() =
+        withConnectorOptions(onError = {}) {
+            val slug = CONNECTOR_CALENDAR
+            openCalendar()
+            awaitCalendar { it.policies.confirmedAt != null }
+            val initialReads = readCount(ACCOUNT_READ)
+            val overviewStarted = latch()
+            val reply = latch()
+            fixture.overviewReplyStarted = overviewStarted
+            fixture.overviewReplyGate = reply
+            fixture.accountsReplyGate = reply
+            fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            options.invalidate(slug, CONNECTOR_CALENDAR_PRIMARY)
+            options.showOverview(opening = false)
+            awaitLatch(overviewStarted)
+            options.showAccounts(slug, opening = true)
+            yield()
+            assertNull(options.state.value.details[slug]?.accounts?.startedAt)
+            assertEquals(initialReads, readCount(ACCOUNT_READ))
 
-        reply.countDown()
-        withTimeout(10.seconds) { options.state.first { it.overview.confirmedAt != null } }
-        options.showAccounts(slug, opening = false)
-        val updated = awaitCalendar { it.accounts.data != null }
-        assertEquals(listOf(CONNECTOR_CALENDAR_SECONDARY), updated.accounts.data?.map { it.id })
-        assertEquals(initialReads + 1, readCount(ACCOUNT_READ))
-    }
+            reply.countDown()
+            withTimeout(10.seconds) { options.state.first { it.overview.confirmedAt != null } }
+            options.showAccounts(slug, opening = false)
+            val updated = awaitCalendar { it.accounts.data != null }
+            assertEquals(listOf(CONNECTOR_CALENDAR_SECONDARY), updated.accounts.data?.map { it.id })
+            assertEquals(initialReads + 1, readCount(ACCOUNT_READ))
+        }
 
     @Test
     fun anUpdatedOverviewRechecksAConflictingCachedPolicy() = withConnectorOptions {

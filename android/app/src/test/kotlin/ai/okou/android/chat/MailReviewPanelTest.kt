@@ -1429,61 +1429,61 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
     }
 }
 
+private val mailCard: SemanticsMatcher = hasTestTag("mail-review-card")
+private val batchRow: SemanticsMatcher = hasTestTag("mail-review-batch-row")
+private val inPanel: SemanticsMatcher = hasAnyAncestor(hasTestTag("mail-review-panel"))
+
+private fun MailReviewPanelFixture.waitNode(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
+    compose.waitUntilAtLeastOneExists(matcher, timeoutMs)
+
+private fun MailReviewPanelFixture.waitText(text: String, timeoutMs: Long = 10_000) =
+    waitNode(hasText(text), timeoutMs)
+
+private fun MailReviewPanelFixture.assertTextNotShown(vararg labels: String) {
+    labels.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+}
+
+private fun MailReviewPanelFixture.confirmDeleteDraft() {
+    compose
+        .onNode(
+            hasText("Delete") and
+                hasClickAction() and
+                hasAnyAncestor(hasAnyDescendant(hasText("Delete email draft?"))),
+        )
+        .performClick()
+}
+
+private fun reconnectDraft(
+    status: MailDraftStatus = MailDraftStatus.DRAFT,
+    detailAvailable: Boolean = true,
+) =
+    mailDraft()
+        .copy(
+            status = status,
+            accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+            reconnectConnectionId = CONNECTOR_GMAIL_ACCOUNT,
+            detailAvailable = detailAvailable,
+        )
+
+private fun withConnectorAuthorization(
+    setup: (ConnectorApiFixture) -> Unit = {},
+    block: (ConnectorApiFixture, ConnectorModel) -> Unit,
+) {
+    ConnectorApiFixture().use { connectors ->
+        setup(connectors)
+        block(
+            connectors,
+            ConnectorModel(
+                connectors.service,
+                authorized = { true },
+                sessionFailure = { throw it },
+            ),
+        )
+    }
+}
+
 abstract class MailReviewPanelFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    protected val mailCard: SemanticsMatcher = hasTestTag("mail-review-card")
-    protected val batchRow: SemanticsMatcher = hasTestTag("mail-review-batch-row")
-    protected val inPanel: SemanticsMatcher = hasAnyAncestor(hasTestTag("mail-review-panel"))
-
-    protected fun waitNode(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
-        compose.waitUntilAtLeastOneExists(matcher, timeoutMs)
-
-    protected fun waitText(text: String, timeoutMs: Long = 10_000) =
-        waitNode(hasText(text), timeoutMs)
-
-    protected fun assertTextNotShown(vararg labels: String) {
-        labels.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
-    }
-
-    protected fun confirmDeleteDraft() {
-        compose
-            .onNode(
-                hasText("Delete") and
-                    hasClickAction() and
-                    hasAnyAncestor(hasAnyDescendant(hasText("Delete email draft?"))),
-            )
-            .performClick()
-    }
-
-    protected fun reconnectDraft(
-        status: MailDraftStatus = MailDraftStatus.DRAFT,
-        detailAvailable: Boolean = true,
-    ) =
-        mailDraft()
-            .copy(
-                status = status,
-                accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
-                reconnectConnectionId = CONNECTOR_GMAIL_ACCOUNT,
-                detailAvailable = detailAvailable,
-            )
-
-    protected fun withConnectorAuthorization(
-        setup: (ConnectorApiFixture) -> Unit = {},
-        block: (ConnectorApiFixture, ConnectorModel) -> Unit,
-    ) {
-        ConnectorApiFixture().use { connectors ->
-            setup(connectors)
-            block(
-                connectors,
-                ConnectorModel(
-                    connectors.service,
-                    authorized = { true },
-                    sessionFailure = { throw it },
-                ),
-            )
-        }
-    }
 
     protected fun withMailFixture(
         batchEnabled: Boolean,
