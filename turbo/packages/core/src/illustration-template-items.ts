@@ -536,6 +536,16 @@ const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/ec246c3b-8d1a-43e1-be5a-ee39cfb3581c/template-card-illustration-pop-art-poster-512.jpg",
   "japanese-minimalism-poster":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/3f33c1d9-2eb6-4ff5-b1ca-6d39dc764820/template-card-illustration-japanese-minimalism-poster-512.jpg",
+  "ukiyo-e-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/ac453a37-bb28-4acc-a581-59c6b681eef2/template-card-illustration-ukiyo-e-poster-512.jpg",
+  "surrealism-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b14d550d-a5fa-4c1c-9a9b-209c24f36f86/template-card-illustration-surrealism-poster-512.jpg",
+  "dark-gothic-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/9f5c3c15-92b6-448d-a2dd-22f101a93eab/template-card-illustration-dark-gothic-poster-512.jpg",
+  "kinetic-type-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/eba8f8b3-2ae0-4fa3-9e1a-1d5a4807a990/template-card-illustration-kinetic-type-poster-512.jpg",
+  "cyanotype-poster":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/9e8a8f94-0ea2-4b2c-9da8-7478174e14a0/template-card-illustration-cyanotype-poster-512.jpg",
   "exploded-view":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/50e8a532-f1c8-4a69-9b15-518b94c22a26/template-card-illustration-exploded-view-512.jpg",
   "technical-blueprint":
@@ -647,6 +657,8 @@ function illustrationTemplateCardPreviewImage(
 export const ILLUSTRATION_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] =
   ILLUSTRATION_STYLES.map(illustrationTemplateItem);
 
+const POSTER_REFERENCE_SIZE = { width: 1086, height: 1448 };
+
 export const POSTER_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] = [
   singleReferenceTemplate(
     "swiss-modernism-poster",
@@ -674,20 +686,49 @@ export const POSTER_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[] = [
     "punk-collage-poster",
     "Punk Collage",
     "ref-cut-loose.png",
-    {
-      width: 1086,
-      height: 1448,
-    },
+    POSTER_REFERENCE_SIZE,
   ),
-  singleReferenceTemplate("pop-art-poster", "Pop Art", "ref-zest.png", {
-    width: 1086,
-    height: 1448,
-  }),
+  singleReferenceTemplate(
+    "pop-art-poster",
+    "Pop Art",
+    "ref-zest.png",
+    POSTER_REFERENCE_SIZE,
+  ),
   singleReferenceTemplate(
     "japanese-minimalism-poster",
     "Japanese Minimalism",
     "ref-one-bowl.png",
-    { width: 1086, height: 1448 },
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "ukiyo-e-poster",
+    "Ukiyo-e",
+    "ref-red-sail.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "surrealism-poster",
+    "Surrealism",
+    "ref-elsewhere.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "dark-gothic-poster",
+    "Dark Gothic",
+    "ref-nocturne.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "kinetic-type-poster",
+    "Kinetic Type",
+    "ref-speed.png",
+    POSTER_REFERENCE_SIZE,
+  ),
+  singleReferenceTemplate(
+    "cyanotype-poster",
+    "Cyanotype",
+    "ref-fern-studies.png",
+    POSTER_REFERENCE_SIZE,
   ),
 ];
 

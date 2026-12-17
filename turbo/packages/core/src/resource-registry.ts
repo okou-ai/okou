@@ -111,6 +111,16 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "4ef15c45246657fead12306f8d0475aee45f228891f6a627f1c3a74032b0fe82",
   "japanese-minimalism-poster":
     "8dee831bf71f1428116e58f2a5505b71ef8c3da015184b67f552bd0bacf8fabd",
+  "ukiyo-e-poster":
+    "c38234d44d152538c68f82b2a94a626b3b6077a0d3dbf8d1af0869db8e56138f",
+  "surrealism-poster":
+    "6301e3ca6bc820f2024d7c8d7f611989cd9962b75a16b447e1445eb822640ae6",
+  "dark-gothic-poster":
+    "33592e61cefe15c46246f24de07d98b7ded87fc15085cfd5ea7c811d740e4bd3",
+  "kinetic-type-poster":
+    "04135fbbca7f5da3e415ae7c3c19ba2fa9b7f2a3dc00eb830a08fe4e26f74734",
+  "cyanotype-poster":
+    "7a527e4addbb30be8ec7318e1b169940fbe530ac4050775e25d11d58058fac94",
   "exploded-view":
     "3b9d3c070e911c46fbec54bed0ae7054d17e0b804c11868c98dc87a21e8a6dca",
   "technical-blueprint":
@@ -3102,6 +3112,46 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     description:
       "Quiet posters that balance an off-center still life with fine serif type and generous space on warm washi paper.",
     source: imageStyleSource("japanese-minimalism-poster"),
+  },
+  {
+    id: "image-style:ukiyo-e-poster",
+    kind: "image-style",
+    name: "Ukiyo-e",
+    description:
+      "Japanese woodblock posters with carved contours, interlocking color blocks and depth from overlapping forms.",
+    source: imageStyleSource("ukiyo-e-poster"),
+  },
+  {
+    id: "image-style:surrealism-poster",
+    kind: "image-style",
+    name: "Surrealism",
+    description:
+      "Concept posters that place a visual paradox in a believable setting through precise light, scale and reflections.",
+    source: imageStyleSource("surrealism-poster"),
+  },
+  {
+    id: "image-style:dark-gothic-poster",
+    kind: "image-style",
+    name: "Dark Gothic",
+    description:
+      "Gothic posters with dramatic silhouettes, fine engraved highlights and expressive lettering.",
+    source: imageStyleSource("dark-gothic-poster"),
+  },
+  {
+    id: "image-style:kinetic-type-poster",
+    kind: "image-style",
+    name: "Kinetic Type",
+    description:
+      "Type-led posters where scale, spacing, rhythm or changing letterforms convey movement.",
+    source: imageStyleSource("kinetic-type-poster"),
+  },
+  {
+    id: "image-style:cyanotype-poster",
+    kind: "image-style",
+    name: "Cyanotype",
+    description:
+      "Photogram posters with translucent imprints, crisp contact edges and areas of exposed paper in blue or toned palettes.",
+    source: imageStyleSource("cyanotype-poster"),
   },
   {
     id: "image-style:exploded-view",
