@@ -21,14 +21,11 @@ import {
   changeRemoteService$,
   type ServiceChange,
 } from "../services/remote-service-change";
-import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import {
   readRemoteDeviceDirectory$,
   remoteDeviceView,
   connectionFields,
   ownedConnection,
-  resolveTarget$,
-  type Connection,
 } from "../services/remote-device-directory";
 import {
   auditEventSql,
@@ -39,14 +36,11 @@ import { command } from "ccstate";
 import {
   remoteDevicesContract,
   REMOTE_UPDATE_CAPABILITY,
-  type RemoteDeviceConnectionKind,
   type RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { and, eq, exists, isNull, ne, or, sql } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   computerUseHostAvailability$,
   hostAvailabilityFields,
@@ -70,41 +64,29 @@ import {
   publishChatThreadDetailChangedSafely,
   publishComputerUseAccessChangedSafely,
   publishComputerUseAccessRevokedSafely,
-  publishPhoneUseDevicesChanged,
   publishRemoteDevicesChangedSafely,
   publishUserSignal,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
   remoteDeviceRunActive,
-  remoteDeviceStatementTime,
   type RemoteDeviceOwner,
 } from "../services/remote-device-access";
 import { computerAccessPolicy$ } from "../services/computer-access-limit";
-import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 
-function deviceAudit(
-  remoteDevices: Connection,
-  action:
-    | "device.created"
-    | "device.renamed"
-    | "device.access_changed"
-    | "device.deleted",
-  threadId?: string,
-) {
+function renameAudit() {
   return auditEventSql({
-    orgId: remoteDevices.orgId,
-    userId: remoteDevices.userId,
+    orgId: computerUseHosts.orgId,
+    userId: computerUseHosts.userId,
     type: "remote_device",
-    action,
-    deviceId: remoteDevices.id,
-    connectionId: remoteDevices.id,
-    connectionKind: remoteDevices === computerUseHosts ? "desktop" : "ios",
-    threadId,
+    action: "device.renamed",
+    deviceId: computerUseHosts.id,
+    connectionId: computerUseHosts.id,
+    connectionKind: "desktop",
     details: auditDetailsSql({
-      displayName: remoteDevices.displayName,
-      allowed: remoteDevices.accessAllowed,
-      expiresAt: remoteDevices.accessExpiresAt,
+      displayName: computerUseHosts.displayName,
+      allowed: computerUseHosts.accessAllowed,
+      expiresAt: computerUseHosts.accessExpiresAt,
     }),
   });
 }
@@ -126,14 +108,6 @@ const updateAuth = {
   accept: ["session", "agent"],
   requiredCapability: "computer-use:update",
 } as const;
-
-const discoveryCapabilities = [
-  ["desktop", "computer-use:write"],
-  ["ios", "phone-use:read"],
-] as const satisfies readonly (readonly [
-  RemoteDeviceConnectionKind,
-  Capability,
-])[];
 
 function directoryItem({ services, ...device }: RemoteDeviceDirectoryItem) {
   const resource = services?.find(({ service }) => {
@@ -161,9 +135,6 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   const devices = await set(
     readRemoteDeviceDirectory$,
     owner,
-    discoveryCapabilities.map(([kind]) => {
-      return kind;
-    }),
     undefined,
     signal,
   );
@@ -209,9 +180,6 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
     throw new Error("Remote device discovery requires Run authentication");
   }
   const capabilities = auth.capabilities ?? [];
-  const kinds = discoveryCapabilities.flatMap(([kind, capability]) => {
-    return capabilities.includes(capability) ? [kind] : [];
-  });
   const db = get(db$);
   const active = remoteDeviceRunActive(auth, auth.runId);
   const [run] = await db
@@ -223,17 +191,18 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!run?.chatThreadId) {
     return notFound("Remote device discovery is unavailable for this Run");
   }
-  const devices = await set(
-    readRemoteDeviceDirectory$,
-    auth,
-    kinds,
-    {
-      active,
-      inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect,
-      includeSoftware: capabilities.includes(updateAuth.requiredCapability),
-    },
-    signal,
-  );
+  const devices = capabilities.includes("computer-use:write")
+    ? await set(
+        readRemoteDeviceDirectory$,
+        auth,
+        {
+          active,
+          inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect,
+          includeSoftware: capabilities.includes(updateAuth.requiredCapability),
+        },
+        signal,
+      )
+    : [];
   signal.throwIfAborted();
   return {
     status: 200 as const,
@@ -271,18 +240,13 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const remoteDevices = await set(resolveTarget$, owner, deviceId, signal);
-  signal.throwIfAborted();
-  const remoteDeviceFields = connectionFields(remoteDevices);
   const [row] = await set(writeDb$)
-    .update(remoteDevices)
+    .update(computerUseHosts)
     .set({ displayName: body.data.displayName, nameCustomized: true })
-    .where(managedConnection(remoteDevices, owner, deviceId))
+    .where(managedConnection(owner, deviceId))
     .returning({
-      ...remoteDeviceFields,
-      auditEventId: deviceAudit(remoteDevices, "device.renamed").as(
-        "audit_event_id",
-      ),
+      ...connectionFields(),
+      auditEventId: renameAudit().as("audit_event_id"),
     });
   signal.throwIfAborted();
   if (!row) {
@@ -487,60 +451,8 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
-const updatePhoneDeviceAccess$ = command(
-  async (
-    { set },
-    args: {
-      readonly where: ReturnType<typeof and>;
-      readonly allowed: boolean;
-      readonly expiresAt: Date | null | ReturnType<typeof sql>;
-      readonly expiresDistinct: ReturnType<typeof sql>;
-      readonly threadId?: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const fields = connectionFields(phoneUseDevices);
-    const db = set(writeDb$);
-    const [changed] = await db
-      .update(phoneUseDevices)
-      .set({
-        accessAllowed: args.allowed,
-        accessExpiresAt: args.expiresAt,
-      })
-      .where(
-        and(
-          args.where,
-          or(
-            ne(phoneUseDevices.accessAllowed, args.allowed),
-            args.expiresDistinct,
-          ),
-        ),
-      )
-      .returning({
-        ...fields,
-        auditEventId: deviceAudit(
-          phoneUseDevices,
-          "device.access_changed",
-          args.threadId,
-        ).as("audit_event_id"),
-      });
-    signal.throwIfAborted();
-    if (changed) {
-      return changed;
-    }
-    const [existing] = await db
-      .select(fields)
-      .from(phoneUseDevices)
-      .where(args.where)
-      .limit(1);
-    signal.throwIfAborted();
-    return existing ?? null;
-  },
-);
-
+// Older clients can still call the device-wide route. Computers require a service.
 const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const owner = get(organizationAuthContext$);
-  const { deviceId } = get(pathParamsOf(remoteDevicesContract.setAccess));
   const body = await get(bodyResultOf(remoteDevicesContract.setAccess));
   signal.throwIfAborted();
   if (!body.ok) {
@@ -553,113 +465,64 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
       return denied;
     }
   }
-  const remoteDevices = await set(resolveTarget$, owner, deviceId, signal);
-  signal.throwIfAborted();
-  if (remoteDevices === computerUseHosts) {
-    return badRequestMessage("Select a computer service to change its access");
-  }
-  const expiresAt =
-    body.data.mode === "until"
-      ? new Date(body.data.expiresAt)
-      : body.data.mode === "for"
-        ? new Date(nowDate().getTime() + body.data.hours * 3_600_000)
-        : null;
-  if (expiresAt !== null && expiresAt <= nowDate()) {
-    return badRequestMessage(
-      "Remote device access expiry must be in the future",
-    );
-  }
-  const row = await set(
-    updatePhoneDeviceAccess$,
-    {
-      where: ownedConnection(remoteDevices, owner, deviceId),
-      allowed: body.data.mode !== "denied",
-      expiresAt,
-      expiresDistinct: sql`${remoteDevices.accessExpiresAt} IS DISTINCT FROM ${sql.param(expiresAt, remoteDevices.accessExpiresAt)}::timestamp`,
-    },
-    signal,
-  );
-  if (!row) {
-    return missing;
-  }
-  await publishRemoteDevicesChangedSafely(owner);
-  signal.throwIfAborted();
-  return { status: 200 as const, body: remoteDeviceView(row) };
+  return badRequestMessage("Select a computer service to change its access");
 });
 
 const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(pathParamsOf(remoteDevicesContract.delete));
   const db = set(writeDb$);
-  const table = await set(resolveTarget$, owner, deviceId, signal);
-  signal.throwIfAborted();
   const [deleted] = await db
-    .delete(table)
-    .where(managedConnection(table, owner, deviceId))
+    .delete(computerUseHosts)
+    .where(managedConnection(owner, deviceId))
     .returning({
-      id: table.id,
-      supportedCapabilities:
-        table === computerUseHosts
-          ? computerUseHosts.supportedCapabilities
-          : sql`'[]'::jsonb`.mapWith(computerUseHosts.supportedCapabilities),
-      generation:
-        table === computerUseHosts
-          ? computerUseHosts.connectionGeneration
-          : phoneUseDevices.generation,
-      auditEventId:
-        table === computerUseHosts
-          ? remoteConnectionAuditSql(
-              computerUseHosts,
-              "desktop",
-              "connection.node_removed",
-              sql`${computerUseHosts.sessionId} LIKE ${NODE_HOST_SESSION_PREFIX + "%"} AND ${computerUseHosts.revokedAt} IS NULL`,
-            ).as("audit_event_id")
-          : remoteConnectionAuditSql(table, "ios", "connection.deleted").as(
-              "audit_event_id",
-            ),
+      id: computerUseHosts.id,
+      supportedCapabilities: computerUseHosts.supportedCapabilities,
+      generation: computerUseHosts.connectionGeneration,
+      auditEventId: remoteConnectionAuditSql(
+        computerUseHosts,
+        "desktop",
+        "connection.node_removed",
+        sql`${computerUseHosts.sessionId} LIKE ${NODE_HOST_SESSION_PREFIX + "%"} AND ${computerUseHosts.revokedAt} IS NULL`,
+      ).as("audit_event_id"),
     });
   signal.throwIfAborted();
   // A retry after a failed Worker acknowledgement has no host row left.
-  if (table === computerUseHosts) {
-    const ownedPipes = and(
-      eq(remotePipes.connectionId, deviceId),
-      eq(remotePipes.ownerId, owner.userId),
-      eq(remotePipes.orgId, owner.orgId),
-      owner.tokenType === "agent"
-        ? remoteDeviceRunActive(owner, owner.runId)
-        : undefined,
-    );
-    const pending =
-      !deleted &&
-      (
-        await db
-          .select({ id: remotePipes.pipeId })
-          .from(remotePipes)
-          .where(ownedPipes)
-          .limit(1)
-      ).length > 0;
-    if (!(await set(revokeRemotePipes$, ownedPipes, signal))) {
-      return revocationPending(409);
-    }
-    if (pending) {
-      return { status: 204 as const, body: undefined };
-    }
+  const ownedPipes = and(
+    eq(remotePipes.connectionId, deviceId),
+    eq(remotePipes.ownerId, owner.userId),
+    eq(remotePipes.orgId, owner.orgId),
+    owner.tokenType === "agent"
+      ? remoteDeviceRunActive(owner, owner.runId)
+      : undefined,
+  );
+  const pending =
+    !deleted &&
+    (
+      await db
+        .select({ id: remotePipes.pipeId })
+        .from(remotePipes)
+        .where(ownedPipes)
+        .limit(1)
+    ).length > 0;
+  if (!(await set(revokeRemotePipes$, ownedPipes, signal))) {
+    return revocationPending(409);
+  }
+  if (pending) {
+    return { status: 204 as const, body: undefined };
   }
   if (!deleted) {
     return missing;
   }
-  if (table === computerUseHosts) {
-    publishComputerUseAccessRevokedSafely({
-      orgId: owner.orgId,
-      userId: owner.userId,
-      hostId: deleted.id,
-      supportedCapabilities: deleted.supportedCapabilities,
-      connectionGeneration: deleted.generation,
-    });
-    await publishUserSignal([owner.userId], "computerUseHostsChanged");
-  } else {
-    await publishPhoneUseDevicesChanged(owner);
-  }
+  publishComputerUseAccessRevokedSafely({
+    orgId: owner.orgId,
+    userId: owner.userId,
+    hostId: deleted.id,
+    supportedCapabilities: deleted.supportedCapabilities,
+    connectionGeneration: deleted.generation,
+  });
+  await publishUserSignal([owner.userId], "computerUseHostsChanged");
+  signal.throwIfAborted();
   await publishRemoteDevicesChangedSafely(owner);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
@@ -675,83 +538,35 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const remoteDevices = await set(
-    resolveTarget$,
+  // Old iOS -> new API. Remove when the iOS floors require service-aware approvals (#56083).
+  if (get(request$).header(CLIENT_TYPE_HEADER) !== CLIENT_TYPE_IOS) {
+    return badRequestMessage(
+      "Request approval for a specific computer service",
+    );
+  }
+  const result = await set(
+    applyServiceChange$,
     owner,
     body.data.deviceId,
+    { service: "ios-connection", action: "approve", threadId },
     signal,
   );
-  signal.throwIfAborted();
-  if (remoteDevices === computerUseHosts) {
-    // Old iOS -> new API. Remove when the iOS floors require service-aware approvals (#56083).
-    if (get(request$).header(CLIENT_TYPE_HEADER) !== CLIENT_TYPE_IOS) {
-      return badRequestMessage(
-        "Request approval for a specific computer service",
-      );
-    }
-    const result = await set(
-      applyServiceChange$,
-      owner,
-      body.data.deviceId,
-      { service: "ios-connection", action: "approve", threadId },
-      signal,
-    );
-    if (result.status === 503) {
-      return badRequestMessage("Waiting for previous access to close");
-    }
-    if (result.status === 404) {
-      return result;
-    }
-    const { id, displayName, expiresAt } = result.body;
-    return {
-      status: 200 as const,
-      body: {
-        id,
-        displayName,
-        accessAllowed: true,
-        accessExpiresAt: expiresAt?.toISOString() ?? null,
-      },
-    };
+  if (result.status === 503) {
+    return badRequestMessage("Waiting for previous access to close");
   }
-  const ownedThread = exists(
-    new QueryBuilder()
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.orgId, owner.orgId),
-          eq(chatThreads.userId, owner.userId),
-        ),
-      ),
-  );
-  const approvalExpiry = sql`CASE
-    WHEN ${and(eq(remoteDevices.accessAllowed, true), isNull(remoteDevices.accessExpiresAt))}
-    THEN NULL
-    ELSE GREATEST(${remoteDevices.accessExpiresAt}, ${remoteDeviceStatementTime()} + INTERVAL '1 hour')
-  END`;
-  const row = await set(
-    updatePhoneDeviceAccess$,
-    {
-      where: and(
-        ownedConnection(remoteDevices, owner, body.data.deviceId),
-        ownedThread,
-      ),
-      allowed: true,
-      expiresAt: approvalExpiry,
-      expiresDistinct: sql`${remoteDevices.accessExpiresAt} IS DISTINCT FROM (${approvalExpiry})`,
-      threadId,
+  if (result.status === 404) {
+    return result;
+  }
+  const { id, displayName, expiresAt } = result.body;
+  return {
+    status: 200 as const,
+    body: {
+      id,
+      displayName,
+      accessAllowed: true,
+      accessExpiresAt: expiresAt?.toISOString() ?? null,
     },
-    signal,
-  );
-  if (row) {
-    await Promise.all([
-      publishChatThreadDetailChangedSafely(owner.userId, threadId),
-      publishRemoteDevicesChangedSafely(owner),
-    ]);
-    signal.throwIfAborted();
-  }
-  return row ? { status: 200 as const, body: remoteDeviceView(row) } : missing;
+  };
 });
 
 const updateBody$ = bodyResultOf(remoteDevicesContract.update);
@@ -766,7 +581,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [row] = await get(db$)
     .select({ host: hostAvailabilityFields })
     .from(computerUseHosts)
-    .where(managedConnection(computerUseHosts, owner, deviceId));
+    .where(managedConnection(owner, deviceId));
   signal.throwIfAborted();
   if (!row) {
     return missing;
@@ -807,14 +622,13 @@ const manageAuth = {
   requiredCapability: "computer-use:write",
 } as const;
 function managedConnection(
-  table: Connection,
   owner: RemoteDeviceOwner & { tokenType: string; runId?: string },
   id: string,
 ) {
   return and(
-    ownedConnection(table, owner, id),
+    ownedConnection(owner, id),
     owner.tokenType === "agent"
-      ? table === computerUseHosts && owner.runId
+      ? owner.runId
         ? remoteDeviceRunActive(owner, owner.runId)
         : sql`false`
       : undefined,

@@ -9,7 +9,6 @@ export enum FeatureSwitchKey {
   ComposerImageCategories = "composerImageCategories",
   WebsiteMotionPreviews = "websiteMotionPreviews",
   ComposerWebsiteCategories = "composerWebsiteCategories",
-  PhoneUse = "_phoneUse",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",
   NewTemplate = "newTemplate",

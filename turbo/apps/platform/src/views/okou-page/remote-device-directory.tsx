@@ -18,7 +18,6 @@ import { dashboardConnection$ } from "../../signals/remote-node.ts";
 import {
   ComputerPresenceBadge,
   ComputerSharingLabel,
-  connectionIcons,
   useComputerTitle,
 } from "./computer-identity.tsx";
 import {
@@ -163,29 +162,18 @@ export function deviceLink(deviceId?: string) {
   return { searchParams };
 }
 
-export function connectionKindLabel(kind: RemoteDeviceConnectionKind) {
-  switch (kind) {
-    case "desktop": {
-      return i18n.t(($) => {
-        return $.remoteControlSetup.computerUse;
-      });
-    }
-    case "ios": {
-      return i18n.t(($) => {
-        return $.remoteDevices.ios;
-      });
-    }
-  }
+export function computerUseLabel() {
+  return i18n.t(($) => {
+    return $.remoteControlSetup.computerUse;
+  });
 }
 
 function matchesConnection(connection: RemoteDeviceConnection, term: string) {
-  return [
-    connection.displayName,
-    connection.kind,
-    connectionKindLabel(connection.kind),
-  ].some((text) => {
-    return text.toLocaleLowerCase().includes(term);
-  });
+  return [connection.displayName, connection.kind, computerUseLabel()].some(
+    (text) => {
+      return text.toLocaleLowerCase().includes(term);
+    },
+  );
 }
 export function matchesRemoteDevice(
   device: Pick<RemoteDeviceDirectoryItem, "displayName" | "connections">,
@@ -350,12 +338,11 @@ function RemoteDeviceConnectionRow({
     connection.kind,
     connection.id,
   );
-  const Icon = connectionIcons[connection.kind];
-  const kind = connectionKindLabel(connection.kind);
+  const kind = computerUseLabel();
   const content = (
     <>
       <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
-        <Icon size={16} aria-hidden />
+        <Laptop size={16} aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">
@@ -1191,7 +1178,6 @@ export function DeviceIdentity({
   readonly className?: string;
   readonly path?: string;
 }) {
-  const Icon = connectionIcons[paired?.kind ?? "desktop"];
   return (
     <div
       className={cn(
@@ -1200,7 +1186,7 @@ export function DeviceIdentity({
       )}
     >
       <span className="col-start-1 row-start-1 flex items-center justify-center">
-        <Icon size={20} aria-hidden />
+        <Laptop size={20} aria-hidden />
       </span>
       <div className="flex min-w-0 items-center gap-2.5">
         <span
@@ -1286,14 +1272,13 @@ function DirectoryIdentity({
   const { t } = useTranslation();
   const host = useDeviceHost(paired);
   const online = host?.status === "online";
-  const Icon = connectionIcons[paired?.kind ?? "desktop"];
   const status = t(($) => {
     return online ? $.remoteDevices.online : $.remoteDevices.offline;
   });
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3 py-3">
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-nested-fill text-muted-foreground">
-        <Icon size={20} aria-hidden />
+        <Laptop size={20} aria-hidden />
       </span>
       <span className="grid min-w-0 gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5">
@@ -1336,7 +1321,6 @@ function DirectoryIdentity({
               {status}
             </span>
           )}
-          {paired?.kind === "ios" && connectionKindLabel(paired.kind)}
           <span className="inline-flex min-w-0 items-center gap-1">
             {row.allowed ? (
               <LockKeyholeOpen className="size-3 shrink-0" aria-hidden />
@@ -1895,7 +1879,7 @@ export function RemoteDeviceDirectory() {
 }
 
 type PairedConnection = {
-  readonly kind: "desktop" | "ios";
+  readonly kind: RemoteDeviceConnectionKind;
   readonly id: string;
 };
 
@@ -1915,8 +1899,8 @@ function PairedConnectionDetails({
   });
   return (
     <RemoteEditorFrame
-      title={connection?.displayName ?? connectionKindLabel(selected.kind)}
-      description={`${device.displayName} · ${connectionKindLabel(selected.kind)}`}
+      title={connection?.displayName ?? computerUseLabel()}
+      description={`${device.displayName} · ${computerUseLabel()}`}
       onClose={close}
     >
       <DialogBody>

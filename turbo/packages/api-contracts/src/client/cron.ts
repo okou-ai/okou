@@ -13,7 +13,6 @@ import type {
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
-  cronPhoneUseCleanupContract as OriginalCronPhoneUseCleanupContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
   cronProcessGetStartedTasksContract as OriginalCronProcessGetStartedTasksContract,
@@ -206,19 +205,6 @@ export const cronMonitorChatEventQueueContract: ClientDescriptor<
       200: true,
       401: true,
       500: true,
-    },
-  },
-};
-
-export const cronPhoneUseCleanupContract: ClientDescriptor<
-  typeof OriginalCronPhoneUseCleanupContract
-> = {
-  cleanup: {
-    method: "GET",
-    path: "/api/cron/phone-use-cleanup",
-    statuses: {
-      200: true,
-      401: true,
     },
   },
 };

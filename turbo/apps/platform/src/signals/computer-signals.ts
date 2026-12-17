@@ -1,8 +1,5 @@
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
-import type {
-  RemoteDeviceConnectionKind,
-  RemoteDeviceDirectoryItem,
-} from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { computed, type Computed } from "ccstate";
 import { remoteDeviceDirectory$ } from "./remote-device-directory.ts";
 import { createRemoteHostDetail } from "./remote-devices.ts";
@@ -17,7 +14,6 @@ export type ComputerSharing = "shared" | "sharedWithMe";
 export interface ComputerSignals {
   readonly connectionId: string;
   readonly name$: Computed<Promise<string | null>>;
-  readonly kind$: Computed<Promise<RemoteDeviceConnectionKind | null>>;
   readonly sharing$: Computed<Promise<ComputerSharing | null>>;
   /**
    * Live host detail; `null` until a mounted reader loads it. Rejects while
@@ -38,16 +34,10 @@ export function computerSharing(
 }
 
 const connections$ = computed(async (get) => {
-  const entries = new Map<
-    string,
-    {
-      readonly device: RemoteDeviceDirectoryItem;
-      readonly kind: RemoteDeviceConnectionKind;
-    }
-  >();
+  const entries = new Map<string, RemoteDeviceDirectoryItem>();
   for (const device of await get(remoteDeviceDirectory$)) {
     for (const connection of device.connections) {
-      entries.set(connection.id, { device, kind: connection.kind });
+      entries.set(connection.id, device);
     }
   }
   return entries;
@@ -60,21 +50,18 @@ function createComputerSignals(connectionId: string): ComputerSignals {
   // Only the owner's desktop connections have a host to read.
   const owned$ = computed(async (get) => {
     const entry = await get(entry$);
-    return entry?.kind === "desktop" && !entry.device.sharedWithMe;
+    return entry !== undefined && !entry.sharedWithMe;
   });
   const host$ = createRemoteHostDetail(connectionId, owned$);
   return {
     connectionId,
     host$,
     name$: computed(async (get) => {
-      return (await get(entry$))?.device.displayName ?? null;
-    }),
-    kind$: computed(async (get) => {
-      return (await get(entry$))?.kind ?? null;
+      return (await get(entry$))?.displayName ?? null;
     }),
     sharing$: computed(async (get) => {
       const entry = await get(entry$);
-      return entry ? computerSharing(entry.device) : null;
+      return entry ? computerSharing(entry) : null;
     }),
     online$: computed(async (get) => {
       const host = await get(host$);

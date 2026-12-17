@@ -27,10 +27,8 @@ import {
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { auditEvents } from "@okouai/db/schema/audit-event";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import {
   nullableDriverValueDecoder,
-  pgTextDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -257,10 +255,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
       customConnectorName: orgCustomConnectors.displayName,
       accountId: auditEvents.accountId,
       deviceId: auditEvents.deviceId,
-      deviceName:
-        sql`coalesce(${computerUseHosts.displayName}, ${phoneUseDevices.displayName})`.mapWith(
-          nullableDriverValueDecoder(pgTextDecoder),
-        ),
+      deviceName: computerUseHosts.displayName,
       connectionId: auditEvents.connectionId,
       connectionKind: auditEvents.connectionKind,
       threadId: auditEvents.threadId,
@@ -289,15 +284,6 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(computerUseHosts.id, auditEvents.connectionId),
         eq(computerUseHosts.orgId, owner.orgId),
         eq(computerUseHosts.userId, owner.userId),
-      ),
-    )
-    .leftJoin(
-      phoneUseDevices,
-      and(
-        eq(auditEvents.connectionKind, "ios"),
-        eq(phoneUseDevices.id, auditEvents.connectionId),
-        eq(phoneUseDevices.orgId, owner.orgId),
-        eq(phoneUseDevices.userId, owner.userId),
       ),
     )
     .leftJoin(

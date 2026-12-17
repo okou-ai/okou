@@ -224,7 +224,6 @@ describe("AUTH-02: platform realtime token", () => {
       [`org:${orgUser.orgId}`]: ["subscribe"],
       [`run-output:${orgUser.userId}:${orgUser.orgId}:*`]: ["subscribe"],
       [`computer-use-host:${orgUser.userId}:${orgUser.orgId}:*`]: ["subscribe"],
-      [`phone-use:${orgUser.orgId}:${orgUser.userId}:*`]: ["subscribe"],
       [`rtc-client:${orgUser.orgId}:${orgUser.userId}:${orgJwt.body.rtcSession}:*`]:
         ["subscribe", "history"],
     });

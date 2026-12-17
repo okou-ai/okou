@@ -20,6 +20,7 @@ import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import {
   ArrowLeft,
   ChevronRight,
+  Laptop,
   Monitor,
   Search,
   Settings2,
@@ -36,12 +37,11 @@ import {
 } from "../../signals/remote-devices.ts";
 import { Link } from "../router/link.tsx";
 import { ChatConnectorMenu } from "./chat-connector-menu.tsx";
-import { ComputerIdentity, connectionIcons } from "./computer-identity.tsx";
+import { ComputerIdentity } from "./computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
 import {
   OfflineNode,
   useDeviceHost,
-  connectionKindLabel,
   deviceLink,
   directoryParams,
   RemoteDeviceLoadError,
@@ -148,13 +148,9 @@ function ComposerDeviceRow({
   const desktop = device.connections.find((c) => {
     return c.kind === "desktop";
   });
-  const Icon = connectionIcons[device.connections[0]?.kind ?? "desktop"];
-  const ios = device.connections.find((c) => {
-    return c.kind === "ios";
-  });
   return (
     <li className="grid min-h-12 grid-cols-[1.125rem_minmax(0,1fr)_fit-content(55%)] items-center gap-2 rounded-md px-2 py-1 hover:bg-state-hover">
-      <Icon size={16} aria-hidden className="text-muted-foreground" />
+      <Laptop size={16} aria-hidden className="text-muted-foreground" />
       <div className="grid min-w-0">
         <PopoverClose
           nativeButton={false}
@@ -170,13 +166,11 @@ function ComposerDeviceRow({
         >
           {device.displayName}
         </PopoverClose>
-        {(!desktop || ios) && (
+        {!desktop && (
           <span className="truncate text-xs text-muted-foreground">
-            {ios
-              ? connectionKindLabel(ios.kind)
-              : t(($) => {
-                  return $.remoteDevices.noConnections;
-                })}
+            {t(($) => {
+              return $.remoteDevices.noConnections;
+            })}
           </span>
         )}
       </div>

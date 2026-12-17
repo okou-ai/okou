@@ -5205,7 +5205,6 @@
     "empty": "Belum ada perangkat jarak jauh.",
     "extendAccess": "Perpanjang akses",
     "find": "Cari perangkat",
-    "ios": "iOS",
     "lastSeen": "Terakhir aktif {{time}}",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",

@@ -18838,7 +18838,6 @@ object InputStatusSerializer : KSerializer<InputStatus> {
 @Serializable
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
-    @SerialName("ios") IOS,
 }
 
 @Serializable

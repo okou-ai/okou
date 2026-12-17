@@ -4,7 +4,6 @@ import { artifactAccessRoutes } from "./routes/artifact-access";
 import { larkOfficialReadRoutes } from "./routes/lark-official-read";
 import { larkOfficialEventsRoutes } from "./routes/lark-official-events";
 import { larkOfficialRoutes } from "./routes/lark-official";
-import { phoneUseRoutes } from "./routes/phone-use";
 import { integrationsEmailRoutes } from "./routes/integrations-email";
 import { integrationsEmailUploadCompleteRoutes } from "./routes/integrations-email-upload-complete";
 import { integrationsEmailSessionRoutes } from "./routes/integrations-email-session";
@@ -77,7 +76,6 @@ import { cronCleanupXResourceReadsRoutes } from "./routes/cron-cleanup-x-resourc
 import { cronCompactChatThreadSnapshotsRoutes } from "./routes/cron-compact-chat-thread-snapshots";
 import { cronRunEstimatesRoutes } from "./routes/cron-run-estimates";
 import { cronCompactUsageEventsRoutes } from "./routes/cron-compact-usage-events";
-import { cronPhoneUseCleanupRoutes } from "./routes/cron-phone-use-cleanup";
 import { cronConnectorCatalogRoutes } from "./routes/cron-connector-catalog";
 import { cronConnectorOauthStateCleanupRoutes } from "./routes/cron-connector-oauth-state-cleanup";
 import { cronCleanupSuggestionsRoutes } from "./routes/cron-cleanup-suggestions";
@@ -333,7 +331,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronRefreshCodexTokensRoutes,
   ...cronPruneStoragePresignedUrlsRoutes,
   ...cronPruneMemoryVersionsRoutes,
-  ...cronPhoneUseCleanupRoutes,
   ...cronBrowserReconcileRoutes,
   ...cronSteerRunTimeBudgetRoutes,
   ...cronSyncSkillsRoutes,
@@ -370,7 +367,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...desktopShellAuthorizationRoutes,
   ...computerUseRoutes,
   ...nodeTunnelRoutes,
-  ...phoneUseRoutes,
   ...codexDeviceAuthRoutes,
   ...connectorCatalogRoutes,
   ...connectedConnectorsRoutes,
