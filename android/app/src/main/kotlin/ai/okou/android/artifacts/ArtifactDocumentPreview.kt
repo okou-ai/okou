@@ -55,6 +55,21 @@ internal data class ChatArtifactDocumentActions(
 ) : ArtifactDocumentActions {
     override val restoring: Boolean
         get() = media.restoreKey != null || code.returning != null
+
+    override fun withReplyFallback(
+        requestTitleFocus: () -> Boolean,
+    ): ArtifactDocumentActions =
+        copy(
+            media =
+                media.copy(
+                    restoreReply = {
+                        if (requestTitleFocus()) {
+                            media.restored()
+                            code.returning?.let(code.restored)
+                        }
+                    },
+                ),
+        )
 }
 
 internal data class ArtifactChatSourceRequest(

@@ -58,6 +58,8 @@ data class ArtifactCatalogChange(
 
 interface ArtifactDocumentActions {
     val restoring: Boolean
+
+    fun withReplyFallback(requestTitleFocus: () -> Boolean): ArtifactDocumentActions
 }
 
 interface ArtifactDiagramVisit

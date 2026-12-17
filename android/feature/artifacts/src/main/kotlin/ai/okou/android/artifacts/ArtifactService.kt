@@ -496,7 +496,7 @@ class ArtifactService(
                     is MessageArtifact.HostedSite -> messageSiteInfo(id, artifact)
                 }
             is PreviewTarget.Artifact ->
-                api.artifactDetail(id).toInfo().also {
+                api.artifactDetail(id).toInfo(webOrigin).also {
                     if (it.item.id != id) throw ApiFailure.IncompatibleResponse()
                 }
         }
@@ -1264,7 +1264,7 @@ fun fileArtifactKind(contentType: String, filename: String): ArtifactKind {
     }
 }
 
-private fun ArtifactDetail.toInfo(): ArtifactInfo {
+private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
     fun entry(
         id: String,
         title: String,

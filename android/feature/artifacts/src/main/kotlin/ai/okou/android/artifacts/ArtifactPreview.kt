@@ -330,20 +330,7 @@ fun ArtifactPreview(
             source = source,
             active = active,
             paging = paging,
-            documentActions =
-                documentActions?.copy(
-                    media =
-                        documentActions.media.copy(
-                            restoreReply = {
-                                if (titleFocus.requestFocus()) {
-                                    documentActions.media.restored()
-                                    documentActions.code.returning?.let(
-                                        documentActions.code.restored,
-                                    )
-                                }
-                            },
-                        ),
-                ),
+            documentActions = documentActions?.withReplyFallback { titleFocus.requestFocus() },
             startupLoading = chrome.startupLoading,
             mediaState = mediaState,
             onCopyFeedback = chrome.onFeedback,
