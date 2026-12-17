@@ -76,7 +76,6 @@ data class WorkflowDraftHandoff(
     val workflowId: String?,
     val origin: WorkflowDraftOrigin,
     val useOriginTab: WorkflowTab?,
-    val promoteManageConnectors: Boolean,
     val draftReturn: WorkflowDraftReturn?,
     val outcome: WorkflowDraftOutcome = WorkflowDraftOutcome.Pending,
 )
@@ -159,7 +158,6 @@ class WorkflowModel(
         workflowId: String?,
         origin: WorkflowDraftOrigin,
         useOriginTab: WorkflowTab?,
-        promoteManageConnectors: Boolean,
         draftReturn: WorkflowDraftReturn?,
         prefill: suspend () -> Boolean,
     ): Boolean {
@@ -170,7 +168,6 @@ class WorkflowModel(
                 workflowId,
                 origin,
                 useOriginTab,
-                promoteManageConnectors,
                 draftReturn,
             )
         mutableDraftHandoff.value = request

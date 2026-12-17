@@ -108,42 +108,7 @@ internal abstract class ConnectorModelTestFixture {
     protected suspend fun ConnectorModel.await(predicate: (ConnectorUiState) -> Boolean) =
         withTimeout(10.seconds) { uiState.first(predicate) }
 
-    protected suspend fun ChatConnectorOptions.openOverview(): List<ChatConnectorSummary> {
-        showOverview(opening = true)
-        return withTimeout(10.seconds) {
-            checkNotNull(state.first { it.overview.data != null }.overview.data)
-        }
-    }
-
-    protected suspend fun ChatConnectorOptions.openAccounts(
-        slug: String,
-        accountId: String? = null,
-        requireEnabled: Boolean = false,
-        requireAccounts: Boolean = false,
-    ) = apply {
-        showAccounts(slug, opening = true)
-    }
-        .let {
-            withTimeout(10.seconds) {
-                state.first { ui ->
-                    val detail = ui.details[slug]
-                    val policyReady =
-                        when {
-                            accountId != null && requireEnabled ->
-                                detail?.policies?.data?.get(accountId)?.enabled == true
-                            accountId != null ->
-                                detail?.policies?.data?.containsKey(accountId) == true
-                            else -> detail?.policies?.confirmedAt != null
-                        }
-                    policyReady && (!requireAccounts || detail?.accounts?.data != null)
-                }
-            }
-        }
-
-    protected suspend fun ChatConnectorOptions.overviewAccounts(slug: String) =
-        openOverview().single { it.entry.slug == slug }.accounts
-
-    protected suspend fun ChatConnectorOptions.awaitPolicyFailure() =
+    protected suspend fun ConnectorMemberPolicyStore.awaitPolicyFailure() =
         withTimeout(10.seconds) {
             state
                 .first { it.policyFailures.isNotEmpty() && it.pendingPolicies.isEmpty() }
@@ -546,9 +511,6 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
     fun disconnectingTheLastAccountKeepsTheSelectedService() =
         withModel("slack") { _, model ->
             model.await { it.connected.data?.containsKey("slack") == true }
-            val picker = model.chatOptions
-            picker.openOverview()
-            picker.openAccounts("slack")
             model.prepareDisconnect(CONNECTOR_SLACK_ACCOUNT)
             model.await { it.impact?.read?.data != null }
 
@@ -558,105 +520,28 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             assertEquals("slack", disconnected.detail.data?.entry?.slug)
             assertEquals(emptyList<ConnectorSavedAccount>(), disconnected.accountsFor("slack"))
             assertFalse(requireNotNull(disconnected.connected.data).containsKey("slack"))
-            assertTrue(picker.openOverview().none { it.entry.slug == "slack" })
-            assertNull(picker.state.value.details["slack"])
         }
 
     @Test
-    fun aMissingAccountOnDirectoryRenameIsRemovedFromThePicker() =
+    fun policyReceiptsUpdateDirectoryOptimisticallyAndConfirm() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            val picker = model.chatOptions
-            val id = CONNECTOR_CALENDAR_PRIMARY
-            picker.openOverview()
-            picker.openAccounts(CONNECTOR_CALENDAR, accountId = id)
-
-            fixture.removeAccount(id)
-            model.rename(id, "Meeting calendar")
-            model.awaitProblem(ConnectorProblem.Failed)
-            model.setOpen(false)
-
-            assertEquals(
-                listOf(CONNECTOR_CALENDAR_SECONDARY),
-                picker.overviewAccounts(CONNECTOR_CALENDAR).map { it.connectionId },
-            )
-            val detail =
-                picker
-                    .openAccounts(CONNECTOR_CALENDAR, requireAccounts = true)
-                    .details
-                    .getValue(CONNECTOR_CALENDAR)
-            assertEquals(listOf(CONNECTOR_CALENDAR_SECONDARY), detail.accounts.data?.map { it.id })
-            assertEquals(setOf(CONNECTOR_CALENDAR_SECONDARY), detail.policies.data?.keys)
-        }
-
-    @Test
-    fun directoryAccountDenialClearsThePickersCachedAccountsAndPolicies() =
-        withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            val picker = model.chatOptions
-            picker.openOverview()
-            picker.openAccounts(CONNECTOR_CALENDAR)
-
-            fixture.denyAccountReads = true
-            model.pauseAndResume()
-            model.await { it.accounts.failure == ConnectorReadFailure.Unavailable }
-            model.setOpen(false)
-            picker.openOverview()
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            assertNull(picker.state.value.details[CONNECTOR_CALENDAR]?.accounts?.data)
-            assertNull(picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data)
-            val denied =
-                withTimeout(10.seconds) {
-                    picker.state.first {
-                        it.details[CONNECTOR_CALENDAR]?.accounts?.failure ==
-                            ConnectorReadFailure.Unavailable
-                    }
-                }
-            assertNull(denied.details[CONNECTOR_CALENDAR]?.policies?.data)
-        }
-
-    @Test
-    fun policyReceiptsUpdateBothTheDirectoryAndThePicker() =
-        withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            val picker = model.chatOptions
+            val policies = model.memberPolicies
             val id = CONNECTOR_CALENDAR_PRIMARY
             fun directoryPolicy() = model.uiState.value.account(CONNECTOR_CALENDAR, id).policy
-            fun pickerPolicy() =
-                picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)
             fun displayedDirectoryEnabled() =
-                picker.state.value
+                policies.state.value
                     .displayedPolicy(CONNECTOR_CALENDAR, id, directoryPolicy())
                     ?.enabled
-
-            picker.openOverview()
-            picker.openAccounts(CONNECTOR_CALENDAR, accountId = id, requireEnabled = true)
 
             withLatch({ fixture.policyWriteReplyGate = it }) {
                 model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
                 assertNull(model.uiState.value.action)
                 assertTrue(model.uiState.value.canChangeAccounts)
                 assertEquals(false, displayedDirectoryEnabled())
-                assertEquals(
-                    false,
-                    picker.state.value
-                        .displayedPolicy(CONNECTOR_CALENDAR, id, pickerPolicy())
-                        ?.enabled,
-                )
             }
             fixture.policyWriteReplyGate = null
             model.await { it.account(CONNECTOR_CALENDAR, id).policy?.enabled == false }
-            assertEquals(false, pickerPolicy()?.enabled)
-
-            model.setOpen(false)
-            withLatch({ fixture.policyWriteReplyGate = it }) {
-                picker.savePolicy(
-                    "draft",
-                    CONNECTOR_CALENDAR,
-                    id,
-                    ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS,
-                )
-                assertEquals(true, displayedDirectoryEnabled())
-            }
-            model.await { it.account(CONNECTOR_CALENDAR, id).policy?.enabled == true }
-            assertEquals(true, pickerPolicy()?.enabled)
+            assertEquals(false, displayedDirectoryEnabled())
         }
 
     @Test
@@ -665,14 +550,11 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             val id = CONNECTOR_CALENDAR_PRIMARY
             fixture.rejectPolicyWrite = 403
             model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
-            val forbidden = model.chatOptions.awaitPolicyFailure()
-            assertEquals(
-                ConnectorPolicyOrigin.Directory(CONNECTOR_CALENDAR),
-                forbidden.value.origin,
-            )
+            val forbidden = model.memberPolicies.awaitPolicyFailure()
+            assertEquals(CONNECTOR_CALENDAR, forbidden.value.slug)
             assertNull(model.uiState.value.action)
             assertNull(model.uiState.value.account(CONNECTOR_CALENDAR, id).policy)
-            model.chatOptions.dismissPolicyFailure(forbidden)
+            model.memberPolicies.dismissPolicyFailure(forbidden)
 
             fixture.rejectPolicyWrite = null
             model.pauseAndResume()
@@ -680,8 +562,8 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
 
             fixture.removeAccount(id)
             model.setMemberPolicy(id, ConnectorAccountPolicyRequestPolicy.DENY)
-            val missing = model.chatOptions.awaitPolicyFailure()
-            assertEquals(ConnectorPolicyOrigin.Directory(CONNECTOR_CALENDAR), missing.value.origin)
+            val missing = model.memberPolicies.awaitPolicyFailure()
+            assertEquals(CONNECTOR_CALENDAR, missing.value.slug)
             model.await { it.accountsFor(CONNECTOR_CALENDAR).none { account -> account.id == id } }
         }
 
@@ -696,9 +578,9 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 model.select(null)
             }
             withTimeout(10.seconds) {
-                model.chatOptions.state.first { it.pendingPolicies.isEmpty() }
+                model.memberPolicies.state.first { it.pendingPolicies.isEmpty() }
             }
-            assertTrue(model.chatOptions.state.value.policyFailures.isEmpty())
+            assertTrue(model.memberPolicies.state.value.policyFailures.isEmpty())
         }
 
     @Test
@@ -1135,22 +1017,11 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
     @Test
     fun anUnsentRenameRemainsEditableAndRefreshingDoesNotSendIt() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            val picker = model.chatOptions
-            picker.openOverview()
-            val warm = picker.openAccounts(CONNECTOR_CALENDAR)
-
             fixture.rejectConnection = true
             model.rename(CONNECTOR_CALENDAR_PRIMARY, "Meeting calendar")
             val failed = model.awaitProblem(ConnectorProblem.Network)
             assertTrue(failed.canChangeAccounts)
             assertEquals(0, fixture.renameRequests.get())
-            picker.showOverview(opening = true)
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            assertEquals(warm.overview.data, picker.state.value.overview.data)
-            assertEquals(
-                warm.details[CONNECTOR_CALENDAR],
-                picker.state.value.details[CONNECTOR_CALENDAR],
-            )
 
             fixture.rejectConnection = false
             model.resume()
@@ -1169,10 +1040,6 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             fixture,
             model ->
             model.await { it.connected.isConfirmed }
-            val picker = model.chatOptions
-            assertTrue(
-                picker.openOverview().none { it.entry.slug == CONNECTOR_MANUAL_EXAMPLE },
-            )
             fixture.overviewReplyGate = overviewReply
             fixture.manualReplyGate = manualReply
             try {
@@ -1204,10 +1071,6 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             val account = confirmed.accountsFor(CONNECTOR_MANUAL_EXAMPLE).single()
             assertEquals(account.id, confirmed.action?.target?.connectionId)
             assertEquals(ConnectorAccountStatus.Connected, account.status)
-            assertEquals(
-                account.id,
-                picker.overviewAccounts(CONNECTOR_MANUAL_EXAMPLE).single().connectionId,
-            )
         }
     }
 
@@ -1241,14 +1104,6 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
     @Test
     fun aDelayedRenameUsesNormalSyncAfterFailure() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            val picker = model.chatOptions
-            suspend fun primaryOverviewName() =
-                picker
-                    .overviewAccounts(CONNECTOR_CALENDAR)
-                    .single { it.connectionId == CONNECTOR_CALENDAR_PRIMARY }
-                    .displayName
-
-            assertTrue(primaryOverviewName() != "Meeting calendar")
             val initialReads = fixture.scopedAccountReads()
             val initial = model.uiState.value.accounts.data
             fixture.deferRenameCommit = true
@@ -1270,19 +1125,12 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             }
             assertEquals(ConnectorProblem.Failed, refreshed.action?.problem)
             assertNull(refreshed.action?.result)
-            assertEquals("Meeting calendar", primaryOverviewName())
             assertEquals(1, fixture.renameRequests.get())
         }
 
     @Test
     fun aLostDisconnectResponseKeepsTheAccountUntilNormalSync() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            val picker = model.chatOptions
-            assertTrue(
-                picker.overviewAccounts(CONNECTOR_CALENDAR).any {
-                    it.connectionId == CONNECTOR_CALENDAR_PRIMARY
-                },
-            )
             val initialReads = fixture.scopedAccountReads()
             fixture.loseDisconnectReply = true
             model.prepareDisconnect(CONNECTOR_CALENDAR_PRIMARY)
@@ -1302,10 +1150,6 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             }
             assertNull(refreshed.action?.result)
             assertEquals(CONNECTOR_CALENDAR, refreshed.slug)
-            assertEquals(
-                listOf(CONNECTOR_CALENDAR_SECONDARY),
-                picker.overviewAccounts(CONNECTOR_CALENDAR).map { it.connectionId },
-            )
             assertEquals(1, fixture.disconnectRequests.get())
         }
 

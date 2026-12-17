@@ -241,17 +241,13 @@ class ConnectorModel(
     var renameEditor by mutableStateOf<ConnectorRenameEditor?>(null)
         private set
 
-    val chatOptions =
-        ChatConnectorOptions(
+    val memberPolicies =
+        ConnectorMemberPolicyStore(
             service,
             viewModelScope,
             authorized,
-            snapshotClock,
-            onOverviewAccessLost = ::evictOverviewAccounts,
-            onServiceAccountsAccessLost = ::evictServiceAccounts,
-            onServicePoliciesAccessLost = ::evictServicePolicies,
             onUnauthenticated = { callerJob ->
-                evictConnectorSnapshots(callerJob, evictChatOptions = false)
+                evictConnectorSnapshots(callerJob, evictPolicies = false)
             },
             onPolicySaved = { slug, id, saved ->
                 replaceAccount(ConnectorAccountTarget(slug, id), id) { it.copy(policy = saved) }
@@ -269,13 +265,7 @@ class ConnectorModel(
                 }
             },
             onPolicyInvalidated = ::invalidateAccountPolicy,
-            canReportPolicyFailure = { origin ->
-                when (origin) {
-                    is ConnectorPolicyOrigin.Directory ->
-                        open && mutableState.value.slug == origin.slug
-                    is ConnectorPolicyOrigin.Composer -> true
-                }
-            },
+            canReportPolicyFailure = { slug -> open && mutableState.value.slug == slug },
             onError = { error ->
                 notifySessionFailure(error)
                 clearActionIfUnauthorized()
@@ -373,7 +363,7 @@ class ConnectorModel(
             hidePermissions(discardDraft = false)
             clearImpact()
             pauseReads()
-            chatOptions.dismissPolicyFailures { it.origin is ConnectorPolicyOrigin.Directory }
+            memberPolicies.dismissPolicyFailures { true }
         }
     }
 
@@ -473,7 +463,7 @@ class ConnectorModel(
                         val unavailable = read.failure == ConnectorReadFailure.Unavailable
                         if (unavailable) {
                             inspectionJob?.cancel()
-                            chatOptions.discardOverviewAccess()
+                            memberPolicies.clearAll()
                             clearRecentServiceAccounts()
                         }
                         mutableState.update { state ->
@@ -591,9 +581,7 @@ class ConnectorModel(
             return
         }
         renameEditor = null
-        chatOptions.dismissPolicyFailures {
-            it.origin is ConnectorPolicyOrigin.Directory && it.origin.slug != slug
-        }
+        memberPolicies.dismissPolicyFailures { it.slug != slug }
         previous.slug?.let { previousSlug ->
             val writingPrevious = permissionWriteJobs[previousSlug]?.isActive == true
             val snapshot =
@@ -714,14 +702,14 @@ class ConnectorModel(
             return service.accounts(slug) {
                 if (authorized()) {
                     evictServicePolicies(slug, callerJob)
-                    chatOptions.discardServicePolicies(slug)
+                    memberPolicies.cancelService(slug)
                 }
             }
         } catch (error: ApiFailure.Http) {
             currentCoroutineContext().ensureActive()
             if (error.status in 403..404 && authorized()) {
                 evictServiceAccounts(slug, callerJob)
-                chatOptions.discardServiceAccounts(slug)
+                memberPolicies.cancelService(slug)
             }
             throw error
         }
@@ -941,8 +929,7 @@ class ConnectorModel(
             accountsJob = null
         }
         publishAccounts(slug, emptyList(), callerJob)
-        chatOptions.discardServiceAccounts(slug)
-        chatOptions.invalidate(slug)
+        memberPolicies.cancelService(slug)
     }
 
     private fun syncPermissionAccountAccess(callerJob: Job? = null) {
@@ -1237,8 +1224,8 @@ class ConnectorModel(
         if (!canStart()) return
         val account = mutableState.value.accountsFor(target.slug).find { it.id == id } ?: return
         val key = ConnectorAccountKey(target.slug, id)
-        if (account.policy == null && key !in chatOptions.state.value.pendingPolicies) return
-        chatOptions.saveDirectoryPolicy(target.slug, id, choice, account.policy)
+        if (account.policy == null && key !in memberPolicies.state.value.pendingPolicies) return
+        memberPolicies.savePolicy(target.slug, id, choice, account.policy)
     }
 
     fun disconnect(id: String) {
@@ -1263,9 +1250,9 @@ class ConnectorModel(
             } catch (error: ApiFailure) {
                 when {
                     error is ApiFailure.Http && error.status == 404 ->
-                        chatOptions.invalidate(target.slug, target.connectionId)
+                        target.connectionId?.let { memberPolicies.cancelAccount(target.slug, it) }
                     error.hasUncertainResponse() && !error.connectionFailed() ->
-                        invalidatePicker(target, result)
+                        cancelPendingPolicy(target, result)
                 }
                 throw error
             }
@@ -1872,7 +1859,9 @@ class ConnectorModel(
                     // The user can inspect the saved accounts after closing the form.
                     // A read started before the attempt cannot establish that list.
                     invalidateConnectionReads()
-                    chatOptions.invalidate(action.target.slug, action.target.connectionId)
+                    action.target.connectionId?.let {
+                        memberPolicies.cancelAccount(action.target.slug, it)
+                    }
                     mutableState.update { state ->
                         if (state.slug != action.target.slug) state
                         else
@@ -1939,7 +1928,7 @@ class ConnectorModel(
         authorizationDeadline = null
         verificationFailures = 0
         verificationNotBefore = null
-        invalidatePicker(target, result)
+        cancelPendingPolicy(target, result)
         mutableState.update { it.copy(action = ConnectorAction(target, result = result)) }
         if (result == ConnectorResult.Authorized || result == ConnectorResult.Disconnected) {
             onAccountChanged?.invoke(target.slug, target.connectionId)
@@ -1948,7 +1937,7 @@ class ConnectorModel(
 
     fun invalidateExternalChange(slug: String, connectionId: String?) {
         if (!authorized()) return
-        chatOptions.invalidate(slug, connectionId)
+        connectionId?.let { memberPolicies.cancelAccount(slug, it) }
         recentServices.remove(slug)
         invalidateReceiptAccountRead(slug)
         connectedJob?.cancel()
@@ -1974,12 +1963,12 @@ class ConnectorModel(
         }
     }
 
-    private fun invalidatePicker(target: ConnectorAccountTarget, result: ConnectorResult) {
+    private fun cancelPendingPolicy(target: ConnectorAccountTarget, result: ConnectorResult) {
         val changedConnection =
             target.connectionId.takeIf {
                 result == ConnectorResult.Authorized || result == ConnectorResult.Disconnected
-            }
-        chatOptions.invalidate(target.slug, changedConnection)
+            } ?: return
+        memberPolicies.cancelAccount(target.slug, changedConnection)
     }
 
     private fun updateAction(update: (ConnectorAction) -> ConnectorAction) {
@@ -2001,25 +1990,6 @@ class ConnectorModel(
                 )
                 ?.let { TimedMemorySnapshot(cleared, it) }
         }
-    }
-
-    private fun evictOverviewAccounts() {
-        connectedJob?.cancel()
-        connectedJob = null
-        inspectionJob?.cancel()
-        inspectionJob = null
-        clearRecentServiceAccounts()
-        mutableState.update { state ->
-            state.copy(
-                connected =
-                    ConnectorRead(
-                        failure = ConnectorReadFailure.Unavailable,
-                        confirmedAt = snapshotClock.markNow(),
-                    ),
-                cachedAccounts = null,
-            )
-        }
-        syncPermissionAccountAccess()
     }
 
     private fun evictServiceAccounts(slug: String, callerJob: Job? = null) {
@@ -2189,7 +2159,7 @@ class ConnectorModel(
         verificationJob = cancelOther(verificationJob)
     }
 
-    private fun evictConnectorSnapshots(callerJob: Job? = null, evictChatOptions: Boolean = true) {
+    private fun evictConnectorSnapshots(callerJob: Job? = null, evictPolicies: Boolean = true) {
         renameEditor = null
         permissionsRequested = false
         permissionGrantsInvalidated = false
@@ -2203,7 +2173,7 @@ class ConnectorModel(
         }
         recentMatches.clear()
         recentServices.clear()
-        if (evictChatOptions) chatOptions.evictCachedSnapshots(callerJob)
+        if (evictPolicies) memberPolicies.clearAll(callerJob)
         mutableState.update { state ->
             fun <T> ConnectorRead<T>.evicted(job: Job?) =
                 ConnectorRead<T>(

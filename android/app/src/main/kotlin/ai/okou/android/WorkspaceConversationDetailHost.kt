@@ -40,7 +40,6 @@ import ai.okou.android.chat.chatModelSelector
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationQueueCount
-import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
@@ -1317,21 +1316,6 @@ private fun WorkspaceConversationBottomBar(
                     sendAvailable =
                         frame.workspaceReady && (pageDraft != null || confirmedTarget != null),
                     workspacePreparing = !frame.workspaceReady,
-                    connectorOptions = frame.composerConnectorOptions,
-                    manageConnectors = { actions.manageChatConnectors(composerTarget, it) },
-                    openConnectorPermissions = { slug ->
-                        actions.manageChatConnectors(
-                            composerTarget,
-                            ConnectorAccountTarget(slug, null),
-                            openPermissions = true,
-                        )
-                    },
-                    restoreConnectorPermissionFocus =
-                        if (
-                            currentMain && frame.connectorPermissionsReturnKey == composerTarget.key
-                        ) {
-                            { state.connectorPermissionsReturnKey = null }
-                        } else null,
                     defaultModel =
                         models.defaultModel.takeIf { pageDraft != null || confirmedTarget != null },
                     modelPicker = detailBarMetrics.modelPicker.takeIf { currentMain },
@@ -1346,7 +1330,6 @@ private fun WorkspaceConversationBottomBar(
                                             (chatTarget?.id ?: session.provisionalId))
                         },
                     onOptionsFeedbackInOverlay = { chrome.conversationFeedbackInOptions = it },
-                    onConnectorFeedbackInSheet = { chrome.connectorSheetVisible = it },
                     attachmentPicker = frame.attachmentPicker,
                     openUploadedAttachment = frame.openComposerAttachment,
                     attachmentImages = models.chatArtifacts?.inlineImages,

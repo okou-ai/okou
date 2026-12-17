@@ -219,8 +219,7 @@ group by `ListItemDefaults.SegmentedGap` (2dp), use
 corners, 4dp `CornerExtraSmall` inner corners, 16dp selected/pressed/focused,
 and 12dp hovered), and use `SurfaceContainerLow` for resting and disabled row
 containers (see [color exceptions](#color-exceptions)). Keep rows hosted inside
-a `SurfaceContainerLow` modal sheet (such as [connectors in
-chat](../features/connectors.md#connectors-in-chat)) as flat transparent
+a `SurfaceContainerLow` modal sheet as flat transparent
 `ListItem` rows.
 
 ### Workspace search directory entries

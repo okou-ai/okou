@@ -79,8 +79,6 @@ fun ConnectorDetails(
     announcements: PaneReadAnnouncements,
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
-    initialAccountId: String? = null,
-    onCloseInitialAccount: () -> Unit = {},
     scroll: ScrollState = rememberScrollState(),
     permissionsFocus: FocusRequester = remember { FocusRequester() },
     onOpenPermissions: () -> Unit = {},
@@ -122,15 +120,11 @@ fun ConnectorDetails(
     val accounts = accountContent.orEmpty()
     val hasAccountContent = accountContent != null
     val showsAddAccount = hasAccountContent && detail?.methods?.isNotEmpty() == true
-    val optionsState by model.chatOptions.state.collectAsStateWithLifecycle()
-    val policyFailure =
-        optionsState.policyFailures.firstOrNull {
-            val origin = it.value.origin
-            origin is ConnectorPolicyOrigin.Directory && origin.slug == state.slug
-        }
+    val policyState by model.memberPolicies.state.collectAsStateWithLifecycle()
+    val policyFailure = policyState.policyFailures.firstOrNull { it.value.slug == state.slug }
     val policyFailureErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> =
         { snackbar ->
-            val shown = rememberShownPolicyFailures(model.chatOptions::dismissPolicyFailure)
+            val shown = rememberShownPolicyFailures(model.memberPolicies::dismissPolicyFailure)
             listOf(connectorPolicyFailureError(policyFailure, snackbar, shown))
         }
     val renameEditor = model.renameEditor?.takeIf { it.target.slug == state.slug }
@@ -138,10 +132,6 @@ fun ConnectorDetails(
         mutableStateOf(if (renameEditor != null) ConnectorPanel.Account else null)
     }
     var accountId by remember { mutableStateOf(renameEditor?.accountId) }
-    var resolvingInitialAccount by
-        remember(initialAccountId) {
-            mutableStateOf(initialAccountId != null && renameEditor == null)
-        }
     var restoreAccountFocus by remember { mutableStateOf(false) }
     var restoreActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
     val accountFocus = remember { FocusRequester() }
@@ -152,7 +142,7 @@ fun ConnectorDetails(
     val account = accounts.find { it.id == accountId }
     val displayedAccount = account?.let { saved ->
         val slug = state.slug ?: return@let saved
-        saved.copy(policy = optionsState.displayedPolicy(slug, saved.id, saved.policy))
+        saved.copy(policy = policyState.displayedPolicy(slug, saved.id, saved.policy))
     }
     val disconnectImpact = state.impact?.takeIf { it.accountId == accountId }
     val action = state.action?.takeIf { it.target.slug == state.slug }
@@ -161,29 +151,11 @@ fun ConnectorDetails(
     val color = MaterialTheme.colorScheme
     val unnamedAccount = stringResource(R.string.connector_account)
 
-    LaunchedEffect(initialAccountId, state.accounts.isConfirmed) {
-        if (resolvingInitialAccount && state.accounts.isConfirmed) {
-            resolvingInitialAccount = false
-            if (accounts.any { it.id == initialAccountId }) {
-                accountId = initialAccountId
-                panel = ConnectorPanel.Account
-            }
-        }
-    }
-
     fun dismissPanel() {
         if (busy) return
         val previous = panel
         if (disconnectImpact != null) model.clearImpact()
         model.dismissAction()
-        if (
-            previous == ConnectorPanel.Account &&
-                initialAccountId != null &&
-                account?.id == initialAccountId
-        ) {
-            onCloseInitialAccount()
-            return
-        }
         panel =
             if (previous == ConnectorPanel.Authorize && account != null) ConnectorPanel.Account
             else null
@@ -461,9 +433,6 @@ fun ConnectorDetails(
                             animateSize = true,
                             fullScreenInShortWindow = true,
                             dismissible = !busy,
-                            onBack =
-                                if (displayedAccount.id == initialAccountId) ::dismissPanel
-                                else null,
                             feedback =
                                 if (confirmingDisconnect) null
                                 else

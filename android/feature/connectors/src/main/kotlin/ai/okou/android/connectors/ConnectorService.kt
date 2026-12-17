@@ -324,24 +324,6 @@ class ConnectorService(private val api: ApiClient) {
             }
             .toMap()
 
-    internal suspend fun chatOverview(): List<ChatConnectorSummary> =
-        api.read { memberConnectorOverview(it) }
-            .mapNotNull { entry ->
-                val target = entry.target as? ConnectorOverviewItemTargetVariant1
-                if (target == null || entry.accounts.isEmpty()) null
-                else
-                    ChatConnectorSummary(
-                        entry.directoryEntry(target.connectorSlug),
-                        entry.accounts,
-                        entry.hasPermissions,
-                    )
-            }
-
-    internal suspend fun chatAccounts(summary: ChatConnectorSummary): List<ConnectorSavedAccount> {
-        val ids = summary.accounts.mapTo(mutableSetOf()) { it.connectionId }
-        return accounts(summary.entry.slug, emptyMap()).filter { it.id in ids }
-    }
-
     suspend fun inspect(
         connected: Map<String, ConnectedService>,
     ): Map<String, ConnectorAccountStatus> {

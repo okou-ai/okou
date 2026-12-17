@@ -459,17 +459,14 @@ The 250ms transition uses the [shared motion curves](../shared/components.md#mot
 While the search body exits, retain its query and selected category. Disable
 interaction, accessibility and feedback in the outgoing pane as soon as the
 destination changes. Return Home at its retained list position and restore
-keyboard focus where applicable. On a phone, entering search from a
-conversation's connector controls or returning from a search destination
-shows search directly whenever the list pane was absent. In two panes, keep
+keyboard focus where applicable. On a phone, returning from a search
+destination shows search directly whenever the list pane was absent. In two panes, keep
 the motion inside the start pane. Mirror the geometry in RTL, reverse from
 the visible state on interruption, and settle immediately at zero animation
 scale.
 
 Opening from the Home search pill starts on `All` with input focus and the IME
-open; opening from contextual
-`Manage connectors` starts on `Connectors` with input unfocused and the IME
-hidden. Update the input placeholder to match the selected category (`Search
+open. Update the input placeholder to match the selected category (`Search
 workspace`, `Search chats`, `Search messages`, `Search artifacts`, `Search
 workflows`, `Search connectors`). Clearing text keeps the active category, its
 secondary filter, and input focus.
@@ -575,8 +572,7 @@ On phone, opening a chat, message, workflow detail, connector detail, or
 artifact preview pushes that destination full screen, and Back returns to the
 omnibox hub with its query, category, secondary filter, scroll position, and
 available row focus intact. Android Back first closes IME; toolbar Back exits
-the hub to the originating workspace list (or originating `Chat Options` sheet
-when entered from `Manage connectors`) and restores entry focus. On wide
+the hub to the originating workspace list and restores entry focus. On wide
 windows, direct chat and new draft open in the detail pane while the start pane
 keeps the omnibox hub or returns to the list according to the active route;
 selecting a workflow, connector, or artifact keeps the omnibox hub in the start
@@ -588,11 +584,9 @@ System Back from a selected workflow, connector, or artifact closes its detail
 and restores focus to the opening row when available, on phones and wide
 windows. A workflow opened from a conversation or its Resources returns to
 that source even when the hub is open. Returning from a source chat first
-restores the artifact preview. From that chat, `Manage connectors` starts a
-separate browse visit on `Connectors`. Back restores the originating `Chat
-Options` sheet and preserves the original artifact and its directory state.
-Starting a workflow draft from the source chat also preserves that browse
-visit. Opening workspace search from the draft starts a separate visit.
+restores the artifact preview. Starting a workflow draft from the source chat
+also preserves that browse visit. Opening workspace search from the draft
+starts a separate visit.
 Returning through the workflow restores the original artifact and query.
 Opening a new artifact's source chat keeps the new visit and its Back route.
 
@@ -792,8 +786,8 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   the outgoing content, Home list position, and focus. Interrupt opening with
   Back, repeat in RTL and at zero animation scale, and verify that exiting
   content cannot receive additional interaction or claim feedback. On a
-  phone, enter Manage connectors from a conversation and return to search
-  from a detail; both show the search toolbar at its expanded width on entry.
+  phone, return to search from a detail and verify the search toolbar appears
+  at its expanded width on entry.
 - Search with local and remote results across all five result domains, a
   failed group, blank-query local-only `All`, and no results. Switch across all
   six omnibox categories, exercise IME dismissal on non-`Messages` chip taps,

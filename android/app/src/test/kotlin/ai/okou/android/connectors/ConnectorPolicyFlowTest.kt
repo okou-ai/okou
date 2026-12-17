@@ -186,7 +186,7 @@ class ConnectorPolicyFlowTest {
                 firstGate.countDown()
             }
             compose.waitUntil(10_000) {
-                compose.runOnIdle { model.chatOptions.state.value.pendingPolicies.isEmpty() }
+                compose.runOnIdle { model.memberPolicies.state.value.pendingPolicies.isEmpty() }
             }
             assertEquals(
                 listOf(

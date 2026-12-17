@@ -5,6 +5,7 @@ import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Clock
@@ -12,7 +13,6 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
-import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,9 +42,10 @@ class ConnectorPolicySaveTest {
             object : Clock {
                 override fun now(): Instant = fixedNow
             }
-        withOptions(wallClock = wallClock, onError = { throw AssertionError(it) }) {
+        withStore(wallClock = wallClock, onError = { throw AssertionError(it) }) {
             fixture,
-            options ->
+            store,
+            saved ->
             val gate = CountDownLatch(1)
             fixture.policyWriteHandler = { id, choice ->
                 assertEquals(CONNECTOR_CALENDAR_PRIMARY, id)
@@ -58,14 +59,12 @@ class ConnectorPolicySaveTest {
             }
             fixture.policyWriteReplyGate = gate
             try {
-                val confirmed =
-                    options.openAndLoadCalendar().policies.data?.get(CONNECTOR_CALENDAR_PRIMARY)
-                options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_1H)
+                store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_1H)
                 val optimistic =
-                    options.state.value.displayedPolicy(
+                    store.state.value.displayedPolicy(
                         CONNECTOR_CALENDAR,
                         CONNECTOR_CALENDAR_PRIMARY,
-                        confirmed,
+                        allowedPolicy,
                     )
                 assertEquals(
                     ConnectorMemberPolicy(
@@ -89,8 +88,8 @@ class ConnectorPolicySaveTest {
             } finally {
                 gate.countDown()
             }
-            options.awaitPendingCleared(primaryKey)
-            val confirmedAfter = options.calendarPolicy()
+            store.awaitPendingCleared(primaryKey)
+            val confirmedAfter = saved[primaryKey]
             assertEquals(serverExpiresAt, confirmedAfter?.expiresAt)
             assertNotEquals(fixedNow + 1.hours, confirmedAfter?.expiresAt)
         }
@@ -98,7 +97,7 @@ class ConnectorPolicySaveTest {
 
     @Test
     fun consecutiveSameAccountSelectionsCoalesceAndSkipIntermediateWrites() =
-        withOptions(onError = { throw AssertionError(it) }) { fixture, options ->
+        withStore(onError = { throw AssertionError(it) }) { fixture, store, saved ->
             val firstStarted = CountDownLatch(1)
             val firstGate = CountDownLatch(1)
             fixture.onPolicyWriteReply = {
@@ -106,22 +105,21 @@ class ConnectorPolicySaveTest {
                 firstGate.await()
             }
             try {
-                options.openAndLoadCalendar()
-                options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
+                store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
                 firstStarted.awaitAssert()
 
                 // Queue two newer choices while DENY is in flight; ALLOW_1H must be coalesced away.
-                options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_1H)
-                options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_7D)
+                store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_1H)
+                store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_7D)
                 assertEquals(
                     ConnectorAccountPolicyRequestPolicy.ALLOW_7D,
-                    options.state.value.pendingPolicies[primaryKey]?.choice,
+                    store.state.value.pendingPolicies[primaryKey]?.choice,
                 )
                 fixture.onPolicyWriteReply = null
             } finally {
                 firstGate.countDown()
             }
-            options.awaitPendingCleared(primaryKey)
+            store.awaitPendingCleared(primaryKey)
             assertEquals(
                 listOf(
                     CONNECTOR_CALENDAR_PRIMARY to "deny",
@@ -129,13 +127,13 @@ class ConnectorPolicySaveTest {
                 ),
                 fixture.policyWriteChoices.toList(),
             )
-            assertTrue(options.state.value.policyFailures.isEmpty())
-            assertTrue(options.calendarPolicy()?.expiresAt != null)
+            assertTrue(store.state.value.policyFailures.isEmpty())
+            assertTrue(saved[primaryKey]?.expiresAt != null)
         }
 
     @Test
     fun revertingAfterAnUncertainWriteStillSubmitsFollowUpToConverge() =
-        withOptions { fixture, options ->
+        withStore { fixture, store, saved ->
             val firstStarted = CountDownLatch(1)
             val firstGate = CountDownLatch(1)
             fixture.losePolicyReply = true
@@ -144,18 +142,17 @@ class ConnectorPolicySaveTest {
                 firstGate.await()
             }
             try {
-                options.openAndLoadCalendar()
-                options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
+                store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
                 firstStarted.awaitAssert()
 
                 // User reverts back to ALLOW_ALWAYS while DENY gets a 503 after committing.
-                options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS)
+                store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS)
                 fixture.losePolicyReply = false
                 fixture.onPolicyWriteReply = null
             } finally {
                 firstGate.countDown()
             }
-            options.awaitPendingCleared(primaryKey)
+            store.awaitPendingCleared(primaryKey)
             assertEquals(
                 listOf(
                     CONNECTOR_CALENDAR_PRIMARY to "deny",
@@ -163,13 +160,13 @@ class ConnectorPolicySaveTest {
                 ),
                 fixture.policyWriteChoices.toList(),
             )
-            assertTrue(options.state.value.policyFailures.isEmpty())
-            assertEquals(true, options.calendarPolicy()?.enabled)
+            assertTrue(store.state.value.policyFailures.isEmpty())
+            assertEquals(true, saved[primaryKey]?.enabled)
         }
 
     @Test
     fun distinctAccountsSaveConcurrentlyWithoutBlockingEachOther() =
-        withOptions(onError = { throw AssertionError(it) }) { fixture, options ->
+        withStore(onError = { throw AssertionError(it) }) { fixture, store, saved ->
             fixture.connectCalendarSecondary()
             val primaryStarted = CountDownLatch(1)
             val primaryGate = CountDownLatch(1)
@@ -180,115 +177,54 @@ class ConnectorPolicySaveTest {
                 }
             }
             try {
-                options.openAndLoadCalendar()
-                options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
+                store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
                 primaryStarted.awaitAssert()
 
                 // Secondary account finishes while primary is still blocked in flight.
-                options.saveCalendarPolicy(
+                store.saveCalendarPolicy(
                     ConnectorAccountPolicyRequestPolicy.DENY,
                     connectionId = CONNECTOR_CALENDAR_SECONDARY,
                 )
-                options.awaitPendingCleared(secondaryKey)
-                assertTrue(primaryKey in options.state.value.pendingPolicies)
-                assertEquals(false, options.calendarPolicy(CONNECTOR_CALENDAR_SECONDARY)?.enabled)
+                store.awaitPendingCleared(secondaryKey)
+                assertTrue(primaryKey in store.state.value.pendingPolicies)
+                assertEquals(false, saved[secondaryKey]?.enabled)
             } finally {
                 primaryGate.countDown()
             }
-            options.awaitPendingCleared(primaryKey)
+            store.awaitPendingCleared(primaryKey)
         }
 
     @Test
     fun repeatedCurrentPermanentSelectionIsANoOp() =
-        withOptions(onError = { throw AssertionError(it) }) { fixture, options ->
-            options.openAndLoadCalendar()
-            options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS)
-            assertTrue(options.state.value.pendingPolicies.isEmpty())
+        withStore(onError = { throw AssertionError(it) }) { fixture, store, _ ->
+            store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS)
+            assertTrue(store.state.value.pendingPolicies.isEmpty())
             assertTrue(fixture.policyWriteChoices.isEmpty())
         }
 
     @Test
-    fun handingOffComposerOriginRoutesPendingAndQueuedFailuresToCreatedChat() =
-        withOptions { fixture, options ->
-            val gate = CountDownLatch(1)
-            fixture.rejectPolicyWrite = 400
-            fixture.policyWriteReplyGate = gate
-            val createdKey = "thread:t-created"
-            try {
-                options.openAndLoadCalendar()
-                options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
-                fixture.policyWriteReplyStarted.awaitAssert()
-                options.handOffPolicyOrigin("draft", createdKey)
-                assertEquals(
-                    ConnectorPolicyOrigin.Composer(createdKey),
-                    options.state.value.pendingPolicies[primaryKey]?.origin,
-                )
-            } finally {
-                gate.countDown()
-            }
-            val failure = options.awaitSingleFailure(primaryKey)
-            assertEquals(ConnectorPolicyOrigin.Composer(createdKey), failure.value.origin)
-            options.handOffPolicyOrigin(createdKey, "thread:t-next")
-            val moved = options.state.value.policyFailures.single()
-            assertEquals(ConnectorPolicyOrigin.Composer("thread:t-next"), moved.value.origin)
-        }
-
-    @Test
-    fun reselectingPendingChoiceFromAnotherSurfaceUpdatesFailureOriginWithoutDuplicateRequest() =
-        withOptions { fixture, options ->
-            val gate = CountDownLatch(1)
-            fixture.rejectPolicyWrite = 400
-            fixture.policyWriteReplyGate = gate
-            try {
-                options.openAndLoadCalendar()
-                options.saveCalendarPolicy(
-                    ConnectorAccountPolicyRequestPolicy.DENY,
-                    origin = "thread:chat-a",
-                )
-                fixture.policyWriteReplyStarted.awaitAssert()
-                options.saveCalendarDirectoryPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
-                assertEquals(
-                    ConnectorPolicyOrigin.Directory(CONNECTOR_CALENDAR),
-                    options.state.value.pendingPolicies[primaryKey]?.origin,
-                )
-            } finally {
-                gate.countDown()
-            }
-            val failure = options.awaitSingleFailure(primaryKey)
-            assertEquals(ConnectorPolicyOrigin.Directory(CONNECTOR_CALENDAR), failure.value.origin)
-            assertEquals(
-                listOf(CONNECTOR_CALENDAR_PRIMARY to "deny"),
-                fixture.policyWriteChoices.toList(),
-            )
-        }
-
-    @Test
-    fun invalidatingAccountOrDiscardingServiceCancelsPendingWritesAndClearsStaleFailures() =
-        withOptions { fixture, options ->
+    fun cancellingAccountOrServiceCancelsPendingWritesAndClearsStaleFailures() =
+        withStore { fixture, store, _ ->
             fixture.connectCalendarSecondary()
-            options.openAndLoadCalendar()
             fixture.rejectPolicyWrite = 400
-            options.saveCalendarDirectoryPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
-            options.awaitSingleFailure(primaryKey)
-            options.invalidate(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
-            assertTrue(options.state.value.policyFailures.isEmpty())
+            store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
+            store.awaitSingleFailure(primaryKey)
+            store.cancelAccount(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+            assertTrue(store.state.value.policyFailures.isEmpty())
 
-            // Queue a long retry wait, then invalidate the account (as on disconnect).
+            // Queue a long retry wait, then cancel the account (as on disconnect).
             fixture.rejectPolicyWrite = 429
             fixture.policyWriteRetryAfterSeconds = 60
             val retryQueued = CountDownLatch(1)
             fixture.onPolicyWriteReply = { retryQueued.countDown() }
-            options.saveCalendarDirectoryPolicy(
-                ConnectorAccountPolicyRequestPolicy.DENY,
-                fallback = allowedPolicy,
-            )
+            store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
             retryQueued.awaitAssert()
-            assertTrue(primaryKey in options.state.value.pendingPolicies)
+            assertTrue(primaryKey in store.state.value.pendingPolicies)
 
-            options.invalidate(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
-            assertTrue(options.state.value.pendingPolicies.isEmpty())
+            store.cancelAccount(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+            assertTrue(store.state.value.pendingPolicies.isEmpty())
 
-            // Service-wide discard cancels pending writes and purges service failures.
+            // Service-wide cancel stops pending writes and purges service failures.
             val secondaryRetryQueued = CountDownLatch(1)
             fixture.onPolicyWriteReply = { id ->
                 if (id == CONNECTOR_CALENDAR_SECONDARY) secondaryRetryQueued.countDown()
@@ -296,141 +232,99 @@ class ConnectorPolicySaveTest {
             fixture.policyWriteHandler = { id, _ ->
                 if (id == CONNECTOR_CALENDAR_PRIMARY) MockResponse().setResponseCode(400) else null
             }
-            options.saveCalendarDirectoryPolicy(
-                ConnectorAccountPolicyRequestPolicy.DENY,
-                fallback = allowedPolicy,
-            )
-            options.saveCalendarDirectoryPolicy(
+            store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
+            store.saveCalendarPolicy(
                 ConnectorAccountPolicyRequestPolicy.DENY,
                 connectionId = CONNECTOR_CALENDAR_SECONDARY,
-                fallback = allowedPolicy,
             )
             secondaryRetryQueued.awaitAssert()
             withTimeout(10.seconds) {
-                options.state.first {
+                store.state.first {
                     primaryKey !in it.pendingPolicies &&
                         secondaryKey in it.pendingPolicies &&
                         it.policyFailures.size == 1
                 }
             }
-            options.discardServiceAccounts(CONNECTOR_CALENDAR)
-            assertTrue(options.state.value.pendingPolicies.isEmpty())
-            assertTrue(options.state.value.policyFailures.isEmpty())
+            store.cancelService(CONNECTOR_CALENDAR)
+            assertTrue(store.state.value.pendingPolicies.isEmpty())
+            assertTrue(store.state.value.policyFailures.isEmpty())
         }
 
     @Test
-    fun newSelectionClearsStaleFailureForSameAccountAndOrdersLaterReadFailuresAfterIt() =
-        withOptions { fixture, options ->
+    fun newSelectionClearsStaleFailureForSameAccountWithoutClearingSibling() =
+        withStore { fixture, store, _ ->
             fixture.connectCalendarSecondary()
             val gate = CountDownLatch(1)
             try {
-                options.openAndLoadCalendar()
                 fixture.rejectPolicyWrite = 400
-                options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
-                options.saveCalendarPolicy(
+                store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.DENY)
+                store.saveCalendarPolicy(
                     ConnectorAccountPolicyRequestPolicy.ALLOW_1H,
                     connectionId = CONNECTOR_CALENDAR_SECONDARY,
                 )
                 withTimeout(10.seconds) {
-                    options.state.first {
+                    store.state.first {
                         primaryKey !in it.pendingPolicies &&
                             secondaryKey !in it.pendingPolicies &&
                             it.policyFailures.size == 2
                     }
                 }
 
-                val secondaryFailure =
-                    options.state.value.policyFailures.single {
-                        it.value.connectionId == CONNECTOR_CALENDAR_SECONDARY
-                    }
-                fixture.accountRetryAfterSeconds = 0
-                fixture.failAccountReads = true
-                options.invalidate(CONNECTOR_CALENDAR)
-                options.showOverview(opening = false)
-                withTimeout(10.seconds) {
-                    options.state.first { it.overview.confirmedAt != null }
-                }
-                options.showAccounts(CONNECTOR_CALENDAR, opening = true)
-                val accountFailureRound =
-                    options.awaitCalendar { it.accounts.failureRound != null }.accounts.failureRound
-                assertTrue(checkNotNull(accountFailureRound) > secondaryFailure.order)
-
-                fixture.failAccountReads = false
-                options.showAccounts(CONNECTOR_CALENDAR, opening = true)
-                options.awaitCalendar {
-                    it.accounts.data != null && it.policies.confirmedAt != null
-                }
                 fixture.rejectPolicyWrite = null
                 fixture.policyWriteReplyGate = gate
-                options.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_1H)
+                store.saveCalendarPolicy(ConnectorAccountPolicyRequestPolicy.ALLOW_1H)
                 assertEquals(
                     listOf(CONNECTOR_CALENDAR_SECONDARY),
-                    options.state.value.policyFailures.map { it.value.connectionId },
+                    store.state.value.policyFailures.map { it.value.connectionId },
                 )
             } finally {
                 gate.countDown()
             }
         }
 
-    private fun withOptions(
+    private fun withStore(
         wallClock: Clock = Clock.System,
         onError: (Exception) -> Unit = {},
-        block: suspend CoroutineScope.(ConnectorApiFixture, ChatConnectorOptions) -> Unit,
+        block:
+            suspend CoroutineScope.(
+                ConnectorApiFixture,
+                ConnectorMemberPolicyStore,
+                Map<ConnectorAccountKey, ConnectorMemberPolicy>,
+            ) -> Unit,
     ) = runBlocking {
         ConnectorApiFixture().use { fixture ->
             val owner = SupervisorJob(coroutineContext.job)
-            val options =
-                ChatConnectorOptions(
+            val saved = ConcurrentHashMap<ConnectorAccountKey, ConnectorMemberPolicy>()
+            val store =
+                ConnectorMemberPolicyStore(
                     fixture.service,
                     CoroutineScope(coroutineContext + owner),
                     { true },
-                    TestTimeSource(),
                     wallClock = wallClock,
+                    onPolicySaved = { slug, connectionId, policy ->
+                        saved[ConnectorAccountKey(slug, connectionId)] = policy
+                    },
                     onError = onError,
                 )
             try {
-                block(fixture, options)
+                block(fixture, store, saved)
             } finally {
                 owner.cancelAndJoin()
             }
         }
     }
 
-    private suspend fun ChatConnectorOptions.openAndLoadCalendar(): ChatConnectorDetails {
-        showOverview(opening = true)
-        withTimeout(10.seconds) { state.first { it.overview.data != null } }
-        showAccounts(CONNECTOR_CALENDAR, opening = true)
-        return awaitCalendar { it.policies.confirmedAt != null }
-    }
-
-    private fun ChatConnectorOptions.saveCalendarPolicy(
+    private fun ConnectorMemberPolicyStore.saveCalendarPolicy(
         choice: ConnectorAccountPolicyRequestPolicy,
         connectionId: String = CONNECTOR_CALENDAR_PRIMARY,
-        origin: String = "draft",
-    ) = savePolicy(origin, CONNECTOR_CALENDAR, connectionId, choice)
+        confirmed: ConnectorMemberPolicy? = allowedPolicy,
+    ) = savePolicy(CONNECTOR_CALENDAR, connectionId, choice, confirmed)
 
-    private fun ChatConnectorOptions.saveCalendarDirectoryPolicy(
-        choice: ConnectorAccountPolicyRequestPolicy,
-        connectionId: String = CONNECTOR_CALENDAR_PRIMARY,
-        fallback: ConnectorMemberPolicy? = null,
-    ) {
-        if (fallback == null) {
-            saveDirectoryPolicy(CONNECTOR_CALENDAR, connectionId, choice)
-        } else {
-            saveDirectoryPolicy(CONNECTOR_CALENDAR, connectionId, choice, fallback)
-        }
-    }
-
-    private fun ChatConnectorOptions.calendarPolicy(
-        connectionId: String = CONNECTOR_CALENDAR_PRIMARY,
-    ): ConnectorMemberPolicy? =
-        state.value.details[CONNECTOR_CALENDAR]?.policies?.data?.get(connectionId)
-
-    private suspend fun ChatConnectorOptions.awaitPendingCleared(key: ConnectorAccountKey) {
+    private suspend fun ConnectorMemberPolicyStore.awaitPendingCleared(key: ConnectorAccountKey) {
         withTimeout(10.seconds) { state.first { key !in it.pendingPolicies } }
     }
 
-    private suspend fun ChatConnectorOptions.awaitSingleFailure(key: ConnectorAccountKey) =
+    private suspend fun ConnectorMemberPolicyStore.awaitSingleFailure(key: ConnectorAccountKey) =
         withTimeout(10.seconds) {
             state
                 .first { key !in it.pendingPolicies && it.policyFailures.isNotEmpty() }
@@ -441,14 +335,4 @@ class ConnectorPolicySaveTest {
     private suspend fun CountDownLatch.awaitAssert() {
         withContext(Dispatchers.IO) { assertTrue(await(10, TimeUnit.SECONDS)) }
     }
-
-    private suspend fun ChatConnectorOptions.awaitCalendar(
-        predicate: (ChatConnectorDetails) -> Boolean,
-    ): ChatConnectorDetails =
-        withTimeout(10.seconds) {
-            state
-                .first { it.details[CONNECTOR_CALENDAR]?.let(predicate) == true }
-                .details
-                .getValue(CONNECTOR_CALENDAR)
-        }
 }

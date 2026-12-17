@@ -33,7 +33,6 @@ import androidx.navigation3.scene.SinglePaneSceneStrategy
 
 internal enum class WorkspacePane(val start: Boolean) {
     Start(true),
-    ContextualHub(true),
     Detail(false),
     HubDetail(false),
     ExpandedCode(false),
@@ -54,17 +53,16 @@ internal sealed interface WorkspacePaneEntry {
         override val wide: Boolean,
     ) : WorkspacePaneEntry {
         override val contentKey: String
-            get() = if (pane == WorkspacePane.ContextualHub) "contextual_hub" else "list"
+            get() = "list"
     }
 
     data class Detail(
         override val pane: WorkspacePane,
         override val composerKey: String?,
         override val wide: Boolean,
-        val contextualHub: Boolean = false,
     ) : WorkspacePaneEntry {
         override val contentKey: String
-            get() = if (!wide && contextualHub) "contextual_hub_detail" else "detail"
+            get() = "detail"
     }
 
     data class ExpandedCode(override val composerKey: String?) : WorkspacePaneEntry {
@@ -218,7 +216,6 @@ internal fun WorkspaceTwoPaneLayout(
     showList: Boolean,
     showDetail: Boolean,
     modifier: Modifier = Modifier,
-    contextualHub: Boolean = false,
     hubDetail: Boolean = false,
     hubImagePreview: Boolean = false,
     composerKey: String? = null,
@@ -234,7 +231,6 @@ internal fun WorkspaceTwoPaneLayout(
     val pane =
         when {
             expandedCode -> WorkspacePane.ExpandedCode
-            showList && contextualHub -> WorkspacePane.ContextualHub
             showList -> WorkspacePane.Start
             hubDetail && hubImagePreview -> WorkspacePane.ImagePreview
             hubDetail -> WorkspacePane.HubDetail
@@ -247,7 +243,6 @@ internal fun WorkspaceTwoPaneLayout(
             showDetail = showDetail,
             composerKey = composerKey,
             previousPane = predictiveBack?.previous,
-            contextualHub = contextualHub,
         )
     val expandHost = remember { WideDetailExpandHost() }
     val currentPaneState = rememberUpdatedState(pane)
@@ -308,31 +303,14 @@ internal fun buildWorkspacePaneBackStack(
     showDetail: Boolean,
     composerKey: String?,
     previousPane: WorkspacePane?,
-    contextualHub: Boolean = false,
 ): List<WorkspacePaneEntry> {
     if (listWidth == null) {
-        val inContextualHub =
-            (pane == WorkspacePane.HubDetail || pane == WorkspacePane.ImagePreview) &&
-                (previousPane == WorkspacePane.ContextualHub ||
-                    (previousPane == null && contextualHub))
-        val current = compactPaneEntry(pane, composerKey, contextualHub = inContextualHub)
+        val current = compactPaneEntry(pane, composerKey)
         val stack = buildList {
             when {
-                pane == WorkspacePane.ContextualHub &&
-                    (previousPane == null || previousPane == WorkspacePane.Detail) -> {
-                    add(compactPaneEntry(WorkspacePane.Start, composerKey))
-                    add(compactPaneEntry(WorkspacePane.Detail, composerKey))
-                }
-                inContextualHub -> {
-                    add(compactPaneEntry(WorkspacePane.Start, composerKey))
-                    add(compactPaneEntry(WorkspacePane.Detail, composerKey))
-                    add(compactPaneEntry(WorkspacePane.ContextualHub, composerKey))
-                }
-                pane == WorkspacePane.Detail && previousPane == null ->
-                    add(compactPaneEntry(WorkspacePane.Start, composerKey))
-                (pane == WorkspacePane.HubDetail || pane == WorkspacePane.ImagePreview) &&
-                    previousPane == null -> add(compactPaneEntry(WorkspacePane.Start, composerKey))
                 previousPane != null -> add(compactPaneEntry(previousPane, composerKey))
+                !pane.start && pane != WorkspacePane.ExpandedCode ->
+                    add(compactPaneEntry(WorkspacePane.Start, composerKey))
             }
             add(current)
         }
@@ -365,12 +343,11 @@ internal fun buildWorkspacePaneBackStack(
 private fun compactPaneEntry(
     pane: WorkspacePane,
     composerKey: String?,
-    contextualHub: Boolean = false,
 ): WorkspacePaneEntry =
     when {
         pane == WorkspacePane.ExpandedCode -> WorkspacePaneEntry.ExpandedCode(composerKey)
         pane.start -> WorkspacePaneEntry.List(pane, composerKey, wide = false)
-        else -> WorkspacePaneEntry.Detail(pane, composerKey, wide = false, contextualHub)
+        else -> WorkspacePaneEntry.Detail(pane, composerKey, wide = false)
     }
 
 internal fun workspacePhoneTransition(
@@ -380,13 +357,6 @@ internal fun workspacePhoneTransition(
     if (from.wide || to.wide) return null
     val direction =
         when {
-            from.pane == WorkspacePane.Detail && to.pane == WorkspacePane.ContextualHub ->
-                WorkspacePageDirection.Push
-            from.pane == WorkspacePane.ContextualHub && to.pane == WorkspacePane.Detail -> {
-                // A search result can leave the contextual hub for a different conversation.
-                if (from.composerKey == null || from.composerKey != to.composerKey) return null
-                WorkspacePageDirection.Pop
-            }
             from.pane.start == to.pane.start -> return null
             from.pane.start -> WorkspacePageDirection.Push
             else -> WorkspacePageDirection.Pop

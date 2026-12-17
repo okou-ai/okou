@@ -648,7 +648,6 @@ class AdaptivePanelAndIconBaselineTest {
                     )
                     ConnectorAccountPolicyRow(
                         title = policyTitle,
-                        identity = "primary@example.com",
                         policy = policy,
                         enabled = true,
                         update = {},
@@ -703,7 +702,7 @@ class AdaptivePanelAndIconBaselineTest {
         assertDpEquals(48f, (outlinedField.right - outlinedValue.right).value)
 
         val policyRow = compose.onNodeWithTag("connector-policy-row")
-        policyRow.assert(hasText(policyTitle) and hasText("primary@example.com"))
+        policyRow.assert(hasText(policyTitle))
         policyRow.assert(hasText("Allow always"))
         val policyBounds = policyRow.getUnclippedBoundsInRoot()
         val policyLabel =

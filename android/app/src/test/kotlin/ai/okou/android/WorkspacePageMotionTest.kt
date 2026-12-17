@@ -15,7 +15,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -111,105 +110,6 @@ internal class WorkspacePageMotionTest {
             val open = checkNotNull(marker(detail = true))
             assertEquals(settled.center, open.center)
             assertEquals(1f, open.strength, 0.02f)
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    fun phoneContextualHubAndConnectorDetailPushThenPopInOrder() {
-        val pane = mutableStateOf(WorkspacePane.Detail)
-        renderContextualConnectorPanes(pane)
-        val center = checkNotNull(marker(detail = false)).center
-        compose.mainClock.autoAdvance = false
-        try {
-            val path =
-                listOf(
-                    WorkspacePane.ContextualHub to WorkspacePageDirection.Push,
-                    WorkspacePane.HubDetail to WorkspacePageDirection.Push,
-                    WorkspacePane.ContextualHub to WorkspacePageDirection.Pop,
-                    WorkspacePane.Detail to WorkspacePageDirection.Pop,
-                )
-            for ((destination, direction) in path) {
-                compose.runOnIdle { pane.value = destination }
-                val directory = destination == WorkspacePane.ContextualHub
-                if (direction == WorkspacePageDirection.Push) {
-                    val entering =
-                        markerInMotion(
-                            detail = directory,
-                            settledCenter = center,
-                            expectDimmed = false,
-                        )
-                    assertTrue(
-                        "Expected $destination to enter right of $center, saw $entering",
-                        entering.center > center,
-                    )
-                } else {
-                    val exiting =
-                        markerInMotion(
-                            detail = !directory,
-                            settledCenter = center,
-                            expectDimmed = false,
-                        )
-                    assertTrue(
-                        "Expected departing top page to slide right of $center during pop to " +
-                            "$destination, saw $exiting",
-                        exiting.center > center,
-                    )
-                    val returning =
-                        markerInMotion(
-                            detail = directory,
-                            settledCenter = center,
-                            expectDimmed = true,
-                        )
-                    assertTrue(
-                        "Expected returning underlay to parallax from left of $center during pop " +
-                            "to $destination, saw $returning",
-                        returning.center < center,
-                    )
-                }
-                compose.mainClock.advanceTimeBy(250)
-                assertEquals(Marker(center, 1f), marker(detail = directory))
-            }
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    fun phoneContextualPushReversesInRtlAndSettlesDirectlyAtZeroScale() {
-        val pane = mutableStateOf(WorkspacePane.Detail)
-        renderContextualConnectorPanes(pane, LayoutDirection.Rtl)
-        val settled = checkNotNull(marker(detail = false))
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.runOnIdle { pane.value = WorkspacePane.ContextualHub }
-            val entering = markerInMotion(detail = true, settled.center, expectDimmed = false)
-            assertTrue(entering.center < settled.center)
-            compose.mainClock.advanceTimeBy(48)
-
-            compose.runOnIdle { pane.value = WorkspacePane.Detail }
-            compose.mainClock.advanceTimeByFrame()
-            val reversing = checkNotNull(marker(detail = true))
-            assertTrue(reversing.center < settled.center)
-            compose.mainClock.advanceTimeBy(32)
-            val exiting = marker(detail = true)
-            assertTrue(
-                "Expected reversing RTL push to slide further left or exit from $reversing, " +
-                    "saw $exiting",
-                exiting == null || exiting.center < reversing.center,
-            )
-            compose.mainClock.advanceTimeBy(250)
-            assertEquals(settled, marker(detail = false))
-
-            compose.runOnIdle { scale.floatValue = 0f }
-            compose.runOnIdle { pane.value = WorkspacePane.ContextualHub }
-            compose.mainClock.advanceTimeUntil(100) { activeDetail }
-            assertNull(
-                "The retiring detail should be gone on the first directory frame",
-                marker(false),
-            )
-            assertEquals(settled, marker(detail = true))
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -597,45 +497,6 @@ internal class WorkspacePageMotionTest {
             assertNull(marker(detail = true))
         } finally {
             compose.mainClock.autoAdvance = true
-        }
-    }
-
-    private fun renderContextualConnectorPanes(
-        pane: MutableState<WorkspacePane>,
-        direction: LayoutDirection = LayoutDirection.Ltr,
-    ) {
-        compose.setContent {
-            val directory = pane.value == WorkspacePane.ContextualHub
-            val contextual =
-                pane.value == WorkspacePane.ContextualHub || pane.value == WorkspacePane.HubDetail
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                WorkspaceTwoPaneLayout(
-                    listWidth = null,
-                    showList = directory,
-                    showDetail = !directory,
-                    contextualHub = contextual,
-                    hubDetail = pane.value == WorkspacePane.HubDetail,
-                    composerKey = "draft",
-                    modifier =
-                        Modifier.size(320.dp, 240.dp)
-                            .background(Color.White)
-                            .testTag("motion viewport"),
-                    list = { modifier ->
-                        val interactive = LocalDestinationInteractive.current
-                        SideEffect { if (interactive) activeDetail = true }
-                        Box(modifier, contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(12.dp).background(Color.Blue))
-                        }
-                    },
-                    detail = { modifier ->
-                        val interactive = LocalDestinationInteractive.current
-                        SideEffect { if (interactive) activeDetail = false }
-                        Box(modifier, contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(12.dp).background(Color.Red))
-                        }
-                    },
-                )
-            }
         }
     }
 

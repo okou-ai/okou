@@ -926,9 +926,8 @@ class HubArtifactNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun artifactSourceVisitRestoresAndPromotesTheCorrectDirectory() {
+    fun workflowDraftDetourRestoresAndPromotesTheCorrectDirectory() {
         val restoration = StateRestorationTester(compose)
-        val source = WorkspaceNavigation(artifacts = ArtifactsDestination(sourceId = "chat"))
         lateinit var navigation: HubArtifactNavigation
         restoration.setContent {
             val state = rememberHubArtifactNavigation { null }
@@ -938,34 +937,31 @@ class HubArtifactNavigationTest {
             val original = navigation.active
             original.page.filter = ArtifactFilter.Images
             original.page.selectedId = "image"
-            navigation.suspendForConnectors(source)
+            navigation.suspendForWorkflowDraft("image")
             assertNotSame(original.previews, navigation.active.previews)
             navigation.active.page.filter = ArtifactFilter.Files
             navigation.active.page.selectedId = "file"
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
-            assertEquals(source, navigation.takeConnectorSource())
+            assertTrue(navigation.finishWorkflowDraft(currentId = "file", restore = true))
             assertEquals("image", navigation.active.page.selectedId)
-            navigation.suspendForConnectors(source)
+            navigation.suspendForWorkflowDraft("image")
             val current = navigation.active
-            assertEquals("file", current.page.selectedId)
-            navigation.abandonConnectorSource(currentId = "file", keepCurrentVisit = true)
+            current.page.filter = ArtifactFilter.Files
+            current.page.selectedId = "file"
+            assertTrue(navigation.finishWorkflowDraft(currentId = "file", restore = false))
             assertSame(current, navigation.active)
             assertEquals(ArtifactFilter.Files, current.page.filter)
-            navigation.suspendForConnectors(source)
+            navigation.suspendForWorkflowDraft("file")
             assertEquals(null, navigation.active.page.selectedId)
-            assertEquals(source, navigation.takeConnectorSource())
+            assertTrue(navigation.finishWorkflowDraft(currentId = null, restore = true))
             assertSame(current, navigation.active)
         }
     }
 
     @Test
     fun retainsPreviewTracksActiveAndSuspendedDetourVisits() {
-        val connectorSource =
-            WorkspaceNavigation(
-                artifacts = ArtifactsDestination(sourceId = "chat", searchResultId = "search-art"),
-            )
         lateinit var navigation: HubArtifactNavigation
         compose.setContent {
             val state = rememberHubArtifactNavigation { null }
@@ -978,24 +974,15 @@ class HubArtifactNavigationTest {
             assertFalse(navigation.retainsPreview(original, "catalog-art", "search-art"))
             assertTrue(navigation.retainsPreview(original, "search-art", "search-art"))
 
-            navigation.suspendForConnectors(connectorSource)
-            val detourVisit = navigation.active
-            detourVisit.page.selectedId = "detour-art"
-            assertTrue(navigation.retainsPreview(original, "search-art", null))
-            assertFalse(navigation.retainsPreview(original, "catalog-art", null))
-            assertTrue(navigation.retainsPreview(detourVisit, "detour-art", null))
-
-            navigation.abandonConnectorSource(currentId = "detour-art", keepCurrentVisit = true)
-            assertFalse(navigation.retainsPreview(original, "search-art", null))
-            assertTrue(navigation.retainsPreview(detourVisit, "detour-art", null))
-
-            navigation.suspendForWorkflowDraft("detour-art")
+            navigation.suspendForWorkflowDraft("catalog-art")
             val workflowVisit = navigation.active
-            assertTrue(navigation.retainsPreview(detourVisit, "detour-art", null))
-            assertFalse(navigation.retainsPreview(workflowVisit, "detour-art", null))
+            workflowVisit.page.selectedId = "detour-art"
+            assertTrue(navigation.retainsPreview(original, "catalog-art", null))
+            assertFalse(navigation.retainsPreview(original, "search-art", null))
+            assertTrue(navigation.retainsPreview(workflowVisit, "detour-art", null))
 
-            navigation.finishWorkflowDraft(currentId = null, restore = true)
-            assertTrue(navigation.retainsPreview(detourVisit, "detour-art", null))
+            navigation.finishWorkflowDraft(currentId = "detour-art", restore = true)
+            assertTrue(navigation.retainsPreview(original, "catalog-art", null))
             assertFalse(navigation.retainsPreview(workflowVisit, "detour-art", null))
         }
     }
