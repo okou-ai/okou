@@ -92,6 +92,7 @@ internal data class BankingState(
     val failed: Boolean = false,
     val disabled: Boolean = false,
     val activeWrite: BankingWrite? = null,
+    val activeWriteCardId: String? = null,
     val activeConnectInstitutionId: String? = null,
     val failedWrite: BankingWrite? = null,
     val writeFailedCardId: String? = null,
@@ -421,13 +422,18 @@ internal constructor(
         }
     }
 
-    private fun begin(write: BankingWrite, connectInstitutionId: String? = null): Boolean {
+    private fun begin(
+        write: BankingWrite,
+        connectInstitutionId: String? = null,
+        cardId: String? = null,
+    ): Boolean {
         val current = mutable.value
         if (current.busy || current.disabled || current.status == null) return false
         reads.cancel(Unit)
         mutable.update {
             it.copy(
                 activeWrite = write,
+                activeWriteCardId = cardId,
                 activeConnectInstitutionId =
                     connectInstitutionId.takeIf { write == BankingWrite.Connect },
                 reading = false,
@@ -439,7 +445,7 @@ internal constructor(
     }
 
     internal fun startConnect(key: BankingCardKey, institutionLoginId: String? = null) {
-        if (!begin(BankingWrite.Connect, institutionLoginId)) return
+        if (!begin(BankingWrite.Connect, institutionLoginId, cardId = key.clientEventId)) return
         scope.launch {
             var needsRefresh = false
             try {
@@ -498,7 +504,7 @@ internal constructor(
     ) {
         val eligible = mutable.value.healthyAccountIds
         val filtered = accountIds.filter { it in eligible }
-        if (filtered.isEmpty() || !begin(BankingWrite.Save)) return
+        if (filtered.isEmpty() || !begin(BankingWrite.Save, cardId = cardId)) return
         val body = SaveBankingGrantRequest(filtered, duration, request.reason)
         scope.launch {
             try {
@@ -523,7 +529,7 @@ internal constructor(
         confirmedGrant: BankingWorkspaceStatusGrant,
         cardId: String? = null,
     ) {
-        if (!recheckGrant(confirmedGrant) || !begin(BankingWrite.Revoke)) return
+        if (!recheckGrant(confirmedGrant) || !begin(BankingWrite.Revoke, cardId = cardId)) return
         scope.launch {
             try {
                 val result = service.revoke()
@@ -544,7 +550,7 @@ internal constructor(
         if (
             current.followup.isReceipt ||
                 !current.workspace.matches(request) ||
-                !begin(BankingWrite.Continue)
+                !begin(BankingWrite.Continue, cardId = key.clientEventId)
         ) {
             return
         }
@@ -582,7 +588,13 @@ internal constructor(
     }
 
     private fun finish(needsRefresh: Boolean) {
-        mutable.update { it.copy(activeWrite = null, activeConnectInstitutionId = null) }
+        mutable.update {
+            it.copy(
+                activeWrite = null,
+                activeWriteCardId = null,
+                activeConnectInstitutionId = null,
+            )
+        }
         if (!scope.isActive || mutable.value.disabled) return
         if (needsRefresh || reads.takePending(Unit)) refresh()
     }

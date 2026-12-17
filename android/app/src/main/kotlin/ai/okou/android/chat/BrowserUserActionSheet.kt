@@ -37,6 +37,7 @@ internal fun BrowserUserActionSheet(
     val locked =
         entry.operation == BrowserActionOperation.Uploading ||
             entry.operation == BrowserActionOperation.Applying
+    val confirmPending = locked || entry.operation == BrowserActionOperation.Preflight
     val preflightNeeded =
         editor.problem == BrowserEditorProblem.CheckFailed ||
             editor.problem == BrowserEditorProblem.InvalidValue
@@ -61,7 +62,7 @@ internal fun BrowserUserActionSheet(
         entry.action?.hasSensitiveFields == true || form?.action?.hasSensitiveFields == true
     val status =
         when {
-            locked || entry.operation == BrowserActionOperation.Preflight -> null
+            confirmPending -> null
             entry.operation == BrowserActionOperation.PickingFiles ->
                 ActionStatusNote(R.string.browser_input_checking_files)
             editor.problem == BrowserEditorProblem.InvalidValue ->
@@ -101,7 +102,7 @@ internal fun BrowserUserActionSheet(
                     confirmEnabled = entry.operation == null && (preflightNeeded || form != null),
                     cancelEnabled = !locked,
                     confirmLayoutLabels = confirmLayoutLabels,
-                    keepConfirmFocusWhilePending = entry.operation != null,
+                    keepConfirmFocusWhilePending = confirmPending,
                 )
             }
         },

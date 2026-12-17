@@ -42,8 +42,13 @@ internal fun BankingAccessSheet(
     val ids = draft.orEmpty().filterTo(linkedSetOf()) { it in healthyIds }
     val enabled = !state.busy && !state.disabled
     val showsSheetConnectButton = showEditor && healthy.isEmpty()
+    val matchesActiveCard =
+        state.activeWriteCardId == null || state.activeWriteCardId == key.clientEventId
     val connectingGeneral =
-        state.activeWrite == BankingWrite.Connect && state.activeConnectInstitutionId == null
+        state.activeWrite == BankingWrite.Connect &&
+            state.activeConnectInstitutionId == null &&
+            matchesActiveCard
+    val revoking = state.activeWrite == BankingWrite.Revoke && matchesActiveCard
     SettingsSheet(
         title = stringResource(R.string.banking_title),
         onDismiss = dismiss,
@@ -61,9 +66,8 @@ internal fun BankingAccessSheet(
                         followup,
                         request,
                         includeGrantSummary = false,
-                        showConnectProgress =
-                            !(showsSheetConnectButton && state.activeConnectInstitutionId == null),
-                        showRevokeProgress = activeGrant == null,
+                        showConnectProgress = !(showsSheetConnectButton && connectingGeneral),
+                        showRevokeProgress = activeGrant == null || !revoking,
                     )
                 },
             ) {
@@ -122,7 +126,8 @@ internal fun BankingAccessSheet(
                 trailingContent = {
                     val repairing =
                         state.activeWrite == BankingWrite.Connect &&
-                            state.activeConnectInstitutionId == institution.institutionLoginId
+                            state.activeConnectInstitutionId == institution.institutionLoginId &&
+                            matchesActiveCard
                     OkouActionButton(
                         label = stringResource(R.string.banking_repair),
                         onClick = { model.startConnect(key, institution.institutionLoginId) },
@@ -198,7 +203,6 @@ internal fun BankingAccessSheet(
         if (activeGrant != null) {
             val revokeLabel = stringResource(R.string.banking_revoke)
             val revokingLabel = stringResource(R.string.banking_revoking)
-            val revoking = state.activeWrite == BankingWrite.Revoke
             ConversationActionButtons {
                 if (!showEditor)
                     TextButton(

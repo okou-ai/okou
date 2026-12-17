@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
@@ -9,10 +10,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -128,6 +132,19 @@ private fun BrowserActionButtons(
     val request = entry.request
     val interactive = entry.editor == null
     val canStart = interactive && entry.canStart
+    val showContinue =
+        !entry.showsCheck &&
+            !entry.pending &&
+            (entry.canContinue ||
+                (entry.followup == FollowupState.Sending &&
+                    (entry.action?.state == ActionState.SUCCEEDED ||
+                        entry.action?.state == ActionState.CANCELLED)))
+    var inlineActionFocused by remember { mutableStateOf(false) }
+    // Check status, Cancel (OutlinedButton), and Continue/Sending use separate focus nodes.
+    val keepActionFocus = remember(showContinue) { showContinue && inlineActionFocused }
+    LaunchedWhenInteractive(showContinue) {
+        if (keepActionFocus) focus.requestFocus()
+    }
     when {
         entry.showsCheck -> {
             val checkLabel = stringResource(R.string.conversation_action_check_status)
@@ -137,7 +154,10 @@ private fun BrowserActionButtons(
                 OkouActionButton(
                     label = if (checking) checkingLabel else checkLabel,
                     onClick = { model.check(request) },
-                    modifier = Modifier.focusRequester(focus),
+                    modifier =
+                        Modifier.focusRequester(focus).onFocusChanged {
+                            inlineActionFocused = it.isFocused
+                        },
                     enabled = interactive && entry.operation == null,
                     layoutLabels = listOf(checkLabel, checkingLabel),
                     retainDisabledFocus = checking,
@@ -155,6 +175,7 @@ private fun BrowserActionButtons(
                 OkouActionButton(
                     label = if (cancelling) cancellingLabel else cancelLabel,
                     onClick = { model.cancel(request) },
+                    modifier = Modifier.onFocusChanged { inlineActionFocused = it.isFocused },
                     enabled = canStart,
                     treatment = OkouActionTreatment.Outline,
                     layoutLabels = listOf(cancelLabel, cancellingLabel),
@@ -162,10 +183,7 @@ private fun BrowserActionButtons(
                 )
             }
         }
-        entry.canContinue ||
-            (entry.followup == FollowupState.Sending &&
-                (entry.action?.state == ActionState.SUCCEEDED ||
-                    entry.action?.state == ActionState.CANCELLED)) -> {
+        showContinue -> {
             val continueLabel = stringResource(R.string.conversation_action_continue)
             val sendingLabel = stringResource(R.string.composer_sending)
             val sending = entry.followup == FollowupState.Sending

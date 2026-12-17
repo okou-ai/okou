@@ -8,11 +8,14 @@ import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -235,6 +238,68 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
             compose.onAllNodesWithText("Revoke").onLast().performClick()
             waitForText("Allow access")
             assertTrue(api.requests.any { it.path == "/api/banking/workspace/grant/revoke" })
+        }
+
+    @Test
+    fun connectBankIsolatesPendingFocusAndSwapToTriggeringCard() =
+        withNonTouchMode(recreate = true) {
+            val connectEntered = CountDownLatch(1)
+            val releaseConnect = CountDownLatch(1)
+            withBankingSession({ api ->
+                api.status = bankingStatusFixture(connected = false)
+                api.beforeWrite = {
+                    connectEntered.countDown()
+                    assertTrue(releaseConnect.await(5, TimeUnit.SECONDS))
+                }
+            }) { api, store ->
+                try {
+                    renderActionCards(api, store) { cards ->
+                        CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                            Column {
+                                BankingActionCard(
+                                    bankingBlock,
+                                    "message-1",
+                                    Modifier.testTag("banking-card-1"),
+                                )
+                                BankingActionCard(
+                                    bankingBlock,
+                                    "message-2",
+                                    Modifier.testTag("banking-card-2"),
+                                )
+                            }
+                        }
+                    }
+                    val inCard1 = hasAnyAncestor(hasTestTag("banking-card-1"))
+                    val inCard2 = hasAnyAncestor(hasTestTag("banking-card-2"))
+                    val card1Connect = hasText("Connect bank") and hasClickAction() and inCard1
+                    val card2Connect = hasText("Connect bank") and hasClickAction() and inCard2
+                    compose.waitUntilAtLeastOneExists(card1Connect, 5_000)
+                    compose.waitUntilAtLeastOneExists(card2Connect, 5_000)
+
+                    compose.onNode(card1Connect).performSemanticsAction(
+                        SemanticsActions.RequestFocus,
+                    ) {
+                        assertTrue(it())
+                    }
+                    compose.onNode(card1Connect).assertIsFocused().performClick()
+                    assertTrue(connectEntered.await(5, TimeUnit.SECONDS))
+
+                    val card1Connecting =
+                        hasText("Starting bank connection…") and hasClickAction() and inCard1
+                    compose.waitUntilAtLeastOneExists(card1Connecting, 5_000)
+                    compose.onNode(card1Connecting).assertIsNotEnabled().assertIsFocused()
+                    assertEquals(
+                        1,
+                        compose
+                            .onAllNodes(hasText("Starting bank connection…") and inCard1)
+                            .fetchSemanticsNodes()
+                            .size,
+                    )
+                    compose.onNode(card2Connect).assertIsNotEnabled().assert(isNotFocusable())
+                } finally {
+                    releaseConnect.countDown()
+                }
+            }
         }
 }
 

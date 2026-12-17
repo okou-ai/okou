@@ -64,15 +64,16 @@ internal fun BankingActionCard(
                 state.status != null &&
                     !(matchesRequest && !settled) &&
                     !state.hasManageableAccounts
-            val connectingGeneral =
+            val connectingThisCard =
                 state.activeWrite == BankingWrite.Connect &&
-                    state.activeConnectInstitutionId == null
+                    state.activeConnectInstitutionId == null &&
+                    (state.activeWriteCardId == null ||
+                        state.activeWriteCardId == key.clientEventId)
             BankingStatusNote(
                 state,
                 followup,
                 block.request,
-                showConnectProgress =
-                    !(showsConnectButton && state.activeConnectInstitutionId == null),
+                showConnectProgress = !(showsConnectButton && connectingThisCard),
             )
             if (state.status != null) {
                 ConversationActionButtons {
@@ -94,11 +95,11 @@ internal fun BankingActionCard(
                             val connectLabel = stringResource(R.string.banking_connect)
                             val connectingLabel = stringResource(R.string.banking_connecting)
                             OkouActionButton(
-                                label = if (connectingGeneral) connectingLabel else connectLabel,
+                                label = if (connectingThisCard) connectingLabel else connectLabel,
                                 onClick = { model.startConnect(key) },
                                 enabled = ready,
                                 layoutLabels = listOf(connectLabel, connectingLabel),
-                                retainDisabledFocus = connectingGeneral,
+                                retainDisabledFocus = connectingThisCard,
                             )
                         }
                         !matchesRequest ->

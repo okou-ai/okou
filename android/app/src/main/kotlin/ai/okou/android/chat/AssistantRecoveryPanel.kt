@@ -303,17 +303,18 @@ fun AssistantRecoveryPanel(
                         null -> false
                     }
             when {
-                recoveryProgress != null && !inlineProgressButtonShown ->
-                    RecoveryNote(
-                        stringResource(
-                            if (recoveryProgress == RecoveryOperationPhase.CheckingReset)
-                                R.string.recovery_checking_reset
-                            else R.string.recovery_working,
-                        ),
-                        announced = true,
-                    )
-                (unknownReset && recoveryProgress != RecoveryOperationPhase.Resetting) ||
-                    unresolvedOther ->
+                recoveryProgress != null ->
+                    if (!inlineProgressButtonShown) {
+                        RecoveryNote(
+                            stringResource(
+                                if (recoveryProgress == RecoveryOperationPhase.CheckingReset)
+                                    R.string.recovery_checking_reset
+                                else R.string.recovery_working,
+                            ),
+                            announced = true,
+                        )
+                    }
+                unknownReset || unresolvedOther ->
                     RecoveryNote(
                         stringResource(R.string.recovery_reset_unknown),
                         announced = true,

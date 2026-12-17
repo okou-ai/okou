@@ -380,6 +380,9 @@ class RecoveryResetOverlayTest {
                         hasText("Checking the original request…") and hasClickAction()
                     compose.waitUntilAtLeastOneExists(checkingButton, 10_000)
                     compose.onNode(checkingButton).assertIsNotEnabled().assertIsFocused()
+                    compose
+                        .onNodeWithText("The original reset is still unconfirmed.")
+                        .assertDoesNotExist()
                     assertEquals(
                         1,
                         compose
@@ -562,6 +565,53 @@ class RecoveryResetOverlayTest {
             }
             compose.waitForIdle()
             assertEquals(1, opens.size)
+        }
+    }
+
+    @Test
+    fun continueAfterNoCreditHidesStaleNoCreditErrorWhilePreparing() {
+        withKeyboardMode {
+            withLatchGate { enteredValidate, releaseValidate ->
+                var gateValidate = false
+                withHarness(
+                    setup = { remote ->
+                        remote.reset = { jsonResponse("""{"outcome":"noCredit"}""") }
+                    },
+                    wrapApi = { api ->
+                        val previous = api.commandResponse
+                        api.commandResponse = { request ->
+                            if (
+                                gateValidate &&
+                                    request.requestUrl?.encodedPath ==
+                                        "/api/me/3rd-party-subscriptions"
+                            ) {
+                                enteredValidate.countDown()
+                                check(releaseValidate.await(5, TimeUnit.SECONDS))
+                            }
+                            previous(request)
+                        }
+                    },
+                ) { harness ->
+                    mountRecovery(harness)
+                    openResetDialog()
+                    confirmResetDialog()
+
+                    val noCredits = "The previous reset found no available credit."
+                    compose.waitUntilAtLeastOneExists(hasText(noCredits), 10_000)
+                    compose.onNodeWithText(noCredits).assertIsDisplayed()
+
+                    gateValidate = true
+                    focusAndClick(hasText("Continue") and hasClickAction())
+                    awaitIdle { enteredValidate.count == 0L }
+                    val workingButton = hasText("Preparing to continue…") and hasClickAction()
+                    compose.waitUntilAtLeastOneExists(workingButton, 10_000)
+                    compose.onNode(workingButton).assertIsNotEnabled().assertIsFocused()
+                    compose.onNodeWithText(noCredits).assertDoesNotExist()
+
+                    releaseValidate.countDown()
+                    awaitIdle { harness.remote.inputs.size == 1 }
+                }
+            }
         }
     }
 }
