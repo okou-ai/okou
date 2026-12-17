@@ -6,6 +6,7 @@
 	<array>
 		<string>applinks:$(OKOU_CONNECTOR_CALLBACK_HOST)</string>
 		<string>webcredentials:$(OKOU_CONNECTOR_CALLBACK_HOST)</string>
+		<string>webcredentials:okou.ai</string>
 	</array>
 	<key>aps-environment</key>
 	<string>$(APS_ENVIRONMENT)</string>

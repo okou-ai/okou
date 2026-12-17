@@ -169,13 +169,14 @@ and creates, signs, notarizes, and staples a DMG. Archives retain the names
 
 ### Native passkey signing
 
-Register the production Mac App ID `C5UWSXYB67.ai.okou.desktop` in Clerk's native
-Apple application settings. Confirm that the Clerk Frontend API host serves that
-ID under `webcredentials.apps` in its Apple app site association file. Enable
+Clerk issues `okou.ai` as the passkey relying party ID to the web app and the native
+apps alike, so a passkey created on the web also works in Desktop. Confirm that
+`https://okou.ai/.well-known/apple-app-site-association` lists the production Mac
+App ID `C5UWSXYB67.ai.okou.desktop` under `webcredentials.apps`. Enable
 Associated Domains on the Apple App ID, then supply the base64-encoded Developer ID
 provisioning profile for the release signing certificate as the production
 environment secret `MACOS_PROVISIONING_PROFILE_BASE64`. The signer embeds the
-profile and requests only `webcredentials:clerk.okou.ai`. A missing profile
+profile and requests only `webcredentials:okou.ai`. A missing profile
 leaves the existing signing path in place without native passkeys. A supplied
 profile that fails validation stops signing. Development and ad hoc builds
 never embed this production profile.

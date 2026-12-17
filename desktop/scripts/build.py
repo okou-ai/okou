@@ -301,7 +301,7 @@ def embed_passkey_profile(app, encoded):
     allowed = data["Entitlements"]
     team = "C5UWSXYB67"
     identifier = f"{team}.ai.okou.desktop"
-    domain = "webcredentials:clerk.okou.ai"
+    domain = "webcredentials:okou.ai"
     domains = allowed.get("com.apple.developer.associated-domains", [])
     if isinstance(domains, str):
         domains = [domains]
