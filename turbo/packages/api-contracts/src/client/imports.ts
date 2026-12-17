@@ -230,6 +230,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "campaign",
+    contracts: ["campaignContract"],
+    bindings: [],
+  },
+  {
     module: "chat-connector-access",
     contracts: ["chatConnectorAccessContract"],
     bindings: [],
