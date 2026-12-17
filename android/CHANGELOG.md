@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.161.1](https://github.com/okou-ai/okou/compare/android-v0.161.0...android-v0.161.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **android:** order debug lint analysis after debug unit tests ([#57285](https://github.com/okou-ai/okou/issues/57285)) ([d8bb6fc](https://github.com/okou-ai/okou/commit/d8bb6fc2c26a3ea1a66ae08870c772bc8aa31e3a))
+
 ## [0.161.0](https://github.com/okou-ai/okou/compare/android-v0.160.2...android-v0.161.0) (2026-12-17)
 
 
