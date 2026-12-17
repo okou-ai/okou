@@ -10,6 +10,8 @@ import android.net.Uri
 import android.util.Size
 import android.util.SparseArray
 import android.view.Display
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import androidx.pdf.PdfDocument
 import androidx.pdf.RenderParams
 import java.lang.reflect.Proxy
@@ -17,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class FakePdfDocumentHandle(
-    uri: Uri = Uri.parse("file:///tmp/sample.pdf"),
+    uri: Uri = "file:///tmp/sample.pdf".toUri(),
     pageCount: Int = 2,
 ) {
     val closed = AtomicBoolean(false)
@@ -58,10 +60,9 @@ class FakePdfDocumentHandle(
                             scaledPageSizePx: Size,
                             tileRegion: Rect?,
                         ): Bitmap =
-                            Bitmap.createBitmap(
+                            createBitmap(
                                 scaledPageSizePx.width.coerceAtLeast(1),
                                 scaledPageSizePx.height.coerceAtLeast(1),
-                                Bitmap.Config.ARGB_8888,
                             )
 
                         override fun close() = Unit

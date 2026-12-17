@@ -53,7 +53,7 @@ internal class ArtifactsTestApi : Closeable {
         ApiClient(
             server.url("/"),
             WorkspaceTokenProvider { "fixture-token" },
-            version = "1.0.0-test",
+            version = "1.2.3",
             onUpdateRequired = {},
             allowLoopbackCleartext = true,
         )
@@ -69,7 +69,14 @@ internal class ArtifactsTestApi : Closeable {
         )
 
     override fun close() {
-        https.close()
+        artifacts.images.close()
+        artifacts.pdfs.close()
+        artifacts.zips.close()
+        try {
+            apiClient.close()
+        } finally {
+            https.close()
+        }
     }
 }
 
