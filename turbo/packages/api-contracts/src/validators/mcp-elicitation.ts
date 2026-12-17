@@ -526,6 +526,8 @@ export interface BuildElicitationActionUrlArgs {
   readonly payload: ElicitationActionPayload;
 }
 
+export class ElicitationUrlTooLongError extends Error {}
+
 export function buildElicitationActionUrl(
   args: BuildElicitationActionUrlArgs,
 ): string {
@@ -549,7 +551,7 @@ export function buildElicitationActionUrl(
   const serialized = url.toString();
   const byteLength = new TextEncoder().encode(serialized).byteLength;
   if (byteLength > MCP_ELICITATION_MAX_URL_BYTES) {
-    throw new Error(
+    throw new ElicitationUrlTooLongError(
       `Elicitation URL exceeds the ${MCP_ELICITATION_MAX_URL_BYTES}-byte limit (${byteLength} bytes).`,
     );
   }

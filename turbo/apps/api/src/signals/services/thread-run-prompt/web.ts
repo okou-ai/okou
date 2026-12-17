@@ -1,3 +1,5 @@
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createDeviceMentionPrompt } from "../device-mention.service";
 import { and, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -213,6 +215,12 @@ export function createWebThreadPrompt(
           .join("\n\n"),
       },
       systemPromptVariables: {
+        ...(isFeatureEnabled(FeatureSwitchKey.ChatForms, featureSwitchContext)
+          ? {
+              chatForms:
+                "For structured input, use `okou chat form --help` and return the form URL verbatim on its own line. Use one form per question set. Never collect secrets or replace required approvals with a form.",
+            }
+          : {}),
         ...((framework === "codex" || framework === "pi") &&
         pickedEvent.chatThreadId
           ? { codexImageUpload: CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT }

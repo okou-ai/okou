@@ -21,6 +21,7 @@ interface SystemPromptVariables {
   readonly threadWorkspaceContext?: string;
   readonly phoneUseContext?: string;
   readonly connectors?: string;
+  readonly chatForms?: string;
   readonly codexImageUpload?: string;
   readonly builtInImageModel?: string;
   readonly antigravityRuntimeOverrides?: string;
@@ -140,6 +141,7 @@ export function renderRunPrompts(
       variables.threadWorkspaceContext,
       variables.phoneUseContext,
       variables.connectors,
+      variables.chatForms,
       variables.codexImageUpload,
       variables.builtInImageModel,
       variables.antigravityRuntimeOverrides,

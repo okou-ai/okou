@@ -801,6 +801,14 @@ fn normalize_agent_message(
     let mut normalized = base_item(item, method, "agent_message")?;
     let text = required_string_key(item, method, "text", "item.text")?;
     normalized.insert("text".to_string(), Value::String(text.to_string()));
+    // Async questions also carry a complete text rendering for non-card surfaces.
+    if item.get("delivery").and_then(Value::as_str) == Some("async")
+        && let Some(questions) = item.get("questions").and_then(Value::as_array)
+        && !questions.is_empty()
+    {
+        normalized.insert("delivery".to_string(), json!("async"));
+        normalized.insert("questions".to_string(), Value::Array(questions.clone()));
+    }
     Ok(Value::Object(normalized))
 }
 

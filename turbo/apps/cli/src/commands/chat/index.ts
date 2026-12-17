@@ -1,5 +1,6 @@
 import { Command } from "commander";
 
+import { createFormCommand } from "../shared/chat-form";
 import { archiveCommand, unarchiveCommand } from "./archive";
 import { cancelCommand } from "./cancel";
 import { createCommand } from "./create";
@@ -17,6 +18,7 @@ export const chatCommand = new Command()
   .description("Manage web chat threads")
   .addCommand(createCommand)
   .addCommand(sendCommand)
+  .addCommand(createFormCommand("form"))
   .addCommand(cancelCommand)
   .addCommand(getCommand)
   .addCommand(messagesCommand)

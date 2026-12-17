@@ -496,6 +496,41 @@ fn item_completed_agent_message_maps_to_existing_output_shape() {
 }
 
 #[test]
+fn async_questions_keep_their_choices_and_text_on_the_completed_message() {
+    let questions = json!([
+        {"title": "Audience?", "options": ["Design", "Engineering"]},
+        {"title": "Deadline?", "options": null}
+    ]);
+    let text = "Audience?\n- Design\n- Engineering\n\nDeadline?";
+    let event = mapped_event(
+        "item/completed",
+        json!({
+            "threadId": "thread-1",
+            "turnId": "turn-1",
+            "completedAtMs": 42,
+            "item": {
+                "type": "agentMessage",
+                "id": "call-1",
+                "text": text,
+                "phase": "final_answer",
+                "delivery": "async",
+                "questions": questions
+            }
+        }),
+    );
+    assert_eq!(
+        event["item"],
+        json!({
+            "type": "agent_message",
+            "id": "call-1",
+            "text": text,
+            "delivery": "async",
+            "questions": questions
+        })
+    );
+}
+
+#[test]
 fn blank_agent_message_text_preserves_shape() {
     let event = mapped_event(
         "item/completed",
