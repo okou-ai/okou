@@ -1036,10 +1036,17 @@ private data class ReplyMediaOpen(val source: String, val focusKey: String, val 
     fun orderedPages(
         candidates: List<Pair<String, ArtifactPreviewEntry>>,
     ): List<Pair<String, ArtifactPreviewEntry>> {
-        // Keep the first position, but use the tapped occurrence for its destination and Back.
+        val inlineMedia = mutableSetOf<String>()
         val pages = linkedMapOf<String, Pair<String, ArtifactPreviewEntry>>()
         for ((focus, page) in candidates) {
             val identity = replyArtifactIdentity(page.source) ?: focus
+            // Only links and cards carry an item. Keep each inline tile's own alt text.
+            if (page.item == null && !inlineMedia.add(identity)) {
+                pages[focus] = focus to page
+                continue
+            }
+            // Keep the first position, but use the tapped destination and return control.
+            if (pages[identity]?.first == focusKey) continue
             if (page.source == source && (focus == focusKey || focusKey.startsWith("link/"))) {
                 pages[identity] = focusKey to page
             } else {

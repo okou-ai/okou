@@ -125,9 +125,10 @@ through background refresh.
 | User message                                | Same attached previewable media and files in reading order, with the same sequence before and after acceptance.                                                                                 |
 | Draft and Markdown reader                   | Use readable draft image addition order, or clickable images within one document.                                                                                                               |
 
-Opening any of these reply items starts at its page. Count each artifact
-once at its first occurrence, even if a later link or appended card opens
-the same artifact. Back returns to the control that opened the preview.
+Opening any of these reply items starts at its page. Repeated links and
+cards for the same artifact share its first position. Preserve intentional
+repeated inline media tiles in reading order with their own descriptions.
+Back returns to the control that opened the preview.
 Expanded earlier messages each have their own sequence. Ordinary links
 and images with active outer links keep their link navigation.
 

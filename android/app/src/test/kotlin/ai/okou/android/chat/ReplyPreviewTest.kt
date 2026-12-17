@@ -59,11 +59,13 @@ internal class ReplyPreviewTest {
 
             compose.onNodeWithText("F").performFirstLinkClick()
             val (table, linkKey) = awaitVisit(expected, 5)
+            assertEquals("F", table.entries[5].description)
             assertFalse(table.consumeInitialAutoPlay(5))
             assertTrue(linkKey.startsWith("link/latest/"))
 
             compose.onNodeWithText("Fast").performClick()
-            val (_, footerKey) = awaitVisit(expected, 5)
+            val (footer, footerKey) = awaitVisit(expected, 5)
+            assertEquals("Fast", footer.entries[5].description)
             assertEquals("earlier", artifactCardFocusTurn(footerKey))
         }
     }
