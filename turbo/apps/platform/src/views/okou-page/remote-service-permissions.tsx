@@ -213,20 +213,19 @@ export function ServiceChoices({
         );
       })}
       {/* Control changes leave TCP forwarding untouched, so an active Network
-      grant needs its own stop. The legacy Mac target already covers it. */}
-      {!device.unifiedAccess &&
-        deviceAccessAllowed(device, time, "forward") && (
-          <StopNetworkChoice
-            inline={inline}
-            disabled={pending}
-            onSelect={() => {
-              detach(
-                change({ service: "forward", action: "ask" }),
-                Reason.DomCallback,
-              );
-            }}
-          />
-        )}
+      grant needs its own stop. */}
+      {deviceAccessAllowed(device, time, "forward") && (
+        <StopNetworkChoice
+          inline={inline}
+          disabled={pending}
+          onSelect={() => {
+            detach(
+              change({ service: "forward", action: "ask" }),
+              Reason.DomCallback,
+            );
+          }}
+        />
+      )}
     </>
   );
 }
