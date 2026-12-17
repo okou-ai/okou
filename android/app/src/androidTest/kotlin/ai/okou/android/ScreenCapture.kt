@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.inspector.WindowInspector
 import androidx.test.core.app.takeScreenshot as captureBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
@@ -65,12 +66,24 @@ object ScreenCapture {
         val previous = Settings.Global.getString(resolver, key)
         if (previous?.toFloat() == scale) return record()
 
-        fun runtimeScale() =
-            if (Build.VERSION.SDK_INT >= 33) ValueAnimator.getDurationScale() else null
+        fun runtimeScale(): Float {
+            // ValueAnimator receives scale changes only after the process opens a window.
+            if (
+                Build.VERSION.SDK_INT >= 33 && WindowInspector.getGlobalWindowViews().isNotEmpty()
+            ) {
+                return ValueAnimator.getDurationScale()
+            }
+            return device
+                .executeShellCommand("dumpsys window windows")
+                .lineSequence()
+                .single { it.trimStart().startsWith("Animation settings:") }
+                .substringAfter(" animator=")
+                .toFloat()
+        }
 
         // Preserve the stored text (e.g. "0"). With no row, deleting the override alone
         // would leave WindowManager at the last applied scale.
-        val restoreScale = previous ?: (runtimeScale() ?: 1f).toString()
+        val restoreScale = previous ?: runtimeScale().toString()
 
         fun set(value: String) {
             val expected = value.toFloat()
@@ -78,9 +91,8 @@ object ScreenCapture {
             val applied =
                 object : Condition<UiDevice, Boolean> {
                     override fun apply(device: UiDevice): Boolean {
-                        val runtime = runtimeScale()
                         return Settings.Global.getString(resolver, key) == value &&
-                            (runtime == null || runtime == expected)
+                            runtimeScale() == expected
                     }
                 }
             check(device.wait(applied, 5_000) == true) {
