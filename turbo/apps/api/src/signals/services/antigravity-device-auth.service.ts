@@ -88,6 +88,10 @@ class GoogleIdentityLookupError extends Error {
 
 type Owner = { readonly orgId: string; readonly userId: string };
 
+function hasGrantedScope(scopeList: string, requiredScope: string): boolean {
+  return new Set(scopeList.split(/\s+/u)).has(requiredScope);
+}
+
 function codeChallenge(verifier: string): string {
   return createHash("sha256").update(verifier).digest("base64url");
 }
@@ -178,7 +182,7 @@ async function exchangeAuthorizationCode(
   if (!tokens.data.refresh_token) {
     throw new Error("Google did not grant offline access. Sign in again.");
   }
-  if (!tokens.data.scope.split(" ").includes(AICODE_SCOPE)) {
+  if (!hasGrantedScope(tokens.data.scope, AICODE_SCOPE)) {
     throw new Error(
       "Google did not grant Antigravity access. Sign in again and allow every requested permission.",
     );
@@ -285,7 +289,7 @@ async function exchangeRefreshToken(
   }
   if (
     tokens.data.scope !== undefined &&
-    !tokens.data.scope.split(" ").includes(AICODE_SCOPE)
+    !hasGrantedScope(tokens.data.scope, AICODE_SCOPE)
   ) {
     return badRequestMessage(
       "Google AI credentials do not include Antigravity access. Sign in with agy again.",

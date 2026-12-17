@@ -869,7 +869,7 @@ test("imports, updates, and adds personal Antigravity subscriptions from local r
   expect(first.body.provider).toMatchObject({
     type: "antigravity",
     accountEmail: "first@example.test",
-    planType: "Google AI Pro",
+    planType: "pro",
     needsReconnect: false,
   });
   expect(google.exchanges[0]?.get("client_id")).toBe(oauth.clientId);
@@ -887,7 +887,7 @@ test("imports, updates, and adds personal Antigravity subscriptions from local r
   );
   expect(updated.body.created).toBeFalsy();
   expect(updated.body.provider.id).toBe(first.body.provider.id);
-  expect(updated.body.provider.planType).toBe("Google AI Ultra");
+  expect(updated.body.provider.planType).toBe("ultra");
 
   // Syncing a distinct Google identity adds a second account without replacing the first.
   const second = await accept(
