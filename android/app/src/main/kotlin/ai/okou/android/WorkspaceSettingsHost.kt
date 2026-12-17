@@ -1,0 +1,491 @@
+package ai.okou.android
+
+import ai.okou.android.artifacts.ArtifactPreviewMode
+import ai.okou.android.chat.ConversationCardOverlayHost
+import ai.okou.android.chat.ConversationCodeVisit
+import ai.okou.android.chat.ConversationContent
+import ai.okou.android.chat.ConversationForkHost
+import ai.okou.android.chat.ConversationHistoryModel
+import ai.okou.android.chat.LocalConversationActionCards
+import ai.okou.android.chat.LocalConversationMermaidRenderer
+import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.chat.LocalVoicePlayback
+import ai.okou.android.chat.MarkdownHtmlPreviewHost
+import ai.okou.android.chat.VoicePlayback
+import ai.okou.android.chat.deleteWorkspaceProject
+import ai.okou.android.chat.startChatWebView
+import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.settings.OpenSourceLicenseDetail
+import ai.okou.android.settings.OpenSourceLicensesList
+import ai.okou.android.settings.OpenSourceLicensesReadStatus
+import ai.okou.android.state.SettingsDestination
+import ai.okou.android.state.WorkspaceTarget
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun settingsTitle(destination: SettingsDestination, licenseName: String?): String =
+    when (destination) {
+        SettingsDestination.Overview,
+        SettingsDestination.Instructions -> stringResource(R.string.settings)
+        SettingsDestination.ModelAccounts ->
+            stringResource(SettingsR.string.settings_model_accounts)
+        SettingsDestination.ModelUsage -> stringResource(SettingsR.string.settings_model_usage)
+        SettingsDestination.CreditBalance ->
+            stringResource(SettingsR.string.settings_credit_balance)
+        SettingsDestination.ProactiveServices ->
+            stringResource(SettingsR.string.settings_proactive_services)
+        SettingsDestination.BuiltInTools -> stringResource(SettingsR.string.settings_built_in_tools)
+        SettingsDestination.DeveloperOptions ->
+            stringResource(SettingsR.string.settings_developer_options)
+        SettingsDestination.FeatureSwitches ->
+            stringResource(SettingsR.string.settings_feature_switches)
+        SettingsDestination.OpenSourceLicenses ->
+            stringResource(SettingsR.string.settings_open_source_licenses)
+        SettingsDestination.OpenSourceLicenseDetail ->
+            licenseName ?: stringResource(SettingsR.string.settings_open_source_licenses)
+        SettingsDestination.Account -> stringResource(SettingsR.string.settings_account_security)
+    }
+
+@Composable
+internal fun WorkspaceSettingsTopBar(
+    destination: SettingsDestination,
+    licenseName: String?,
+    state: WorkspaceState,
+    onBack: () -> Unit,
+    settingsActions: @Composable (SettingsDestination) -> Unit,
+) {
+    WorkspaceDetailTopBar(
+        title = settingsTitle(destination, licenseName),
+        wrapTitle =
+            destination == SettingsDestination.OpenSourceLicenses ||
+                destination == SettingsDestination.OpenSourceLicenseDetail,
+        onBack = {
+            state.platform.focus.clearFocus()
+            state.platform.keyboard?.hide()
+            onBack()
+        },
+        noBackTitleStartInset = if (state.listWidth == 344) 40.dp else 32.dp,
+        actions = { settingsActions(destination) },
+    )
+}
+
+@Composable
+internal fun WorkspaceSettingsScreenHost(
+    destination: SettingsDestination,
+    state: WorkspaceState,
+    backStep: WorkspaceBackStep,
+    settingsProgress: @Composable (SettingsDestination) -> Unit,
+    settingsActions: @Composable (SettingsDestination) -> Unit,
+    settingsContent:
+        @Composable
+        (
+            SettingsDestination,
+            viewportHeight: Dp,
+            open: (SettingsDestination) -> Unit,
+            close: () -> Unit,
+        ) -> Unit,
+) {
+    val onBack = { state.actions.back(backStep) }
+    val visit = retainLivePageContent(state.licensesVisit != null, state.licensesVisit)
+    val selectedLicense = visit?.detail
+    val scroll =
+        when (destination) {
+            SettingsDestination.Overview,
+            SettingsDestination.Instructions -> state.chrome.settingsPosition
+            SettingsDestination.DeveloperOptions -> state.chrome.developerOptionsPosition
+            else -> rememberScrollState()
+        }
+    Column(Modifier.fillMaxSize()) {
+        WorkspaceSettingsTopBar(
+            destination = destination,
+            licenseName = selectedLicense?.name,
+            state = state,
+            onBack = onBack,
+            settingsActions = settingsActions,
+        )
+        when (destination) {
+            SettingsDestination.OpenSourceLicenses ->
+                OpenSourceLicensesList(checkNotNull(visit)) {
+                    state.platform.focus.clearFocus()
+                    state.platform.keyboard?.hide()
+                    state.actions.openSettingsPage(SettingsDestination.OpenSourceLicenseDetail)
+                }
+            SettingsDestination.OpenSourceLicenseDetail -> {
+                if (selectedLicense == null) {
+                    OpenSourceLicensesReadStatus(visit?.result?.isFailure == true)
+                } else {
+                    SettingsPage(scroll) {
+                        OpenSourceLicenseDetail(
+                            selectedLicense,
+                            checkNotNull(visit.catalog),
+                            state.models.snackbar,
+                        )
+                    }
+                }
+            }
+            else ->
+                SettingsPage(scroll, progress = { settingsProgress(destination) }) { viewport ->
+                    settingsContent(
+                        destination,
+                        viewport,
+                        state.actions::openSettingsPage,
+                        onBack,
+                    )
+                }
+        }
+    }
+}
+
+@Composable
+internal fun WorkspaceTwoPaneHost(
+    state: WorkspaceState,
+    frame: WorkspaceFrameSnapshot,
+    workspaceAvatar: (@Composable () -> Unit)?,
+    startupRecovery: (@Composable () -> Unit)?,
+    fullCodeReader:
+        @Composable
+        (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit,
+) {
+    val models = frame.models
+    val session = frame.session
+    val backNavigation = frame.backNavigation
+    val hub = frame.hub
+    val showList = frame.showList
+    val listWidth = frame.listWidth
+    val codeVisit = frame.codeVisit
+    val managingChatConnectors = frame.managingChatConnectors
+    val showingWorkspaceChatList = showList && !hub.workspaceSearchOpen
+    Column(Modifier.fillMaxSize()) {
+        if (
+            !showingWorkspaceChatList &&
+                !(hub.workspaceSearchOpen && (showList || hub.phoneHubDetailVisible)) &&
+                startupRecovery != null
+        ) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { startupRecovery() }
+        }
+        WorkspaceTwoPaneLayout(
+            listWidth = listWidth,
+            showList = showList,
+            showDetail =
+                hub.hubShowingDirectoryDetail ||
+                    session.wideWelcome ||
+                    codeVisit != null ||
+                    (!hub.workspaceSearchOpen && frame.target != WorkspaceTarget.List) ||
+                    (models.chats != null && listWidth != null && !managingChatConnectors),
+            contextualHub = managingChatConnectors,
+            hubDetail = hub.phoneHubDetailVisible,
+            hubImagePreview =
+                hub.activeHubDetailKind == HubDetailKind.Artifact &&
+                    frame.openingHubMode == ArtifactPreviewMode.Image,
+            composerKey =
+                if (managingChatConnectors) frame.chatConnectorVisit?.composerKey
+                else session.activeComposerKey,
+            showingFullCode = codeVisit != null,
+            animateNavigation = frame.animateNavigation,
+            predictiveBack = backNavigation.panePredictiveBack,
+            expandedCodeContent = { modifier ->
+                val retainedCodeVisit = frame.retainedCodeVisit
+                val listOwner = models.listOwner
+                // Check live paneCodeVisit so collapsing expanded code hands off ownership on the
+                // same frame the detail pane mounts FullCode.
+                if (retainedCodeVisit != null && state.paneCodeVisit == null && listOwner != null) {
+                    Box(modifier) {
+                        fullCodeReader(
+                            listOwner.history,
+                            session.runPresentation(models.composer)?.presentation,
+                            retainedCodeVisit,
+                            true,
+                        )
+                    }
+                }
+            },
+            list = { listModifier ->
+                WorkspaceListPaneHost(
+                    state = state,
+                    frame = frame,
+                    workspaceAvatar = workspaceAvatar,
+                    startupRecovery = startupRecovery,
+                    modifier = listModifier,
+                )
+            },
+            detail =
+                workspaceDetailContent(
+                    backStack = backNavigation.detailBackStack,
+                    animate =
+                        frame.animateNavigation &&
+                            !frame.expandedCode &&
+                            !session.conversationMissing &&
+                            !frame.lostInMemoryArtifactPreview,
+                    onBack = backNavigation.detailBackAction,
+                ) { page ->
+                    val interactive = LocalDestinationInteractive.current
+                    when (page) {
+                        is WorkspaceDetailPage.Hub ->
+                            WorkspaceHubDetailHost(
+                                kind = page.kind,
+                                interactive = interactive,
+                                state = state,
+                                frame = frame,
+                                startupRecovery = startupRecovery,
+                            )
+                        is WorkspaceDetailPage.FullCode,
+                        is WorkspaceDetailPage.InlineArtifact,
+                        is WorkspaceDetailPage.DraftPreview,
+                        is WorkspaceDetailPage.Resources,
+                        is WorkspaceDetailPage.Find ->
+                            WorkspaceConversationSubpageHost(
+                                page = page,
+                                interactive = interactive,
+                                state = state,
+                                frame = frame,
+                                fullCodeReader = fullCodeReader,
+                            )
+                        is WorkspaceDetailPage.Main ->
+                            WorkspaceMainDetailHost(page = page, state = state, frame = frame)
+                    }
+                },
+        )
+    }
+}
+
+@Composable
+internal fun WorkspaceScaffoldHost(
+    state: WorkspaceState,
+    session: WorkspaceConversationSession,
+    backNavigation: WorkspaceBackNavigation,
+    pageContent: @Composable (WorkspaceScreen) -> Unit,
+) {
+    val models = state.models
+    val workflowOverlay = state.chrome.workflowOverlay
+    val htmlPreviewDensity = LocalDensity.current
+    val htmlPreviewInk = MaterialTheme.colorScheme.onSurface
+    val markdownHtmlPreview =
+        if (models.htmlPreviewEnabled) {
+            remember(
+                models.renderContext,
+                models.actionOrgId,
+                models.actionUserId,
+                htmlPreviewDensity,
+                htmlPreviewInk,
+            ) {
+                MarkdownHtmlPreviewHost { startChatWebView(models.renderContext) }
+            }
+        } else null
+    val voicePlayback =
+        remember(models.composer, state.workspaceReady) {
+            if (state.workspaceReady) {
+                models.composer?.let { composer ->
+                    composer.voiceService?.let {
+                        VoicePlayback(
+                            it,
+                            composer.workspaceStorageKey,
+                            authorized = composer::isVoiceAuthorized,
+                            onSessionFailure = composer::reportVoiceFailure,
+                        )
+                    }
+                }
+            } else null
+        }
+    CompositionLocalProvider(
+        LocalConversationMermaidRenderer provides models.mermaidRenderer,
+        LocalMarkdownHtmlPreview provides markdownHtmlPreview,
+        LocalVoicePlayback provides voicePlayback,
+    ) {
+        Scaffold(
+            modifier =
+                Modifier.fillMaxSize()
+                    .onGloballyPositioned { workflowOverlay.contentCoordinates = it }
+                    .pointerInput(workflowOverlay) {
+                        awaitEachGesture {
+                            val down =
+                                awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Initial,
+                                )
+                            workflowOverlay.onContentPress(down.position)
+                        }
+                    },
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = {
+                val screen = backNavigation.screen
+                if (
+                    screen !is WorkspaceScreen.DirectConnector &&
+                        screen !is WorkspaceScreen.DirectWorkflow &&
+                        !state.showChatList &&
+                        !state.searchPaneVisible &&
+                        session.visibleConversationId == null
+                ) {
+                    // The visible host can move into the model picker during the same notice.
+                    WorkspaceFeedbackTimeout(models.snackbar)
+                    if (!models.feedbackInOverlay) {
+                        WorkspaceFeedbackHost(
+                            models.snackbar,
+                            Modifier.padding(bottom = 8.dp),
+                            manageTimeout = false,
+                        )
+                    }
+                }
+            },
+        ) { insets ->
+            WorkspaceOuterHost(
+                backStack = backNavigation.outerBackStack,
+                modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
+                animate = state.animateNavigation,
+                onBack = backNavigation.outerBackAction,
+                content = pageContent,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun WorkspaceOverlayHost(
+    state: WorkspaceState,
+    session: WorkspaceConversationSession,
+) {
+    val models = state.models
+    val chrome = state.chrome
+    val actions = state.actions
+    val hub = state.hub
+    val chats = models.chats
+    val composer = models.composer
+    val visibleConversationId = session.visibleConversationId
+    LocalConversationActionCards.current?.let { cards ->
+        val overlayChatId =
+            (state.activeChatId ?: session.provisionalId)?.takeIf {
+                session.detailPaneVisible && !session.conversationMissing
+            }
+        LaunchedEffect(cards, overlayChatId) { cards.onConversationChanged(overlayChatId) }
+        ConversationCardOverlayHost(cards, actions::reportBrowserUnavailable)
+    }
+    if (composer != null) {
+        ConversationForkHost(
+            composer,
+            session.forkSource?.takeIf { it.id == visibleConversationId },
+            models.projectsState.value,
+            models.defaultModel,
+            state.attachmentPicker,
+            models.chatArtifacts?.inlineImages,
+            session.conversationSnackbar,
+        ) { created ->
+            val latest = models.listState.value
+            val confirmed = latest.threads.firstOrNull { it.id == created && it.hidden != true }
+            if (confirmed != null) actions.openChat(confirmed)
+            else {
+                latest.acceptedNewChats
+                    .firstOrNull { it.threadId == created }
+                    ?.let(actions::openProvisionalChat)
+            }
+        }
+    }
+    WorkspaceProjectCreationHost(
+        chats,
+        models.namePresentation,
+        models.projectExpansion,
+        models.listState,
+        state.workspaceReady,
+    )
+    WorkspaceProjectDraftRecovery(
+        composer,
+        models.listOwner,
+        session.newTarget,
+        state.hasPendingNotification,
+        isActive = actions::isProjectDraftTargetActive,
+        onRecovered = actions::handOffRecoveredProjectDraft,
+    )
+    // Workflow pages also show feedback from chat operations.
+    if (chats != null) {
+        WorkspaceChatFeedback(
+            chats,
+            models.listState,
+            models.snackbar,
+            session.conversationSnackbar,
+            state.showChatList,
+            listNavigationError = state.listNavigationError.takeIf { state.showChatList },
+            dismissListNavigationError = { receipt ->
+                chrome.listNavigationErrors.removeAll { it.receipt == receipt }
+            },
+            onFocusedListUndo = { chrome.listUndoFocus.returningFrom(it, InputMode.Keyboard) },
+            onFocusedConversationUndo = { chrome.resourcesFocus.requestFocus() },
+            visibleConversationId = visibleConversationId,
+            firstSendFeedbackTarget = session.firstSendFeedbackTarget,
+            firstSendFailure = session.firstSendFailure,
+            dismissFirstSendFailure = { composer?.dismissFirstSendFailure(it) },
+            connectorOptions = state.composerConnectorOptions,
+            connectorFeedbackInSheet = chrome.connectorSheetVisible,
+            navigationError =
+                chrome.conversationNavigationErrors.firstOrNull {
+                    it.threadId == visibleConversationId
+                },
+            dismissNavigationError = { chrome.conversationNavigationErrors.remove(it) },
+            runControls =
+                session.runControlModel.takeIf { visibleConversationId == session.controlThreadId },
+            copyFeedback = chrome.copyFeedback.noticesFor(session.copyFeedbackThreadId),
+            dismissCopyFeedback = chrome.copyFeedback::dismiss,
+            visibleWorkflowId =
+                state.workflowRoute.id.takeIf {
+                    hub.showingDirectWorkflow ||
+                        (hub.searchActive && hub.hubSelectedWorkflowId != null)
+                },
+            confirmingProjectDelete = chrome.confirmingProjectDelete,
+            dismissProjectDelete = { chrome.confirmingProjectDelete = null },
+            confirmProjectDelete = { id ->
+                chrome.confirmingProjectDelete = null
+                val draft = session.newTarget.takeUnless { state.hasPendingNotification }
+                deleteWorkspaceProject(
+                    chats,
+                    composer,
+                    id,
+                    draft,
+                    actions::handOffRecoveredProjectDraft,
+                )
+            },
+            renameEditor = models.namePresentation?.editor,
+            dismissRename = { models.namePresentation?.dismiss(it) },
+        )
+    }
+    chrome.moveTarget?.let { from ->
+        WorkspaceChatMovePicker(
+            from.threadId,
+            models.listState,
+            dismiss = { chrome.moveTarget = null },
+            move = { destination ->
+                chrome.moveTarget = null
+                actions.moveChat(from, destination)
+            },
+            nameProject = {
+                chrome.moveTarget = null
+                models.namePresentation?.openProjectCreation(
+                    restoreFocus = false,
+                    fromThreadId = from.threadId,
+                )
+            },
+        )
+    }
+}

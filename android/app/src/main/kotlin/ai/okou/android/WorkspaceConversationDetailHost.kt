@@ -1,0 +1,1322 @@
+package ai.okou.android
+
+import ai.okou.android.artifacts.ChatArtifactLinkPreview
+import ai.okou.android.artifacts.ChatArtifactResources
+import ai.okou.android.artifacts.ChatArtifactSequence
+import ai.okou.android.chat.AssistantRecoveryPanel
+import ai.okou.android.chat.ChatArtifactActions
+import ai.okou.android.chat.ChatComposerField
+import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ChatComposerTopInset
+import ai.okou.android.chat.ChatDraftPreviewViewer
+import ai.okou.android.chat.ChatDraftPreviewVisit
+import ai.okou.android.chat.ChatModelPickerState
+import ai.okou.android.chat.ChatModelSubtitle
+import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationCodeVisit
+import ai.okou.android.chat.ConversationContent
+import ai.okou.android.chat.ConversationContentMaxWidth
+import ai.okou.android.chat.ConversationFailureCard
+import ai.okou.android.chat.ConversationFind
+import ai.okou.android.chat.ConversationHistoryModel
+import ai.okou.android.chat.ConversationLink
+import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.ConversationModelControls
+import ai.okou.android.chat.ConversationQueueButton
+import ai.okou.android.chat.ConversationRoute
+import ai.okou.android.chat.ConversationShareActions
+import ai.okou.android.chat.ConversationShareChrome
+import ai.okou.android.chat.ConversationShareSelectAll
+import ai.okou.android.chat.ConversationShareSheet
+import ai.okou.android.chat.ConversationShareVisit
+import ai.okou.android.chat.ConversationToolbarActions
+import ai.okou.android.chat.ConversationToolbarActionsButton
+import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
+import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.NewConversationWelcome
+import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.chat.chatModelSelector
+import ai.okou.android.chat.composerDestinationHeadroom
+import ai.okou.android.chat.rememberChatModelPicker
+import ai.okou.android.chat.rememberConversationQueueCount
+import ai.okou.android.connectors.ConnectorAccountTarget
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.foryou.ForYouDirectionMinHeight
+import ai.okou.android.foryou.ForYouModel
+import ai.okou.android.foryou.ForYouScreen
+import ai.okou.android.state.WorkflowTab
+import ai.okou.android.state.WorkspaceTarget
+import ai.okou.android.state.rememberConversationQueueFlag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+internal data class WorkspaceDetailBarMetrics(
+    val projectSubtitle: String?,
+    val modelPicker: ChatModelPickerState?,
+    val barModel: ChatModelPickerState?,
+    val conversationTitleStyle: TextStyle,
+    val appBarHeight: Dp,
+    val compactForYouEditor: Boolean,
+    val showHomeToolbar: Boolean,
+)
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+internal fun rememberWorkspaceDetailBarMetrics(
+    state: WorkspaceState,
+    session: WorkspaceConversationSession,
+): WorkspaceDetailBarMetrics {
+    val models = state.models
+    val target = state.target
+    val thread = state.thread
+    val listWidth = state.listWidth
+    val projectsState = models.projectsState
+    val awaitingProjectChildrenState = session.awaitingProjectChildrenState
+    val projectId =
+        when {
+            session.createdId != null && session.provisionalChat != null ->
+                session.provisionalChat.projectId
+            session.selectedDestination != null -> session.selectedDestination.projectId
+            else -> session.newChat?.projectId ?: thread?.projectId
+        }
+    val projectSubtitle =
+        remember(projectsState, awaitingProjectChildrenState, projectId) {
+                derivedStateOf(structuralEqualityPolicy()) {
+                    projectId?.let { id ->
+                        projectsState.value.firstOrNull { it.id == id }?.name
+                            ?: awaitingProjectChildrenState.value[id]?.name
+                    }
+                }
+            }
+            .value
+    val actionableThread = session.actionableThread
+    val conversationModel =
+        if (models.chats != null && actionableThread != null) {
+            val edits by
+                remember(models.listState, actionableThread.id) {
+                    derivedStateOf(structuralEqualityPolicy()) {
+                        models.listState.value.conversationModelEdits[actionableThread.id]
+                    }
+                }
+            ConversationModelControls(models.chats, actionableThread, edits)
+        } else null
+    val modelPicker =
+        rememberChatModelPicker(
+            models.defaultModel,
+            conversationModel,
+            session.newTarget,
+            models.composerInput,
+        )
+    val barModel = modelPicker?.takeIf {
+        target != WorkspaceTarget.ForYou &&
+            state.workspaceReady &&
+            it.visible &&
+            it.selectionKnown &&
+            (session.newTarget != null || session.pendingNewChat == null)
+    }
+    val baseConversationTitleStyle = MaterialTheme.typography.titleMedium
+    val conversationTitleStyle =
+        remember(baseConversationTitleStyle) {
+            baseConversationTitleStyle.copy(
+                fontSize = 18.sp,
+                lineHeight = 24.sp,
+                letterSpacing = 0.sp,
+            )
+        }
+    val titleLineHeight =
+        if (session.shareVisit == null && target != WorkspaceTarget.ForYou) {
+            conversationTitleStyle.lineHeight
+        } else {
+            MaterialTheme.typography.titleLarge.lineHeight
+        }
+    val subtitleLineHeight = MaterialTheme.typography.labelMedium.lineHeight
+    val appBarHeight =
+        with(LocalDensity.current) {
+            val textHeight =
+                if (session.shareVisit != null || (projectSubtitle == null && barModel == null)) {
+                    titleLineHeight.toDp()
+                } else {
+                    titleLineHeight.toDp() + subtitleLineHeight.toDp()
+                }
+            val selectorPadding =
+                if (session.shareVisit == null && barModel != null) DetailTitleGap * 2 else 0.dp
+            maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, textHeight + selectorPadding + 16.dp)
+        }
+    val compactForYouEditor =
+        if (state.forYouVisible && WindowInsets.isImeVisible) {
+            val density = LocalDensity.current
+            val safeInsets = WindowInsets.safeDrawing
+            val forYouState = models.forYouState
+            val windowHeightDp = state.windowHeightDp
+            remember(forYouState, windowHeightDp, appBarHeight, density, safeInsets) {
+                    derivedStateOf(structuralEqualityPolicy()) {
+                        if (forYouState?.value?.direction == null) return@derivedStateOf false
+                        val insets = safeInsets.getTop(density) + safeInsets.getBottom(density)
+                        val paneHeight = windowHeightDp.dp - with(density) { insets.toDp() }
+                        paneHeight - appBarHeight < ForYouDirectionMinHeight
+                    }
+                }
+                .value
+        } else false
+    val showHomeToolbar =
+        listWidth != null || !state.showingFind && state.codeVisit == null && !compactForYouEditor
+    return WorkspaceDetailBarMetrics(
+        projectSubtitle = projectSubtitle,
+        modelPicker = modelPicker,
+        barModel = barModel,
+        conversationTitleStyle = conversationTitleStyle,
+        appBarHeight = appBarHeight,
+        compactForYouEditor = compactForYouEditor,
+        showHomeToolbar = showHomeToolbar,
+    )
+}
+
+@Stable
+internal class WorkspaceQueueState(
+    val openState: MutableState<Boolean>?,
+    val restoreTriggerState: MutableState<Boolean>?,
+    val position: LazyListState?,
+    val trigger: FocusRequester,
+    private val triggerFocusedState: MutableState<Boolean>,
+    val countState: State<Int>?,
+) {
+    val open: Boolean
+        get() = openState?.value == true
+
+    val openedFromKeyboard: Boolean
+        get() = restoreTriggerState?.value == true
+
+    var triggerFocused: Boolean
+        get() = triggerFocusedState.value
+        set(value) {
+            triggerFocusedState.value = value
+        }
+
+    fun dismiss() {
+        openState?.value = false
+    }
+}
+
+@Composable
+internal fun rememberWorkspaceQueueState(
+    state: WorkspaceState,
+    session: WorkspaceConversationSession,
+): WorkspaceQueueState {
+    // A resource visit owns its list position while its workflow is open.
+    val canOpenQueue = session.controlThreadId != null && state.navigation.chatResourcesId == null
+    val openState =
+        if (canOpenQueue) rememberConversationQueueFlag(session.controlThreadId) else null
+    val open = openState?.value == true
+    // The queue can move a notice between windows without restarting its accessible timeout.
+    WorkspaceFeedbackTimeout(session.conversationSnackbar)
+    val position = if (open) key(session.controlThreadId) { rememberLazyListState() } else null
+    val trigger = remember(session.controlThreadId) { FocusRequester() }
+    val triggerFocusedState = remember(session.controlThreadId) { mutableStateOf(false) }
+    val restoreTriggerState =
+        if (canOpenQueue) rememberConversationQueueFlag(session.controlThreadId) else null
+    val countState =
+        if (
+            session.runControlModel != null &&
+                session.runHistory != null &&
+                session.controlThreadId != null &&
+                canOpenQueue &&
+                !session.conversationMissing
+        ) {
+            rememberConversationQueueCount(
+                session.runControlModel,
+                session.runHistory,
+                session.controlThreadId,
+            )
+        } else null
+    LaunchedEffect(session.conversationMissing) {
+        if (session.conversationMissing) openState?.value = false
+    }
+    LaunchedEffect(state.chrome.composerOverlayDismiss) {
+        if (state.chrome.composerOverlayDismiss > 0) {
+            openState?.value = false
+            restoreTriggerState?.value = false
+        }
+    }
+    if (!open && restoreTriggerState?.value == true && (countState?.value ?: 0) == 0) {
+        LaunchedEffect(restoreTriggerState) { restoreTriggerState.value = false }
+    }
+    return WorkspaceQueueState(
+        openState = openState,
+        restoreTriggerState = restoreTriggerState,
+        position = position,
+        trigger = trigger,
+        triggerFocusedState = triggerFocusedState,
+        countState = countState,
+    )
+}
+
+internal data class WorkspaceDetailChromeSnapshot(
+    val title: String,
+    val barModel: ChatModelPickerState?,
+    val projectSubtitle: String?,
+    val queueCount: Int,
+    val hasToolbarActions: Boolean,
+    val forkSource: ConfirmedChat?,
+)
+
+private data class WorkspaceMainPageContext(
+    val pageKey: Any,
+    val currentMain: Boolean,
+    val chatTarget: WorkspaceTarget.Chat?,
+    val pageThread: ConfirmedChat?,
+    val pageDraft: ComposerTarget?,
+    val confirmedTarget: ComposerTarget?,
+    val composerTarget: ComposerTarget?,
+    val hasComposer: Boolean,
+    val pageShareVisit: ConversationShareVisit?,
+    val pageReplyShare: ConversationShareVisit?,
+    val pageShareChromeConversation: String?,
+    val pageChrome: WorkspaceDetailChromeSnapshot,
+)
+
+@Composable
+internal fun detailTitle(
+    target: WorkspaceTarget,
+    thread: ConfirmedChat?,
+    wideWelcome: Boolean,
+): String =
+    when (target) {
+        WorkspaceTarget.List ->
+            stringResource(if (wideWelcome) R.string.composer_new else UiR.string.app_name)
+        WorkspaceTarget.ForYou -> stringResource(R.string.for_you)
+        is WorkspaceTarget.Chat ->
+            thread?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
+        is WorkspaceTarget.NewChat -> stringResource(R.string.composer_new)
+    }
+
+@Composable
+internal fun activeWorkspaceDraftPreview(
+    composer: ChatComposerModel?,
+    target: WorkspaceTarget,
+    hasChat: Boolean,
+    wide: Boolean,
+    forYou: ForYouModel?,
+    blocked: Boolean,
+): ChatDraftPreviewVisit? {
+    val visit = composer?.draftPreviewVisit?.takeUnless { it.inModal } ?: return null
+    val matchesOwnerTarget =
+        when (target) {
+            is WorkspaceTarget.Chat -> visit.targetKey == "thread:${target.id}"
+            is WorkspaceTarget.NewChat ->
+                visit.targetKey == ComposerTarget(projectId = target.projectId).key
+            WorkspaceTarget.List -> visit.targetKey == ComposerTarget().key
+            WorkspaceTarget.ForYou ->
+                forYou
+                    ?.state
+                    ?.collectAsStateWithLifecycle()
+                    ?.value
+                    ?.let { state -> state.direction?.takeIf { it.cardId == state.current?.id } }
+                    ?.let {
+                        visit.targetKey ==
+                            ComposerTarget(threadId = it.chat?.id, suggestionId = it.cardId).key
+                    } == true
+        }
+    val draftKey =
+        composer.uiState.collectAsStateWithLifecycle().value.draftKey(visit.composerTarget)
+    val ownerMatches = matchesOwnerTarget && visit.draftKey == draftKey
+    if (!ownerMatches) {
+        LaunchedEffect(composer, visit) {
+            if (composer.draftPreviewVisit === visit) {
+                composer.closeDraftPreview(restoreFocus = false)
+            }
+        }
+        return null
+    }
+    if (blocked) return null
+    val visibleInTarget =
+        when (target) {
+            is WorkspaceTarget.Chat -> hasChat
+            WorkspaceTarget.List -> wide
+            is WorkspaceTarget.NewChat,
+            WorkspaceTarget.ForYou -> true
+        }
+    return visit.takeIf { visibleInTarget }
+}
+
+@Composable
+internal fun WorkspaceDraftPreviewPage(
+    composer: ChatComposerModel,
+    page: WorkspaceDetailPage.DraftPreview,
+    wide: Boolean,
+    handleSystemBack: Boolean,
+) {
+    val composerState by composer.uiState.collectAsStateWithLifecycle()
+    ChatDraftPreviewViewer(
+        model = composer,
+        target = page.target,
+        visit = page.visit,
+        attachments = composerState.attachments(page.target).filterNot { it.voice },
+        wide = wide,
+        handleSystemBack = handleSystemBack,
+        onBack = { composer.closeDraftPreview(restoreFocus = true) },
+    )
+}
+
+@Composable
+internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceFrameSnapshot) {
+    val models = frame.models
+    val session = frame.session
+    val queue = frame.queue
+    val chrome = state.chrome
+    val platform = state.platform
+    val actions = state.actions
+    val actionableThread = session.actionableThread
+    val queueCount = queue.countState?.value ?: 0
+    if (queueCount > 0) {
+        val restoreTrigger = queue.restoreTriggerState
+        LaunchedWhenInteractive(
+            session.controlThreadId,
+            queue.open,
+            restoreTrigger?.value == true,
+        ) {
+            if (!queue.open && restoreTrigger?.value == true) {
+                restoreTrigger.value = false
+                if (platform.returnInputMode.inputMode == InputMode.Keyboard) {
+                    queue.trigger.requestFocus()
+                }
+            }
+        }
+        ConversationQueueButton(
+            queueCount,
+            onClick = {
+                queue.restoreTriggerState?.value =
+                    platform.returnInputMode.inputMode.isKeyboardFocus(queue.triggerFocused)
+                queue.openState?.value = true
+            },
+            modifier =
+                Modifier.focusRequester(queue.trigger).onFocusChanged {
+                    queue.triggerFocused = it.isFocused
+                },
+        )
+    }
+    ConversationToolbarActions(
+        listState = models.listState,
+        thread = actionableThread.takeIf { models.chats != null },
+        onRowAction = { id, action -> actions.rowAction(id, action, fromConversation = true) },
+        onMove = { actions.requestMove(it, fromList = false) },
+        onRename = { id, restore ->
+            models.namePresentation?.openChat(
+                id,
+                fromConversation = true,
+                restoreFocus = restore,
+                list = models.listState.value,
+            )
+        },
+        renameFocus =
+            (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {
+                it.fromConversation && it.id == session.visibleConversationId
+            },
+        onRenameFocusFinished = actions::finishRenameFocus,
+        openResources =
+            actionableThread
+                ?.id
+                ?.takeIf { models.chatArtifacts != null }
+                ?.let { id -> { restore -> actions.openResources(id, restore) } },
+        actionsFocus = chrome.resourcesFocus,
+        onFind =
+            actionableThread?.let { selected ->
+                { restoreFocus -> actions.openFind(selected, restoreFocus) }
+            },
+        canShare = {
+            frame.workspaceReady &&
+                actionableThread?.id?.let { models.chats?.canShareConversation(it) } == true
+        },
+        onShare =
+            actionableThread?.let { selected ->
+                { restore -> actions.openShare(selected.id, restore) }
+            },
+        dismissToken = chrome.composerOverlayDismiss,
+    )
+    LaunchedWhenInteractive(chrome.restoreConversationActionsFocus, actionableThread != null) {
+        if (chrome.restoreConversationActionsFocus && actionableThread != null) {
+            chrome.restoreConversationActionsFocus = false
+            chrome.resourcesFocus.requestFocus()
+        }
+    }
+}
+
+@Composable
+internal fun WorkspaceDetailBarHost(
+    transitionKey: Any,
+    state: WorkspaceState,
+    frame: WorkspaceFrameSnapshot,
+) {
+    val session = frame.session
+    val detailBarMetrics = frame.detailBarMetrics
+    val chrome = state.chrome
+    val platform = state.platform
+    val actions = state.actions
+    val target = frame.target
+    val shareVisit = session.shareVisit
+    val findVisit = frame.findVisit
+    ConversationShareChrome(
+        session.shareChromeConversation,
+        shareVisit != null,
+        Alignment.TopStart,
+        transitionKey = transitionKey,
+    ) { sharing ->
+        val visit = retainLivePageContent(shareVisit != null, shareVisit)
+        val conversationTitle = !sharing && target != WorkspaceTarget.ForYou
+        val titleModel = detailBarMetrics.barModel.takeUnless { sharing }
+        WorkspaceDetailTopBar(
+            title =
+                if (sharing) stringResource(R.string.conversation_share_title)
+                else detailTitle(target, frame.thread, session.wideWelcome),
+            titleTransitionKey =
+                transitionKey.takeUnless { sharing || target == WorkspaceTarget.ForYou },
+            titleActionModifier =
+                titleModel?.let {
+                    Modifier.chatModelSelector(it) { session.openModelDirectly = true }
+                },
+            subtitle = {
+                if (!sharing) ChatModelSubtitle(titleModel, detailBarMetrics.projectSubtitle)
+            },
+            titleStyle =
+                if (conversationTitle) detailBarMetrics.conversationTitleStyle
+                else MaterialTheme.typography.titleLarge,
+            onBack =
+                if (sharing) actions::finishShare
+                else if (frame.showWorkspaceBack || findVisit?.target != null) {
+                    {
+                        platform.focus.clearFocus()
+                        platform.keyboard?.hide()
+                        actions.back(frame.backNavigation.backStep)
+                    }
+                } else null,
+            backLabel =
+                stringResource(
+                    if (sharing) UiR.string.updates_close
+                    else if (
+                        (frame.hub.artifactSource != null ||
+                            frame.linkedFrom?.fromPreview == true) && findVisit?.target == null
+                    )
+                        R.string.artifact_return_preview
+                    else UiR.string.back,
+                ),
+            backIcon = if (sharing) UiR.drawable.okou_ic_close else UiR.drawable.okou_ic_arrow_back,
+            backModifier =
+                if (sharing) Modifier.focusRequester(chrome.shareCloseFocus) else Modifier,
+            horizontalInset = if (conversationTitle && frame.windowWidthDp < 360) 8.dp else 12.dp,
+            noBackTitleStartInset = if (frame.listWidth == 344) 40.dp else 32.dp,
+            actions =
+                if (sharing) ({ if (visit != null) ConversationShareSelectAll(visit) })
+                else ({ WorkspaceDetailActionsHost(state, frame) }),
+        )
+    }
+    LaunchedWhenInteractive(shareVisit) {
+        if (shareVisit != null && chrome.restoreShareFocus) {
+            chrome.shareCloseFocus.requestFocus()
+        }
+    }
+}
+
+@Composable
+internal fun WorkspaceConversationSubpageHost(
+    page: WorkspaceDetailPage,
+    interactive: Boolean,
+    state: WorkspaceState,
+    frame: WorkspaceFrameSnapshot,
+    fullCodeReader:
+        @Composable
+        (ConversationHistoryModel, ConversationContent?, ConversationCodeVisit, Boolean) -> Unit,
+) {
+    val models = frame.models
+    val session = frame.session
+    val chrome = state.chrome
+    val actions = state.actions
+    val listWidth = frame.listWidth
+    val detailBackAction = frame.backNavigation.detailBackAction
+    when (page) {
+        is WorkspaceDetailPage.FullCode -> {
+            // Check live expandedCode so expanding full code hands off ownership on the same frame
+            // the expanded overlay mounts fullCodeReader.
+            if (!state.expandedCode) {
+                fullCodeReader(
+                    checkNotNull(models.listOwner).history,
+                    session.runPresentation(models.composer)?.presentation,
+                    page.visit,
+                    listWidth != null,
+                )
+            }
+        }
+        is WorkspaceDetailPage.InlineArtifact -> {
+            val chatArtifacts = models.chatArtifacts ?: return
+            val inlineArtifactStateKey = page.stateKey
+            chrome.inlineArtifactPageState.Content(
+                inlineArtifactStateKey,
+                retain = { actions.retainInlineArtifactPage(inlineArtifactStateKey) },
+            ) {
+                val close = { actions.closeResources(returnToCard = true) }
+                val allowSource =
+                    retainLivePageContent(LocalDestinationInteractive.current, frame.thread != null)
+                val inlineSource = actions::showArtifactSource.takeIf { allowSource }
+                if (page.visit != null) {
+                    ChatArtifactSequence(
+                        chatArtifacts,
+                        page.visit,
+                        listWidth != null,
+                        close,
+                        threads = models.threadsState.value,
+                        onSource = inlineSource,
+                        handleSystemBack = detailBackAction == null,
+                        chatReturn = chrome.chatDocumentReturn,
+                    )
+                } else {
+                    ChatArtifactLinkPreview(
+                        chatArtifacts,
+                        page.link,
+                        listWidth != null,
+                        onClose = close,
+                        threadId = page.threadId,
+                        threads = models.threadsState.value,
+                        onSource = inlineSource,
+                        handleSystemBack = detailBackAction == null,
+                        chatReturn = chrome.chatDocumentReturn,
+                    )
+                }
+            }
+        }
+        is WorkspaceDetailPage.DraftPreview -> {
+            val composer = models.composer ?: return
+            WorkspaceDraftPreviewPage(
+                composer = composer,
+                page = page,
+                wide = listWidth != null,
+                handleSystemBack = detailBackAction == null,
+            )
+        }
+        is WorkspaceDetailPage.Resources -> {
+            val chatArtifacts = models.chatArtifacts ?: return
+            val chats = models.chats ?: return
+            val resourcesId = page.threadId
+            val history = chats.history
+            val resourcesHistory by
+                remember(history, resourcesId) { history.observe(resourcesId) }
+                    .collectAsStateWithLifecycle()
+            if (LocalDestinationInteractive.current) {
+                LifecycleResumeEffect(history, resourcesId) {
+                    history.invalidate(resourcesId)
+                    onPauseOrDispose {}
+                }
+            }
+            val threads = models.threadsState.value
+            val availableChats =
+                remember(threads) {
+                    threads.filter { it.hidden != true }.associate { it.id to it.title }
+                }
+            chrome.resourcesPageState.Content(
+                resourcesPageKey(resourcesId),
+                retain = { actions.retainResourcesPage(resourcesId) },
+            ) {
+                ChatArtifactResources(
+                    chatArtifacts,
+                    resourcesId,
+                    listWidth != null,
+                    onClose = { actions.closeResources(returnToActions = true) },
+                    history =
+                        resourcesHistory.takeIf {
+                            it.thread?.id == resourcesId || it.phase == HistoryPhase.Missing
+                        } ?: HistoryConversationUiState(),
+                    resourceFocusKey = chrome.linkFocusKey.takeIf { interactive },
+                    availableRelatedChats = availableChats,
+                    threads = threads,
+                    onSource = actions::showArtifactSource,
+                    onResourceFocusTaken = { chrome.linkFocusKey = null },
+                    onOpenLink = { link, key ->
+                        actions.openMessageLink(link, ConversationLinkSource(key, null))
+                    },
+                    onOpenWorkflow =
+                        if (models.workflows != null) {
+                            { id, key -> actions.openWorkflows(id, WorkflowTab.Automations, key) }
+                        } else null,
+                    handleRootBack = detailBackAction == null,
+                    chatReturn = chrome.chatDocumentReturn,
+                    retainedPreviewVisit = page.retainedPreviewVisit,
+                )
+            }
+        }
+        is WorkspaceDetailPage.Find -> {
+            val visit = page.visit
+            Box(Modifier.fillMaxSize().imePadding()) {
+                ConversationFind(
+                    visit,
+                    history =
+                        retainLivePageContent(
+                            interactive,
+                            session.findHistory?.value?.takeIf { it.thread?.id == visit.threadId },
+                        ),
+                    onClose = { actions.closeFind(returnToActions = true) },
+                )
+            }
+        }
+        is WorkspaceDetailPage.Hub,
+        is WorkspaceDetailPage.Main -> Unit
+    }
+}
+
+@Composable
+internal fun ColumnScope.WorkspaceMainDetailHost(
+    page: WorkspaceDetailPage.Main,
+    state: WorkspaceState,
+    frame: WorkspaceFrameSnapshot,
+) {
+    val models = frame.models
+    val session = frame.session
+    val detailBarMetrics = frame.detailBarMetrics
+    val queue = frame.queue
+    val chrome = state.chrome
+    val target = frame.target
+    val listWidth = frame.listWidth
+    val currentMain = page.target == target
+    val chatTarget = page.target as? WorkspaceTarget.Chat
+    val pageThread =
+        if (currentMain) session.actionableThread
+        else chatTarget?.let { models.threadsState.value.visibleChat(it.id) }
+    val pageDraft = resolveDraftTarget(page.target, listWidth != null, models.composer != null)
+    val pageShareVisit = session.shareVisit.takeIf { currentMain }
+    val pageReplyShare = session.replyShare.takeIf { currentMain }
+    val pageShareChromeConversation =
+        retainLivePageContent(currentMain, session.shareChromeConversation)
+    val pageConversationTitle = page.target != WorkspaceTarget.ForYou
+    val underlayBack =
+        if (!currentMain) {
+            resolveUnderlayMainBackState(
+                pageTarget = page.target,
+                currentTarget = target,
+                wide = listWidth != null,
+                recoveryNewChatOrigin = frame.recoveryNewChatOrigin,
+                linkReturns = frame.linkReturns,
+                chatFromWorkflows = frame.chatFromWorkflows,
+            )
+        } else null
+    val pageShowsBack =
+        retainLivePageContent(
+            currentMain,
+            if (currentMain) frame.showWorkspaceBack || frame.findVisit?.target != null
+            else underlayBack?.showsBack == true,
+        )
+    val pageBackLabel =
+        retainLivePageContent(
+            currentMain,
+            if (currentMain) {
+                if (
+                    (frame.hub.artifactSource != null || frame.linkedFrom?.fromPreview == true) &&
+                        frame.findVisit?.target == null
+                )
+                    R.string.artifact_return_preview
+                else UiR.string.back
+            } else if (underlayBack?.usePreviewBackLabel == true) R.string.artifact_return_preview
+            else UiR.string.back,
+        )
+    val liveBarActive = currentMain && session.shareVisit == null
+    val liveChrome =
+        if (currentMain) {
+            WorkspaceDetailChromeSnapshot(
+                title = detailTitle(target, frame.thread, session.wideWelcome),
+                barModel = detailBarMetrics.barModel.takeIf { liveBarActive },
+                projectSubtitle = detailBarMetrics.projectSubtitle.takeIf { liveBarActive },
+                queueCount = if (liveBarActive) queue.countState?.value ?: 0 else 0,
+                hasToolbarActions = liveBarActive && session.actionableThread != null,
+                forkSource = session.forkSource,
+            )
+        } else null
+    val retainedLiveChrome = retainLivePageContent(currentMain, liveChrome)
+    val pageChrome =
+        liveChrome
+            ?: retainedLiveChrome
+            ?: rememberUnderlayChromeSnapshot(
+                pageTarget = page.target,
+                pageThread = pageThread,
+                pageDraft = pageDraft,
+                frame = frame,
+                pageShareVisit = pageShareVisit,
+                pageReplyShare = pageReplyShare,
+            )
+    if (
+        (page.target != WorkspaceTarget.List || session.wideWelcome) &&
+            !(page.target == WorkspaceTarget.ForYou && detailBarMetrics.compactForYouEditor)
+    ) {
+        if (currentMain) {
+            WorkspaceDetailBarHost(page.key, state, frame)
+        } else {
+            WorkspaceDetailTopBar(
+                title = pageChrome.title,
+                titleActionModifier =
+                    pageChrome.barModel?.let { Modifier.chatModelSelector(it) {} },
+                subtitle = { ChatModelSubtitle(pageChrome.barModel, pageChrome.projectSubtitle) },
+                titleStyle =
+                    if (pageConversationTitle) detailBarMetrics.conversationTitleStyle
+                    else MaterialTheme.typography.titleLarge,
+                onBack =
+                    if (pageShowsBack) ({ state.actions.back(frame.backNavigation.backStep) })
+                    else null,
+                backLabel = stringResource(pageBackLabel),
+                horizontalInset =
+                    if (pageConversationTitle && frame.windowWidthDp < 360) 8.dp else 12.dp,
+                noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+                actions =
+                    if (pageChrome.queueCount > 0 || pageChrome.hasToolbarActions) {
+                        {
+                            if (pageChrome.queueCount > 0) {
+                                ConversationQueueButton(pageChrome.queueCount, onClick = {})
+                            }
+                            if (pageChrome.hasToolbarActions) {
+                                ConversationToolbarActionsButton(onClick = {})
+                            }
+                        }
+                    } else null,
+            )
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth().weight(1f).imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) detail@{
+        if (page.target == WorkspaceTarget.ForYou) {
+            val forYou = models.forYou
+            val forYouState = models.forYouState
+            val composer = models.composer
+            if (forYou != null && forYouState != null && composer != null) {
+                ForYouScreen(
+                    forYou,
+                    forYouState,
+                    composer,
+                    frame.attachmentPicker,
+                    chrome.forYouPositions,
+                    editorState = chrome.forYouEditorState,
+                    wide = listWidth != null,
+                    compactEditor = detailBarMetrics.compactForYouEditor,
+                    workflowOverlay = chrome.workflowOverlay,
+                    appBarHeight =
+                        if (detailBarMetrics.compactForYouEditor) 0.dp
+                        else detailBarMetrics.appBarHeight,
+                    openUploadedAttachment = frame.openComposerAttachment,
+                    attachmentImages = models.chatArtifacts?.inlineImages,
+                )
+            }
+            return@detail
+        }
+        val confirmedTarget = pageThread?.let {
+            ComposerTarget(threadId = it.id, projectId = it.projectId)
+        }
+        val composerTarget =
+            pageDraft
+                ?: confirmedTarget
+                ?: chatTarget
+                    ?.takeIf {
+                        currentMain && session.awaitingCreatedChat && !session.conversationMissing
+                    }
+                    ?.let { ComposerTarget(threadId = it.id) }
+        val hasComposer =
+            composerTarget != null &&
+                models.composer != null &&
+                (pageDraft != null || session.pendingNewChat == null)
+        val pageContext =
+            WorkspaceMainPageContext(
+                pageKey = page.key,
+                currentMain = currentMain,
+                chatTarget = chatTarget,
+                pageThread = pageThread,
+                pageDraft = pageDraft,
+                confirmedTarget = confirmedTarget,
+                composerTarget = composerTarget,
+                hasComposer = hasComposer,
+                pageShareVisit = pageShareVisit,
+                pageReplyShare = pageReplyShare,
+                pageShareChromeConversation = pageShareChromeConversation,
+                pageChrome = pageChrome,
+            )
+        var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
+        WorkspaceConversationTranscriptHost(
+            state = state,
+            frame = frame,
+            pageContext = pageContext,
+            onFollowup = { followup = it },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+        if (pageReplyShare != null) {
+            ConversationShareSheet(
+                pageReplyShare,
+                models.workspaceName,
+                onDone = state.actions::finishShare,
+            )
+        }
+        WorkspaceConversationBottomBar(
+            state = state,
+            frame = frame,
+            pageContext = pageContext,
+            followup = followup,
+            onFollowupInserted = { followup = null },
+        )
+    }
+}
+
+@Composable
+private fun rememberUnderlayChromeSnapshot(
+    pageTarget: WorkspaceTarget,
+    pageThread: ConfirmedChat?,
+    pageDraft: ComposerTarget?,
+    frame: WorkspaceFrameSnapshot,
+    pageShareVisit: ConversationShareVisit?,
+    pageReplyShare: ConversationShareVisit?,
+): WorkspaceDetailChromeSnapshot {
+    val models = frame.models
+    val session = frame.session
+    val underlayProjectId =
+        (pageTarget as? WorkspaceTarget.NewChat)?.projectId ?: pageThread?.projectId
+    val underlayProjectSubtitle = underlayProjectId?.let { id ->
+        models.projectsState.value.firstOrNull { it.id == id }?.name
+            ?: session.awaitingProjectChildrenState.value[id]?.name
+    }
+    val underlayConversationModel =
+        if (models.chats != null && pageThread != null) {
+            val edits by
+                remember(models.listState, pageThread.id) {
+                    derivedStateOf(structuralEqualityPolicy()) {
+                        models.listState.value.conversationModelEdits[pageThread.id]
+                    }
+                }
+            ConversationModelControls(models.chats, pageThread, edits)
+        } else null
+    val underlayBarModel =
+        rememberChatModelPicker(
+                models.defaultModel,
+                underlayConversationModel,
+                pageDraft,
+                models.composerInput,
+            )
+            ?.takeIf {
+                pageTarget != WorkspaceTarget.ForYou &&
+                    frame.workspaceReady &&
+                    it.visible &&
+                    it.selectionKnown &&
+                    (pageDraft != null || session.pendingNewChat == null)
+            }
+    val underlayQueueCount =
+        if (session.runControlModel != null && session.runHistory != null && pageThread != null) {
+            rememberConversationQueueCount(
+                    session.runControlModel,
+                    session.runHistory,
+                    pageThread.id,
+                )
+                .value
+        } else 0
+    return WorkspaceDetailChromeSnapshot(
+        title = detailTitle(pageTarget, pageThread, session.wideWelcome),
+        barModel = underlayBarModel,
+        projectSubtitle = underlayProjectSubtitle,
+        queueCount = underlayQueueCount,
+        hasToolbarActions = pageThread != null,
+        forkSource =
+            pageThread?.takeIf {
+                frame.workspaceReady &&
+                    session.draftsLoaded &&
+                    pageShareVisit == null &&
+                    pageReplyShare == null
+            },
+    )
+}
+
+@Composable
+private fun WorkspaceConversationTranscriptHost(
+    state: WorkspaceState,
+    frame: WorkspaceFrameSnapshot,
+    pageContext: WorkspaceMainPageContext,
+    onFollowup: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val models = frame.models
+    val session = frame.session
+    val queue = frame.queue
+    val chrome = state.chrome
+    val actions = state.actions
+    val currentMain = pageContext.currentMain
+    val chatTarget = pageContext.chatTarget
+    val pageThread = pageContext.pageThread
+    val pageDraft = pageContext.pageDraft
+    val confirmedTarget = pageContext.confirmedTarget
+    val hasComposer = pageContext.hasComposer
+    Box(modifier) {
+        // Keep the transcript mounted when the list confirms a first send.
+        val threadId = chatTarget?.id ?: session.provisionalId.takeIf { currentMain }
+        val destinationClearance =
+            composerDestinationHeadroom(interactive = true) - ChatComposerTopInset
+        val newChatFeedback =
+            session.conversationSnackbar.takeIf {
+                currentMain &&
+                    session.firstSendFeedbackTarget != null &&
+                    !chrome.conversationFeedbackInOptions
+            }
+        if (threadId != null) {
+            chrome.conversations.Content(threadId) {
+                val workflowAccess =
+                    models.workflows
+                        .takeIf { chatTarget != null }
+                        ?.state
+                        ?.collectAsStateWithLifecycle()
+                val canOpenWorkflow by
+                    remember(workflowAccess) {
+                        derivedStateOf(structuralEqualityPolicy()) {
+                            workflowAccess?.value.allowsTriggerLinks
+                        }
+                    }
+                val notificationPosition =
+                    frame.linkPosition?.takeIf {
+                        currentMain &&
+                            chatTarget != null &&
+                            frame.linkedFrom == null &&
+                            frame.hub.artifactSource == null &&
+                            it.destination?.isRun == true
+                    }
+                val activeListOwner = checkNotNull(models.listOwner)
+                val hasArtifactActions = chatTarget == null || pageThread != null
+                val chatArtifacts = models.chatArtifacts
+                val chatArtifactFocusKey = frame.navigation.chatArtifactFocusKey
+                val artifactActions =
+                    remember(
+                        hasArtifactActions,
+                        chatArtifacts,
+                        threadId,
+                        chatArtifactFocusKey,
+                        actions,
+                    ) {
+                        if (hasArtifactActions) {
+                            chatArtifacts?.let { model ->
+                                ChatArtifactActions(
+                                    open = { link, key -> actions.openChatArtifact(link, key) },
+                                    restoreKey = chatArtifactFocusKey,
+                                    restored = actions::clearChatArtifactFocus,
+                                    images = model.inlineImages,
+                                    threadId = threadId,
+                                    openPreview = { visit, key ->
+                                        actions.openChatArtifact(visit.initialLink, key, visit)
+                                    },
+                                )
+                            }
+                        } else null
+                    }
+                val composer = models.composer
+                val pageChrome = pageContext.pageChrome
+                ConversationRoute(
+                    activeListOwner.history,
+                    threadId,
+                    models.listState,
+                    Modifier.fillMaxSize(),
+                    visible = LocalDestinationInteractive.current,
+                    composer = composer,
+                    historyAvailable =
+                        if (chatTarget == null) session.provisionalChat != null
+                        else if (currentMain) !session.awaitingCreatedChat else pageThread != null,
+                    controls = if (currentMain) session.runPresentation(composer) else null,
+                    workflowOverlay = chrome.workflowOverlay,
+                    feedback =
+                        session.conversationSnackbar.takeIf {
+                            session.visibleConversationId == threadId &&
+                                !chrome.conversationFeedbackInOptions
+                        },
+                    feedbackBottomPadding =
+                        if (hasComposer && chatTarget != null) 8.dp - ChatComposerTopInset
+                        else 8.dp,
+                    restorePaneFocus = { chrome.resourcesFocus.requestFocus() },
+                    queueOpen = currentMain && queue.open,
+                    queueOpenedFromKeyboard = queue.openedFromKeyboard,
+                    queuePosition = queue.position,
+                    dismissQueue = queue::dismiss,
+                    overlayDismissEpoch = frame.deepLinkEpoch,
+                    codeReading = frame.codeReading.takeIf { chatTarget != null },
+                    readVisit = session.conversationReadVisit.takeIf { currentMain },
+                    modelOptions =
+                        models.defaultModel?.state?.collectAsStateWithLifecycle()?.value?.options,
+                    actionOrgId = models.actionOrgId,
+                    actionUserId = models.actionUserId,
+                    shareVisit = pageContext.pageShareVisit,
+                    onShareReply =
+                        if (
+                            chatTarget != null &&
+                                frame.workspaceReady &&
+                                activeListOwner.conversationSharingAvailable
+                        ) {
+                            { replyId ->
+                                activeListOwner.shareConversation(threadId, replyId).also { opened
+                                    ->
+                                    if (opened) state.platform.cancelNotificationRouting()
+                                }
+                            }
+                        } else null,
+                    shareReplyId = pageContext.pageReplyShare?.replyId,
+                    forkReplyId =
+                        composer?.replyFork?.fork?.eventId.takeIf {
+                            currentMain && chatTarget != null
+                        },
+                    onForkReply =
+                        if (
+                            hasComposer &&
+                                composer != null &&
+                                pageChrome.forkSource != null &&
+                                pageChrome.forkSource.id == threadId
+                        ) {
+                            { output ->
+                                composer.startFork(pageChrome.forkSource, output).also {
+                                    if (it) state.platform.cancelNotificationRouting()
+                                }
+                            }
+                        } else null,
+                    usageAuthorized = frame.workspaceReady,
+                    debugRunLinksEnabled = models.debugRunLinksEnabled,
+                    htmlPreviewEnabled = models.htmlPreviewEnabled,
+                    onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
+                    artifactActions = artifactActions,
+                    findTarget = frame.findVisit?.target.takeIf { currentMain },
+                    linkPosition = frame.linkPosition.takeIf { currentMain && chatTarget != null },
+                    onLink =
+                        if (chatTarget != null) {
+                            { link, source -> actions.openMessageLink(link, source) }
+                        } else null,
+                    onBrowserUnavailable = actions::reportBrowserUnavailable,
+                    onCopyFeedback = { chrome.copyFeedback.report(threadId, it) },
+                    canOpenTriggerLink = { link ->
+                        link !in chrome.unavailableTriggerLinks &&
+                            when (link) {
+                                is ConversationLink.Chat ->
+                                    models.threadsState.value.visibleChat(link.threadId) != null
+                                is ConversationLink.Workflow -> canOpenWorkflow
+                                is ConversationLink.Mail,
+                                is ConversationLink.Web -> true
+                            }
+                    },
+                    linkFocusKey = chrome.linkFocusKey.takeIf { currentMain && chatTarget != null },
+                    onLinkFocusRestored = { chrome.linkFocusKey = null },
+                    onLinkUnavailable =
+                        if (chatTarget == null) null
+                        else
+                            frame.linkedFrom
+                                ?.takeIf { currentMain }
+                                ?.let { source ->
+                                    { confirmed ->
+                                        actions.returnFromUnavailableLink(source, confirmed)
+                                    }
+                                }
+                                ?: frame.hub.artifactSource
+                                    ?.takeIf { currentMain }
+                                    ?.let { sourceId ->
+                                        { _ -> actions.returnFromUnavailableDocumentLink(sourceId) }
+                                    },
+                    onNotificationRunUnavailable =
+                        notificationPosition?.let { position ->
+                            {
+                                actions.reportNotificationRunUnavailable(
+                                    chatTarget = chatTarget,
+                                    position = position,
+                                    threadId = threadId,
+                                )
+                            }
+                        },
+                    searchMessageAnchor =
+                        frame.searchMessageAnchor.takeIf { currentMain && chatTarget != null },
+                    onSearchMessageResolved = { anchor, found ->
+                        actions.resolveSearchMessage(
+                            chatTarget = chatTarget,
+                            anchor = anchor,
+                            found = found,
+                            threadId = threadId,
+                        )
+                    },
+                ) { failure ->
+                    val recovery = models.recovery
+                    if (recovery != null && composer != null && confirmedTarget != null) {
+                        AssistantRecoveryPanel(
+                            recovery,
+                            composer,
+                            confirmedTarget,
+                            failure = failure,
+                            restoreOpenModelAccountsFocus =
+                                if (chrome.restoreModelAccountsFailureId == failure.id) {
+                                    { chrome.restoreModelAccountsFailureId = null }
+                                } else null,
+                            onOpenModelAccounts = { restore ->
+                                actions.openModelAccountsRecovery(failure.id, restore)
+                            },
+                            onOpenClaude = {
+                                actions.openConversationWebLink(
+                                    "https://claude.ai",
+                                    confirmedTarget.threadId,
+                                )
+                            },
+                            onOpenCredits = actions::openCreditsRecovery,
+                            onNewChat = { actions.openRecoveryNewChat(confirmedTarget.projectId) },
+                            onChangeModel = { session.openModelDirectly = true },
+                            listState = models.listState,
+                        )
+                    } else {
+                        ConversationFailureCard(failure)
+                    }
+                }
+            }
+        } else if (pageDraft != null) {
+            val welcome =
+                Modifier.widthIn(max = ConversationContentMaxWidth)
+                    .align(Alignment.TopCenter)
+                    .then(
+                        if (session.wideWelcome) Modifier.testTag("workspace_new_chat")
+                        else Modifier,
+                    )
+            NewConversationWelcome(welcome.padding(bottom = destinationClearance))
+        }
+        if (newChatFeedback != null) {
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                WorkspaceFeedbackHost(
+                    newChatFeedback,
+                    Modifier.padding(bottom = destinationClearance + 8.dp)
+                        .testTag("conversation_feedback"),
+                    manageTimeout = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceConversationBottomBar(
+    state: WorkspaceState,
+    frame: WorkspaceFrameSnapshot,
+    pageContext: WorkspaceMainPageContext,
+    followup: String?,
+    onFollowupInserted: () -> Unit,
+) {
+    val models = frame.models
+    val session = frame.session
+    val detailBarMetrics = frame.detailBarMetrics
+    val chrome = state.chrome
+    val actions = state.actions
+    val composer = models.composer
+    val currentMain = pageContext.currentMain
+    val chatTarget = pageContext.chatTarget
+    val pageDraft = pageContext.pageDraft
+    val confirmedTarget = pageContext.confirmedTarget
+    val composerTarget = pageContext.composerTarget
+    val pageShareVisit = pageContext.pageShareVisit
+    ConversationShareChrome(
+        pageContext.pageShareChromeConversation,
+        pageShareVisit != null,
+        Alignment.BottomCenter,
+        transitionKey = pageContext.pageKey,
+    ) { sharing ->
+        if (sharing) {
+            val visit = retainLivePageContent(pageShareVisit != null, pageShareVisit)
+            if (visit != null) {
+                ConversationShareActions(visit, models.workspaceName, onDone = actions::finishShare)
+            }
+        } else if (pageContext.hasComposer && composer != null && composerTarget != null) {
+            val composerId = chatTarget?.id ?: composerTarget.key
+            chrome.conversations.ComposerContent(composerId) {
+                ChatComposerField(
+                    composer,
+                    composerTarget,
+                    modifier = Modifier.widthIn(max = ConversationContentMaxWidth),
+                    followup = followup,
+                    onFollowupInserted = onFollowupInserted,
+                    beforeSend = {
+                        if (session.wideWelcome) {
+                            actions.startNewChat(null, resetDestination = false)
+                        }
+                    },
+                    sendAvailable =
+                        frame.workspaceReady && (pageDraft != null || confirmedTarget != null),
+                    workspacePreparing = !frame.workspaceReady,
+                    connectorOptions = frame.composerConnectorOptions,
+                    manageConnectors = { actions.manageChatConnectors(composerTarget, it) },
+                    openConnectorPermissions = { slug ->
+                        actions.manageChatConnectors(
+                            composerTarget,
+                            ConnectorAccountTarget(slug, null),
+                            openPermissions = true,
+                        )
+                    },
+                    restoreConnectorPermissionFocus =
+                        if (
+                            currentMain && frame.connectorPermissionsReturnKey == composerTarget.key
+                        ) {
+                            { state.connectorPermissionsReturnKey = null }
+                        } else null,
+                    defaultModel =
+                        models.defaultModel.takeIf { pageDraft != null || confirmedTarget != null },
+                    modelPicker = detailBarMetrics.modelPicker.takeIf { currentMain },
+                    openModelDirectly = currentMain && session.openModelDirectly,
+                    onDirectModelOpened = { session.openModelDirectly = false },
+                    conversationSnackbar =
+                        session.conversationSnackbar.takeIf {
+                            currentMain &&
+                                (session.firstSendFeedbackTarget != null ||
+                                    session.visibleConversationId != null &&
+                                        session.visibleConversationId ==
+                                            (chatTarget?.id ?: session.provisionalId))
+                        },
+                    onOptionsFeedbackInOverlay = { chrome.conversationFeedbackInOptions = it },
+                    onConnectorFeedbackInSheet = { chrome.connectorSheetVisible = it },
+                    attachmentPicker = frame.attachmentPicker,
+                    openUploadedAttachment = frame.openComposerAttachment,
+                    attachmentImages = models.chatArtifacts?.inlineImages,
+                    workflowOverlay = chrome.workflowOverlay,
+                    appBarHeight = detailBarMetrics.appBarHeight,
+                    sendProjects = if (pageDraft != null) models.projectsState.value else null,
+                    dismissOverlaysToken = chrome.composerOverlayDismiss,
+                    dismissChatOptions =
+                        currentMain && composerTarget.key in frame.dismissedComposerOptions,
+                    onChatOptionsDismissed = {
+                        state.dismissedComposerOptions -= composerTarget.key
+                    },
+                    editorKey = Unit,
+                    hostDraftPreviewInRoute = true,
+                )
+            }
+        }
+    }
+}
