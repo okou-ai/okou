@@ -90,8 +90,7 @@ export const saveSharing$ = command(
             return before.scope !== "members" || !before.userIds.includes(id);
           })))
     ) {
-      await set(reverify$, signal);
-      if (get(draft$) !== draft) {
+      if (!(await set(reverify$, signal)) || get(draft$) !== draft) {
         return;
       }
     }

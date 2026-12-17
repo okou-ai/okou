@@ -1,3 +1,4 @@
+import { ClerkRuntimeError } from "@clerk/shared/error";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -89,7 +90,11 @@ test("cancelled verification keeps third-party consent closed", async () => {
   context.mocks.api(orgContract.reverification, ({ respond }) => {
     return respond(200, { enabled: true, required: true });
   });
-  verifySession.mockRejectedValueOnce(new Error("Cancelled"));
+  verifySession.mockRejectedValueOnce(
+    new ClerkRuntimeError("User cancelled attempted verification", {
+      code: "reverification_cancelled",
+    }),
+  );
   await setupPage({ context, path: CONSENT_PATH, host: "app.vm7.ai" });
   await expect(screen.findByRole("alert")).resolves.toBeInTheDocument();
   expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();

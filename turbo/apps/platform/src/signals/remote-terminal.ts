@@ -135,7 +135,10 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
           }
         };
         async function connect(connectionId: string) {
-          await set(reverify$, signal);
+          if (!(await set(reverify$, signal))) {
+            update({ phase: "disconnected", control: false });
+            return;
+          }
           const response = await set(openTerminal$, connectionId, signal);
           signal.throwIfAborted();
           if (response.status !== 200) {

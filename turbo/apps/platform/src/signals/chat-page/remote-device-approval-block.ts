@@ -144,7 +144,9 @@ function createRemoteDeviceApprovalSignals(
       return;
     }
     if (!current.allowed) {
-      await set(reverify$, signal);
+      if (!(await set(reverify$, signal))) {
+        return;
+      }
       const service = current.scope?.target;
       if (service) {
         await accept(

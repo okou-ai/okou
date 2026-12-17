@@ -102,8 +102,10 @@ const resolveConnectorPostConnectOptions$ = command(
     options: PostConnectOptions,
     beforePrompt: (() => void) | null,
     signal: AbortSignal,
-  ): Promise<PostConnectOptions> => {
-    await set(reverifyWithPrompt$, beforePrompt, signal);
+  ): Promise<PostConnectOptions | null> => {
+    if (!(await set(reverifyWithPrompt$, beforePrompt, signal))) {
+      return null;
+    }
     if (!options.useDefaultConnectorProjection) {
       return options;
     }
@@ -749,6 +751,27 @@ async function readCompletedBuiltinConnectorAccount(
   );
 }
 
+/** A default-projection attempt must land on the connected default account. */
+async function isConnectedDefaultBuiltinAccount(
+  createClient: ApiClientFactory,
+  connectorSlug: ConnectorSlug,
+  expected: { readonly connectionId: string; readonly authMethod: string },
+  signal: AbortSignal,
+): Promise<boolean> {
+  const page = await readConnectorAccountPage(
+    createClient,
+    { kind: "builtin", connectorSlug },
+    signal,
+  );
+  signal.throwIfAborted();
+  const account = page.defaultConnection;
+  return (
+    account?.id === expected.connectionId &&
+    account.authMethod === expected.authMethod &&
+    account.connectionStatus === "connected"
+  );
+}
+
 const resetBuiltinConnectorConnectionSignal$ = resetSignal();
 export const cancelBuiltinConnectorConnection$ = command(({ set }) => {
   set(resetBuiltinConnectorConnectionSignal$);
@@ -780,6 +803,9 @@ const grantConnector$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!options) {
+      return false;
+    }
     const createClient = get(apiClient$);
     const request = {
       params: { connectorSlug },
@@ -989,6 +1015,9 @@ const startDeviceAuthorization$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!options) {
+      return null;
+    }
     const { body: session } = await accept(
       client.create({
         params: { connectorSlug },
@@ -1020,12 +1049,12 @@ export const connectBuiltinConnectorOAuthDeviceAuth$ = command(
       internalConnectorOAuthDeviceAuthState$,
       idleCodeFlowState(connectorSlug),
     );
-    const { client, options, session } = await set(
-      startDeviceAuthorization$,
-      args,
-      signal,
-    );
+    const started = await set(startDeviceAuthorization$, args, signal);
     signal.throwIfAborted();
+    if (!started) {
+      return false;
+    }
+    const { client, options, session } = started;
     const expiresAt = now() + secondsToMilliseconds(session.expiresIn);
     const approval = {
       userCode: session.userCode,
@@ -1215,6 +1244,9 @@ export const connectBuiltinConnectorExternalCode$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!options) {
+      return;
+    }
     const { body } = await accept(
       client.create({
         params: { connectorSlug },
@@ -1482,6 +1514,9 @@ const startConnectorBrowserAuthorization$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!options) {
+      return null;
+    }
     const body = {
       account: options.account,
       authMethod: args.method.id,
@@ -1621,13 +1656,17 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
 
     let handedOff = false;
     const launch = async () => {
-      const { options, body } = await set(
+      const started = await set(
         startConnectorBrowserAuthorization$,
         args,
         beforePrompt,
         signal,
       );
       signal.throwIfAborted();
+      if (!started) {
+        return null;
+      }
+      const { options, body } = started;
       if ("result" in body && body.result === "connected") {
         handedOff = true;
         signal.removeEventListener("abort", closeWindow);
@@ -1702,21 +1741,16 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
       return false;
     }
     signal.throwIfAborted();
-    if (options.useDefaultConnectorProjection) {
-      const page = await readConnectorAccountPage(
+    if (
+      options.useDefaultConnectorProjection &&
+      !(await isConnectedDefaultBuiltinAccount(
         get(apiClient$),
-        { kind: "builtin", connectorSlug },
+        connectorSlug,
+        { connectionId, authMethod: method.id },
         signal,
-      );
-      signal.throwIfAborted();
-      const account = page.defaultConnection;
-      if (
-        account?.id !== connectionId ||
-        account.authMethod !== method.id ||
-        account.connectionStatus !== "connected"
-      ) {
-        return false;
-      }
+      ))
+    ) {
+      return false;
     }
     set(internalSelectedConnectorSlug$, null);
     return { connectionId, attemptSignal: signal };

@@ -6,9 +6,10 @@ import { command, computed, state } from "ccstate";
 import { clerk$, ensureClerkUiLoaded$ } from "./auth.ts";
 import { waitForToken } from "./utils.ts";
 
-type Prompt = () => Promise<void>;
+/** Resolves `false` when the user dismisses verification. */
+type Prompt = () => Promise<boolean>;
 const presenter$ = state<{ prompt: Prompt } | null>(null);
-const pending$ = state<{ sessionId: string; result: Promise<void> } | null>(
+const pending$ = state<{ sessionId: string; result: Promise<boolean> } | null>(
   null,
 );
 
@@ -31,8 +32,10 @@ export const reverificationExpected$ = computed((get) => {
 
 // Verification is a preflight only. Never hand an application mutation to
 // Clerk's retry handler, especially when several grants share one prompt.
-export const reverify$ = command(async ({ set }, signal: AbortSignal) => {
-  await set(reverifyWithPrompt$, null, signal);
+// Resolves `false` when the user dismisses verification; callers then stop
+// without running the protected operation.
+export const reverify$ = command(({ set }, signal: AbortSignal) => {
+  return set(reverifyWithPrompt$, null, signal);
 });
 
 /** Runs `beforePrompt` only when the prompt is about to be shown. */
@@ -70,7 +73,7 @@ export const reverifyWithPrompt$ = command(
     assertActive();
     set(policyEnabled$, policy.body.enabled);
     if (!policy.body.required) {
-      return;
+      return true;
     }
     beforePrompt?.();
     await set(ensureClerkUiLoaded$, signal);
@@ -89,16 +92,21 @@ export const reverifyWithPrompt$ = command(
         if (outcome.status === "rejected") {
           throw outcome.reason;
         }
+        return outcome.value;
       };
       const result = show();
       pending = { sessionId: session.id, result };
       set(pending$, pending);
     }
-    await waitForToken(pending.result, signal);
+    const verified = await waitForToken(pending.result, signal);
     assertActive();
+    if (!verified) {
+      return false;
+    }
     if (!(await readClerkToken(clerk, signal, { skipCache: true }))) {
       throw new Error("Session unavailable after verification");
     }
     assertActive();
+    return true;
   },
 );

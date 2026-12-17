@@ -232,7 +232,9 @@ const setCustomConnectorValues$ = command(
     },
     signal: AbortSignal,
   ): Promise<ConfirmedConnectorConnection | false> => {
-    await set(reverify$, signal);
+    if (!(await set(reverify$, signal))) {
+      return false;
+    }
     const createClient = get(apiClient$);
     const client = createClient(customConnectorValuesContract);
     const result = await accept(
@@ -425,7 +427,7 @@ const authorizeCustomConnector$ = command(
         signal,
       );
       signal.throwIfAborted();
-      await set(
+      const verified = await set(
         reverifyWithPrompt$,
         () => {
           closeWindow();
@@ -433,6 +435,9 @@ const authorizeCustomConnector$ = command(
         },
         signal,
       );
+      if (!verified) {
+        return { kind: "dismissed" as const };
+      }
       const startResult = await startCustomConnectorOAuth(
         createClient,
         args.id,
