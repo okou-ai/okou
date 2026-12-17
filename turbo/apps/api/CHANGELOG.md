@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.71.0](https://github.com/okou-ai/okou/compare/api-v3.70.2...api-v3.71.0) (2026-12-17)
+
+
+### Features
+
+* **node-tunnel:** add native iroh quic v3 transport and pure-browser iroh-wasm ([#57192](https://github.com/okou-ai/okou/issues/57192)) ([4e12160](https://github.com/okou-ai/okou/commit/4e121600cb6083f4cbd4b861ce2c432003045939))
+
+
+### Bug Fixes
+
+* **api:** enforce the r2 single-request size limit on direct uploads ([#57413](https://github.com/okou-ai/okou/issues/57413)) ([dbaac48](https://github.com/okou-ai/okou/commit/dbaac48f5cf1b84f15711de3791daed78f68715e))
+* **connectors:** resume catalog sync with a single v5 reader ([#57389](https://github.com/okou-ai/okou/issues/57389)) ([1d10f8a](https://github.com/okou-ai/okou/commit/1d10f8a9ddf07deb69c465e5bcc23f53bd98f713))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#57422](https://github.com/okou-ai/okou/issues/57422)) ([4a75395](https://github.com/okou-ai/okou/commit/4a75395690131780298aecae33520a853c8a1e44))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.67.0
+    * @okouai/connectors bumped to 3.33.1
+    * @okouai/core bumped to 8.992.0
+    * @okouai/db bumped to 3.36.0
+    * @okouai/pi-agent-runtime bumped to 1.58.4
+
 ## [3.70.2](https://github.com/okou-ai/okou/compare/api-v3.70.1...api-v3.70.2) (2026-12-17)
 
 
