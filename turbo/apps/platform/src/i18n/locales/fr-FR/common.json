@@ -1302,11 +1302,6 @@
     "windowSize": "Taille de la fenêtre"
   },
   "chat": {
-    "gmailAttachment": {
-      "title": "Ajouter une pièce jointe Gmail",
-      "hint": "Sélectionnez un fichier et vérifiez-le dans le chat avant l’envoi.",
-      "pick": "Choisir un fichier"
-    },
     "actions": {
       "cancel": "Annuler",
       "confirm": "Confirmer",
@@ -2002,6 +1997,11 @@
     "forward": {
       "composerPlaceholder": "Ajouter un message",
       "title": "Transférer vers"
+    },
+    "gmailAttachment": {
+      "hint": "Sélectionnez un fichier et vérifiez-le dans le chat avant l’envoi.",
+      "pick": "Choisir un fichier",
+      "title": "Ajouter une pièce jointe Gmail"
     },
     "homePage": {
       "getStarted": {

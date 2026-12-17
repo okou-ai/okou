@@ -1286,11 +1286,6 @@
     "windowSize": "ウィンドウサイズ"
   },
   "chat": {
-    "gmailAttachment": {
-      "title": "Gmail の添付ファイルを追加",
-      "hint": "保存したファイルを選び、チャットで確認してから送信します。",
-      "pick": "ファイルを選択"
-    },
     "actions": {
       "cancel": "キャンセル",
       "confirm": "確認する",
@@ -1972,6 +1967,11 @@
     "forward": {
       "composerPlaceholder": "メッセージを追加",
       "title": "転送先"
+    },
+    "gmailAttachment": {
+      "hint": "保存したファイルを選び、チャットで確認してから送信します。",
+      "pick": "ファイルを選択",
+      "title": "Gmail の添付ファイルを追加"
     },
     "homePage": {
       "getStarted": {

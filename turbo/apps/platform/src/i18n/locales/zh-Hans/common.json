@@ -1286,11 +1286,6 @@
     "windowSize": "窗口大小"
   },
   "chat": {
-    "gmailAttachment": {
-      "title": "添加 Gmail 附件",
-      "hint": "选择已保存的文件，在聊天框确认后发送。",
-      "pick": "选择文件"
-    },
     "actions": {
       "cancel": "取消",
       "confirm": "确认",
@@ -1972,6 +1967,11 @@
     "forward": {
       "composerPlaceholder": "添加留言",
       "title": "转发到"
+    },
+    "gmailAttachment": {
+      "hint": "选择已保存的文件，在聊天框确认后发送。",
+      "pick": "选择文件",
+      "title": "添加 Gmail 附件"
     },
     "homePage": {
       "getStarted": {

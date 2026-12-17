@@ -1290,11 +1290,6 @@
     "windowSize": "Fenstergröße"
   },
   "chat": {
-    "gmailAttachment": {
-      "title": "Gmail-Anhang hinzufügen",
-      "hint": "Gespeicherte Datei auswählen und vor dem Senden im Chat prüfen.",
-      "pick": "Datei wählen"
-    },
     "actions": {
       "cancel": "Abbrechen",
       "confirm": "Bestätigen",
@@ -1980,6 +1975,11 @@
     "forward": {
       "composerPlaceholder": "Nachricht hinzufügen",
       "title": "Weiterleiten an"
+    },
+    "gmailAttachment": {
+      "hint": "Gespeicherte Datei auswählen und vor dem Senden im Chat prüfen.",
+      "pick": "Datei wählen",
+      "title": "Gmail-Anhang hinzufügen"
     },
     "homePage": {
       "getStarted": {

@@ -1290,11 +1290,6 @@
     "windowSize": "विंडो का आकार"
   },
   "chat": {
-    "gmailAttachment": {
-      "title": "Gmail अटैचमेंट जोड़ें",
-      "hint": "सेव की हुई फ़ाइल चुनें और भेजने से पहले चैट में जाँचें।",
-      "pick": "फ़ाइल चुनें"
-    },
     "actions": {
       "cancel": "रद्द करें",
       "confirm": "पुष्टि करें",
@@ -1980,6 +1975,11 @@
     "forward": {
       "composerPlaceholder": "संदेश जोड़ें",
       "title": "फ़ॉरवर्ड करें"
+    },
+    "gmailAttachment": {
+      "hint": "सेव की हुई फ़ाइल चुनें और भेजने से पहले चैट में जाँचें।",
+      "pick": "फ़ाइल चुनें",
+      "title": "Gmail अटैचमेंट जोड़ें"
     },
     "homePage": {
       "getStarted": {

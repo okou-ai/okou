@@ -15,6 +15,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedConversation,
   createChatCapabilityHelpers,
+  FIRST_CAPABILITY_RUN_ID,
   readyChat,
   RUN_PATH,
   SECOND_CAPABILITY_RUN_ID,
@@ -138,7 +139,7 @@ function action(name: string, container: ParentNode): HTMLElement {
 test("Gmail attachment handoff opens only the current chat picker", async () => {
   installCapabilityChat({
     events: completedConversation(
-      "Save invoice.pdf in Gmail.\n\n[Choose file](/chats#gmail-attachment)",
+      `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
     ),
   });
   await setupPage({
@@ -158,10 +159,35 @@ test("Gmail attachment handoff opens only the current chat picker", async () => 
   click(await findButton("Choose file"));
   expect(count).toBe(1);
 });
+test("Gmail picker ignores user, external and other chat links", async () => {
+  installCapabilityChat({
+    events: [
+      promptEvent({
+        id: "capability-first-user",
+        runId: FIRST_CAPABILITY_RUN_ID,
+        seqId: 1,
+        text: `[User link](${RUN_PATH}#gmail-attachment)`,
+      }),
+      ...completedConversation(
+        `Save invoice.pdf in Gmail.\n\n[External](https://example.org${RUN_PATH}#gmail-attachment)\n\n[Other](/chats/${SECOND_CAPABILITY_RUN_ID}#gmail-attachment)`,
+      ).slice(1),
+    ],
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  await screen.findByText(/Save invoice.pdf/u);
+  expect(screen.queryByText("Add a Gmail attachment")).toBeNull();
+});
+
 test("Gmail attachment handoff stays inactive outside remediation", async () => {
   installCapabilityChat({
     events: completedConversation(
-      "Save invoice.pdf in Gmail.\n\n[Choose file](/chats#gmail-attachment)",
+      `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
     ),
   });
   await setupPage({

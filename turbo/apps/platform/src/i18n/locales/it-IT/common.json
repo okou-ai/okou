@@ -1302,11 +1302,6 @@
     "windowSize": "Dimensioni finestra"
   },
   "chat": {
-    "gmailAttachment": {
-      "title": "Aggiungi allegato Gmail",
-      "hint": "Scegli un file salvato e controllalo in chat prima di inviarlo.",
-      "pick": "Scegli file"
-    },
     "actions": {
       "cancel": "Annulla",
       "confirm": "Conferma",
@@ -2002,6 +1997,11 @@
     "forward": {
       "composerPlaceholder": "Aggiungi un messaggio",
       "title": "Inoltra a"
+    },
+    "gmailAttachment": {
+      "hint": "Scegli un file salvato e controllalo in chat prima di inviarlo.",
+      "pick": "Scegli file",
+      "title": "Aggiungi allegato Gmail"
     },
     "homePage": {
       "getStarted": {
