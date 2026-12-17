@@ -8,7 +8,7 @@ import { writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { expireOrgCredits$ } from "./org-credit-expiration.service";
 import {
-  orgCreditInvoiceGrantSql,
+  grantAfterOverdraft,
   pendingOrgCreditExpirationQuery,
   requireNoPendingOrgCreditExpiration,
   trialCreditExtensionWhere,
@@ -93,6 +93,7 @@ const commitLegacyPlanInvoice$ = command(
       let writeEntitlement =
         writeMetadata || legacyPlanEntitlementIsCurrent(wallet, args);
       let cancelReplaced = true;
+      let granted = 0;
       if (writeMetadata) {
         const [pending] = await tx
           .select()
@@ -128,20 +129,20 @@ const commitLegacyPlanInvoice$ = command(
           }
           cancelReplaced = false;
         } else if (args.details.credits > 0) {
-          const grantCount = (
-            await tx.execute(
-              orgCreditInvoiceGrantSql(
-                args.orgId,
-                {
-                  stripeInvoiceId: args.invoiceId,
-                  amount: args.details.credits,
-                  expiresAt: args.details.expiresAt,
-                },
-                nowDate(),
-              ),
-            )
-          ).rowCount;
-          if (grantCount !== 1) {
+          const receipt = await tx
+            .insert(creditExpiresRecord)
+            .values({
+              orgId: args.orgId,
+              source: "subscription_renewal",
+              stripeInvoiceId: args.invoiceId,
+              amount: args.details.credits,
+              ...grantAfterOverdraft(args.details.credits, wallet.credits),
+              expiresAt: args.details.expiresAt,
+            })
+            .onConflictDoNothing();
+          if (receipt.rowCount) {
+            granted = args.details.credits;
+          } else {
             writeMetadata = false;
             writeEntitlement = legacyPlanEntitlementIsCurrent(wallet, args);
             cancelReplaced = false;
@@ -151,8 +152,8 @@ const commitLegacyPlanInvoice$ = command(
       if (writeMetadata) {
         const published = await tx
           .update(orgMetadata)
-          .set(legacyPlanInvoiceMetadata(args, nowDate()))
-          .where(legacyPlanInvoiceWalletWhere(args.orgId, wallet));
+          .set(legacyPlanInvoiceMetadata(args, nowDate(), granted))
+          .where(legacyPlanInvoiceWalletWhere(args.orgId, wallet, granted));
         if (!published.rowCount) {
           // Any grant/extension in this transaction must roll back with a
           // rejected binding. Resolve the winner only after that rollback.

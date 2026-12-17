@@ -17,6 +17,11 @@ import {
 import { orgCache } from "@okouai/db/schema/org-cache";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
+import {
+  computerAccessLimitAllowed,
+  resolveComputerAccessLimit,
+  type ComputerPolicy,
+} from "./computer-access-limit";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
@@ -198,15 +203,16 @@ function orgResponse(
   identity: OrgIdentity,
   role: OrgRole,
   meta:
-    | {
+    | (ComputerPolicy & {
         readonly tier: string;
         readonly requireReverification: boolean;
         readonly computerLimit: number | null;
         readonly reverificationAllowed: boolean | null;
-      }
+      })
     | undefined,
 ): OrgResponse {
   const tier = meta?.tier ?? "limited-free-1";
+  const computerAccessLimit = resolveComputerAccessLimit(meta);
   return {
     id,
     name: identity.name,
@@ -216,6 +222,7 @@ function orgResponse(
       meta?.computerLimit ??
         ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit,
     ),
+    ...(computerAccessLimit ? { computerAccessLimit } : {}),
     ...(meta?.reverificationAllowed
       ? { requireReverification: meta.requireReverification }
       : {}),
@@ -234,6 +241,10 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
         createdBy: orgCache.createdBy,
         computerLimit: orgPlanEntitlements.computerLimit,
         reverificationAllowed: orgPlanEntitlements.reverificationAllowed,
+        computerAccessLimitAllowed,
+        // Keep nullable fields out of the joined group. Drizzle uses its
+        // first column to decide whether the entire metadata row is absent.
+        computerAccessHours: orgMetadata.computerAccessHours,
         meta: {
           tier: orgMetadata.tier,
           requireReverification: orgMetadata.requireReverification,
@@ -257,6 +268,8 @@ export function bootstrapOrganization(args: OrgDetailArgs) {
               row.meta
                 ? {
                     ...row.meta,
+                    computerAccessHours: row.computerAccessHours,
+                    computerAccessLimitAllowed: row.computerAccessLimitAllowed,
                     computerLimit: row.computerLimit,
                     reverificationAllowed: row.reverificationAllowed,
                   }
@@ -287,6 +300,8 @@ export const orgDetail$ = command(
         .limit(1),
       db
         .select({
+          computerAccessHours: orgMetadata.computerAccessHours,
+          computerAccessLimitAllowed,
           tier: orgMetadata.tier,
           computerLimit: orgPlanEntitlements.computerLimit,
           reverificationAllowed: orgPlanEntitlements.reverificationAllowed,

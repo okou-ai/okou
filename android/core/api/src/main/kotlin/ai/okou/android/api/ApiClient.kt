@@ -102,6 +102,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.Retrofit
@@ -369,6 +370,16 @@ class ApiClient(
                 )
             else saveWorkspaceDraft(it, json.decodeFromJsonElement<SaveWorkspaceDraft>(body))
         }
+    }
+
+    /** No recognized speech is a successful 204. Reject an empty or malformed 200. */
+    suspend fun transcribeVoice(body: MultipartBody): String? {
+        val response =
+            send(200, renewOnUnauthorized = false, allowNoContent = true) {
+                writes.transcribeVoice(it, body)
+            }
+        if (response.code() == 204) return null
+        return response.body()?.transcript ?: throw ApiFailure.IncompatibleResponse()
     }
 
     suspend fun resolveChatUpload(id: String) = read { chatUploadedFile(it, id) }
@@ -714,6 +725,7 @@ class ApiClient(
     private suspend fun <T> send(
         success: Int,
         renewOnUnauthorized: Boolean,
+        allowNoContent: Boolean = false,
         request: suspend (String) -> Response<T>,
     ): Response<T> =
         withContext(dispatcher) {
@@ -742,7 +754,8 @@ class ApiClient(
                 }
             currentCoroutineContext().ensureActive()
             checkAccess()
-            if (response.code() != success) throw ApiFailure.IncompatibleResponse()
+            if (response.code() != success && !(allowNoContent && response.code() == 204))
+                throw ApiFailure.IncompatibleResponse()
             response
         }
 
@@ -794,6 +807,8 @@ class ApiClient(
 }
 
 enum class RemoteDeviceService {
+    CONTROL,
+    NETWORK,
     EXEC,
     FS,
     FORWARD,
@@ -802,6 +817,8 @@ enum class RemoteDeviceService {
 
     fun toAccessTarget(): RemoteDeviceAccessTarget =
         when (this) {
+            CONTROL -> RemoteDeviceAccessTarget.CONTROL
+            NETWORK -> RemoteDeviceAccessTarget.FORWARD
             EXEC -> RemoteDeviceAccessTarget.EXEC
             FS -> RemoteDeviceAccessTarget.FS
             FORWARD -> RemoteDeviceAccessTarget.FORWARD
@@ -811,6 +828,7 @@ enum class RemoteDeviceService {
 }
 
 enum class RemoteDeviceAccessTarget {
+    CONTROL,
     EXEC,
     FS,
     FORWARD,
@@ -822,6 +840,8 @@ enum class RemoteDeviceAccessTarget {
 private fun RemoteDeviceAccessTarget.toApproveService():
     SetRemoteDeviceServiceAccessRequestVariant4Service =
     when (this) {
+        RemoteDeviceAccessTarget.CONTROL ->
+            SetRemoteDeviceServiceAccessRequestVariant4Service.CONTROL
         RemoteDeviceAccessTarget.EXEC -> SetRemoteDeviceServiceAccessRequestVariant4Service.EXEC
         RemoteDeviceAccessTarget.FS -> SetRemoteDeviceServiceAccessRequestVariant4Service.FS
         RemoteDeviceAccessTarget.FORWARD ->

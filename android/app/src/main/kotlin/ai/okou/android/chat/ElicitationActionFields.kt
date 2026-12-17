@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.okouFormInputStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,16 +47,21 @@ internal fun ElicitationActionField(
     issue: ElicitationIssue?,
     change: (JsonElement?) -> Unit,
     toggleOption: (String, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val title = field.title ?: key
     val label =
-        if (required) stringResource(R.string.browser_input_required_label, title) else title
+        if (required) stringResource(UiR.string.browser_input_required_label, title) else title
     val issueText = issue?.let { elicitationIssueText(it) }
     val kind = field.kind
     val outlinedChoice =
         kind is ElicitationFieldKind.SingleChoice && kind.options.size > ElicitationRadioLimit
+    val inlineSupport = text == null && !outlinedChoice
+    val inlineIssue = issueText.takeIf { inlineSupport }
     Column(
-        Modifier.semantics { if (text == null && !outlinedChoice) issueText?.let { error(it) } },
+        modifier.okouAnimateContentSize(enabled = inlineSupport).semantics {
+            inlineIssue?.let { error(it) }
+        },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (kind) {
@@ -124,12 +131,8 @@ internal fun ElicitationActionField(
             BrowserClearButton(enabled) { change(null) }
         }
         field.description?.let { ConversationActionText(it) }
-        if (issueText != null && text == null && !outlinedChoice) {
-            Text(
-                issueText,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
+        if (inlineIssue != null) {
+            OkouFormFieldSupport(inlineIssue, MaterialTheme.colorScheme.error)
         }
     }
 }

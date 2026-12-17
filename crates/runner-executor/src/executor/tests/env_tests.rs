@@ -703,7 +703,6 @@ fn build_env_json_codex_keeps_shared_runner_env() {
 #[test]
 fn antigravity_validates_resume_session_id() {
     use super::super::env::validate_resume_session_id;
-    use guest_contracts::env::NativeContinuation;
 
     let mut context = minimal_context();
     context.cli_agent_type = "antigravity".into();
@@ -714,21 +713,17 @@ fn antigravity_validates_resume_session_id() {
 
     context.local_resume_session_id = Some("../escape".into());
     assert!(validate_resume_session_id(&context).is_err());
-
-    context.local_resume_session_id = None;
-    context.native_continuation = Some(NativeContinuation {
-        session_id: Some("ec30d0a7-1690-4e41-9da9-34dbca47bb8a".into()),
-        generation_run_id: Some("old-run".into()),
-        recovery_prompt: None,
-    });
-    assert!(validate_resume_session_id(&context).is_ok());
-
-    context.native_continuation = Some(NativeContinuation {
-        session_id: Some("../escape".into()),
-        generation_run_id: Some("old-run".into()),
-        recovery_prompt: Some("previous chat context".into()),
-    });
-    assert!(validate_resume_session_id(&context).is_err());
+}
+#[test]
+fn run_payload_forwards_continuation_and_system_prompt() {
+    let mut context = minimal_context();
+    context.append_system_prompt = Some("system".into());
+    for intent in [true, false] {
+        context.continue_session = intent;
+        let payload = build_run_payload_for_run(&context).unwrap();
+        assert_eq!(payload.continue_session, intent);
+        assert_eq!(payload.append_system_prompt, "system");
+    }
 }
 
 #[test]
@@ -1635,7 +1630,7 @@ fn execution_context_deserializes_with_firewalls() {
         "cliAgentType": "claude-code",
         "debugRun": false,
         "billableFirewalls": [],
-        "platformEnvironment": {},
+        "continueSession": false, "platformEnvironment": {},
         "connectorRuntimeTargets": [],
         "firewalls": [{
             "kind": "inline",
@@ -1687,7 +1682,7 @@ fn execution_context_deserializes_without_firewalls() {
         "cliAgentType": "claude-code",
         "debugRun": false,
         "billableFirewalls": [],
-        "platformEnvironment": {},
+        "continueSession": false, "platformEnvironment": {},
         "connectorRuntimeTargets": []
     });
     let ctx: ExecutionContext = serde_json::from_value(json).unwrap();

@@ -131,7 +131,7 @@ async fn run_event_failure_case(
             .method(POST)
             .path("/api/webhooks/run/complete")
             .json_body_includes(format!(
-                r#"{{"exitCode":{cli_exit_code},"completion":{{"cliAgentSessionId":"{THREAD_ID}"}}}}"#
+                r#"{{"exitCode":{cli_exit_code},"completion":{{}}}}"#
             ));
         if cli_exit_code != 0 {
             when.json_body_includes(json!({"failureReason": "unknown"}).to_string());

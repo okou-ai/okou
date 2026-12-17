@@ -13,8 +13,13 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
-export const auditTypeSchema = zenum(["connector", "remote_device"]);
+export const auditTypeSchema = zenum([
+  "connector",
+  "remote_device",
+  "security",
+]);
 export const auditActionSchema = zenum([
+  "verification.checked",
   "account.connected",
   "account.reconnected",
   "account.credentials_refreshed",
@@ -32,6 +37,7 @@ export const auditActionSchema = zenum([
   "device.created",
   "device.renamed",
   "device.access_changed",
+  "device.access_limit_changed",
   "device.deleted",
   "connection.node_added",
   "connection.node_removed",

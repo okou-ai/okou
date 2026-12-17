@@ -61,9 +61,23 @@ with a 48 × 48dp attachment-count entry. Use an 18dp
 
 Follow the union of keyboard and navigation insets with the platform
 animation. Preserve the horizontal frame bounds when the keyboard opens.
-In chats, preserve the composer mode and text height cap.
-In very low remaining space allow the input region to scroll to
-attachments and Send. Messages use remaining height. When the user
+Keep the composer mode and text height cap. In New Chat, reserve the
+destination's touch area and gap below the top bar even as the keyboard
+rises. Size the scrolling text area in whole lines within the cap. Reserve
+a row for recording, transcription or errors. When only one row fits
+above the text, let the recorder replace the summary until recording
+stops. Keep the text width stable.
+In New Chat and conversation replies, show a full-width 48dp summary
+above the editor if there are more than two clips or the attachment rows
+would leave less than two lines of text. Show file and voice counts
+separately with Material folder and microphone symbols. Open the existing
+attachment sheet for all clips in
+order and the ordinary file strip. Keep the sheet open across IME changes.
+In short windows or with less than one row to spare, use the existing
+attachment-count button beside the editor for the combined draft instead.
+For You and reply forks keep their existing thumbnail strip in regular
+height and their existing compact attachment button. Allow scrolling when
+even the minimum input cannot fit. Messages use remaining height. When the user
 is at the end, keep following. During older reading keep its anchor.
 Jump placement follows [reading and live history](conversation.md#reading-and-live-history).
 Stop stays in the [conversation activity row](conversation.md#activity-and-stop).
@@ -73,6 +87,119 @@ and submit for tool and artifact sharing.
 The For You direction editor uses the shared width and mode rules with a
 [vertical layout exception](for-you.md#low-space-above-the-keyboard)
 when space above the keyboard is limited.
+
+## Voice input
+
+In Home, Project New Chat and conversation replies, share the trailing
+48dp action slot between a Material Symbols Outlined microphone and Send.
+Any text, mention, file or voice clip restores Send. Keep Send disabled
+while the previous submission awaits confirmation. Never add a second
+trailing action or reduce the text width. Record voice also appears in
+Chat Options so the user can add to a draft without clearing it.
+
+Ask for microphone permission only after an explicit action. A tap starts
+inline recording without changing keyboard visibility. Stop keeps a draft
+and To text inserts an editable transcript. After granting permission
+for a hold, require a fresh press.
+Show a link to app settings after denial. Both modes use a foreground-only
+60-second limit on Android capture only. Show elapsed and maximum
+seconds together (08 / 60 s),
+with the error color in the final ten seconds. Use tabular digits and reserve
+the localized timer width in both modes so the waveform and controls stay
+in place as seconds change. Use actual microphone levels.
+
+When a system long press starts recording, expand the microphone background
+into the full-window recording surface. Keep the 40dp circle and 24dp mic
+at their original screen position inside the 48dp touch target. Use the
+button's latest placement when the overlay is first positioned. Keep the
+mic and both slide targets still while the keyboard retracts. Leave the
+keyboard closed on draft or direct send.
+In RTL, start the reveal at the left-hand mic and keep the visible
+controls aligned with their screen-space hit areas.
+Place two large circular targets within a thumb sweep. With room above the
+mic, place To text towards the centre and Send above. As the starting mic
+position rises, move both inward and use the space below the mic for To text.
+Keep Send above the thumb and leave room for the timer, waveform and release
+hint. Size the waveform to the space left by the text. In a very short
+landscape window, place the targets side by side towards the centre.
+Keep the mic touch area neutral. Match hit testing to the actual on-screen
+circles even when system bars inset the overlay. Highlight and provide haptic
+feedback on crossing without moving either target. Show the current release
+action outside the finger. There is no lock or cancel bubble.
+
+| Event | Result |
+| --- | --- |
+| Release over Send | Privately upload the original clip and request the normal send once while this unchanged composer remains active. |
+| Release over To text | Restore editor focus and the keyboard. Dictate into the original selection and place the caret after the transcript. Never dispatch the transcript. |
+| Other release, Stop, Back, interruption or 60 seconds | Keep a voice draft. The limit takes priority even over a highlighted target. |
+| No speech, quota, failure or an edit during dictation | Keep the recording and the current editor text. |
+
+Show drafts above the editor with playback, conversion, deletion and upload
+retry. Show up to two clips inline when space allows. In the attachment
+sheet keep every clip accessible by scrolling the sheet body. Return to
+the editor for dictation. Each clip uses
+the private attachment staging and retry lifecycle, with up to 32 clips and
+25 MiB of audio per message. Sync ordered clip IDs in a voice part, separate
+from ordinary file parts and draft attachments. When inserting a suggestion,
+prepend its clips and preserve every occurrence in the existing draft.
+Clips that reference the same recording remain independently removable.
+Apply the [attachment upload
+and skip rules](#attachments) to recordings too. Show the inline retry action
+in the waveform area, keeping the play, To text and delete buttons in place.
+Keep the row height stable through upload, failure and retry. In a narrow
+space keep the retry action readable and announce the full status. Keep
+the duration visible when it fits next to the action. When reopening a draft
+or returning to the app, check the local sources of failed uploads. If
+Android cleared a failed recording, keep its row removable, disable playback
+and To text, and hide retry. Uploaded recordings still use private playback
+and conversion when their local copy is gone.
+An upload failure ends a release-to-send gesture. Retrying the upload does
+not send the message. Never restore a pending gesture or automatically resume recording.
+Read, preview, play and send synced recordings at their full length.
+For WAV recordings longer than the transcription service's 75-second
+segment limit, transcribe in order with two seconds of overlap. Polish
+the recognized segments together and insert the result in one edit.
+If any segment fails, keep the whole recording and the current text.
+
+### Voice transitions
+
+Use [shared motion](../shared/components.md#motion) above the editor. At
+1×, fade between the recorder, transcription, error, voice drafts and
+their summary over 150ms. Resize this area from the bottom over 250ms
+with standard easing. When it closes, immediately retire its controls
+from input and accessibility. Preserve the live editor, caret and IME.
+Insert the complete transcript in one edit and fade the result in place.
+Resize the text area with the closing voice rows when the transcript wraps.
+Ordinary text edits keep their normal layout behavior.
+
+At 1×, expand one circle from the mic's 20dp radius to the farthest window
+corner over 400ms with fast-out-slow-in easing. Clip the recording surface
+and its contents to that circle, leaving the chat unchanged outside it.
+Use the same progress to blend the opaque fill from Primary to Surface
+along a quadratic curve with PrimaryContainer as the control color. Keep
+the mic and recording controls in place as the circle reaches them.
+Dismiss the keyboard halfway through the expansion or once the composer
+is covered, whichever comes later. Size the surface to the full window
+from the start so the receding keyboard cannot expose the editor again.
+On early release, dismiss the keyboard and stop expanding as soon as
+the finger lifts, even while the recorder finishes. Fade only the visible
+area out over 150ms. During that fade, keep the popup mic only while it
+aligns with the composer button. Once the composer moves, show just its
+own button.
+
+Interpolate the target colors over 150ms without moving the circles.
+Change the release action and provide haptic feedback immediately on
+crossing. Fade the new hint, playback icon and upload status in their
+existing bounds over 150ms.
+Keep elapsed seconds and microphone samples live.
+
+Crossfade the mic and Send glyphs over 200ms with standard easing. Scale
+the outgoing glyph from 100% to 75% and the incoming glyph from 75% to
+100%. Reverse from the current frame on rapid edits. Keep the circle and
+hit area steady. Only the current action accepts input and has an
+accessibility label. At zero animation scale, apply all final states
+immediately and use static progress. Re-enabling animations must leave
+a dismissed recording surface closed.
 
 ## Draft persistence
 
@@ -97,6 +224,8 @@ scroll and keyboard across resize, Back and returns from other surfaces.
   Cross-client synchronization is silent as well.
   Coalesce writes and bind confirmation to the submitted version. Sync
   inline Project references and Chat references without an attached run.
+  Restore files whether they precede the body on Web or follow it on Android.
+  Keep file order, recording order and inline mention positions across edits.
   Keep remote drafts containing forwarded runs, annotations, or other
   unsupported parts untouched on the server and suspend synchronization for
   that draft while Android cannot edit it.
@@ -432,7 +561,12 @@ roles and 2dp focus outline for keyboard highlight, and default ripple.
 Status copy uses 12/16sp supporting tone and 8dp side / 12dp vertical
 padding. Use `Loading workflows`, `No workflows available`, `No matching workflows`, or
 `Workflows are temporarily unavailable` as applicable. Retry boundedly and continue matching
-usable data. Open, close and update the candidates in place. Suppress read jump
+usable data. Open and close with the shared
+[composer suggestion popup motion](../shared/components.md#in-place-motion)
+(150ms bottom-anchored 6dp lift, 96%–100% scale, and fade, settling directly at
+zero animation scale and dropping immediately on pause), updating query results
+and `/` ↔ `@` switches in place while keeping the editor focused and retaining
+the exiting rows non-interactively through dismissal. Suppress read jump
 while candidates are open and give Snackbar precedence. Closing preserves text
 and reading position.
 
@@ -499,10 +633,17 @@ filename, metadata, shared Material 3 playback controls, and Save and Share
 actions).
 Locally staged Text, Markdown, JSON, CSV, TSV, and log documents up to 256 KiB
 open the shared full-screen document reader (centered up to 768dp with 20dp
-phone / 32dp wide-detail horizontal insets, rendered Markdown or selectable
-plain text, and Save and Share actions).
+phone / 32dp wide-detail horizontal insets, rendered Markdown, native CSV/TSV
+tables, 2-space formatted syntax-highlighted JSON, or selectable plain text,
+and Save and Share actions).
 Restored server-only draft attachments route through the uploaded artifact
 preview.
+Previewable staged draft attachments in workspace composers (existing chats,
+New Chat, and For You) open in the shared full-screen / detail-pane preview
+route with standard/image transitions, predictive back, an interactive wide
+list pane, and in-place expand/collapse; previewable draft attachments inside
+the modal [reply fork](#reply-forks) sheet open full-window over that sheet
+without an expand toggle.
 Unpreviewable ephemeral local files (such as `.zip`, unknown binaries, text
 files above 256 KiB, or unavailable local files without an uploaded reference)
 remain in the [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
@@ -566,11 +707,12 @@ current state as one attachment action.
 Disable Send while any attachment is uploading or waiting to upload or
 retry. After settlement need usable text or an uploaded
 attachment. Keep Send disabled when all content is failed attachments. With
-otherwise sendable content and permanently failed or unreadable files, Send
+otherwise sendable content and failed or unreadable attachments, Send
 opens the shared confirmation `Skip attachments that didn’t upload?`.
-List the count and filenames and explain removal from this draft. Use
-14/20sp supporting text, 8dp
-before the list and 20dp start inset. Wrap names and scroll body as one
+List the count and filenames and explain removal from this draft. Identify
+recordings as voice messages with their position among clips when there
+are several. Use 14/20sp supporting text, 8dp before the list and a 20dp
+start inset. Wrap names and scroll body as one
 unit. `Return to editing` restores inputs, selection, scroll, IME and Send
 focus. `Continue sending` submits eligible content and removes the skipped
 items. Bind confirmation to the draft and exact files. If either
@@ -820,6 +962,27 @@ position throughout.
 - Fail one of several uploads through retry exhaustion. Try original
   manual retry, reselect, only failures, returning from skip confirmation,
   and confirming an unchanged skip set. Inspect layout in both themes.
+- At normal and zero animation scale, record, stop, convert a recording,
+  retry an upload and remove the last clip. Check the intermediate and
+  final heights, editor focus, and that only current controls are available.
+  Hold with the keyboard open and closed. Check the mic size and center,
+  the chat outside the expanding circle and coverage of every corner.
+  With a raised mic, check that the recording feedback has room above
+  Send and that To text stays above the navigation bar. Repeat in RTL,
+  including a direction change between recordings. Slide to the visible
+  To text and Send labels.
+  Watch for a second mic as the keyboard retracts and during the exit fade.
+  Also release early enough for the draft to switch the button to Send
+  before the keyboard moves it. Check that no mic lingers at the old position.
+  Release before the circle reaches the targets and check for a draft
+  without a full-window flash.
+  Reverse a slide across both targets and release during the color change.
+  Verify the action at the release point runs once.
+- Fail a voice upload alone and in a draft with text, files and other
+  recordings. Verify stable controls, playback, conversion and retry in
+  both the editor and the attachment sheet. Send stays disabled with only
+  failures. Cancel keeps the draft. Confirm skips the listed items only,
+  preserving the order of successful clips. A retry never resumes a direct send.
 - Hold a save for an existing chat's model, reasoning effort, or fast
   mode. Verify the new selection appears immediately and Send remains
   available. Verify the panel stays silent while saving and a failed

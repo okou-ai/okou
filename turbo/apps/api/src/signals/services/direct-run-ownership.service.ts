@@ -1,9 +1,7 @@
 import { db$, writeDb$ } from "../external/db";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { command } from "ccstate";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import type { UnacceptedRunOwner } from "./agent-run-terminal-transition.service";
 
@@ -19,7 +17,6 @@ interface DirectRunOwnerSelection {
   readonly previous: UnacceptedRunOwner | null;
 }
 
-/** Active owner -> Thread follows the existing terminal lock order. */
 export const selectDirectRunOwner$ = command(
   async (
     { set },
@@ -30,75 +27,38 @@ export const selectDirectRunOwner$ = command(
     const db = set(writeDb$);
     const at = nowDate();
     // The active owner row alone decides the transition.
-    const slot = db.$with("direct_selected_owner").as(
-      db
-        .update(activeAgentRuns)
-        .set({
-          lastHeartbeatAt: at,
-          status: "running",
-          startedAt: args.previous ? sql`${activeAgentRuns.startedAt}` : at,
-          runnerId: args.target.runnerId,
-          runnerHeartbeatGeneration: args.target.heartbeatGeneration,
-          runnerHostname: args.target.hostname,
-          cancellationRecoveryCompleted: false,
-        })
-        .where(
-          and(
-            eq(activeAgentRuns.runId, args.runId),
-            eq(activeAgentRuns.userId, args.userId),
-            eq(activeAgentRuns.orgId, args.orgId),
-            eq(activeAgentRuns.status, args.previous ? "running" : "pending"),
-            args.previous
-              ? and(
-                  eq(activeAgentRuns.runnerId, args.previous.runnerId),
-                  eq(
-                    activeAgentRuns.runnerHeartbeatGeneration,
-                    args.previous.heartbeatGeneration,
-                  ),
-                )
-              : and(
-                  isNull(activeAgentRuns.runnerId),
-                  isNull(activeAgentRuns.runnerHeartbeatGeneration),
-                ),
-          ),
-        )
-        .returning({
-          runId: activeAgentRuns.runId,
-          userId: activeAgentRuns.userId,
-          orgId: activeAgentRuns.orgId,
-          chatThreadId: activeAgentRuns.chatThreadId,
-        }),
-    );
-    const thread = db.$with("direct_started_thread").as(
-      db
-        .update(chatThreads)
-        .set({
-          framework: null,
-          frameworkSessionId: null,
-          frameworkSessionRunId: args.runId,
-        })
-        .from(slot)
-        .where(
-          and(
-            sql`${args.previous === null}`,
-            eq(chatThreads.id, slot.chatThreadId),
-            eq(chatThreads.userId, slot.userId),
-            eq(chatThreads.orgId, slot.orgId),
-          ),
-        )
-        .returning({ id: chatThreads.id }),
-    );
     const [row] = await db
-      .with(slot, thread)
-      .select({
-        // An invariant failure rolls back the whole statement, not just its result.
-        guard:
-          sql`(CASE WHEN ${args.previous === null} AND ${thread.id} IS NULL THEN '__DIRECT_RUN_OWNER__' ELSE '0' END)::integer`.mapWith(
-            pgIntegerDecoder,
-          ),
+      .update(activeAgentRuns)
+      .set({
+        lastHeartbeatAt: at,
+        status: "running",
+        startedAt: args.previous ? sql`${activeAgentRuns.startedAt}` : at,
+        runnerId: args.target.runnerId,
+        runnerHeartbeatGeneration: args.target.heartbeatGeneration,
+        runnerHostname: args.target.hostname,
+        cancellationRecoveryCompleted: false,
       })
-      .from(slot)
-      .leftJoin(thread, eq(thread.id, slot.chatThreadId));
+      .where(
+        and(
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.userId, args.userId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.status, args.previous ? "running" : "pending"),
+          args.previous
+            ? and(
+                eq(activeAgentRuns.runnerId, args.previous.runnerId),
+                eq(
+                  activeAgentRuns.runnerHeartbeatGeneration,
+                  args.previous.heartbeatGeneration,
+                ),
+              )
+            : and(
+                isNull(activeAgentRuns.runnerId),
+                isNull(activeAgentRuns.runnerHeartbeatGeneration),
+              ),
+        ),
+      )
+      .returning({ runId: activeAgentRuns.runId });
     if (signal.aborted) {
       // The caller needs a successful receipt for diagnostics even on abort.
       if (row !== undefined) {

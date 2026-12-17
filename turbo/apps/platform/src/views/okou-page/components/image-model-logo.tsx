@@ -1,27 +1,12 @@
-import { cn } from "@okouai/ui";
-import { settingsIconAssetUrl } from "./settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./settings/connector-icons.tsx";
+import { settingsIcon } from "./settings/settings-icon-assets.ts";
 
 // OpenAI and Gemini reuse the marks the provider settings already ship. The
 // ByteDance, Recraft, Qwen and FLUX marks are from @lobehub/icons-static-svg
 // 1.107.0 (MIT). A mark with no brand colour of its own follows the row's text.
 
-function AssetMark({
-  src,
-  invertInDark = false,
-}: {
-  readonly src: string;
-  readonly invertInDark?: boolean;
-}) {
-  return (
-    <img
-      src={src}
-      width={16}
-      height={16}
-      alt=""
-      className={cn("size-4 shrink-0", invertInDark && "dark:invert")}
-    />
-  );
-}
+const openAiIcon = settingsIcon("openai");
+const geminiIcon = settingsIcon("gemini");
 
 function ByteDanceMark() {
   return (
@@ -88,10 +73,10 @@ function FluxMark() {
 
 const IMAGE_MODEL_VENDOR_LOGOS = {
   OpenAI: () => {
-    return <AssetMark src={settingsIconAssetUrl("openai")} invertInDark />;
+    return <ConnectorIcon icon={openAiIcon} size={16} />;
   },
   Google: () => {
-    return <AssetMark src={settingsIconAssetUrl("gemini")} />;
+    return <ConnectorIcon icon={geminiIcon} size={16} />;
   },
   ByteDance: ByteDanceMark,
   Recraft: RecraftMark,

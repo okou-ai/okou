@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.25.16](https://github.com/okou-ai/okou/compare/runner-types-v0.25.15...runner-types-v0.25.16) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+## [0.25.15](https://github.com/okou-ai/okou/compare/runner-types-v0.25.14...runner-types-v0.25.15) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+## [0.25.14](https://github.com/okou-ai/okou/compare/runner-types-v0.25.13...runner-types-v0.25.14) (2026-12-16)
+
+## [0.25.13](https://github.com/okou-ai/okou/compare/runner-types-v0.25.12...runner-types-v0.25.13) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.25.12](https://github.com/okou-ai/okou/compare/runner-types-v0.25.11...runner-types-v0.25.12) (2026-12-16)
 
 ## [0.25.11](https://github.com/okou-ai/okou/compare/runner-types-v0.25.10...runner-types-v0.25.11) (2026-12-15)

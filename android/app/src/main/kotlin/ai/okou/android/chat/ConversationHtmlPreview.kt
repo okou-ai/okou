@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.PreviewTarget
@@ -16,7 +17,6 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +29,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,12 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onVisibilityChanged
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -57,36 +53,8 @@ import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 
 private const val MaxPreviewHeight = 16_000
-
-internal class HtmlPage(val html: String, val managedImages: Boolean) {
-    var measured by mutableIntStateOf(0)
-    var drawable by mutableStateOf(false)
-    var shown by mutableStateOf(false)
-    var failed by mutableStateOf(false)
-}
-
-internal class HtmlCard(initialHeight: Int) {
-    var height by mutableIntStateOf(initialHeight)
-    var page by mutableStateOf<HtmlPage?>(null)
-    var visible by mutableStateOf(false)
-    var coordinates: LayoutCoordinates? = null
-
-    fun visibility(inside: Boolean, viewport: ConversationHtmlViewport) {
-        if (visible == inside) return
-        visible = inside
-        viewport.forget(this)
-        val current = page ?: return
-        if (!inside) {
-            if (current.shown && !current.managedImages) viewport.retain(this) else page = null
-        }
-    }
-
-    // The reverse list already keeps content below a top-clipped card fixed.
-    fun keepTop(): Boolean {
-        val node = coordinates?.takeIf { it.isAttached } ?: return false
-        return node.positionInWindow().y >= node.boundsInWindow().top - 1f
-    }
-}
+// Several cards can become eligible together. Bound their parsing and image compression.
+private val htmlDispatcher = Dispatchers.Default.limitedParallelism(2)
 
 @Composable
 internal fun ConversationHtmlPreview(
@@ -148,8 +116,10 @@ private fun HtmlSlot(
     }
     if (resumed && page == null) {
         LaunchedEffect(card) {
-            val prepared = if (viewport.prepare()) prepareHtmlPage(source, ink, artifacts) else null
-            viewport.awaitIdleFrame()
+            viewport.awaitLoad()
+            if (!card.visible) return@LaunchedEffect
+            val prepared = prepareHtmlPage(source, ink, artifacts, viewport)
+            if (prepared == null) viewport.awaitResize() else viewport.awaitMount()
             if (!card.visible) return@LaunchedEffect
             if (prepared == null) {
                 if (card.keepTop()) beforeResize?.invoke()
@@ -175,13 +145,19 @@ private fun HtmlSlot(
     val measured = page.measured
     if (page.failed) {
         LaunchedEffect(page) {
-            viewport.awaitIdleFrame()
+            viewport.awaitResize()
             if (card.keepTop()) beforeResize?.invoke()
             failed = true
         }
     } else if (page.drawable && measured > 0 && (!page.shown || measured != card.height)) {
-        LaunchedEffect(page, measured) {
-            viewport.awaitIdleFrame()
+        val holdHeight = measured != card.height && viewport.scrollingChat
+        LaunchedEffect(page, measured, holdHeight) {
+            if (holdHeight) {
+                // Reveal inside the clipped slot. Revisit the natural height when scrolling stops.
+                page.shown = true
+                return@LaunchedEffect
+            }
+            if (measured == card.height) viewport.awaitReportIdle() else viewport.awaitResize()
             if (card.page !== page || !card.visible || page.failed || measured != page.measured)
                 return@LaunchedEffect
             if (measured != card.height && card.keepTop()) beforeResize?.invoke()
@@ -196,7 +172,10 @@ private suspend fun prepareHtmlPage(
     source: String,
     ink: Int,
     artifacts: ChatArtifactActions?,
+    viewport: ConversationHtmlViewport,
 ): HtmlPage? {
+    // The visible slot has already been laid out. Overlap local parsing with WebKit startup.
+    val startup = viewport.startup
     var managedImages = false
     val html =
         staticChatDocument(source, ink) { url ->
@@ -206,32 +185,28 @@ private suspend fun prepareHtmlPage(
                 inlineImageSource(url)?.takeUnless {
                     parsePreviewTarget(it) is PreviewTarget.ExternalMedia
                 } ?: return@staticChatDocument null
+            if (!startup.await()) return@staticChatDocument null
+            viewport.awaitReportIdle()
             val image =
                 images
                     .observe(InlineImageRequest(artifacts.threadId, managed, 800))
                     .filterNotNull()
                     .first { it.status != InlineImageStatus.Loading }
             val bitmap = image.bitmap ?: return@staticChatDocument null
-            withContext(Dispatchers.Default) {
+            withContext(htmlDispatcher) {
                 val bytes = ByteArrayOutputStream()
                 if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes))
                     "data:image/png;base64," +
                         Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
                 else null
             }
-        }
-
-    return html?.let { HtmlPage(it, managedImages) }
+        } ?: return null
+    return if (startup.await()) HtmlPage(html, managedImages) else null
 }
 
 @Composable
 private fun HtmlPlaceholder(modifier: Modifier) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.small)
-            .testTag("conversation_html_placeholder"),
-    )
+    OkouSkeletonBlock(modifier.fillMaxWidth().testTag("conversation_html_placeholder"))
 }
 
 @Composable
@@ -324,7 +299,7 @@ internal suspend fun staticChatDocument(
     image: suspend (String) -> String?,
 ): String? {
     val (content, images) =
-        withContext(Dispatchers.Default) {
+        withContext(htmlDispatcher) {
             val parsed = Jsoup.parse(source)
             parsed.outputSettings().prettyPrint(false)
             parsed
@@ -361,7 +336,7 @@ internal suspend fun staticChatDocument(
             node.attr(attr.key, data)
         }
     }
-    return withContext(Dispatchers.Default) {
+    return withContext(htmlDispatcher) {
         val styles = content.head().select("style").outerHtml()
         val body = content.body().html()
         if (body.isBlank()) return@withContext null

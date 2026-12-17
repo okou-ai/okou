@@ -7,9 +7,16 @@ import sys
 from pathlib import Path
 
 
-BOUNDARY = Path("app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt")
+BOUNDARIES = frozenset(
+    {
+        Path("app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt"),
+        Path("feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt"),
+    }
+)
 ALWAYS_SKIP_DIRS = frozenset({"build", "node_modules"})
-ROOT_SKIP_DIRS = frozenset({"design", "gradle", "screenshots", "scripts"})
+ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
 RESTRICTED = re.compile(
     r"\bandroidx\s*\.\s*compose\s*\.\s*runtime\s*\.\s*saveable\b"
     r"|\bandroidx\s*\.\s*lifecycle\s*\.\s*(?:SavedStateHandle|createSavedStateHandle)\b"
@@ -83,7 +90,7 @@ def violations(root: Path) -> list[str]:
     errors = []
     for path in main_source_files(root):
         relative = path.relative_to(root)
-        if relative == BOUNDARY:
+        if relative in BOUNDARIES:
             continue
         source = code_only(path.read_text()).replace("`", "")
         for match in RESTRICTED.finditer(source):

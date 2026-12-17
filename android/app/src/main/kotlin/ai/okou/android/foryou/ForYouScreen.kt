@@ -7,6 +7,7 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -23,7 +24,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerWorkflowOverlay
@@ -32,6 +32,7 @@ import ai.okou.android.chat.chatTime
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -378,10 +379,10 @@ private fun ForYouReadState(state: ForYouState, modifier: Modifier) {
                         .semantics { contentDescription = label },
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.7f).height(24.dp))
-                    ChatSkeletonBlock(Modifier.fillMaxWidth().height(14.dp))
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.5f).height(48.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth(.7f).height(24.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth().height(14.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth(.5f).height(48.dp))
                 }
             }
         }
@@ -588,7 +589,7 @@ private fun SuggestionActions(
                     else {
                         {
                             Icon(
-                                painterResource(R.drawable.ic_chevron_right),
+                                painterResource(UiR.drawable.okou_ic_chevron_right),
                                 contentDescription = null,
                             )
                         }
@@ -710,7 +711,7 @@ private fun ForYouDirectionEditor(
                 modifier = Modifier.size(width = closeSize, height = closeHeight),
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_close),
+                    painterResource(UiR.drawable.okou_ic_close),
                     stringResource(R.string.for_you_hide_editor),
                 )
             }
@@ -741,6 +742,7 @@ private fun ForYouDirectionEditor(
                     else R.drawable.ic_chat_bubble,
                     endInset = closeSize,
                 ),
+            hostDraftPreviewInRoute = true,
         )
     }
 }
@@ -795,7 +797,7 @@ private fun ForYouPager(
                 enabled = position < count && !state.pagingLocked,
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_chevron_right),
+                    painterResource(UiR.drawable.okou_ic_chevron_right),
                     stringResource(R.string.for_you_next),
                 )
             }
@@ -824,7 +826,7 @@ private val feedbackChoices =
         FeedbackChoice(
             ForYouFeedbackRequestKind.LATER,
             R.string.for_you_later,
-            R.drawable.ic_schedule,
+            UiR.drawable.okou_ic_schedule,
         ),
         FeedbackChoice(
             ForYouFeedbackRequestKind.LESS_LIKE_THIS,
@@ -834,7 +836,7 @@ private val feedbackChoices =
         FeedbackChoice(
             ForYouFeedbackRequestKind.DISMISSED,
             R.string.for_you_feedback_dismiss,
-            R.drawable.ic_close,
+            UiR.drawable.okou_ic_close,
         ),
     )
 
@@ -861,7 +863,7 @@ private fun ForYouFeedbackPanel(model: ForYouModel, state: ForYouState, cardId: 
         actions = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = dismiss, enabled = !state.busy) {
-                    Text(stringResource(R.string.settings_cancel))
+                    Text(stringResource(UiR.string.settings_cancel))
                 }
             }
         },

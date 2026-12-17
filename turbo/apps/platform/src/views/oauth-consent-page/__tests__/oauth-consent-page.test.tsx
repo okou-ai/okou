@@ -1,3 +1,4 @@
+import { ClerkRuntimeError } from "@clerk/shared/error";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -71,11 +72,29 @@ test("A signed-out consent request returns through app sign-in", async () => {
   expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
 });
 
+test("a server rejection keeps hosted consent closed", async () => {
+  context.mocks.api(orgContract.verifyConsent, ({ respond }) => {
+    return respond(403, {
+      error: {
+        code: "REVERIFICATION_REQUIRED",
+        message: "Verify your identity to continue",
+      },
+    });
+  });
+  await setupPage({ context, path: CONSENT_PATH, host: "app.vm7.ai" });
+  await expect(screen.findByRole("alert")).resolves.toBeInTheDocument();
+  expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
+});
+
 test("cancelled verification keeps third-party consent closed", async () => {
   context.mocks.api(orgContract.reverification, ({ respond }) => {
     return respond(200, { enabled: true, required: true });
   });
-  verifySession.mockRejectedValueOnce(new Error("Cancelled"));
+  verifySession.mockRejectedValueOnce(
+    new ClerkRuntimeError("User cancelled attempted verification", {
+      code: "reverification_cancelled",
+    }),
+  );
   await setupPage({ context, path: CONSENT_PATH, host: "app.vm7.ai" });
   await expect(screen.findByRole("alert")).resolves.toBeInTheDocument();
   expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();

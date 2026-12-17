@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.37.19](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.18...runner-remote-v0.37.19) (2026-12-16)
+
+## [0.37.18](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.17...runner-remote-v0.37.18) (2026-12-16)
+
+## [0.37.17](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.16...runner-remote-v0.37.17) (2026-12-16)
+
+
+### Bug Fixes
+
+* show connectors and computers visited during the active run ([#57067](https://github.com/okou-ai/okou/issues/57067)) ([7eac140](https://github.com/okou-ai/okou/commit/7eac140a41668d062f38a16e1d02e2a90fb81971))
+
+## [0.37.16](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.15...runner-remote-v0.37.16) (2026-12-16)
+
+## [0.37.15](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.14...runner-remote-v0.37.15) (2026-12-16)
+
 ## [0.37.14](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.13...runner-remote-v0.37.14) (2026-12-16)
 
 ## [0.37.13](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.12...runner-remote-v0.37.13) (2026-12-15)

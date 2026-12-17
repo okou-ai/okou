@@ -377,7 +377,7 @@ pub struct GuestConfig {
     /// CLI's launch payload or private prompt file.
     pub append_system_prompt: String,
     /// Native-only continuation intent from the current API claim.
-    pub native_continuation: Option<guest_contracts::env::NativeContinuation>,
+    pub continue_session: bool,
     /// Optional CLI session or thread identifier from
     /// [`guest_contracts::env::CANONICAL_RESUME_SESSION_ID_ENV`]. An empty
     /// string means that the selected CLI starts without resuming a session.
@@ -478,11 +478,8 @@ pub struct GuestConfig {
     /// run payload. The guest-agent passes it to the Pi child through the
     /// [`guest_contracts::env::PI_MODEL_CONFIG_ENV`] environment variable.
     pub pi_model_config: String,
-    /// Chat Thread identifier from
-    /// [`guest_contracts::env::RunPayload::pi_session_id`] in the incoming run
-    /// payload. It is passed to the Pi child through the
-    /// [`guest_contracts::env::PI_SESSION_ID_ENV`] environment variable and used
-    /// as Pi's native session identifier and for session-history lookup.
+    /// API correlation ID for Pi RPC events, also passed to the CLI via
+    /// [`guest_contracts::env::PI_SESSION_ID_ENV`].
     pub pi_session_id: String,
     /// Private debug-build fixture executable. Release builds always use the
     /// Runner-installed launcher, independently of the child's `PATH`.
@@ -578,14 +575,7 @@ impl GuestConfig {
             prompt: payload.prompt,
             voice: payload.voice,
             append_system_prompt: payload.append_system_prompt,
-            native_continuation: if payload.native_continuation.is_empty() {
-                None
-            } else {
-                Some(
-                    serde_json::from_str(&payload.native_continuation)
-                        .map_err(|error| format!("invalid native continuation: {error}"))?,
-                )
-            },
+            continue_session: payload.continue_session,
             resume_session_id: raw.resume_session_id,
             api_start_time: raw.api_start_time,
             debug_run: raw.debug_run,

@@ -1,3 +1,4 @@
+import { openRouterKey$ } from "./openrouter-key";
 import { randomUUID } from "node:crypto";
 import type { ActivitySummaryResponse } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import type { RunActivityEntries } from "@okouai/db/jsonb-contracts/run-activity";
@@ -15,8 +16,8 @@ import {
   resolveRunnerControlTarget,
   type RunnerControlTarget,
 } from "../external/runner-control";
-import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
-import { generateVertexText } from "../external/vertex-text";
+import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
+import { generateOpenRouterText } from "../external/openrouter-text";
 import { safeJsonParse, settleIncludingAbort } from "../utils";
 import { generateAuxiliary } from "./auxiliary-generation.service";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
@@ -97,17 +98,19 @@ function afterMs(milliseconds: number) {
 }
 
 async function generatePhrase(
+  apiKey: string | undefined,
   identity: ActivityRunIdentity,
   input: { messages: readonly unknown[]; activity: readonly unknown[] },
   signal: AbortSignal,
 ): Promise<string | null> {
   const generated = await settleIncludingAbort(
     generateAuxiliary(
+      apiKey,
       {
         feature: "chat_activity_summary",
-        generate: () => {
-          return generateVertexText(
-            VERTEX_TEXT_MODEL,
+        generate: (key) => {
+          return generateOpenRouterText(
+            { key, model: OPENROUTER_TEXT_MODEL },
             [
               { role: "system", content: SYSTEM_PROMPT },
               { role: "user", content: JSON.stringify(input) },
@@ -221,7 +224,7 @@ const releaseActivityClaim$ = command(
 
 const generateSummary$ = command(
   async (
-    { set },
+    { get, set },
     args: {
       readonly identity: ActivityRunIdentity;
       readonly summary: string | null;
@@ -300,6 +303,7 @@ const generateSummary$ = command(
 
     const trimmed = args.prompt.trim();
     const phrase = await generatePhrase(
+      await get(openRouterKey$),
       identity,
       {
         messages: trimmed

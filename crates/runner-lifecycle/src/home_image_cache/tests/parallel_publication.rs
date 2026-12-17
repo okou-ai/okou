@@ -135,34 +135,6 @@ async fn observer_loss_keeps_physical_locks_and_shutdown_joins_publication() {
 }
 
 #[tokio::test]
-async fn observer_loss_cannot_change_an_accepted_generations_history_proof() {
-    let mut f = Fixture::new().await;
-    let gate = HomeImageHandoffTestGate::default();
-    let _release = gate.release_on_drop();
-    f.cache.publication_sync_test_gate = Some(gate.clone());
-    let mut owned = context(&f, "sealed-proof").await;
-    let proof = binding(&owned.publication_generation());
-    owned.set_home_history_proof(Some(proof.clone())).unwrap();
-    let mut publication = Box::pin(owned.promote());
-    tokio::select! {
-        result = publication.as_mut() => panic!("publication finished before physical sync: {result:?}"),
-        () = gate.wait_entered(Duration::from_secs(5)) => {}
-    }
-    drop(publication);
-    assert!(owned.set_home_history_proof(None).is_err());
-    gate.release();
-    assert_eq!(
-        owned.promote().await.unwrap(),
-        HomeImagePromotionOutcome::Promoted
-    );
-    drop(owned);
-    assert_eq!(
-        f.metadata("sealed-proof").await.history_proof.as_ref(),
-        Some(&proof)
-    );
-}
-
-#[tokio::test]
 async fn a_context_serializes_observers_without_repeating_physical_publication() {
     let mut f = Fixture::new().await;
     let gate = HomeImageHandoffTestGate::default();
@@ -286,32 +258,57 @@ async fn required_retry_resumes_moved_candidate_and_uncertain_metadata_phases() 
 
 #[tokio::test]
 async fn required_retry_rejects_changed_metadata_after_rename() {
-    let f = Fixture::new().await;
-    let old = f.commit("retry", b"old", "2026-10-16T10:00:00Z").await;
-    let owned = context(&f, "retry").await;
-    f.cache.inner.publication_fault.store(
-        PublicationFault::AfterMetadataRename as usize,
-        std::sync::atomic::Ordering::SeqCst,
-    );
-    assert!(owned.promote().await.is_err());
+    #[derive(Clone, Copy)]
+    enum TamperMode {
+        ValidStorageFingerprints,
+        CorruptStorageFingerprints,
+        InjectedUnknownField,
+    }
 
-    let path = f.cache.entry_paths(&f.key("retry")).metadata();
-    let mut metadata = f.cache.read_metadata_file(&path).await.unwrap();
-    assert_eq!(metadata.image_generation, owned.publication_generation());
-    metadata.storage_fingerprints.artifacts.insert(
-        "/home/user/artifact".into(),
-        StorageFingerprint::new("artifact", "v1"),
-    );
-    // Rewrite in place so the retained metadata inode still matches.
-    let changed = serde_json::to_vec(&metadata).unwrap();
-    tokio::fs::write(&path, &changed).await.unwrap();
+    for mode in [
+        TamperMode::ValidStorageFingerprints,
+        TamperMode::CorruptStorageFingerprints,
+        TamperMode::InjectedUnknownField,
+    ] {
+        let f = Fixture::new().await;
+        let old = f.commit("retry", b"old", "2026-10-16T10:00:00Z").await;
+        let owned = context(&f, "retry").await;
+        f.cache.inner.publication_fault.store(
+            PublicationFault::AfterMetadataRename as usize,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        assert!(owned.promote().await.is_err());
 
-    assert!(matches!(
-        owned.promote().await,
-        Err(LifecycleError::Internal(message)) if message == "uncertain publication commit changed"
-    ));
-    assert_eq!(tokio::fs::read(&path).await.unwrap(), changed);
-    assert!(f.image("retry", &old).exists());
+        let path = f.cache.entry_paths(&f.key("retry")).metadata();
+        let mut raw: serde_json::Value =
+            serde_json::from_slice(&tokio::fs::read(&path).await.unwrap()).unwrap();
+        assert_eq!(
+            raw["imageGeneration"],
+            serde_json::json!(owned.publication_generation())
+        );
+        match mode {
+            TamperMode::ValidStorageFingerprints => {
+                raw["storageFingerprints"]["artifacts"]["/home/user/artifact"] =
+                    serde_json::to_value(StorageFingerprint::new("artifact", "v1")).unwrap();
+            }
+            TamperMode::CorruptStorageFingerprints => {
+                raw["storageFingerprints"] = serde_json::json!("corrupted");
+            }
+            TamperMode::InjectedUnknownField => {
+                raw["unexpectedField"] = serde_json::json!("tampered");
+            }
+        }
+        // Rewrite in place so the retained metadata inode still matches.
+        let changed = serde_json::to_vec(&raw).unwrap();
+        tokio::fs::write(&path, &changed).await.unwrap();
+
+        assert!(matches!(
+            owned.promote().await,
+            Err(LifecycleError::Internal(message)) if message == "uncertain publication commit changed"
+        ));
+        assert_eq!(tokio::fs::read(&path).await.unwrap(), changed);
+        assert!(f.image("retry", &old).exists());
+    }
 }
 
 #[tokio::test]

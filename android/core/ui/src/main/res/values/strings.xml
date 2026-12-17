@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name" translatable="false">Okou</string>
+    <string name="back">Back</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="on_this_device">On this device</string>
+    <string name="settings_models">Models</string>
+    <string name="settings_tools">Tools</string>
+    <string name="settings_my_okou">My Okou</string>
+    <string name="settings_about">About</string>
+    <string name="artifact_today">Today</string>
+    <string name="artifact_yesterday">Yesterday</string>
+    <string name="artifact_link_current_access">Current access · %1$s</string>
+    <string name="artifact_link_last_confirmed_access">Last confirmed access · %1$s</string>
+    <string name="artifact_metadata">%1$s · %2$s</string>
+    <string name="chat_feedback_dismiss">Dismiss</string>
+    <string name="chat_search_clear">Clear search</string>
+    <!-- Shared across :feature:* and :app modules. -->
+    <string name="access_expired" tools:ignore="UnusedResources">Access expired</string>
+    <string name="browser_input_required_label" tools:ignore="UnusedResources">%1$s (required)</string>
+    <string name="browser_unavailable" tools:ignore="UnusedResources">Couldn’t open a browser.</string>
+    <string name="chat_list_first_load_failed" tools:ignore="UnusedResources">Couldn’t load</string>
+    <string name="chat_more_actions" tools:ignore="UnusedResources">More actions</string>
+    <string name="chat_rename_save_failed" tools:ignore="UnusedResources">Couldn’t save. Your changes are kept.</string>
+    <string name="chat_search_all" tools:ignore="UnusedResources">All</string>
+    <string name="chat_search_no_results" tools:ignore="UnusedResources">No matching results</string>
+    <string name="instructions_save" tools:ignore="UnusedResources">Save</string>
+    <string name="settings_saving" tools:ignore="UnusedResources">Saving…</string>
+    <string name="updates_close" tools:ignore="UnusedResources">Close</string>
+    <string name="workflow_discard" tools:ignore="UnusedResources">Discard</string>
+    <string name="workflow_discard_detail" tools:ignore="UnusedResources">Unsaved changes to “%1$s” on this device will be discarded.</string>
+    <string name="workflow_discard_title" tools:ignore="UnusedResources">Discard unsaved changes?</string>
+    <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
+    <string name="settings_timezone_utc">Coordinated Universal Time</string>
+    <string name="workflow_keep_editing" tools:ignore="UnusedResources">Keep editing</string>
+</resources>

@@ -347,6 +347,3 @@ class ChatListApiFixture : Closeable {
         transport.use { service.close() }
     }
 }
-
-fun jsonResponse(body: String) =
-    MockResponse().setHeader("Content-Type", "application/json").setBody(body)

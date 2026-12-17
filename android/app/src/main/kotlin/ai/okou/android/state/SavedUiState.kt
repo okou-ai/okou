@@ -73,21 +73,6 @@ internal sealed interface WorkspaceTarget {
     data class NewChat(val projectId: String?) : WorkspaceTarget
 }
 
-internal enum class SettingsDestination {
-    Overview,
-    Instructions,
-    ModelAccounts,
-    ModelUsage,
-    CreditBalance,
-    Account,
-    ProactiveServices,
-    BuiltInTools,
-    DeveloperOptions,
-    FeatureSwitches,
-    OpenSourceLicenses,
-    OpenSourceLicenseDetail,
-}
-
 internal enum class SearchRoute {
     Closed,
     Open,
@@ -101,16 +86,6 @@ internal enum class SearchRoute {
 @Composable
 internal fun rememberUpdateDetailsOpen(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)
-}
-
-@Composable
-internal fun rememberSettingsFlag(): MutableState<Boolean> = rememberSaveable {
-    mutableStateOf(false)
-}
-
-@Composable
-internal fun rememberSettingsChoiceFocus(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
 }
 
 @Composable
@@ -419,10 +394,6 @@ internal fun rememberChatConnectorVisit(): MutableState<ChatConnectorVisit?> =
         mutableStateOf(null)
     }
 
-@Composable
-internal fun rememberConnectorPermissionsOpen(slug: String): MutableState<Boolean> =
-    rememberSaveable(slug) { mutableStateOf(false) }
-
 internal enum class ComposerOptionsPage {
     Closed,
     Options,
@@ -578,35 +549,6 @@ internal fun rememberWorkflowEditorReturnFocus(
 
 @Composable
 internal fun rememberEarlierRepliesExpanded() = rememberSaveable { mutableStateOf(false) }
-
-private const val MAX_SAVED_SEARCH_QUERY_CHARS = 256
-
-@Composable
-internal fun rememberLicenseDetailId(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
-internal fun rememberLicenseSearchInput(): CommittedSearchInput =
-    rememberSaveable(
-        saver =
-            listSaver(
-                save = { input: CommittedSearchInput ->
-                    val query = input.savedQuery()
-                    if (query.text.length <= MAX_SAVED_SEARCH_QUERY_CHARS) {
-                        listOf(query.text, query.selection.start, query.selection.end)
-                    } else emptyList()
-                },
-                restore = { values ->
-                    CommittedSearchInput(
-                        values[0] as String,
-                        TextRange(values[1] as Int, values[2] as Int),
-                    )
-                },
-            ),
-    ) {
-        CommittedSearchInput()
-    }
 
 internal data class SearchResultAnchor(val key: String, val offset: Int, val index: Int)
 
@@ -1211,72 +1153,6 @@ internal fun rememberConversationLinkPosition(): MutableState<ConversationLinkPo
     ) {
         mutableStateOf(null)
     }
-
-internal data class DirectoryOpeningRow(val index: Int, val offset: Int?)
-
-@Composable
-internal fun rememberDirectoryOpeningRow(vararg inputs: Any?): MutableState<DirectoryOpeningRow?> =
-    rememberSaveable(
-        *inputs,
-        stateSaver =
-            listSaver<DirectoryOpeningRow?, Any?>(
-                save = { row ->
-                    if (row == null) emptyList() else listOf(row.index, row.offset)
-                },
-                restore = { values ->
-                    (values.getOrNull(0) as? Int)?.let { index ->
-                        DirectoryOpeningRow(index, values.getOrNull(1) as? Int)
-                    }
-                },
-            ),
-    ) {
-        mutableStateOf(null)
-    }
-
-@Composable
-internal fun rememberDirectoryReturnFocus(vararg inputs: Any?): DirectoryReturnFocus {
-    val inputMode = LocalInputModeManager.current
-    return rememberSaveable(
-        *inputs,
-        saver =
-            listSaver<DirectoryReturnFocus, Any?>(
-                save = { focus ->
-                    val request = focus.pending
-                    if (request == null || request.rowKey.length > MAX_SAVED_SEARCH_QUERY_CHARS)
-                        emptyList()
-                    else
-                        listOf(
-                            request.rowKey,
-                            request.inputMode == InputMode.Keyboard,
-                            request.previousIndex,
-                            request.rowOffset,
-                        )
-                },
-                restore = { fields ->
-                    DirectoryReturnFocus().also { focus ->
-                        val rowKey = (fields.getOrNull(0) as? String)?.ifEmpty { null }
-                        if (rowKey != null) {
-                            val mode =
-                                when (fields.getOrNull(1) as? Boolean) {
-                                    true -> InputMode.Keyboard
-                                    false -> InputMode.Touch
-                                    null -> inputMode.inputMode
-                                }
-                            focus.returningFrom(
-                                rowKey,
-                                mode,
-                                keyboardOnly = false,
-                                previousIndex = fields.getOrNull(2) as? Int,
-                                rowOffset = fields.getOrNull(3) as? Int,
-                            )
-                        }
-                    }
-                },
-            ),
-    ) {
-        DirectoryReturnFocus()
-    }
-}
 
 internal class ConversationFindHost(savedVisit: ConversationFindVisit? = null) {
     var visit by mutableStateOf(savedVisit)
@@ -2160,20 +2036,3 @@ internal fun rememberJournalEditor(
     }
     return editor
 }
-
-@Composable
-internal fun rememberJournalTextField(text: String): TextFieldState =
-    rememberSaveable(
-        saver =
-            listSaver(
-                save = { listOf(it.selection.start, it.selection.end) },
-                restore = {
-                    TextFieldState(
-                        text,
-                        TextRange(it[0].coerceIn(0, text.length), it[1].coerceIn(0, text.length)),
-                    )
-                },
-            ),
-    ) {
-        TextFieldState(text, TextRange.Zero)
-    }

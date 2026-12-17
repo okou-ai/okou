@@ -14,6 +14,48 @@ App builds including 0.1265.1 and 0.1266.0 select v2 by reading the enabled-key
 list. App responses carry the fixed selection until the Web floor requires
 a v2-only build.
 
+## Computer service sessions
+
+A computer advertising `node.service.v1` can negotiate one service per v2
+session. The directory exposes `serviceSessions` to compatible clients. The
+client requests `service=control` or `service=network` on ticket and pipe
+requests. A grouped ticket carries one service in `scope` and an explicit
+`operations` allowlist. The Welcome advertises the negotiated service.
+A missing capability or an older client retains the target-specific protocol
+below. Refusal of an authorization request never enables a broader fallback.
+
+| Service       | Operations                                                        | Example stream header                                                   |
+| ------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, internal `meta` | `{"target":"svc:control","operation":"fs"}`                             |
+| `svc:network` | `tcp`                                                             | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
+
+Both sides use the existing framing and operation payloads. The Node checks
+the signed operation before dispatch. The browser and an agent have different
+identities and tickets. Browser Control excludes raw exec and TCP. For
+Terminal or Desktop, the browser also requests a single-use pairing through
+`POST /api/node-tunnel/pair-stream`. The API checks interactive access and
+publishes a private key bound to the subject, session ID, operation and
+`pairId`. The primary stream supplies that ID. The clipboard side stream
+uses the active desktop's key. Shared desktop video travels in encrypted
+frames on the same DataChannel or relay as input, without a second RTP peer.
+Dedicated legacy screen sessions retain their original video negotiation.
+
+Concurrent consumers of the same device, identity and service share a dial and
+ticket renewal. Closing a stream leaves siblings running. The browser drops
+the session when the last consumer releases it. CLI processes share a local
+daemon per authorization context, device and service. Several TCP listeners
+can share Network. Delegated pipes remain bound to their explicit targets.
+Sandbox `svc:agent` and published ports have independent authorization.
+
+During rollout, `remote_computer_services` projects Control and Network over
+existing owner and member grants. A partial grant cannot enable a complete
+service. Authorization changes update the existing rows so older readers see
+the decision. A scoped approval link keeps `remoteConnectionApproval` and
+adds `remoteService=control|network`. Installed iOS versions that ignore the
+scope confirm device-wide access for the current recipient. Explicit denials
+and longer grants are retained. Device management surfaces expose Control,
+with Network available through the CLI and explicit requests.
+
 ## Layers
 
 | Layer | Responsibility                                                                  |
@@ -39,7 +81,7 @@ listeners can still use loopback addresses.
 - The client asks the API for a tunnel pipe for one Remote Device connection.
   The API creates a relay pairing grant (the existing HMAC grant between API and
   `pipe-worker`) and publishes a private `pipeWake` with `mode: "tunnel"` on the
-  node's host channel. Only nodes that advertise the `node.tunnel.v2`
+  node's authenticated rendezvous socket. Only nodes that advertise the `node.tunnel.v2`
   capability receive `mode: "tunnel"`.
 - The node dials `wss://pipe.okou.site/v1/pipes/{pipeId}?mode=tunnel&role=host&...`; the
   client dials the same pipe with `role=client`. The relay pairs them and
@@ -66,7 +108,8 @@ listeners can still use loopback addresses.
 
 A standalone node is private until its owner explicitly selects the organization
 or specific current organization members. Each member approves their own agent
-per service. Web sessions can control a shared desktop without agent approval. A managed rsync transfer opens
+per service. Web sessions can control a shared desktop without agent approval.
+A managed rsync transfer uses Control on compatible peers. Legacy peers open
 a separate exec + fs pipe. All required services must be allowed, and the first
 expiry bounds the grant.
 
@@ -89,9 +132,11 @@ An interrupted stream cannot recall data or guarantee a remote process stopped.
 
 ### Node rendezvous
 
-A capable host requests `rendezvous: true` at registration. Only an API that
-accepts the opt-in persists `node.rendezvous.v1` and echoes the flag. The
-host includes this capability in subsequent state reports only after acceptance. The authenticated host exchanges its current generation at
+Current hosts register with `rendezvous: true`, `livenessMode: "presence"`
+and `presenceOnly: true`. The API records `node.rendezvous.v1` for that
+generation and confirms rendezvous in the response. Current hosts require
+that confirmation, ignore legacy notification metadata and include the
+capability in state updates. The authenticated host exchanges its generation at
 `POST /api/computer-use/hosts/:hostId/rendezvous` for a short-lived WebSocket
 URL and a generation-specific event key. Desktop passes both on child stdin.
 The Pipe Worker routes by host ID to one `NodeRendezvous` Durable Object.
@@ -107,57 +152,38 @@ name, data and expiry with AES-256-GCM under a separate per-generation key.
 Only the API and node have this key. Never log event bodies or signed URLs.
 Wakes, access changes, revocation and workspace changes travel on this socket.
 
-For eligible direct sessions the browser requests `rtcSocket=1`. The node
-prepares one offer with its ICE candidates and holds the peer open. The DO
-retains the offer for up to 20 seconds and consumes it once on browser admission.
+A browser can request `rtcSocket=1` for hosts advertising `node.webrtc.v1`
+and `node.webrtc.trickle.v1`. Ordinary sessions on managed nodes also require
+`node.webrtc.managed.v1`. Both carriers enforce the signed member and service
+binding during session setup, reauthentication and HTTP requests.
+
+The node prepares one offer with its ICE candidates and holds the peer open.
+The DO retains the offer for up to 20 seconds and consumes it once on
+browser admission.
 The host refreshes after 17 seconds and keeps the previous sockets until
 the DO acknowledges the replacement, so an in-flight claim remains valid.
 On a cache miss the node gathers a fresh offer for that pipe. The browser
 answers and trickles candidates over its scoped socket. Both peers use
 negotiated data channel ID 0. The signed ticket, managed deadlines and
 three-second setup budget still apply. Delegated sessions stay on Pipe.
-Older viewers can use Pipe with new hosts. A failed DO operation never
-dispatches a second wake through Ably.
+For a negotiated Control wake with `directOnly: true`, the host waits for
+the prepared connection without dialing Pipe. If direct setup fails before
+any operation, the browser requests a new relay-only grant and wake. That
+request rechecks access. Both sides dial the new pipe once per pairing attempt.
+Viewers without direct support and CLI clients use Pipe. Failure to deliver a
+wake fails the request.
 
-### Legacy host WebRTC signaling
+### Installed legacy hosts and viewers
 
-Desktop and standalone Node advertise `node.webrtc.v1`. Ordinary sessions on
-`node.team.v1` also require `node.webrtc.managed.v1` because older managed
-hosts reject the entire wake if it carries a signaling token. The host
-derives the same signed member and service binding from the private wake for
-both links. Hello, reauthentication and HTTP bearer checks enforce it. The
-managed direct link ends at the grant deadline. When both peers support realtime signaling, the API
-includes a different short-lived Ably JWT in each half of the authorized
-pipe grant.
+The API still serves installed clients that require `commandNotifications`
+on registration and `hasPendingCommands` on state updates. Generations
+without `node.rendezvous.v1` keep their existing heartbeat or Ably presence,
+wake and revocation paths. The API offers Ably signaling only to an older
+viewer that supplies its `rtcSession` for a compatible legacy host. Current
+viewers use Pipe with those hosts. A rendezvous failure never dispatches
+a second wake through Ably.
 
-The browser tries WebRTC once per connection when both peers support it.
-The grant still wakes the host and lets it wait for a possible Pipe client.
-A browser with an active Ably session can include the optional `rtcSession`
-from its realtime token response when requesting a wake. Local offer creation
-and ICE gathering start alongside authorization when the user opens a device.
-The API returns `rtcChannels` to both peers only for a browser session
-with a host advertising `node.webrtc.trickle.v1`. Desktop
-advertises this capability only after its node reports support.
-
-Each channel name binds the direction and the unique Pipe for one negotiation.
-The host subscribes to `rtc-host:{hostId}:{generation}:{pipeId}` and the
-browser to `rtc-client:{orgId}:{userId}:{rtcSession}:{pipeId}`. Both use
-their existing Ably connections with a 30-second rewind on initial attach.
-The realtime tokens scope reads to the respective host generation or browser
-session. Each short-lived Pipe JWT allows REST publication only to the exact
-opposite channel for at most 30 seconds. No history polling is needed.
-
-Messages named `rtc` contain `{seq, kind, value}`. Sequence zero carries the
-`offer` or `answer` SDP including the DTLS fingerprint. Subsequent messages
-carry one `candidate` string for the single data m-line or `end-of-candidates`
-with an empty string. Each peer buffers out-of-order messages, ignores
-duplicates and accepts sequence numbers 0 through 127. Neither peer waits
-for ICE gathering to finish. Desktop forwards frames over stdin by Pipe ID.
-Subscriptions end when negotiation finishes or is abandoned.
-
-Without realtime signaling, the API issues a Pipe grant without WebRTC
-credentials. CLI sessions use Pipe. Browsers also use Pipe when an older
-API returns a token without `rtcChannels`, releasing any prepared peer.
+### Carrier selection and lifetime
 
 Peers can learn each other's network addresses. ICE uses host candidates and
 Cloudflare STUN, with no TURN. A failed or timed-out negotiation leaves Pipe
@@ -170,14 +196,12 @@ the selected session opens streams and renews. A disconnect ends the session.
 A new connection selects its own carrier and never replays prior requests.
 
 Delegated clients use only their signed Pipe. Keeping that session open is
-required for revocation. Hosts still support older clients that establish
-a direct child after pairing.
+required for revocation.
 
 Revocation prevents new grants and renewals. Worker confirmation covers Pipe
 only. An ordinary direct channel can remain open until expiry or local
 cancellation. There is no extra Worker polling or lease refresh. Delegated
-pipes retain their existing dependency on a paired relay and close the
-associated direct link when it closes.
+pipes close when their paired relay closes.
 
 ## L2 Yamux
 
@@ -306,7 +330,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 - Agent tokens (the CLI) need the `computer-use:shell:write` capability and a
   device authorized for the run, and may request device scopes.
 
-## L4 Device Targets
+## L4 Legacy device targets and operation payloads
 
 | Target                | Scope           | Who                                      |
 | --------------------- | --------------- | ---------------------------------------- |
@@ -542,8 +566,8 @@ uses rsync over `svc:exec`.
 sharing recipient may connect without approving an agent.
 Here the signed `owner` bit identifies a user action, including a recipient.
 The subject and pipe still identify the actual caller. An agent requires
-the shell capability, a running Run and a current exec grant. Neither generic
-browser tickets nor delegated grants expose terminal access. There are no
+the shell capability, a running Run and a current exec grant. A browser must pair the terminal stream even on a grouped
+session. Delegated grants cannot open a terminal. There are no
 per-terminal permissions. Sharing gives full access to every local shell.
 
 The response and private wake use the single-use pairing and encrypted
@@ -709,6 +733,13 @@ sends no messages, tool payloads or session files. It stops with the turn.
   activity category and elapsed seconds. The relay can see names, task labels
   and plan text. The progress feed excludes prompts, raw tool payloads and plan
   explanations. Completion diagnostics exclude both fields.
+- Sending `0x54` requests the progress feed and independent `panel` frames.
+  Each panel replaces the previous panel for this Run. It carries tasks and
+  cumulative lists of up to 32 connector targets and 16 computer connection
+  IDs. These IDs are visible to the relay. Guest records a computer after the
+  device tunnel handshake and keeps its ID after disconnect. The browser
+  resolves device names through the viewer's directory. Panel data never
+  grants access to a device or connector.
 - Codex reports last input tokens and model window from the thread rollout.
   Replacement history resets the text counts after compaction. Subagent names
   are Codex nicknames. The optional `plan` follows the active main turn.

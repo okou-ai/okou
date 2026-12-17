@@ -3,8 +3,7 @@
   "private": true,
   "scripts": {
     "build": "turbo run build",
-    "dev": "turbo run dev",
-    "dev:local": "bash scripts/dev-local.sh",
+    "dev": "bash scripts/dev-local.sh",
     "lint": "turbo run lint --concurrency=1",
     "lint:transactions": "tsx scripts/check-db-transactions.mts",
     "lint:storage": "node --test packages/db/scripts/test-storage-dependency-policy.mjs && node scripts/check-storage-dependencies.mjs",
@@ -23,9 +22,6 @@
     "knip:production": "pnpm knip --production --strict",
     "dev:status": "bash scripts/dev-server-check.sh",
     "runner": "bash ../scripts/dev-runner.sh deploy",
-    "runner:local": "bash ../scripts/dev-runner.sh deploy-local",
-    "runner:submit": "bash ../scripts/dev-runner.sh submit",
-    "runner:exec": "bash ../scripts/dev-runner.sh exec",
     "runner:remove": "bash ../scripts/dev-runner.sh remove"
   },
   "devDependencies": {

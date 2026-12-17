@@ -648,6 +648,7 @@ class MailDraftModelTest {
         var readFailure: ApiFailure? = null
         var beforeRead: suspend () -> Unit = {}
         var beforeBatch: suspend () -> Unit = {}
+        var beforeSwitches: suspend () -> Unit = {}
         var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
         var onSendBatch: suspend (List<String>) -> SendMailDraftsResponse = { ids ->
             SendMailDraftsResponse(
@@ -674,6 +675,7 @@ class MailDraftModelTest {
                             MailDraftModel(
                                 this,
                                 WorkspaceFeatureSwitches({
+                                        beforeSwitches()
                                         switchFailure?.let { throw it }
                                         if (batchEnabled) setOf("mailBatchSend") else emptySet()
                                     })
@@ -852,7 +854,7 @@ class MailDraftBounceModelTest {
 
             val stale = CompletableDeferred<Unit>()
             fixture.beforeBatch = { stale.await() }
-            model.resumeBatch(mailBatchId)
+            model.observeBatchResumed(mailBatchId, refresh = true)
             runCurrent()
             assertEquals(2, fixture.batchReads.size)
             fixture.drafts[firstMailId] = sent.copy(bounces = listOf(mailBounce))
@@ -890,6 +892,63 @@ class MailDraftBounceModelTest {
             val members = checkNotNull(model.batches.value[mailBatchId]?.batch?.drafts)
             assertEquals(listOf(true, null), members.map { it.bounced })
             assertEquals(listOf(firstMailId), fixture.reads)
+        }
+    }
+
+    @Test
+    fun checkStatusTracksActiveAndCoalescedReadsAndClearsOnFailureOrPause() = runTest {
+        withFixture { fixture ->
+            fixture.drafts[firstMailId] = mailDraft().copy(status = MailDraftStatus.QUEUED)
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            assertTrue(model.checking.value.isEmpty())
+
+            // Passive background refresh does not mark the manual Check status button as checking.
+            val backgroundGate = CompletableDeferred<Unit>()
+            fixture.beforeRead = { backgroundGate.await() }
+            model.refresh(firstMailId)
+            runCurrent()
+            assertTrue(model.checking.value.isEmpty())
+
+            // Tapping Check status during a background read marks checking until the coalesced run
+            // completes.
+            val trailingGate = CompletableDeferred<Unit>()
+            fixture.beforeRead = { trailingGate.await() }
+            model.checkStatus(firstMailId)
+            assertTrue(firstMailId in model.checking.value)
+            model.checkStatus(firstMailId)
+            backgroundGate.complete(Unit)
+            runCurrent()
+            assertTrue(firstMailId in model.checking.value)
+            trailingGate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(firstMailId in model.checking.value)
+            assertEquals(3, fixture.reads.size)
+
+            // Failure clears checking cleanly.
+            val failureGate = CompletableDeferred<Unit>()
+            fixture.readFailure = ApiFailure.Http(500, null, null, null)
+            fixture.beforeRead = { failureGate.await() }
+            model.checkStatus(firstMailId)
+            runCurrent()
+            assertTrue(firstMailId in model.checking.value)
+            failureGate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(firstMailId in model.checking.value)
+
+            // Pausing clears checking immediately.
+            val pauseGate = CompletableDeferred<Unit>()
+            fixture.readFailure = null
+            fixture.beforeRead = { pauseGate.await() }
+            model.checkStatus(firstMailId)
+            runCurrent()
+            assertTrue(firstMailId in model.checking.value)
+            model.pauseDrafts(listOf(firstMailId))
+            assertFalse(firstMailId in model.checking.value)
+            pauseGate.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(model.checking.value.isEmpty())
         }
     }
 }
@@ -1522,6 +1581,83 @@ class MailDraftBulkModelTest {
                 assertEquals(readsBeforeSending, fixture.reads.size)
             }
         }
+
+    @Test
+    fun batchReviewStatePersistsAcrossDeactivateAndPrunesSelectionsSynchronously() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activateBatch(mailBatchId, reviewing = true)
+            model.activate(listOf(firstMailId, secondMailId))
+            runCurrent()
+
+            model.setBatchFilter(mailBatchId, MailBatchFilter.Drafts)
+            model.setBatchPage(mailBatchId, 1)
+            model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+            model.toggleBatchSelection(mailBatchId, secondMailId, checked = true)
+
+            // Deactivating the batch (e.g. rotation / pause) keeps model-owned review state.
+            model.deactivateBatch(mailBatchId)
+            val retained = checkNotNull(model.batchReviews.value[mailBatchId])
+            assertEquals(MailBatchFilter.Drafts, retained.filter)
+            assertEquals(1, retained.requestedPage)
+            assertEquals(setOf(firstMailId, secondMailId), retained.selectedIds)
+
+            // Sending firstMailId synchronously prunes it from selectedIds while retaining second.
+            model.activateBatch(mailBatchId, reviewing = true)
+            runCurrent()
+            model.send(firstMailId, fixture.drafts.getValue(firstMailId))
+            advanceUntilIdle()
+            assertEquals(
+                setOf(secondMailId),
+                model.batchReviews.value[mailBatchId]?.selectedIds,
+            )
+
+            model.closeBatchReview(mailBatchId)
+            assertNull(model.batchReviews.value[mailBatchId])
+        }
+    }
+
+    @Test
+    fun confirmAndSendBatchSurvivesDeactivationDuringSwitchCheck() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activateBatch(mailBatchId, reviewing = true)
+            model.activate(listOf(firstMailId, secondMailId))
+            runCurrent()
+
+            val firstDraft = fixture.drafts.getValue(firstMailId)
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Send,
+                listOf(firstMailId to firstDraft),
+            )
+            val switchStarted = CompletableDeferred<Unit>()
+            val releaseSwitch = CompletableDeferred<Unit>()
+            fixture.beforeSwitches = {
+                switchStarted.complete(Unit)
+                releaseSwitch.await()
+            }
+
+            model.confirmAndSendBatch(mailBatchId)
+            runCurrent()
+            switchStarted.await()
+            assertTrue(model.batchReviews.value[mailBatchId]?.checkingBatchSwitch == true)
+
+            // Simulate configuration change / unmount while switch check is in flight.
+            model.deactivateBatch(mailBatchId)
+            model.deactivate(listOf(firstMailId, secondMailId))
+            runCurrent()
+            assertTrue(mailBatchId in model.batches.value)
+            assertTrue(firstMailId in model.state.value)
+
+            releaseSwitch.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf(listOf(firstMailId)), fixture.batchSends)
+            assertEquals(1, model.batchActions.value[mailBatchId]?.result?.sent)
+            assertEquals(false, model.batchReviews.value[mailBatchId]?.checkingBatchSwitch)
+            assertNull(model.batchReviews.value[mailBatchId]?.confirmation)
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

@@ -14,7 +14,6 @@ import {
   MemoryStick,
   Network,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import { regionNames$ } from "../../signals/locale-formatters.ts";
 import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
 import { useTranslation } from "react-i18next";
@@ -261,9 +260,7 @@ export function ResourceDetails({
 export function ResourcePreview({
   id,
   name,
-  children,
 }: {
-  readonly children: ReactNode;
   readonly id: string;
   readonly name: string;
 }) {
@@ -275,10 +272,8 @@ export function ResourcePreview({
   return (
     <Popover>
       <PopoverTrigger className="-mx-1 -my-1 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md p-1 tabular-nums hover:bg-state-hover hover:text-foreground focus-visible:bg-state-hover aria-expanded:bg-state-hover aria-expanded:text-foreground">
-        <span className="sr-only">
-          {name} · {label}
-        </span>
-        {children ?? label}
+        <span className="sr-only">{name} ·</span>
+        {label}
       </PopoverTrigger>
       <PopoverContent
         aria-label={`${name} · ${label}`}

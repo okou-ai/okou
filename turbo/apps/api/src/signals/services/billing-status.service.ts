@@ -1,3 +1,5 @@
+import { planLimits } from "./org-plan-entitlement-tier-values";
+import { activeUsagePackPlanPriceId } from "./billing-checkout.service";
 import { computed, type Computed } from "ccstate";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
@@ -50,6 +52,7 @@ interface ActiveCreditRecord {
   source: string;
   amount: number;
   remaining: number;
+  overdraftApplied: number | null;
   expiresAt: Date;
   createdAt: Date;
 }
@@ -108,6 +111,7 @@ interface BillingStatusResponse {
     label: string;
     amount: number;
     remaining: number;
+    overdraftApplied?: number;
     createdAt: string;
     expiresAt: string;
   }[];
@@ -121,6 +125,7 @@ interface BillingStatusResponse {
     scheduledQuantity?: number | null;
     scheduledChangeAt?: string | null;
   }[];
+  proPlanConcurrencyLimit: number;
   concurrencyLimit: number;
 }
 
@@ -272,6 +277,9 @@ function creditGrants(records: readonly ActiveCreditRecord[]) {
       label: labelForCreditRecord(record),
       amount: record.amount,
       remaining: record.remaining,
+      ...(record.overdraftApplied
+        ? { overdraftApplied: record.overdraftApplied }
+        : {}),
       createdAt: record.createdAt.toISOString(),
       expiresAt: record.expiresAt.toISOString(),
     };
@@ -404,6 +412,11 @@ function billingStatusResponse(args: {
       records: args.activeRecords,
     }),
     creditGrants: creditGrants(args.activeRecords),
+    proPlanConcurrencyLimit:
+      org.tier === "pro" && org.stripeSubscriptionId
+        ? args.baseConcurrencyLimit
+        : planLimits("pro", activeUsagePackPlanPriceId("pro"))
+            .baseConcurrencyLimit,
     concurrencyLimit: totalConcurrencyLimit({
       baseLimit: displayedBaseLimit,
       paidSlots: paidConcurrencySlots,
@@ -544,6 +557,7 @@ export function orgBillingStatus(
           source: creditExpiresRecord.source,
           amount: creditExpiresRecord.amount,
           remaining: creditExpiresRecord.remaining,
+          overdraftApplied: creditExpiresRecord.overdraftApplied,
           expiresAt: creditExpiresRecord.expiresAt,
           createdAt: creditExpiresRecord.createdAt,
         })

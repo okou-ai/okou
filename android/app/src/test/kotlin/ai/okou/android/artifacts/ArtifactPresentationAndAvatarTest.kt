@@ -10,8 +10,11 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.ArtifactPageState
+import android.content.Context
 import android.content.Intent
+import android.view.MotionEvent
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
@@ -20,6 +23,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,6 +39,8 @@ import androidx.compose.runtime.tooling.CompositionObserver
 import androidx.compose.runtime.tooling.ObservableComposition
 import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -56,7 +63,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.width
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -213,6 +226,8 @@ class ArtifactPresentationAndAvatarTest {
             val loaded = checkNotNull(model.observePreview(slides.id).value)
             assertTrue(loaded.isHosted)
             assertFalse(loaded.isFullScreenMedia)
+            compose.waitUntil(5_000) { activeWebView() != null }
+            assertTrue(activeWebView() is PresentationWebView)
 
             val previewBounds = compose.onNodeWithTag("artifact_preview").getUnclippedBoundsInRoot()
             val toolbarBounds =
@@ -363,7 +378,7 @@ class ArtifactPresentationAndAvatarTest {
                             wide = false,
                             saveLauncher = saveLauncher,
                             onBack = {},
-                            backLabel = R.string.back,
+                            backLabel = UiR.string.back,
                         )
                     }
                 }
@@ -413,7 +428,7 @@ class ArtifactPresentationAndAvatarTest {
             val page = ArtifactPageState(selectedId = fixture.slides.id)
             val restoration = StateRestorationTester(compose)
             restoration.setContent {
-                SlidesSequenceHost(model, visit, page, lifecycle, backLabel = R.string.back)
+                SlidesSequenceHost(model, visit, page, lifecycle, backLabel = UiR.string.back)
             }
 
             val moreActions = waitForMoreActions()
@@ -530,7 +545,7 @@ class ArtifactPresentationAndAvatarTest {
             val page = ArtifactPageState(selectedId = slidesId)
             try {
                 compose.setContent {
-                    SlidesSequenceHost(model, visit, page, backLabel = R.string.back)
+                    SlidesSequenceHost(model, visit, page, backLabel = UiR.string.back)
                 }
 
                 compose.waitUntil(5_000) {
@@ -1061,6 +1076,274 @@ class ArtifactPresentationAndAvatarTest {
             assertSame(initialView, collapsedView)
             assertEquals(240, collapsedView.scrollY)
         }
+    }
+
+    @Test
+    fun presentationHorizontalTouchCoordinatorRespectsBoundariesVerticalScrollAndPinch() {
+        val coordinator = PresentationHorizontalTouchCoordinator(touchSlopPx = 10f)
+
+        // No horizontal overflow: horizontal drags hand off; vertical and pinch stay with WebView.
+        assertFalse(
+            coordinator.onActionDown(
+                x = 100f,
+                y = 100f,
+                canScrollLeft = false,
+                canScrollRight = false,
+            ),
+        )
+        assertFalse(coordinator.onActionMove(x = 130f, y = 100f, pointerCount = 1))
+        assertEquals(PresentationTouchOwner.Pager, coordinator.owner)
+        assertFalse(coordinator.onGestureEnd())
+        assertEquals(PresentationTouchOwner.Undecided, coordinator.owner)
+
+        assertFalse(
+            coordinator.onActionDown(
+                x = 100f,
+                y = 100f,
+                canScrollLeft = false,
+                canScrollRight = false,
+            ),
+        )
+        assertTrue(coordinator.onActionMove(x = 104f, y = 130f, pointerCount = 1))
+        assertEquals(PresentationTouchOwner.WebView, coordinator.owner)
+        assertFalse(coordinator.onGestureEnd())
+
+        assertFalse(
+            coordinator.onActionDown(
+                x = 100f,
+                y = 100f,
+                canScrollLeft = false,
+                canScrollRight = false,
+            ),
+        )
+        assertTrue(coordinator.onPointerDown())
+        assertEquals(PresentationTouchOwner.WebView, coordinator.owner)
+        assertTrue(coordinator.onActionMove(x = 160f, y = 100f, pointerCount = 2))
+        assertFalse(coordinator.onGestureEnd())
+
+        // Left edge with right overflow: rightward drag (+dx) hands off; leftward drag (-dx) locks.
+        assertTrue(
+            coordinator.onActionDown(
+                x = 100f,
+                y = 100f,
+                canScrollLeft = false,
+                canScrollRight = true,
+            ),
+        )
+        assertTrue(coordinator.onActionMove(x = 105f, y = 100f, pointerCount = 1))
+        assertEquals(PresentationTouchOwner.Undecided, coordinator.owner)
+        assertFalse(coordinator.onActionMove(x = 125f, y = 100f, pointerCount = 1))
+        assertEquals(PresentationTouchOwner.Pager, coordinator.owner)
+        assertFalse(coordinator.onGestureEnd())
+
+        assertTrue(
+            coordinator.onActionDown(
+                x = 100f,
+                y = 100f,
+                canScrollLeft = false,
+                canScrollRight = true,
+            ),
+        )
+        assertTrue(coordinator.onActionMove(x = 70f, y = 100f, pointerCount = 1))
+        assertEquals(PresentationTouchOwner.WebView, coordinator.owner)
+        // Reversing direction mid-gesture keeps WebView ownership until gesture end.
+        assertTrue(coordinator.onActionMove(x = 180f, y = 100f, pointerCount = 1))
+        assertEquals(PresentationTouchOwner.WebView, coordinator.owner)
+        assertFalse(coordinator.onGestureEnd())
+
+        // Right edge with left overflow: leftward drag (-dx) hands off; rightward drag (+dx) locks.
+        assertTrue(
+            coordinator.onActionDown(
+                x = 100f,
+                y = 100f,
+                canScrollLeft = true,
+                canScrollRight = false,
+            ),
+        )
+        assertFalse(coordinator.onActionMove(x = 70f, y = 100f, pointerCount = 1))
+        assertEquals(PresentationTouchOwner.Pager, coordinator.owner)
+        assertFalse(coordinator.onGestureEnd())
+
+        assertTrue(
+            coordinator.onActionDown(
+                x = 100f,
+                y = 100f,
+                canScrollLeft = true,
+                canScrollRight = false,
+            ),
+        )
+        assertTrue(coordinator.onActionMove(x = 130f, y = 100f, pointerCount = 1))
+        assertEquals(PresentationTouchOwner.WebView, coordinator.owner)
+        assertFalse(coordinator.onGestureEnd())
+
+        // Middle of overflowing content: both directions stay owned by WebView.
+        assertTrue(
+            coordinator.onActionDown(
+                x = 100f,
+                y = 100f,
+                canScrollLeft = true,
+                canScrollRight = true,
+            ),
+        )
+        assertTrue(coordinator.onActionMove(x = 130f, y = 100f, pointerCount = 1))
+        assertEquals(PresentationTouchOwner.WebView, coordinator.owner)
+        assertFalse(coordinator.onGestureEnd())
+    }
+
+    @Test
+    fun presentationWebViewCoordinatesHorizontalBoundariesInsideHorizontalPager() {
+        var canScrollLeft = false
+        var canScrollRight = false
+        var dropRightMidDrag = false
+        var observedMoves = 0
+        var settledPage = 1
+        var scrollInProgress = false
+
+        class ControllablePresentationWebView(context: Context) : PresentationWebView(context) {
+            private var moveCount = 0
+
+            override fun canScrollHorizontally(direction: Int): Boolean =
+                if (direction < 0) canScrollLeft else canScrollRight
+
+            // Robolectric's ShadowWebView backs WebView with a no-op WebViewProvider deep proxy,
+            // so onMeasure/setFrame/onTouchEvent do not update bounds or accept touches like real
+            // Chromium WebView does. Model normal full-viewport WebView bounds and touch handling.
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                setMeasuredDimension(
+                    MeasureSpec.getSize(widthMeasureSpec),
+                    MeasureSpec.getSize(heightMeasureSpec),
+                )
+            }
+
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+                left = l
+                top = t
+                right = r
+                bottom = b
+            }
+
+            override fun onTouchEvent(event: MotionEvent): Boolean = true
+
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> moveCount = 0
+                    MotionEvent.ACTION_MOVE -> {
+                        moveCount++
+                        observedMoves++
+                        if (dropRightMidDrag && moveCount >= 2) {
+                            canScrollRight = false
+                        }
+                    }
+                }
+                return super.dispatchTouchEvent(event)
+            }
+        }
+
+        compose.setContent {
+            OkouTheme(false) {
+                val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+                settledPage = pagerState.settledPage
+                scrollInProgress = pagerState.isScrollInProgress
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize().testTag("presentation_touch_pager"),
+                ) { page ->
+                    when (page) {
+                        0 -> Box(Modifier.fillMaxSize()) { Text("Previous item") }
+                        1 ->
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize().testTag("presentation_webview"),
+                                factory = { ControllablePresentationWebView(it) },
+                            )
+                        else -> Box(Modifier.fillMaxSize()) { Text("Next item") }
+                    }
+                }
+            }
+        }
+
+        val pager = compose.onNodeWithTag("presentation_touch_pager")
+        val webView = compose.onNodeWithTag("presentation_webview")
+        fun awaitSettled(target: Int) {
+            compose.waitUntil(5_000) { settledPage == target && !scrollInProgress }
+            compose.waitForIdle()
+        }
+
+        // Non-overflowing presentation hands off both horizontal directions to HorizontalPager.
+        webView.performTouchInput {
+            swipe(
+                start = Offset(width * 0.8f, centerY),
+                end = Offset(width * 0.2f, centerY),
+            )
+        }
+        awaitSettled(2)
+        pager.performTouchInput { swipeRight() }
+        awaitSettled(1)
+        webView.performTouchInput {
+            swipe(
+                start = Offset(width * 0.2f, centerY),
+                end = Offset(width * 0.8f, centerY),
+            )
+        }
+        awaitSettled(0)
+        pager.performTouchInput { swipeLeft() }
+        awaitSettled(1)
+
+        // Overflowing at left edge: inward swipeLeft stays with WebView even if reaching the edge
+        // mid-drag; vertical swipe stays with WebView; fresh swipeRight hands off to Page 0.
+        canScrollLeft = false
+        canScrollRight = true
+        dropRightMidDrag = true
+        observedMoves = 0
+        webView.performTouchInput {
+            swipe(
+                start = Offset(width * 0.8f, centerY),
+                end = Offset(width * 0.2f, centerY),
+            )
+        }
+        compose.waitForIdle()
+        assertEquals(1, settledPage)
+        assertTrue(observedMoves > 0)
+        dropRightMidDrag = false
+
+        canScrollLeft = false
+        canScrollRight = true
+        webView.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        assertEquals(1, settledPage)
+
+        webView.performTouchInput {
+            swipe(
+                start = Offset(width * 0.2f, centerY),
+                end = Offset(width * 0.8f, centerY),
+            )
+        }
+        awaitSettled(0)
+        pager.performTouchInput { swipeLeft() }
+        awaitSettled(1)
+
+        // Overflowing at right edge: inward swipeRight stays with WebView; fresh swipeLeft hands
+        // off to Page 2.
+        canScrollLeft = true
+        canScrollRight = false
+        observedMoves = 0
+        webView.performTouchInput {
+            swipe(
+                start = Offset(width * 0.2f, centerY),
+                end = Offset(width * 0.8f, centerY),
+            )
+        }
+        compose.waitForIdle()
+        assertEquals(1, settledPage)
+        assertTrue(observedMoves > 0)
+
+        webView.performTouchInput {
+            swipe(
+                start = Offset(width * 0.8f, centerY),
+                end = Offset(width * 0.2f, centerY),
+            )
+        }
+        awaitSettled(2)
     }
 
     private fun activeWebView(): WebView? = compose.runOnIdle {

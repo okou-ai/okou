@@ -187,6 +187,7 @@ readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-
 readonly IOS_LIVE_ACTIVITIES_INDEPENDENT_API_PATH=.github/rollback-floors/ios-live-activities-independent-api
 readonly CHAT_THREAD_REMOTE_TOGGLES_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-remote-toggles-independent-api
 readonly CHAT_THREAD_LEGACY_COLUMNS_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-legacy-columns-independent-api
+readonly CHAT_THREAD_FRAMEWORK_SESSION_RETIRED_API_PATH=.github/rollback-floors/chat-thread-framework-session-retired-api
 readonly BILLING_LEDGER_AGENT_RUNS_INDEPENDENT_API_PATH=.github/rollback-floors/billing-ledger-agent-runs-independent-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
@@ -196,6 +197,7 @@ readonly DATA_ROUTER_RESPONSE_ID_PATH=.github/rollback-floors/data-router-respon
 readonly DESKTOP_MANIFEST_R2_READER_PATH=.github/rollback-floors/desktop-manifest-r2-reader
 readonly DATA_ROUTER_STATELESS_MCP_API_PATH=.github/rollback-floors/data-router-stateless-mcp-api
 readonly HOME_CACHE_CAPACITY_READER_PATH=.github/rollback-floors/home-cache-capacity-reader
+readonly HOME_CACHE_SLIM_METADATA_READER_PATH=.github/rollback-floors/home-cache-slim-metadata-reader
 readonly WORKFLOW_ATTACHMENTS_DIRECT_PATH=.github/rollback-floors/workflow-attachments-direct
 readonly WORKFLOW_PUBLICATION_BRIDGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1538_retire_workflow_publication_bridge.sql
 readonly STORAGE_DEBUG_CONTRACTS_PATH=.github/rollback-floors/storage-debug-contracts
@@ -1238,6 +1240,24 @@ if ! git merge-base --is-ancestor "$chat_thread_legacy_columns_floor" "$TARGET_C
   fail "Rollback target predates the chat-thread legacy columns retirement: ${chat_thread_legacy_columns_floor}."
 fi
 
+# #57068 drops chat_threads.{framework, framework_session_id,
+# framework_session_run_id}, sends storage-only Guest completions and stops
+# rewriting framework Memory paths in Runner. #57102 accepts that completion,
+# writes the shared Memory path and names none of those columns. Its Runner
+# version also postdates #56988, which no longer needs the fallback envelope.
+if ! chat_thread_framework_session_floor=$(git show "origin/main:${CHAT_THREAD_FRAMEWORK_SESSION_RETIRED_API_PATH}"); then
+  fail "Cannot read the chat-thread framework session rollback floor from main."
+fi
+if [[ ! "$chat_thread_framework_session_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid chat-thread framework session rollback floor."
+fi
+if ! git merge-base --is-ancestor "$chat_thread_framework_session_floor" origin/main; then
+  fail "Chat-thread framework session rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$chat_thread_framework_session_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the chat-thread framework session retirement: ${chat_thread_framework_session_floor}."
+fi
+
 # #55487 stopped all SQL reads and writes of billing_run_attribution,
 # usage_event.{billing_run_id, billing_anchor_at, billing_context}, and
 # usage_event_hourly_rollup.{run_id, billing_run_id, billing_anchor_at,
@@ -1496,6 +1516,19 @@ if [[ ! "$decoded_storage_capacity_reader_commit" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 if ! git merge-base --is-ancestor "$decoded_storage_capacity_reader_commit" origin/main; then
   fail "Decoded storage capacity reader rollback floor is not on main."
+fi
+
+# Slim 8-field Home cache metadata.json files survive Runner rollback on host
+# disk. Pre-#57162 Runners reject them under strict 18-field decoding; read
+# main's floor before provider access, then check the resolved Runner tag below.
+if ! home_cache_slim_metadata_reader_commit=$(git show "origin/main:${HOME_CACHE_SLIM_METADATA_READER_PATH}"); then
+  fail "Cannot read the home cache slim metadata reader rollback floor from main."
+fi
+if [[ ! "$home_cache_slim_metadata_reader_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid home cache slim metadata reader rollback floor."
+fi
+if ! git merge-base --is-ancestor "$home_cache_slim_metadata_reader_commit" origin/main; then
+  fail "Home cache slim metadata reader rollback floor is not on main."
 fi
 
 # Router generates billing request IDs after removing its legacy header input.
@@ -2054,6 +2087,9 @@ fi
 
 if ! git merge-base --is-ancestor "$decoded_storage_capacity_reader_commit" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates the decoded storage capacity reader: ${decoded_storage_capacity_reader_commit}."
+fi
+if ! git merge-base --is-ancestor "$home_cache_slim_metadata_reader_commit" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates the home cache slim metadata reader: ${home_cache_slim_metadata_reader_commit}."
 fi
 if ! git merge-base --is-ancestor "$workflow_attachments_direct_commit" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates verified Workflow attachment delivery: ${workflow_attachments_direct_commit}."

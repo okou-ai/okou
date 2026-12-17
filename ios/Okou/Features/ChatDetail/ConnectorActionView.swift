@@ -82,6 +82,7 @@ private struct ConnectorActionResourceCard: View {
 }
 
 private struct ConnectorActionCardContent: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   enum State {
     case loading, unavailable, failed
     case ready(ChatConnectorStatus)
@@ -102,7 +103,7 @@ private struct ConnectorActionCardContent: View {
 
   var body: some View {
     Button {
-      store.activate(action)
+      requireAIDataSharing { store.activate(action) }
     } label: {
       ChatCardSummary(
         title: title, icon: "link", subtitle: account, status: summaryStatus,
@@ -168,6 +169,7 @@ private struct ConnectorActionCardContent: View {
 }
 
 struct ConnectorAuthorizationSheet: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   @Bindable var flow: ConnectorAuthorizationFlow
   let store: ConnectorActionStore
 
@@ -290,7 +292,7 @@ struct ConnectorAuthorizationSheet: View {
       .safeAreaInset(edge: .bottom, spacing: 0) {
         OkouSheetActionDock {
           Button {
-            store.submit()
+            requireAIDataSharing { store.submit() }
           } label: {
             ChatSettingsActionLabel(title: confirmationTitle, isBusy: flow.busy)
           }

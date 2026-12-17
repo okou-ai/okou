@@ -37,7 +37,6 @@ interface SingleSecretFirewallProviderConfig {
 }
 
 export const ANTIGRAVITY_FIREWALL_SECRET = "ANTIGRAVITY_ACCESS_TOKEN";
-export const ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION = "antigravity:quota-summary";
 const antigravityAuth = {
   headers: {
     Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
@@ -46,10 +45,6 @@ const antigravityAuth = {
 const antigravityCloudCodePermission = {
   name: "antigravity:cloud-code",
   description: "Use the Antigravity bootstrap and model API.",
-} as const;
-const antigravityQuotaSummaryPermission = {
-  name: ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION,
-  description: "Read the Antigravity account's subscription quota summary.",
 } as const;
 const antigravityCloudCodeExtendedPermission = {
   name: "antigravity:cloud-code-extended",
@@ -151,14 +146,11 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
               "POST /v1internal:loadCodeAssist",
               "POST /v1internal:fetchAvailableModels",
               "POST /v1internal:fetchUserInfo",
+              "POST /v1internal:retrieveUserQuotaSummary",
               // Pure inference endpoints.
               "POST /v1internal:generateContent",
               "POST /v1internal:streamGenerateContent",
             ],
-          },
-          {
-            ...antigravityQuotaSummaryPermission,
-            rules: ["POST /v1internal:retrieveUserQuotaSummary"],
           },
           {
             ...antigravityCloudCodeExtendedPermission,
@@ -210,7 +202,6 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
     defaultPolicies: {
       unknownPolicy: "deny",
       deny: [
-        antigravityQuotaSummaryPermission.name,
         antigravityCloudCodeExtendedPermission.name,
         antigravityAiCodeShadowPermission.name,
       ],
@@ -236,12 +227,15 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
           {
             name: "codex:api",
             description:
-              "Run Codex inference and read its routing, model, and quota metadata.",
+              "Run Codex inference and image generation, and read its routing, model, and quota metadata.",
             rules: [
               // Responses uses GET for WebSocket and POST for HTTP streaming.
               "GET /codex/responses",
               "POST /codex/responses",
               "GET /codex/models",
+              // Native image generation, enabled only when managed images are off.
+              "POST /codex/images/generations",
+              "POST /codex/images/edits",
               // Codex resolves the selected workspace before opening a turn.
               "GET /wham/accounts/check",
               // Codex checks remaining quota before updating local memories.
@@ -272,46 +266,6 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
     },
   },
 } as const satisfies Record<FirewallSupportedProvider, ExpandedFirewallConfig>;
-
-export const CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME =
-  "model-provider:claude-code-oauth-usage";
-export const CLAUDE_CODE_OAUTH_USAGE_PERMISSION = "claude-code:oauth-usage";
-export const CLAUDE_CODE_OAUTH_USAGE_FIREWALL_CONFIG = {
-  name: CLAUDE_CODE_OAUTH_USAGE_FIREWALL_NAME,
-  apis: [
-    {
-      base: `${ANTHROPIC_API_BASE}/api/oauth/usage`,
-      auth: {
-        headers: {
-          Authorization: `Bearer \${{ secrets.${MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS["claude-code-oauth-token"].secretName} }}`,
-        },
-      },
-      permissions: [
-        {
-          name: CLAUDE_CODE_OAUTH_USAGE_PERMISSION,
-          description:
-            "Read the Claude Code account's subscription usage snapshot.",
-          rules: ["GET /"],
-        },
-      ],
-    },
-  ],
-  defaultPolicies: {
-    unknownPolicy: "deny",
-    deny: [CLAUDE_CODE_OAUTH_USAGE_PERMISSION],
-  },
-  placeholders: {
-    CLAUDE_CODE_OAUTH_TOKEN:
-      MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
-  },
-} as const satisfies ExpandedFirewallConfig;
-
-export function getRunnerModelProviderFirewalls(): readonly ExpandedFirewallConfig[] {
-  return [
-    ...Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS),
-    CLAUDE_CODE_OAUTH_USAGE_FIREWALL_CONFIG,
-  ];
-}
 
 function isFirewallSupported(
   type: ModelProviderType,

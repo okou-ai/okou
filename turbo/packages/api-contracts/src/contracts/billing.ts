@@ -63,6 +63,7 @@ const creditGrantSchema = object({
   label: string(),
   amount: number(),
   remaining: number(),
+  overdraftApplied: number().int().positive().optional(),
   createdAt: string(),
   expiresAt: string(),
 });
@@ -118,6 +119,7 @@ const billingStatusResponseSchema = object({
   creditExpiry: creditExpirySchema,
   creditBreakdown: array(creditBreakdownSegmentSchema),
   creditGrants: array(creditGrantSchema),
+  proPlanConcurrencyLimit: number().int().nonnegative().optional(),
   concurrencyLimit: number().int().nonnegative(),
   concurrencySubscriptions: array(concurrencySubscriptionSchema),
 });

@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -41,25 +42,25 @@ class ConversationTopAppBarTypographyTest : ForYouRootFixture() {
         compose.onNode(personalChat).performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("chat_input_card"), 10_000)
         assertConversationTitleStyle(compose.onNodeWithText("Personal chat"))
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
 
         openProjectChat()
         assertConversationTitleStyle(compose.onNodeWithText("Project chat"))
         assertSubtitleStyle(compose.onNodeWithText("Research"))
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
 
         compose.onNodeWithText(label(R.string.composer_new)).performClick()
         val newChatTitle = hasText(label(R.string.composer_new)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(newChatTitle, 10_000)
         assertConversationTitleStyle(compose.onNode(newChatTitle))
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
 
         compose.waitUntilExactlyOneExists(hasTestTag("for_you_entry"), 10_000)
         compose.onNodeWithTag("for_you_entry").performClick()
         val forYouTitle = hasText(label(R.string.for_you)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(forYouTitle, 10_000)
         assertDefaultTitleLargeStyle(compose.onNode(forYouTitle))
-        compose.onNodeWithContentDescription(label(R.string.back)).performClick()
+        compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
 
         compose.openChatListSettings(settings = label(R.string.settings))
         val settingsTitle = hasText(label(R.string.settings)).and(hasClickAction().not())

@@ -24,10 +24,7 @@
     <string name="artifact_video">Vídeo</string>
     <string name="artifact_avatar">Avatar</string>
     <string name="artifact_shared_chat">Conversación compartida</string>
-    <string name="artifact_today">Hoy</string>
-    <string name="artifact_yesterday">Ayer</string>
     <string name="artifact_select_prompt">Selecciona un artefacto para previsualizarlo</string>
-    <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="artifact_empty">Aún no hay artefactos</string>
     <string name="artifact_empty_type">No hay artefactos de este tipo</string>
     <string name="artifact_no_matches">No hay artefactos que coincidan</string>
@@ -89,8 +86,6 @@
     <string name="artifact_copy_link">Copiar enlace</string>
     <string name="artifact_share_link">Compartir enlace</string>
     <string name="artifact_manage_access">Gestionar acceso</string>
-    <string name="artifact_link_current_access">Acceso actual · %1$s</string>
-    <string name="artifact_link_last_confirmed_access">Último acceso confirmado · %1$s</string>
     <string name="artifact_link_private">Personas invitadas</string>
     <string name="artifact_link_workspace">Miembros del espacio de trabajo y personas invitadas</string>
     <string name="artifact_link_public">Cualquiera con el enlace</string>

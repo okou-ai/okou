@@ -26,10 +26,9 @@ use guest_contracts::diagnostics::{
     AGENT_EXECUTION_TIMEOUT_EXIT_CODE, CliTerminationReason, FailureReason,
 };
 #[cfg(target_os = "linux")]
-use guest_contracts::env::CliFramework;
 use guest_contracts::env::RunArtifact;
 #[cfg(target_os = "linux")]
-use guest_contracts::storage_manifest::{MEMORY_STORAGE_NAME, member_memory_mount};
+use guest_contracts::storage_manifest::{MEMBER_MEMORY_DIR, MEMORY_STORAGE_NAME};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -84,19 +83,7 @@ fn runtime_with_timeout(
                 .map(|artifact| serde_json::to_string(&[artifact]))
                 .transpose()?
                 .unwrap_or_default(),
-            native_continuation: if retained || mode == "recovery" {
-                serde_json::to_string(&guest_contracts::env::NativeContinuation {
-                    session_id: Some(RESUMED_SESSION.into()),
-                    generation_run_id: Some(THREAD.into()),
-                    recovery_prompt: match mode {
-                        "resume-missing-no-recovery" => None,
-                        "resume-missing-empty-recovery" => Some(String::new()),
-                        _ => Some("Previous chat messages go here.".into()),
-                    },
-                })?
-            } else {
-                String::new()
-            },
+            continue_session: retained || mode == "recovery",
             disallowed_tools: if mode == "web-search-enabled" {
                 "CronCreate,WebFetch,NotebookEdit,TodoWrite".into()
             } else {
@@ -208,8 +195,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "resume",
         "resume-missing",
         "resume-mismatch",
-        "resume-missing-no-recovery",
-        "resume-missing-empty-recovery",
     ] {
         let runtime = runtime_with_timeout(
             root.path(),
@@ -764,20 +749,6 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 | "resume-missing" => {
                     assert_eq!(result.exit_code, 0)
                 }
-                "resume-missing-no-recovery" | "resume-missing-empty-recovery" => {
-                    assert_eq!(result.exit_code, 1);
-                    assert_eq!(
-                        result.jsonl_result.unwrap().status,
-                        JsonlResultStatus::Error
-                    );
-                    assert!(
-                        result
-                            .failure_diagnostic
-                            .unwrap()
-                            .message
-                            .contains("Antigravity reported an execution error")
-                    );
-                }
                 "missing" => {
                     assert_eq!(result.exit_code, 1);
                     assert!(
@@ -851,8 +822,8 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
     fs::write(&peer, include_str!("../fixtures/antigravity-peer.py"))?;
     fs::set_permissions(&peer, fs::Permissions::from_mode(0o700))?;
     let server = common::RecordingServer::start(200, Duration::ZERO).await?;
-    let relative_mount = Path::new(member_memory_mount(CliFramework::Antigravity))
-        .strip_prefix(guest_agent::paths::CANONICAL_GUEST_HOME_DIR)?;
+    let relative_mount =
+        Path::new(MEMBER_MEMORY_DIR).strip_prefix(guest_agent::paths::CANONICAL_GUEST_HOME_DIR)?;
     let mount = root.path().join("resume-memory/home").join(relative_mount);
     fs::create_dir_all(&mount)?;
     fs::write(mount.join("MEMORY.md"), "Detailed fixture data on demand.")?;
@@ -888,10 +859,6 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
         )
         .await??;
         assert_eq!(result.exit_code, 0);
-        assert_eq!(
-            fs::read_to_string(runtime.paths.session_id_file())?,
-            RESUMED_SESSION
-        );
 
         let append = fs::read_to_string(root.path().join(mode).join("startup-append"))?;
         assert!(append.starts_with(RULE));

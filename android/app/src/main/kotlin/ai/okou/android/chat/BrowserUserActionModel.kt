@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
@@ -51,7 +52,16 @@ private enum class BrowserActionWrite(val settled: ActionState) {
 internal data class BrowserActionEditor(
     val form: BrowserInputForm? = null,
     val problem: BrowserEditorProblem? = null,
-)
+    val textInputs: Map<String, BrowserTextEditor> = form?.buildTextEditors().orEmpty(),
+    val invalidFields: Set<String> = emptySet(),
+    val validationAttempt: Int = 0,
+) {
+    fun clearTextInputs() {
+        textInputs.values.forEach(BrowserTextEditor::clear)
+    }
+
+    override fun toString() = "BrowserActionEditor"
+}
 
 private data class Callback(val clientEventId: String, val sortEventId: String)
 
@@ -85,6 +95,14 @@ internal data class BrowserActionEntry(
     internal val terminalProblem: Boolean
         get() =
             problem == BrowserActionProblem.Expired || problem == BrowserActionProblem.Unavailable
+
+    internal val isSettled: Boolean
+        get() =
+            terminalProblem ||
+                action?.state == ActionState.STALE ||
+                action?.state == ActionState.UNCERTAIN ||
+                ((action?.state == ActionState.SUCCEEDED ||
+                    action?.state == ActionState.CANCELLED) && followup.isReceipt)
 
     val canStart: Boolean
         get() = pending && operation == null && !terminalProblem && editor == null
@@ -207,14 +225,23 @@ internal constructor(
     internal fun preflight(request: BrowserUserActionRequest) {
         if (current(request)?.editor == null) return
         run(request, BrowserActionOperation.Preflight) {
-            updateEditor(request) { it.copy(problem = null) }
+            updateEditor(request) { it.copy(problem = null, invalidFields = emptySet()) }
             try {
                 val checked = service.preflight(request)
                 currentCoroutineContext().ensureActive()
                 if (checked.state == ActionState.PENDING) {
                     update(request) { it.copy(action = checked, problem = null) }
-                    updateEditor(request) {
-                        it.copy(form = it.form?.reconcile(checked) ?: BrowserInputForm(checked))
+                    updateEditor(request) { editor ->
+                        val previousForm = editor.form?.withTextEdits(editor.textInputs)
+                        val nextForm = previousForm?.reconcile(checked) ?: BrowserInputForm(checked)
+                        val fieldsChanged = previousForm?.action?.fields != nextForm.action.fields
+                        editor.copy(
+                            form = nextForm,
+                            textInputs =
+                                nextForm.reconcileTextEditors(previousForm, editor.textInputs),
+                            invalidFields = emptySet(),
+                            validationAttempt = if (fieldsChanged) 0 else editor.validationAttempt,
+                        )
                     }
                 } else {
                     publishAction(request, checked)
@@ -233,12 +260,15 @@ internal constructor(
 
     internal fun edit(request: BrowserUserActionRequest, key: String, value: BrowserFieldEdit) {
         val entry = current(request) ?: return
-        val form = entry.editor?.form ?: return
+        val editor = entry.editor ?: return
+        val form = editor.form ?: return
         if (entry.operation != null && entry.operation != BrowserActionOperation.Reading) return
         if (form.action.fields.none { it.key == key }) return
+        if (value is BrowserFieldEdit.Text) editor.textInputs[key]?.sync(value.value)
         updateEditor(request) {
+            val currentForm = it.form ?: return@updateEditor it
             it.copy(
-                form = form.copy(edits = form.edits + (key to value)),
+                form = currentForm.copy(edits = currentForm.edits + (key to value)),
                 problem =
                     it.problem.takeUnless { problem -> problem == BrowserEditorProblem.FileFailed },
             )
@@ -304,10 +334,23 @@ internal constructor(
         ) {
             return
         }
-        val submission = form.submission()
-        if (submission.invalid.isNotEmpty()) return
+        val effectiveForm = form.withTextEdits(editor.textInputs)
+        val submission = effectiveForm.submission()
+        if (submission.invalid.isNotEmpty()) {
+            updateEditor(request) {
+                it.copy(
+                    form = effectiveForm,
+                    invalidFields = submission.invalid,
+                    validationAttempt = it.validationAttempt + 1,
+                )
+            }
+            return
+        }
+        if (effectiveForm != form || editor.invalidFields.isNotEmpty()) {
+            updateEditor(request) { it.copy(form = effectiveForm, invalidFields = emptySet()) }
+        }
         val replacement =
-            form.edits.entries.singleOrNull {
+            effectiveForm.edits.entries.singleOrNull {
                 val edit = it.value as? BrowserFieldEdit.File
                 edit?.operation == BrowserUserActionApplyRequestValuesItemVariant7Operation.REPLACE
             }
@@ -359,11 +402,32 @@ internal constructor(
         request: BrowserUserActionRequest,
         change: (BrowserActionEntry) -> BrowserActionEntry,
     ) {
+        var previousEditor: BrowserActionEditor? = null
+        var nextEditor: BrowserActionEditor? = null
         entries.update { current ->
             val previous =
-                current[request.token]?.takeIf { it.request == request } ?: return@update current
+                current[request.token]?.takeIf { it.request == request }
+                    ?: run {
+                        previousEditor = null
+                        nextEditor = null
+                        return@update current
+                    }
             val next = change(previous)
+            previousEditor = previous.editor
+            nextEditor = next.editor
             if (next == previous) current else current + (request.token to next)
+        }
+        clearDroppedTextInputs(previousEditor, nextEditor)
+    }
+
+    private fun clearDroppedTextInputs(
+        previous: BrowserActionEditor?,
+        next: BrowserActionEditor?,
+    ) {
+        if (previous == null || previous === next) return
+        val retained = next?.textInputs?.values?.toSet().orEmpty()
+        for (editor in previous.textInputs.values) {
+            if (editor !in retained) editor.clear()
         }
     }
 
@@ -434,6 +498,8 @@ internal constructor(
                 jobs.keyToEvict(current.request, retain = false)
             }
             entries.update { it + (request.token to BrowserActionEntry(request)) }
+        } else if (reconcile(current, history?.value)?.isSettled == true) {
+            return
         }
         if (jobs.hasJob(request)) {
             jobs.requestPending(request)
@@ -452,7 +518,7 @@ internal constructor(
                 currentCoroutineContext().ensureActive()
                 if (
                     !surfaceAccessFailure(request, error) &&
-                        current(request)?.terminalProblem != true
+                        currentEntry(request)?.isSettled != true
                 ) {
                     update(request) { it.copy(problem = BrowserActionProblem.ReadFailed) }
                 }
@@ -622,7 +688,8 @@ internal constructor(
     internal fun clear() {
         retired = true
         jobs.clear()
-        entries.update { emptyMap() }
+        val previous = entries.getAndUpdate { emptyMap() }
+        previous.values.forEach { it.editor?.clearTextInputs() }
         returnedFiles.clear()
     }
 }

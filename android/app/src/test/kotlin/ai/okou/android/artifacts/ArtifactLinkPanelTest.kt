@@ -6,6 +6,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.chat.ConversationTestClipboard
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.jsonResponse
 import ai.okou.android.state.rememberArtifactPageState
 import android.os.Build
@@ -230,7 +231,7 @@ class ArtifactLinkPanelTest {
                 }
             }
             val browserError =
-                compose.onNodeWithText(compose.activity.getString(R.string.browser_unavailable))
+                compose.onNodeWithText(compose.activity.getString(UiR.string.browser_unavailable))
             val copyError =
                 compose.onNodeWithText(
                     compose.activity.getString(R.string.artifact_link_copy_failed),

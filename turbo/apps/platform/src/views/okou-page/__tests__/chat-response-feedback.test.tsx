@@ -10,7 +10,6 @@ import {
   type ChatThreadEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
@@ -174,17 +173,8 @@ function installConversation(options: FeedbackApiOptions = {}): void {
   mockResponseFeedback(options);
 }
 
-async function openConversation(
-  enabled = true,
-  pageContext = context,
-): Promise<void> {
-  await setupPage({
-    context: pageContext,
-    path: RUN_PATH,
-    featureSwitches: {
-      [FeatureSwitchKey.ChatResponseFeedback]: enabled,
-    },
-  });
+async function openConversation(pageContext = context): Promise<void> {
+  await setupPage({ context: pageContext, path: RUN_PATH });
 }
 
 async function responseActions(text = RESPONSE): Promise<HTMLElement> {
@@ -277,7 +267,6 @@ test("A new conversation sends successfully while its creation is pending withou
   await setupPage({
     context,
     path: "/",
-    featureSwitches: { [FeatureSwitchKey.ChatResponseFeedback]: true },
   });
   const prompt = "Prepare the next release checklist.";
   await fill(await screen.findByRole("textbox", { name: "Message" }), prompt);
@@ -585,7 +574,6 @@ test("A home composer's first canonical batch keeps its claimed reply unrated an
     await setupPage({
       context,
       path: "/",
-      featureSwitches: { [FeatureSwitchKey.ChatResponseFeedback]: true },
     });
     await fill(await screen.findByRole("textbox", { name: "Message" }), prompt);
     click(await findEnabledButton("Send"));
@@ -615,11 +603,11 @@ test("A home composer's first canonical batch keeps its claimed reply unrated an
   }
 });
 
-test("Disabled response feedback preserves the existing copy, share and PDF actions", async () => {
+test("Response ratings are available alongside copy, share and PDF actions", async () => {
   const clipboard = context.mocks.browser.clipboardWrite();
   const plainClipboard = context.mocks.browser.clipboardWriteText();
   installConversation();
-  await openConversation(false);
+  await openConversation();
   const actions = await responseActions();
 
   click(await findEnabledButton("Copy message", actions));
@@ -632,11 +620,7 @@ test("Disabled response feedback preserves the existing copy, share and PDF acti
   });
   expect(queryButton("Share message", actions)).toBeEnabled();
   expect(queryButton("Generate PDF", actions)).toBeEnabled();
-  expect(
-    within(actions).queryByRole("group", { name: FEEDBACK_LABEL }),
-  ).not.toBeInTheDocument();
-  expect(queryButton(GOOD_RESPONSE, actions)).not.toBeInTheDocument();
-  expect(queryButton(BAD_RESPONSE, actions)).not.toBeInTheDocument();
+  await findRating(actions);
 });
 
 test("Liking shows a background-free happy avatar, settles to a filled thumb after three seconds and can be undone", async () => {
@@ -768,7 +752,6 @@ test("Opening another chat beside the same thread settles its active like reacti
     context,
     ...workspace.pageOptions,
     path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.ChatResponseFeedback]: true },
   });
   const actions = await responseActions();
   const user = userEvent.setup({ delay: null });
@@ -965,7 +948,6 @@ test("Unpersisted streaming output keeps a focused negative draft and its pendin
       user: member,
       organization: { activeOrg: org, memberships: [{ id: org.id }] },
     },
-    featureSwitches: { [FeatureSwitchKey.ChatResponseFeedback]: true },
   });
   const actions = await responseActions();
   await waitFor(() => {
@@ -1185,7 +1167,7 @@ test("Saved ratings restore per run and replacing or removing one rating leaves 
     captureSubmission: submission.resolve,
   });
   const original = createTestRuntime(context);
-  await openConversation(true, original);
+  await openConversation(original);
   const earlierActions = await responseActions(previousResponse);
   const actions = await responseActions();
   await findRating(earlierActions, "up");
@@ -1204,7 +1186,7 @@ test("Saved ratings restore per run and replacing or removing one rating leaves 
   if (vi.isMockFunction(history.replaceState)) {
     vi.mocked(history.replaceState).mockRestore();
   }
-  await openConversation(true, createTestRuntime(context));
+  await openConversation(createTestRuntime(context));
   original.dispose();
   const restoredEarlierActions = await responseActions(previousResponse);
   const restoredActions = await responseActions();

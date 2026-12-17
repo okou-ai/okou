@@ -5,7 +5,6 @@ import { integrationsHeartbeatContract } from "@okouai/api-contracts/contracts/i
 import type { IntegrationHeartbeatType } from "@okouai/api-contracts/contracts/runners";
 import {
   webhookBuiltInGenerationFalContract,
-  runCompletionMetadataSchema,
   webhookClerkContract,
   webhookCompleteContract,
   webhookEventsContract,
@@ -57,9 +56,6 @@ type AgentEventsBody = zInfer<(typeof webhookEventsContract.send)["body"]>;
 type AgentCompleteBody = zInfer<
   (typeof webhookCompleteContract.complete)["body"]
 >;
-type AgentRunOutputsBody = zInfer<typeof runCompletionMetadataSchema> & {
-  readonly runId: string;
-};
 type AgentHeartbeatBody = zInfer<
   (typeof webhookHeartbeatContract.send)["body"]
 >;
@@ -506,19 +502,6 @@ export function createWebhookCallbackApi(context: TestContext) {
           headers,
           body: body as AgentCompleteBody,
         }),
-        statuses,
-      );
-    },
-
-    async requestAgentRunOutputs(
-      body: AgentRunOutputsBody,
-      headers: SandboxWebhookHeaders,
-      statuses: readonly (200 | 400 | 401 | 404 | 500)[],
-    ) {
-      const { runId, ...completion } = body;
-      return await this.requestAgentComplete(
-        { runId, exitCode: 0, completion },
-        headers,
         statuses,
       );
     },

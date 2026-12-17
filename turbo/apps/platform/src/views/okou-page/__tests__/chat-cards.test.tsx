@@ -32,6 +32,7 @@ import {
   type ConnectorAccountConnection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { bankingWorkspaceContract } from "@okouai/api-contracts/contracts/banking";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -41,6 +42,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
 
 import {
   assistantEvent,
@@ -526,6 +528,155 @@ test.each([
     expect(location.pathname).toBe(RUN_PATH);
   },
 );
+const acmeProvider = "https://provider.example.test/authorize";
+function acmeOAuthConnector() {
+  return customConnector({
+    slug: "_renamed-acme",
+    displayName: "Acme",
+    fields: [],
+    authMode: "oauth",
+    oauthConfig: {
+      providerAdapter: "standard",
+      clientId: "acme",
+      authorizationUrl: acmeProvider,
+      tokenUrl: "https://provider.example.test/token",
+      tokenEndpointAuthMethod: "client_secret_basic",
+      pkceMethod: "S256",
+      scopes: ["read", "write"],
+      authorizationParams: {},
+    },
+  });
+}
+function workAcmeAccount(connectorId: string) {
+  return customConnectorAccount(connectorId, {
+    authMethod: "oauth",
+    isDefault: false,
+    displayName: "Work Acme",
+    connectionStatus: "reconnect-required",
+  });
+}
+function requireIdentityVerification() {
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  const challenge = context.mocks.deferred<void>();
+  verifySession.mockImplementationOnce(() => {
+    return challenge.promise;
+  });
+  return challenge;
+}
+function trackedAuthWindow() {
+  const popup = context.mocks.browser.authWindow();
+  const destination = { href: "about:blank" };
+  Object.defineProperty(popup, "location", { value: destination });
+  return { popup, destination };
+}
+const renewedGithub = "https://github.example.test/login/renew";
+async function verifiedGithubReconnect() {
+  const account = { ...workAccount(), scopeMismatch: false };
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(200, {
+      connector: catalogConnector({
+        slug: "github",
+        label: "GitHub",
+        method: browserAuthMethod(),
+      }),
+    });
+  });
+  context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+    return respond(200, account);
+  });
+  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
+    return respond(200, {
+      authorizationUrl: renewedGithub,
+      oauthAttemptId: crypto.randomUUID(),
+      connectionId: account.id,
+    });
+  });
+  const challenge = requireIdentityVerification();
+  await open(origin + reconnectRequest(account.id));
+  const first = trackedAuthWindow();
+  const opens = context.mocks.browser.open(first.popup);
+  click(await reconnectCard());
+  await waitFor(() => {
+    expect(verifySession).toHaveBeenCalledTimes(1);
+  });
+  expect(first.popup.closed).toBeTruthy();
+  expect(first.destination.href).toBe("about:blank");
+  challenge.resolve();
+  const dialog = await screen.findByRole("dialog", {
+    name: "Continue reconnecting GitHub",
+  });
+  expect(within(dialog).getByText("Work GitHub")).toBeInTheDocument();
+  expect(opens.calls).toHaveLength(1);
+  return dialog;
+}
+test("Reconnect opens the provider from the dialog that follows identity verification", async () => {
+  const dialog = await verifiedGithubReconnect();
+  const provider = trackedAuthWindow();
+  const opened = context.mocks.browser.open(provider.popup);
+  click(await findEnabledButton("Open GitHub", dialog));
+  expect(dialog).not.toBeInTheDocument();
+  expect(provider.destination.href).toBe(renewedGithub);
+  expect(opened.calls).toMatchObject([{ url: "about:blank" }]);
+  expect(provider.popup.closed).toBeFalsy();
+});
+test("After verification is known to be required, Reconnect opens no window until the dialog is used", async () => {
+  const dialog = await verifiedGithubReconnect();
+  click(await findEnabledButton("Cancel", dialog));
+  expect(dialog).not.toBeInTheDocument();
+  const later = context.mocks.browser.open(trackedAuthWindow().popup);
+  click(await reconnectCard());
+  const next = await screen.findByRole("dialog", {
+    name: "Continue reconnecting GitHub",
+  });
+  expect(later.calls).toStrictEqual([]);
+  click(await findEnabledButton("Open GitHub", next));
+  expect(later.calls).toHaveLength(1);
+});
+test("Custom OAuth reconnect opens the provider from the dialog that follows identity verification", async () => {
+  const connector = acmeOAuthConnector();
+  const selected = workAcmeAccount(connector.id);
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [connector] });
+  });
+  mockSavedConnectorAccounts(context, () => {
+    return [selected];
+  });
+  context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+    return respond(200, selected);
+  });
+  context.mocks.api(customConnectorOAuth2Contract.start, ({ respond }) => {
+    return respond(200, {
+      result: "authorization",
+      oauthAttemptId: crypto.randomUUID(),
+      authorizationUrl: acmeProvider,
+    });
+  });
+  const challenge = requireIdentityVerification();
+  await open(
+    `${origin}/connectors/custom:${connector.id}/reconnect/${selected.id}?${new URLSearchParams({ callbackPrompt: "Continue the Acme export", threadId: RUN_THREAD_ID })}`,
+  );
+  await screen.findByText(/Work Acme/);
+  const first = trackedAuthWindow();
+  context.mocks.browser.open(first.popup);
+  click(await findEnabledButton("Reconnect"));
+  await waitFor(() => {
+    expect(verifySession).toHaveBeenCalledTimes(1);
+  });
+  expect(first.popup.closed).toBeTruthy();
+  challenge.resolve();
+  const dialog = await screen.findByRole("dialog", {
+    name: "Continue reconnecting Acme",
+  });
+  expect(within(dialog).getByText("Work Acme")).toBeInTheDocument();
+  const provider = trackedAuthWindow();
+  context.mocks.browser.open(provider.popup);
+  click(await findEnabledButton("Open Acme", dialog));
+  expect(dialog).not.toBeInTheDocument();
+  expect(provider.destination.href).toBe(acmeProvider);
+  expect(first.destination.href).toBe("about:blank");
+});
 test.each([
   { surface: "chat", receipt: "selected" },
   { surface: "chat", receipt: "sibling" },
@@ -535,29 +686,9 @@ test.each([
 ] as const)(
   "custom OAuth reconnect on $surface with a $receipt receipt",
   async ({ surface, receipt }) => {
-    const provider = "https://provider.example.test/authorize";
-    const connector = customConnector({
-      slug: "_renamed-acme",
-      displayName: "Acme",
-      fields: [],
-      authMode: "oauth",
-      oauthConfig: {
-        providerAdapter: "standard",
-        clientId: "acme",
-        authorizationUrl: provider,
-        tokenUrl: "https://provider.example.test/token",
-        tokenEndpointAuthMethod: "client_secret_basic",
-        pkceMethod: "S256",
-        scopes: ["read", "write"],
-        authorizationParams: {},
-      },
-    });
-    const selected = customConnectorAccount(connector.id, {
-      authMethod: "oauth",
-      isDefault: false,
-      displayName: "Work Acme",
-      connectionStatus: "reconnect-required",
-    });
+    const provider = acmeProvider;
+    const connector = acmeOAuthConnector();
+    const selected = workAcmeAccount(connector.id);
     const sibling = customConnectorAccount(connector.id, {
       authMethod: "oauth",
       displayName: "Personal Acme",
@@ -678,9 +809,9 @@ test("A rejected follow-up keeps the same connector card and skips reconnect", a
 test("chat-cards-025 an account removed after rendering cannot open a reconnect dialog", async () => {
   const service = reconnectAccount();
   await open(origin + reconnectRequest(workId));
-  const button = await reconnectCard();
+  await reconnectCard();
   service.remove();
-  click(button);
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
   await screen.findByTestId("unavailable-action-card");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(window.location.pathname).toBe(RUN_PATH);
@@ -995,8 +1126,12 @@ test.each([
   await setupPage({ context, host: "app.okou.ai", path });
   const card = await screen.findByTestId("connector-account-action-card");
   const confirm = await findEnabledButton(scenario.button, card);
-  allowed = false;
-  click(confirm);
+  if (allowed) {
+    allowed = false;
+    context.mocks.ably.trigger("connectorAccountAccessChanged");
+  } else {
+    click(confirm);
+  }
   await expect(within(card).findByText(scenario.result)).resolves.toBeVisible();
   expect(writes).toStrictEqual([]);
 });
@@ -1049,6 +1184,94 @@ test("A late receipt resolves a failed member continuation and keeps the reconne
   ).toBeNull();
   expect(within(card).getByText(/Reconnect required/)).toBeInTheDocument();
   expect(queryButton("Continue", card)).toBeNull();
+});
+
+test("Approval and reconnect share the selected custom account and refresh together on rename", async () => {
+  const connector = customConnector({ slug: "_acme", displayName: "Acme" });
+  const selected = customConnectorAccount(connector.id, {
+    displayName: "Work Acme",
+    isDefault: false,
+    connectionStatus: "reconnect-required",
+  });
+  const sibling = customConnectorAccount(connector.id, {
+    displayName: "Personal Acme",
+  });
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [connector] });
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      return respond(
+        200,
+        params.connectionId === selected.id ? selected : sibling,
+      );
+    },
+  );
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      return respond(
+        200,
+        [selected, sibling].map((account) => {
+          const allowed = account.id === sibling.id;
+          return {
+            connectionId: account.id,
+            enabled: allowed,
+            allowed,
+            expiresAt: null,
+          };
+        }),
+      );
+    },
+  );
+  const approval = (id: string) => {
+    return (
+      origin +
+      approvalPath(
+        `/connectors/accounts/${id}/member-approval`,
+        "Resume export",
+        {
+          kind: "custom",
+          customConnectorId: connector.id,
+          requestId: crypto.randomUUID(),
+        },
+      )
+    );
+  };
+  const reconnect =
+    origin +
+    approvalPath(
+      `/connectors/custom:${connector.id}/reconnect/${selected.id.toUpperCase()}`,
+      "Reconnect Acme",
+    );
+  await open(
+    [approval(selected.id), reconnect, approval(sibling.id)].join("\n\n"),
+  );
+  await expect(
+    screen.findByText("Allow Work Acme?"),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Personal Acme allowed"),
+  ).resolves.toBeInTheDocument();
+  const card = await screen.findByTestId("connector-action-card");
+  await expect(
+    within(card).findByText(/Work Acme/),
+  ).resolves.toBeInTheDocument();
+
+  selected.displayName = "Renamed Acme";
+  context.mocks.ably.trigger("connector:changed", {
+    customConnectorId: connector.id,
+  });
+  await expect(
+    screen.findByText("Allow Renamed Acme?"),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    within(card).findByText(/Renamed Acme/),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Personal Acme allowed"),
+  ).resolves.toBeInTheDocument();
 });
 
 test("Member approval reflects transcript continuation on load and reloads on connectorAccountAccessChanged", async () => {

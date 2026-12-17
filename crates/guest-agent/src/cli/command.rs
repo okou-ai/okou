@@ -3,7 +3,10 @@
 //! This module owns argv shape and mock binary selection. Runtime process
 //! spawning stays in the shared CLI execution path.
 
+use api_contracts::generated::constants::runners::NATIVE_CONTEXT_RECOVERY_PROMPT;
 use guest_telemetry::log_info;
+use serde_json::{Map, Value, json};
+use shell_quote::quote_shell_arg;
 
 #[cfg(test)]
 use crate::env;
@@ -11,7 +14,7 @@ use crate::env;
 use super::{CliRuntimeConfig, LOG_TAG};
 
 pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -> Vec<String> {
-    build_claude_command_with_config(
+    let mut command = build_claude_command_with_config(
         runtime.use_mock_claude,
         runtime.mock_claude_path.as_ref(),
         ClaudeArgsConfig {
@@ -22,23 +25,46 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
                 .then_some(runtime.claude_append_system_prompt_file.as_ref()),
             disallowed_tools: runtime.disallowed_tools.as_ref(),
         },
-    )
+    );
+    let memory = std::path::Path::new(runtime.home_dir.as_ref()).join(".agents/memory");
+    let mut settings = Map::from_iter([("autoMemoryDirectory".into(), json!(memory))]);
+    if runtime.continue_session {
+        command.push("--continue".into());
+        // Claude reports startup when --continue finds no session, and resume on a hit.
+        let output = json!({
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": NATIVE_CONTEXT_RECOVERY_PROMPT,
+            },
+        });
+        let hooks = json!({
+            "SessionStart": [{
+                "matcher": "startup",
+                "hooks": [{
+                    "type": "command",
+                    "command": format!("printf '%s\\n' {}", quote_shell_arg(&output.to_string())),
+                }],
+            }],
+        });
+        settings.insert("hooks".into(), hooks);
+    }
+    command.push("--settings".into());
+    command.push(Value::Object(settings).to_string());
+    command
 }
 
 fn push_disallowed_tools(args: &mut Vec<String>, values: &str) {
-    let mut has_values = false;
-
-    for value in values
-        .split(',')
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        if !has_values {
-            args.push("--disallowed-tools".to_string());
-            has_values = true;
-        }
-        args.push(value.to_string());
-    }
+    args.push("--disallowed-tools".to_string());
+    args.extend(
+        values
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            // Claude's background-task flag only removes run_in_background
+            // from Bash and Agent. These tools always run in the background.
+            .chain(["Monitor", "Workflow"])
+            .map(str::to_owned),
+    );
 }
 
 /// Build the argument list from explicit parameters (testable).

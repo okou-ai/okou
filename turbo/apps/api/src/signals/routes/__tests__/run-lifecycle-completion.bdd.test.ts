@@ -42,8 +42,6 @@ import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { memoryArchive } from "./helpers/public-runner-memory";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
-const RECOVERY_HISTORY_COMMAND =
-  "okou chat messages --output-dir /tmp/okou-chat-history";
 
 const context = testContext();
 const {
@@ -115,9 +113,6 @@ function memoryCompletion(
     runId,
     exitCode: 0,
     completion: {
-      cliAgentType: "claude-code",
-      cliAgentSessionId: `snapshot-session-${runId}`,
-      cliAgentSessionHistoryDisposition: "native_only" as const,
       storageOutputs,
     },
   };
@@ -258,11 +253,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           body: {
             runId: completedRun.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `session-${completedRun.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -367,15 +358,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       });
       first.trackedEntry.done = true;
 
-      const recoveredSessionId = `recovered-${first.runId}`;
       const recoveryBody = {
         runId: first.runId,
         exitCode: 1,
-        completion: {
-          cliAgentType: "claude-code" as const,
-          cliAgentSessionId: recoveredSessionId,
-          cliAgentSessionHistoryDisposition: "native_only" as const,
-        },
+        completion: {},
       };
 
       const recovery = await accept(
@@ -410,7 +396,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
             ...recoveryBody,
             completion: {
               ...recoveryBody.completion,
-              cliAgentSessionId: `conflicting-${first.runId}`,
             },
           },
         }),
@@ -423,11 +408,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBeNull();
-      expect(continued.execution.nativeContinuation.generationRunId).toBeNull();
-      expect(continued.execution.nativeContinuation.recoveryPrompt).toContain(
-        RECOVERY_HISTORY_COMMAND,
-      );
+      expect(continued.execution.continueSession).toBeTruthy();
     },
   );
 
@@ -442,15 +423,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       });
       await setup.cancelRun(first.runId);
 
-      const recoveredSessionId = `recovered-cancel-${first.runId}`;
       const recoveryBody = {
         runId: first.runId,
         exitCode: 137,
-        completion: {
-          cliAgentType: "claude-code" as const,
-          cliAgentSessionId: recoveredSessionId,
-          cliAgentSessionHistoryDisposition: "native_only" as const,
-        },
+        completion: {},
       };
 
       const recovery = await accept(
@@ -486,7 +462,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
             ...recoveryBody,
             completion: {
               ...recoveryBody.completion,
-              cliAgentSessionId: `conflicting-cancel-${first.runId}`,
             },
           },
         }),
@@ -499,12 +474,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBe(
-        recoveredSessionId,
-      );
-      expect(continued.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(continued.execution.continueSession).toBeTruthy();
     },
   );
 
@@ -564,11 +534,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           body: {
             runId: first.runId,
             exitCode: 124,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: cliSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -599,17 +565,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBe(
-        cliSessionId,
-      );
-      expect(continued.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(continued.execution.continueSession).toBeTruthy();
     },
   );
 
   it(
-    "run-lifecycle-completion.bdd-039 preserves uninitialized native binding through timeout and late recovery outputs",
+    "run-lifecycle-completion.bdd-039 continues the same family after timeout and late recovery outputs",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -637,18 +598,13 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(failedRun.status).toBe("failed");
       expect(failedRun.failureReason).toBe("unknown");
 
-      const lateSessionId = `late-uninit-${first.runId}`;
       const lateRecovery = await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(first.execution.sandboxToken),
           body: {
             runId: first.runId,
             exitCode: 124,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: lateSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -659,36 +615,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         status: "failed",
       });
 
-      const conflictingSession = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(first.execution.sandboxToken),
-          body: {
-            runId: first.runId,
-            exitCode: 124,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `conflicting-uninit-${first.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
-          },
-        }),
-        [200],
-      );
-      expect(conflictingSession.body).toStrictEqual({
-        success: true,
-        status: "failed",
-      });
-
       const continued = await setup.launchChatRun({
         prompt: "Continue uninitialized timed-out conversation",
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBeNull();
-      expect(continued.execution.nativeContinuation.generationRunId).toBeNull();
-      expect(continued.execution.nativeContinuation.recoveryPrompt).toContain(
-        RECOVERY_HISTORY_COMMAND,
-      );
+      expect(continued.execution.continueSession).toBeTruthy();
     },
   );
 
@@ -758,7 +690,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           orgId: setup.actor.orgId,
           chatThreadId: launched.threadId,
           failureReason: null,
-          sessionId: cliSessionId,
           framework: "claude-code",
           triggerSource: "web",
           selectedModel: CLAUDE_MODEL,
@@ -931,7 +862,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           runnerId: setup.registeredRunner.runnerId,
           runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
           sandboxStartupPath: "home",
-          sessionId: completionBody.completion.cliAgentSessionId,
           startedAt: expect.any(String),
         },
       ]);
@@ -1238,11 +1168,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           body: {
             runId: launched.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `late-clean-${launched.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],

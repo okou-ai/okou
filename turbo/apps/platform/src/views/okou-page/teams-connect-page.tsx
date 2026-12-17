@@ -9,7 +9,8 @@ import {
 } from "../../signals/okou-page/teams-connect-signals.ts";
 import { teamsConnectUrl } from "../../signals/okou-page/teams-connect-context.ts";
 import { openFreshOAuth } from "../../lib/oauth-window.ts";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
   CenterText,
   ConnectCheckingState,
@@ -17,6 +18,8 @@ import {
   PageShell,
   SettingsBackLink,
 } from "./connect-page-shell.tsx";
+
+const teamsIcon = settingsIcon("teams");
 
 type PageProps = { readonly page: TeamsConnectPageState };
 export function TeamsConnectPage() {
@@ -62,11 +65,7 @@ function PageContent() {
               "w-full gap-2",
             )}
           >
-            <img
-              src={settingsIconAssetUrl("teams")}
-              alt=""
-              className="h-4 w-4"
-            />
+            <ConnectorIcon icon={teamsIcon} size={16} />
             {t(($) => {
               return $.connectors.providerConnect.teams.open;
             })}
@@ -86,7 +85,7 @@ function ConnectionResult({ page }: PageProps) {
       {page.success ? (
         <CircleCheck size={40} className="text-emerald-500" />
       ) : (
-        <img src={settingsIconAssetUrl("teams")} alt="" className="h-10 w-10" />
+        <ConnectorIcon icon={teamsIcon} size={40} />
       )}
       <ConnectionHeading page={page} />
       <TargetNotice page={page} />

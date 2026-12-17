@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
@@ -74,14 +75,54 @@ class ChatComposerModel(
             workflowCatalog,
             onMessageAccepted,
         )
+    internal val voiceService: VoiceService? =
+        (service?.voiceService as? CanonicalVoiceService)?.withReadGate(connection::current)
+            ?: service?.voiceService
     private val owner = store.attach(identity, connection)
+
+    internal fun isVoiceAuthorized(): Boolean = connection.current()
+
+    internal fun reportVoiceFailure(error: Exception): Boolean {
+        if (!connection.current() || !error.isWorkspaceSessionFailure()) return false
+        connection.onFailure(error)
+        return true
+    }
+
     val uiState = owner.uiState
     internal val firstSendFeedback = connection.firstSendFeedback
     internal var draftPreviewVisit by mutableStateOf<ChatDraftPreviewVisit?>(null)
         private set
 
+    internal var draftPreviewReturn by mutableStateOf<ChatDraftPreviewReturn?>(null)
+        private set
+
     internal fun showDraftPreview(visit: ChatDraftPreviewVisit?) {
         draftPreviewVisit = visit
+        if (visit != null) draftPreviewReturn = null
+    }
+
+    internal fun closeDraftPreview(restoreFocus: Boolean = false) {
+        val current = draftPreviewVisit
+        draftPreviewVisit = null
+        draftPreviewReturn =
+            if (restoreFocus && current != null) {
+                ChatDraftPreviewReturn(
+                    targetKey = current.targetKey,
+                    draftKey = current.draftKey,
+                    returnKey = current.target.returnKey,
+                    restoreKeyboard = current.restoreKeyboard,
+                )
+            } else null
+    }
+
+    internal fun consumeDraftPreviewReturn(
+        targetKey: String,
+        draftKey: String,
+    ): ChatDraftPreviewReturn? {
+        val pending = draftPreviewReturn ?: return null
+        if (pending.targetKey != targetKey || pending.draftKey != draftKey) return null
+        draftPreviewReturn = null
+        return pending
     }
 
     init {
@@ -130,6 +171,7 @@ class ChatComposerModel(
     internal fun closeFork(target: ComposerTarget) {
         if (replyFork != target) return
         replyFork = null
+        if (draftPreviewVisit?.targetKey == target.key) closeDraftPreview(restoreFocus = false)
         owner.closeFork(target)
     }
 
@@ -181,6 +223,9 @@ class ChatComposerModel(
         replacing: String? = null,
     ) = owner.addAttachments(connection, draftKey, source, uris, replacing)
 
+    internal fun addVoice(draftKey: String, source: String, wav: ByteArray) =
+        owner.addVoice(connection, draftKey, source, wav)
+
     internal fun addCapturedPhoto(
         draftKey: String,
         source: String,
@@ -198,6 +243,9 @@ class ChatComposerModel(
     internal fun removeAttachment(key: String) = owner.removeAttachment(connection, key)
 
     internal fun retryAttachment(key: String) = owner.retryAttachment(connection, key)
+
+    internal suspend fun checkFailedUploads(draftKey: String, failed: List<DraftChatAttachment>) =
+        owner.checkFailedUploads(connection, draftKey, failed)
 
     internal fun attachmentFile(key: String) = owner.attachmentFile(key)
 

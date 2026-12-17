@@ -50,14 +50,7 @@ fn complete_publication_preserves_canonical_execution_inputs() {
         "test-region"
     );
     assert_eq!(context.storage_manifest.as_ref().unwrap().storages.len(), 2);
-    let native = context
-        .native_continuation
-        .as_ref()
-        .expect("complete API publications include native continuation intent");
-    assert!(native.session_id.is_none());
-    assert!(native.generation_run_id.is_none());
-    assert!(native.recovery_prompt.is_none());
-    assert!(context.cli_agent_session_id().is_none());
+    assert!(!context.continue_session);
     assert_eq!(
         context.environment.as_ref().unwrap()["FIXTURE_MODEL"],
         "fixture-model"
@@ -222,13 +215,8 @@ fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
     use guest_contracts::agent_instructions::instruction_paths;
     use std::path::Path;
 
-    let claude_memory = "/home/user/.claude/projects/-home-user-workspace/memory";
-    for (framework, memory_path) in [
-        ("claude-code", claude_memory),
-        ("codex", "/home/user/.codex/memories"),
-        ("pi", "/home/user/.pi/agent/memory"),
-        ("antigravity", "/home/user/.gemini/memory"),
-    ] {
+    let mut previous = None;
+    for framework in ["claude-code", "codex", "pi", "antigravity"] {
         let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
         body["cliAgentType"] = serde_json::json!(framework);
         let bundles = &mut body["startupInputs"]["contentBundles"];
@@ -255,7 +243,14 @@ fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
         let [memory] = manifest.artifacts.as_slice() else {
             panic!("expected one Member Memory writeback input for {framework}");
         };
-        assert_eq!(memory.mount_path, memory_path);
+        assert_eq!(memory.mount_path, "/home/user/.agents/memory");
+        let fingerprints =
+            runner_types::storage_fingerprints::StorageFingerprints::from_manifest(&manifest)
+                .artifacts;
+        if let Some(previous) = &previous {
+            assert_eq!(previous, &fingerprints);
+        }
+        previous = Some(fingerprints);
         assert_eq!(memory.vas_storage_id, "member-memory-id");
         assert_eq!(memory.vas_version_id, "accepted-memory-version");
         assert_eq!(memory.empty, Some(true));
@@ -330,5 +325,15 @@ fn malformed_publication_diagnostics_do_not_expose_dynamic_keys_or_secret_values
         }
         let error = decode_execution_publication(&serde_json::to_vec(&body).unwrap()).unwrap_err();
         assert_eq!(error, "Invalid execution context");
+    }
+}
+
+#[test]
+fn publication_requires_explicit_continuation_intent() {
+    let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
+    for intent in [true, false] {
+        body["continueSession"] = Value::Bool(intent);
+        let decoded = decode_execution_publication(body.to_string().as_bytes()).unwrap();
+        assert_eq!(decoded.continue_session, intent);
     }
 }

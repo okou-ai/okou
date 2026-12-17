@@ -24,6 +24,7 @@ import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.WorkspaceNamePresentation
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.preferences.memberPreferenceSaveError
@@ -300,7 +301,8 @@ class OkouAppTest {
                                                         .collectAsStateWithLifecycle()
                                                         .value
                                                         .settingsCatalogRefreshFailure,
-                                                    R.string.settings_model_catalog_refresh_failed,
+                                                    SettingsR.string
+                                                        .settings_model_catalog_refresh_failed,
                                                     model::dismissCatalogFailure,
                                                 )
                                             }
@@ -752,7 +754,7 @@ class OkouAppTest {
         selectAppearance("Dark")
         val notice =
             compose.onNodeWithText(
-                compose.activity.getString(R.string.settings_appearance_sync_failed),
+                compose.activity.getString(SettingsR.string.settings_appearance_sync_failed),
             )
         notice.assertIsDisplayed()
         compose.onNodeWithText("Dark").assertIsDisplayed()
@@ -773,11 +775,11 @@ class OkouAppTest {
         selectAppearance("Dark")
         val appearanceFailure =
             compose.onNodeWithText(
-                compose.activity.getString(R.string.settings_appearance_sync_failed),
+                compose.activity.getString(SettingsR.string.settings_appearance_sync_failed),
             )
         val timezoneFailure =
             compose.onNodeWithText(
-                compose.activity.getString(R.string.settings_timezone_save_failed),
+                compose.activity.getString(SettingsR.string.settings_timezone_save_failed),
             )
         appearanceFailure.assertIsDisplayed()
 
@@ -827,7 +829,7 @@ class OkouAppTest {
                     failCatalog.set(true)
                     model.foreground(true)
                 }
-                val message = app.getString(R.string.settings_model_catalog_refresh_failed)
+                val message = app.getString(SettingsR.string.settings_model_catalog_refresh_failed)
                 compose.waitUntilExactlyOneExists(hasText(message), 10_000)
                 val notice = compose.onNodeWithText(message).assertIsDisplayed()
                 compose.mainClock.autoAdvance = false
@@ -943,7 +945,8 @@ class OkouAppTest {
         input.performTextReplacement(draft)
         input.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         input.performTextInputSelection(selection)
-        input.assertHeightIsEqualTo(160.dp)
+        // Six complete 24dp lines plus 6dp above and below fit under the 160dp cap.
+        input.assertHeightIsEqualTo(156.dp)
         waitForSendBeforeResize()
 
         resize(479)
@@ -970,11 +973,13 @@ class OkouAppTest {
         assertEquals(selection, compactSemantics[SemanticsProperties.TextSelectionRange])
 
         resize(480)
-        input.assertHeightIsEqualTo(144.dp).assertIsFocused()
+        // At the 144dp cap only five complete lines fit with the same padding.
+        input.assertHeightIsEqualTo(132.dp).assertIsFocused()
         assertDraftAndSelection()
 
         resize(520)
-        input.assertHeightIsEqualTo(156.dp)
+        input.assertHeightIsEqualTo(156.dp).assertIsFocused()
+        assertDraftAndSelection()
     }
 
     @Test

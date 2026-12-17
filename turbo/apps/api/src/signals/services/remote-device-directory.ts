@@ -25,6 +25,7 @@ import {
   hostAvailabilityFields,
 } from "./computer-use.service";
 import {
+  supportsServiceSessions,
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
@@ -145,6 +146,9 @@ const sharedDevices$ = command(
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
+          ...(supportsServiceSessions(host.capabilities)
+            ? { serviceSessions: true }
+            : {}),
           ...(!runActive ? softwareFields(host.appVersion, true, false) : {}),
           ...(!runActive ? browserFeatures(host.capabilities) : {}),
           managed: true,
@@ -267,12 +271,14 @@ function directoryDevice(
   kind: RemoteDeviceConnectionKind,
   {
     runActive,
-    includeSharing,
+    includeDetails,
+    includeSoftware,
     saved,
     share,
   }: {
     runActive: SQL | undefined;
-    includeSharing: boolean;
+    includeDetails: boolean;
+    includeSoftware: boolean;
     saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
     share: typeof remoteShares.$inferSelect | undefined;
   },
@@ -295,8 +301,11 @@ function directoryDevice(
       : undefined;
   return {
     ...remoteDeviceView(row),
+    ...(supportsServiceSessions(row.capabilities)
+      ? { serviceSessions: true }
+      : {}),
     ...(!runActive ? features : {}),
-    ...(!runActive
+    ...(includeDetails && includeSoftware
       ? softwareFields(
           row.appVersion,
           node,
@@ -304,7 +313,7 @@ function directoryDevice(
         )
       : {}),
     ...(managed ? { managed: true as const } : {}),
-    ...(includeSharing && (managed || share)
+    ...(includeDetails && (managed || share)
       ? { sharing: audience(share ?? null) }
       : {}),
     ...directoryAccess(services, batch),
@@ -343,7 +352,8 @@ export const readRemoteDeviceDirectory$ = command(
     { get, set },
     owner: RemoteDeviceOwner,
     kinds: readonly RemoteDeviceConnectionKind[],
-    run: { active: SQL; inspect?: string } | undefined,
+    run:
+      { active: SQL; inspect?: string; includeSoftware: boolean } | undefined,
     signal: AbortSignal,
   ): Promise<RemoteDeviceDirectoryItem[]> => {
     const { active: runActive, inspect } = run ?? {};
@@ -398,7 +408,8 @@ export const readRemoteDeviceDirectory$ = command(
         const requested = inspect === "all" || inspect === row.id;
         const device = directoryDevice(row, lastSeenAt, kind, {
           runActive,
-          includeSharing: !run || (requested && kind === "desktop"),
+          includeDetails: !run || (requested && kind === "desktop"),
+          includeSoftware: run ? run.includeSoftware : true,
           saved: byHost.get(row.id),
           share: audiences.get(row.id),
         });

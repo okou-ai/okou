@@ -92,7 +92,20 @@ impl Drop for ForwardActivity {
 pub(super) type TunnelStream = Compat<Stream>;
 // Scoped to this authenticated tunnel. A second screen open cannot consume
 // another ticket or reach a clipboard without the paired capture running.
-type ClipboardSlot = Arc<std::sync::OnceLock<mpsc::Sender<TunnelStream>>>;
+#[derive(Default, Clone)]
+struct Interactive {
+    session_id: uuid::Uuid,
+    clipboard: Arc<Mutex<Option<mpsc::Sender<TunnelStream>>>>,
+}
+impl Interactive {
+    fn clipboard(&self) -> Option<mpsc::Sender<TunnelStream>> {
+        self.clipboard
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .filter(|sender| !sender.is_closed())
+    }
+}
 
 struct ForwardStream {
     inner: TunnelStream,
@@ -181,7 +194,8 @@ async fn serve_session(
     ctx: Arc<NodeContext>,
     kind: LinkKind,
 ) -> String {
-    let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
+    let started = Instant::now();
+    let deadline = started + HANDSHAKE_TIMEOUT;
     let Ok(Some(mut control)) = tokio::time::timeout_at(deadline, incoming.recv()).await else {
         return "handshake timed out".into();
     };
@@ -198,6 +212,8 @@ async fn serve_session(
         return reject(&mut control, err.code, &err.message).await;
     }
     let mut revoked = ctx.agent_revocations.subscribe();
+    let mut control_revoked = ctx.control_revocations.subscribe();
+    let mut network_revoked = ctx.network_revocations.subscribe();
     let claims = match ctx.verify_ticket(&ticket).await {
         Ok(claims) => claims,
         Err(err) => return reject(&mut control, err.code(), &err.to_string()).await,
@@ -210,6 +226,25 @@ async fn serve_session(
         return reject(&mut control, "ticket_invalid", "Node is not registered").await;
     };
     let services = policy.advertised_services(&ctx.services());
+    let interactive = Interactive {
+        session_id: uuid::Uuid::new_v4(),
+        ..Default::default()
+    };
+    let transport = match policy.link() {
+        LinkKind::WebRtc { .. } => "webrtc",
+        LinkKind::Relay { .. } => "relay",
+        LinkKind::Sandbox(_) => "sandbox",
+    };
+    let mut goaway = ctx.goaway_receiver();
+    tracing::info!(
+        protocol = PROTOCOL_VERSION,
+        service_version = u8::from(policy.claims().service.is_some()),
+        service = ?policy.claims().service,
+        transport,
+        sessions = ctx.active_sessions(),
+        handshake_ms = started.elapsed().as_millis() as u64,
+        "Tunnel session admitted"
+    );
     let welcome = Control::Welcome {
         version: PROTOCOL_VERSION,
         node_id,
@@ -223,11 +258,14 @@ async fn serve_session(
         } else {
             Vec::new()
         },
-        services,
+        services: match policy.claims().service {
+            Some(service) => vec![service.name().to_owned()],
+            None => services,
+        },
         limits: Limits {
             max_streams: MAX_STREAMS as u32,
         },
-        session_id: uuid::Uuid::new_v4().to_string(),
+        session_id: interactive.session_id.to_string(),
         ticket_exp: policy.ticket_exp(),
     };
 
@@ -235,13 +273,12 @@ async fn serve_session(
     // expiration only blocks new streams until a successful reauthentication.
     let deadline = policy.access_deadline();
     let session = async {
-        let mut goaway = ctx.goaway_receiver();
         if write_json(&mut control, &welcome).await.is_err() {
             return "link closed".into();
         }
         let (mut reader, mut writer) = tokio::io::split(control);
         let forwards = Arc::new(Mutex::new(ForwardActivity::default()));
-        let clipboard = ClipboardSlot::default();
+
         let mut tasks = JoinSet::new();
         let mut draining = false;
         let drain = tokio::time::sleep(GOAWAY_DRAIN_TIMEOUT);
@@ -255,6 +292,8 @@ async fn serve_session(
                 }
                 tokio::select! {
                     // Delegated sessions have a dedicated Worker revocation channel.
+                    _ = control_revoked.changed(), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) && policy.claims().scope.iter().any(|s|s!=super::ticket::SCOPE_TCP) => return "access_revoked".into(),
+                    _ = network_revoked.changed(), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) && policy.claims().allows(super::ticket::SCOPE_TCP) => return "access_revoked".into(),
                     _ = revoked.changed(), if policy.should_close_on(RevocationEvent::AgentAccessRevoked) => return "access_revoked".into(),
                     _ = &mut drain, if draining => return "going_away".into(),
                     Some(result) = tasks.join_next(), if !tasks.is_empty() => {
@@ -286,12 +325,13 @@ async fn serve_session(
                             tasks.spawn(publication.clone().serve(stream, policy.clone(), draining));
                             continue;
                         }
+                        tracing::info!(streams=tasks.len()+1,service=?policy.claims().service,"Opening tunnel stream");
                         tasks.spawn(serve_stream(
                             stream,
                             ctx.clone(),
                             policy.clone(),
                             forwards.clone(),
-                            clipboard.clone(),
+                            interactive.clone(),
                             draining,
                         ));
                     }
@@ -322,19 +362,47 @@ async fn serve_session(
         .unwrap_or_else(|_| "access_expired".into())
 }
 
+fn operation_target(open: &OpenPayload, service: Option<super::ticket::Service>) -> Option<String> {
+    let Some(group) = service else {
+        return (open.operation.is_none() && open.address.is_none() && open.pair_id.is_none())
+            .then(|| open.target.clone());
+    };
+    if group.name() != open.target {
+        return None;
+    }
+    let target = group.operation(open.operation.as_deref()?)?;
+    if open.pair_id.is_some()
+        && !matches!(
+            target,
+            super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL
+        )
+    {
+        return None;
+    }
+    match (target, open.address.as_ref()) {
+        (super::ticket::SCOPE_TCP, Some(address)) => Some(format!("tcp://{address}")),
+        (super::ticket::SCOPE_TCP, None) | (_, Some(_)) => None,
+        (_, None) => Some(target.to_owned()),
+    }
+}
+
 async fn serve_stream(
     mut stream: TunnelStream,
     ctx: Arc<NodeContext>,
     policy: SessionPolicy,
     forwards: Arc<Mutex<ForwardActivity>>,
-    clipboard: ClipboardSlot,
+    interactive: Interactive,
     draining: bool,
 ) -> io::Result<()> {
     let Ok(Ok(open)) = timeout(HANDSHAKE_TIMEOUT, read_json::<OpenPayload>(&mut stream)).await
     else {
         return Ok(());
     };
-    let target = match policy.authorize_stream(&open.target, draining, now_unix()) {
+    let Some(destination) = operation_target(&open, policy.claims().service) else {
+        reject(&mut stream, "policy_denied", "Invalid service operation").await;
+        return Ok(());
+    };
+    let target = match policy.authorize_stream(&destination, draining, now_unix()) {
         Ok(AuthorizedTarget::Device(target)) => target,
         Ok(AuthorizedTarget::Sandbox(_)) => {
             reject(&mut stream, "refused", "Unknown target").await;
@@ -385,10 +453,16 @@ async fn serve_stream(
         }
         Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
             let claims = policy.claims();
-            let remaining = Duration::from_secs(claims.exp.saturating_sub(now_unix()));
+            let shared = claims.service == Some(super::ticket::Service::Control);
+            let remaining = Duration::from_secs(if shared {
+                900
+            } else {
+                claims.exp.saturating_sub(now_unix())
+            });
             let _ = timeout(remaining, async {
                 if scope == super::ticket::SCOPE_SCREEN
-                    && let Some(sender) = clipboard.get()
+                    && open.pair_id.is_none()
+                    && let Some(sender) = interactive.clipboard()
                 {
                     let Ok(slot) = sender.try_reserve() else {
                         reject(&mut stream, "refused", "No available clipboard stream").await;
@@ -398,7 +472,17 @@ async fn serve_stream(
                     slot.send(stream);
                     return Ok(());
                 }
-                let Some(secret) = ctx.desktops.take(&claims.jti).await else {
+                let id = match (shared, open.pair_id) {
+                    (true, Some(pair)) => {
+                        format!("{}/{}/{scope}/{pair}", claims.sub, interactive.session_id)
+                    }
+                    (false, None) => claims.jti.clone(),
+                    _ => {
+                        reject(&mut stream, "unauthorized", "Invalid stream pairing").await;
+                        return Ok(());
+                    }
+                };
+                let Some(secret) = ctx.desktops.take(&id).await else {
                     reject(&mut stream, "unauthorized", "Missing service pairing").await;
                     return Ok::<(), io::Error>(());
                 };
@@ -411,7 +495,10 @@ async fn serve_stream(
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
                 let capture = super::desktop::serve(stream, secret, |sender| {
-                    let _ = clipboard.set(sender);
+                    *interactive
+                        .clipboard
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner()) = Some(sender);
                     forwards
                         .lock()
                         .unwrap_or_else(|err| err.into_inner())

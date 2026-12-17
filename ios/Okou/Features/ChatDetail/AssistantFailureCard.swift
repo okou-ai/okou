@@ -163,6 +163,7 @@ private struct FailureBillingCard: View {
 }
 
 struct AssistantFailureCard: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let state: AssistantFailureState
   let conversation: ConversationStore
   /// A subscription write's phase, resolved by the card's host from the session graph.
@@ -259,7 +260,7 @@ struct AssistantFailureCard: View {
     }
     if state.recovery.canRetry {
       Button {
-        Task { await conversation.recoverFailure(state.failure.id) }
+        requireAIDataSharing { Task { await conversation.recoverFailure(state.failure.id) } }
       } label: {
         HStack {
           if isRecovering { ProgressView().controlSize(.mini) }
@@ -271,7 +272,9 @@ struct AssistantFailureCard: View {
     }
     if state.resetAccountID != nil {
       Button("Reset · \(state.resetsRemaining) left") {
-        Task { await conversation.recoverFailure(state.failure.id, resetUsage: true) }
+        requireAIDataSharing {
+          Task { await conversation.recoverFailure(state.failure.id, resetUsage: true) }
+        }
       }
       .disabled(!state.canSend)
       .accessibilityIdentifier("failure-reset-usage")

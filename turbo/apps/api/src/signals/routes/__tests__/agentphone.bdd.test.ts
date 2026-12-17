@@ -2283,18 +2283,7 @@ async function setupLinkedPhoneRun(
       error: options.error,
       failureReason: options.failureReason,
       lastEventSequence: options.answer ? 2 : undefined,
-      completion: options.error
-        ? undefined
-        : {
-            cliAgentType: execution.piLaunchConfig
-              ? "pi"
-              : execution.cliAgentType,
-            cliAgentSessionId:
-              execution.piSessionId ??
-              execution.nativeContinuation.sessionId ??
-              runId,
-            cliAgentSessionHistoryDisposition: "native_only" as const,
-          },
+      completion: options.error ? undefined : {},
     };
     const acknowledge = async () => {
       const response = await webhooks.requestAgentComplete(
@@ -2514,12 +2503,8 @@ describe("AgentPhone linked Run outcomes", () => {
       expect(second.execution.prompt).toContain(first.messageId);
       expect(second.execution.prompt).toContain("SENDER: {id: BOT}");
       await phone.complete(second.execution);
-      expect(second.execution.nativeContinuation.sessionId).toStrictEqual(
-        expect.any(String),
-      );
-      expect(
-        second.execution.nativeContinuation.sessionId?.length,
-      ).toBeGreaterThan(0);
+      expect(second.execution.continueSession).toBeTruthy();
+
       expect(phone.replies()).toMatchObject([
         { body: completionReply, replyToMessageId: first.messageId },
         { body: completionReply, replyToMessageId: second.messageId },
@@ -2683,7 +2668,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
       expect(second.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         `Conversation ID: ${changed}`,
       );
-      expect(second.nativeContinuation.sessionId).toBe(threadId);
+      expect(second.continueSession).toBeTruthy();
       await phone.complete(second);
 
       await phone.deliver("Same sender by SMS", undefined, phone.handle, {
@@ -2700,7 +2685,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
       expect(third.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
         "Conversation ID:",
       );
-      expect(third.nativeContinuation.sessionId).toBe(threadId);
+      expect(third.continueSession).toBeTruthy();
       await phone.complete(third);
 
       await expect(phoneThreads(phone.actor)).resolves.toMatchObject([
@@ -2836,7 +2821,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
       );
       const web = await phone.nextRun();
       expect(web.prompt).toBe("continue from the web");
-      expect(web.nativeContinuation.sessionId).toBe(threadId);
+      expect(web.continueSession).toBeTruthy();
       await phone.complete(web);
       expect(phone.replies()).toMatchObject([{ body: completionReply }]);
 
@@ -2853,7 +2838,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
       expect(last.prompt.split("# Current message\n").at(-1)).toBe(
         "finish back on my phone",
       );
-      expect(last.nativeContinuation.sessionId).toBe(threadId);
+      expect(last.continueSession).toBeTruthy();
       await phone.complete(last);
       const rows = await phoneChat.listThreadEventRows(phone.actor, threadId);
       expect(rows).toContainEqual(
@@ -2922,8 +2907,8 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
       expect(pendingInput).toBeDefined();
       expect(pendingInput?.runId).toBeUndefined();
       expect(initialDispatches).toStrictEqual(["first queued prompt"]);
-      expect(second.nativeContinuation.sessionId).toBe(threadId);
-      expect(third.nativeContinuation.sessionId).toBe(threadId);
+      expect(second.continueSession).toBeTruthy();
+      expect(third.continueSession).toBeTruthy();
       expect(
         phone.dispatches().map((dispatch) => {
           return dispatch.executionContext.prompt
@@ -3223,15 +3208,13 @@ describe("AgentPhone run reactions and group addressing", () => {
         replyToMessageId: ambient,
       });
       const first = await phone.nextRun();
-      expect(first.nativeContinuation.sessionId).toBeNull();
+      expect(first.continueSession).toBeFalsy();
       await phone.complete(first);
       await groupMessage(phone, "@Okou list the risks", {
         replyToMessageId: ambient,
       });
       const second = await phone.nextRun();
-      expect(second.nativeContinuation.sessionId).toBe(
-        requiredPiSession(first),
-      );
+      expect(second.continueSession).toBeTruthy();
       await phone.complete(second);
       await expect(phoneThreads(phone.actor)).resolves.toMatchObject([
         { chatThreadId: requiredPiSession(first) },
@@ -3434,7 +3417,7 @@ async function groupTurn(
     answerId: answer.messageId,
     prompt: execution.prompt,
     session: requiredPiSession(execution),
-    resumed: execution.nativeContinuation.sessionId,
+    resumed: execution.continueSession,
   };
 }
 
@@ -3449,12 +3432,12 @@ describe("AgentPhone iMessage group threads", () => {
       const other = await groupTurn(phone, "@Okou plan the offsite", {
         conversationId: uniqueConversationId(),
       });
-      expect(root.resumed).toBeNull();
+      expect(root.resumed).toBeFalsy();
       expect(followUp).toMatchObject({
         session: root.session,
-        resumed: root.session,
+        resumed: true,
       });
-      expect(other.resumed).toBeNull();
+      expect(other.resumed).toBeFalsy();
       expect(other.session).not.toBe(root.session);
       await expect(phoneThreads(phone.actor)).resolves.toHaveLength(2);
     },
@@ -3475,12 +3458,12 @@ describe("AgentPhone iMessage group threads", () => {
       const toAnswer = await groupTurn(phone, "@Okou add a date", {
         replyToMessageId: branch.answerId,
       });
-      expect(branch.resumed).toBeNull();
+      expect(branch.resumed).toBeFalsy();
       expect(branch.session).not.toBe(root.session);
       for (const turn of [toBranch, toAnswer]) {
         expect(turn).toMatchObject({
           session: branch.session,
-          resumed: branch.session,
+          resumed: true,
         });
       }
       await expect(phoneThreads(phone.actor)).resolves.toHaveLength(2);
@@ -3502,11 +3485,11 @@ describe("AgentPhone iMessage group threads", () => {
       const back = await groupTurn(phone, "@Okou what is next");
       expect(rootAgain).toMatchObject({
         session: branch.session,
-        resumed: branch.session,
+        resumed: true,
       });
       expect(back).toMatchObject({
         session: root.session,
-        resumed: root.session,
+        resumed: true,
       });
       await expect(phoneThreads(phone.actor)).resolves.toHaveLength(2);
     },
@@ -3524,7 +3507,7 @@ describe("AgentPhone iMessage group threads", () => {
       const answerReply = await groupTurn(phone, "@Okou explain that answer", {
         replyToMessageId: root.answerId,
       });
-      expect(answerReply.resumed).toBeNull();
+      expect(answerReply.resumed).toBeFalsy();
       expect([root.session, branch.session]).not.toContain(answerReply.session);
       await expect(phoneThreads(phone.actor)).resolves.toHaveLength(3);
     },
@@ -3891,7 +3874,7 @@ describe("AgentPhone iMessage group lifecycle", () => {
         replyToMessageId: root.answerId,
       });
       const reply = await phone.nextRun();
-      expect(reply.nativeContinuation.sessionId).toBeNull();
+      expect(reply.continueSession).toBeFalsy();
       const stored = reply.prompt;
       expect(stored).toContain(`Reply to message ID: ${root.answerId}`);
       expect(stored).toContain(

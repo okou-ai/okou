@@ -478,12 +478,34 @@ function elapsedDuration(
 }
 
 /** Offsets from the start of a resource subscription, in milliseconds. */
+export function captureNodeSession(
+  direct: boolean,
+  lastStage: TunnelStage,
+  setupMs: number,
+) {
+  runPostHog(() => {
+    posthog.capture("node_session_started", {
+      service: "control",
+      service_version: 1,
+      transport: direct ? "webrtc" : "relay",
+      setup_ms: setupMs,
+      fallback: direct
+        ? undefined
+        : lastStage === "grant"
+          ? "direct_unavailable"
+          : "setup_after_" + lastStage,
+    });
+  });
+}
+
 export function captureNodeResourceStartup({
+  direct,
   stages,
   bundled,
   authenticatedMs,
   firstDataMs,
 }: {
+  readonly direct?: boolean;
   readonly stages: Partial<Record<TunnelStage, number>>;
   readonly bundled: boolean;
   readonly authenticatedMs: number;
@@ -492,7 +514,8 @@ export function captureNodeResourceStartup({
   runPostHog(() => {
     posthog.capture("node_resource_startup", {
       bundled,
-      transport: stages.relay === undefined ? "webrtc" : "relay",
+      transport: (direct ?? stages.relay === undefined) ? "webrtc" : "relay",
+      service_version: direct === undefined ? 0 : 1,
       trickle: stages.trickle !== undefined,
       grant_ms: stages.grant,
       offer_ms: stages.offer,

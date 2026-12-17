@@ -21,7 +21,9 @@ import ai.okou.android.api.generated.ArtifactDownloadVariant1
 import ai.okou.android.api.generated.ArtifactReferenceTargetKind
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
 import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
+import ai.okou.android.api.imageVersion
 import ai.okou.android.api.isTransientApiFailure
+import ai.okou.android.api.withoutImageSignature
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConversationLink
@@ -183,8 +185,11 @@ internal sealed interface ArtifactResource {
 }
 
 internal sealed interface ArtifactContent {
-    data class Text(val text: String, val markdown: ArtifactMarkdownDocument? = null) :
-        ArtifactContent
+    data class Text(
+        val text: String,
+        val markdown: ArtifactMarkdownDocument? = null,
+        val structured: ArtifactStructuredText? = null,
+    ) : ArtifactContent
 
     data class Image(val bitmap: Bitmap, val memoryKey: MemoryCache.Key? = null) : ArtifactContent
 
@@ -677,14 +682,20 @@ internal constructor(
                         .download(url, MAX_TEXT_BYTES)
                         .toString(Charsets.UTF_8)
                         .removePrefix("\uFEFF")
-                val markdown = isMarkdownDocument(type, access.name)
+                val format = artifactDocumentFormat(type, access.name)
                 val document =
-                    if (markdown)
+                    if (format == ArtifactDocumentFormat.Markdown) {
                         withContext(Dispatchers.Default) {
                             ArtifactMarkdownDocument(text) { markdownTimeFormat(context()) }
                         }
-                    else null
-                ArtifactContent.Text(text, document)
+                    } else null
+                val structured =
+                    if (document == null && format != ArtifactDocumentFormat.PlainText) {
+                        withContext(Dispatchers.Default) {
+                            parseArtifactStructuredText(format, text)
+                        }
+                    } else null
+                ArtifactContent.Text(text, document, structured)
             }
             else -> thumbnail(file.cover, 1440)?.image ?: ArtifactContent.Unsupported
         }
@@ -1127,6 +1138,7 @@ private val documentTypes =
         "text/comma-separated-values",
         "text/tab-separated-values",
         "application/json",
+        "text/json",
     )
 private val documentExtensionTypes =
     mapOf(
@@ -1140,14 +1152,43 @@ private val documentExtensionTypes =
     )
 private val markdownExtensions = setOf("md", "markdown")
 
+internal enum class ArtifactDocumentFormat {
+    PlainText,
+    Markdown,
+    Csv,
+    Tsv,
+    Json,
+}
+
 internal fun isPreviewableDocument(contentType: String, filename: String): Boolean =
     artifactFileType(contentType, filename.fileExtension()) in documentTypes
 
-internal fun isMarkdownDocument(contentType: String, filename: String): Boolean {
+internal fun artifactDocumentFormat(contentType: String, filename: String): ArtifactDocumentFormat {
     val extension = filename.fileExtension()
     val type = artifactFileType(contentType, extension)
-    return type == "text/markdown" || extension in markdownExtensions
+    return when (type) {
+        "text/markdown" -> ArtifactDocumentFormat.Markdown
+        "text/csv",
+        "text/comma-separated-values" -> ArtifactDocumentFormat.Csv
+        "text/tab-separated-values" -> ArtifactDocumentFormat.Tsv
+        "application/json",
+        "text/json" -> ArtifactDocumentFormat.Json
+        "text/plain",
+        "application/octet-stream",
+        "" ->
+            when (extension) {
+                in markdownExtensions -> ArtifactDocumentFormat.Markdown
+                "csv" -> ArtifactDocumentFormat.Csv
+                "tsv" -> ArtifactDocumentFormat.Tsv
+                "json" -> ArtifactDocumentFormat.Json
+                else -> ArtifactDocumentFormat.PlainText
+            }
+        else -> ArtifactDocumentFormat.PlainText
+    }
 }
+
+internal fun isMarkdownDocument(contentType: String, filename: String): Boolean =
+    artifactDocumentFormat(contentType, filename) == ArtifactDocumentFormat.Markdown
 
 internal fun artifactHttpsUrl(value: String): HttpUrl? =
     TrustedPlatformUrls.parseHttpUrl(value)?.url?.takeIf { it.isHttps }

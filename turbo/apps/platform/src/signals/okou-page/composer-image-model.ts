@@ -1,5 +1,4 @@
 import { userModelPreferenceContract } from "@okouai/api-contracts/client/user-model-preference";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import { command, computed, state } from "ccstate";
 import { accept } from "../../lib/accept.ts";
@@ -8,41 +7,18 @@ import {
   authenticatedSessionGuard$,
   authenticatedSessionKey$,
 } from "../auth.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   confirmImageModelPreference$,
   effectiveImageModel$,
   invalidateUserModels$,
   reconcileConfirmedImageModel$,
 } from "../external/user-models.ts";
-import type { ComposerTaskChipsSignals } from "./composer-task-chips.ts";
 import { composerTools$ } from "./composer-tools.ts";
-import { createImageModelUpgradeDialogSignals } from "./image-model-picker.ts";
 import { disabledPaidTools$ } from "./paid-tools.ts";
-
-export const composerImageToggle$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.ComposerImageToggle];
-});
 
 export const imageGenerationEnabled$ = computed(async (get) => {
   return !(await get(disabledPaidTools$)).includes("image-generation");
 });
-
-export function createComposerImageModelPicker(
-  taskChips: ComposerTaskChipsSignals,
-) {
-  return {
-    visible$: computed(async (get) => {
-      const task = get(taskChips.home.task$) ?? get(taskChips.task$);
-      return (
-        task === "image" &&
-        ((await get(composerImageToggle$)) ||
-          (await get(imageGenerationEnabled$)))
-      );
-    }),
-    upgrade: createImageModelUpgradeDialogSignals(),
-  };
-}
 
 const imageModelChoice$ = state<{
   readonly sessionKey: string;
@@ -129,10 +105,9 @@ const changeImageTool$ = command(
   async ({ get, set }, model: ImageModel | "off", signal: AbortSignal) => {
     const tools = await get(composerTools$);
     signal.throwIfAborted();
-    if (!tools || !(await get(composerImageToggle$))) {
+    if (!tools) {
       return;
     }
-    signal.throwIfAborted();
     tools.assertCurrent();
     if (model !== "off") {
       // Keep generation off if the chosen default cannot be persisted.

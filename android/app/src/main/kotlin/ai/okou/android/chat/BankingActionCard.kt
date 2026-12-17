@@ -1,8 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.api.generated.BankingWorkspaceStatusSessionStatus
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
 import android.text.format.DateUtils
 import androidx.compose.material3.Button
@@ -62,26 +64,26 @@ internal fun BankingActionCard(
             if (state.status != null) {
                 ConversationActionButtons {
                     when {
-                        matchesRequest && !settled ->
-                            Button(
+                        matchesRequest && !settled -> {
+                            val continueLabel =
+                                stringResource(R.string.conversation_action_continue)
+                            val sendingLabel = stringResource(R.string.composer_sending)
+                            val sending = followup == FollowupState.Sending
+                            OkouActionButton(
+                                label = if (sending) sendingLabel else continueLabel,
                                 onClick = { model.continueRequest(key, block.request) },
                                 enabled = ready,
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (followup == FollowupState.Sending)
-                                            R.string.composer_sending
-                                        else R.string.conversation_action_continue,
-                                    ),
-                                )
-                            }
+                                layoutLabels = listOf(continueLabel, sendingLabel),
+                                retainDisabledFocus = sending,
+                            )
+                        }
                         !state.hasManageableAccounts ->
-                            Button(
+                            OkouActionButton(
+                                label = stringResource(R.string.banking_connect),
                                 onClick = { model.startConnect(key) },
                                 enabled = ready,
-                            ) {
-                                Text(stringResource(R.string.banking_connect))
-                            }
+                                retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                            )
                         !matchesRequest ->
                             Button(
                                 onClick = review,
@@ -138,9 +140,20 @@ internal fun BankingStatusNote(
     request: BankingAccessRequest,
     includeGrantSummary: Boolean = true,
 ) {
+    val writeErrorRes =
+        when (state.failedWrite) {
+            BankingWrite.Save -> R.string.banking_write_failed
+            BankingWrite.Connect -> R.string.banking_connect_start_failed
+            BankingWrite.Revoke -> R.string.banking_revoke_failed
+            BankingWrite.Continue,
+            null -> null
+        }
     val note =
         when {
-            state.writeFailed -> ActionStatusNote(R.string.banking_write_failed, error = true)
+            state.activeWrite == BankingWrite.Connect ->
+                ActionStatusNote(R.string.banking_connecting)
+            state.activeWrite == BankingWrite.Revoke -> ActionStatusNote(R.string.banking_revoking)
+            writeErrorRes != null -> ActionStatusNote(writeErrorRes, error = true)
             followup == FollowupState.Failed && state.matches(request) ->
                 followupStatusCopy(followup, failedRes = R.string.chat_connector_followup_failed)
             else ->
@@ -151,7 +164,7 @@ internal fun BankingStatusNote(
                         state.status?.session?.status ==
                             BankingWorkspaceStatusSessionStatus.FAILED ->
                             ActionStatusNote(R.string.banking_connect_failed, error = true)
-                        state.grantExpired -> ActionStatusNote(R.string.access_expired)
+                        state.grantExpired -> ActionStatusNote(UiR.string.access_expired)
                         state.status?.connection?.repairInstitutions?.isNotEmpty() == true ->
                             ActionStatusNote(R.string.banking_repair_needed, error = true)
                         else -> null
@@ -166,6 +179,7 @@ internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequ
     if (!state.matches(request)) return
     ConversationActionNote(
         stringResource(R.string.banking_active, state.activeGrantAccountIds.size),
+        announced = true,
     )
     state.activeDeadline?.let { instant ->
         val formatted =
@@ -174,6 +188,9 @@ internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequ
                 instant.toEpochMilliseconds(),
                 DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
             )
-        ConversationActionNote(stringResource(R.string.banking_expires, formatted))
+        ConversationActionNote(
+            stringResource(R.string.banking_expires, formatted),
+            announced = true,
+        )
     }
 }

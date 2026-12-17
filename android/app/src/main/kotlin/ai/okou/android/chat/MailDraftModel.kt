@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.MailDraftBatch
+import ai.okou.android.api.generated.MailDraftBatchDraftsItem
 import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
@@ -30,6 +31,23 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 private const val RecentBatchMissLimit = 64
+
+internal enum class MailBatchFilter {
+    All,
+    Drafts,
+    Sent,
+}
+
+internal data class MailBatchConfirmation(
+    val action: MailDraftModel.Write,
+    val drafts: List<Pair<String, MailDraft>>,
+)
+
+internal val MailDraftBatchDraftsItem.isAvailable: Boolean
+    get() = provider != null && status != null
+
+internal fun MailDraft.hasRecipients(): Boolean =
+    to.isNotEmpty() || cc.isNotEmpty() || bcc.isNotEmpty()
 
 class MailDraftModel
 internal constructor(
@@ -138,6 +156,23 @@ internal constructor(
             get() = active != null
     }
 
+    internal data class BatchReviewState(
+        val selectedDraftId: String? = null,
+        val filter: MailBatchFilter = MailBatchFilter.All,
+        val requestedPage: Int = 0,
+        val selectedIds: Set<String> = emptySet(),
+        val openedBatch: Boolean = false,
+        val confirmation: MailBatchConfirmation? = null,
+        val checkingBatchSwitch: Boolean = false,
+        val switchCheckFailed: Boolean = false,
+        val dismissBatchSendDisabled: Boolean = false,
+    )
+
+    internal data class DraftReviewState(
+        val deleteConfirmation: MailDraft? = null,
+        val attachmentPreview: MailDraftAttachment? = null,
+    )
+
     private class BatchRead(val job: Job) {
         var refreshPending = false
         val changedDraftIds = mutableSetOf<String>()
@@ -160,10 +195,16 @@ internal constructor(
     internal val reconnect = reconnecting.asStateFlow()
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
     internal val state = mutable.asStateFlow()
+    private val mutableChecking = MutableStateFlow<Set<String>>(emptySet())
+    internal val checking = mutableChecking.asStateFlow()
     private val batchEntries = MutableStateFlow<Map<String, BatchEntry>>(emptyMap())
     internal val batches = batchEntries.asStateFlow()
     private val mutableBatchActions = MutableStateFlow<Map<String, BatchActionState>>(emptyMap())
     internal val batchActions = mutableBatchActions.asStateFlow()
+    private val mutableBatchReviews = MutableStateFlow<Map<String, BatchReviewState>>(emptyMap())
+    internal val batchReviews = mutableBatchReviews.asStateFlow()
+    private val mutableDraftReviews = MutableStateFlow<Map<String, DraftReviewState>>(emptyMap())
+    internal val draftReviews = mutableDraftReviews.asStateFlow()
     private val mutableSwitches = MutableStateFlow(Switches())
     internal val switches = mutableSwitches.asStateFlow()
     private val batchMisses = MutableStateFlow<Set<String>>(emptySet())
@@ -172,10 +213,16 @@ internal constructor(
     internal val icons = marks.asStateFlow()
     private val loadingMarks = mutableSetOf<MailDraftProvider>()
     private val drafts = ConversationCardTracker<String>(scope)
+    private val resumedDrafts = VisibleConversationCards<String>()
+    private val pausedDrafts = mutableSetOf<String>()
     private val visibleBatches = VisibleConversationCards<String>()
+    private val resumedBatches = VisibleConversationCards<String>()
+    private val pausedBatches = mutableSetOf<String>()
     private val permits = Semaphore(4)
     private val partPermits = Semaphore(2)
     private val batchReads = mutableMapOf<String, BatchRead>()
+    private val reviewingBatches = mutableSetOf<String>()
+    private val batchReviewGenerations = mutableMapOf<String, Long>()
     private val unconfirmedWrites = mutableMapOf<String, PendingWrite>()
     private var mountedSwitchObservers = 0
     private var resumedSwitchObservers = 0
@@ -415,20 +462,358 @@ internal constructor(
     }
 
     internal fun activateBatch(id: String, reviewing: Boolean = false) {
+        if (reviewing) {
+            reviewingBatches += id
+            if (batchEntries.value[id]?.batch != null) {
+                updateBatchReview(id) { if (it.openedBatch) it else it.copy(openedBatch = true) }
+            }
+        }
         if (visibleBatches.enter(id) || reviewing && id !in batchReads) refreshBatch(id)
     }
 
-    internal fun resumeBatch(id: String) {
-        if (id !in batchReads) refreshBatch(id)
+    internal fun observeBatchResumed(id: String, refresh: Boolean) {
+        resumedBatches.enter(id)
+        val wasPaused = pausedBatches.remove(id)
+        if ((refresh || wasPaused) && id !in batchReads) refreshBatch(id)
+    }
+
+    internal fun pauseBatch(id: String) {
+        resumedBatches.leave(id)
+        if (id in resumedBatches.keys) return
+        if (id in visibleBatches.keys) pausedBatches += id
+        batchReads.remove(id)?.job?.cancel()
     }
 
     internal fun deactivateBatch(id: String) {
         visibleBatches.leave(id)
         if (id in visibleBatches.keys) return
+        pausedBatches.remove(id)
         batchReads.remove(id)?.job?.cancel()
-        batchEntries.update { it - id }
+        if (
+            mutableBatchReviews.value[id]?.checkingBatchSwitch != true &&
+                mutableBatchActions.value[id]?.busy != true
+        ) {
+            batchEntries.update { it - id }
+        }
         mutableBatchActions.update { actions ->
-            if (actions[id]?.busy != true) actions - id else actions
+            if (actions[id]?.busy != true && id !in reviewingBatches) actions - id else actions
+        }
+    }
+
+    internal fun selectBatchDraft(batchId: String, draftId: String?) {
+        val previous = mutableBatchReviews.value[batchId]?.selectedDraftId
+        if (previous != null && previous != draftId) closeDraftReview(previous)
+        updateBatchReview(batchId) { it.copy(selectedDraftId = draftId) }
+    }
+
+    internal fun setBatchFilter(batchId: String, filter: MailBatchFilter) {
+        updateBatchReview(batchId) {
+            if (it.filter == filter) it
+            else it.copy(filter = filter, requestedPage = 0, switchCheckFailed = false)
+        }
+    }
+
+    internal fun setBatchPage(batchId: String, page: Int) {
+        val bounded = page.coerceAtLeast(0)
+        updateBatchReview(batchId) {
+            if (it.requestedPage == bounded) it else it.copy(requestedPage = bounded)
+        }
+    }
+
+    internal fun toggleBatchSelection(batchId: String, draftId: String, checked: Boolean) {
+        clearBatchActionResult(batchId)
+        updateBatchReview(batchId) {
+            val next = if (checked) it.selectedIds + draftId else it.selectedIds - draftId
+            it.copy(selectedIds = next, switchCheckFailed = false)
+        }
+    }
+
+    internal fun toggleBatchSelectAll(
+        batchId: String,
+        targetIds: Collection<String>,
+        selectAll: Boolean,
+    ) {
+        clearBatchActionResult(batchId)
+        updateBatchReview(batchId) {
+            val next =
+                if (selectAll) it.selectedIds + targetIds else it.selectedIds - targetIds.toSet()
+            it.copy(selectedIds = next, switchCheckFailed = false)
+        }
+    }
+
+    internal fun openBatchConfirmation(
+        batchId: String,
+        action: Write,
+        drafts: List<Pair<String, MailDraft>>,
+    ) {
+        if (drafts.isEmpty()) return
+        clearBatchActionResult(batchId)
+        updateBatchReview(batchId) {
+            it.copy(
+                confirmation = MailBatchConfirmation(action, drafts),
+                switchCheckFailed = false,
+                dismissBatchSendDisabled = false,
+            )
+        }
+    }
+
+    internal fun dismissBatchConfirmation(batchId: String) {
+        updateExistingBatchReview(batchId) {
+            if (it.checkingBatchSwitch) it else it.copy(confirmation = null)
+        }
+    }
+
+    internal fun confirmAndSendBatch(batchId: String) {
+        val current = mutableBatchReviews.value[batchId] ?: return
+        val confirmation = current.confirmation ?: return
+        if (confirmation.action != Write.Send || current.checkingBatchSwitch) return
+        val confirmationIds = confirmation.drafts.map { it.first }
+        val reviewedSnapshot = confirmation.drafts.toMap()
+        val generation = batchReviewGeneration(batchId)
+        updateBatchReview(batchId) {
+            it.copy(
+                checkingBatchSwitch = true,
+                switchCheckFailed = false,
+                dismissBatchSendDisabled = false,
+            )
+        }
+        scope.launch {
+            try {
+                when (confirmBatchSendEnabled()) {
+                    BatchSendSwitchCheck.Enabled -> {
+                        if (batchReviewGeneration(batchId) != generation) return@launch
+                        updateExistingBatchReview(batchId) {
+                            it.copy(confirmation = null, checkingBatchSwitch = false)
+                        }
+                        sendBatch(batchId, confirmationIds, reviewedSnapshot)
+                    }
+                    BatchSendSwitchCheck.Disabled -> {
+                        if (batchReviewGeneration(batchId) != generation) return@launch
+                        updateExistingBatchReview(batchId) {
+                            it.copy(
+                                confirmation = null,
+                                checkingBatchSwitch = false,
+                                dismissBatchSendDisabled = true,
+                            )
+                        }
+                    }
+                    BatchSendSwitchCheck.Failed -> {
+                        if (batchReviewGeneration(batchId) != generation) return@launch
+                        updateExistingBatchReview(batchId) {
+                            it.copy(
+                                confirmation = null,
+                                checkingBatchSwitch = false,
+                                switchCheckFailed = true,
+                            )
+                        }
+                    }
+                }
+            } finally {
+                if (batchReviewGeneration(batchId) == generation) {
+                    updateExistingBatchReview(batchId) {
+                        if (it.checkingBatchSwitch) it.copy(checkingBatchSwitch = false) else it
+                    }
+                }
+                releaseUnpinnedAfterBatchSendCheck(batchId, confirmationIds)
+            }
+        }
+    }
+
+    internal fun confirmAndDiscardBatch(batchId: String) {
+        val confirmation = mutableBatchReviews.value[batchId]?.confirmation ?: return
+        if (confirmation.action != Write.Delete) return
+        val confirmationIds = confirmation.drafts.map { it.first }
+        val reviewedSnapshot = confirmation.drafts.toMap()
+        updateExistingBatchReview(batchId) { it.copy(confirmation = null) }
+        discardBatch(batchId, confirmationIds, reviewedSnapshot)
+    }
+
+    internal fun closeBatchReview(batchId: String) {
+        reviewingBatches.remove(batchId)
+        batchReviewGenerations[batchId] = batchReviewGeneration(batchId) + 1L
+        val previous = mutableBatchReviews.value[batchId]
+        previous?.selectedDraftId?.let(::closeDraftReview)
+        mutableBatchReviews.update { it - batchId }
+        clearBatchActionResult(batchId)
+        val pinnedIds = previous?.confirmation?.drafts?.map { it.first }.orEmpty()
+        releaseUnpinnedAfterBatchSendCheck(batchId, pinnedIds)
+    }
+
+    internal fun openDeleteConfirmation(id: String, draft: MailDraft) {
+        updateDraftReview(id) { it.copy(deleteConfirmation = draft) }
+    }
+
+    internal fun dismissDeleteConfirmation(id: String) {
+        updateExistingDraftReview(id) { it.copy(deleteConfirmation = null) }
+    }
+
+    internal fun openAttachmentPreview(id: String, attachment: MailDraftAttachment) {
+        updateDraftReview(id) { it.copy(attachmentPreview = attachment) }
+    }
+
+    internal fun closeAttachmentPreview(id: String) {
+        updateExistingDraftReview(id) { it.copy(attachmentPreview = null) }
+    }
+
+    internal fun closeDraftReview(id: String) {
+        mutableDraftReviews.update { if (id in it) it - id else it }
+    }
+
+    internal fun closeAllDraftReviews() {
+        if (mutableDraftReviews.value.isNotEmpty()) mutableDraftReviews.value = emptyMap()
+    }
+
+    private fun updateDraftReview(id: String, change: (DraftReviewState) -> DraftReviewState) {
+        mutableDraftReviews.update { reviews ->
+            val current = reviews[id] ?: DraftReviewState()
+            val next = change(current)
+            if (next.deleteConfirmation == null && next.attachmentPreview == null) {
+                if (id in reviews) reviews - id else reviews
+            } else if (next == current && id in reviews) {
+                reviews
+            } else {
+                reviews + (id to next)
+            }
+        }
+    }
+
+    private fun updateExistingDraftReview(
+        id: String,
+        change: (DraftReviewState) -> DraftReviewState,
+    ) {
+        mutableDraftReviews.update { reviews ->
+            val current = reviews[id] ?: return@update reviews
+            val next = change(current)
+            if (next.deleteConfirmation == null && next.attachmentPreview == null) reviews - id
+            else if (next == current) reviews else reviews + (id to next)
+        }
+    }
+
+    private fun reconcileDraftReview(id: String) {
+        val current = mutableDraftReviews.value[id] ?: return
+        val attachment = current.attachmentPreview ?: return
+        val entry = mutable.value[id]
+        val draft = entry?.draft
+        val memberDeleted =
+            batchEntries.value.values.any { batchEntry ->
+                batchEntry.batch?.drafts?.any {
+                    it.mailDraftId == id && it.effectiveStatus(draft) == MailDraftStatus.DELETED
+                } == true
+            }
+        if (memberDeleted || entry?.unavailable == true) {
+            updateExistingDraftReview(id) { it.copy(attachmentPreview = null) }
+            return
+        }
+        if (draft == null) return
+        val valid =
+            draft.detailAvailable &&
+                !draft.needsReconnect &&
+                draft.status != MailDraftStatus.DELETED &&
+                attachment in draft.attachments
+        if (!valid) {
+            updateExistingDraftReview(id) { it.copy(attachmentPreview = null) }
+        }
+    }
+
+    private fun reconcileDraftReviews() {
+        for (id in mutableDraftReviews.value.keys.toList()) reconcileDraftReview(id)
+    }
+
+    private fun batchReviewGeneration(batchId: String): Long = batchReviewGenerations[batchId] ?: 0L
+
+    private fun updateBatchReview(
+        batchId: String,
+        change: (BatchReviewState) -> BatchReviewState,
+    ) {
+        mutableBatchReviews.update { reviews ->
+            val current = reviews[batchId] ?: BatchReviewState()
+            val next = change(current)
+            if (next == current && batchId in reviews) reviews else reviews + (batchId to next)
+        }
+    }
+
+    private fun updateExistingBatchReview(
+        batchId: String,
+        change: (BatchReviewState) -> BatchReviewState,
+    ) {
+        mutableBatchReviews.update { reviews ->
+            val current = reviews[batchId] ?: return@update reviews
+            val next = change(current)
+            if (next == current) reviews else reviews + (batchId to next)
+        }
+    }
+
+    private fun isPinnedByBatchSendCheck(draftId: String): Boolean =
+        mutableBatchReviews.value.values.any { review ->
+            review.checkingBatchSwitch &&
+                review.confirmation?.drafts?.any { it.first == draftId } == true
+        }
+
+    private fun releaseUnpinnedAfterBatchSendCheck(batchId: String, draftIds: List<String>) {
+        if (
+            batchId !in visibleBatches.keys &&
+                mutableBatchReviews.value[batchId]?.checkingBatchSwitch != true &&
+                mutableBatchActions.value[batchId]?.busy != true
+        ) {
+            batchEntries.update { it - batchId }
+        }
+        if (draftIds.isNotEmpty()) {
+            mutable.update { entries ->
+                var next = entries
+                for (id in draftIds) {
+                    if (
+                        !drafts.isVisible(id) &&
+                            next[id]?.busy != true &&
+                            !isPinnedByBatchSendCheck(id)
+                    ) {
+                        next = next - id
+                    }
+                }
+                next
+            }
+        }
+    }
+
+    private fun pruneBatchReviewSelections() {
+        if (mutableBatchReviews.value.isEmpty()) return
+        val draftMap = mutable.value
+        val batchMap = batchEntries.value
+        mutableBatchReviews.update { reviews ->
+            var changed = false
+            val updated = reviews.mapValues { (batchId, review) ->
+                val selected = review.selectedIds
+                if (selected.isEmpty()) return@mapValues review
+                val batchEntry = batchMap[batchId] ?: return@mapValues review
+                val members = batchEntry.batch?.drafts?.associateBy { it.mailDraftId }.orEmpty()
+                if (members.isEmpty() && !batchEntry.unavailable) return@mapValues review
+                val pruned =
+                    selected.filterTo(linkedSetOf()) { mailId ->
+                        val row = members[mailId] ?: return@filterTo false
+                        if (!row.isAvailable) return@filterTo false
+                        val item = draftMap[mailId]
+                        if (item?.unavailable == true) return@filterTo false
+                        if (
+                            item?.error == Error.SendUnconfirmed ||
+                                item?.error == Error.DeleteUnconfirmed
+                        ) {
+                            return@filterTo false
+                        }
+                        if (row.effectiveStatus(item?.draft) != MailDraftStatus.DRAFT) {
+                            return@filterTo false
+                        }
+                        val loaded = item?.draft
+                        loaded == null ||
+                            (loaded.detailAvailable &&
+                                !loaded.needsReconnect &&
+                                loaded.hasRecipients())
+                    }
+                if (pruned == selected) review
+                else {
+                    changed = true
+                    review.copy(selectedIds = pruned)
+                }
+            }
+            if (changed) updated else reviews
         }
     }
 
@@ -467,7 +852,7 @@ internal constructor(
         }
 
     private fun refreshBatch(id: String) {
-        if (isBatchUnavailable(id)) return
+        if (isBatchUnavailable(id) || id !in visibleBatches.keys || id in pausedBatches) return
         batchReads[id]?.let { read ->
             read.refreshPending = true
             return
@@ -478,7 +863,9 @@ internal constructor(
                 val latest = batchEntries.value[id]
                 try {
                     val batch =
-                        readWithBoundedRetry({ id in visibleBatches.keys }) {
+                        readWithBoundedRetry({
+                            id in visibleBatches.keys && id !in pausedBatches
+                        }) {
                             permits.withPermit { service.getBatch(id) }
                         }
                     currentCoroutineContext().ensureActive()
@@ -508,6 +895,7 @@ internal constructor(
                             unavailable = unavailable,
                         )
                     batchEntries.update { it + (id to entry) }
+                    pruneBatchReviewSelections()
                     if (unavailable) {
                         // Keep canonical misses after an inline review leaves composition.
                         batchMisses.update { misses ->
@@ -520,7 +908,11 @@ internal constructor(
                 } finally {
                     if (batchReads[id] === read) {
                         batchReads.remove(id)
-                        if (read.refreshPending) refreshBatch(id)
+                        if (
+                            read.refreshPending && id in visibleBatches.keys && id !in pausedBatches
+                        ) {
+                            refreshBatch(id)
+                        }
                     }
                 }
             }
@@ -554,6 +946,11 @@ internal constructor(
             }
         val accepted = if (reconciled) batch.copy(drafts = drafts) else batch
         batchEntries.update { it + (id to BatchEntry(accepted)) }
+        if (id in reviewingBatches) {
+            updateBatchReview(id) { if (it.openedBatch) it else it.copy(openedBatch = true) }
+        }
+        pruneBatchReviewSelections()
+        reconcileDraftReviews()
         batchMisses.update { if (id in it) it - id else it }
         accepted.commonProvider?.let(::readProviderMark)
         for (member in accepted.drafts) {
@@ -585,28 +982,66 @@ internal constructor(
         }
     }
 
-    internal fun resumeDrafts(ids: List<String>) {
-        ids.forEach { if (!drafts.hasJob(it)) refresh(it) }
+    internal fun observeDraftsResumed(ids: List<String>, refresh: Boolean) {
+        for (id in ids) {
+            resumedDrafts.enter(id)
+            val wasPaused = pausedDrafts.remove(id)
+            if ((refresh || wasPaused) && !drafts.hasJob(id)) refresh(id)
+        }
+    }
+
+    internal fun pauseDrafts(ids: List<String>) {
+        for (id in ids) {
+            resumedDrafts.leave(id)
+            if (id in resumedDrafts.keys) continue
+            if (drafts.isVisible(id)) pausedDrafts += id
+            drafts.cancel(id)
+            clearChecking(id)
+        }
     }
 
     internal fun deactivate(ids: List<String>) {
         for (id in ids) {
             if (!drafts.deactivate(id)) continue
+            pausedDrafts.remove(id)
             drafts.cancel(id)
-            mutable.update { entries -> if (entries[id]?.busy != true) entries - id else entries }
+            clearChecking(id)
+            mutable.update { entries ->
+                if (entries[id]?.busy != true && !isPinnedByBatchSendCheck(id)) entries - id
+                else entries
+            }
         }
     }
 
+    internal fun checkStatus(id: String) {
+        if (
+            !drafts.isVisible(id) ||
+                id in pausedDrafts ||
+                mutable.value[id]?.busy == true ||
+                id in mutableChecking.value
+        ) {
+            return
+        }
+        mutableChecking.update { it + id }
+        refresh(id)
+        if (!drafts.hasJob(id)) clearChecking(id)
+    }
+
     internal fun refresh(id: String) {
-        if (!drafts.isVisible(id)) return
+        if (!drafts.isVisible(id) || id in pausedDrafts) return
         drafts.launchCoalesced(
             key = id,
             busy = mutable.value[id]?.busy == true,
-            shouldContinue = { drafts.isVisible(id) && mutable.value[id]?.busy != true },
+            shouldContinue = {
+                drafts.isVisible(id) && id !in pausedDrafts && mutable.value[id]?.busy != true
+            },
+            onFinally = { clearChecking(id) },
         ) {
             try {
                 val draft =
-                    readWithBoundedRetry({ isActive && drafts.isVisible(id) }) {
+                    readWithBoundedRetry({
+                        isActive && drafts.isVisible(id) && id !in pausedDrafts
+                    }) {
                         permits.withPermit { service.get(id) }
                     }
                 ensureActive()
@@ -621,6 +1056,11 @@ internal constructor(
     private fun cancelRead(id: String) {
         // Keep queued invalidations so writes can still trigger a trailing refresh.
         drafts.cancel(id, clearPending = false)
+        clearChecking(id)
+    }
+
+    private fun clearChecking(id: String) {
+        mutableChecking.update { if (id in it) it - id else it }
     }
 
     private fun acceptRead(id: String, draft: MailDraft) {
@@ -687,6 +1127,8 @@ internal constructor(
         // acceptBatch can refresh a loaded draft, but the first read may still be in flight
         // when the batch learns about a bounce. Recheck once if that read missed it.
         if (missingBounce && mutable.value[id]?.draft == null) drafts.requestPending(id)
+        pruneBatchReviewSelections()
+        reconcileDraftReview(id)
     }
 
     private fun applyBatchMemberStatus(
@@ -739,7 +1181,10 @@ internal constructor(
 
     internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = true)
 
-    internal fun delete(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = false)
+    internal fun delete(id: String, reviewed: MailDraft) {
+        dismissDeleteConfirmation(id)
+        mutate(id, reviewed, sending = false)
+    }
 
     internal fun sendBatch(
         batchId: String,
@@ -1234,12 +1679,25 @@ internal constructor(
 
     private fun publishBatchResult(batchId: String, result: BatchActionResult) {
         mutableBatchActions.update { actions ->
-            if (batchId in visibleBatches.keys) {
+            if (batchId in visibleBatches.keys || batchId in reviewingBatches) {
                 actions + (batchId to BatchActionState(result = result))
             } else {
                 actions - batchId
             }
         }
+        if (
+            batchId !in visibleBatches.keys &&
+                mutableBatchReviews.value[batchId]?.checkingBatchSwitch != true
+        ) {
+            batchEntries.update { it - batchId }
+        }
+        if (result.clearedIds.isNotEmpty()) {
+            updateExistingBatchReview(batchId) {
+                val next = it.selectedIds - result.clearedIds
+                if (next == it.selectedIds) it else it.copy(selectedIds = next)
+            }
+        }
+        pruneBatchReviewSelections()
     }
 
     private fun finishWrite(id: String, allowPendingRefresh: Boolean = true) {
@@ -1256,6 +1714,7 @@ internal constructor(
                         ))
             }
         }
+        pruneBatchReviewSelections()
         if (drafts.takePending(id) && allowPendingRefresh) refresh(id)
     }
 
@@ -1343,6 +1802,8 @@ internal constructor(
 
     private fun put(id: String, entry: Entry) {
         mutable.update { it + (id to entry) }
+        pruneBatchReviewSelections()
+        reconcileDraftReview(id)
     }
 
     private fun report(error: ApiFailure) {

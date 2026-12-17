@@ -1,6 +1,6 @@
 {
   "name": "@okouai/db",
-  "version": "3.27.0",
+  "version": "3.31.5",
   "private": true,
   "type": "module",
   "exports": {
@@ -36,9 +36,9 @@
       "import": "./src/operations/banking-connect-session-replacement.ts",
       "types": "./src/operations/banking-connect-session-replacement.ts"
     },
-    "./operations/native-thread-binding": {
-      "import": "./src/operations/native-thread-binding.ts",
-      "types": "./src/operations/native-thread-binding.ts"
+    "./operations/chat-thread-mutation": {
+      "import": "./src/operations/chat-thread-mutation.ts",
+      "types": "./src/operations/chat-thread-mutation.ts"
     },
     "./operations/last-thread-run-meta": {
       "import": "./src/operations/last-thread-run-meta.ts",

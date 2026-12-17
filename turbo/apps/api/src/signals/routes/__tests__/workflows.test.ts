@@ -1288,11 +1288,7 @@ describe("workflows execution", () => {
         {
           runId: secondRunId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: `promote-${secondRunId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${secondExec.sandboxToken}` },
         [200],

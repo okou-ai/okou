@@ -41,9 +41,9 @@ public enum DesktopTelemetry {
           let url = URL(string: value)
         {
           let parts = url.path.split(separator: "/")
-          if parts.count >= 5, parts[0] == "api", parts[1] == "computer-use",
+          if parts.count == 5, parts[0] == "api", parts[1] == "computer-use",
             parts[2] == "hosts", UUID(uuidString: String(parts[3])) != nil,
-            ["heartbeat", "state", "commands/wait"].contains(parts.dropFirst(4).joined(separator: "/"))
+            parts[4] == "state"
           {
             return nil
           }
@@ -100,13 +100,13 @@ public enum DesktopTelemetry {
   }
 
   static func captureHostRequestEpisode(
-    request: HostRequestDiagnostics.Request, id: String, outcome: HostRequestDiagnostics.Outcome,
+    id: String, outcome: HostRequestDiagnostics.Outcome,
     reachedServer: Bool, level: SentryLevel = .info, context: [String: Any]
   ) {
     let event = Event(level: level)
-    let key = request == .heartbeat ? "heartbeat" : "hostRequest"
-    event.message = SentryMessage(formatted: "Desktop host \(request.label) \(outcome.rawValue)")
-    event.fingerprint = request == .heartbeat ? ["desktop-host-heartbeat"] : ["desktop-host-request", request.rawValue]
+    let key = "hostRequest"
+    event.message = SentryMessage(formatted: "Desktop host state synchronization \(outcome.rawValue)")
+    event.fingerprint = ["desktop-host-request", "state"]
     // "false" marks an episode whose failed attempts never got an HTTP response from the API.
     event.tags = [
       "\(key)Outcome": outcome.rawValue, "\(key)EpisodeId": id,
@@ -114,7 +114,7 @@ public enum DesktopTelemetry {
     ]
     var diagnostics = context
     diagnostics["method"] = "POST"
-    diagnostics["pathTemplate"] = "/api/computer-use/hosts/:hostId/\(request.rawValue)"
+    diagnostics["pathTemplate"] = "/api/computer-use/hosts/:hostId/state"
     event.context = [key: diagnostics]
     SentrySDK.capture(event: event)
   }

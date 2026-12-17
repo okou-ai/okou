@@ -1,3 +1,4 @@
+import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
@@ -15,7 +16,6 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import {
   computerReleases$,
-  hasComputerUpdate,
   updateComputer$,
 } from "../../signals/computer-updates.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -43,19 +43,24 @@ export function ComputerVersion({
   const { version, product, supportsRemoteUpdate } = software;
   const latest = releases.state === "hasData" ? releases.data[product] : null;
   const label = `v${version}`;
-  if (request.state === "loading") {
+  if (device.sharedWithMe || !latest || !hasComputerUpdate(version, latest)) {
+    return (
+      <span className="max-w-full truncate text-xs text-muted-foreground">
+        {label}
+      </span>
+    );
+  }
+  // An accepted update ends when the updated computer re-registers: its
+  // Ably notification reloads the directory and this row's version.
+  if (
+    request.state === "loading" ||
+    (request.state === "hasData" && request.data)
+  ) {
     return (
       <span role="status" className="text-xs text-muted-foreground">
         {t(($) => {
           return $.remoteDevices.updating;
         })}
-      </span>
-    );
-  }
-  if (device.sharedWithMe || !latest || !hasComputerUpdate(version, latest)) {
-    return (
-      <span className="max-w-full truncate text-xs text-muted-foreground">
-        {label}
       </span>
     );
   }
@@ -126,7 +131,7 @@ export function ComputerVersion({
                 render={<Button />}
                 onClick={() => {
                   detach(
-                    update(device.id, version, latest, signal),
+                    update(device.id, version, signal),
                     Reason.DomCallback,
                   );
                 }}

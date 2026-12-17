@@ -679,7 +679,48 @@ function mockGmailOAuthByCode(
   );
 }
 
-async function deniedFirstAndDeletedSecondGmail() {
+interface GmailAccountPolicy {
+  readonly connectionId: string;
+  readonly allowed: boolean;
+  readonly enabled: boolean;
+  readonly expiresAt: string | null;
+}
+
+function comparePolicyByConnectionId(
+  left: { readonly connectionId: string },
+  right: { readonly connectionId: string },
+): number {
+  if (left.connectionId < right.connectionId) {
+    return -1;
+  }
+  return left.connectionId > right.connectionId ? 1 : 0;
+}
+
+function expectAccountPoliciesByConnectionId(
+  actual: readonly GmailAccountPolicy[],
+  expected: readonly GmailAccountPolicy[],
+): void {
+  const expectedIds = new Set(
+    expected.map((policy) => {
+      return policy.connectionId;
+    }),
+  );
+  const actualIds = new Set(
+    actual.map((policy) => {
+      return policy.connectionId;
+    }),
+  );
+  expect(expectedIds.size).toBe(expected.length);
+  expect(actual).toHaveLength(expected.length);
+  expect(actualIds.size).toBe(expected.length);
+  expect([...actual].sort(comparePolicyByConnectionId)).toStrictEqual(
+    [...expected].sort(comparePolicyByConnectionId),
+  );
+}
+
+async function deniedFirstAndDeletedSecondGmail(
+  defaultPosition?: "first" | "second",
+) {
   configureGmailPubSub();
   const accountA = gmailAccount("first");
   const accountB = gmailAccount("second");
@@ -692,6 +733,28 @@ async function deniedFirstAndDeletedSecondGmail() {
     completeGmailOauth(firstAuthUrl, codeA),
     completeGmailOauth(secondAuthUrl, codeB),
   ]);
+  if (defaultPosition) {
+    const initialPolicies = await accept(
+      chatConnectorAccessApi.accountPolicies({
+        headers: admin.authenticate(),
+        query: GMAIL_TARGET,
+      }),
+      [200],
+    );
+    const targetDefaultId =
+      initialPolicies.body[defaultPosition === "first" ? 0 : 1]?.connectionId;
+    if (initialPolicies.body.length !== 2 || !targetDefaultId) {
+      throw new Error("Expected two initial Gmail account policies");
+    }
+    await accept(
+      accountsApi.setDefault({
+        headers: admin.authenticate(),
+        params: { connectionId: targetDefaultId },
+        body: { target: GMAIL_TARGET },
+      }),
+      [200],
+    );
+  }
   const [automation, accounts] = await Promise.all([
     accept(
       automationsApi.create({
@@ -1018,36 +1081,50 @@ describe("POST /api/webhooks/gmail", () => {
     });
   });
 
-  it("webhooks-gmail-016 (1/3) denies the first account while keeping the second enabled and leaves no allowed account after deleting the second", async () => {
-    const { admin, firstId, secondId, policiesAfterDeny } =
-      await deniedFirstAndDeletedSecondGmail();
+  it.each([
+    { position: "first" as const, expectedDefaultIndex: 0 },
+    { position: "second" as const, expectedDefaultIndex: 1 },
+  ])(
+    "webhooks-gmail-016 (1/3) denies the default account ($position in policy order) while keeping the second enabled and leaves no allowed account after deleting the second",
+    async ({ position, expectedDefaultIndex }) => {
+      const { admin, firstId, secondId, policiesAfterDeny } =
+        await deniedFirstAndDeletedSecondGmail(position);
 
-    expect(policiesAfterDeny).toStrictEqual([
-      {
-        connectionId: firstId,
-        allowed: false,
-        enabled: false,
-        expiresAt: null,
-      },
-      { connectionId: secondId, allowed: true, enabled: true, expiresAt: null },
-    ]);
+      expect(policiesAfterDeny[expectedDefaultIndex]?.connectionId).toBe(
+        firstId,
+      );
+      expectAccountPoliciesByConnectionId(policiesAfterDeny, [
+        {
+          connectionId: firstId,
+          allowed: false,
+          enabled: false,
+          expiresAt: null,
+        },
+        {
+          connectionId: secondId,
+          allowed: true,
+          enabled: true,
+          expiresAt: null,
+        },
+      ]);
 
-    const policiesAfterDelete = await accept(
-      chatConnectorAccessApi.accountPolicies({
-        headers: admin.authenticate(),
-        query: GMAIL_TARGET,
-      }),
-      [200],
-    );
-    expect(policiesAfterDelete.body).toStrictEqual([
-      {
-        connectionId: firstId,
-        allowed: false,
-        enabled: false,
-        expiresAt: null,
-      },
-    ]);
-  });
+      const policiesAfterDelete = await accept(
+        chatConnectorAccessApi.accountPolicies({
+          headers: admin.authenticate(),
+          query: GMAIL_TARGET,
+        }),
+        [200],
+      );
+      expect(policiesAfterDelete.body).toStrictEqual([
+        {
+          connectionId: firstId,
+          allowed: false,
+          enabled: false,
+          expiresAt: null,
+        },
+      ]);
+    },
+  );
 
   it("webhooks-gmail-016 (2/3) ignores Pub/Sub pushes for the denied Gmail account", async () => {
     const { firstEmail } = await deniedFirstAndDeletedSecondGmail();
@@ -1141,9 +1218,6 @@ describe("POST /api/webhooks/gmail", () => {
             runId,
             exitCode: 0,
             completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: `complete-${runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
               storageOutputs: [],
             },
           },

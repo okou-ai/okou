@@ -67,11 +67,7 @@ test(
       {
         runId: launched.runId,
         exitCode: 0,
-        completion: {
-          cliAgentType: execution.cliAgentType,
-          cliAgentSessionId: execution.piSessionId ?? `jwt-${launched.runId}`,
-          cliAgentSessionHistoryDisposition: "native_only",
-        },
+        completion: {},
       },
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],

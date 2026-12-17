@@ -207,17 +207,19 @@ function createBatchSaveCommand(
       if (groups.length) {
         const saved: PlatformUserPermissionGrant[] = [];
         for (const group of groups) {
-          saved.push(
-            ...(await set(
-              applyUserPermissionGrants$,
-              {
-                owner: descriptor.owner,
-                connectorSlug: group.connectorSlug,
-                grants: group.grants,
-              },
-              signal,
-            )),
+          const applied = await set(
+            applyUserPermissionGrants$,
+            {
+              owner: descriptor.owner,
+              connectorSlug: group.connectorSlug,
+              grants: group.grants,
+            },
+            signal,
           );
+          if (!applied) {
+            return false;
+          }
+          saved.push(...applied);
           if (descriptor.receipt && get(descriptor.receipt.status$)) {
             return true;
           }

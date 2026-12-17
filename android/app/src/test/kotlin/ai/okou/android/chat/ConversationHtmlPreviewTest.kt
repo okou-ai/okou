@@ -7,12 +7,14 @@ import android.util.AndroidRuntimeException
 import android.webkit.WebView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -24,13 +26,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -50,7 +58,50 @@ class ConversationHtmlPreviewTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun denseReplyDoesNotStartDuringScrollOrMountEveryBlockAtRest() {
+    fun readyCardCanResizeWhileOtherVisibleCardsAreStillWaitingToMount() {
+        val viewport = ConversationHtmlViewport(LazyListState()) { error("Unexpected startup") }
+        val dispatcher = StandardTestDispatcher()
+        val clock = BroadcastFrameClock()
+        val scope = CoroutineScope(dispatcher + clock)
+        var time = 0L
+        fun frame() {
+            dispatcher.scheduler.runCurrent()
+            time += 16_000_000L
+            clock.sendFrame(time)
+            dispatcher.scheduler.runCurrent()
+        }
+        try {
+            var mounts = 0
+            repeat(3) {
+                scope.launch {
+                    viewport.awaitMount()
+                    mounts++
+                }
+            }
+            frame()
+            assertEquals(1, mounts)
+
+            // The first document becomes drawable with two other mounts already waiting.
+            var resized = 0
+            repeat(2) {
+                scope.launch {
+                    viewport.awaitResize()
+                    resized++
+                }
+            }
+            frame()
+            assertEquals(1, resized)
+            assertEquals(2, mounts)
+            frame()
+            assertEquals(2, resized)
+            assertEquals(3, mounts)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun denseReplyStartsAsSoonAsScrollingStopsAndMountsOnlyTheVisibleBlock() {
         val list = LazyListState()
         val active = mutableStateOf(false)
         val stopped = CompletableDeferred<Unit>()
@@ -116,6 +167,85 @@ class ConversationHtmlPreviewTest {
     }
 
     @Test
+    fun briefPassCancelsLoadingButSustainedVisibilityMountsBeforeScrollEnds() {
+        val list = LazyListState()
+        var started = false
+        val viewport =
+            ConversationHtmlViewport(list) {
+                started = true
+                CompletableDeferred(true)
+            }
+        val enter = CompletableDeferred<Unit>()
+        val leave = CompletableDeferred<Unit>()
+        val returnToCard = CompletableDeferred<Unit>()
+        val stop = CompletableDeferred<Unit>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                LaunchedEffect(list) {
+                    list.scroll {
+                        enter.await()
+                        scrollBy(1000f)
+                        leave.await()
+                        scrollBy(-1000f)
+                        returnToCard.await()
+                        scrollBy(1000f)
+                        stop.await()
+                    }
+                }
+                CompositionLocalProvider(LocalHtmlViewport provides viewport) {
+                    LazyColumn(
+                        modifier =
+                            Modifier.width(260.dp).height(80.dp).layoutBounds(viewport.bounds),
+                        state = list,
+                    ) {
+                        item {
+                            Column {
+                                Spacer(Modifier.height(120.dp))
+                                ConversationHtmlPreview(
+                                    ConversationCodeSource(
+                                        "html-preview",
+                                        "<p>Card</p>",
+                                        closed = true,
+                                    ),
+                                    "reply",
+                                    null,
+                                    Modifier,
+                                ) {
+                                    error("Unexpected source fallback")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("conversation_html_placeholder").assertIsNotDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            enter.complete(Unit)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("conversation_html_placeholder").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(48)
+            leave.complete(Unit)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("conversation_html_placeholder").assertIsNotDisplayed()
+            compose.mainClock.advanceTimeBy(192)
+            compose.runOnIdle { assertFalse(started) }
+            returnToCard.complete(Unit)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("conversation_html_placeholder").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(192)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
+        compose.runOnIdle {
+            assertTrue(list.isScrollInProgress)
+            stop.complete(Unit)
+        }
+    }
+
+    @Test
     fun restoringHeightRequiresTheSameWidthAndContentAndStartupFailureShowsSource() {
         val initial = "<p>Original</p>"
         val source = mutableStateOf(initial)
@@ -158,6 +288,7 @@ class ConversationHtmlPreviewTest {
         compose.runOnIdle { source.value = "<p>Updated</p>" }
         slot.assertHeightIsEqualTo(96.dp)
         compose.runOnIdle { startup.complete(false) }
+        compose.waitUntilExactlyOneExists(hasText("<p>Updated</p>"), 5_000)
         compose.onNodeWithText("<p>Updated</p>").assertIsDisplayed()
         slot.assertDoesNotExist()
         compose.onNodeWithTag("conversation_html_preview").assertDoesNotExist()

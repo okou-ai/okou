@@ -130,8 +130,6 @@ Firewall and auth context
 - ``PUBLIC_DESTINATION_BODY_ADMISSION``: opaque count/byte reservation for a
   large body kept buffered for publicDestination authorization. Written before
   buffering; released on request failure/cancellation or terminal response/error.
-- ``EPHEMERAL_BODY_ADMISSION``: count/byte reservation for an open ephemeral
-  request. Selects contiguous native buffering and is released on response/error.
 - ``MANAGED_OPENROUTER_UPLOAD``: streamed policy/framing owner. Releases its
   parser at declared-length completion or failure and its final byte at true
   EOF. Native transport pending state releases independently of response life.
@@ -214,9 +212,9 @@ Connector usage and parser state
 --------------------------------
 - ``X_NDJSON_STATE``: ``dict`` owned by the X connector NDJSON parser. Written
   when a streaming X response parser is registered and read by X billing.
-- ``X_JSON_STATE``: ``dict`` owned by the X connector JSON parser. Written by
-  connector parser finalization before normal response billing, then read by X
-  billing instead of the capped stream-buffer fallback.
+- ``X_JSON_STATE``: ``dict`` published by X response parser finalization before
+  billing. Contains the JSON inspection result or an explicit inspection failure.
+  Without parser state, X billing treats response counts as unavailable.
 """
 
 from typing import Final
@@ -271,7 +269,6 @@ AUTH_URL_REWRITE: Final = "auth_url_rewrite"
 AUTH_BASE_FORWARD_ADMISSION: Final = "auth_base_forward_admission"
 AWS_SIGV4_BODY_ADMISSION: Final = "aws_sigv4_body_admission"
 PUBLIC_DESTINATION_BODY_ADMISSION: Final = "public_destination_body_admission"
-EPHEMERAL_BODY_ADMISSION: Final = "ephemeral_body_admission"
 # Owned by managed_openrouter and its streamed upload lifecycle.
 MANAGED_OPENROUTER_UPLOAD: Final = "managed_openrouter_upload"
 AWS_SIGV4_REQUEST_INSPECTION: Final = "aws_sigv4_request_inspection"

@@ -12,7 +12,6 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ConnectorPermissionInvalidation
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
@@ -22,6 +21,7 @@ import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
 import ai.okou.android.preferences.CachedMemberPreferences
@@ -997,6 +997,8 @@ class SessionModel(
                         onConnectorChanged = { slug, connectionId ->
                             entries.connectors?.invalidateExternalChange(slug, connectionId)
                         },
+                        recovery = recovery,
+                        composer = composer,
                     )
                 }
                 val opened =

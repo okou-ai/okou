@@ -1,3 +1,4 @@
+import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { isLegacyProactiveWorkflow } from "./proactive-workflow-definitions";
 import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
 import { revokeDeletedWorkflowAutomationInputs$ } from "./workflow-automation-queue-revocation.service";
@@ -28,10 +29,6 @@ import {
 import { githubInstallations } from "@okouai/db/schema/github-installation";
 import type { ZodType } from "zod";
 import { randomUUID } from "node:crypto";
-import {
-  chatThreadEventInsertPlan,
-  chatThreadServiceTierFromCodex,
-} from "./chat-thread-event.service";
 
 import {
   automationEventTypeSchema,
@@ -69,10 +66,7 @@ import {
 } from "@okouai/api-contracts/contracts/workflows";
 import { parseScheduledAtTime } from "@okouai/core/timezone";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import {
-  chatThreadEvents,
-  chatThreadEventSequences,
-} from "@okouai/db/schema/chat-thread-event";
+
 import { googleCalendarWatchStates } from "@okouai/db/schema/google-calendar-event";
 import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";
 import { orgMembersMetadata } from "@okouai/db/runtime/org-members-metadata";
@@ -163,7 +157,6 @@ import {
   loadWorkflowUserAutomationThreadId$,
   workflowUserAutomationThreadOwnerCondition,
   preparedWorkflowThreadValues,
-  workflowThreadInsertFromBindingSql,
   prepareWorkflowUserAutomationThread$,
 } from "./workflow-user-automation-thread.service";
 import {
@@ -1364,36 +1357,19 @@ function eventAutomationRowValues(args: {
 
 function workflowThreadCreationCtes(
   db: Db,
-  owner: {
-    readonly orgId: string;
-    readonly userId: string;
-  },
   values: ReturnType<typeof preparedWorkflowThreadValues>,
 ) {
-  const thread = db
-    .$with("inserted_thread", { id: chatThreads.id })
-    .as(workflowThreadInsertFromBindingSql(values, values.id));
-  const event = chatThreadEventInsertPlan(
-    {
-      ...owner,
-      kind: "created" as const,
-      chatThreadId: values.id,
-      title: values.title,
-      selectedModel: values.selectedModel,
-      hidden: values.hidden,
-      modelSettings: values.modelSettings,
-      serviceTier: chatThreadServiceTierFromCodex(values.codexServiceTier),
-      createdAt: values.createdAt,
-    },
-    { gate: sql`EXISTS (SELECT 1 FROM inserted_thread)` },
-  );
-  const reserved = db
-    .$with("reserved", { lastSeqId: chatThreadEventSequences.lastSeqId })
-    .as(event.reservation);
-  const createdEvent = db
-    .$with("inserted_thread_event", { id: chatThreadEvents.id })
-    .as(event.insertion);
-  return { thread, reserved, createdEvent };
+  const mutation = chatThreadMutation({
+    kind: "insert",
+    name: "inserted_thread",
+    values,
+    eventName: "inserted_thread_event",
+    source: sql`FROM accepted_binding WHERE accepted_binding.chat_thread_id = ${values.id}::uuid`,
+    events: [{ kind: "created", hidden: values.hidden }],
+  });
+  return mutation.clauses.map(({ name, statement }) => {
+    return db.$with(name, {}).as(statement);
+  });
 }
 
 type InsertEventAutomationResult =
@@ -1473,11 +1449,7 @@ async function insertEventAutomationRowWithThread(
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
       }),
   );
-  const { thread, reserved, createdEvent } = workflowThreadCreationCtes(
-    db,
-    owner,
-    values,
-  );
+  const threadWrites = workflowThreadCreationCtes(db, values);
   const automation = db.$with("inserted_event_automation").as(
     db
       .insert(workflowAutomations)
@@ -1506,7 +1478,7 @@ async function insertEventAutomationRowWithThread(
       }),
   );
   const [row] = await db
-    .with(binding, thread, reserved, createdEvent, automation)
+    .with(binding, ...threadWrites, automation)
     .select()
     .from(automation);
   return row;
@@ -1874,11 +1846,7 @@ const commitWebhookEventAutomation$ = command(
         })
         .returning({ chatThreadId: bindingTable.chatThreadId }),
     );
-    const { thread, reserved, createdEvent } = workflowThreadCreationCtes(
-      db,
-      { orgId: args.input.orgId, userId: args.input.member.userId },
-      values,
-    );
+    const threadWrites = workflowThreadCreationCtes(db, values);
     const automation = db
       .$with("inserted_webhook_automation", observedAutomationColumns())
       .as(webhookAutomationPublicationSql(args));
@@ -1930,9 +1898,7 @@ const commitWebhookEventAutomation$ = command(
         plan.missingEntitlementOrg,
         plan.workflow,
         binding,
-        thread,
-        reserved,
-        createdEvent,
+        ...threadWrites,
         automation,
         signed,
       )

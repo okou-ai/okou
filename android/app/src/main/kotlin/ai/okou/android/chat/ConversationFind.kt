@@ -8,20 +8,20 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
 import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.OkouSegmentedItem
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.DirectoryOpeningRow
-import ai.okou.android.workspaceSearchFocusOutline
-import ai.okou.android.workspaceSegmentedListItemColors
-import ai.okou.android.workspaceSegmentedRowPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,9 +35,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +47,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
@@ -61,7 +58,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -850,13 +846,11 @@ private fun FindLoadingRows() {
     val label = stringResource(R.string.history_loading)
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().semantics { contentDescription = label }) {
         repeat(4) { index ->
-            val position = SegmentedRowPosition(index, 4)
-            SegmentedListItem(
-                shapes = ListItemDefaults.segmentedShapes(position.index, position.count),
-                colors = workspaceSegmentedListItemColors(),
-                modifier = Modifier.fillMaxWidth().workspaceSegmentedRowPadding(position, 8.dp),
+            OkouSegmentedItem(
+                position = SegmentedRowPosition(index, 4),
+                topOffset = 8.dp,
             ) {
-                ChatSkeletonBlock(Modifier.fillMaxWidth(.65f).height(16.dp))
+                OkouSkeletonBlock(Modifier.fillMaxWidth(.65f).height(16.dp))
             }
         }
     }
@@ -872,18 +866,10 @@ private fun FindResultRow(
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val shapes = ListItemDefaults.segmentedShapes(position.index, position.count)
-    SegmentedListItem(
+    OkouSegmentedItem(
+        position = position,
         onClick = onClick,
-        shapes = shapes,
-        colors = workspaceSegmentedListItemColors(),
-        modifier =
-            Modifier.fillMaxWidth()
-                .workspaceSegmentedRowPadding(position)
-                .then(modifier)
-                .focusProperties { canFocus = true }
-                .workspaceSearchFocusOutline(shapes.focusedShape)
-                .semantics { role = Role.Button },
+        modifier = modifier,
         trailingContent =
             if (inlineTime && timestamp != null) ({ FindTimestamp(timestamp) }) else null,
         supportingContent =
@@ -908,7 +894,7 @@ private fun FindResultRow(
             } else {
                 stringResource(
                     if (result.role == HistoryRole.User) R.string.conversation_find_you
-                    else R.string.app_name,
+                    else UiR.string.app_name,
                 )
             }
         Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)

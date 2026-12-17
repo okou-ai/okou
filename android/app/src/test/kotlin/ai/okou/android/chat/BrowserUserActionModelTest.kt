@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlI
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
 import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
 import ai.okou.android.jsonResponse
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CountDownLatch
@@ -529,6 +530,154 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
             } finally {
                 release.countDown()
             }
+        }
+    }
+
+    @Test
+    fun settledStatesSkipResyncAndReactivationReads() = runTest {
+        for (state in listOf(ActionState.STALE, ActionState.UNCERTAIN)) {
+            withModel(initialState = state) { api, model, changes ->
+                val readsAfterInit = api.requests.count { it.method == "GET" }
+                changes.emit(ChatChanges(resync = true))
+                model.deactivate(request)
+                model.activate(request)
+                val entry = model.settled { it.action?.state == state }
+                assertTrue(entry.isSettled)
+                assertEquals(readsAfterInit, api.requests.count { it.method == "GET" })
+            }
+        }
+        val history = MutableStateFlow(ConversationUiState())
+        withModel(initialState = ActionState.SUCCEEDED, history = history) { api, model, changes ->
+            history.value =
+                historyWithInput(
+                    request.threadId,
+                    api.response.callbackIds.success.clientEventId,
+                    FollowupDelivery.Sent,
+                )
+            val settled = model.settled { it.followup == FollowupState.Sent }
+            assertTrue(settled.isSettled)
+            val readsBefore = api.requests.count { it.method == "GET" }
+            changes.emit(ChatChanges(resync = true))
+            model.deactivate(request)
+            model.activate(request)
+            assertEquals(FollowupState.Sent, model.currentEntry(request)?.followup)
+            assertEquals(readsBefore, api.requests.count { it.method == "GET" })
+        }
+    }
+
+    @Test
+    fun editorTextInputsFlushOnPreflightAndSubmitReconcileUnchangedAndClearOnClose() = runTest {
+        withModel { api, model, _ ->
+            val nameField =
+                browserInputField("name", FieldKind.TEXT, InputType.TEXT, label = "Name")
+            val secretField =
+                browserInputField(
+                    "password",
+                    FieldKind.PASSWORD,
+                    InputType.PASSWORD,
+                    label = "Password",
+                )
+            api.response = browserInputResponse(fields = listOf(nameField, secretField))
+            model.open(request)
+            val opened = model.settled { it.editor?.form != null }
+            val openedEditor = checkNotNull(opened.editor)
+            val nameInput = checkNotNull(openedEditor.textInputs["name"])
+            val secretInput = checkNotNull(openedEditor.textInputs["password"])
+
+            nameInput.input.setTextAndPlaceCursorAtEnd("Ada")
+            secretInput.input.setTextAndPlaceCursorAtEnd("s3cr3t")
+
+            // Preflight drops password field while keeping unchanged name field intact.
+            api.response = browserInputResponse(fields = listOf(nameField))
+            model.preflight(request)
+            val reconciled = model.settled { it.editor?.form?.action?.fields?.size == 1 }
+            assertEquals(
+                BrowserFieldEdit.Text("Ada"),
+                reconciled.editor?.form?.edits?.get("name"),
+            )
+            assertSame(nameInput, reconciled.editor?.textInputs?.get("name"))
+            assertEquals("", secretInput.input.text.toString())
+
+            // Direct TextFieldState edit flushes on submit() without calling model.edit().
+            nameInput.input.setTextAndPlaceCursorAtEnd("Ada Lovelace")
+            api.apply = {
+                api.response = api.response.copy(state = ActionState.SUCCEEDED)
+                jsonResponse(kotlinx.serialization.json.Json.encodeToString(api.response))
+            }
+            model.submit(request)
+            model.settled { it.followup == FollowupState.Sent }
+            val appliedBody =
+                api.requests.single { it.path.orEmpty().endsWith("/apply") }.body.readUtf8()
+            assertTrue(appliedBody.contains(""""value":"Ada Lovelace""""))
+            assertEquals("", nameInput.input.text.toString())
+        }
+
+        // closeEditor() clears sensitive text from model-owned TextFieldState immediately.
+        withModel { _, model, _ ->
+            model.open(request)
+            val opened = model.settled { it.editor?.form != null }
+            val secretInput = checkNotNull(opened.editor?.textInputs?.get("password"))
+            secretInput.input.setTextAndPlaceCursorAtEnd("top-secret")
+            model.closeEditor(request)
+            assertNull(model.currentEntry(request)?.editor)
+            assertEquals("", secretInput.input.text.toString())
+        }
+    }
+
+    @Test
+    fun invalidSubmitRecordsInvalidFieldsAndValidationAttemptAndPreflightClearsThem() = runTest {
+        withModel { api, model, _ ->
+            val passwordField =
+                browserInputField(
+                    "password",
+                    FieldKind.PASSWORD,
+                    InputType.PASSWORD,
+                    label = "Password",
+                )
+            val nameField =
+                browserInputField("name", FieldKind.TEXT, InputType.TEXT, label = "Name")
+            api.response = browserInputResponse(fields = listOf(passwordField))
+            model.open(request)
+            val opened = model.settled { it.editor?.form != null }
+            assertEquals(emptySet<String>(), opened.editor?.invalidFields)
+            assertEquals(0, opened.editor?.validationAttempt)
+
+            model.submit(request)
+            val firstInvalid = checkNotNull(model.currentEntry(request)?.editor)
+            assertEquals(setOf("password"), firstInvalid.invalidFields)
+            assertEquals(1, firstInvalid.validationAttempt)
+            assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
+
+            model.submit(request)
+            val secondInvalid = checkNotNull(model.currentEntry(request)?.editor)
+            assertEquals(setOf("password"), secondInvalid.invalidFields)
+            assertEquals(2, secondInvalid.validationAttempt)
+
+            // Preflight with unchanged fields clears invalidFields while preserving attempt count.
+            model.preflight(request)
+            val refreshedSame = model.settled { it.editor?.invalidFields?.isEmpty() == true }
+            assertEquals(2, refreshedSame.editor?.validationAttempt)
+
+            // Preflight with replaced fields resets validationAttempt back to 0.
+            api.response = browserInputResponse(fields = listOf(nameField))
+            model.preflight(request)
+            val refreshedChanged = model.settled {
+                it.editor?.form?.action?.fields?.single()?.key == "name"
+            }
+            assertEquals(emptySet<String>(), refreshedChanged.editor?.invalidFields)
+            assertEquals(0, refreshedChanged.editor?.validationAttempt)
+
+            // Valid submit clears invalidFields and completes.
+            model.submit(request)
+            assertEquals(setOf("name"), model.currentEntry(request)?.editor?.invalidFields)
+            model.edit(request, "name", BrowserFieldEdit.Text("Ada"))
+            api.apply = {
+                api.response = api.response.copy(state = ActionState.SUCCEEDED)
+                jsonResponse(kotlinx.serialization.json.Json.encodeToString(api.response))
+            }
+            model.submit(request)
+            model.settled { it.followup == FollowupState.Sent }
+            assertNull(model.currentEntry(request)?.editor)
         }
     }
 }

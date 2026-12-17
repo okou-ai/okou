@@ -3,7 +3,10 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -199,5 +202,46 @@ class ChatActionContinuationTest {
         assertTrue(FollowupState.Failed.canSend)
         assertFalse(FollowupState.Sending.canSend)
         assertFalse(FollowupState.Sent.canSend)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun observeEntryIsolatesSiblingUpdatesAndReconcilesHistory() = runTest {
+        val state = MutableStateFlow<Map<String, FollowupState>>(emptyMap())
+        val emissions = mutableListOf<FollowupState>()
+        val plain = state.observeEntry("first", FollowupState.Idle)
+        val plainJob = backgroundScope.launch { plain.collect { emissions += it } }
+        runCurrent()
+        assertEquals(listOf(FollowupState.Idle), emissions)
+
+        state.value = mapOf("second" to FollowupState.Sending)
+        runCurrent()
+        assertEquals(listOf(FollowupState.Idle), emissions)
+
+        state.value = mapOf("first" to FollowupState.Sent, "second" to FollowupState.Failed)
+        runCurrent()
+        assertEquals(listOf(FollowupState.Idle, FollowupState.Sent), emissions)
+        plainJob.cancel()
+
+        val history = MutableStateFlow(ConversationUiState())
+        val reconciled = mutableListOf<FollowupState>()
+        val actionId = "11111111-1111-4111-8111-111111111111"
+        val withHistory =
+            state.observeEntry("first", FollowupState.Idle, history) { entry, snapshot ->
+                entry.reconcile(snapshot?.transcript?.inputReceipts?.get(actionId))
+            }
+        val reconciledJob = backgroundScope.launch { withHistory.collect { reconciled += it } }
+        runCurrent()
+        assertEquals(listOf(FollowupState.Sent), reconciled)
+
+        state.value = state.value + ("second" to FollowupState.Sent)
+        history.value = historyWithInput(thread, "other-event", FollowupDelivery.Rejected)
+        runCurrent()
+        assertEquals(listOf(FollowupState.Sent), reconciled)
+
+        history.value = historyWithInput(thread, actionId, FollowupDelivery.Revoked)
+        runCurrent()
+        assertEquals(listOf(FollowupState.Sent, FollowupState.Revoked), reconciled)
+        reconciledJob.cancel()
     }
 }

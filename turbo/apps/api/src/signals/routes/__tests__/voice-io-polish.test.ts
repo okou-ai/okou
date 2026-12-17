@@ -7,11 +7,10 @@ import { server } from "../../../mocks/server";
 import { voiceIoPolishRoutes } from "../voice-io-polish";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequestSchema,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequestSchema,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -40,16 +39,15 @@ function signIn(actor: ApiTestUser) {
   return api();
 }
 
-/** Serve each Google response in order and record the native requests. */
-function googleReplies(...replies: (() => Response)[]) {
-  mockGoogleText();
+/** Serve each OpenRouter response in order and record the requests. */
+function routerReplies(...replies: (() => Response)[]) {
   const requests: { url: string; body: unknown }[] = [];
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
+    http.post(OPENROUTER_URL, async ({ request }) => {
       requests.push({ url: request.url, body: await request.json() });
       const reply = replies[requests.length - 1];
       if (!reply) {
-        throw new Error("Unexpected Google generation request");
+        throw new Error("Unexpected OpenRouter generation request");
       }
       return reply();
     }),
@@ -64,23 +62,19 @@ const segments = Object.freeze([
 
 function expectMergedRequest(requests: { url: string; body: unknown }[]) {
   expect(requests).toHaveLength(1);
-  const sent = vertexTextRequestSchema.parse(requests[0]?.body);
-  expect(sent.contents).toStrictEqual([
-    { role: "user", parts: [{ text: JSON.stringify({ segments }) }] },
-  ]);
-  expect(sent.generationConfig.temperature).toBe(0);
-  expect(sent.generationConfig.thinkingConfig.thinkingLevel).toBe("MINIMAL");
-  expect(sent.generationConfig.maxOutputTokens).toBe(
-    segments.join("").length + 4096,
+  const sent = openRouterTextRequestSchema.parse(requests[0]?.body);
+  expect(sent.model).toBe("google/gemini-3.1-flash-lite");
+  expect(sent.messages[1]).toStrictEqual({
+    role: "user",
+    content: JSON.stringify({ segments }),
+  });
+  expect(sent.temperature).toBe(0);
+  expect(sent.reasoning.effort).toBe("minimal");
+  expect(sent.max_tokens).toBe(segments.join("").length + 4096);
+  expect(sent.response_format?.type).toBeUndefined();
+  expect(sent.messages[0]?.content).toContain(
+    "Include every segment, not just the last one.",
   );
-  expect(sent.generationConfig.responseMimeType).toBeUndefined();
-  expect(
-    sent.systemInstruction.parts
-      .map((part) => {
-        return part.text;
-      })
-      .join("\n"),
-  ).toContain("Include every segment, not just the last one.");
 }
 
 describe("POST /api/voice-io/polish/segments", () => {
@@ -111,8 +105,8 @@ describe("POST /api/voice-io/polish/segments", () => {
 
   it("voice-io-polish-007 rejects a candidate blocked for safety", async () => {
     const admin = await onboardedAdmin();
-    googleReplies(() => {
-      return vertexTextResponse("", "SAFETY");
+    routerReplies(() => {
+      return openRouterTextResponse("", "content_filter");
     });
 
     const response = await accept(
@@ -129,7 +123,6 @@ describe("POST /api/voice-io/polish/segments", () => {
   it("voice-io-polish-010 rejects incomplete polish without exposing provider detail", async () => {
     const admin = await onboardedAdmin();
     const detail = "private provider detail";
-    const retryAfter = { "Retry-After": "20" };
     const replies = [
       () => {
         return HttpResponse.json(
@@ -140,54 +133,32 @@ describe("POST /api/voice-io/polish/segments", () => {
               status: "INVALID_ARGUMENT",
             },
           },
-          { status: 400, headers: retryAfter },
+          { status: 400 },
         );
       },
       () => {
-        return HttpResponse.json(
-          { error: { code: 500, message: detail, status: "INTERNAL" } },
-          { headers: retryAfter },
-        );
+        return HttpResponse.json({
+          error: { code: 500, message: detail, status: "INTERNAL" },
+        });
       },
       () => {
-        return HttpResponse.json(
-          {
-            promptFeedback: {
-              blockReason: "SAFETY",
-              blockReasonMessage: detail,
+        return HttpResponse.json({
+          choices: [
+            {
+              finish_reason: "content_filter",
+              message: { content: null, refusal: detail },
             },
-          },
-          { headers: retryAfter },
-        );
+          ],
+        });
       },
       () => {
-        return HttpResponse.json(
-          {
-            candidates: [
-              {
-                finishReason: "MAX_TOKENS",
-                content: { role: "model", parts: [{ text: detail }] },
-              },
-            ],
-          },
-          { headers: retryAfter },
-        );
+        return openRouterTextResponse(detail, "length");
       },
       () => {
-        return HttpResponse.json(
-          {
-            candidates: [
-              {
-                finishReason: "STOP",
-                content: { role: "model", parts: [{ text: "  \n " }] },
-              },
-            ],
-          },
-          { headers: retryAfter },
-        );
+        return openRouterTextResponse("  ");
       },
     ];
-    googleReplies(...replies);
+    routerReplies(...replies);
     const client = signIn(admin);
 
     for (const _reply of replies) {
@@ -204,14 +175,13 @@ describe("POST /api/voice-io/polish/segments", () => {
           message: "Voice draft cleanup failed to produce a usable response",
         },
       });
-      expect(JSON.stringify(response.body)).not.toContain(detail);
     }
   });
 
   it("voice-io-polish-011 merges ordered segments for a Clerk session without answering them", async () => {
     const admin = await onboardedAdmin();
-    const requests = googleReplies(() => {
-      return vertexTextResponse("Ship the release on Monday.");
+    const requests = routerReplies(() => {
+      return openRouterTextResponse("Ship the release on Monday.");
     });
 
     const response = await accept(

@@ -1,10 +1,16 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import * as tar from "tar";
 
-import { isWebsiteRelease, listFiles, readJson, sha256 } from "./shared.mjs";
+import {
+  isPresentationLiteRelease,
+  isWebsiteRelease,
+  listFiles,
+  readJson,
+  sha256,
+} from "./shared.mjs";
 
 export function registryArchiveDescriptor(archive) {
   const digest = sha256(archive);
@@ -16,17 +22,43 @@ export function registryArchiveDescriptor(archive) {
   };
 }
 
-export async function createArchive(sourceDir, slug, archivePath) {
-  await tar.create(
-    {
-      cwd: sourceDir,
-      file: archivePath,
-      gzip: true,
-      noMtime: true,
-      portable: true,
-    },
-    [slug],
+export async function createArchive(
+  sourceDir,
+  slug,
+  archivePath,
+  templateDir = path.join(sourceDir, slug),
+) {
+  if (path.resolve(templateDir) === path.resolve(sourceDir, slug)) {
+    await tar.create(
+      {
+        cwd: sourceDir,
+        file: archivePath,
+        gzip: true,
+        noMtime: true,
+        portable: true,
+      },
+      [slug],
+    );
+    return;
+  }
+  const stageRoot = await mkdtemp(
+    path.join(tmpdir(), `presentation-${slug}-stage-`),
   );
+  try {
+    await cp(templateDir, path.join(stageRoot, slug), { recursive: true });
+    await tar.create(
+      {
+        cwd: stageRoot,
+        file: archivePath,
+        gzip: true,
+        noMtime: true,
+        portable: true,
+      },
+      [slug],
+    );
+  } finally {
+    await rm(stageRoot, { recursive: true, force: true });
+  }
 }
 
 export async function withExtractedArchive(archivePath, prefix, operation) {
@@ -48,6 +80,9 @@ function nativePaletteManifest(release) {
 function requiredTemplateFiles(release) {
   if (isWebsiteRelease(release)) {
     return ["SKILL.md", "template.json", "design-system.md"];
+  }
+  if (isPresentationLiteRelease(release)) {
+    return ["SKILL.md", "template.html", "build.py", "chalk.py", "qa.mjs"];
   }
   if (release.resourceId.startsWith("template:pptx-")) {
     return [
@@ -128,6 +163,10 @@ export async function inspectTemplateDirectory(templateDir, release, label) {
         `${release.slug} ${label}: template.json must be a JSON object`,
       );
     }
+    return { skillBytes: skill.length, colorSystemCount: 0 };
+  }
+
+  if (isPresentationLiteRelease(release)) {
     return { skillBytes: skill.length, colorSystemCount: 0 };
   }
 

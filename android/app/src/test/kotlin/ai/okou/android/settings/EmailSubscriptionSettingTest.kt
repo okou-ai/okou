@@ -2,12 +2,12 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.EmailSubscription
 import ai.okou.android.api.generated.EmailSubscriptionDeliveryStatus
 import ai.okou.android.api.generated.EmailSubscriptionUpdate
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.feature.settings.R as SettingsR
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -63,11 +63,12 @@ class EmailSubscriptionSettingTest {
     fun initialReadKeepsTheDescriptionInPlaceAtLargeFont() {
         openSheet()
         compose.mainClock.advanceTimeBy(300)
-        val loading = compose.onNodeWithContentDescription(text(R.string.settings_email_refreshing))
-        val description = compose.onNodeWithText(text(R.string.settings_email_scope))
+        val loading =
+            compose.onNodeWithContentDescription(text(SettingsR.string.settings_email_refreshing))
+        val description = compose.onNodeWithText(text(SettingsR.string.settings_email_scope))
         val before = description.assertIsDisplayed().getUnclippedBoundsInRoot()
         val placeholder = loading.assertIsDisplayed().getUnclippedBoundsInRoot()
-        compose.onNodeWithText(text(R.string.settings_email_receive)).assertDoesNotExist()
+        compose.onNodeWithText(text(SettingsR.string.settings_email_receive)).assertDoesNotExist()
 
         compose.runOnIdle { read.complete(Unit) }
 
@@ -85,7 +86,7 @@ class EmailSubscriptionSettingTest {
         val bar = compose.onNodeWithTag("compact-panel-top-app-bar").getUnclippedBoundsInRoot()
         val description =
             compose
-                .onNodeWithText(text(R.string.settings_email_scope))
+                .onNodeWithText(text(SettingsR.string.settings_email_scope))
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
         val toggle = switch().assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -100,7 +101,7 @@ class EmailSubscriptionSettingTest {
         openSheet()
         val row = switch().assertIsOff().assertIsEnabled()
         val before = row.getUnclippedBoundsInRoot()
-        val failed = compose.onNodeWithText(text(R.string.settings_email_save_failed))
+        val failed = compose.onNodeWithText(text(SettingsR.string.settings_email_save_failed))
         failed.assertDoesNotExist()
 
         row.performClick().assertIsOn().assertIsEnabled()
@@ -145,7 +146,9 @@ class EmailSubscriptionSettingTest {
 
         compose.runOnIdle { secondWrite.complete(Unit) }
         row.assertIsOff().assertIsEnabled()
-        compose.onNodeWithText(text(R.string.settings_email_save_failed)).assertDoesNotExist()
+        compose
+            .onNodeWithText(text(SettingsR.string.settings_email_save_failed))
+            .assertDoesNotExist()
         assertTrue(notices.isEmpty())
     }
 
@@ -154,7 +157,7 @@ class EmailSubscriptionSettingTest {
         read.complete(Unit)
         openSheet()
         val row = switch().assertIsOff().assertIsEnabled()
-        val failed = compose.onNodeWithText(text(R.string.settings_email_save_failed))
+        val failed = compose.onNodeWithText(text(SettingsR.string.settings_email_save_failed))
 
         row.performClick().assertIsOn().assertIsEnabled()
         compose
@@ -165,7 +168,7 @@ class EmailSubscriptionSettingTest {
         compose.runOnIdle { write.complete(Unit) }
         assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
 
-        compose.onNodeWithText(text(R.string.settings_email_updates)).performClick()
+        compose.onNodeWithText(text(SettingsR.string.settings_email_updates)).performClick()
         switch().assertIsOff().assertIsEnabled()
         failed.assertDoesNotExist()
     }
@@ -206,11 +209,11 @@ class EmailSubscriptionSettingTest {
                 notice = notices::add,
             )
         compose.setContent { OkouTheme(dark = false) { EmailSubscriptionSetting(model) {} } }
-        compose.onNodeWithText(text(R.string.settings_email_updates)).performClick()
+        compose.onNodeWithText(text(SettingsR.string.settings_email_updates)).performClick()
     }
 
     private fun text(id: Int) = compose.activity.getString(id)
 
     private fun switch() =
-        compose.onNode(hasText(text(R.string.settings_email_receive)) and isToggleable())
+        compose.onNode(hasText(text(SettingsR.string.settings_email_receive)) and isToggleable())
 }

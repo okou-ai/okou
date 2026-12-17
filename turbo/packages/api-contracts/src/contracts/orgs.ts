@@ -7,6 +7,7 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { computerAccessDurationSchema } from "../validators/computer-access";
 import { orgRoleSchema } from "./org-members";
 
 /**
@@ -35,6 +36,7 @@ export const orgResponseSchema = object({
   }).optional(),
   // Omitted when this organization cannot manage reverification.
   requireReverification: boolean().optional(),
+  computerAccessLimit: computerAccessDurationSchema.optional(),
   role: orgRoleSchema.optional(),
   createdBy: string().optional(),
 });

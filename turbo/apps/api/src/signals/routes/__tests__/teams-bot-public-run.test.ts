@@ -48,11 +48,10 @@ import {
   expectIntegrationInputPreview,
 } from "./helpers/integration-input-assets";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
@@ -140,11 +139,7 @@ async function complete(execution: RunnerExecutionInput) {
     {
       runId: execution.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: "claude-code",
-        cliAgentSessionId: `teams-native-${execution.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
@@ -833,10 +828,9 @@ test(
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const inbox = teamsInbox();
-    mockGoogleText();
     server.use(
-      http.post(VERTEX_TEXT_URL, () => {
-        return vertexTextResponse("Release document review");
+      http.post(OPENROUTER_URL, () => {
+        return openRouterTextResponse("Release document review");
       }),
     );
     const fixture = await inbox.entitled(false);
@@ -1385,10 +1379,9 @@ test(
     const installation = inbox.installation;
     const task = "Review the release sign-off";
     const titleInputs: string[] = [];
-    mockGoogleText();
     server.use(
-      http.post(VERTEX_TEXT_URL, async ({ request }) => {
-        const input = vertexTextRequest(await request.json(), request.url);
+      http.post(OPENROUTER_URL, async ({ request }) => {
+        const input = openRouterTextRequest(await request.json());
         titleInputs.push(
           input.messages
             .filter(({ role }) => {
@@ -1399,7 +1392,7 @@ test(
             })
             .join("\n"),
         );
-        return vertexTextResponse("Release sign-off");
+        return openRouterTextResponse("Release sign-off");
       }),
     );
     const execution = await fixture.receive(
@@ -1588,10 +1581,7 @@ test(
       "claude-opus-5-5",
     );
     expect(followup.runId).not.toBe(initial.runId);
-    expect(followup.nativeContinuation).toMatchObject({
-      sessionId: null,
-      generationRunId: null,
-    });
+    expect(followup.continueSession).toBeFalsy();
     await complete(followup);
   },
 );
@@ -1641,10 +1631,7 @@ test(
     expect(second.runId).not.toBe(first.runId);
     expect(threadOf(second)).toBe(threadOf(first));
     expect(second.prompt).toContain(prompt);
-    expect(second.nativeContinuation).toMatchObject({
-      sessionId: null,
-      generationRunId: null,
-    });
+    expect(second.continueSession).toBeTruthy();
     await complete(second);
   },
 );

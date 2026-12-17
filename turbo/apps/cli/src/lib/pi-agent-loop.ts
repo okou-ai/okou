@@ -1,5 +1,4 @@
-import { mkdir, open, readFile, readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 
 import {
   CANONICAL_PI_SESSION_DIR,
@@ -8,7 +7,6 @@ import {
   piModelConfigSchema,
   type PiLaunchPayload,
 } from "@okouai/api-contracts/contracts/runners";
-import { createPiSessionJsonl } from "@okouai/pi-agent-runtime/api";
 import {
   materializePiAgentModelConfig,
   runPiOfficialRpcMode,
@@ -48,6 +46,7 @@ export function recordPiPreparationTiming(
 
 export interface PiSandboxAgentConfig {
   readonly runId: string;
+  readonly continueSession?: boolean;
   readonly sessionId: string;
   readonly launchPayload: PiLaunchPayload;
   readonly model: PiAgentModelConfig;
@@ -90,80 +89,6 @@ async function readLaunchPayload(
   }
 }
 
-function isPiSessionFileName(name: string, sessionId: string): boolean {
-  if (!name.endsWith(".jsonl")) {
-    return false;
-  }
-  const stem = name.slice(0, -".jsonl".length);
-  return (
-    stem === sessionId ||
-    stem.endsWith(`-${sessionId}`) ||
-    stem.endsWith(`_${sessionId}`)
-  );
-}
-
-/**
- * Open the run's Pi session file, creating a fresh one on the first turn.
- *
- * The Runner restores a resumed session from the execution context's
- * `resumeSession` (inline `sessionHistory` or blob `historyRef`) as
- * `restored-<sessionId>.jsonl`; a reused sandbox keeps the file its previous
- * run appended to. The most recently modified file for the session wins.
- */
-async function resolvePiSessionFile(args: {
-  readonly sessionDir: string;
-  readonly sessionId: string;
-  readonly cwd: string;
-}): Promise<string> {
-  const finish = startPiCliObservation("cli_session_file");
-  let outcome: "success" | "error" = "error";
-  try {
-    const names = await readdir(args.sessionDir).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") {
-          return [];
-        }
-        throw error;
-      },
-    );
-    let latest: { readonly path: string; readonly modifiedAt: number } | null =
-      null;
-    for (const name of names) {
-      if (!isPiSessionFileName(name, args.sessionId)) {
-        continue;
-      }
-      const path = join(args.sessionDir, name);
-      const { mtimeMs } = await stat(path);
-      if (latest === null || mtimeMs > latest.modifiedAt) {
-        latest = { path, modifiedAt: mtimeMs };
-      }
-    }
-    if (latest !== null) {
-      outcome = "success";
-      return latest.path;
-    }
-    const sessionFile = join(args.sessionDir, `${args.sessionId}.jsonl`);
-    await mkdir(args.sessionDir, { recursive: true });
-    const file = await open(sessionFile, "wx", 0o600);
-    try {
-      await file.writeFile(
-        createPiSessionJsonl({
-          cwd: args.cwd,
-          sessionId: args.sessionId,
-          timestamp: new Date().toISOString(),
-        }),
-        "utf8",
-      );
-    } finally {
-      await file.close();
-    }
-    outcome = "success";
-    return sessionFile;
-  } finally {
-    finish(outcome);
-  }
-}
-
 /**
  * Resolve immutable Pi runtime inputs injected by guest-agent.
  *
@@ -188,6 +113,7 @@ export async function piSandboxAgentConfigFromEnv(
     });
     const config = {
       runId,
+      continueSession: env.OKOU_PI_CONTINUE === "true",
       sessionId: requiredEnv(env, PI_SESSION_ID_ENV),
       launchPayload: await readLaunchPayload(env),
       ...(env.OKOU_SANDBOX_NODE === "1" ? { liveContext: true } : {}),
@@ -247,11 +173,6 @@ export async function runPiSandboxAgentLoop(args: {
 }): Promise<void> {
   const sessionDir = args.sessionDir ?? CANONICAL_PI_SESSION_DIR;
   const cwd = process.cwd();
-  const sessionFile = await resolvePiSessionFile({
-    sessionDir,
-    sessionId: args.config.sessionId,
-    cwd,
-  });
   return await runPiOfficialRpcMode({
     sessionRole: "parent",
     ...(args.config.liveContext
@@ -302,7 +223,7 @@ export async function runPiSandboxAgentLoop(args: {
           },
         }
       : {}),
-    sessionFile,
+    continueSession: args.config.continueSession ?? false,
   });
 }
 

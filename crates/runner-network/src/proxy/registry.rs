@@ -48,8 +48,6 @@ struct SandboxEntry<P = NetworkPolicy> {
     usage_generation: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     run_diagnostics: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    observe_subscription_usage: bool,
     network_log_path: String,
     proxy_log_path: String,
     firewalls: Option<Vec<FirewallEntry>>,
@@ -848,19 +846,17 @@ impl ProxyRegistryHandle {
         registration: &SandboxRegistration<'_>,
         observer: &mut dyn ProxyRegistrationObserver,
     ) -> RunnerResult<RegistryPublication> {
-        self.register_run(source_ip, registration, observer, false, false)
+        self.register_run(source_ip, registration, observer, false)
             .await
     }
 
-    /// Only platform-selected runs pay for per-response timing inspection or
-    /// passive Codex subscription-usage observation.
+    /// Only platform-selected runs pay for per-response timing inspection.
     pub async fn register_run(
         &self,
         source_ip: &str,
         registration: &SandboxRegistration<'_>,
         observer: &mut dyn ProxyRegistrationObserver,
         run_diagnostics: bool,
-        observe_subscription_usage: bool,
     ) -> RunnerResult<RegistryPublication> {
         let started = Instant::now();
         let preparation = (|| {
@@ -914,7 +910,6 @@ impl ProxyRegistryHandle {
                 registered_at: now,
                 usage_generation,
                 run_diagnostics,
-                observe_subscription_usage,
                 network_log_path: registration.network_log_path.to_string_lossy().into_owned(),
                 proxy_log_path: registration.proxy_log_path.to_string_lossy().into_owned(),
                 firewalls,

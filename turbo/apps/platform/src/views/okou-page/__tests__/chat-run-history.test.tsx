@@ -1,3 +1,10 @@
+import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
+import { customConnector } from "./connector-page-test-helpers.ts";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  computerUseHostSchema,
+  computerUseHostsContract,
+} from "@okouai/api-contracts/contracts/computer-use";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
@@ -6,13 +13,14 @@ import {
   defaultBillingStatus,
 } from "../../../mocks/handlers/api-billing.ts";
 import { chatThreadEstimatesContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import {
   click,
   fill,
@@ -757,7 +765,7 @@ async function openProgress(enabled: boolean) {
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.AgentLiveProgress]: enabled },
+    featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: enabled },
   });
   const pane = transcript(await screen.findByText("Reading code"));
   await userEvent
@@ -818,11 +826,8 @@ test("the original usage panel ignores subagents when disabled", async () => {
   expect(panel.queryByText("Subagents")).toBeNull();
 });
 
-test("wide chat follows the active plan and run files until the pane narrows or the run ends", async () => {
+test("the activity panel shows the plan and files beside the thinking summary", async () => {
   const run = crypto.randomUUID();
-  const width = vi
-    .spyOn(HTMLElement.prototype, "clientWidth", "get")
-    .mockReturnValue(1700);
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
   mockLiveDiagnostics(
     {
@@ -837,6 +842,40 @@ test("wide chat follows the active plan and run files until the pane narrows or 
       }
     },
   );
+  const custom = customConnector();
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [custom] });
+  });
+  const computer = crypto.randomUUID();
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [computer, crypto.randomUUID()].map((id) => {
+        const displayName = id === computer ? "Build Mac" : "Other Mac";
+        return {
+          id,
+          displayName,
+          sharing: {
+            scope:
+              id === computer
+                ? ("organization" as const)
+                : ("private" as const),
+          },
+          ownerAccess: true,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id,
+              kind: "desktop" as const,
+              displayName,
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+        };
+      }),
+    });
+  });
   const service = createChatRunFixtures(context).installRunChat({
     chatEvents: [
       input(run, 1, "Check launch"),
@@ -844,9 +883,45 @@ test("wide chat follows the active plan and run files until the pane narrows or 
     ],
     activeRunIds: [run],
   });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    return params.hostId === computer
+      ? respond(
+          200,
+          computerUseHostSchema.parse({
+            id: computer,
+            displayName: "Build Mac",
+            status: "online",
+            lastSeenAt: "2026-08-01T10:00:00Z",
+            createdAt: "2026-08-01T10:00:00Z",
+            appVersion: "1.10.0",
+            osVersion: "macOS 15",
+            supportedCapabilities: [],
+            permissions: { accessibility: true, screenRecording: true },
+          }),
+        )
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+        });
+  });
+  const summary = "Checking launch dates";
+  context.mocks.api(
+    chatThreadActivitySummaryContract.summarize,
+    ({ body, respond }) => {
+      return respond(200, {
+        runId: body.runId,
+        status: "available",
+        messages: [{ id: summary, text: summary }],
+      });
+    },
+  );
   context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
     return respond(200, {
       artifacts: [
+        {
+          ...artifactSummary(crypto.randomUUID(), "file", "H08-refs.zip"),
+          sourceUrl: "/artifacts/abcdef1234.zip",
+          updatedAt: "2026-08-01T10:00:03Z",
+        },
         {
           ...artifactSummary(crypto.randomUUID(), "file", "launch.xlsx"),
           updatedAt: "2026-08-01T10:00:03Z",
@@ -869,32 +944,47 @@ test("wide chat follows the active plan and run files until the pane narrows or 
     await screen.findByRole("complementary", { name: "Run activity" }),
   );
   await rail.findByText("Collect launch data");
-  await rail.findByText("launch.xlsx");
+  await screen.findByText("Checking launch dates...");
+  const workbook = await rail.findByText("launch.xlsx");
+  expect(workbook.closest("button")).toBeInTheDocument();
+  const archive = await rail.findByText("H08-refs.zip");
+  expect(archive.closest("a")).toHaveAttribute(
+    "href",
+    "https://api.okou.ai/api/artifact-references/abcdef1234.zip/attachment",
+  );
   const send = await stream.promise;
   send({
     panel: {
       tasks: [
         { id: "research", label: "Review source data", status: "inProgress" },
       ],
-      connectors: ["Slack"],
-      connections: [],
+      connectors: [
+        "retired-connector",
+        "slack",
+        `custom:${crypto.randomUUID()}`,
+        "slack",
+        `custom:${custom.id}`,
+      ],
+      connections: [computer, computer],
     },
   });
-  await rail.findByText("Slack");
+  const slack = await rail.findByRole("img", { name: "Slack" });
+  const acme = await rail.findByRole("img", { name: "Acme Search" });
+  expect(rail.getAllByRole("img")).toStrictEqual([slack, acme]);
+  expect(rail.queryByText("Slack")).toBeNull();
+  expect(rail.queryByText("Acme Search")).toBeNull();
+  const user = userEvent.setup();
+  await user.hover(slack);
+  await expect(screen.findByText("Slack")).resolves.toBeVisible();
+  await user.unhover(slack);
+  await rail.findByText("Build Mac");
+  await rail.findByText("Shared");
+  await rail.findByText("Online");
+  expect(rail.queryByText("Other Mac")).toBeNull();
   expect(rail.queryByText("old.xlsx")).toBeNull();
   expect(rail.queryByText("Review source data")).toBeNull();
   send({ plan: { steps: [], truncated: false } });
   await rail.findByText("Review source data");
-  width.mockReturnValue(1100);
-  window.dispatchEvent(new Event("resize"));
-  await waitFor(() => {
-    expect(
-      screen.queryByRole("complementary", { name: "Run activity" }),
-    ).toBeNull();
-  });
-  width.mockReturnValue(1800);
-  window.dispatchEvent(new Event("resize"));
-  await screen.findByRole("complementary", { name: "Run activity" });
   service.completeRun();
   await waitFor(() => {
     expect(
@@ -905,7 +995,6 @@ test("wide chat follows the active plan and run files until the pane narrows or 
 
 test("hiding the tab cancels an in-flight activity connection before a first frame", async () => {
   const visibility = context.mocks.browser.visibilityState("visible");
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1700);
   const run = crypto.randomUUID();
   const started = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();
@@ -943,3 +1032,73 @@ test("hiding the tab cancels an in-flight activity connection before a first fra
   });
   release.resolve();
 });
+
+test.each(["empty", "completed"])(
+  "a queued prompt starts activity in the same %s thread when claimed",
+  async (initial) => {
+    const prior = crypto.randomUUID();
+    const events: MockChatEventInput[] =
+      initial === "empty"
+        ? []
+        : [
+            input(prior, 1, "Previous request"),
+            output(prior, 2, "Previous result"),
+            end(prior, 3),
+          ];
+    const stream =
+      context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
+    mockLiveDiagnostics({}, (send) => {
+      stream.resolve(send);
+    });
+    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+      return respond(200, { artifacts: [], nextCursor: null });
+    });
+    createChatRunFixtures(context).installRunChat({ chatEvents: events });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.ChatRunActivity]: true },
+    });
+    if (initial === "empty") {
+      await screen.findByRole("textbox", { name: "Message" });
+    } else {
+      await screen.findByText("Previous result");
+    }
+    const seq = events.length + 1;
+    const prompt = "Prepare the launch report";
+    const queued = crypto.randomUUID();
+    events.push(promptEvent({ id: queued, seqId: seq, text: prompt }));
+    publishRunUpdate();
+    await screen.findByText("Waiting in");
+    expect(stream.settled()).toBeFalsy();
+    const run = crypto.randomUUID();
+    events.push({ ...input(run, seq + 1, prompt), revokesEventId: queued });
+    publishRunUpdate();
+    await findEnabledButton("Stop");
+    const send = await stream.promise;
+    send({
+      panel: {
+        tasks: [
+          {
+            id: "review",
+            label: "Review the launch metrics",
+            status: "inProgress",
+          },
+        ],
+        connectors: [],
+        connections: [],
+      },
+    });
+    const rail = await screen.findByRole("complementary", {
+      name: "Run activity",
+    });
+    await within(rail).findByText("Review the launch metrics");
+    events.push(output(run, seq + 2, "Report ready"), end(run, seq + 3));
+    publishRunUpdate();
+    await screen.findByText("Report ready");
+    await waitFor(() => {
+      expect(rail).not.toBeInTheDocument();
+    });
+  },
+);

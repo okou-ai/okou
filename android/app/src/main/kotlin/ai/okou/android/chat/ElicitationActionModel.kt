@@ -2,6 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -11,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
@@ -32,17 +36,67 @@ internal val McpElicitationSchema.inlineChoice: Map.Entry<String, McpElicitation
                 field.kind.options.size <= ElicitationRadioLimit
         }
 
+/** Model-owned text input state so volatile edits survive recomposition and rotation. */
+internal class ElicitationTextEditor(val initial: String, present: Boolean) {
+    val state = TextFieldState(initial)
+    private val hadValue = present
+
+    fun edit(): JsonPrimitive? {
+        val current = state.text.toString()
+        return if (hadValue || current != initial) JsonPrimitive(current) else null
+    }
+
+    fun sync(value: String) {
+        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+    }
+
+    fun clear() {
+        state.clearText()
+    }
+}
+
+private fun elicitationTextEditors(
+    schema: McpElicitationSchema,
+    draft: Map<String, JsonElement>,
+): Map<String, ElicitationTextEditor> = buildMap {
+    for ((name, field) in schema.fields) {
+        if (field.kind is ElicitationFieldKind.Number || field.kind is ElicitationFieldKind.Text) {
+            val value = draft[name] as? JsonPrimitive
+            put(name, ElicitationTextEditor(value?.content.orEmpty(), value != null))
+        }
+    }
+}
+
 internal data class ElicitationEditor(
     val request: ElicitationActionRequest,
     val draft: Map<String, JsonElement>,
     val showValidation: Boolean = false,
+    val validationAttempt: Int = 0,
+    val textInputs: Map<String, ElicitationTextEditor> =
+        elicitationTextEditors(request.payload.schema, draft),
 ) {
+    fun currentDraft(): Map<String, JsonElement> =
+        draft +
+            buildMap {
+                for ((name, input) in textInputs) {
+                    val value = input.edit()
+                    if (value != null || name in draft) {
+                        put(name, value ?: JsonPrimitive(input.state.text.toString()))
+                    }
+                }
+            }
+
+    fun clearTextInputs() {
+        textInputs.values.forEach(ElicitationTextEditor::clear)
+    }
+
     override fun toString() = "ElicitationEditor"
 }
 
 internal data class ElicitationCardState(
     val entry: FollowupState,
     val editor: ElicitationEditor?,
+    val inlineDraft: Map<String, JsonElement> = emptyMap(),
 )
 
 class ElicitationActionModel
@@ -56,6 +110,7 @@ internal constructor(
     private data class State(
         val entries: Map<ElicitationReceiptKey, FollowupState> = emptyMap(),
         val editor: ElicitationEditor? = null,
+        val inlineChoices: Map<ElicitationReceiptKey, Map<String, JsonElement>> = emptyMap(),
     )
 
     private val continuation = ChatActionContinuation(composer, history)
@@ -81,10 +136,16 @@ internal constructor(
         recorded: FollowupDelivery?,
     ): ElicitationCardState {
         val entry = effectiveEntry(request.receiptKey, state, recorded)
+        val inlineDraft =
+            if (entry.isReceipt || request.payload.schema.inlineChoice == null) emptyMap()
+            else
+                state.inlineChoices[request.receiptKey]
+                    ?: initialElicitationDraft(request.payload.schema)
         return ElicitationCardState(
             entry,
             if (entry.isReceipt) null
             else state.editor?.takeIf { it.request.resourceKey == request.resourceKey },
+            inlineDraft,
         )
     }
 
@@ -139,14 +200,34 @@ internal constructor(
         return true
     }
 
+    internal fun selectInlineChoice(request: ElicitationActionRequest, value: JsonElement?) {
+        if (retired) return
+        val choice = request.payload.schema.inlineChoice ?: return
+        val key = request.receiptKey
+        mutable.update { current ->
+            if (!effectiveEntry(key, current).canSend) return@update current
+            val next = if (value == null) emptyMap() else mapOf(choice.key to value)
+            current.copy(inlineChoices = current.inlineChoices + (key to next))
+        }
+    }
+
     internal fun edit(
         request: ElicitationActionRequest,
         field: String,
         value: JsonElement?,
     ) {
         if (retired || field !in request.payload.schema.fields) return
-        updateEditorDraft(request) { draft ->
-            if (value == null) draft - field else draft + (field to value)
+        var textInput: ElicitationTextEditor? = null
+        updateEditorDraft(request) { editor ->
+            textInput = editor.textInputs[field]
+            if (value == null) editor.draft - field else editor.draft + (field to value)
+        }
+        textInput?.let { input ->
+            when (value) {
+                null -> input.clear()
+                is JsonPrimitive -> input.sync(value.content)
+                else -> Unit
+            }
         }
     }
 
@@ -160,7 +241,8 @@ internal constructor(
         val schemaField = request.payload.schema.fields[field] ?: return
         if (schemaField.kind !is ElicitationFieldKind.MultipleChoice) return
         val target = JsonPrimitive(optionValue)
-        updateEditorDraft(request) { draft ->
+        updateEditorDraft(request) { editor ->
+            val draft = editor.draft
             val existing = (draft[field] as? JsonArray).orEmpty()
             val next =
                 if (checked) {
@@ -180,24 +262,41 @@ internal constructor(
         val key = request.receiptKey
         if (!effectiveEntry(key).canSend) return
         val schema = request.payload.schema
-        if (schema.fields.isEmpty() || schema.inlineChoice != null) {
+        if (schema.fields.isEmpty()) {
             submitDraft(request, currentValues)
             return
         }
-        var submittedDraft: Map<String, JsonElement>? = null
+        if (schema.inlineChoice != null) {
+            val selected =
+                if (currentValues.isNotEmpty()) currentValues
+                else state.value.inlineChoices[key] ?: initialElicitationDraft(schema)
+            submitDraft(request, selected)
+            return
+        }
+        var validSubmission: ElicitationValidation? = null
         mutable.update { current ->
             val editor = activeEditor(current)
             val currentEntry = effectiveEntry(key, current)
             if (!currentEntry.canSend || editor?.request?.resourceKey != request.resourceKey) {
-                submittedDraft = null
+                validSubmission = null
                 current
             } else {
-                val draft = editor.draft + currentValues.filterKeys { it in schema.fields }
-                submittedDraft = draft
-                current.copy(editor = editor.copy(draft = draft, showValidation = true))
+                val draft = editor.currentDraft() + currentValues.filterKeys { it in schema.fields }
+                val valid = validateElicitationDraft(schema, draft)
+                validSubmission = valid.takeIf { it.issues.isEmpty() }
+                current.copy(
+                    editor =
+                        editor.copy(
+                            draft = draft,
+                            showValidation = true,
+                            validationAttempt =
+                                if (valid.issues.isNotEmpty()) editor.validationAttempt + 1
+                                else editor.validationAttempt,
+                        ),
+                )
             }
         }
-        submitDraft(request, submittedDraft ?: return)
+        validSubmission?.let { respond(request, ElicitationResponse.Accept(it.content)) }
     }
 
     private fun submitDraft(request: ElicitationActionRequest, draft: Map<String, JsonElement>) {
@@ -215,7 +314,7 @@ internal constructor(
 
     private fun updateEditorDraft(
         request: ElicitationActionRequest,
-        transform: (Map<String, JsonElement>) -> Map<String, JsonElement>,
+        transform: (ElicitationEditor) -> Map<String, JsonElement>,
     ) {
         mutable.update { current ->
             val currentEntry = effectiveEntry(request.receiptKey, current)
@@ -223,14 +322,20 @@ internal constructor(
             if (editor?.request?.resourceKey != request.resourceKey || !currentEntry.canSend) {
                 current
             } else {
-                current.copy(editor = editor.copy(draft = transform(editor.draft)))
+                current.copy(editor = editor.copy(draft = transform(editor)))
             }
         }
     }
 
     internal fun closeEditor(request: ElicitationActionRequest) {
         if (retired || state.value.editor?.request?.resourceKey != request.resourceKey) return
-        mutable.update { it.copy(editor = null) }
+        var closed: ElicitationEditor? = null
+        mutable.update { current ->
+            val existing = current.editor?.takeIf { it.request.resourceKey == request.resourceKey }
+            closed = existing
+            if (existing == null) current else current.copy(editor = null)
+        }
+        closed?.clearTextInputs()
         prune(request.receiptKey)
     }
 
@@ -241,29 +346,37 @@ internal constructor(
             return
         }
         val staleEditor = state.value.editor?.request?.receiptKey == key
-        if (!staleEditor && key !in state.value.entries) return
-        val evicted = cards.keyToEvict(key, retain = key in state.value.entries)
+        val hasRetained = key in state.value.entries || key in state.value.inlineChoices
+        if (!staleEditor && !hasRetained) return
+        val evicted = cards.keyToEvict(key, retain = hasRetained)
         if (evicted == null && !staleEditor) return
+        var removedEditor: ElicitationEditor? = null
         mutable.update { current ->
+            val dropEditor = staleEditor && current.editor?.request?.receiptKey == key
+            removedEditor = if (dropEditor) current.editor else null
             current.copy(
                 entries = if (evicted != null) current.entries - evicted else current.entries,
-                editor =
-                    if (staleEditor && current.editor?.request?.receiptKey == key) null
-                    else current.editor,
+                inlineChoices =
+                    if (evicted != null) current.inlineChoices - evicted else current.inlineChoices,
+                editor = if (dropEditor) null else current.editor,
             )
         }
+        removedEditor?.clearTextInputs()
     }
 
     private fun setEntry(key: ElicitationReceiptKey, entry: FollowupState) {
-        mutable.update {
-            it.copy(
-                entries = it.entries + (key to entry),
-                editor =
-                    it.editor?.takeUnless { editor ->
-                        entry.isReceipt && editor.request.receiptKey == key
-                    },
+        var removedEditor: ElicitationEditor? = null
+        mutable.update { current ->
+            val dropEditor = entry.isReceipt && current.editor?.request?.receiptKey == key
+            removedEditor = if (dropEditor) current.editor else null
+            current.copy(
+                entries = current.entries + (key to entry),
+                inlineChoices =
+                    if (entry.isReceipt) current.inlineChoices - key else current.inlineChoices,
+                editor = if (dropEditor) null else current.editor,
             )
         }
+        removedEditor?.clearTextInputs()
     }
 
     private fun respond(request: ElicitationActionRequest, response: ElicitationResponse) {
@@ -299,7 +412,8 @@ internal constructor(
 
     internal fun clear() {
         retired = true
-        mutable.update { State() }
+        val previous = mutable.getAndUpdate { State() }
+        previous.editor?.clearTextInputs()
         cards.clear()
     }
 }

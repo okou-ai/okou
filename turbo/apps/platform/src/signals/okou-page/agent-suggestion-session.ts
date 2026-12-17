@@ -1,6 +1,7 @@
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { feedContract } from "@okouai/api-contracts/client/feed";
-import { getSuggestionExpiresAt } from "@okouai/api-contracts/validators/suggestions";
 import type {
   Suggestion,
   SuggestionFeedbackRequest,
@@ -14,26 +15,20 @@ import {
   type SuggestionFeedbackKind as FeedbackKind,
 } from "../../lib/posthog.ts";
 import { accept } from "../../lib/accept.ts";
-import { now } from "../../lib/time.ts";
 
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
+import { pageVersion$ } from "../page-signal.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { searchParams$ } from "../route.ts";
-import {
-  detach,
-  onDomEventFn,
-  onRef,
-  Reason,
-  resetSignal,
-  waitForToken,
-} from "../utils.ts";
+import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
 import { createDraftSignals } from "./chat-draft.ts";
 import { createPlatformEventEntry } from "./platform-feed-events.ts";
 import {
   activeSuggestionImpression$,
   createForYouReadRef,
-  forYouSummary$,
+  forYouPageSummary$,
+  forYouFeedVersion$,
 } from "./for-you-sources.ts";
 
 type SuggestionMutation =
@@ -46,8 +41,7 @@ type SuggestionMutation =
   | { readonly type: "consume"; readonly optionId: string };
 
 function createSuggestionImpression(item: Suggestion) {
-  // Setup and deck-transition commands record an impression for the active
-  // card; user actions reuse that same impression for the card's active life.
+  // The mounted card and its actions share one impression.
   const show$ = command(({ get, set }) => {
     const activeImpression$ = get(activeSuggestionImpression$);
     const previous = get(activeImpression$);
@@ -68,23 +62,30 @@ function createSuggestionImpression(item: Suggestion) {
     });
     return impression;
   });
-  return { show$, readOnRef$: createForYouReadRef(item.id) };
+  return { show$, readOnRef$: createForYouReadRef(item.id, show$) };
 }
 
-function createSuggestionEntry(item: Suggestion) {
-  const hidden$ = state(false);
+function createSuggestionEntry(
+  item: Suggestion,
+  processedItemIds$: State<readonly string[]>,
+) {
+  const hidden$ = computed((get) => {
+    return get(processedItemIds$).includes(item.id);
+  });
+  const hide$ = command(({ get, set }) => {
+    if (get(hidden$)) {
+      return;
+    }
+    set(processedItemIds$, (ids) => {
+      return [...ids, item.id];
+    });
+  });
   const mutations$ = state<readonly SuggestionMutation[]>([]);
   const acknowledged$ = state(0);
   const result$ = state<Promise<void> | undefined>(undefined);
   // The server no longer offers this card, so nothing was recorded for it and
   // its remaining writes have no target. None of them is sent or retried.
   const unavailable$ = state(false);
-  // The member acted on this card during the visit: it was handled, or it has
-  // writes, such as a restored card's Undo.
-  const acted$ = computed((get) => {
-    return get(hidden$) || get(mutations$).length > 0;
-  });
-
   // Each card has its own ordered outbox. A reason or Undo must follow its
   // feedback, while another card can save independently. Keep the accepted
   // prefix so an explicit retry reuses the remaining request identities.
@@ -185,8 +186,8 @@ function createSuggestionEntry(item: Suggestion) {
     item,
     ...createSuggestionImpression(item),
     hidden$,
+    hide$,
     unavailable$,
-    acted$,
     result$,
     enqueue$,
     retry$,
@@ -210,12 +211,8 @@ interface SuggestionSentOutcome {
 }
 type SuggestionOutcome = SuggestionFeedbackOutcome | SuggestionSentOutcome;
 
-/** A visit's waiting cards and handled outcomes. */
-interface AgentSuggestionListItem {
+interface SettledSuggestion {
   readonly entry: AgentSuggestionEntry;
-  readonly outcome: SuggestionOutcome | null;
-}
-interface SettledSuggestion extends AgentSuggestionListItem {
   readonly outcome: SuggestionOutcome;
 }
 
@@ -224,242 +221,155 @@ export interface SuggestionDirectionSession {
   readonly entry: AgentSuggestionEntry;
   readonly impression: SuggestionImpression;
 }
-type ForYouEntry =
+export type ForYouEntry =
   AgentSuggestionEntry | ReturnType<typeof createPlatformEventEntry>;
 
-function createSuggestionSession() {
-  const direction$ = state<SuggestionDirectionSession | null>(null);
-  const settledOrder$ = state<readonly string[]>([]);
-  const snapshot$ = state<{
-    readonly source: "preview" | "list";
-    readonly entries: readonly ForYouEntry[];
-  } | null>(null);
-  const request$ = state<Promise<void> | undefined>(undefined);
-  const entries$ = computed((get) => {
-    return (get(snapshot$)?.entries ?? []).filter((entry) => {
-      return "unavailable$" in entry;
-    });
-  });
-
-  function createEntry(item: ActiveFeedItem): ForYouEntry {
-    return item.type === "suggestion"
-      ? createSuggestionEntry(item)
-      : createPlatformEventEntry(
-          item,
-          settledOrder$,
-          recordActiveSuggestionImpression$,
-        );
-  }
-
-  // Reuse entries across the preview and list so drafts, feedback and Undo
-  // stay attached to their cards. A completed empty list supersedes the preview.
-  const applyCards$ = command(
-    ({ get, set }, items: readonly ActiveFeedItem[]) => {
-      const editing = get(direction$)?.entry;
-      const offered = new Map(
-        items.map((item) => {
-          return [item.id, item] as const;
-        }),
-      );
-      const byId = new Map<string, ForYouEntry>();
-      for (const entry of get(snapshot$)?.entries ?? []) {
-        const id = entry.item.id;
-        const current = offered.get(id);
-        if ("unavailable$" in entry) {
-          const keepAction = entry === editing || get(entry.acted$);
-          if (get(entry.unavailable$) || (!current && !keepAction)) {
-            set(entry.unavailable$, true);
-            continue;
-          }
-          // An untouched card uses the authoritative revision. Writes and drafts
-          // keep the exact signed content on which the member acted.
-          if (
-            !keepAction &&
-            current?.type === "suggestion" &&
-            (entry.item.consumeToken !== current.consumeToken ||
-              entry.item.updatedAt !== current.updatedAt)
-          ) {
-            continue;
-          }
-        } else if (current?.type === "event") {
-          // The workflow description may change while dismissal is in flight.
-          byId.set(id, { ...entry, item: current });
-          continue;
-        } else if (!get(entry.dismissed$)) {
-          continue;
-        }
-        byId.set(id, entry);
-      }
-      for (const item of offered.values()) {
-        if (!byId.has(item.id)) {
-          byId.set(item.id, createEntry(item));
-        }
-      }
-      const cards = [...byId.values()].sort((left, right) => {
-        return (
-          right.item.priority - left.item.priority ||
-          left.item.createdAt.localeCompare(right.item.createdAt) ||
-          left.item.id.localeCompare(right.item.id)
-        );
-      });
-      set(snapshot$, { source: "list", entries: cards });
-      set(recordActiveSuggestionImpression$);
-    },
-  );
-
-  const readList$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const client = get(apiClient$)(feedContract);
+function createFeedPage(
+  apiClient: ApiClientFactory,
+  entryFor: (item: ActiveFeedItem) => ForYouEntry,
+  target: string | null,
+) {
+  const client = apiClient(feedContract);
+  async function read(signal?: AbortSignal) {
     const result = await accept(
       client.list({ query: { creditExpiry: "1" }, fetchOptions: { signal } }),
       [200, 403],
       signal,
       { showErrorToast: false },
     );
-    signal.throwIfAborted();
-    if (result.status === 403) {
-      return set(applyCards$, []);
+    signal?.throwIfAborted();
+    const cards: ActiveFeedItem[] = [];
+    if (result.status === 200) {
+      cards.push(...result.body.items);
+      for (const { position, item } of result.body.creditExpiryReminders ??
+        []) {
+        cards.splice(position, 0, item);
+      }
     }
-    const cards: ActiveFeedItem[] = [...result.body.items];
-    for (const { position, item } of result.body.creditExpiryReminders ?? []) {
-      cards.splice(position, 0, item);
+    return cards.map(entryFor);
+  }
+  const readImmediately$ = state(Boolean(target));
+  const list$ = computed(async (get) => {
+    if (
+      !get(readImmediately$) &&
+      !(await get(get(forYouPageSummary$)))?.firstItem
+    ) {
+      return undefined;
     }
-    return set(applyCards$, cards);
+    return read();
   });
+  // A failed explicit refresh (e.g. a withdrawn card) leaves the last
+  // complete page available to the member while offering Retry.
+  const refreshed$ = state<readonly ForYouEntry[] | undefined>(undefined);
+  const request$ = state<Promise<void> | undefined>(undefined);
   const resetRead$ = resetSignal();
-  const reload$ = command(({ set }, pageSignal: AbortSignal) => {
-    const load = set(readList$, set(resetRead$, pageSignal));
+  const refresh$ = command(async ({ set }, signal: AbortSignal) => {
+    const cards = await read(signal);
+    signal.throwIfAborted();
+    set(refreshed$, cards);
+  });
+  const reload$ = command(({ set }, signal: AbortSignal) => {
+    const load = set(refresh$, set(resetRead$, signal));
     set(request$, load);
     return load;
   });
-  const showPreview$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const summary = get(forYouSummary$);
-    const { firstItem } = await waitForToken(summary, signal);
-    signal.throwIfAborted();
-    const target = get(searchParams$).get("suggestion");
-    if (
-      firstItem &&
-      (!target || firstItem.id === target) &&
-      !get(snapshot$) &&
-      get(forYouSummary$) === summary
-    ) {
-      set(snapshot$, { source: "preview", entries: [createEntry(firstItem)] });
-      set(recordActiveSuggestionImpression$);
-    }
-  });
-  // Handled cards, in the order the member handled them.
+  return { list$, refreshed$, request$, reload$, readImmediately$ };
+}
+
+function createSuggestionSession() {
+  const initialPreview$ = state<ForYouEntry | null | undefined>(undefined);
+  const direction$ = state<SuggestionDirectionSession | null>(null);
+  const processedItemIds$ = state<readonly string[]>([]);
   const settled$ = state<readonly SettledSuggestion[]>([]);
+  const restored$ = state<readonly AgentSuggestionEntry[]>([]);
+
+  // Like sidebar thread signals, the preview and the page share item signals.
+  // Never replace a draft or a signed action with a newer server revision.
+  const entries = new Map<string, ForYouEntry>();
+  function entryFor(item: ActiveFeedItem): ForYouEntry {
+    const existing = entries.get(item.id);
+    if (existing && existing.item.updatedAt === item.updatedAt) {
+      if (
+        item.type === "suggestion" &&
+        existing.item.type === "suggestion" &&
+        existing.item.consumeToken === item.consumeToken
+      ) {
+        return existing;
+      }
+      if (item.type === "event" && "dismissed$" in existing) {
+        // Keep the read receipt and dismissal while refreshing event details.
+        return { ...existing, item };
+      }
+    }
+    const entry =
+      item.type === "suggestion"
+        ? createSuggestionEntry(item, processedItemIds$)
+        : createPlatformEventEntry(item, processedItemIds$);
+    entries.set(item.id, entry);
+    return entry;
+  }
+
+  function previewFor(
+    firstItem: ActiveFeedItem | null | undefined,
+    target: string | null,
+  ) {
+    if (target && firstItem?.id !== target) {
+      return undefined;
+    }
+    return firstItem ? entryFor(firstItem) : null;
+  }
+
+  // Each delivery owns one lazy page query. Reading a card refreshes the
+  // summary badge but must not restart a pending list or replace its result.
+  const page$ = computed((get) => {
+    get(forYouFeedVersion$);
+    const target = get(searchParams$).get("suggestion");
+    return createFeedPage(get(apiClient$), entryFor, target);
+  });
   return {
+    initialPreview$,
     direction$,
-    showPreview$,
-    reload$,
-    request$,
-    snapshot$,
-    settledOrder$,
-    entries$,
+    processedItemIds$,
     settled$,
+    restored$,
+    previewFor,
+    page$,
   };
 }
 
-const visit$ = state(0);
-const session$ = computed((get) => {
+export const suggestionSession$ = computed((get) => {
   get(authenticatedSessionKey$);
-  get(visit$);
+  get(pageVersion$);
   return createSuggestionSession();
 });
+export const forYouReflection$ = computed(async (get) => {
+  get(suggestionSession$);
+  if (!(await get(featureSwitches$))[FeatureSwitchKey.ForYouReflection]) {
+    return null;
+  }
+  const client = get(apiClient$)(feedContract);
+  const response = await accept(client.reflection(), [200], undefined, {
+    showErrorToast: false,
+  });
+  return response.body;
+});
+
 export const suggestionDirectionSession$ = computed((get) => {
-  return get(session$).direction$;
+  return get(suggestionSession$).direction$;
 });
 export const suggestionDirectionItemId$ = computed((get) => {
   return get(get(suggestionDirectionSession$))?.entry.item.id ?? null;
 });
-export const agentSuggestionEntries$ = computed((get) => {
-  return get(get(session$).entries$);
-});
-export const agentSuggestionListItems$ = computed(
-  (get): readonly AgentSuggestionListItem[] => {
-    const session = get(session$);
-    const entries = get(session.entries$);
-    const waiting = entries
-      .filter((entry) => {
-        return (
-          !get(entry.hidden$) &&
-          !get(entry.unavailable$) &&
-          getSuggestionExpiresAt(entry.item) > now()
-        );
-      })
-      .map((entry) => {
-        return { entry, outcome: null };
-      });
-    const settled = get(session.settled$).filter(({ entry }) => {
-      return !get(entry.unavailable$);
-    });
-    return [...waiting, ...settled];
-  },
-);
-export const forYouVisitSnapshot$ = computed((get) => {
-  return get(get(session$).snapshot$);
-});
 
-/**
- * Records an impression for the card currently at the front of the For You
- * deck, or clears the active impression when no suggestion is at the front.
- */
-export const recordActiveSuggestionImpression$ = command(({ get, set }) => {
-  const entries = get(forYouVisitSnapshot$)?.entries ?? [];
-  const selectedId =
-    get(searchParams$).get("suggestion") ?? get(suggestionDirectionItemId$);
-  const start = Math.max(
-    0,
-    entries.findIndex((entry) => {
-      return entry.item.id === selectedId;
-    }),
-  );
-  const ordered = [...entries.slice(start), ...entries.slice(0, start)];
-  const active = ordered.find((entry) => {
-    if ("dismissed$" in entry) {
-      return !get(entry.dismissed$);
-    }
-    return (
-      !get(entry.hidden$) &&
-      !get(entry.unavailable$) &&
-      getSuggestionExpiresAt(entry.item) > now()
-    );
-  });
-  const impression$ = get(activeSuggestionImpression$);
-  if (!active || "dismissed$" in active) {
-    set(impression$, null);
-    return;
-  }
-  set(active.show$);
-});
-export const settledFeedOrder$ = computed((get) => {
-  return get(get(session$).settledOrder$);
-});
-/** A replaced review heading is the keyboard destination for the next card. */
 export const focusSuggestionTitleOnRef$ = onRef<HTMLHeadingElement>(
   command((_context, title: HTMLHeadingElement) => {
     title.focus({ preventScroll: true });
   }),
 );
 
-/** The current request can fail while a previous complete list remains usable. */
-export const forYouListRequest$ = computed((get) => {
-  return get(get(session$).request$);
-});
-
-export const enterSuggestionSession$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    set(visit$, get(visit$) + 1);
-    const session = get(session$);
-    detach(set(session.showPreview$, signal), Reason.Daemon, "For you preview");
-    return set(session.reload$, signal);
-  },
-);
-
 export const reloadSuggestionSession$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    return set(get(session$).reload$, signal);
+    return set(get(get(suggestionSession$).page$).reload$, signal);
   },
 );
 
@@ -512,19 +422,16 @@ export const settleAgentSuggestion$ = command(
     if (pageSignal.aborted) {
       return;
     }
-    const session = get(session$);
+    const session = get(suggestionSession$);
     const impression$ = get(activeSuggestionImpression$);
     if (get(impression$)?.suggestion_id === entry.item.id) {
       set(impression$, null);
     }
-    set(entry.hidden$, true);
-    set(session.settledOrder$, (ids) => {
-      return [
-        ...ids.filter((id) => {
-          return id !== entry.item.id;
-        }),
-        entry.item.id,
-      ];
+    set(entry.hide$);
+    set(session.restored$, (entries) => {
+      return entries.filter((candidate) => {
+        return candidate !== entry;
+      });
     });
     set(session.settled$, [
       ...get(session.settled$).filter((candidate) => {
@@ -532,14 +439,13 @@ export const settleAgentSuggestion$ = command(
       }),
       { entry, outcome },
     ]);
-    set(recordActiveSuggestionImpression$);
   },
 );
 
 /** Links a sent card's row to the thread its send published. */
 export const linkAgentSuggestionThread$ = command(
   ({ get, set }, entry: AgentSuggestionEntry, threadId: string) => {
-    const session = get(session$);
+    const session = get(suggestionSession$);
     const outcome: SuggestionOutcome = { type: "sent", threadId };
     set(
       session.settled$,
@@ -553,15 +459,28 @@ export const linkAgentSuggestionThread$ = command(
 /** Returns a handled card to its original place among the waiting cards. */
 export const restoreAgentSuggestion$ = command(
   ({ get, set }, entry: AgentSuggestionEntry) => {
-    const session = get(session$);
-    set(entry.hidden$, false);
+    const session = get(suggestionSession$);
+    if (
+      !get(session.settled$).some((candidate) => {
+        return candidate.entry === entry;
+      })
+    ) {
+      return;
+    }
+    set(session.processedItemIds$, (ids) => {
+      return ids.filter((id) => {
+        return id !== entry.item.id;
+      });
+    });
+    set(session.restored$, (entries) => {
+      return [...entries, entry];
+    });
     set(
       session.settled$,
       get(session.settled$).filter((candidate) => {
         return candidate.entry !== entry;
       }),
     );
-    set(recordActiveSuggestionImpression$);
   },
 );
 
@@ -578,30 +497,24 @@ function settledFeedback(
 /** Clears a handled card from the list; the card stays handled. */
 export const closeSettledSuggestion$ = command(
   ({ get, set }, entry: AgentSuggestionEntry) => {
-    const session = get(session$);
+    const session = get(suggestionSession$);
     set(
       session.settled$,
       get(session.settled$).filter((candidate) => {
         return candidate.entry !== entry;
       }),
     );
-    set(recordActiveSuggestionImpression$);
   },
 );
 const submitAgentSuggestionFeedback$ = command(
   async (
     { get, set },
-    suggestionId: string,
+    entry: AgentSuggestionEntry,
     kind: FeedbackKind,
     pageSignal: AbortSignal,
   ) => {
-    const session = get(session$);
-    const entries = get(session.entries$);
     pageSignal.throwIfAborted();
-    const entry = entries.find((candidate) => {
-      return candidate.item.id === suggestionId;
-    });
-    if (!entry || get(entry.hidden$)) {
+    if (get(entry.hidden$)) {
       return;
     }
     const impression = set(entry.show$);
@@ -644,7 +557,10 @@ const undoSuggestionFeedback$ = command(
     pageSignal: AbortSignal,
   ) => {
     pageSignal.throwIfAborted();
-    const feedback = settledFeedback(get(get(session$).settled$), entry);
+    const feedback = settledFeedback(
+      get(get(suggestionSession$).settled$),
+      entry,
+    );
     if (!feedback) {
       return;
     }
@@ -671,19 +587,12 @@ const undoSuggestionFeedback$ = command(
 export const submitSuggestionFeedbackWithUndo$ = command(
   async (
     { get, set },
-    suggestionId: string,
+    entry: AgentSuggestionEntry,
     kind: FeedbackKind,
     signal: AbortSignal,
   ) => {
-    const session = get(session$);
-    const entry = get(session.entries$).find((candidate) => {
-      return candidate.item.id === suggestionId;
-    });
-    signal.throwIfAborted();
-    if (!entry) {
-      return;
-    }
-    await set(submitAgentSuggestionFeedback$, suggestionId, kind, signal);
+    const session = get(suggestionSession$);
+    await set(submitAgentSuggestionFeedback$, entry, kind, signal);
     signal.throwIfAborted();
     if (
       get(entry.unavailable$) ||

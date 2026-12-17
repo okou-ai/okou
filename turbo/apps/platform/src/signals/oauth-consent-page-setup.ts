@@ -1,3 +1,6 @@
+import { orgContract } from "@okouai/api-contracts/client/org-routes";
+import { apiClient$ } from "./api-client.ts";
+import { accept } from "../lib/accept.ts";
 import { reverify$ } from "./reverification.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
@@ -10,6 +13,23 @@ import { updatePage$ } from "./react-router.ts";
 import { createDeferredPromise, settle } from "./utils.ts";
 
 const L = logger("OAuthConsent");
+
+// Clerk owns the final consent exchange. Audit only the identity check.
+const verifyConsent$ = command(async ({ get, set }, signal: AbortSignal) => {
+  if (!(await set(reverify$, signal))) {
+    return false;
+  }
+  signal.throwIfAborted();
+  await accept(
+    get(apiClient$)(orgContract).verifyConsent({
+      body: {},
+      fetchOptions: { signal },
+    }),
+    [200],
+    signal,
+  );
+  return true;
+});
 
 export const setupOAuthConsentPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -49,9 +69,11 @@ export const setupOAuthConsentPage$ = command(
     );
     await mounted.promise;
     signal.throwIfAborted();
-    const [verification] = await Promise.allSettled([set(reverify$, signal)]);
+    const [verification] = await Promise.allSettled([
+      set(verifyConsent$, signal),
+    ]);
     signal.throwIfAborted();
-    if (verification.status === "rejected") {
+    if (verification.status === "rejected" || !verification.value) {
       set(updatePage$, createElement(AuthV1LoadError));
       return;
     }

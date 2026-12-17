@@ -367,6 +367,7 @@ impl ActiveRuns {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn finalizing_predecessor(
         &self,
         run_id: RunId,

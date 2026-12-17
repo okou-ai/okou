@@ -23,15 +23,6 @@
 //! JSON shapes, stable argument spellings, and exit-code constants linked from
 //! this section.
 //!
-//! ## `verify-home-cache-history`
-//!
-//! A fixed typed helper consumes bounded JSON stdin and returns a hit/miss report.
-//! It verifies a generation/digest-bound surviving proof, the current request,
-//! current launch source, and no-follow live raw/zstd bytes. No body is exported.
-//! Missing, corrupt, or stale evidence produces a miss. Cancellation aborts the
-//! verification. Unexpected arguments or invalid stdin return
-//! [status 2](guest_contracts::home_cache_history::HOME_CACHE_HISTORY_VERIFY_EXIT_INVALID_REQUEST).
-//!
 //! ## `prepare-for-reuse`
 //!
 //! ### Invocation and stdin
@@ -128,28 +119,6 @@
 //! recovery; host/cache-image GC has separate ownership.
 //! Idle and terminal reuse preparation also invoke the same home-cache deletion
 //! primitive once under home pressure, within their final fenced helper exec.
-//!
-//! ## `subscription-usage`
-//!
-//! ```text
-//! guest-agent subscription-usage codex [--account-id <id>] [--exclude-reset-credit-details] [--timeout-ms <ms>]
-//! ```
-//!
-//! Runs before ordinary guest-agent initialization without a Run environment or
-//! payload script. Spawns an independent official Codex `app-server` process
-//! over dedicated stdio pipes with isolated `HOME`, `CODEX_HOME`, `TMPDIR`, and
-//! working directory, trusted proxy CA settings, and placeholder ChatGPT auth
-//! omitting `chatgpt_plan_type`. Triggers `account/rateLimits/read` without
-//! inference or credit consumption so the host MITM proxy observes and forwards
-//! the upstream response, writing nothing to stdout.
-//!
-//! Exit codes:
-//! - [`SUBSCRIPTION_USAGE_EXIT_SUCCESS`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_SUCCESS)
-//!   (`0`) when the app-server read RPC succeeded.
-//! - [`SUBSCRIPTION_USAGE_EXIT_FAILED`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_FAILED)
-//!   (`1`) when setup, spawn, timeout, cancellation, protocol, or RPC failed.
-//! - [`SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST)
-//!   (`2`) when CLI arguments are invalid.
 
 pub mod active_input;
 pub mod activity_snapshot;
@@ -163,8 +132,6 @@ mod content_hash;
 pub mod control;
 pub mod disk_cleanup;
 pub mod env;
-#[cfg(target_os = "linux")]
-pub mod ephemeral_exec;
 pub mod error;
 pub mod events;
 pub mod failure_diagnostics;
@@ -172,20 +139,17 @@ mod failure_patterns;
 mod filesystem;
 pub mod finalization;
 pub mod heartbeat;
-pub mod home_cache_history;
 pub mod http;
 pub mod metrics;
-mod native_continuation;
 mod nofollow_fs;
 pub mod paths;
 mod provider_failure;
 pub mod reuse_preparation;
 pub mod run_context;
-pub mod session_history;
-mod session_history_identity;
+#[cfg(target_os = "linux")]
+pub mod session_files;
 pub mod session_metadata;
 mod steered_inputs;
-pub mod subscription_usage;
 pub mod telemetry;
 pub mod timing;
 mod upstream_error_text;

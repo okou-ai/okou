@@ -35,6 +35,8 @@ import {
   DeviceIdentity,
   useDeviceExpiry,
 } from "../okou-page/remote-device-directory.tsx";
+import { ComputerIdentity } from "../okou-page/computer-identity.tsx";
+import { computers$ } from "../../signals/computer-signals.ts";
 import { permissionDurationLabel } from "../okou-page/components/settings/permissions-dialog.tsx";
 
 interface Props {
@@ -109,11 +111,19 @@ function DeviceMenuContent({
   });
   const host = useDeviceHost(paired);
   const offline = sidebar && host?.status === "offline";
-  const identity = (
+  const computer = useLastResolved(computers$)?.get(connectionId);
+  const identity = sidebar ? (
+    computer && (
+      <ComputerIdentity
+        computer={computer}
+        path={path}
+        className="min-w-0 flex-1"
+      />
+    )
+  ) : (
     <DeviceIdentity
       device={device}
       paired={paired}
-      listRow={sidebar}
       path={path}
       className="min-w-0 flex-1"
     />
@@ -137,13 +147,6 @@ function DeviceMenuContent({
           >
             {identity}
             <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-              {host?.ablyLatencyMs !== undefined &&
-                t(
-                  ($) => {
-                    return $.remoteDevices.latencyMs;
-                  },
-                  { ms: host.ablyLatencyMs },
-                )}
               <ChevronRight size={14} aria-hidden />
             </span>
           </PopoverClose>

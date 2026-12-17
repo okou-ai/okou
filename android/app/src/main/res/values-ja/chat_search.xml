@@ -3,10 +3,8 @@
     <string name="chat_search_workspace">ワークスペースを検索</string>
     <string name="chat_search_chats">チャットを検索</string>
     <string name="chat_search_messages_hint">メッセージを検索</string>
-    <string name="chat_search_clear">検索をクリア</string>
     <string name="chat_search_recent">最近のチャット</string>
     <string name="chat_search_empty">一致するチャットがありません</string>
-    <string name="chat_search_all">すべて</string>
     <string name="chat_search_messages">メッセージ</string>
     <string name="chat_search_workflows">ワークフロー</string>
     <string name="chat_search_artifacts">成果物</string>
@@ -15,7 +13,6 @@
     <string name="chat_search_view_all">すべて表示</string>
     <string name="chat_search_view_type">%1$sをすべて表示</string>
     <string name="chat_search_all_types">すべての種類を検索</string>
-    <string name="chat_search_no_results">一致する結果はありません</string>
     <string name="chat_search_no_messages">一致するメッセージはありません</string>
     <string name="chat_search_unavailable">一部の結果を読み込めませんでした</string>
     <string name="chat_search_message_unavailable">このメッセージは表示できません</string>
@@ -40,4 +37,5 @@
     <string name="chat_search_connector_match">コネクター</string>
     <string name="chat_search_count">結果 %1$s 件</string>
     <string name="chat_search_count_at_least">少なくとも %1$s 件の結果</string>
+    <string name="connector_search">コネクターを検索</string>
 </resources>

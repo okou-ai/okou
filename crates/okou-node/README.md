@@ -5,7 +5,7 @@ Single-binary device host daemon for Linux and macOS (`linux-x86_64`, `linux-aar
 Provides Okou Desktop's device capabilities without requiring a GUI app or Node.js on the host:
 
 - **Per-host credential enrollment** (`okou-node login`): uses Clerk's OAuth 2.0 Device Authorization Grant without `offline_access` strictly in memory once during enrollment to mint a single-host `okou_gw_*` credential stored at `0600` in `~/.config/okou/node.json`. Revoking or deleting the host invalidates that credential immediately and never grants access to other hosts.
-- **Node rendezvous** uses an outbound Pipe Worker WebSocket for presence, encrypted wakes, WebRTC signaling and revocation. Registrations with older APIs retain Ably.
+- **Node rendezvous** uses an outbound Pipe Worker WebSocket for presence, encrypted wakes, WebRTC signaling and revocation.
 - **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop in the web app through a paired native session. See the [wire contract](../../docs/node-tunnel-protocol.md).
 
 By default `okou-node run` is shareable with local activity logging off. Use
@@ -285,30 +285,30 @@ install -m 755 crates/target/release/okou-node ~/.local/bin/okou-node
 
 ## Updates
 
-The official unpinned installer enables background updates for the user service.
-Pinned and custom-source installations default to manual updates.
+Ordinary releases require an explicit local or remote update. The official
+unpinned service updates itself only when the server refuses registration
+because its version is unsupported. Pinned and custom-source installations
+require manual updates.
 
 ```sh
 okou-node update --check
 okou-node update           # apply now, interrupting active service connections
-okou-node update --disable
-okou-node update --enable
 okou-node status           # compare CLI and running versions
 ```
 
-Run manual updates locally. The CLI verifies the GitHub Actions release
-workflow's Sigstore provenance and platform checksum, then probes the worker
-before replacing the executable. If the CLI is already current but the running
-service is older, it still restarts the service. A stopped service stays
-stopped. Restart foreground processes yourself.
+Owners can also request an update from the Computers list or with
+`okou remote update <connection-id>` for an online managed service.
+The node verifies the GitHub Actions release workflow's Sigstore provenance
+and platform checksum, then probes the worker before replacing the executable.
+If the CLI is already current but the running service is older, it still
+restarts the service. A stopped service stays stopped. Restart foreground
+processes yourself.
 
-The user service checks about every six hours. Automatic updates wait for
-open tunnels, terminals and running commands to finish. An independent
-launchd job or systemd user unit handles the restart. Both manual and automatic
-updates check that a new process with the expected version and enrollment
-connects within 30 seconds. If activating a downloaded release fails, the
-updater restores the previous executable and checks the connection again.
+For a remote update, an independent launchd job or systemd user unit handles
+the restart. Manual service updates check that a new process with the
+expected version and enrollment connects within 30 seconds. If activating a
+downloaded release fails, the updater restores the previous executable and
+checks the connection again.
 A concurrent external installation prevents rollback.
 
-A server minimum version can require an update before registration.
 Okou Desktop updates its bundled node separately through Sparkle.

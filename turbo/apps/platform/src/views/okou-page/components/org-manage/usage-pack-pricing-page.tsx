@@ -1,10 +1,14 @@
 import { pricingManagement$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { billingEntryAttribution$ } from "../../../../signals/billing-attribution.ts";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { computersEnabled$ } from "../../../../signals/computers.ts";
-import { ArrowLeft, CalendarDays, Check, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CalendarDays, Check, X } from "lucide-react";
 import {
   Button,
+  buttonVariants,
   Dialog,
   DialogClose,
   DialogContent,
@@ -45,6 +49,7 @@ import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../../../i18n/index.ts";
+import { publicSiteUrl } from "../../../../lib/public-site-url.ts";
 import { currentUserInfo$ } from "../../../../signals/auth.ts";
 import {
   monthDayYearFormat$,
@@ -62,6 +67,7 @@ import {
   previewUsagePackMigration$,
   startUsagePackCheckout$,
   type BillingTier,
+  billingStatusAsync$,
   memberUsagePackOptionsAsync$,
   usagePackCatalogResponse$,
   usagePackManagementAsync$,
@@ -91,7 +97,11 @@ import {
   type UsagePackUsd,
 } from "../../../../signals/okou-page/settings/usage-pack-pricing-state.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { planProImg, planTeamImg } from "../../platform-assets.ts";
+import {
+  planEnterpriseImg,
+  planProImg,
+  planTeamImg,
+} from "../../platform-assets.ts";
 import {
   parseUsagePackOption,
   usagePackOptionLabel,
@@ -99,10 +109,10 @@ import {
 } from "./usage-pack-options.ts";
 
 interface UsagePackPlan {
+  readonly slots: number;
   readonly tier: UsagePackPlanTier;
   readonly basePriceUsd: number;
   readonly image: string;
-  readonly popular: boolean;
 }
 
 interface MemberDisplay {
@@ -130,6 +140,7 @@ type PlanSelectionAction =
   | "upgrade";
 
 function useUsagePackPlans() {
+  const billing = useLastResolved(billingStatusAsync$);
   const catalog = useLoadable(usagePackCatalogResponse$);
   // Older API deployments do not expose the Team fee yet.
   const teamBasePriceUsd =
@@ -137,15 +148,15 @@ function useUsagePackPlans() {
   return [
     {
       tier: "pro",
+      slots: billing?.proPlanConcurrencyLimit ?? 3,
       basePriceUsd: 0,
       image: planProImg,
-      popular: true,
     },
     {
       tier: "team",
+      slots: 10,
       basePriceUsd: teamBasePriceUsd ?? 160,
       image: planTeamImg,
-      popular: false,
     },
   ] as const satisfies readonly UsagePackPlan[];
 }
@@ -211,10 +222,6 @@ function planName(tier: UsagePackPlanTier): string {
     : i18n.t(($) => {
         return $.billing.plans.team.name;
       });
-}
-
-function planConcurrentSlots(tier: UsagePackPlanTier): number {
-  return tier === "pro" ? 3 : 10;
 }
 
 /* Both caps are printed. ORG_PLAN_ENTITLEMENT_TIER_VALUES gives Pro and Team
@@ -940,10 +947,11 @@ function PlanPrice({
    presenting shared workflows, member management, or permissions as exclusive. */
 function planHighlights(
   computers: boolean,
-  tier: UsagePackPlanTier,
+  plan: UsagePackPlan,
   numberFormat: Intl.NumberFormat,
 ): readonly string[] {
-  const slots = numberFormat.format(planConcurrentSlots(tier));
+  const slots = numberFormat.format(plan.slots);
+  const { tier } = plan;
   if (tier === "team") {
     return [
       i18n.t(
@@ -1009,21 +1017,16 @@ function planHighlights(
   ];
 }
 
-function planDetails(
-  tier: UsagePackPlanTier,
-  numberFormat: Intl.NumberFormat,
-): string {
-  const limits = {
-    minutes: numberFormat.format(planVoiceMinutes(tier)),
-    requests: numberFormat.format(planVoiceRequests(tier)),
-  };
-  return tier === "pro"
-    ? i18n.t(($) => {
-        return $.billing.plans.highlights.proDetails;
-      }, limits)
-    : i18n.t(($) => {
-        return $.billing.plans.highlights.voiceInput;
-      }, limits);
+function teamVoiceDetails(numberFormat: Intl.NumberFormat): string {
+  return i18n.t(
+    ($) => {
+      return $.billing.plans.highlights.voiceInput;
+    },
+    {
+      minutes: numberFormat.format(planVoiceMinutes("team")),
+      requests: numberFormat.format(planVoiceRequests("team")),
+    },
+  );
 }
 
 function planHighlightsLabel(tier: UsagePackPlanTier): string {
@@ -1039,16 +1042,52 @@ function planHighlightsLabel(tier: UsagePackPlanTier): string {
       });
 }
 
-function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
+function PlanHighlights({
+  plan,
+  security,
+}: {
+  readonly plan: UsagePackPlan;
+  readonly security: boolean;
+}) {
+  const switches = useLoadable(featureSwitches$);
   const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
+  const { tier } = plan;
+  const highlights = [
+    ...planHighlights(computers, plan, numberFormat),
+    ...(tier === "team"
+      ? [
+          teamVoiceDetails(numberFormat),
+          i18n.t(($) => {
+            return $.billing.plans.highlights.teamCompliance;
+          }),
+        ]
+      : []),
+  ];
+  if (security && tier === "team") {
+    if (
+      switches.state === "hasData" &&
+      switches.data[FeatureSwitchKey.ComputerAccessLimit]
+    ) {
+      highlights.unshift(
+        i18n.t(($) => {
+          return $.settings.workspace.security.computerLimit;
+        }),
+      );
+    }
+    highlights.unshift(
+      i18n.t(($) => {
+        return $.settings.workspace.security.title;
+      }),
+    );
+  }
   return (
     <div className="mt-5">
       <p className="text-xs font-medium text-muted-foreground">
         {planHighlightsLabel(tier)}
       </p>
       <ul className="mt-3 flex flex-col gap-2">
-        {planHighlights(computers, tier, numberFormat).map((item) => {
+        {highlights.map((item) => {
           return (
             <li
               key={item}
@@ -1064,16 +1103,6 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
           );
         })}
       </ul>
-      <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-        {planDetails(tier, numberFormat)}
-      </p>
-      {tier === "team" && (
-        <p className="mt-3 text-xs font-medium leading-relaxed text-muted-foreground">
-          {i18n.t(($) => {
-            return $.billing.plans.highlights.teamCompliance;
-          })}
-        </p>
-      )}
     </div>
   );
 }
@@ -1081,13 +1110,17 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
 function PlanSelectionCard({
   action,
   catalog,
-  divided,
+  enterpriseLayout = false,
+  primary,
+  security,
   onAction,
   plan,
 }: {
   readonly action: PlanSelectionAction | "loading";
   readonly catalog: readonly MemberUsagePackOption[] | null;
-  readonly divided: boolean;
+  readonly enterpriseLayout?: boolean;
+  readonly primary: boolean;
+  readonly security: boolean;
   readonly onAction: () => void;
   readonly plan: UsagePackPlan;
 }) {
@@ -1127,11 +1160,16 @@ function PlanSelectionCard({
         },
         { plan: name },
       )}
-      className={`flex flex-col p-6 sm:row-span-5 sm:grid sm:grid-rows-subgrid ${
-        divided
-          ? "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"
-          : ""
-      }`}
+      className={cn(
+        "flex flex-col p-6",
+        enterpriseLayout
+          ? "lg:row-span-5 lg:grid lg:grid-rows-subgrid"
+          : "sm:row-span-5 sm:grid sm:grid-rows-subgrid",
+        !primary &&
+          (enterpriseLayout
+            ? "border-t border-[hsl(var(--gray-200))] lg:border-l lg:border-t-0"
+            : "border-t border-[hsl(var(--gray-200))] sm:border-l sm:border-t-0"),
+      )}
     >
       <div className="flex items-center gap-2.5">
         <img
@@ -1162,7 +1200,7 @@ function PlanSelectionCard({
         </div>
       )}
 
-      <PlanHighlights tier={plan.tier} />
+      <PlanHighlights plan={plan} security={security} />
 
       {/* The action closes the column, under everything it buys. */}
       <div className="mt-auto pt-6">
@@ -1171,7 +1209,7 @@ function PlanSelectionCard({
         ) : (
           <Button
             type="button"
-            variant={plan.popular ? "default" : "outline"}
+            variant={primary ? "default" : "outline"}
             className="h-10 w-full text-sm font-medium"
             disabled={action === "disabled" || action === "unavailable"}
             onClick={onAction}
@@ -1284,6 +1322,9 @@ export function BillingPricingDialog({
   readonly onOpenChangeComplete?: (open: boolean) => void;
   readonly open: boolean;
 }) {
+  const features = useLastResolved(featureSwitches$);
+  const enterpriseEnabled =
+    features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
   return (
     <Dialog
       open={open}
@@ -1297,7 +1338,7 @@ export function BillingPricingDialog({
       <DialogContent
         aria-describedby={undefined}
         showCloseButton={false}
-        maxWidth={860}
+        maxWidth={enterpriseEnabled ? 1120 : 860}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
         {children}
@@ -1493,11 +1534,143 @@ function CheckoutOrderSummary({
   );
 }
 
+function EnterprisePlanCard() {
+  const { t, i18n } = useTranslation();
+  const name = t(($) => {
+    return $.billing.plans.enterprise.name;
+  });
+  const highlights = [
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.customScale;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.ssoRbacMfa;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.granularAccessControl;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.auditLogsZdr;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.privateHosting;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.frontierModelManagement;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.bringOwnLlm;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.highlights.dedicatedSupport;
+    }),
+    t(($) => {
+      return $.billing.plans.enterprise.compliance;
+    }),
+  ];
+  return (
+    <article
+      aria-label={t(
+        ($) => {
+          return $.billing.plans.namedPlan;
+        },
+        { plan: name },
+      )}
+      className="flex flex-col border-t border-[hsl(var(--gray-200))] p-6 lg:row-span-5 lg:grid lg:grid-rows-subgrid lg:border-l lg:border-t-0"
+    >
+      <div className="flex items-center gap-2.5">
+        <img
+          src={planEnterpriseImg}
+          alt=""
+          loading="lazy"
+          className="h-9 w-9 shrink-0 object-contain"
+        />
+        <h3 className="text-2xl font-medium leading-tight text-foreground">
+          {name}
+        </h3>
+      </div>
+      <p className="mt-2 min-h-[21px] text-sm leading-normal text-muted-foreground">
+        {t(($) => {
+          return $.billing.plans.enterprise.description;
+        })}
+      </p>
+
+      <div className={PLAN_PRICE_CLASS}>
+        <p className="text-2xl font-medium leading-tight text-foreground">
+          {t(($) => {
+            return $.billing.plans.enterprise.price;
+          })}
+        </p>
+        <p className="mt-2 text-xs leading-snug text-muted-foreground">
+          {t(($) => {
+            return $.billing.plans.enterprise.priceSummary;
+          })}
+        </p>
+        <p className="mt-auto pt-2 text-sm leading-snug text-muted-foreground">
+          {t(($) => {
+            return $.billing.plans.enterprise.billingSummary;
+          })}
+        </p>
+      </div>
+
+      <div className="mt-5">
+        <p className="text-xs font-medium text-muted-foreground">
+          {t(
+            ($) => {
+              return $.billing.plans.enterprise.everythingInTeam;
+            },
+            { plan: planName("team") },
+          )}
+        </p>
+        <ul className="mt-3 flex flex-col gap-2">
+          {highlights.map((item) => {
+            return (
+              <li
+                key={item}
+                className="flex items-start gap-2.5 text-sm leading-snug text-muted-foreground"
+              >
+                <Check
+                  size={15}
+                  aria-hidden
+                  className="mt-px shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0">{item}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      <div className="mt-auto pt-6">
+        <a
+          href={publicSiteUrl(
+            i18n.resolvedLanguage ?? i18n.language,
+            "support",
+          )}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            "h-10 w-full text-sm font-medium",
+          )}
+        >
+          {t(($) => {
+            return $.billing.plans.enterprise.contactSales;
+          })}
+          <ArrowUpRight aria-hidden className="size-4" />
+        </a>
+      </div>
+    </article>
+  );
+}
+
 function PlanSelectionStep({
   catalog,
   onAction,
   resolveAction,
+  showEnterprise = false,
 }: {
+  readonly showEnterprise?: boolean;
   readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly onAction?: (
     plan: UsagePackPlanTier,
@@ -1507,14 +1680,25 @@ function PlanSelectionStep({
     targetTier: UsagePackPlanTier,
   ) => PlanSelectionAction;
 }) {
-  const plans = useUsagePackPlans();
+  const security =
+    useGet(billingEntryAttribution$)?.entry_point === "workspace_security";
+  const [pro, team] = useUsagePackPlans();
+  const plans = security ? [team, pro] : [pro, team];
+  const features = useLastResolved(featureSwitches$);
+  const enterpriseVisible =
+    showEnterprise && features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
   return (
-    /* No panel border inside the dialog frame -- the only rule between the two
-       plans is the hairline the second column carries, and it runs the full
-       height of the body so the frame reads as two columns, not two cards.
+    /* No panel border inside the dialog frame -- the only rule between the
+       plans is the hairline each following column carries, and it runs the full
+       height of the body so the frame reads as columns, not nested cards.
        Shared rows align the price bands and benefits without placeholder copy. */
     <div className="flex flex-col" aria-busy={!catalog || !resolveAction}>
-      <div className="grid grid-cols-1 sm:grid-cols-2">
+      <div
+        className={cn(
+          "grid grid-cols-1",
+          enterpriseVisible ? "lg:grid-cols-3" : "sm:grid-cols-2",
+        )}
+      >
         {plans.map((plan, index) => {
           const action =
             catalog && resolveAction && onAction
@@ -1525,7 +1709,9 @@ function PlanSelectionStep({
               key={plan.tier}
               action={action}
               catalog={catalog}
-              divided={index > 0}
+              enterpriseLayout={enterpriseVisible}
+              primary={index === 0}
+              security={security}
               plan={plan}
               onAction={() => {
                 if (action !== "loading") {
@@ -1535,6 +1721,7 @@ function PlanSelectionStep({
             />
           );
         })}
+        {enterpriseVisible && <EnterprisePlanCard />}
       </div>
       <p className="shrink-0 border-t border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-5 text-sm leading-snug text-muted-foreground">
         {i18n.t(($) => {
@@ -1744,7 +1931,7 @@ function ManagedSubscriptionSummaryDetails({
     monthlyTotalCents === undefined
       ? plan.basePriceUsd + totals.totalUsd
       : monthlyTotalCents / 100;
-  const concurrentSlots = planConcurrentSlots(plan.tier);
+  const concurrentSlots = plan.slots;
   const numberFormat = useGet(numberFormat$);
   const usdWholeFormat = useGet(usdWholeFormat$);
   return (
@@ -1851,11 +2038,11 @@ function buildSubscriptionComparisonRows({
   currentMonthlyTotalUsd,
   currentPlanLabel,
   currentPurchasedCredits,
-  currentTier,
+  currentSlots,
   formats,
   nextMonthlyTotalUsd,
   nextPlanLabel,
-  nextTier,
+  nextSlots,
   nextTotals,
 }: {
   readonly computers: boolean;
@@ -1864,11 +2051,11 @@ function buildSubscriptionComparisonRows({
   readonly currentMonthlyTotalUsd: number;
   readonly currentPlanLabel: ReactNode;
   readonly currentPurchasedCredits: number;
-  readonly currentTier: UsagePackPlanTier;
+  readonly currentSlots: number;
   readonly formats: UsagePackFormats;
   readonly nextMonthlyTotalUsd: number;
   readonly nextPlanLabel: ReactNode;
-  readonly nextTier: UsagePackPlanTier;
+  readonly nextSlots: number;
   readonly nextTotals: MemberUsageTotals;
 }): readonly SubscriptionComparisonRow[] {
   return [
@@ -1892,8 +2079,8 @@ function buildSubscriptionComparisonRows({
           ? $.computers.limit
           : $.billing.plans.usagePacks.concurrentSlots;
       }),
-      current: formats.number.format(planConcurrentSlots(currentTier)),
-      next: formats.number.format(planConcurrentSlots(nextTier)),
+      current: formats.number.format(currentSlots),
+      next: formats.number.format(nextSlots),
     },
     {
       label: i18n.t(($) => {
@@ -1954,11 +2141,11 @@ function managedSubscriptionComparisonRows({
     currentPlanLabel: `${planName(currentPlan.tier)} · ${formats.usdWhole.format(currentPlan.basePriceUsd)}`,
     currentPurchasedCredits:
       currentTotals.totalCredits - currentTotals.bonusCredits,
-    currentTier: currentPlan.tier,
+    currentSlots: currentPlan.slots,
     formats,
     nextMonthlyTotalUsd: plan.basePriceUsd + totals.totalUsd,
     nextPlanLabel: `${planName(plan.tier)} · ${formats.usdWhole.format(plan.basePriceUsd)}`,
-    nextTier: plan.tier,
+    nextSlots: plan.slots,
     nextTotals: totals,
   });
 }
@@ -2962,11 +3149,11 @@ function migrationConfigurationViewState({
           </span>
         ),
         currentPurchasedCredits: legacyPlanMonthlyCredits(sourceTier),
-        currentTier: sourceTier,
+        currentSlots: usagePackPlan(plans, sourceTier).slots,
         formats,
         nextMonthlyTotalUsd: plan.basePriceUsd + totals.totalUsd,
         nextPlanLabel: planName(plan.tier),
-        nextTier: plan.tier,
+        nextSlots: plan.slots,
         nextTotals: totals,
       }),
       hasConfigurationChange: true,
@@ -3203,7 +3390,7 @@ export function UsagePackPricingContent({
   if (!eligibility) {
     return (
       <PricingStepContent flush step={1} total={null}>
-        <PlanSelectionStep catalog={null} />
+        <PlanSelectionStep showEnterprise catalog={null} />
       </PricingStepContent>
     );
   }
@@ -3257,6 +3444,7 @@ export function UsagePackPricingContent({
         />
       ) : (
         <PlanSelectionStep
+          showEnterprise
           catalog={catalog}
           onAction={(plan, action) => {
             if (action === "disabled" || action === "unavailable") {

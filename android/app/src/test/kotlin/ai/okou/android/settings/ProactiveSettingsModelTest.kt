@@ -162,16 +162,9 @@ class ProactiveSettingsModelTest {
     }
 
     @Test
-    fun revertingAQueuedToggleSettlesWithoutWaitingForTheThrottledRetry() =
-        revertingAQueuedMorningToggleAfterRejection(429)
-
-    @Test
-    fun revertingAQueuedMorningToggleDoesNotWriteAfterTheTimezoneGuardRejectsIt() =
-        revertingAQueuedMorningToggleAfterRejection(409)
-
-    private fun revertingAQueuedMorningToggleAfterRejection(status: Int) = runTest {
+    fun revertingAQueuedMorningToggleDoesNotWriteAfterTheTimezoneGuardRejectsIt() = runTest {
         ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = status }
+            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 409 }
             val writeStarted = CountDownLatch(1)
             val releaseWrite = CountDownLatch(1)
             fixture.beforeMorningWrite = {
@@ -255,27 +248,6 @@ class ProactiveSettingsModelTest {
             assertEquals(listOf(ProactiveSetting.Suggestions to true), fixture.writes)
             assertEquals(2, fixture.reads.count { it == "suggestions" })
             assertEquals(2, fixture.reads.count { it == "feed-sources" })
-        }
-    }
-
-    @Test
-    fun exhaustedThrottleRollsBackWithoutReadback() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = ProactiveSettingsApiFixture(api).apply { morningWriteStatus = 429 }
-            val notices = MutableStateFlow<List<SettingsNotice>>(emptyList())
-            val model = model(api) { notices.value += it }
-            model.show()
-            model.morningBrief.state.first { it.confirmed != null }
-            model.morningBrief.choose(true)
-            assertEquals(true, model.morningBrief.state.value.enabled)
-            val rolledBack = model.morningBrief.state.first { it.choice == null }
-            assertEquals(false, rolledBack.enabled)
-            assertEquals(List(3) { ProactiveSetting.MorningBrief to true }, fixture.writes)
-            assertEquals(1, fixture.reads.count { it == "morning-brief" })
-            assertEquals(
-                SettingsNotice.MorningBriefSaveFailed,
-                notices.first { it.isNotEmpty() }.single(),
-            )
         }
     }
 

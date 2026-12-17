@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.updateFocusOutline
 import android.content.res.Resources
@@ -125,7 +126,8 @@ internal fun ConversationReplySummary(
     val (icon, phaseLabelId) =
         when (summary.phase) {
             ReplyPhase.Unknown -> R.drawable.ic_chat_bubble to R.string.conversation_reply_summary
-            ReplyPhase.Continued -> R.drawable.ic_schedule to R.string.conversation_turn_continued
+            ReplyPhase.Continued ->
+                UiR.drawable.okou_ic_schedule to R.string.conversation_turn_continued
             ReplyPhase.Replying -> R.drawable.ic_manufacturing to R.string.conversation_replying
             ReplyPhase.Completed -> R.drawable.ic_check_circle to R.string.conversation_turn_done
             ReplyPhase.Failed -> R.drawable.ic_error to R.string.history_run_failed
@@ -185,7 +187,8 @@ private fun ReplySummaryLabel(
         if (expanded != null) {
             Icon(
                 painterResource(
-                    if (expanded) R.drawable.ic_expand_more else R.drawable.ic_chevron_right,
+                    if (expanded) UiR.drawable.okou_ic_expand_more
+                    else UiR.drawable.okou_ic_chevron_right,
                 ),
                 null,
                 Modifier.size(16.dp),
@@ -256,7 +259,7 @@ internal fun ConversationCompletionRow(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     icon = {
                         Icon(
-                            painterResource(R.drawable.ic_lightbulb),
+                            painterResource(UiR.drawable.okou_ic_lightbulb),
                             contentDescription = null,
                             modifier = Modifier.size(SuggestionChipDefaults.IconSize),
                         )
@@ -299,7 +302,7 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
     ) {
         HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
         Icon(
-            painterResource(R.drawable.okou_logomark),
+            painterResource(UiR.drawable.okou_logomark),
             contentDescription = null,
             modifier = Modifier.size(16.dp).testTag("conversation_finish_mark"),
             tint = colors.onSurfaceVariant,

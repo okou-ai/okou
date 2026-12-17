@@ -50,11 +50,7 @@ async function finish(execution: RunnerExecutionInput, cancelled = false) {
       ...(cancelled
         ? { error: "Run cancelled" }
         : {
-            completion: {
-              cliAgentType: execution.cliAgentType,
-              cliAgentSessionId: `authority-${execution.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           }),
     },
     { authorization: `Bearer ${execution.sandboxToken}` },

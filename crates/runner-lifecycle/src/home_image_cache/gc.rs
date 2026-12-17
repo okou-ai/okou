@@ -32,7 +32,7 @@ pub(super) struct GcCandidate {
     pub(super) prospective_cleanup_bytes: u64,
     file_dev: u64,
     file_ino: u64,
-    pub(super) last_used_at: String,
+    pub(super) last_completed_at: String,
 }
 
 struct GcCacheEntry {
@@ -83,7 +83,7 @@ impl GcCandidate {
     fn from_observation(
         cache_key: String,
         file_metadata: std::fs::Metadata,
-        last_used_at: String,
+        last_completed_at: String,
         image_generation: String,
     ) -> Self {
         Self {
@@ -93,7 +93,7 @@ impl GcCandidate {
             prospective_cleanup_bytes: 0,
             file_dev: file_metadata.dev(),
             file_ino: file_metadata.ino(),
-            last_used_at,
+            last_completed_at,
         }
     }
 
@@ -101,7 +101,7 @@ impl GcCandidate {
         self.file_dev == other.file_dev
             && self.file_ino == other.file_ino
             && self.image_generation == other.image_generation
-            && self.last_used_at == other.last_used_at
+            && self.last_completed_at == other.last_completed_at
     }
 }
 
@@ -491,7 +491,7 @@ impl HomeImageCache {
         let candidate = GcCandidate::from_observation(
             entry.cache_key.clone(),
             current_metadata,
-            metadata.last_used_at,
+            metadata.last_completed_at,
             metadata.image_generation,
         );
         Ok(GcEntryInventory {
@@ -793,7 +793,7 @@ impl HomeImageCache {
         Some(GcCandidate::from_observation(
             entry.cache_key.clone(),
             file_metadata,
-            metadata.last_used_at,
+            metadata.last_completed_at,
             metadata.image_generation,
         ))
     }

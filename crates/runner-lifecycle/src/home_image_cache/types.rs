@@ -1,7 +1,7 @@
 use super::HOME_IMAGE_SPACE_RESERVE;
 use crate::storage_fingerprints::StorageFingerprints;
 use runner_types::ids::RunId;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,21 +43,11 @@ pub(super) enum HomeCacheLockDecision {
     Busy(HomeCacheLockOwner),
     Unavailable,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HomeCacheTerminalStatus {
     Success,
     NonzeroExit,
     Cancelled,
-}
-impl HomeCacheTerminalStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Success => "success",
-            Self::NonzeroExit => "nonzeroExit",
-            Self::Cancelled => "cancelled",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,11 +134,9 @@ impl std::fmt::Display for HomeImagePromotionIdentityMismatch {
         f.write_str(self.as_str())
     }
 }
-pub struct HomeImagePromotionRequest<'a> {
+pub struct HomeImagePromotionRequest {
     pub run_id: RunId,
     pub sandbox_id: sandbox::SandboxId,
-    pub restored_session_identity:
-        Option<&'a crate::restored_session_identity::RestoredSessionIdentity>,
     pub terminal_status: HomeCacheTerminalStatus,
     pub completed_at: String,
     pub storage_fingerprints: StorageFingerprints,
@@ -256,11 +244,7 @@ pub struct HomeImageCacheInspectionEntry {
     pub reason: Option<String>,
     pub cache_scope: Option<String>,
     pub profile_name: Option<String>,
-    pub rootfs_hash: Option<String>,
-    pub working_dir: Option<String>,
     pub last_completed_at: Option<String>,
-    pub last_used_at: Option<String>,
-    pub last_terminal_status: Option<HomeCacheTerminalStatus>,
     pub allocated_bytes: u64,
     pub logical_image_size_bytes: u64,
     pub temporary_path_count: usize,

@@ -24,8 +24,14 @@ function resolveSessionManager(args: {
   readonly cwd: string;
   readonly sessionDir: string;
   readonly sessionId: string;
-  readonly sessionFile: string;
+  readonly sessionFile?: string;
+  readonly continueSession?: boolean;
 }): SessionManager {
+  if (args.sessionFile === undefined) {
+    return args.continueSession
+      ? SessionManager.continueRecent(args.cwd, args.sessionDir)
+      : SessionManager.create(args.cwd, args.sessionDir);
+  }
   // Keep the read, validation and SDK open synchronous: opening can migrate
   // and rewrite a legacy file. Reject invalid bytes and identity before that.
   const { header } = parseValidatedPiSessionJsonl(
@@ -50,6 +56,7 @@ function resolveSessionManager(args: {
 }
 
 function createRuntimeFactory(args: {
+  readonly continueRecent: boolean;
   readonly sessionRole?: "parent" | "child";
   readonly model: PiAgentModelConfig;
   readonly appendSystemPrompt: string | null;
@@ -64,6 +71,12 @@ function createRuntimeFactory(args: {
       sessionManager,
       model: args.model,
       sessionRole: args.sessionRole,
+      // continueRecent also creates sessions. Only the initial RPC launch
+      // should recover, never an explicit session replacement or fork.
+      recoverHistory:
+        args.continueRecent &&
+        sessionStartEvent === undefined &&
+        sessionManager.buildSessionContext().messages.length === 0,
       appendSystemPrompt: args.appendSystemPrompt,
       resourceSnapshot: args.resourceSnapshot,
       onPreparationTiming: args.onPreparationTiming,
@@ -98,11 +111,14 @@ export async function runPiOfficialRpcMode(args: {
       | undefined,
     steer: (message: string) => Promise<void>,
   ) => () => void;
-  readonly sessionFile: string;
+  readonly sessionFile?: string;
+  readonly continueSession?: boolean;
 }): Promise<never> {
   let retainImageHistory: () => void;
   const createRuntime = createRuntimeFactory({
     ...args,
+    continueRecent:
+      args.continueSession === true && args.sessionFile === undefined,
     onSessionCreated(retain) {
       retainImageHistory = retain;
     },

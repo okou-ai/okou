@@ -202,11 +202,7 @@ test("attributes agent account changes to the run's chat during and after the ru
     {
       runId: run.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: execution.cliAgentType,
-        cliAgentSessionId: execution.piSessionId ?? `audit-${run.runId}`,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],

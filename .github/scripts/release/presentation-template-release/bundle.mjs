@@ -16,6 +16,7 @@ import {
   computeVersionId,
   loadConfig,
   readJson,
+  resolveTemplateSourceDir,
   sha256,
   totalFileSize,
   writeLine,
@@ -30,10 +31,11 @@ async function sourceSlugs(sourceDir) {
 }
 
 async function buildPackage(sourceDir, outputDir, release) {
-  const files = await buildFileManifest(sourceDir, release.slug);
+  const templateDir = resolveTemplateSourceDir(sourceDir, release);
+  const files = await buildFileManifest(sourceDir, release.slug, templateDir);
   const versionId = computeVersionId(release.storageId, files);
   const archivePath = path.join(outputDir, `${release.slug}.tar.gz`);
-  await createArchive(sourceDir, release.slug, archivePath);
+  await createArchive(sourceDir, release.slug, archivePath, templateDir);
 
   const archive = await readFile(archivePath);
   const archiveSha256 = sha256(archive);
@@ -75,7 +77,9 @@ export async function buildBundle({
   const sourceTemplates = await sourceSlugs(sourceDir);
   assertSameSet(
     sourceTemplates.filter((slug) => !deferredTemplates.has(slug)),
-    config.templates.map((release) => release.slug),
+    config.templates
+      .filter((release) => !release.sourcePath)
+      .map((release) => release.slug),
     "Template source set",
   );
   await mkdir(outputDir, { recursive: true });

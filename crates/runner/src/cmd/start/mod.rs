@@ -390,7 +390,6 @@ async fn run_start_observed(
         max_concurrent,
         concurrency_factor: yaml_concurrency_factor,
         max_idle,
-        max_concurrent_ephemeral,
     } = runner_config.sandbox;
     let (concurrency_factor, concurrency_factor_source) =
         crate::runtime_overrides::resolve_concurrency_factor(
@@ -843,7 +842,6 @@ async fn run_start_observed(
             min_vcpu,
             min_memory_mb,
             max_idle,
-            max_concurrent_ephemeral,
             device_rate_limits,
         },
         shared: RunnerSharedState {

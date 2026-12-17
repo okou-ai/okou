@@ -53,18 +53,13 @@ describe("CHAT-02: composer image model", () => {
       "gpt-6-astra",
       "google/nano-banana-2-lite",
     );
-    await completeChatRunOk(
-      first.runId,
-      { authorization: `Bearer ${firstExecution.sandboxToken}` },
-      {
-        cliAgentType: "codex",
-        cliAgentSessionId: "0193abcd-ef01-7234-89ab-cdef01234567",
-      },
-    );
+    await completeChatRunOk(first.runId, {
+      authorization: `Bearer ${firstExecution.sandboxToken}`,
+    });
     await flushWaitUntilForTest();
     const picked = await waiting.launchedRun();
     const execution = await api.executionInput(picked.runId);
-    expect(execution.nativeContinuation.generationRunId).toBe(first.runId);
+    expect(execution.continueSession).toBeTruthy();
     expect(execution.appendSystemPrompt).toContain(
       "printenv OKOU_RUN_IMAGE_MODEL",
     );

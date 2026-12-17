@@ -45,11 +45,7 @@ import {
   okouTokenFromExecution,
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
-import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextResponse,
-} from "./helpers/google-text";
+import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createPublicTelegramActor } from "./helpers/public-telegram-actor";
 import { createRouteMocks } from "./helpers/route-test";
@@ -260,24 +256,17 @@ async function reply(execution: RunnerExecutionInput, text: string) {
     headers,
     [200],
   );
-  const type = execution.cliAgentType === "codex" ? "codex" : "claude-code";
-  const sessionId = `public-integration-${execution.runId}`;
   await callbacks.requestAgentComplete(
     {
       runId: execution.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: type,
-        cliAgentSessionId: sessionId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
       lastEventSequence: 1,
     },
     headers,
     [200],
   );
   await flushWaitUntilForTest();
-  return sessionId;
 }
 
 function outboundSlack() {
@@ -676,11 +665,11 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     async () => {
       const inbox = await slackInbox();
       const first = await inbox.receive(inbox.dm("Remember this project", 1));
-      expect(first.nativeContinuation.sessionId).toBeNull();
-      const nativeSession = await reply(first, "I saved the project name");
+      expect(first.continueSession).toBeFalsy();
+      await reply(first, "I saved the project name");
       const dm = inbox.dm("Continue the main conversation", 2);
       const second = await inbox.receive(dm);
-      expect(second.nativeContinuation.sessionId).toBe(nativeSession);
+      expect(second.continueSession).toBeTruthy();
       await reply(second, "Returned main Slack DM answer");
       expect(outboundSlack()).toContainEqual(
         expect.objectContaining({
@@ -699,12 +688,12 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const inbox = await slackInbox();
       const main = inbox.dm("Main DM context", 1);
       const first = await inbox.receive(main);
-      expect(first.nativeContinuation.sessionId).toBeNull();
+      expect(first.continueSession).toBeFalsy();
       await reply(first, "Ready to help with the project");
       const fork = await inbox.receive(
         inbox.dm("Discuss a separate topic", 2, main.ts),
       );
-      expect(fork.nativeContinuation.sessionId).toBeNull();
+      expect(fork.continueSession).toBeFalsy();
       expect(threadOf(fork)).not.toBe(threadOf(first));
     },
   );
@@ -718,16 +707,11 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const first = await inbox.receive(
         inbox.dm("Start this DM branch", 2, threadTs),
       );
-      const branchSession = `branch-slack-${first.runId}`;
       await callbacks.requestAgentComplete(
         {
           runId: first.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: branchSession,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${first.sandboxToken}` },
         [200],
@@ -736,7 +720,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const next = await inbox.receive(
         inbox.dm("Continue the separate topic", 3, threadTs),
       );
-      expect(next.nativeContinuation.sessionId).toBe(branchSession);
+      expect(next.continueSession).toBeTruthy();
       expect(threadOf(next)).toBe(threadOf(first));
     },
   );
@@ -989,12 +973,11 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const inbox = await slackInbox();
-      mockGoogleText();
       const prompts: unknown[] = [];
       server.use(
-        http.post(VERTEX_TEXT_URL, async ({ request }) => {
+        http.post(OPENROUTER_URL, async ({ request }) => {
           prompts.push(await request.json());
-          return vertexTextResponse("Canonical Slack Title");
+          return openRouterTextResponse("Canonical Slack Title");
         }),
       );
       const execution = await inbox.receive(
@@ -1041,10 +1024,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         "Slack User",
       );
-      const sessionId = await reply(
-        execution,
-        "Here is the original Slack summary",
-      );
+      await reply(execution, "Here is the original Slack summary");
       expect(outboundSlack()).toContainEqual(
         expect.objectContaining({
           channel: root.channel,
@@ -1055,7 +1035,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const followup = await inbox.receive(
         inbox.mention("Add a rollout detail", 2, root.channel, root.ts),
       );
-      expect(followup.nativeContinuation.sessionId).toBe(sessionId);
+      expect(followup.continueSession).toBeTruthy();
       expect(threadOf(followup)).toBe(threadOf(execution));
     },
   );
@@ -1072,16 +1052,11 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const first = await inbox.receive(root);
       expect(first.cliAgentType).toBe("codex");
       expect(executionEnvironment(first).OPENAI_MODEL).toBe("gpt-6-astra");
-      const nativeSession = `pinned-slack-${first.runId}`;
       await callbacks.requestAgentComplete(
         {
           runId: first.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "codex",
-            cliAgentSessionId: nativeSession,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${first.sandboxToken}` },
         [200],
@@ -1101,7 +1076,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       );
       expect(next.cliAgentType).toBe("codex");
       expect(executionEnvironment(next).OPENAI_MODEL).toBe("gpt-6-astra");
-      expect(next.nativeContinuation.sessionId).toBe(nativeSession);
+      expect(next.continueSession).toBeTruthy();
     },
   );
 

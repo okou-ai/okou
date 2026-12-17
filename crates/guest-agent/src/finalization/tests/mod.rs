@@ -3,71 +3,11 @@ use httpmock::prelude::*;
 use serde_json::json;
 use std::time::Duration;
 
-struct FinalizationFilesGuard {
-    guest_paths: crate::paths::GuestPaths,
-}
-
-impl FinalizationFilesGuard {
-    fn new(guest_paths: &crate::paths::GuestPaths) -> Self {
-        cleanup_finalization_files(guest_paths);
-        Self {
-            guest_paths: guest_paths.clone(),
-        }
-    }
-}
-
-impl Drop for FinalizationFilesGuard {
-    fn drop(&mut self) {
-        cleanup_finalization_files(&self.guest_paths);
-    }
-}
-
-fn cleanup_finalization_files(guest_paths: &crate::paths::GuestPaths) {
-    let _ = std::fs::remove_file(guest_paths.session_id_file());
-}
-
-#[tokio::test]
-async fn finalization_reports_native_identity_for_success_and_recovery() {
-    let _sandbox_ops_guard = crate::SandboxOpsTestGuard::lock().await;
-    let server = MockServer::start();
-    let http = HttpClient::with_api_config(
-        server.base_url(),
-        "test-token",
-        "native-finalization",
-        Duration::ZERO,
-    )
-    .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let guest_paths = crate::paths::GuestPaths::from_runtime_dir(dir.path().join("runtime"));
-    let session_metadata = CapturedSessionMetadata::for_test("native-session", None);
-    let inputs = FinalizationInputs {
-        run_id: "native-finalization",
-        framework: env::Framework::ClaudeCode,
-        artifact_entries: &[],
-        session_metadata: &session_metadata,
-        final_session_history_identity_file: guest_paths
-            .final_session_history_identity_file()
-            .into(),
-    };
-    for mode in [FinalizationMode::Success, FinalizationMode::Recovery] {
-        let prepared = prepare_finalization_impl(&http, mode, &inputs)
-            .await
-            .unwrap();
-        assert_eq!(prepared.request.cli_agent_session_id, "native-session");
-        assert_eq!(
-            prepared.request.cli_agent_session_history_disposition,
-            complete::RequestCompletionCliAgentSessionHistoryDisposition::NativeOnly
-        );
-    }
-}
-
 #[tokio::test]
 async fn finalization_missing_mount_fails_before_final_completion() {
     let _sandbox_ops_guard = crate::SandboxOpsTestGuard::lock().await;
     let server = MockServer::start();
     let dir = tempfile::tempdir().unwrap();
-    let guest_paths = crate::paths::GuestPaths::from_runtime_dir(dir.path().join("runtime"));
-    let _files_guard = FinalizationFilesGuard::new(&guest_paths);
 
     let prepare = server.mock(|when, then| {
         when.method(POST).path("/api/webhooks/run/storages/prepare");
@@ -92,17 +32,10 @@ async fn finalization_missing_mount_fails_before_final_completion() {
         version_id: "parent-version".to_string(),
         missing_root_policy: None,
     }];
-    let session_metadata =
-        CapturedSessionMetadata::for_test("session-finalization-missing-mount", None);
 
     let inputs = FinalizationInputs {
         run_id: "finalization-missing-mount",
-        framework: env::Framework::ClaudeCode,
         artifact_entries: &entries,
-        session_metadata: &session_metadata,
-        final_session_history_identity_file: guest_paths
-            .final_session_history_identity_file()
-            .into(),
     };
 
     let err = prepare_finalization_impl(&http, FinalizationMode::Success, &inputs)
@@ -138,8 +71,6 @@ async fn ordinary_recovery_finalization_still_snapshots_changed_artifacts() {
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let guest_paths = crate::paths::GuestPaths::from_runtime_dir(dir.path().join("runtime"));
-    let _files_guard = FinalizationFilesGuard::new(&guest_paths);
     let workspace_root = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace_root).unwrap();
     std::fs::write(workspace_root.join("result.txt"), "recover me").unwrap();
@@ -150,15 +81,9 @@ async fn ordinary_recovery_finalization_still_snapshots_changed_artifacts() {
         version_id: "a".repeat(64),
         missing_root_policy: None,
     }];
-    let session_metadata = CapturedSessionMetadata::for_test("ordinary-recovery-run", None);
     let inputs = FinalizationInputs {
         run_id: "ordinary-recovery-run",
-        framework: env::Framework::ClaudeCode,
         artifact_entries: &entries,
-        session_metadata: &session_metadata,
-        final_session_history_identity_file: guest_paths
-            .final_session_history_identity_file()
-            .into(),
     };
 
     prepare_recovery_finalization_with_inputs(&http, &inputs)

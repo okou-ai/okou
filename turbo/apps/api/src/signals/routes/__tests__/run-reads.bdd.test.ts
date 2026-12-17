@@ -347,20 +347,9 @@ describe("run-reads.bdd", () => {
       });
       const execution = await runs.nextReceivedExecution(runnerGroup);
       owner.rememberExecution(execution.runId, execution.sandboxToken);
-      const cliAgentType =
-        execution.cliAgentType === "claude-code" ||
-        execution.cliAgentType === "codex" ||
-        execution.cliAgentType === "pi"
-          ? execution.cliAgentType
-          : undefined;
-      await fixture.completeChatRunOk(
-        execution.runId,
-        { authorization: `Bearer ${execution.sandboxToken}` },
-        {
-          cliAgentType,
-          cliAgentSessionId: execution.piSessionId ?? execution.runId,
-        },
-      );
+      await fixture.completeChatRunOk(execution.runId, {
+        authorization: `Bearer ${execution.sandboxToken}`,
+      });
       await flushWaitUntilForTest();
 
       const cancelled = await runs.requestCancelRun(

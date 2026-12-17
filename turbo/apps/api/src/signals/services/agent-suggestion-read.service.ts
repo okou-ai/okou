@@ -28,6 +28,8 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { memberReflections } from "@okouai/db/schema/proactive-schedule";
+import { reflectionEnabled } from "./proactive-reflection";
 import { feedItems } from "@okouai/db/schema/feed-item";
 import {
   FEED_PAGE_SIZE,
@@ -370,3 +372,23 @@ export const readSuggestionManagement$ = command(
     };
   },
 );
+
+export const readReflection$ = computed(async (get) => {
+  const owner = get(organizationAuthContext$);
+  const [row] = await get(db$)
+    .select({
+      content: memberReflections.content,
+      lastUpdatedAt: memberReflections.lastUpdatedAt,
+    })
+    .from(memberReflections)
+    .where(
+      and(
+        eq(memberReflections.orgId, owner.orgId),
+        eq(memberReflections.userId, owner.userId),
+        reflectionEnabled(memberReflections.orgId, memberReflections.userId),
+      ),
+    );
+  return row
+    ? { content: row.content, lastUpdatedAt: row.lastUpdatedAt.toISOString() }
+    : null;
+});

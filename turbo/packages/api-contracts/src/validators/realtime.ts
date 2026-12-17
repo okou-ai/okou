@@ -30,7 +30,7 @@ export function mailDraftChangedEvent(mailDraftId: string): string {
 
 export const connectorChangedPayloadSchema = object({
   connectorSlug: connectorSlugSchema,
-});
+}).or(object({ customConnectorId: uuid() }));
 
 /** A member's artifact changed outside the request that observed it. */
 export const artifactChangedTopic = "artifact:changed";

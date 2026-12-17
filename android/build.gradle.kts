@@ -15,6 +15,16 @@ subprojects {
     tasks.withType<KotlinCompilationTask<*>>().configureEach {
         compilerOptions.allWarningsAsErrors.set(true)
     }
+    // Keep in-process K2 UAST lint analysis out of the heap window where debug unit-test
+    // classpath resolution runs JavaResCompressionTransform on large test jars such as
+    // Robolectric's nativeruntime-dist-compat; leave release lint untouched.
+    tasks.configureEach {
+        if (name.startsWith("lintAnalyzeDebug")) {
+            for (subproject in rootProject.subprojects) {
+                mustRunAfter(subproject.tasks.matching { it.name == "testDebugUnitTest" })
+            }
+        }
+    }
 }
 
 // Share compilation work only. Each CI job must run its own checks and produce its own artifacts.

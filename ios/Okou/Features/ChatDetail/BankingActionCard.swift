@@ -308,6 +308,7 @@ private struct BankingActionCardValue: View {
 }
 
 private struct BankingActionCardContent: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let store: BankingActionStore
   let status: ChatBankingWorkspaceStatus?
   let loading: Bool
@@ -492,7 +493,7 @@ private struct BankingActionCardContent: View {
           .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
           .disabled(presentation.isWorking)
         Button {
-          Task { await store.continueChat() }
+          requireAIDataSharing { Task { await store.continueChat() } }
         } label: {
           ChatSettingsActionLabel(title: "Continue chat", isBusy: presentation.isWorking)
         }
@@ -504,8 +505,10 @@ private struct BankingActionCardContent: View {
         .okouSectionNote()
         .multilineTextAlignment(.center)
       Button {
-        Task {
-          await store.saveGrant(accountIDs: Array(selectedAccountIDs), duration: duration)
+        requireAIDataSharing {
+          Task {
+            await store.saveGrant(accountIDs: Array(selectedAccountIDs), duration: duration)
+          }
         }
       } label: {
         ChatSettingsActionLabel(title: "Allow selected accounts", isBusy: presentation.isWorking)

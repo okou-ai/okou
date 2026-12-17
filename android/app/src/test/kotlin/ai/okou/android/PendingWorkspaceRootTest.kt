@@ -37,6 +37,8 @@ import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.cursor
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.updates.ControlledUpdates
 import ai.okou.android.updates.UpdateCheck
@@ -546,8 +548,10 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithText("Display mode").assertIsEnabled()
         creditBalance.assertIsEnabled()
         compose.onNodeWithText("Model accounts").assertIsEnabled()
-        compose.onNodeWithText(app.getString(R.string.settings_tools)).assertDoesNotExist()
-        compose.onNodeWithText(app.getString(R.string.settings_built_in_tools)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(UiR.string.settings_tools)).assertDoesNotExist()
+        compose
+            .onNodeWithText(app.getString(SettingsR.string.settings_built_in_tools))
+            .assertDoesNotExist()
         compose.onNodeWithText("Follow system").assertExists()
     }
 
@@ -946,7 +950,7 @@ class PendingWorkspaceRootTest {
 
         compose.openChatListSettings()
         compose
-            .onNodeWithText(app.getString(R.string.chat_list_first_load_failed))
+            .onNodeWithText(app.getString(UiR.string.chat_list_first_load_failed))
             .performScrollTo()
             .assertIsDisplayed()
         compose.onNodeWithText("Try again").assertDoesNotExist()

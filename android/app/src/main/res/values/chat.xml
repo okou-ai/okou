@@ -7,8 +7,6 @@
     <string name="chat_undo">Undo</string>
     <string name="chat_action_connection_failed">Couldn’t connect. Check your connection and try again.</string>
     <string name="chat_undo_failed">Couldn’t undo the change.</string>
-    <string name="chat_feedback_dismiss">Dismiss</string>
-    <string name="chat_list_first_load_failed">Couldn’t load</string>
     <string name="chat_list_title">Chats</string>
     <string name="chat_loading">Loading chats…</string>
     <string name="chat_refresh_failed">Couldn’t refresh unread status. Showing the last loaded status.</string>
@@ -18,7 +16,6 @@
     <string name="chat_mark_all_read_failed">Couldn’t mark chats as read.</string>
     <string name="chat_filter">Filter</string>
     <string name="chat_back_to_inbox">Back to Inbox</string>
-    <string name="chat_more_actions">More actions</string>
     <string name="chat_unread">Unread</string>
     <string name="chat_has_draft">Has draft</string>
     <string name="chat_archived">Archived</string>
@@ -84,9 +81,9 @@
     <string name="chat_project_delete_rejected">Couldn’t delete the Project.</string>
     <string name="chat_row_action_rejected_named">Couldn’t complete “%1$s”.</string>
     <string name="chat_row_action_offline_named">Couldn’t complete “%1$s”. Check your connection and try again.</string>
-    <string name="chat_rename_save_failed">Couldn’t save. Your changes are kept.</string>
     <string name="chat_rename_required">Enter a name.</string>
     <string name="inline_image_loading">Loading image…</string>
+    <string name="inline_image_loading_short">Loading</string>
     <string name="inline_image_no_thumbnail">No thumbnail</string>
     <string name="inline_image_unavailable">Image unavailable</string>
     <string name="inline_image_view_original">View original</string>
@@ -94,4 +91,9 @@
     <string name="inline_video_loading">Loading video…</string>
     <string name="inline_video_unavailable">Video unavailable</string>
     <string name="chat_list_sync_failed">Couldn’t refresh. Showing the last loaded chats.</string>
+    <string name="chat_options_title">Chat options</string>
+    <string name="chat_options_settings">Conversation settings</string>
+    <string name="chat_options_model">Model</string>
+    <string name="chat_connector_manage">Manage connectors</string>
+    <string name="chat_connector_policies_failed">Couldn’t load access policies.</string>
 </resources>

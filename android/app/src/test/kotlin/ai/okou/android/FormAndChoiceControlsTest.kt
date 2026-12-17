@@ -8,7 +8,6 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.ChatArtifactActions
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.ConversationMessage
@@ -35,6 +34,7 @@ import ai.okou.android.connectors.ConnectorRenameEditor
 import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
 import ai.okou.android.connectors.ConnectorSkeleton
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settings.ModelAccountProvider
 import ai.okou.android.settings.ModelAccounts
 import ai.okou.android.settings.SettingsPlaceholder
@@ -891,7 +891,7 @@ class FormAndChoiceControlsTest {
                                     find = null,
                                 )
                             }
-                            ChatSkeletonBlock(
+                            OkouSkeletonBlock(
                                 Modifier.width(120.dp).height(16.dp).testTag("chat_skeleton"),
                             )
                             Box(Modifier.testTag("settings_skeleton")) {
@@ -960,7 +960,7 @@ class FormAndChoiceControlsTest {
                     Column {
                         SettingsRow(
                             title = "Disabled choice",
-                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             value = "Choice value",
                             supportingText = "Choice detail",
                             modifier = Modifier.testTag("disabled_choice"),
@@ -969,14 +969,14 @@ class FormAndChoiceControlsTest {
                         )
                         SettingsSwitchRow(
                             title = "Disabled switch",
-                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             checked = true,
                             onCheckedChange = null,
                             supportingText = "Switch detail",
                         )
                         SettingsRow(
                             title = "Read-only info",
-                            leading = { SettingsIcon(R.drawable.ic_search) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_search) },
                             value = "Info value",
                         )
                     }
@@ -1036,7 +1036,7 @@ class FormAndChoiceControlsTest {
                         )
                         SettingsPickerRow(
                             title = "Image model",
-                            leading = { SettingsIcon(R.drawable.ic_memory) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_memory) },
                             value = "Model",
                             enabled = enabled.value,
                             fallbackFocus = fallback,
@@ -1120,6 +1120,48 @@ class FormAndChoiceControlsTest {
             assertTrue(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
             confirm.performMouseInput { moveTo(center) }
             assertFalse(enabledAppearance.sameAs(confirm.captureToImage().asAndroidBitmap()))
+        } finally {
+            input.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun okouOutlineActionButtonRetainsDisabledFocusAndSupportsDestructiveColor() {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val enabled = mutableStateOf(true)
+            var calls = 0
+            val colors = lightColorScheme(error = Color(0xFFB3261E))
+            compose.setContent {
+                MaterialTheme(colorScheme = colors) {
+                    OkouActionButton(
+                        label = "Decline",
+                        onClick = { calls++ },
+                        enabled = enabled.value,
+                        treatment = OkouActionTreatment.Outline,
+                        retainDisabledFocus = true,
+                        destructive = true,
+                    )
+                }
+            }
+            val button = compose.onNodeWithText("Decline")
+            assertEquals(colors.error, textColor("Decline"))
+            button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            button.performClick()
+            compose.runOnIdle {
+                assertEquals(1, calls)
+                enabled.value = false
+            }
+            button.assertIsNotEnabled().assertIsFocused()
+            button.performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle {
+                assertEquals(1, calls)
+                enabled.value = true
+            }
+            button.assertIsEnabled().assertIsFocused().performClick()
+            compose.runOnIdle { assertEquals(2, calls) }
         } finally {
             input.resetInTouchMode()
         }

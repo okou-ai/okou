@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Background only",
       "fullPreview": "{{title}} website full preview",
       "htmlPreview": "{{title}} HTML preview",
       "importDeck": "Import your own deck",
@@ -510,6 +511,7 @@
       "previousSlide": "Preview previous slide",
       "selectStyle": "Select style {{style}}",
       "selectTemplate": "Select template {{title}}",
+      "showContent": "Show content",
       "singleAccent": "Single-accent",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} slide preview",
@@ -566,6 +568,7 @@
       "accountReconnectRequired": "Reconnect required",
       "accountRenamed": "Account renamed",
       "accountSelected": "Account selected",
+      "computerLimitChanged": "Computer access limit changed",
       "connectionAccessChanged": "Connection access updated",
       "connectionAccessed": "Connection accessed",
       "connectionCreated": "Connection added",
@@ -590,11 +593,16 @@
       "permissionChanged": "Permission updated",
       "requestCompleted": "Connector request completed",
       "sessionEnded": "Remote session ended",
-      "sessionStarted": "Remote session started"
+      "sessionStarted": "Remote session started",
+      "verificationChecked": "Identity check"
     },
     "actors": {
       "system": "System",
       "user": "You"
+    },
+    "compactTabs": {
+      "all": "All",
+      "devices": "Devices"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -602,12 +610,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "No active permissions",
+      "error": "Couldn’t load permissions",
+      "noActions": "No actions allowed without approval"
+    },
     "dates": {
       "today": "Today, {{date}}",
       "yesterday": "Yesterday, {{date}}"
     },
     "deletedMarker": "Deleted",
-    "description": "Connector permissions, accounts and devices you've given access to. Only your activity in this workspace is shown.",
+    "description": "Your identity checks, connector permissions, accounts and device access in this workspace.",
     "detail": {
       "access": "Access",
       "accessAllowed": "Allowed",
@@ -652,7 +665,9 @@
       "permissionGranted": "Permission granted",
       "permissionsGranted": "{{total}} permissions granted",
       "requestBlocked": "Connector request blocked",
-      "requestFailed": "Connector request failed"
+      "requestFailed": "Connector request failed",
+      "verificationRequired": "Verification required",
+      "verified": "Identity check passed"
     },
     "fallbacks": {
       "connector": "Connector",
@@ -696,6 +711,7 @@
     "tabs": {
       "all": "All activity",
       "connectors": "Connectors",
+      "permissions": "Current permissions",
       "remoteDevices": "Remote devices"
     },
     "timeRanges": {
@@ -704,12 +720,27 @@
       "last30Days": "Last 30 days",
       "last7Days": "Last 7 days"
     },
-    "title": "Access history",
+    "title": "Audit Logs",
     "upgrade": {
       "action": "Upgrade to Team",
       "description": "Your plan shows only the 3 most recent events.",
       "memberHint": "Ask a workspace admin to upgrade to Team.",
-      "title": "See your full access history"
+      "title": "See all audit logs"
+    },
+    "verification": {
+      "accountAccess": "Account access",
+      "bankingGrant": "Banking authorization",
+      "cliApproval": "CLI device approval",
+      "connectionApproval": "Connection approval",
+      "connectorAuthorization": "Connector authorization",
+      "connectorPermissions": "Connector permissions",
+      "deviceAccess": "Device access",
+      "deviceSharing": "Device sharing",
+      "disableVerification": "Disable identity verification",
+      "oauthConsent": "OAuth consent page",
+      "remoteDesktop": "Remote desktop",
+      "serviceAccess": "Device service access",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -936,6 +967,26 @@
       "downgradesOn": "Downgrades to {{plan}} on {{date}}",
       "downgradeTo": "Downgrade to {{plan}}",
       "endsOn": "Ends on {{date}}",
+      "enterprise": {
+        "billingSummary": "Volume & annual billing",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR & CCPA/CPRA",
+        "contactSales": "Contact sales",
+        "description": "Advanced security, custom limits, and dedicated support.",
+        "everythingInTeam": "Everything in {{plan}}, plus",
+        "highlights": {
+          "auditLogsZdr": "Audit logs & Zero Data Retention (ZDR)",
+          "bringOwnLlm": "Bring your own LLM keys (BYOK)",
+          "customScale": "Custom credit volume & cloud computers",
+          "dedicatedSupport": "Dedicated support & SLA",
+          "frontierModelManagement": "Frontier AI model management (Claude, ChatGPT)",
+          "granularAccessControl": "Granular-level access control",
+          "privateHosting": "Private hosting (VPC & on-prem)",
+          "ssoRbacMfa": "Enterprise SSO, RBAC & Advanced MFA"
+        },
+        "name": "Enterprise",
+        "price": "Custom",
+        "priceSummary": "Tailored to your organization's volume, security, and billing needs."
+      },
       "free": {
         "name": "Free"
       },
@@ -950,7 +1001,6 @@
         "everythingInBuiltForTeams": "Everything in {{plan}}, built for teamwork",
         "exports": "PDF, Excel, Google Docs & Sheets",
         "memberManagement": "Member roles & usage packages",
-        "proDetails": "Voice: {{requests}} requests, {{minutes}} min/day · Email support",
         "projectContext": "Project context across chats",
         "research": "People search & research",
         "sharedWorkflows": "Reusable team workflows",
@@ -1120,7 +1170,8 @@
         "credits": "Credits",
         "date": "Date",
         "expires": "Expires",
-        "left": "Left"
+        "left": "Left",
+        "overdraft": "{{amount}} credits covered a previous overdraft."
       },
       "member": "Member",
       "neverExpires": "Never expires",
@@ -1305,7 +1356,8 @@
       "homeCard": {
         "completeDescription": "Okou will bring the next thing here when there is something worth your time.",
         "completeTitle": "All caught up",
-        "feedback": "Suggestion actions"
+        "feedback": "Suggestion actions",
+        "reflection": "How Okou sees you"
       },
       "label": "Suggestion",
       "later": "Later",
@@ -2407,6 +2459,9 @@
       "unsupported": "Manual reset is not supported; usage recovers naturally."
     },
     "taskChips": {
+      "colorPlay": "Color Play",
+      "inMotion": "In Motion",
+      "motionBadge": "Motion",
       "presentationTemplates": "Presentation templates",
       "removeTask": "Remove {{task}}",
       "shelf": {
@@ -2416,6 +2471,7 @@
         "previousPage": "Previous page",
         "website": "Website templates"
       },
+      "signatureStyles": "Signature Styles",
       "tasks": {
         "document": "Document",
         "image": "Image",
@@ -2606,6 +2662,7 @@
         "illustration": "Illustration",
         "poster": "Poster",
         "presentation": "Presentation",
+        "technical": "3D & Technical",
         "video": "Video",
         "website": "Website",
         "workflow": "Workflow"
@@ -2847,6 +2904,7 @@
     "active": "My active chats",
     "busy": "All Okou Computers are busy",
     "buy": "Increase active limit · {{price}}/month",
+    "capacityDescription": "Okou Computers can browse the web and run code in the cloud. Only running tasks use a computer. When a task finishes, the computer is automatically freed up.",
     "cloud": "Okou computers",
     "connect": "Connect computer",
     "description": "Okou can work in the cloud or use the apps and files on a computer you connect.",
@@ -2958,6 +3016,12 @@
       "savingEllipsis": "Saving…",
       "uninstall": "Uninstall",
       "uninstalling": "Uninstalling..."
+    },
+    "authorizationWindow": {
+      "description": "You're verified. {{connector}} opens in a new window. Sign in and approve access to finish.",
+      "open": "Open {{connector}}",
+      "titleConnect": "Continue connecting {{connector}}",
+      "titleReconnect": "Continue reconnecting {{connector}}"
     },
     "callback": {
       "connected": "{{connector}} connected",
@@ -3236,7 +3300,6 @@
       "edit": {
         "title": "Edit custom connector"
       },
-      "emptyMember": "Your org hasn't registered any custom connectors yet.",
       "icon": {
         "errors": {
           "dimensions": "Choose an image between 32 and 4096 px on each side.",
@@ -5141,6 +5204,7 @@
     "allowOneHour": "Allow for 1 hour",
     "alwaysAllowed": "Always allowed",
     "approval": "Remote device access",
+    "approvalReason": "Reason for access",
     "approvalTitle": "Allow access to {{device}}?",
     "approved": "Device access granted",
     "ask": "Ask every time",
@@ -5160,12 +5224,9 @@
     "devicePermissions": "Device permissions",
     "empty": "No remote devices yet.",
     "extendAccess": "Extend access",
-    "fair": "Fair",
-    "fast": "Good",
     "find": "Search devices",
     "ios": "iOS",
     "lastSeen": "Last seen {{time}}",
-    "latencyHelp": "Round-trip time from this computer to Okou’s messaging service. Lower is faster.",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Could not load remote devices.",
@@ -5204,10 +5265,9 @@
     "shareDevice": "Share computer",
     "sharedWithMe": "Shared with me",
     "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
-    "slow": "High latency",
     "specificMembers": "Specific members",
     "stopAndAsk": "Stop and ask next time",
-    "stopForwarding": "Revoke forwarding access",
+    "stopNetworkAccess": "Stop network access",
     "taskHint": "What should I do on this computer?",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",
@@ -5954,11 +6014,17 @@
         "sectionTitle": "Profile"
       },
       "security": {
+        "computerDays": "{{days}} days",
+        "computerDescription": "Applies to all computers, including shared ones. Shorter limits also shorten existing access.",
+        "computerLimit": "Maximum computer access duration",
+        "computerUpgradeDescription": "Set how long members can grant access to any computer, including shared computers.",
         "description": "Members must verify their identity again after 10 minutes before granting access or opening a terminal or remote desktop.",
+        "limitFailed": "Couldn’t save the computer access limit.",
+        "noLimit": "No limit",
         "sectionTitle": "Security",
         "title": "Require verification for sensitive actions",
         "upgrade": "Upgrade to Team",
-        "upgradeDescription": "Upgrade to Team to require identity verification for sensitive actions."
+        "upgradeDescription": "Ask members to verify their identity before granting access or opening a terminal or remote desktop."
       },
       "toasts": {
         "deleted": "Workspace deleted",

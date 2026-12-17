@@ -55,11 +55,10 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { projectChatEventRows } from "./helpers/chat-event-test-reader";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import {
-  mockGoogleText,
-  VERTEX_TEXT_URL,
-  vertexTextRequest,
-  vertexTextResponse,
-} from "./helpers/google-text";
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "./helpers/openrouter";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
@@ -422,11 +421,7 @@ async function setupProRunMember(options?: {
               body: {
                 runId,
                 exitCode: 0,
-                completion: {
-                  cliAgentType: run.cliAgentType,
-                  cliAgentSessionId: run.threadId,
-                  cliAgentSessionHistoryDisposition: "native_only",
-                },
+                completion: {},
               },
             }),
             [200],
@@ -582,12 +577,11 @@ async function sendPromptAndWaitForRun(
 }
 
 function titleModel(text: string) {
-  mockGoogleText();
-  const requests: ReturnType<typeof vertexTextRequest>[] = [];
+  const requests: ReturnType<typeof openRouterTextRequest>[] = [];
   server.use(
-    http.post(VERTEX_TEXT_URL, async ({ request }) => {
-      requests.push(vertexTextRequest(await request.json(), request.url));
-      return vertexTextResponse(text);
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      requests.push(openRouterTextRequest(await request.json()));
+      return openRouterTextResponse(text);
     }),
   );
   return requests;
@@ -622,7 +616,7 @@ async function turnWithDelayedConfirmation() {
   const { runId, threadId } = await owner.sendChatRun(actor, {
     prompt: "Compare the plans",
   });
-  const { sandboxToken, cliAgentType } = await owner.executionInput(runId);
+  const { sandboxToken } = await owner.executionInput(runId);
   const runner = { authorization: `Bearer ${sandboxToken}` };
   const runs = createRunsApi(context);
   const callbacks = createWebhookCallbackApi(context);
@@ -686,11 +680,7 @@ async function turnWithDelayedConfirmation() {
           runId,
           exitCode: 0,
           lastEventSequence: laterAnswer ? 1 : 0,
-          completion: {
-            cliAgentType,
-            cliAgentSessionId: threadId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         runner,
         [200],
@@ -1019,11 +1009,9 @@ describe("optional shared-thread titles", () => {
 
       expect(titleRequests).toHaveLength(1);
       const titleRequest = titleRequests[0];
-      expect(titleRequest?.model).toBe("gemini-3.1-flash-lite");
-      expect(titleRequest?.generationConfig.maxOutputTokens).toBe(2048);
-      expect(titleRequest?.generationConfig.thinkingConfig.thinkingLevel).toBe(
-        "MINIMAL",
-      );
+      expect(titleRequest?.model).toBe("google/gemini-3.1-flash-lite");
+      expect(titleRequest?.max_tokens).toBe(2048);
+      expect(titleRequest?.reasoning.effort).toBe("minimal");
       const serializedTitlePrompt = JSON.stringify(titleRequest?.messages);
       expect(serializedTitlePrompt).toContain(selectedContent);
       expect(serializedTitlePrompt).not.toContain(privateTitle);

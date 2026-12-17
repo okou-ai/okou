@@ -6,6 +6,7 @@ public actor CommandExecutor {
     NodeProcessManager.nodeTunnelCapability,
     "node.webrtc.v1",
     "node.resources.v1",
+    "node.service.v1",
     "node.terminal.v1",
   ]
   public let directories: DirectoryBrowser
@@ -43,13 +44,6 @@ public actor CommandExecutor {
     if await node.nativeScreenEnabled { capabilities.append("node.screen.v2") }
     if await node.supportsTrickle { capabilities.append("node.webrtc.trickle.v1") }
     return capabilities
-  }
-
-  /// Forwards an Ably `pipeWake` to the node, which validates the payload and grant.
-  @discardableResult
-  public func handlePipeWake(_ payload: JSONValue) async -> Bool {
-    guard node.isAvailable, payload["mode"].string == "tunnel" else { return false }
-    return await node.forwardPipeWake(payload)
   }
 
   public func terminateActivePipes() async {

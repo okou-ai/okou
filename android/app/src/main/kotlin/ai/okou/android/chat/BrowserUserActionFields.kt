@@ -7,6 +7,8 @@ import ai.okou.android.api.generated.BrowserUserActionApplyRequestValuesItemVari
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Field
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.okouFormInputStyle
 import android.content.ActivityNotFoundException
 import android.net.Uri
@@ -79,13 +81,16 @@ internal fun BrowserInputField(
     modifier: Modifier = Modifier,
 ) {
     val label =
-        if (field.isRequired) stringResource(R.string.browser_input_required_label, field.label)
+        if (field.isRequired) stringResource(UiR.string.browser_input_required_label, field.label)
         else field.label
     val issue = if (invalid) stringResource(R.string.browser_input_field_invalid) else null
     val dropdown = field.fieldKind == FieldKind.SELECT && field.control.multiple != true
-    val inlineIssue = issue.takeIf { text == null && !dropdown }
+    val inlineSupport = text == null && !dropdown
+    val inlineIssue = issue.takeIf { inlineSupport }
     Column(
-        modifier.semantics { inlineIssue?.let { error(it) } },
+        modifier.okouAnimateContentSize(enabled = inlineSupport).semantics {
+            inlineIssue?.let { error(it) }
+        },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (field.fieldKind) {
@@ -442,7 +447,7 @@ private fun BrowserSwatch(hex: String, selected: Boolean = false) {
         if (selected) {
             val luminance = fill.luminance() + 0.05f
             Icon(
-                painterResource(R.drawable.ic_check),
+                painterResource(UiR.drawable.okou_ic_check),
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = if (luminance / 0.05f >= 1.05f / luminance) Color.Black else Color.White,
@@ -501,7 +506,10 @@ private fun BrowserFileField(
     )
     if (shown.isEmpty()) Text(stringResource(R.string.browser_input_no_files))
     else for (name in shown) Text(name, style = MaterialTheme.typography.bodyMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         OutlinedButton(
             onClick = {
                 val types = browserPickerMimeTypes(field.control.accept)

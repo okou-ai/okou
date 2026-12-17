@@ -1,3 +1,5 @@
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import userEvent from "@testing-library/user-event";
@@ -61,14 +63,14 @@ test("org-billing-tab-002 An iPhone billing link opens the Billing section of Se
 });
 test("org-billing-tab-003 Pro and Team show their starting prices before member configuration", async () => {
   setBilling(context, () => {
-    return billing("limited-free-1");
+    return { ...billing("limited-free-1"), proPlanConcurrencyLimit: 2 };
   });
   packages(context, Promise.resolve(), 400);
   const chooser = await compare();
   const pro = await within(chooser).findByRole("article", { name: "Pro plan" });
   await action("Start with Pro", chooser);
   const team = within(chooser).getByRole("article", { name: "Team plan" });
-  expect(pro).toHaveTextContent("3 cloud computers for you");
+  expect(pro).toHaveTextContent("2 cloud computers for you");
   expect(pro).toHaveTextContent(
     "Slides, docs, images, sites & charts · Download & export",
   );
@@ -83,6 +85,36 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
     "Choose a paid package for each member in the next step, or select No package.",
   );
   expect(within(chooser).queryByRole("combobox")).not.toBeInTheDocument();
+});
+async function openPlanChooserWithEnterprise(enabled: boolean) {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: enabled ? [FeatureSwitchKey.EnterprisePlanCard] : [],
+    });
+  });
+  setBilling(context, () => {
+    return billing("limited-free-1");
+  });
+  packages(context);
+  const chooser = await compare();
+  await action("Start with Pro", chooser);
+  return chooser;
+}
+test("Enterprise links to sales in a new tab from the plan chooser", async () => {
+  const chooser = await openPlanChooserWithEnterprise(true);
+  const enterprise = await within(chooser).findByRole("article", {
+    name: "Enterprise plan",
+  });
+  const sales = within(enterprise).getByText("Contact sales");
+  expect(sales).toHaveAttribute("href", "https://www.okou.ai/en/support");
+  expect(sales).toHaveAttribute("target", "_blank");
+});
+test("The plan chooser keeps the self-service plans when Enterprise is off", async () => {
+  const chooser = await openPlanChooserWithEnterprise(false);
+  await expect(action("Start with Team", chooser)).resolves.toBeEnabled();
+  expect(
+    within(chooser).queryByRole("article", { name: "Enterprise plan" }),
+  ).not.toBeInTheDocument();
 });
 const defaultWorkspacePackages = [
   { memberId: "alex", usagePackUsd: 20 },

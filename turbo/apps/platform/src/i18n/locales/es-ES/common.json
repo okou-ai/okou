@@ -497,6 +497,7 @@
     },
     "templates": {
       "avatar": "Avatar",
+      "backgroundOnly": "Solo fondo",
       "fullPreview": "Vista previa completa del sitio web {{title}}",
       "htmlPreview": "Vista previa HTML de {{title}}",
       "importDeck": "Importa tu propia presentación",
@@ -514,6 +515,7 @@
       "previousSlide": "Vista previa de la diapositiva anterior",
       "selectStyle": "Selecciona el estilo {{style}}",
       "selectTemplate": "Seleccionar plantilla {{title}}",
+      "showContent": "Mostrar contenido",
       "singleAccent": "Acento único",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "Vista previa de las diapositivas de {{title}}",
@@ -570,6 +572,7 @@
       "accountReconnectRequired": "Reconexión requerida",
       "accountRenamed": "Cuenta renombrada",
       "accountSelected": "Cuenta seleccionada",
+      "computerLimitChanged": "Límite de acceso a ordenadores modificado",
       "connectionAccessChanged": "Acceso de la conexión actualizado",
       "connectionAccessed": "Conexión accedida",
       "connectionCreated": "Conexión añadida",
@@ -594,11 +597,16 @@
       "permissionChanged": "Permiso actualizado",
       "requestCompleted": "Solicitud de conector completada",
       "sessionEnded": "Sesión remota finalizada",
-      "sessionStarted": "Sesión remota iniciada"
+      "sessionStarted": "Sesión remota iniciada",
+      "verificationChecked": "Verificación de identidad"
     },
     "actors": {
       "system": "Sistema",
       "user": "Tú"
+    },
+    "compactTabs": {
+      "all": "Todo",
+      "devices": "Dispositivos"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -606,12 +614,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "No hay permisos activos",
+      "error": "No se pudieron cargar los permisos",
+      "noActions": "No se permiten acciones sin aprobación"
+    },
     "dates": {
       "today": "Hoy, {{date}}",
       "yesterday": "Ayer, {{date}}"
     },
     "deletedMarker": "Eliminado",
-    "description": "Permisos de conectores, cuentas y dispositivos a los que has dado acceso. Solo se muestra tu actividad en este espacio de trabajo.",
+    "description": "Tus verificaciones de identidad, permisos de conectores, cuentas y accesos a dispositivos en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",
       "accessAllowed": "Permitido",
@@ -656,7 +669,9 @@
       "permissionGranted": "Permiso concedido",
       "permissionsGranted": "{{total}} permisos concedidos",
       "requestBlocked": "Solicitud de conector bloqueada",
-      "requestFailed": "Error en la solicitud de conector"
+      "requestFailed": "Error en la solicitud de conector",
+      "verificationRequired": "Se requiere verificación",
+      "verified": "Identidad verificada"
     },
     "fallbacks": {
       "connector": "Conector",
@@ -700,6 +715,7 @@
     "tabs": {
       "all": "Toda la actividad",
       "connectors": "Conectores",
+      "permissions": "Permisos actuales",
       "remoteDevices": "Dispositivos remotos"
     },
     "timeRanges": {
@@ -708,12 +724,27 @@
       "last30Days": "Últimos 30 días",
       "last7Days": "Últimos 7 días"
     },
-    "title": "Historial de accesos",
+    "title": "Registros de auditoría",
     "upgrade": {
       "action": "Mejorar a Team",
       "description": "Tu plan solo muestra los 3 eventos más recientes.",
       "memberHint": "Pide a un administrador del espacio de trabajo que cambie al plan Team.",
-      "title": "Ver el historial de accesos completo"
+      "title": "Ver todos los registros de auditoría"
+    },
+    "verification": {
+      "accountAccess": "Acceso a la cuenta",
+      "bankingGrant": "Autorización bancaria",
+      "cliApproval": "Aprobación de dispositivo CLI",
+      "connectionApproval": "Aprobación de conexión",
+      "connectorAuthorization": "Autorización del conector",
+      "connectorPermissions": "Permisos del conector",
+      "deviceAccess": "Acceso al dispositivo",
+      "deviceSharing": "Uso compartido del dispositivo",
+      "disableVerification": "Desactivar la verificación de identidad",
+      "oauthConsent": "Página de consentimiento OAuth",
+      "remoteDesktop": "Escritorio remoto",
+      "serviceAccess": "Acceso a servicios del dispositivo",
+      "terminal": "Terminal"
     }
   },
   "auth": {
@@ -947,6 +978,26 @@
       "downgradesOn": "Cambio a {{plan}} el {{date}}",
       "downgradeTo": "Cambiar a {{plan}}",
       "endsOn": "Termina en {{date}}",
+      "enterprise": {
+        "billingSummary": "Facturación anual y por volumen",
+        "compliance": "HIPAA · SOC 2 Type II · RGPD y CCPA/CPRA",
+        "contactSales": "Contactar con ventas",
+        "description": "Seguridad avanzada, límites personalizados y soporte dedicado.",
+        "everythingInTeam": "Todo lo de {{plan}}, más",
+        "highlights": {
+          "auditLogsZdr": "Registros de auditoría y retención cero de datos (ZDR)",
+          "bringOwnLlm": "Usa tus propias claves de LLM (BYOK)",
+          "customScale": "Volumen de créditos y ordenadores en la nube personalizados",
+          "dedicatedSupport": "Soporte dedicado y SLA",
+          "frontierModelManagement": "Gestión de modelos de IA de frontera (Claude, ChatGPT)",
+          "granularAccessControl": "Control de acceso granular",
+          "privateHosting": "Alojamiento privado (VPC y local)",
+          "ssoRbacMfa": "SSO empresarial, RBAC y MFA avanzado"
+        },
+        "name": "Enterprise",
+        "price": "Personalizado",
+        "priceSummary": "Adaptado al volumen, seguridad y facturación de tu organización."
+      },
       "free": {
         "name": "Gratis"
       },
@@ -961,7 +1012,6 @@
         "everythingInBuiltForTeams": "Todo lo de {{plan}}, pensado para trabajar en equipo",
         "exports": "PDF, Excel, Google Docs y Sheets",
         "memberManagement": "Roles y paquetes de uso",
-        "proDetails": "Voz: {{requests}} solicitudes, {{minutes}} min/día · Soporte por correo",
         "projectContext": "Contexto del proyecto entre chats",
         "research": "Búsqueda de personas e investigación",
         "sharedWorkflows": "Workflows de equipo reutilizables",
@@ -1131,7 +1181,8 @@
         "credits": "Créditos",
         "date": "Fecha",
         "expires": "Vencimiento",
-        "left": "Restante"
+        "left": "Restante",
+        "overdraft": "Se usaron {{amount}} créditos para cubrir un saldo negativo anterior."
       },
       "member": "Miembro",
       "neverExpires": "Nunca caduca",
@@ -1317,7 +1368,8 @@
       "homeCard": {
         "completeDescription": "Okou traerá aquí lo siguiente cuando haya algo que merezca tu tiempo.",
         "completeTitle": "Todo al día",
-        "feedback": "Acciones de sugerencia"
+        "feedback": "Acciones de sugerencia",
+        "reflection": "Descubre cómo te ve Okou"
       },
       "label": "Sugerencias",
       "later": "Más tarde",
@@ -2451,6 +2503,9 @@
       "unsupported": "No se admite el restablecimiento manual; el uso se recupera automáticamente."
     },
     "taskChips": {
+      "colorPlay": "Juego de colores",
+      "inMotion": "En movimiento",
+      "motionBadge": "En movimiento",
       "presentationTemplates": "Plantillas de presentación",
       "removeTask": "Quitar {{task}}",
       "shelf": {
@@ -2460,6 +2515,7 @@
         "previousPage": "Página anterior",
         "website": "Plantillas de sitio web"
       },
+      "signatureStyles": "Estilos de autor",
       "tasks": {
         "document": "Documento",
         "image": "Imagen",
@@ -2650,6 +2706,7 @@
         "illustration": "Ilustración",
         "poster": "Póster",
         "presentation": "Presentación",
+        "technical": "3D y técnica",
         "video": "Vídeo",
         "website": "Sitio web",
         "workflow": "Flujo de trabajo"
@@ -2891,6 +2948,7 @@
     "active": "Mis chats activos",
     "busy": "Todos los ordenadores Okou están ocupados",
     "buy": "Aumentar límite · {{price}}/mes",
+    "capacityDescription": "Los ordenadores de Okou pueden navegar por internet y ejecutar código en la nube. Solo las tareas en curso ocupan un ordenador. Al terminar la tarea, el ordenador queda libre automáticamente.",
     "cloud": "Ordenadores de Okou",
     "connect": "Conectar ordenador",
     "description": "Okou puede trabajar en la nube o usar las aplicaciones y archivos de un ordenador conectado.",
@@ -3007,6 +3065,12 @@
       "savingEllipsis": "Guardando…",
       "uninstall": "Desinstalar",
       "uninstalling": "Desinstalando..."
+    },
+    "authorizationWindow": {
+      "description": "Tu identidad está verificada. {{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
+      "open": "Abrir {{connector}}",
+      "titleConnect": "Continuar conectando {{connector}}",
+      "titleReconnect": "Continuar reconectando {{connector}}"
     },
     "callback": {
       "connected": "{{connector}} conectado",
@@ -3286,7 +3350,6 @@
       "edit": {
         "title": "Editar conector personalizado"
       },
-      "emptyMember": "Tu organización aún no ha registrado ningún conector personalizado.",
       "icon": {
         "errors": {
           "dimensions": "Cada lado debe medir entre 32 y 4096 px.",
@@ -5203,6 +5266,7 @@
     "allowOneHour": "Permitir durante 1 hora",
     "alwaysAllowed": "Siempre permitido",
     "approval": "Acceso a un dispositivo remoto",
+    "approvalReason": "Motivo del acceso",
     "approvalTitle": "¿Permitir el acceso a {{device}}?",
     "approved": "Acceso al dispositivo concedido",
     "ask": "Preguntar siempre",
@@ -5222,12 +5286,9 @@
     "devicePermissions": "Permisos del dispositivo",
     "empty": "Aún no hay dispositivos remotos.",
     "extendAccess": "Ampliar acceso",
-    "fair": "Regular",
-    "fast": "Buena",
     "find": "Buscar dispositivos",
     "ios": "iOS",
     "lastSeen": "Última conexión {{time}}",
-    "latencyHelp": "Tiempo de ida y vuelta entre este equipo y el servicio de mensajes de Okou. Cuanto menor, mejor.",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "No se pudieron cargar los dispositivos remotos.",
@@ -5266,10 +5327,9 @@
     "shareDevice": "Compartir equipo",
     "sharedWithMe": "Compartido conmigo",
     "sharingHelp": "Los miembros pueden ver y controlar el escritorio. Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
-    "slow": "Latencia alta",
     "specificMembers": "Miembros específicos",
     "stopAndAsk": "Detener y preguntar la próxima vez",
-    "stopForwarding": "Revocar permiso de reenvío",
+    "stopNetworkAccess": "Detener el acceso a la red",
     "taskHint": "¿Qué quieres que haga en este ordenador?",
     "title": "Dispositivos remotos",
     "unavailable": "Este dispositivo no está disponible.",
@@ -6020,11 +6080,17 @@
         "sectionTitle": "Perfil"
       },
       "security": {
+        "computerDays": "{{days}} días",
+        "computerDescription": "Se aplica a todos los ordenadores, incluidos los compartidos. Reducir el límite también acorta los accesos vigentes.",
+        "computerLimit": "Duración máxima del acceso a ordenadores",
+        "computerUpgradeDescription": "Limita el tiempo de acceso a todos los equipos, incluidos los compartidos.",
         "description": "Tras 10 minutos, los miembros deben volver a verificar su identidad antes de conceder acceso o abrir un terminal o escritorio remoto.",
+        "limitFailed": "No se ha podido guardar el límite de acceso.",
+        "noLimit": "Sin límite",
         "sectionTitle": "Seguridad",
         "title": "Verificación para acciones sensibles",
         "upgrade": "Mejorar a Team",
-        "upgradeDescription": "Mejora a Team para exigir la verificación de identidad en acciones sensibles."
+        "upgradeDescription": "Pide a los miembros que verifiquen su identidad antes de conceder acceso o abrir una terminal o un escritorio remoto."
       },
       "toasts": {
         "deleted": "Espacio de trabajo eliminado",

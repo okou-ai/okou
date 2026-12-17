@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.core.ui.R as UiR
 import android.content.ClipboardManager
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
@@ -709,7 +710,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         android.checkActivities(true)
         try {
             compose.onNodeWithText("Open browser").performFirstLinkClick()
-            awaitText(app.getString(R.string.browser_unavailable))
+            awaitText(app.getString(UiR.string.browser_unavailable))
             link.assertIsDisplayed()
         } finally {
             android.checkActivities(false)
@@ -874,7 +875,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun overflowingBlocksOwnEdgeDragsAndTheRestOfTheDocumentCanPage() {
+    fun overflowingBlocksContainMidDragsAndHandOffEdgesToThePager() {
         openDocument(
             markdown =
                 "Swipe here\n\n" +
@@ -894,15 +895,42 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             fun range() =
                 scroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
             assertTrue(range().maxValue() > 0f)
-            scroll.performTouchInput { swipeRight() }
-            compose.onNodeWithText("Swipe here").assertIsDisplayed()
+
+            // Inward drag scrolls the block and stays on the document.
             scroll.performTouchInput { swipeLeft() }
-            assertTrue(range().value() > 0f)
-            scroll.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(20_000f, 0f)) }
             compose.waitForIdle()
-            assertEquals(range().maxValue(), range().value(), 1f)
-            scroll.performTouchInput { swipeLeft() }
             compose.onNodeWithText("Swipe here").assertIsDisplayed()
+            assertTrue(range().value() > 0f)
+
+            // Dragging/flinging across the far edge in one gesture stays on the document.
+            val nearEndDelta = (range().maxValue() - 20f) - range().value()
+            scroll.performSemanticsAction(SemanticsActions.ScrollBy) {
+                assertTrue(it(nearEndDelta, 0f))
+            }
+            compose.waitForIdle()
+            scroll.performTouchInput { swipeLeft(durationMillis = 120) }
+            compose.waitForIdle()
+            compose.onNodeWithText("Swipe here").assertIsDisplayed()
+            assertEquals(range().maxValue(), range().value(), 1f)
+
+            // Dragging/flinging across the start edge in one gesture stays on the document.
+            val nearStartDelta = 20f - range().value()
+            scroll.performSemanticsAction(SemanticsActions.ScrollBy) {
+                assertTrue(it(nearStartDelta, 0f))
+            }
+            compose.waitForIdle()
+            scroll.performTouchInput { swipeRight(durationMillis = 120) }
+            compose.waitForIdle()
+            compose.onNodeWithText("Swipe here").assertIsDisplayed()
+            assertEquals(0f, range().value(), 1f)
+
+            // A fresh swipe started at the left edge hands off to the previous artifact page.
+            scroll.performTouchInput { swipeRight() }
+            awaitText("Check the release notes")
+
+            // Return to the Markdown document for the next block check.
+            compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
+            awaitText("Swipe here")
         }
         compose.onNodeWithText("Swipe here").performTouchInput { swipeRight() }
         awaitText("Check the release notes")

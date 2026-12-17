@@ -53,7 +53,10 @@ async fn discover_carries_reuse_metadata_before_claim() {
     assert_eq!(candidate.reuse_key(), Some(reuse_key));
 
     let job = provider.claim(candidate).await.unwrap();
-    assert_eq!(job.context().cli_agent_session_id(), Some("session-123"));
+    assert_eq!(
+        job.context().local_resume_session_id.as_deref(),
+        Some("session-123")
+    );
     assert_eq!(job.context().reuse_key(), Some(reuse_key));
 }
 
@@ -69,7 +72,10 @@ async fn session_only_job_resumes_without_reuse_key() {
     assert_eq!(candidate.reuse_key(), None);
 
     let job = provider.claim(candidate).await.unwrap();
-    assert_eq!(job.context().cli_agent_session_id(), Some("session-123"));
+    assert_eq!(
+        job.context().local_resume_session_id.as_deref(),
+        Some("session-123")
+    );
     assert_eq!(job.context().reuse_key(), None);
 }
 
@@ -86,7 +92,7 @@ async fn reuse_key_is_available_before_a_session_exists() {
     assert_eq!(candidate.reuse_key(), Some(reuse_key));
 
     let job = provider.claim(candidate).await.unwrap();
-    assert_eq!(job.context().cli_agent_session_id(), None);
+    assert_eq!(job.context().local_resume_session_id.as_deref(), None);
     assert_eq!(job.context().reuse_key(), Some(reuse_key));
 }
 

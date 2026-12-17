@@ -14,7 +14,9 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -140,15 +142,19 @@ internal fun ConversationInlineImage(
         val grant = state?.result?.grant
         val bitmap = state?.result?.bitmap
         val isVideo = grant?.isVideo == true || (source != null && isKnownInlineVideoSource(source))
-        val imageOpacity by
+        val reducedMotion = rememberReducedMotion()
+        val targetOpacity = if (bitmap != null) 1f else 0f
+        val shouldAnimate =
+            !reducedMotion && state?.visible == true && state.result?.newlyLoaded == true
+        val animatedOpacity by
             animateFloatAsState(
-                if (bitmap != null) 1f else 0f,
+                targetOpacity,
                 animationSpec =
-                    if (state?.visible == true && state.result?.newlyLoaded == true)
-                        tween(OkouMotion.Short3, easing = OkouMotion.Enter)
+                    if (shouldAnimate) tween(OkouMotion.Short3, easing = OkouMotion.Enter)
                     else snap(),
                 label = "Inline image opacity",
             )
+        val imageOpacity = if (shouldAnimate) animatedOpacity else targetOpacity
         val description = alt.ifBlank {
             grant?.filename
                 ?: stringResource(
@@ -335,7 +341,11 @@ internal fun ConversationInlineImage(
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
                         )
-                    if (statusLabel != null) InlineImageCaption(statusLabel)
+                    val visibleStatusLabel =
+                        if (narrow && status == InlineImageStatus.Loading) {
+                            stringResource(R.string.inline_image_loading_short)
+                        } else statusLabel
+                    if (visibleStatusLabel != null) InlineImageCaption(visibleStatusLabel)
                     if (showFallbackAction && (!playableVideo || !narrow)) {
                         InlineImageCaption(actionLabel, isAction = true)
                     }
@@ -350,7 +360,7 @@ internal fun ConversationInlineImage(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_open_in_new),
+                        painterResource(UiR.drawable.okou_ic_open_in_new),
                         null,
                         Modifier.size(16.dp),
                         tint = colors.onSurface,

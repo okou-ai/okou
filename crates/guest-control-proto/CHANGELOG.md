@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.50](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.49...guest-control-proto-v0.23.50) (2026-12-16)
+
+## [0.23.49](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.48...guest-control-proto-v0.23.49) (2026-12-16)
+
+## [0.23.48](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.47...guest-control-proto-v0.23.48) (2026-12-16)
+
+## [0.23.47](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.46...guest-control-proto-v0.23.47) (2026-12-16)
+
 ## [0.23.46](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.45...guest-control-proto-v0.23.46) (2026-12-16)
 
 ## [0.23.45](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.44...guest-control-proto-v0.23.45) (2026-12-15)

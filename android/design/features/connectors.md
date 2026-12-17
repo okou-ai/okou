@@ -62,7 +62,7 @@ with the shared tool button variants. Keep service and account display
 stable until a confirmed result, then update its original row.
 
 A direct connector detail opened from chat or a workflow uses full-window
-[horizontal shared-axis motion](../shared/components.md#motion). Back returns
+[horizontal slide-over page motion](../shared/components.md#motion). Back returns
 to the originating chat or workflow control.
 
 | Region                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -113,7 +113,7 @@ the shared read feedback.
 ## Firewall permissions
 
 Use a child page with the small `Permissions` app bar, a 720dp content limit
-and the standard 250ms horizontal shared-axis transition. Push in the detail
+and the standard 250ms horizontal slide-over page transition. Push in the detail
 pane on wide directory layouts. An entry from Chat Options opens full-window.
 For clean and read-only permissions, use [predictive Back](../shared/layout-and-navigation.md#back-and-restoration).
 From the directory, preview the service detail in its pane and restore its
@@ -250,7 +250,7 @@ scroll body independently, and transition only the affected content.
 
 On phones, the contextual directory pushes from the conversation or new-chat
 draft and pops back with the 250ms
-[horizontal shared-axis transition](../shared/components.md#motion). Opening a
+[horizontal slide-over page transition](../shared/components.md#motion). Opening a
 connector detail pushes one level deeper. [Predictive Back](../shared/layout-and-navigation.md#primary-page-transitions)
 from the directory reveals the originating draft or conversation live with
 input and accessibility disabled until Back completes. Cancelling keeps the

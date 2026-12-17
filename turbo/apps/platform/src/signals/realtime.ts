@@ -1,5 +1,4 @@
-import type { RtcSignaling } from "@okouai/core/node-tunnel/trickle";
-import { command, computed, state, type Command } from "ccstate";
+import { command, state, type Command } from "ccstate";
 import {
   foregroundChannelName,
   sessionOutputChannelName,
@@ -47,7 +46,6 @@ interface RealtimeSubscriptionChannel {
     topic: string | null,
     callback: ChannelCallback,
     signal: AbortSignal,
-    onRecovered?: () => void,
   ) => Promise<unknown>;
   readonly unsubscribe: (
     topic: string | null,
@@ -83,8 +81,6 @@ const pendingAblySubscriptions$ = state<readonly PendingAblySubscription[]>([]);
 
 interface RealtimeSubscribeOptions {
   readonly onSubscribed?: () => void;
-  /** Repair feature state after a previously attached channel attaches again. */
-  readonly onRecovered?: () => void;
   /** Handle a background subscription failure in its owning feature. */
   readonly onError?: (error: unknown) => void;
 }
@@ -166,12 +162,11 @@ interface SubscribeChannelArgs {
   readonly channel: RealtimeSubscriptionChannel;
   readonly topic: string | null;
   readonly callback: ChannelCallback;
-  readonly onRecovered?: () => void;
   readonly run: () => Promise<void>;
 }
 
 async function subscribeChannel(
-  { channel, topic, callback, onRecovered, run }: SubscribeChannelArgs,
+  { channel, topic, callback, run }: SubscribeChannelArgs,
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
@@ -190,7 +185,7 @@ async function subscribeChannel(
 
   // A rejected attach does not remove Ably's listener. Keep it registered
   // until the owner aborts, rather than undoing SDK-owned recovery.
-  await channel.subscribe(topic, callback, signal, onRecovered);
+  await channel.subscribe(topic, callback, signal);
   signal.throwIfAborted();
 
   // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
@@ -236,7 +231,6 @@ const runWithChannel$ = command(
         channel,
         topic,
         callback,
-        onRecovered: options?.onRecovered,
         run: async () => {
           options?.onSubscribed?.();
           L.debug("subscribed to topic: " + topic);
@@ -356,7 +350,6 @@ const runWithChannelPayload$ = command(
         channel,
         topic,
         callback,
-        onRecovered: options?.onRecovered,
         run: async () => {
           options?.onSubscribed?.();
           signal.throwIfAborted();
@@ -387,7 +380,6 @@ const runWithChannelPayload$ = command(
 interface ActiveChannelSubscription {
   readonly topic: string | null;
   readonly ablyCallback: (message: InboundMessage) => void;
-  readonly onRecovered?: (change: ChannelStateChange) => void;
 }
 
 function subscribeToRealtimeChannel(
@@ -404,9 +396,6 @@ function unsubscribeFromRealtimeChannel(
   channel: RealtimeChannel,
   subscription: ActiveChannelSubscription,
 ): void {
-  if (subscription.onRecovered) {
-    channel.off(subscription.onRecovered);
-  }
   if (subscription.topic === null) {
     channel.unsubscribe(subscription.ablyCallback);
     return;
@@ -419,19 +408,9 @@ function createRealtimeSubscriptionChannel(
 ): RealtimeSubscriptionChannel {
   const subscriptions = new Map<ChannelCallback, ActiveChannelSubscription>();
   return {
-    subscribe: async (topic, callback, subscriptionSignal, onRecovered) => {
+    subscribe: async (topic, callback, subscriptionSignal) => {
       const subscription: ActiveChannelSubscription = {
         topic,
-        onRecovered: onRecovered
-          ? (change) => {
-              if (
-                change.current === "attached" &&
-                !subscriptionSignal.aborted
-              ) {
-                onRecovered();
-              }
-            }
-          : undefined,
         ablyCallback: (message) => {
           callback({ data: message.data, name: message.name ?? null });
         },
@@ -441,8 +420,6 @@ function createRealtimeSubscriptionChannel(
       await whenChannelAttached(channel, subscriptionSignal);
       if (subscriptions.get(callback) !== subscription) {
         unsubscribeFromRealtimeChannel(channel, subscription);
-      } else if (subscription.onRecovered) {
-        channel.on(subscription.onRecovered);
       }
     },
     unsubscribe: (_topic, callback) => {
@@ -629,61 +606,18 @@ interface ConnectedRealtimeClient {
 
 // A token renewal rotates the private answer namespace. Never open a second
 // realtime connection or wait for the first connection on the tunnel path.
-const currentRtc$ = state<RtcSignaling | undefined>(undefined);
-export const rtcSignaling$ = computed((get) => {
-  return get(currentRtc$);
-});
-function rtcSignaling(ably: AblyRealtime, session: string): RtcSignaling {
-  return {
-    session,
-    async subscribe(name, receive, signal) {
-      signal.throwIfAborted();
-      const channel = ably.channels.get(name, { params: { rewind: "30s" } });
-      const listener = (message: InboundMessage) => {
-        receive(message.data);
-      };
-      const release = async () => {
-        channel.unsubscribe("rtc", listener);
-        await Promise.allSettled([channel.detach()]);
-        ably.channels.release(name);
-      };
-      signal.addEventListener(
-        "abort",
-        () => {
-          detach(release(), Reason.Daemon, "release WebRTC channel");
-        },
-        { once: true },
-      );
-      await channel.subscribe("rtc", listener);
-    },
-  };
-}
-
 const connectRealtimeClient$ = command(
-  async (
-    { get, set },
-    signal: AbortSignal,
-  ): Promise<ConnectedRealtimeClient> => {
+  async ({ get }, signal: AbortSignal): Promise<ConnectedRealtimeClient> => {
     const identity = await get(authenticatedIdentity$);
     signal.throwIfAborted();
     const createClient = get(apiClient$);
-    let session: string | undefined;
     let closed = false;
     const ably: AblyRealtime = createAblyRealtime({
       // See lib/ably-auth.ts for why every invocation must fetch a fresh
       // token.
-      authCallback: createAblyAuthCallback(
-        () => {
-          return createClient(platformRealtimeTokenContract);
-        },
-        signal,
-        (id) => {
-          session = id;
-          if (!closed && ably.connection.state === "connected") {
-            set(currentRtc$, id ? rtcSignaling(ably, id) : undefined);
-          }
-        },
-      ),
+      authCallback: createAblyAuthCallback(() => {
+        return createClient(platformRealtimeTokenContract);
+      }, signal),
       autoConnect: true,
       // A canceled navigation or back/forward cache restore can reuse the
       // page after beforeunload. Let the root signal close the client.
@@ -696,7 +630,6 @@ const connectRealtimeClient$ = command(
       }
       closed = true;
       signal.removeEventListener("abort", closeConnection);
-      set(currentRtc$, undefined);
       ably.close();
     };
     signal.addEventListener("abort", closeConnection, { once: true });
@@ -731,9 +664,6 @@ const connectRealtimeClient$ = command(
     );
     await attachRealtimeChannels(channels);
     signal.throwIfAborted();
-    if (session) {
-      set(currentRtc$, rtcSignaling(ably, session));
-    }
     return { ably, channels, identity };
   },
 );

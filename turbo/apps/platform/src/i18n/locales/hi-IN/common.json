@@ -494,6 +494,7 @@
     },
     "templates": {
       "avatar": "अवतार",
+      "backgroundOnly": "सिर्फ़ बैकग्राउंड",
       "fullPreview": "{{title}} वेबसाइट पूर्ण पूर्वावलोकन",
       "htmlPreview": "{{title}} HTML पूर्वावलोकन",
       "importDeck": "अपना डेक इंपोर्ट करें",
@@ -510,6 +511,7 @@
       "previousSlide": "पिछली स्लाइड का पूर्वावलोकन करें",
       "selectStyle": "शैली {{style}} चुनें",
       "selectTemplate": "टेम्पलेट {{title}} चुनें",
+      "showContent": "कॉन्टेंट दिखाएँ",
       "singleAccent": "एकल-उच्चारण",
       "slideCounter": "{{current}} / {{total}}",
       "slidePreview": "{{title}} स्लाइड पूर्वावलोकन",
@@ -566,6 +568,7 @@
       "accountReconnectRequired": "फिर से जोड़ना आवश्यक है",
       "accountRenamed": "खाते का नाम बदला गया",
       "accountSelected": "खाता चुना गया",
+      "computerLimitChanged": "कंप्यूटर ऐक्सेस की सीमा बदली गई",
       "connectionAccessChanged": "कनेक्शन पहुँच अपडेट की गई",
       "connectionAccessed": "कनेक्शन एक्सेस किया गया",
       "connectionCreated": "कनेक्शन जोड़ा गया",
@@ -590,11 +593,16 @@
       "permissionChanged": "अनुमति अपडेट की गई",
       "requestCompleted": "कनेक्टर अनुरोध पूरा हुआ",
       "sessionEnded": "रिमोट सत्र समाप्त हुआ",
-      "sessionStarted": "रिमोट सत्र शुरू हुआ"
+      "sessionStarted": "रिमोट सत्र शुरू हुआ",
+      "verificationChecked": "पहचान की जाँच"
     },
     "actors": {
       "system": "सिस्टम",
       "user": "आप"
+    },
+    "compactTabs": {
+      "all": "सभी",
+      "devices": "डिवाइस"
     },
     "connectionKinds": {
       "desktop": "Desktop",
@@ -602,12 +610,17 @@
       "ssh": "SSH",
       "vnc": "VNC"
     },
+    "current": {
+      "empty": "कोई सक्रिय अनुमति नहीं है",
+      "error": "अनुमतियाँ लोड नहीं हो सकीं",
+      "noActions": "बिना मंज़ूरी के किसी भी कार्रवाई की अनुमति नहीं है"
+    },
     "dates": {
       "today": "आज, {{date}}",
       "yesterday": "कल, {{date}}"
     },
     "deletedMarker": "हटाया गया",
-    "description": "कनेक्टर अनुमतियाँ, खाते और डिवाइस जिन्हें आपने एक्सेस दिया है। इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
+    "description": "इस वर्कस्पेस में आपकी पहचान की जाँच, कनेक्टर की अनुमतियाँ, खाते और डिवाइस ऐक्सेस।",
     "detail": {
       "access": "पहुँच",
       "accessAllowed": "अनुमत",
@@ -652,7 +665,9 @@
       "permissionGranted": "अनुमति दी गई",
       "permissionsGranted": "{{total}} अनुमतियाँ दी गईं",
       "requestBlocked": "कनेक्टर अनुरोध अवरुद्ध",
-      "requestFailed": "कनेक्टर अनुरोध विफल"
+      "requestFailed": "कनेक्टर अनुरोध विफल",
+      "verificationRequired": "सत्यापन ज़रूरी है",
+      "verified": "पहचान सत्यापित हुई"
     },
     "fallbacks": {
       "connector": "कनेक्टर",
@@ -696,6 +711,7 @@
     "tabs": {
       "all": "सभी गतिविधियाँ",
       "connectors": "कनेक्टर्स",
+      "permissions": "मौजूदा अनुमतियाँ",
       "remoteDevices": "रिमोट डिवाइस"
     },
     "timeRanges": {
@@ -704,12 +720,27 @@
       "last30Days": "पिछले 30 दिन",
       "last7Days": "पिछले 7 दिन"
     },
-    "title": "एक्सेस इतिहास",
+    "title": "ऑडिट लॉग",
     "upgrade": {
       "action": "Team पर अपग्रेड करें",
       "description": "आपके प्लान में सिर्फ़ हाल के 3 इवेंट दिखते हैं।",
       "memberHint": "वर्कस्पेस एडमिन से Team पर अपग्रेड करने के लिए कहें।",
-      "title": "पूरा एक्सेस इतिहास देखें"
+      "title": "सभी ऑडिट लॉग देखें"
+    },
+    "verification": {
+      "accountAccess": "खाते का ऐक्सेस",
+      "bankingGrant": "बैंकिंग अनुमति",
+      "cliApproval": "CLI डिवाइस की मंज़ूरी",
+      "connectionApproval": "कनेक्शन की मंज़ूरी",
+      "connectorAuthorization": "कनेक्टर की मंज़ूरी",
+      "connectorPermissions": "कनेक्टर की अनुमतियाँ",
+      "deviceAccess": "डिवाइस ऐक्सेस",
+      "deviceSharing": "डिवाइस शेयर करना",
+      "disableVerification": "पहचान का सत्यापन बंद करना",
+      "oauthConsent": "OAuth सहमति पेज",
+      "remoteDesktop": "रिमोट डेस्कटॉप",
+      "serviceAccess": "डिवाइस सेवा का ऐक्सेस",
+      "terminal": "टर्मिनल"
     }
   },
   "auth": {
@@ -936,6 +967,26 @@
       "downgradesOn": "{{date}} पर {{plan}} में डाउनग्रेड",
       "downgradeTo": "{{plan}} पर डाउनग्रेड करें",
       "endsOn": "{{date}} पर समाप्त होता है",
+      "enterprise": {
+        "billingSummary": "वॉल्यूम और वार्षिक बिलिंग",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR और CCPA/CPRA",
+        "contactSales": "सेल्स टीम से संपर्क करें",
+        "description": "उन्नत सुरक्षा, कस्टम सीमाएँ और समर्पित सहायता।",
+        "everythingInTeam": "{{plan}} की सभी सुविधाएँ, साथ ही",
+        "highlights": {
+          "auditLogsZdr": "ऑडिट लॉग और ज़ीरो डेटा रिटेंशन (ZDR)",
+          "bringOwnLlm": "अपनी LLM कुंजियाँ इस्तेमाल करें (BYOK)",
+          "customScale": "कस्टम क्रेडिट मात्रा और क्लाउड कंप्यूटर",
+          "dedicatedSupport": "समर्पित सहायता और SLA",
+          "frontierModelManagement": "फ़्रंटियर AI मॉडल प्रबंधन (Claude, ChatGPT)",
+          "granularAccessControl": "ग्रैन्युलर-स्तरीय एक्सेस नियंत्रण",
+          "privateHosting": "प्राइवेट होस्टिंग (VPC और ऑन-प्रेम)",
+          "ssoRbacMfa": "एंटरप्राइज़ SSO, RBAC और एडवांस्ड MFA"
+        },
+        "name": "Enterprise",
+        "price": "कस्टम",
+        "priceSummary": "आपके संगठन की मात्रा, सुरक्षा और बिलिंग ज़रूरतों के अनुसार तैयार।"
+      },
       "free": {
         "name": "फ्री"
       },
@@ -950,7 +1001,6 @@
         "everythingInBuiltForTeams": "{{plan}} की सभी सुविधाएं, टीमवर्क के लिए",
         "exports": "PDF, Excel, Google Docs और Sheets",
         "memberManagement": "सदस्यों की भूमिकाएँ और उपयोग पैकेज",
-        "proDetails": "वॉइस: {{requests}} अनुरोध, {{minutes}} मिनट/दिन · ईमेल सहायता",
         "projectContext": "चैट में साझा प्रोजेक्ट संदर्भ",
         "research": "लोगों की खोज और रिसर्च",
         "sharedWorkflows": "टीम के लिए दोबारा उपयोग योग्य वर्कफ़्लो",
@@ -1120,7 +1170,8 @@
         "credits": "क्रेडिट",
         "date": "तारीख",
         "expires": "समाप्ति तिथि",
-        "left": "शेष"
+        "left": "शेष",
+        "overdraft": "पिछला बकाया चुकाने में {{amount}} क्रेडिट इस्तेमाल हुए।"
       },
       "member": "सदस्य",
       "neverExpires": "कभी समाप्त नहीं होता",
@@ -1305,7 +1356,8 @@
       "homeCard": {
         "completeDescription": "जब कुछ आपके समय के लायक होगा, Okou अगली चीज़ यहाँ ले आएगा।",
         "completeTitle": "सब पूरा हो गया",
-        "feedback": "सुझाव के विकल्प"
+        "feedback": "सुझाव के विकल्प",
+        "reflection": "जानें कि Okou आपको कैसे देखता है"
       },
       "label": "सुझाव",
       "later": "बाद में",
@@ -2407,6 +2459,9 @@
       "unsupported": "मैन्युअल रीसेट समर्थित नहीं है; उपयोग अपने आप पुनः उपलब्ध होगा।"
     },
     "taskChips": {
+      "colorPlay": "रंगों का खेल",
+      "inMotion": "गतिमान दृश्य",
+      "motionBadge": "गतिमान",
       "presentationTemplates": "प्रस्तुति टेम्पलेट",
       "removeTask": "{{task}} हटाएँ",
       "shelf": {
@@ -2416,6 +2471,7 @@
         "previousPage": "पिछला पृष्ठ",
         "website": "वेबसाइट टेम्पलेट"
       },
+      "signatureStyles": "चुनिंदा शैलियाँ",
       "tasks": {
         "document": "दस्तावेज़",
         "image": "चित्र",
@@ -2606,6 +2662,7 @@
         "illustration": "चित्रण",
         "poster": "पोस्टर",
         "presentation": "प्रस्तुति",
+        "technical": "3D और तकनीकी",
         "video": "वीडियो",
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"
@@ -2847,6 +2904,7 @@
     "active": "मेरी सक्रिय चैट",
     "busy": "सभी Okou कंप्यूटर व्यस्त हैं",
     "buy": "सक्रिय सीमा बढ़ाएँ · {{price}}/महीना",
+    "capacityDescription": "Okou कंप्यूटर क्लाउड में वेब ब्राउज़ कर सकते हैं और कोड चला सकते हैं। सिर्फ़ चल रहे काम ही कंप्यूटर का इस्तेमाल करते हैं। काम पूरा होते ही कंप्यूटर अपने आप खाली हो जाता है।",
     "cloud": "Okou कंप्यूटर",
     "connect": "कंप्यूटर कनेक्ट करें",
     "description": "Okou क्लाउड में काम कर सकता है या आपके कनेक्ट किए गए कंप्यूटर के ऐप और फ़ाइलों का इस्तेमाल कर सकता है।",
@@ -2960,6 +3018,12 @@
       "savingEllipsis": "सहेजा जा रहा है...",
       "uninstall": "अनइंस्टॉल करें",
       "uninstalling": "अनइंस्टॉल किया जा रहा है..."
+    },
+    "authorizationWindow": {
+      "description": "आपकी पहचान सत्यापित हो गई है। {{connector}} एक नई विंडो में खुलेगा। पूरा करने के लिए साइन इन करें और ऐक्सेस की अनुमति दें।",
+      "open": "{{connector}} खोलें",
+      "titleConnect": "{{connector}} से कनेक्ट करना जारी रखें",
+      "titleReconnect": "{{connector}} से फिर से कनेक्ट करना जारी रखें"
     },
     "callback": {
       "connected": "{{connector}} कनेक्ट हुआ",
@@ -3238,7 +3302,6 @@
       "edit": {
         "title": "कस्टम कनेक्टर संपादित करें"
       },
-      "emptyMember": "आपके संगठन ने अभी तक कोई कस्टम कनेक्टर पंजीकृत नहीं किया है.",
       "icon": {
         "errors": {
           "dimensions": "हर तरफ 32 से 4096 px की छवि चुनें।",
@@ -5143,6 +5206,7 @@
     "allowOneHour": "1 घंटे के लिए अनुमति दें",
     "alwaysAllowed": "हमेशा अनुमति है",
     "approval": "रिमोट डिवाइस की पहुँच",
+    "approvalReason": "ऐक्सेस का कारण",
     "approvalTitle": "क्या {{device}} की पहुँच दें?",
     "approved": "डिवाइस की पहुँच दी गई",
     "ask": "हर बार पूछें",
@@ -5162,12 +5226,9 @@
     "devicePermissions": "डिवाइस की अनुमतियां",
     "empty": "अभी कोई रिमोट डिवाइस नहीं है।",
     "extendAccess": "ऐक्सेस बढ़ाएँ",
-    "fair": "ठीक",
-    "fast": "अच्छा",
     "find": "डिवाइस खोजें",
     "ios": "iOS",
     "lastSeen": "पिछली बार ऑनलाइन {{time}}",
-    "latencyHelp": "इस कंप्यूटर से Okou की मैसेजिंग सेवा तक जाने और वापस आने का समय। कम समय यानी तेज़ कनेक्शन।",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "रिमोट डिवाइस लोड नहीं हो सके।",
@@ -5206,10 +5267,9 @@
     "shareDevice": "कंप्यूटर साझा करें",
     "sharedWithMe": "मेरे साथ साझा किया गया",
     "sharingHelp": "सदस्य डेस्कटॉप देख और नियंत्रित कर सकते हैं। सदस्य अपने एजेंट को कमांड चलाने, फ़ाइलें खोलने और इस कंप्यूटर की पहुँच में आने वाला कोई भी TCP पोर्ट फ़ॉरवर्ड करने की अनुमति दे सकते हैं। केवल आप साझाकरण प्रबंधित कर सकते हैं। सदस्य स्थानीय शेल खोल सकते हैं और मौजूदा टर्मिनल देख सकते हैं, नियंत्रण ले सकते हैं या उन्हें बंद कर सकते हैं। अनुमति हटाने से सभी चैट में नई पहुँच रुकती है। मौजूदा WebRTC कनेक्शन खुले रह सकते हैं।",
-    "slow": "ज़्यादा देरी",
     "specificMembers": "चुनिंदा सदस्य",
     "stopAndAsk": "रोकें और अगली बार पूछें",
-    "stopForwarding": "पोर्ट फ़ॉरवर्डिंग की अनुमति वापस लें",
+    "stopNetworkAccess": "नेटवर्क ऐक्सेस रोकें",
     "taskHint": "इस कंप्यूटर पर क्या करना है?",
     "title": "रिमोट डिवाइस",
     "unavailable": "यह डिवाइस उपलब्ध नहीं है।",
@@ -5956,11 +6016,17 @@
         "sectionTitle": "प्रोफ़ाइल"
       },
       "security": {
+        "computerDays": "{{days}} दिन",
+        "computerDescription": "यह साझा कंप्यूटरों सहित सभी कंप्यूटरों पर लागू होती है। सीमा घटाने पर मौजूदा ऐक्सेस की बची हुई अवधि भी सीमित हो जाती है।",
+        "computerLimit": "कंप्यूटर ऐक्सेस की अधिकतम अवधि",
+        "computerUpgradeDescription": "शेयर किए गए कंप्यूटरों समेत सभी कंप्यूटरों के लिए ऐक्सेस की अधिकतम अवधि तय करें।",
         "description": "10 मिनट बाद सदस्यों को अनुमति देने या टर्मिनल या रिमोट डेस्कटॉप खोलने से पहले फिर से पहचान सत्यापित करनी होगी।",
+        "limitFailed": "कंप्यूटर ऐक्सेस की सीमा सेव नहीं हो सकी।",
+        "noLimit": "कोई सीमा नहीं",
         "sectionTitle": "सुरक्षा",
         "title": "संवेदनशील कार्रवाइयों के लिए सत्यापन",
         "upgrade": "Team में अपग्रेड करें",
-        "upgradeDescription": "संवेदनशील कार्रवाइयों के लिए पहचान सत्यापन अनिवार्य करने हेतु Team में अपग्रेड करें।"
+        "upgradeDescription": "ऐक्सेस देने या टर्मिनल या रिमोट डेस्कटॉप खोलने से पहले सदस्यों से उनकी पहचान की दोबारा पुष्टि करवाएँ।"
       },
       "toasts": {
         "deleted": "वर्कस्पेस हटा दिया गया",

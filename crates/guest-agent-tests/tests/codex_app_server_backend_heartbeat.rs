@@ -7,7 +7,6 @@ use guest_agent_tests as common;
 
 use guest_agent::error::AgentError;
 use guest_contracts::diagnostics::CliTerminationReason;
-use std::path::PathBuf;
 use std::time::Duration;
 
 #[tokio::test]
@@ -30,16 +29,15 @@ async fn codex_app_server_backend_heartbeat_interrupts_hung_turn_start()
     }
     let runtime = common::guest_runtime_from_process_env()?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let session_id_path = PathBuf::from(runtime.paths.session_id_file());
-    if let Some(parent) = session_id_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    let ready_file = tmp.path().join(common::MOCK_CODEX_TURN_START_READY_FILE);
     let heartbeat = common::spawn_heartbeat_monitor(async move {
-        common::wait_for_path(&session_id_path, Duration::from_secs(5))
-            .await
-            .map_err(|error| {
-                AgentError::Execution(format!("wait for app-server thread start: {error}"))
-            })?;
+        common::wait_for_file_contains(
+            &ready_file,
+            common::MOCK_CODEX_TURN_START_READY_EVENT,
+            Duration::from_millis(1500),
+        )
+        .await
+        .map_err(|error| AgentError::Execution(error.to_string()))?;
         Err(AgentError::Execution(
             "heartbeat failed during app-server turn/start".to_string(),
         ))
@@ -47,7 +45,18 @@ async fn codex_app_server_backend_heartbeat_interrupts_hung_turn_start()
 
     let result = tokio::time::timeout(
         Duration::from_millis(1500),
-        common::execute_cli_for_runtime(&runtime, heartbeat),
+        guest_agent::cli::execute_cli_with_controls_for_config_started_at(
+            heartbeat,
+            runtime.http.clone(),
+            guest_agent::cli::CliExecutionControls::new(
+                common::active_input_runtime(&runtime)?.into_writer(),
+                tokio_util::sync::CancellationToken::new(),
+                None,
+            ),
+            &runtime.config,
+            &runtime.paths,
+            std::time::Instant::now(),
+        ),
     )
     .await
     .expect("execute_cli should return promptly");

@@ -1,4 +1,3 @@
-import { Collapsible } from "@base-ui/react/collapsible";
 import {
   useGet,
   useSet,
@@ -6,13 +5,13 @@ import {
   useLastResolved,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpRight, ChevronDown, Plus, Clock3 } from "lucide-react";
+import { ArrowUpRight, Plus, Clock3 } from "lucide-react";
 import { Button, Skeleton, buttonVariants, cn } from "@okouai/ui";
 import type { QueueResponse } from "@okouai/api-contracts/contracts/runs";
 import { user$ } from "../../signals/auth.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import { connectorsSearch$ } from "../../signals/okou-page/settings/connectors.ts";
-import { openQueueDrawer$ } from "../../signals/queue-page/queue-drawer-state.ts";
+import { ComputerCapacityDialog } from "../queue-page/queue-drawer.tsx";
 import {
   activeComputerThreads$,
   queueData$,
@@ -67,51 +66,6 @@ function ActivityBar({
         style={{ flex: Math.max(0, available) }}
       />
     </div>
-  );
-}
-
-function MemberUsage({ usage }: { readonly usage: Usage }) {
-  const { t } = useTranslation();
-  const { active, limit, memberUsage } = usage;
-  return (
-    <Collapsible.Root className="text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 text-muted-foreground">
-        <span className="tabular-nums">
-          {t(
-            ($) => {
-              return $.computers.usage;
-            },
-            { active, limit: limit || "∞" },
-          )}
-        </span>
-        {memberUsage.length > 0 && (
-          <Collapsible.Trigger
-            render={<Button variant="quiet" size="xs" />}
-            className="group -mr-2.5 gap-1"
-          >
-            {t(($) => {
-              return $.computers.members;
-            })}
-            <ChevronDown
-              aria-hidden
-              className="motion-safe:transition-transform group-aria-expanded:rotate-180"
-            />
-          </Collapsible.Trigger>
-        )}
-      </div>
-      <Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden data-ending-style:h-0 data-starting-style:h-0 motion-safe:transition-[height] motion-safe:duration-200">
-        <ul className="mt-2 grid gap-2 border-t border-divider pt-3">
-          {memberUsage.map((member) => {
-            return (
-              <li key={member.userId} className="flex justify-between gap-2">
-                <span className="truncate">{member.displayName}</span>
-                <span className="tabular-nums">{member.active}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </Collapsible.Panel>
-    </Collapsible.Root>
   );
 }
 
@@ -198,7 +152,6 @@ function CapacityUsage({ usage }: { readonly usage: Usage }) {
         )}
       </div>
       <ActivityBar usage={usage} mine={mine} />
-      <MemberUsage usage={usage} />
       {full && (
         <p
           role="status"
@@ -302,7 +255,6 @@ function CloudComputers() {
   const load = useLastLoadable(queueData$);
   const refresh = useSet(reloadQueueData$);
   const admin = useLastResolved(isOrgAdmin$);
-  const open = useSet(openQueueDrawer$);
   const usage = load.state === "hasData" ? load.data.concurrency : undefined;
   return (
     <section className={computerSectionClassName}>
@@ -316,21 +268,7 @@ function CloudComputers() {
         actions={
           admin &&
           load.state !== "hasError" &&
-          usage?.limit !== 0 && (
-            <Button
-              variant="neutral"
-              disabled={!usage}
-              className={!usage ? "invisible" : undefined}
-              onClick={() => {
-                open();
-              }}
-            >
-              <Plus />
-              {t(($) => {
-                return $.queue.purchase.title;
-              })}
-            </Button>
-          )
+          usage?.limit !== 0 && <ComputerCapacityDialog usage={usage} />
         }
       />
       {load.state === "hasError" ? (
@@ -353,7 +291,7 @@ function CloudComputers() {
       ) : usage ? (
         <CapacityUsage usage={usage} />
       ) : (
-        <Skeleton className="h-44 @lg:h-29" aria-busy="true" />
+        <Skeleton className="h-25 @lg:h-20" aria-busy="true" />
       )}
       <ActiveChats usage={usage} />
     </section>
@@ -381,11 +319,9 @@ export function ComputersDirectory() {
           <ResourceControls computers />
           <Link
             pathname="/"
-            // The page's dark primary, as on Access history: foreground fill
-            // with its own hover and pressed tokens. Square while icon-only.
             className={cn(
-              buttonVariants(),
-              "w-9 shrink-0 bg-foreground px-0 text-background hover:bg-foreground-hover active:bg-foreground-pressed @md:w-auto @md:px-4",
+              buttonVariants({ variant: "outline" }),
+              "w-9 shrink-0 px-0 @md:w-auto @md:px-4",
             )}
           >
             <Plus aria-hidden />

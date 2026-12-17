@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getRunnerModelProviderFirewalls } from "../../../lib/model-provider-firewalls";
+import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../../lib/model-provider-firewalls";
 import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "@okouai/api-contracts/contracts/model-provider-env-placeholders";
 import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
 import { AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@okouai/connectors/connector-catalog/artifacts/mcp-auth";
@@ -43,7 +43,9 @@ function expectedRunnerFirewallCatalog() {
       const firewall = projectRunnerConnectorFirewall(connector);
       return firewall === null ? [] : [firewall];
     }),
-    ...getRunnerModelProviderFirewalls().map(projectRunnerRuntimeFirewall),
+    ...Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS).map(
+      projectRunnerRuntimeFirewall,
+    ),
   ]);
 }
 
@@ -168,6 +170,8 @@ describe("Runner execution and builtin firewalls", () => {
                 "GET /codex/responses",
                 "POST /codex/responses",
                 "GET /codex/models",
+                "POST /codex/images/generations",
+                "POST /codex/images/edits",
                 "GET /wham/accounts/check",
                 "GET /wham/usage",
               ],
@@ -206,15 +210,6 @@ describe("Runner execution and builtin firewalls", () => {
       );
       expect(parsed.firewalls.github?.name).toBe("github");
 
-      const auth = {
-        headers: {
-          Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
-        },
-      };
-      const placeholders = {
-        CLAUDE_CODE_OAUTH_TOKEN:
-          MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
-      };
       expect(
         parsed.firewalls["model-provider:claude-code-oauth-token"],
       ).toStrictEqual({
@@ -222,26 +217,18 @@ describe("Runner execution and builtin firewalls", () => {
         apis: [
           {
             base: "https://api.anthropic.com/v1/messages",
-            auth,
+            auth: {
+              headers: {
+                Authorization: `Bearer ${secretTemplate("CLAUDE_CODE_OAUTH_TOKEN")}`,
+              },
+            },
             permissions: [],
           },
         ],
-        placeholders,
-      });
-      expect(
-        parsed.firewalls["model-provider:claude-code-oauth-usage"],
-      ).toStrictEqual({
-        name: "model-provider:claude-code-oauth-usage",
-        apis: [
-          {
-            base: "https://api.anthropic.com/api/oauth/usage",
-            auth,
-            permissions: [
-              { name: "claude-code:oauth-usage", rules: ["GET /"] },
-            ],
-          },
-        ],
-        placeholders,
+        placeholders: {
+          CLAUDE_CODE_OAUTH_TOKEN:
+            MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
+        },
       });
 
       const etag = resolved.headers.get("etag");
@@ -327,10 +314,7 @@ describe("Runner execution and builtin firewalls", () => {
           threadId: firstRun.threadId,
           prompt: "Second Run initializes a new native session before failing",
         });
-        expect(second.execution.nativeContinuation).toMatchObject({
-          sessionId: firstRun.threadId,
-          generationRunId: firstRun.runId,
-        });
+        expect(second.execution.continueSession).toBeTruthy();
 
         const secondHeaders = {
           authorization: `Bearer ${second.execution.sandboxToken}`,
@@ -376,10 +360,7 @@ describe("Runner execution and builtin firewalls", () => {
           threadId: firstRun.threadId,
           prompt: "Resume native context after failed second Run",
         });
-        expect(third.execution.nativeContinuation).toMatchObject({
-          sessionId: nextSessionId,
-          generationRunId: second.runId,
-        });
+        expect(third.execution.continueSession).toBeTruthy();
       },
     );
 
@@ -459,10 +440,7 @@ describe("Runner execution and builtin firewalls", () => {
           threadId: firstRun.threadId,
           prompt: "Continue Thread after pre-dispatch cancel",
         });
-        expect(next.execution.nativeContinuation).toMatchObject({
-          sessionId: firstRun.threadId,
-          generationRunId: firstRun.runId,
-        });
+        expect(next.execution.continueSession).toBeTruthy();
       },
     );
 
@@ -527,10 +505,7 @@ describe("Runner execution and builtin firewalls", () => {
           threadId: firstRun.threadId,
           prompt: "Continue Thread after recalling waiting input",
         });
-        expect(next.execution.nativeContinuation).toMatchObject({
-          sessionId: firstRun.threadId,
-          generationRunId: firstRun.runId,
-        });
+        expect(next.execution.continueSession).toBeTruthy();
       },
     );
   });

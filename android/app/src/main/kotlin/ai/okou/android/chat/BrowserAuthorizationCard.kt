@@ -1,8 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState
-import androidx.compose.material3.Button
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,12 +36,17 @@ internal fun BrowserAuthorizationCard(
         return
     }
     val readyToAllow =
-        entry.approval == ApprovalState.Ready || entry.approval == ApprovalState.ApplyFailed
+        !entry.reading &&
+            (entry.approval == ApprovalState.Ready || entry.approval == ApprovalState.ApplyFailed)
     val readyToContinue =
-        entry.approval == ApprovalState.Authorized &&
+        !entry.reading &&
+            entry.approval == ApprovalState.Authorized &&
             request.prompt != null &&
             entry.followup.canSend
-    val showAllowActions = readyToAllow || entry.approval == ApprovalState.Applying
+    val showAllowActions =
+        entry.approval == ApprovalState.Ready ||
+            entry.approval == ApprovalState.ApplyFailed ||
+            entry.approval == ApprovalState.Applying
     val showContinueAction =
         entry.approval == ApprovalState.Authorized &&
             request.prompt != null &&
@@ -72,21 +78,23 @@ internal fun BrowserAuthorizationCard(
         status?.let { ConversationActionNote(it) }
         if (showAllowActions || showContinueAction) {
             ConversationActionButtons {
-                Button(
+                val label =
+                    if (showContinueAction) R.string.conversation_action_continue
+                    else R.string.conversation_browser_allow
+                OkouActionButton(
+                    label = stringResource(label),
                     onClick = { model.allow(request) },
                     enabled = readyToAllow || readyToContinue,
-                ) {
-                    val label =
-                        if (showContinueAction) R.string.conversation_action_continue
-                        else R.string.conversation_browser_allow
-                    Text(stringResource(label))
-                }
+                    retainDisabledFocus =
+                        entry.approval == ApprovalState.Applying ||
+                            entry.followup == FollowupState.Sending,
+                )
                 if (showAllowActions) {
                     OutlinedButton(
                         onClick = { model.cancel(request) },
                         enabled = readyToAllow,
                     ) {
-                        Text(stringResource(R.string.settings_cancel))
+                        Text(stringResource(UiR.string.settings_cancel))
                     }
                 }
             }

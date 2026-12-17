@@ -10,7 +10,6 @@ const WAIT: Duration = Duration::from_secs(5);
 enum Successor {
     Continue,
     Cancel,
-    OtherGeneration,
     NewSession,
 }
 
@@ -22,11 +21,6 @@ async fn supplied_http_continuation_preserves_finalizing_home_with_a_blank_avail
 #[tokio::test]
 async fn supplied_http_cancellation_releases_a_waiting_continuation_without_a_sandbox() {
     assert_finalizing_home(Successor::Cancel).await;
-}
-
-#[tokio::test]
-async fn supplied_http_other_native_generation_keeps_the_available_blank() {
-    assert_finalizing_home(Successor::OtherGeneration).await;
 }
 
 #[tokio::test]
@@ -113,35 +107,20 @@ async fn assert_finalizing_home(successor: Successor) {
     let run_id = RunId::new_v4();
     let mut next = envelope(&env, identity, run_id);
     next["executionContext"]["reuseKey"] = json!(reuse_key);
-    if !matches!(successor, Successor::NewSession) {
-        next["executionContext"]["nativeContinuation"] = json!({
-            "sessionId": RunId::new_v4(),
-            "generationRunId": if matches!(successor, Successor::OtherGeneration) {
-                RunId::new_v4()
-            } else {
-                source
-            },
-            "recoveryPrompt": null
-        });
-    }
+    next["executionContext"]["continueSession"] =
+        json!(!matches!(successor, Successor::NewSession));
     let next = next.to_string();
     assert_eq!(
         client(&socket, identity, run_id, &next).await.2["disposition"],
         "accepted"
     );
 
-    if matches!(successor, Successor::OtherGeneration) {
-        // A different native producer must execute without waiting for this
-        // sandbox, even though its reuse key matches the finalizing producer.
-        execution.wait_entered(2, WAIT).await.unwrap();
-    } else if !matches!(successor, Successor::NewSession) {
-        // Either causal event lets the baseline finish: before the repair the
-        // second process starts on the blank, and the completion identity below
-        // exposes the lost home continuity. No elapsed delay creates the race.
-        tokio::select! {
-            () = env.start_observer.wait_finalizing_handoff_requested(source, run_id, WAIT) => {}
-            entered = execution.wait_entered(2, WAIT) => { entered.unwrap(); }
-        }
+    // Either causal event lets the baseline finish: before the repair the
+    // second process starts on the blank, and the completion identity below
+    // exposes the lost home continuity. No elapsed delay creates the race.
+    tokio::select! {
+        () = env.start_observer.wait_finalizing_handoff_requested(source, run_id, WAIT) => {}
+        entered = execution.wait_entered(2, WAIT) => { entered.unwrap(); }
     }
 
     if matches!(successor, Successor::Cancel) {
@@ -176,11 +155,7 @@ async fn assert_finalizing_home(successor: Successor) {
         assert_eq!(second.exit_code, 0);
         assert_eq!(
             second.sandbox_id,
-            Some(if matches!(successor, Successor::OtherGeneration) {
-                blank_id
-            } else {
-                source_sandbox
-            }),
+            Some(source_sandbox),
             "the successor must use the selected sandbox"
         );
     }

@@ -4,7 +4,6 @@ use super::*;
 use guest_agent::cli::codex_app_server::{CodexAppServerError, JsonRpcError, JsonRpcId};
 use guest_agent::error::CliDiskProbe;
 use guest_agent::failure_diagnostics::DiskEvidence;
-use guest_contracts::session_history_identity::SessionHistorySourceRef;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -105,13 +104,7 @@ async fn assert_full_home_completions() -> TestResult {
     paths::write_private(guest_paths.failure_diagnostic_file(), "")?;
     let session_path = native_pi_history()?;
     let native_history = std::fs::read(&session_path)?;
-    let metadata = session_metadata::CapturedSessionMetadata::for_test(
-        SESSION_ID,
-        Some(SessionHistorySourceRef::Pi {
-            session_path: session_path.to_string_lossy().into_owned(),
-            session_id: SESSION_ID.to_string(),
-        }),
-    );
+    let metadata = session_metadata::CapturedSessionMetadata::for_test(SESSION_ID);
     let mut config = test_guest_config(server, Some("continue after the tool failure"));
     config.framework = env::Framework::Pi;
     config.cli_agent_type = "pi".to_string();
@@ -144,8 +137,7 @@ async fn assert_full_home_completions() -> TestResult {
 
     // Reuse this one exhausted filesystem to retain the existing cause
     // precedence and successful/cancelled completion contracts under pressure.
-    let native_only_metadata =
-        session_metadata::CapturedSessionMetadata::for_test(SESSION_ID, None);
+    let native_only_metadata = session_metadata::CapturedSessionMetadata::for_test(SESSION_ID);
     let cases = [
         FullHomeCase {
             label: "disk-full",
@@ -398,29 +390,14 @@ async fn assert_full_home_completions() -> TestResult {
             "{}",
             case.label
         );
-        assert_eq!(
-            request["completion"]["cliAgentType"],
-            case.framework.agent_type(),
-            "{}",
-            case.label
-        );
-        assert_eq!(
-            request["completion"]["cliAgentSessionId"], SESSION_ID,
-            "{}",
-            case.label
-        );
-        assert_eq!(
-            request["completion"]["cliAgentSessionHistoryDisposition"], "native_only",
-            "{}",
-            case.label
-        );
+        assert!(request["completion"].is_object(), "{}", case.label);
     }
 
     // A rejected request can quote arbitrary input. A storage error reported by
     // the server or a lost transport can corroborate this exhausted mount.
     config.framework = env::Framework::Codex;
     config.cli_agent_type = "codex".into();
-    let codex_metadata = session_metadata::CapturedSessionMetadata::for_test(SESSION_ID, None);
+    let codex_metadata = session_metadata::CapturedSessionMetadata::for_test(SESSION_ID);
     for (error, expected_reason) in [
         (
             CodexAppServerError::Rpc {

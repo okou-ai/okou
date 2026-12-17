@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard Composable side-effect, back-handler, STARTED-lifecycle, and Coil boundaries."""
+"""Guard Composable side-effect, back-handler, STARTED-lifecycle, Coil, motion, and dialog boundaries."""
 
 import os
 import re
@@ -8,20 +8,20 @@ from pathlib import Path
 
 
 ALWAYS_SKIP_DIRS = frozenset({"build", "node_modules"})
-ROOT_SKIP_DIRS = frozenset({"design", "gradle", "screenshots", "scripts"})
+ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
 
 BACK_HANDLER_ALLOWED = frozenset(
     {
-        Path("app/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/SettingsModal.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt"),
     }
 )
 
 NAVIGATION_BACK_HANDLER_ALLOWED = frozenset(
     {
-        Path("app/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/WorkspaceSearchMotion.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/WorkspaceToolbar.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceSearchMotion.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceToolbarChrome.kt"),
     }
 )
 
@@ -30,26 +30,31 @@ NAVIGATION_BACK_HANDLER_ALLOWED = frozenset(
 STARTED_LIFECYCLE_ALLOWED = frozenset(
     {
         Path("app/src/main/kotlin/ai/okou/android/MainActivity.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/LocalActivityDates.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/LocalActivityDates.kt"),
+        Path("core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt"),
     }
 )
 
 # Audited Coil Compose image-loader sites: local-only files/bitmaps or RESUMED-gated network reads.
 COIL_COMPOSABLE_ALLOWED = frozenset(
     {
-        Path("app/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt"),
         Path("app/src/main/kotlin/ai/okou/android/auth/WorkspaceLogo.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/MailDraftBody.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatMessageAttachments.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatDraftAttachments.kt"),
         Path("app/src/main/kotlin/ai/okou/android/artifacts/ArtifactImageViewer.kt"),
         Path("app/src/main/kotlin/ai/okou/android/artifacts/ArtifactVideoViewer.kt"),
+    }
+)
+
+ANIMATE_CONTENT_SIZE_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouMotion.kt"),
     }
 )
 
@@ -92,6 +97,16 @@ RULES = (
         ),
         COIL_COMPOSABLE_ALLOWED,
         "audit new Coil Compose image loaders and gate remote fetches on rememberDestinationActivated() or rememberDestinationResumed()",
+    ),
+    (
+        re.compile(r"\banimateContentSize\b"),
+        ANIMATE_CONTENT_SIZE_ALLOWED,
+        "use Modifier.okouAnimateContentSize() instead of raw animateContentSize so reduced motion is respected",
+    ),
+    (
+        re.compile(r"\b(?:AlertDialog|BasicAlertDialog)\b"),
+        frozenset(),
+        "use OkouConfirmationDialog instead of raw AlertDialog/BasicAlertDialog",
     ),
 )
 

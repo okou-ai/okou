@@ -16,7 +16,7 @@ import type {
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
-import { isConnectorChangedPayloadFor } from "../connector-change.ts";
+import { connectorChangeTarget } from "../connector-change.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
 import { userConnectedConnectors$ } from "./connector-overview.ts";
 
@@ -170,9 +170,11 @@ function createConnectorAccountQuerySubscription(
   const invalidateFromRealtime$ = command(
     ({ get, set }, payload: unknown, signal: AbortSignal) => {
       const target = get(query$)?.target;
+      const changed = connectorChangeTarget(payload);
       if (
-        target?.kind === "builtin" &&
-        isConnectorChangedPayloadFor(payload, target.connectorSlug)
+        target &&
+        changed &&
+        connectorAccountTargetKey(target) === connectorAccountTargetKey(changed)
       ) {
         set(reload$, signal);
       }
@@ -180,7 +182,7 @@ function createConnectorAccountQuerySubscription(
     },
   );
   return command(({ get, set }, signal: AbortSignal) => {
-    if (get(query$)?.target.kind === "builtin") {
+    if (get(query$)) {
       set(
         setAblyPayloadLoop$,
         {

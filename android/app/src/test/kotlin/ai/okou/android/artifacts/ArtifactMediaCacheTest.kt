@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.FixtureHttpsServer
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.imageVersion
 import ai.okou.android.testImageContext
 import android.net.Uri
 import android.os.Looper

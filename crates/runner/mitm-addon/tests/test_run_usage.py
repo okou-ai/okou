@@ -9,7 +9,6 @@ import pytest
 from mitmproxy.flow import Error
 from mitmproxy.test import tutils
 
-import flow_metadata_keys as metadata_keys
 import mitm_addon
 import registry
 import run_usage
@@ -1714,72 +1713,3 @@ async def test_stream_timing_includes_first_token_wait_and_terminal_usage(
         "firstTokenMs": 100,
         "toolCalls": 0,
     }
-
-
-async def test_claude_code_oauth_usage_firewall_is_excluded_from_run_usage(
-    tmp_path,
-    control,
-    real_flow,
-    mitm_ctx,
-    fake_firewall_headers,
-):
-    path = _write_registry(
-        tmp_path,
-        sandbox_info=_single_firewall_sandbox(
-            tmp_path,
-            run_id="run-1",
-            firewall_name="model-provider:claude-code-oauth-usage",
-            api_entry={
-                "base": "https://api.anthropic.com/api/oauth/usage",
-                "auth": {"headers": {}},
-                "permissions": [{"name": "claude-code:oauth-usage", "rules": ["GET /"]}],
-            },
-            network_policy={
-                "allow": ["claude-code:oauth-usage"],
-                "deny": [],
-                "ask": [],
-                "unknownPolicy": "deny",
-            },
-            sandbox_fields={
-                "usageGeneration": "generation-1",
-                "cliAgentType": "claude-code",
-            },
-        ),
-    )
-    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
-        flow = real_flow(
-            with_response=False,
-            host="api.anthropic.com",
-            client_ip="10.200.0.5",
-            method="GET",
-            path="/api/oauth/usage",
-        )
-        await mitm_addon.request(flow)
-        assert flow.response is None
-        flow.response = tutils.tresp(headers=header_map({"content-type": "application/json"}))
-        mitm_addon.responseheaders(flow)
-        body = b'{"five_hour":{"utilization":25}}'
-        assert response_stream(flow)(body) == body
-        response_stream(flow)(b"")
-        mitm_addon.response(flow)
-
-        for method, websocket in (("POST", False), ("GET", True)):
-            extra = real_flow(
-                with_response=False,
-                host="api.anthropic.com",
-                client_ip="10.200.0.5",
-                method=method,
-                path="/api/oauth/usage",
-            )
-            extra.metadata[metadata_keys.SANDBOX_RUN_ID] = "run-1"
-            extra.metadata[metadata_keys.FIREWALL_NAME] = "model-provider:claude-code-oauth-usage"
-            if websocket:
-                extra.metadata[metadata_keys.WEBSOCKET_UPGRADE_REQUEST] = True
-            run_usage.admit(extra)
-            assert not run_usage.is_tracking(extra)
-
-        usage_state = read_usage(control)
-        assert usage_state["observedResponses"] == 0
-        assert usage_state["outstandingResponses"] == 0
-        assert usage_state["complete"] is True
-        assert usage_state["reasons"] == []

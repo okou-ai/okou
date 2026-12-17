@@ -6,6 +6,7 @@ import UIKit
 /// (`Copy`, `Share2`), 16 pt glyphs in the web's muted-foreground at 60 % (gray-600), 32 pt
 /// apart, the first glyph on the answer's text edge.
 struct MessageActionBar: View {
+  @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   let text: String
   let chatURL: URL
   /// Creates a share link for this answer and the request that led to it.
@@ -73,17 +74,20 @@ struct MessageActionBar: View {
   private func copyLink(
     _ make: @escaping (ChatShareAudience) async throws -> URL, audience: ChatShareAudience
   ) {
-    sharing = true
-    Task {
-      defer { sharing = false }
-      do {
-        UIPasteboard.general.url = try await make(audience)
-        copyCount += 1
-        copied = true
-        try? await Task.sleep(for: OkouMotion.confirmation)
-        copied = false
-      } catch {
-        shareError = error.localizedDescription
+    // The server titles a new share link from the shared messages with an AI service.
+    requireAIDataSharing {
+      sharing = true
+      Task {
+        defer { sharing = false }
+        do {
+          UIPasteboard.general.url = try await make(audience)
+          copyCount += 1
+          copied = true
+          try? await Task.sleep(for: OkouMotion.confirmation)
+          copied = false
+        } catch {
+          shareError = error.localizedDescription
+        }
       }
     }
   }

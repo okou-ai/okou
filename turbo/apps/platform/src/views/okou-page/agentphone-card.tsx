@@ -23,10 +23,11 @@ import {
   setAgentPhoneConnectDialogOpen$,
 } from "../../signals/okou-page/agentphone.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { AgentPhoneConnectDialog } from "./agentphone-connect-dialog.tsx";
 
-const imessageIconImg = settingsIconAssetUrl("imessage");
+const imessageIcon = settingsIcon("imessage");
 
 type AgentPhoneCardActionsProps = {
   readonly canConnect: boolean;
@@ -177,8 +178,9 @@ export function AgentPhoneCard() {
         className={surfaceVariants({ className: "flex min-w-0 flex-col" })}
       >
         <WorksChannelCardContent
+          loading={statusLoadable.state === "loading"}
           actionsPlacement={status?.linked ? "footer" : "header"}
-          icon={<img src={imessageIconImg} alt="" className="size-5" />}
+          icon={<ConnectorIcon icon={imessageIcon} size={20} />}
           title={t(($) => {
             return $.connectors.providerSettings.agentphone.phoneLabel;
           })}

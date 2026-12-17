@@ -12,16 +12,12 @@ import { publicChatActor } from "./helpers/public-chat-actor";
 const context = testContext();
 const callbacks = createWebhookCallbackApi(context);
 
-async function finish(input: RunnerExecutionInput, threadId: string) {
+async function finish(input: RunnerExecutionInput) {
   await callbacks.requestAgentComplete(
     {
       runId: input.runId,
       exitCode: 0,
-      completion: {
-        cliAgentType: input.cliAgentType,
-        cliAgentSessionId: input.piSessionId ?? threadId,
-        cliAgentSessionHistoryDisposition: "native_only",
-      },
+      completion: {},
     },
     { authorization: `Bearer ${input.sandboxToken}` },
     [200],
@@ -52,7 +48,7 @@ test(
     const input = await owner.executionInput(sent.runId);
     expect(input.cliAgentType).toBe("pi");
     expect(namedSkills(input)).toStrictEqual(BUILT_IN_SKILLS);
-    await finish(input, sent.threadId);
+    await finish(input);
   },
 );
 
@@ -73,6 +69,6 @@ test(
       "computer-use",
       "workflow-setup",
     ]);
-    await finish(input, sent.threadId);
+    await finish(input);
   },
 );

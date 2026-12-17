@@ -317,12 +317,20 @@ export const webhookBuiltInGenerationFalContract = c.router({
 const storageOutputsSchema = array(runStorageOutputSchema);
 
 export const runCompletionMetadataSchema = object({
-  cliAgentType: string().min(1, "cliAgentType is required"),
-  cliAgentSessionId: string().min(1, "cliAgentSessionId is required"),
-  cliAgentSessionHistoryDisposition: zEnum(["native_only"]),
   // Versions of the run's authorized writeback mounts after publication.
   storageOutputs: storageOutputsSchema.optional(),
 }).strict();
+
+// Guests before #57068 also send their native CLI identity. The API ignores it.
+// Remove this variant after those Guests and their callbacks drain and leave
+// the supported rollback set.
+const identityRunCompletionMetadataSchema = runCompletionMetadataSchema
+  .extend({
+    cliAgentType: string().min(1, "cliAgentType is required"),
+    cliAgentSessionId: string().min(1, "cliAgentSessionId is required"),
+    cliAgentSessionHistoryDisposition: zEnum(["native_only"]),
+  })
+  .strict();
 
 const webhookCompleteBodySchema = object({
   diagnostics: runDiagnosticsSchema.optional(),
@@ -335,7 +343,10 @@ const webhookCompleteBodySchema = object({
   // because a run that fails before sandbox creation has no sandbox. The API
   // accepts it for runner compatibility and does not store it.
   sandboxId: string().max(255).optional(),
-  completion: runCompletionMetadataSchema.optional(),
+  completion: union([
+    runCompletionMetadataSchema,
+    identityRunCompletionMetadataSchema,
+  ]).optional(),
 });
 
 /**
@@ -1140,7 +1151,6 @@ const webhookSubscriptionUsageBodySchema = object({
     "codex_usage",
     "antigravity_load_code_assist",
     "antigravity_quota_summary",
-    "claude_code_usage",
   ]),
   observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
   httpStatus: number().int().min(100).max(599),

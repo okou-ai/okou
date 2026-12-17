@@ -21,10 +21,10 @@
 //! lifecycle. Each path retains ownership of its process, event delivery,
 //! heartbeat races, and child reaping until completion.
 
-pub(crate) mod antigravity;
+mod antigravity;
 mod bounded_event_delivery;
 mod child_env;
-pub(crate) mod child_exit_notifier;
+mod child_exit_notifier;
 mod claude;
 mod claude_input;
 mod claude_live_progress;
@@ -47,7 +47,7 @@ mod event_delivery_budget_tests;
 mod exec_boundary;
 mod heartbeat_monitor;
 mod jsonl_result;
-pub(crate) mod line_reader;
+mod line_reader;
 mod live_context;
 mod message_event_delivery;
 mod native_child;
@@ -57,7 +57,7 @@ mod native_stdio;
 mod pi_preparation_timing;
 mod pi_rpc;
 mod pi_startup;
-pub(crate) mod process_group;
+mod process_group;
 mod provider_event_normalization;
 mod reasoning_effort;
 mod record_labels;
@@ -86,7 +86,7 @@ use crate::failure_patterns;
 use crate::heartbeat::HeartbeatFailure;
 use crate::http::HttpClient;
 use crate::paths;
-use crate::session_metadata::{SessionHistoryLaunchSource, SessionMetadataStore};
+use crate::session_metadata::SessionMetadataStore;
 use crate::timing;
 use api_contracts::generated::constants::paid_tools::{
     ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR, ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
@@ -315,7 +315,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     voice: Option<&'a guest_contracts::env::VoiceInput>,
     resume_session_id: Cow<'a, str>,
     append_system_prompt: Cow<'a, str>,
-    native_continuation: Option<&'a guest_contracts::env::NativeContinuation>,
+    continue_session: bool,
     disallowed_tools: Cow<'a, str>,
     use_mock_claude: bool,
     mock_claude_path: Cow<'a, str>,
@@ -330,8 +330,6 @@ pub(super) struct CliRuntimeConfig<'a> {
     openai_model: Cow<'a, str>,
     codex_runtime_config: Option<CodexRuntimeConfig>,
     codex_oauth_mode: bool,
-    claude_oauth_mode: bool,
-    sandbox_subscription_usage: bool,
     claude_todo_list: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
@@ -340,10 +338,8 @@ pub(super) struct CliRuntimeConfig<'a> {
     agent_execution_deadline: Option<AgentExecutionDeadline>,
     stuck_tool_timeout_secs: u64,
     post_result_cleanup_policy: PostResultCleanupPolicy,
-    session_id_file: Cow<'a, str>,
     activity_snapshot_file: Cow<'a, str>,
     debug_run: bool,
-    session_history_launch_source: SessionHistoryLaunchSource,
     claude_append_system_prompt_file: Cow<'a, str>,
     pi_session_id: Cow<'a, str>,
     pi_launch_config: Cow<'a, str>,
@@ -357,15 +353,6 @@ pub(super) struct CliRuntimeConfig<'a> {
 }
 
 impl<'a> CliRuntimeConfig<'a> {
-    fn enable_native_recovery(&mut self) {
-        if let Some(prompt) = self
-            .native_continuation
-            .and_then(|native| native.recovery_prompt.as_deref())
-        {
-            self.append_system_prompt(prompt);
-        }
-    }
-
     fn append_system_prompt(&mut self, prompt: &str) {
         self.append_system_prompt = Cow::Owned(if self.append_system_prompt.is_empty() {
             prompt.to_owned()
@@ -414,7 +401,7 @@ impl<'a> CliRuntimeConfig<'a> {
             voice: config.voice.as_ref(),
             resume_session_id: Cow::Borrowed(&config.resume_session_id),
             append_system_prompt: Cow::Borrowed(&config.append_system_prompt),
-            native_continuation: config.native_continuation.as_ref(),
+            continue_session: config.continue_session,
             disallowed_tools,
             use_mock_claude: config.use_mock_claude,
             mock_claude_path: Cow::Borrowed(&config.mock_claude_path),
@@ -429,13 +416,6 @@ impl<'a> CliRuntimeConfig<'a> {
             openai_model: Cow::Borrowed(user_env_value(&config.user_env, "OPENAI_MODEL")),
             codex_runtime_config,
             codex_oauth_mode: !user_env_value(&config.user_env, "CHATGPT_ACCOUNT_ID").is_empty(),
-            claude_oauth_mode: !user_env_value(&config.user_env, "CLAUDE_CODE_OAUTH_TOKEN")
-                .is_empty(),
-            sandbox_subscription_usage: config
-                .feature_flags
-                .get(crate::subscription_usage::SANDBOX_SUBSCRIPTION_USAGE_FEATURE_FLAG)
-                .copied()
-                == Some(true),
             claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
                 && config
                     .feature_flags
@@ -456,10 +436,8 @@ impl<'a> CliRuntimeConfig<'a> {
                 config.post_result_total_cap,
                 config.post_result_sigkill_grace,
             ),
-            session_id_file: Cow::Borrowed(paths.session_id_file()),
             activity_snapshot_file: Cow::Borrowed(paths.activity_snapshot_file()),
             debug_run: config.debug_run,
-            session_history_launch_source: SessionHistoryLaunchSource::for_config(config),
             claude_append_system_prompt_file: Cow::Borrowed(
                 paths.claude_append_system_prompt_file(),
             ),
@@ -477,20 +455,6 @@ impl<'a> CliRuntimeConfig<'a> {
 
     fn codex_home(&self) -> &str {
         self.codex_home_dir.as_ref()
-    }
-
-    pub(super) fn should_trigger_codex_subscription_usage(&self) -> bool {
-        self.codex_oauth_mode
-            && self.sandbox_subscription_usage
-            && (!self.use_mock_codex || crate::subscription_usage::has_test_codex_binary_override())
-    }
-
-    pub(super) fn should_trigger_claude_subscription_usage(&self) -> bool {
-        matches!(self.framework, env::Framework::ClaudeCode)
-            && self.claude_oauth_mode
-            && self.sandbox_subscription_usage
-            && (!self.use_mock_claude
-                || crate::subscription_usage::has_test_claude_binary_override())
     }
 
     fn codex_startup_config_overrides(&self) -> Vec<String> {
@@ -613,8 +577,12 @@ fn write_claude_append_system_prompt_file(
     Ok(())
 }
 
-fn pi_child_env_values(runtime: &CliRuntimeConfig<'_>) -> [(String, String); 5] {
+fn pi_child_env_values(runtime: &CliRuntimeConfig<'_>) -> [(String, String); 6] {
     [
+        (
+            "OKOU_PI_CONTINUE".into(),
+            runtime.continue_session.to_string(),
+        ),
         (
             guest_contracts::env::RUN_ID_ENV.to_string(),
             runtime.run_id.to_string(),
@@ -681,7 +649,7 @@ struct CliEventIngestor<'a> {
     api_start_time: String,
     last_read_event_at: Option<Instant>,
     first_event_seen: bool,
-    session_metadata_capture: events::SessionMetadataCapture,
+    session_metadata: SessionMetadataStore,
     failure_diagnostic: Option<CliFailureDiagnostic>,
     startup: CliStartupTiming<'a>,
 }
@@ -699,11 +667,7 @@ impl<'a> CliEventIngestor<'a> {
             api_start_time: runtime.api_start_time.to_string(),
             last_read_event_at: None,
             first_event_seen: false,
-            session_metadata_capture: events::SessionMetadataCapture::new(
-                runtime.session_history_launch_source.clone(),
-                session_metadata,
-                runtime.session_id_file.as_ref(),
-            ),
+            session_metadata,
             failure_diagnostic: None,
             startup,
         }
@@ -743,7 +707,7 @@ impl<'a> CliEventIngestor<'a> {
             timing::record_e2e_from_api_start("api_to_cli_init", &self.api_start_time);
             self.first_event_seen = true;
         }
-        self.session_metadata_capture.capture_event(event);
+        events::capture_session(&self.session_metadata, framework, event);
 
         if matches!(framework, env::Framework::Codex)
             && let Some(diagnostic) = events::codex_failure_diagnostic(event)
@@ -975,46 +939,22 @@ pub async fn execute_cli_with_controls_for_config_started_at(
     {
         runtime.append_system_prompt(&recall);
     }
-    if let Some(native) = runtime.native_continuation {
-        if native.session_id.is_some() != native.generation_run_id.is_some() {
-            return Err(AgentError::Execution(
-                "native continuation provenance is incomplete".into(),
-            ));
-        }
-        let requested = native.session_id.clone();
-        let framework = runtime.framework;
-        let pi_session_id = runtime.pi_session_id.to_string();
-        let claude_dir = runtime.claude_config_dir.to_string();
-        let codex_home = runtime.codex_home_dir.to_string();
-        let home_dir = runtime.home_dir.to_string();
-        let retained = tokio::task::spawn_blocking(move || {
-            let Some(id) = requested else { return Ok(None) };
-            if framework == env::Framework::Pi && id != pi_session_id {
-                return Ok(None);
-            }
-            crate::native_continuation::retained_session_is_usable(
-                framework,
-                &id,
-                &claude_dir,
-                &codex_home,
-                &home_dir,
-            )
-            .map(|usable| usable.then_some(id))
-        })
-        .await
-        .map_err(|error| {
-            AgentError::Execution(format!("native continuation preparation failed: {error}"))
-        })??;
-        let resumed = retained.is_some();
-        runtime.resume_session_id = Cow::Owned(retained.unwrap_or_default());
-        if !resumed {
-            if framework == env::Framework::Pi {
-                crate::native_continuation::prepare_fresh_pi_session(
-                    runtime.pi_session_id.as_ref(),
-                    runtime.run_id.as_ref(),
-                )?;
-            }
-            runtime.enable_native_recovery();
+    #[cfg(target_os = "linux")]
+    if matches!(
+        runtime.framework,
+        env::Framework::Codex | env::Framework::ClaudeCode
+    ) && let Some(memory) = config
+        .artifacts
+        .iter()
+        .find(|entry| entry.name == guest_contracts::storage_manifest::MEMORY_STORAGE_NAME)
+    {
+        let root = Path::new(&memory.mount_path);
+        crate::nofollow_fs::Dir::open_absolute(root)?;
+        if runtime.framework == env::Framework::Codex {
+            let home =
+                crate::nofollow_fs::Dir::open_absolute(Path::new(runtime.home_dir.as_ref()))?;
+            let codex = home.create_child_dir(".codex".as_ref())?;
+            codex.ensure_symlink("memories".as_ref(), root)?;
         }
     }
     let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
@@ -1137,13 +1077,9 @@ async fn execute_cli_inner(
     // check, GitHub) add ~2s latency, telemetry has no receiver, and the CLI
     // version is baked into the rootfs image.
     child_env_values.extend([
+        // Run cleanup can interrupt background work after the parent replies.
         (
-            if runtime.framework == env::Framework::ClaudeCode {
-                "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
-            } else {
-                "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
-            }
-            .to_string(),
+            "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS".to_string(),
             "1".to_string(),
         ),
         (
@@ -1259,6 +1195,7 @@ async fn execute_cli_inner(
     let mut pi_rpc_projection = pi_execution.then(|| {
         let projection =
             pi_rpc::PiRpcProjection::new(runtime.run_id.as_ref(), runtime.pi_session_id.as_ref())
+                .with_session_metadata(session_metadata.clone())
                 .with_active_input(active_input_controller.clone());
         match pi_session_output {
             Some(output) => projection.with_session_output(output),
@@ -1368,23 +1305,12 @@ async fn execute_cli_inner(
         )?)
     };
 
-    let claude_subscription_usage_trigger =
-        runtime.should_trigger_claude_subscription_usage().then(|| {
-            crate::subscription_usage::BackgroundUsageTrigger::start_claude(
-                workload_containment.cloned(),
-            )
-        });
-
     let mut heartbeat_failure = None;
     let mut user_cancellation_handled = false;
     let mut pi_user_cancelled = false;
     let mut jsonl_result = None;
-    let mut post_result_cleanup_jsonl_result: Option<JsonlResultSummary> = None;
-    let mut claude_background_agents_running = false;
-    // Keep the event loop inside an async block so early `?` returns from
-    // process-exit probes still await background usage probe cleanup.
-    let loop_result: Result<Result<(), AgentError>, AgentError> = async {
-        let event_result: Result<(), AgentError> = loop {
+    let mut post_result_cleanup_jsonl_result = None;
+    let event_result: Result<(), AgentError> = loop {
         tokio::select! {
             () = user_cancellation.cancelled(), if !user_cancellation_handled && exit_state.observed.is_none() => {
                 match exit_state.try_observe(
@@ -1602,36 +1528,10 @@ async fn execute_cli_inner(
                                     }
                                 }
                             }
-                            let claude_system_subtype = if runtime.framework == env::Framework::ClaudeCode
-                                && event.get("type").and_then(serde_json::Value::as_str) == Some("system")
-                            {
-                                event.get("subtype").and_then(serde_json::Value::as_str)
-                            } else {
-                                None
-                            };
-                            if claude_system_subtype == Some("session_state_changed") {
-                                // With CLAUDE_CODE_BG_TASKS_REPORT_RUNNING=0 the parent can
-                                // report idle while its background agents are still running.
-                                if !claude_background_agents_running
-                                    && event.get("state").and_then(serde_json::Value::as_str) == Some("idle")
-                                {
-                                    termination_runtime.resume_quiet_timeout(termination_deadline.as_mut());
-                                }
-                                continue;
-                            }
-                            if claude_system_subtype == Some("background_tasks_changed") {
-                                // An empty list precedes the notification turn. Wait for
-                                // the next idle event before resuming quiet cleanup.
-                                claude_background_agents_running = claude::has_background_agents(&event);
-                                if claude_background_agents_running
-                                    && post_result_cleanup_jsonl_result
-                                        .is_none_or(|result| result.status == JsonlResultStatus::Success)
-                                {
-                                    termination_runtime.wait_for_idle();
-                                }
-                            }
-                            if claude_system_subtype == Some("init")
+                            if runtime.framework == env::Framework::ClaudeCode
                                 && claude_publisher.is_none()
+                                && event.get("type").and_then(serde_json::Value::as_str) == Some("system")
+                                && event.get("subtype").and_then(serde_json::Value::as_str) == Some("init")
                                 && let Some(id) = event.get("session_id").and_then(serde_json::Value::as_str)
                                 && guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id(id)
                             {
@@ -1760,9 +1660,6 @@ async fn execute_cli_inner(
                                 }
                                 let active_input_idle =
                                     active_input_controller.close_for_result_if_idle();
-                                if active_input_idle && result_summary.status != JsonlResultStatus::Success {
-                                    termination_runtime.resume_quiet_timeout(termination_deadline.as_mut());
-                                }
                                 if pi_execution && active_input_idle {
                                     active_input_controller.close_terminal();
                                 }
@@ -2041,14 +1938,6 @@ async fn execute_cli_inner(
             }
         }
     };
-        Ok(event_result)
-    }
-    .await;
-
-    if let Some(trigger) = claude_subscription_usage_trigger {
-        trigger.cancel_and_cleanup().await;
-    }
-    let event_result = loop_result?;
     drop(pi_rpc_response_tx);
     drop(pi_rpc_startup_tx);
     active_input_controller.close_terminal();

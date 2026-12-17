@@ -15,6 +15,22 @@ MIGRATIONS = "turbo/packages/db/src/migrations/"
 # base, the normal per-file rule is the only allowance left.
 API = "turbo/apps/api/src/"
 SERVICES = API + "signals/services/"
+ANDROID_APP = "android/app/src/main/"
+ANDROID_CONNECTORS = "android/feature/connectors/src/main/"
+ANDROID_CONNECTOR_CATEGORY_RESOURCES = {
+    "values": "Marketing",
+    "values-b+zh+Hans": "营销",
+    "values-b+zh+Hant": "行銷",
+    "values-de": "Marketing",
+    "values-es": "Marketing",
+    "values-fr": "Marketing",
+    "values-hi": "मार्केटिंग",
+    "values-in": "Pemasaran",
+    "values-it": "Marketing",
+    "values-ja": "マーケティング",
+    "values-ko": "마케팅",
+    "values-pt": "Marketing",
+}
 PERSISTED_MOVES = {
     SERVICES + "invitation-observation.service.ts": (
         SERVICES + "marketing-invitation-observation.service.ts",
@@ -28,6 +44,17 @@ PERSISTED_MOVES = {
         API + "lib/marketing-metadata.ts",
         b'        !key.startsWith("marketing_privacy_") &&',
     ),
+    ANDROID_CONNECTORS + "kotlin/ai/okou/android/connectors/ConnectorsPage.kt": (
+        ANDROID_APP + "kotlin/ai/okou/android/connectors/ConnectorsPage.kt",
+        b'            "marketing-content-growth" -> R.string.connector_category_marketing',
+    ),
+    **{
+        ANDROID_CONNECTORS + f"res/{locale}/connectors.xml": (
+            ANDROID_APP + f"res/{locale}/connectors.xml",
+            f'    <string name="connector_category_marketing">{label}</string>'.encode(),
+        )
+        for locale, label in ANDROID_CONNECTOR_CATEGORY_RESOURCES.items()
+    },
 }
 LOCKFILES = {
     "pnpm-lock.yaml",

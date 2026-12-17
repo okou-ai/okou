@@ -63,8 +63,6 @@ public enum HostAuthorityFailure: Sendable {
 public struct RuntimeState: Sendable {
   public var status = "offline"
   public var hostId: String?
-  public var lastHeartbeat: Date?
-  public var usesPresence = false
   public var lastError: String?
   public var authorityFailure: HostAuthorityFailure?
   public var updateRequired = false
@@ -80,7 +78,6 @@ public struct RuntimeState: Sendable {
 public actor HostRuntime {
   private let api: APIClient
   private let executor: CommandExecutor
-  private let notifications: any CommandNotifications
   private let enableWorkspaceIndexing: Bool
   private let enableRemoteAccessSync: Bool
   private let requestUpdate: (@MainActor @Sendable () -> Void)?
@@ -96,41 +93,27 @@ public actor HostRuntime {
   private struct Connection: Sendable {
     let hostId: String
     let generation: Int
-    let rendezvous: Bool
-    let usesPresence: Bool
-    let channelName: String
     init?(registration: ComputerUseHostRegistration) {
-      guard UUID(uuidString: registration.hostId) != nil, registration.connectionGeneration > 0
+      guard registration.rendezvous, UUID(uuidString: registration.hostId) != nil, registration.connectionGeneration > 0
       else { return nil }
-      rendezvous = registration.rendezvous == true
       hostId = registration.hostId
       generation = registration.connectionGeneration
-      // New Desktop -> old API compatibility (#45809). Remove this negotiation
-      // and its legacy heartbeat loop after pre-presence APIs have drained and
-      // are no longer supported rollback targets.
-      usesPresence = registration.livenessMode?.rawValue == "presence"
-      channelName = registration.commandNotifications.channelName
     }
     func body(_ value: JSONValue) -> JSONValue {
       guard case .object(var fields) = value else { return value }
       fields["connectionGeneration"] = .number(Double(generation))
       return .object(fields)
     }
-    var heartbeat: ApiRoute { ApiRoutes.computerUseHostHeartbeat(hostId: hostId) }
     var state: ApiRoute { ApiRoutes.computerUseHostState(hostId: hostId) }
-    var realtimeToken: ApiRoute { ApiRoutes.computerUseHostRealtimeToken(hostId: hostId) }
     var stop: ApiRoute { ApiRoutes.computerUseHostStop(hostId: hostId) }
   }
   private var connection: Connection?
-  private var heartbeatTask: Task<Void, Never>?
   private var stateTask: Task<Void, Never>?
   private var lastAdvertisedState: JSONValue?
   private var pendingStateRefresh = false
-  private var heartbeatDiagnostics = HostRequestDiagnostics()
-  private var stateDiagnostics = HostRequestDiagnostics(request: .state)
+  private var stateDiagnostics = HostRequestDiagnostics()
   private var notificationReady = false
   private var notificationTask: Task<Void, Never>?
-  private var notificationReports: [UUID: Task<Void, Never>] = [:]
   private var notificationStops = 0
   private var workspaceSyncTask: Task<Void, Never>?
   private var pendingWorkspaceSync = false
@@ -139,7 +122,7 @@ public actor HostRuntime {
   private var skillWatcher: SkillDirectoryWatcher?
   private var watchedSkillPaths: [String] = []
   private enum RecoverySource: Equatable {
-    case registration, heartbeat, state, notifications
+    case registration, state, notifications
   }
   private struct Recovery {
     let source: RecoverySource
@@ -158,7 +141,6 @@ public actor HostRuntime {
   public init(
     api: APIClient, executor: CommandExecutor, installationId: String, hostName: String,
     version: String,
-    notifications: any CommandNotifications,
     enableWorkspaceIndexing: Bool = false,
     enableRemoteAccessSync: Bool = false,
     requestUpdate: (@MainActor @Sendable () -> Void)? = nil,
@@ -167,7 +149,6 @@ public actor HostRuntime {
   ) {
     self.api = api
     self.executor = executor
-    self.notifications = notifications
     self.enableWorkspaceIndexing = enableWorkspaceIndexing
     self.enableRemoteAccessSync = enableRemoteAccessSync
     self.requestUpdate = requestUpdate
@@ -183,7 +164,7 @@ public actor HostRuntime {
     await refreshAdvertisement()
   }
   public func refreshAdvertisement() async {
-    guard let connection, connection.usesPresence, running, acceptingCommands else { return }
+    guard let connection, running, acceptingCommands else { return }
     let current = generation
     if await body() != lastAdvertisedState {
       requestStateRefresh(generation: current, connection: connection)
@@ -192,8 +173,7 @@ public actor HostRuntime {
   private func body() async -> JSONValue {
     var capabilities = await executor.supportedCapabilities()
     if requestUpdate != nil { capabilities.append("node.update.v1") }
-    // Pin the selected transport across child restarts until the next registration.
-    if connection?.rendezvous == true { capabilities.append("node.rendezvous.v1") }
+    capabilities.append("node.rendezvous.v1")
     let fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
@@ -238,9 +218,6 @@ public actor HostRuntime {
     await executor.node.setReadinessObserver { [weak self] in
       await self?.refreshAdvertisement()
     }
-    await executor.node.setOfferRelease { [notifications] name in
-      await notifications.releaseOffer(name)
-    }
     await executor.node.updatePermissions(permissions)
     await executor.node.start()
     await publish()
@@ -267,13 +244,10 @@ public actor HostRuntime {
   private func register(generation current: Int) async throws {
     let advertised = await body()
     var registrationBody = advertised
+    // The first rendezvous API requires these fields to activate the socket.
     registrationBody["livenessMode"] = .string("presence")
     registrationBody["presenceOnly"] = .bool(true)
-    // Old APIs drop the opt-in field. Retire the Ably branch when older
-    // Desktop builds and helper versions are excluded and API rollback closes.
-    if await executor.node.supportsRendezvous {
-      registrationBody["rendezvous"] = .bool(true)
-    }
+    registrationBody["rendezvous"] = .bool(true)
     let response = try await api.authenticatedRequest(
       ApiRoutes.computerUseHostRegister, body: registrationBody, timeout: 10,
       tokenProvider: tokenProvider)
@@ -327,33 +301,19 @@ public actor HostRuntime {
     self.connection = connection
     await executor.node.setHostId(connection.hostId)
     lastAdvertisedState = advertised
-    let notifications = registration.commandNotifications
     state.hostId = connection.hostId
-    state.usesPresence = connection.usesPresence
     notificationReady = false
-    state.status = connection.usesPresence ? "connecting" : "online"
-    state.lastHeartbeat = Date()
+    state.status = "connecting"
     state.lastError = nil
     state.recoveryAttempt = 0
     state.retryAt = nil
     recoveries.removeAll()
     await publish()
     guard running, acceptingCommands, generation == current else { return }
-    if connection.usesPresence {
-      await refreshAdvertisement()
-    } else {
-      heartbeatTask = Task { await self.heartbeatLoop(generation: current, connection: connection) }
-    }
-    let subscription = CommandNotificationSubscription(
-      channelName: notifications.channelName, eventName: notifications.eventName,
-      presenceEnabled: connection.usesPresence)
+    await refreshAdvertisement()
+    guard running, acceptingCommands, generation == current else { return }
     notificationTask = Task {
-      if connection.rendezvous {
-        await self.nodeLoop(generation: current, connection: connection)
-        return
-      }
-      await self.notificationLoop(
-        subscription: subscription, generation: current, connection: connection)
+      await self.nodeLoop(generation: current, connection: connection)
     }
     requestWorkspaceSync(generation: current, connection: connection)
     requestAccessSync(generation: current, connection: connection)
@@ -378,9 +338,8 @@ public actor HostRuntime {
     // Stop the node first: GOAWAY refuses new streams, and the sessions it
     // drains close as `shutdown` rather than `access_revoked`, so clients see
     // a stopping host instead of a revoked device.
-    await executor.node.stop()
-    await publish()
     await stopNotifications()
+    await publish()
     if connection == nil {
       running = false
       generation += 1
@@ -391,8 +350,6 @@ public actor HostRuntime {
     recoveries.removeAll()
     running = false
     generation += 1
-    heartbeatTask?.cancel()
-    heartbeatTask = nil
     stateTask?.cancel()
     stateTask = nil
     workspaceSyncTask?.cancel()
@@ -406,7 +363,6 @@ public actor HostRuntime {
     watchedSkillPaths = []
     lastAdvertisedState = nil
     pendingStateRefresh = false
-    heartbeatDiagnostics.finish(outcome: .stopped)
     stateDiagnostics.finish(outcome: .stopped)
     if let connection {
       do {
@@ -441,7 +397,7 @@ public actor HostRuntime {
   private func refreshRecoveryState() {
     guard running, acceptingCommands else { return }
     let recovery = recoveries.last
-    state.status = recovery != nil || (connection?.usesPresence == true && !notificationReady)
+    state.status = recovery != nil || !notificationReady
       ? "recovering" : "online"
     state.lastError = recovery?.message
     state.recoveryAttempt = recovery?.attempt ?? 0
@@ -478,12 +434,9 @@ public actor HostRuntime {
         guard (200..<300).contains(response.status) else {
           throw DesktopFailure("network_error", "Host state synchronization failed (HTTP \(response.status))")
         }
-        _ = try response.decode(ComputerUseHostHeartbeat.self)
+        _ = try response.decode(ComputerUseHostState.self)
         stateDiagnostics.finish(outcome: .recovered, requests: operation.requests, operation: operation)
-        await notifications.setAvailable(true, channelName: connection.channelName)
-        guard running, generation == current else { return }
         lastAdvertisedState = advertised
-        state.lastHeartbeat = Date()
         clearRecovery(.state)
         await publish()
         attempt = 0
@@ -491,8 +444,6 @@ public actor HostRuntime {
       } catch is CancellationError { return } catch {
         guard running, generation == current else { return }
         if await rejectAuthentication(error) { return }
-        await notifications.setAvailable(false, channelName: connection.channelName)
-        guard running, generation == current else { return }
         attempt += 1
         let operation = await trace.snapshot()
         guard running, generation == current else { return }
@@ -502,49 +453,10 @@ public actor HostRuntime {
       }
     }
   }
-  private func heartbeatLoop(generation current: Int, connection: Connection) async {
-    var attempt = 0
-    var wait: Double = 2
-    while running && generation == current {
-      let trace = APIRequestTrace()
-      do {
-        try await Task.sleep(for: .seconds(wait))
-        try Task.checkCancellation()
-        guard running, generation == current else { return }
-        let response = try await request(
-          connection.heartbeat, connection: connection, body: await body(), timeout: 10,
-          generation: current, trace: trace)
-        let operation = await trace.snapshot()
-        guard running, generation == current else { return }
-        if await rejectAuthority(response) { return }
-        guard (200..<300).contains(response.status) else {
-          throw DesktopFailure("network_error", "Heartbeat failed (HTTP \(response.status))")
-        }
-        _ = try response.decode(ComputerUseHostHeartbeat.self)
-        heartbeatDiagnostics.finish(
-          outcome: .recovered, requests: operation.requests, operation: operation)
-        state.lastHeartbeat = Date()
-        clearRecovery(.heartbeat)
-        attempt = 0
-        wait = 15
-        await publish()
-      } catch is CancellationError { return } catch {
-        let operation = await trace.snapshot()
-        guard running, generation == current else { return }
-        if await rejectAuthentication(error) { return }
-        attempt += 1
-        wait = delay(attempt)
-        heartbeatDiagnostics.failed(
-          error: error, requests: operation.requests, retryDelay: wait, operation: operation)
-        await recover(error, attempt: attempt, source: .heartbeat)
-      }
-    }
-  }
   private func rejectAuthentication(_ error: Error) async -> Bool {
     guard let failure = error as? DesktopFailure, failure.code == "unauthenticated" else {
       return false
     }
-    heartbeatDiagnostics.finish(outcome: .authorityRejected)
     stateDiagnostics.finish(outcome: .authorityRejected)
     running = false
     acceptingCommands = false
@@ -558,7 +470,6 @@ public actor HostRuntime {
   }
   private func rejectAuthority(_ response: APIResponse) async -> Bool {
     guard [401, 403, 409, 426].contains(response.status) else { return false }
-    heartbeatDiagnostics.finish(outcome: .authorityRejected, terminalStatus: response.status)
     stateDiagnostics.finish(outcome: .authorityRejected, terminalStatus: response.status)
     if response.status == 426 {
       acceptingCommands = false
@@ -597,13 +508,8 @@ public actor HostRuntime {
     notificationTask = nil
     notificationReady = false
     // The Rust child owns the control socket and can admit wakes independently.
-    if connection?.rendezvous == true { await executor.node.stop() }
-    await notifications.stop()
+    await executor.node.stop()
     await task?.value
-    let reports = Array(notificationReports.values)
-    notificationReports.removeAll()
-    for report in reports { report.cancel() }
-    for report in reports { await report.value }
   }
   private func nodeLoop(generation current: Int, connection: Connection) async {
     var attempt = 0
@@ -614,6 +520,12 @@ public actor HostRuntime {
           body: .object([:]), timeout: 10, generation: current)
         try checkGeneration(current)
         guard acceptingCommands, !Task.isCancelled else { return }
+        if [401, 403, 409, 426].contains(response.status) {
+          // Rejection stops the child. Do not wait on this loop from itself.
+          notificationTask = nil
+          _ = await rejectAuthority(response)
+          return
+        }
         guard response.status == 200, let events = await executor.node.rendezvous(response.body) else {
           throw DesktopFailure("network_error", "Node rendezvous unavailable")
         }
@@ -630,9 +542,9 @@ public actor HostRuntime {
             await publish()
           case ApiConstants.computerUseUpdateRequestedEvent:
             await requestUpdate?()
-          case "accessChanged":
+          case ApiConstants.computerUseAccessChangedEvent:
             requestAccessSync(generation: current, connection: connection)
-          case "workspacesChanged":
+          case ApiConstants.computerUseWorkspacesChangedEvent:
             requestWorkspaceSync(generation: current, connection: connection)
           default: break
           }
@@ -640,6 +552,11 @@ public actor HostRuntime {
       } catch is CancellationError { return }
       catch {
         guard running, acceptingCommands, generation == current else { return }
+        if (error as? DesktopFailure)?.code == "unauthenticated" {
+          notificationTask = nil
+          _ = await rejectAuthentication(error)
+          return
+        }
         requestStateRefresh(generation: current, connection: connection)
       }
       guard running, acceptingCommands, generation == current, !Task.isCancelled else { return }
@@ -649,106 +566,6 @@ public actor HostRuntime {
         attempt: attempt, source: .notifications)
       do { try await Task.sleep(for: .seconds(delay(attempt))) } catch { return }
     }
-  }
-
-  private func notificationLoop(
-    subscription: CommandNotificationSubscription, generation current: Int, connection: Connection
-  ) async {
-    do {
-      let api = api
-      let provider = tokenProvider
-      let events = try await notifications.start(
-        subscription: subscription,
-        tokenProvider: {
-          let response = try await api.authenticatedRequest(
-            connection.usesPresence ? connection.realtimeToken : ApiRoutes.platformRealtimeJwt,
-            body: connection.usesPresence ? connection.body(.object([:])) : nil, timeout: 10,
-            tokenProvider: { forceRefresh in
-              let token = try await provider(forceRefresh)
-              try await self.checkGeneration(current)
-              return token
-            })
-          try await self.checkGeneration(current)
-          guard (200..<300).contains(response.status) else {
-            if connection.usesPresence {
-              await self.requestStateRefresh(generation: current, connection: connection)
-            }
-            throw DesktopFailure(
-              "network_error", "Realtime authentication failed (HTTP \(response.status))")
-          }
-          return response.body
-        })
-      for await event in events {
-        guard !Task.isCancelled, running, acceptingCommands, generation == current else { return }
-        switch event {
-        case .ready:
-          notificationReady = true
-          recoveries.removeAll { $0.source == .notifications }
-          if connection.usesPresence { requestStateRefresh(generation: current, connection: connection) }
-          requestWorkspaceSync(generation: current, connection: connection)
-          requestAccessSync(generation: current, connection: connection)
-          scheduleNotificationReport("ready", connection: connection)
-        case .pipeWake(let payload):
-          // Order the stdin writes. The node runs each accepted wake concurrently.
-          await executor.handlePipeWake(payload)
-        case .rtcSignal(let pipeId, let data):
-          await executor.node.forwardRtcSignal(pipeId: pipeId, data: data)
-        case .updateRequested:
-          await requestUpdate?()
-        case .accessChanged:
-          requestAccessSync(generation: current, connection: connection)
-        case .agentAccessRevoked:
-          await executor.node.revokeAgentAccess()
-          requestAccessSync(generation: current, connection: connection)
-        case .accessRevoked:
-          await executor.terminateActivePipes()
-          requestAccessSync(generation: current, connection: connection)
-        case .workspacesChanged:
-          requestWorkspaceSync(generation: current, connection: connection)
-        case .unavailable(let message, let code):
-          notificationReady = false
-          if connection.usesPresence {
-            setRecovery(.notifications, message: message)
-          }
-          state.errors.insert(message, at: 0)
-          state.errors = Array(state.errors.prefix(50))
-          await publish()
-          scheduleNotificationReport("unavailable", reasonCode: code, connection: connection)
-        }
-      }
-    } catch is CancellationError {
-    } catch {
-      guard running, acceptingCommands, generation == current else { return }
-      notificationReady = false
-      if connection.usesPresence {
-        setRecovery(.notifications, message: error.localizedDescription)
-      }
-      state.errors.insert(error.localizedDescription, at: 0)
-      state.errors = Array(state.errors.prefix(50))
-      await publish()
-    }
-  }
-  private func scheduleNotificationReport(
-    _ event: String, reasonCode: Int? = nil, connection: Connection
-  ) {
-    guard connection.usesPresence else { return }
-    let id = UUID()
-    notificationReports[id] = Task {
-      await self.reportNotificationEvent(event, reasonCode: reasonCode, connection: connection)
-      self.notificationReports[id] = nil
-    }
-  }
-  private func reportNotificationEvent(
-    _ event: String, reasonCode: Int? = nil, connection: Connection
-  ) async {
-    guard connection.usesPresence else { return }
-    var fields: [String: JSONValue] = ["event": .string(event)]
-    if let reasonCode { fields["reasonCode"] = .number(Double(reasonCode)) }
-    // Transition-only diagnostics are best effort: they never renew liveness,
-    // delay command dispatch, or cause another recovery/request loop.
-    _ = try? await api.authenticatedRequest(
-      ApiRoutes.computerUseHostConnectionEvent(hostId: connection.hostId),
-      body: connection.body(.object(fields)), timeout: 3, tokenProvider: tokenProvider)
   }
 
   private func requestWorkspaceSync(generation current: Int, connection: Connection) {
@@ -858,7 +675,30 @@ public actor HostRuntime {
     case service(ServicePolicy.Service, ServiceAccessOption)
   }
 
-  public func updateAccess(_ change: AccessChange) async throws -> RemoteDeviceAccessState {
+  private func accessRequest(
+    _ route: ApiRoute, body: JSONValue? = nil, generation current: Int, refreshToken: Bool = false
+  ) async throws -> APIResponse {
+    let provider = tokenProvider
+    let response = try await api.authenticatedRequest(
+      route, body: body, timeout: 10,
+      tokenProvider: { forceRefresh in
+        let token = try await provider(refreshToken || forceRefresh)
+        try await self.checkGeneration(current)
+        return token
+      })
+    try checkGeneration(current)
+    guard (200..<300).contains(response.status) else {
+      let message =
+        (try? response.decode(ApiError.self))?.error.message
+        ?? "Unable to update remote access (HTTP \(response.status))"
+      throw DesktopFailure("network_error", message)
+    }
+    return response
+  }
+
+  public func updateAccess(
+    _ change: AccessChange, reverify: @MainActor @Sendable () async throws -> Void
+  ) async throws -> RemoteDeviceAccessState {
     guard let connection, running, acceptingCommands else {
       throw DesktopFailure("offline", "Go online before changing remote access")
     }
@@ -867,34 +707,38 @@ public actor HostRuntime {
       throw DesktopFailure("missing_device", "Unable to locate this Mac in remote devices")
     }
     let route: ApiRoute
-    let body: JSONValue
+    let granting: Bool
     switch change {
     case .device(let option) where access.services == nil:
       route = ApiRoutes.remoteDeviceSetAccess(deviceId: access.deviceId)
-      body = option.requestBody()
+      granting = option != .off
     case .service(let service, let option) where service == access.accessTarget:
       route = ApiRoutes.remoteDeviceSetServiceAccess(deviceId: access.deviceId)
-      body = option.requestBody(for: service)
+      granting = option != .ask && option != .deny
     default:
       throw DesktopFailure("access_changed", "Permissions changed. Check the current options.")
     }
-    let provider = tokenProvider
-    let response = try await api.authenticatedRequest(
-      route, body: body,
-      timeout: 10,
-      tokenProvider: { forceRefresh in
-        let token = try await provider(forceRefresh)
-        try await self.checkGeneration(current)
-        return token
+
+    var verified = false
+    if granting {
+      let policy = try await accessRequest(ApiRoutes.orgReverification, generation: current)
+      if try policy.decode(OrganizationReverification.self).required {
+        try await reverify()
+        verified = true
       }
-    )
-    try checkGeneration(current)
-    guard (200..<300).contains(response.status) else {
-      let message =
-        (try? response.decode(ApiError.self))?.error.message
-        ?? "Unable to update remote access (HTTP \(response.status))"
-      throw DesktopFailure("network_error", message)
     }
+    // Verification may outlive the connection or a change to this Mac's permissions.
+    try checkGeneration(current)
+    try Task.checkCancellation()
+    guard acceptingCommands, state.accessState == access else {
+      throw DesktopFailure("access_changed", "Permissions changed. Check the current options.")
+    }
+    let body = switch change {
+    case .device(let option): option.requestBody()
+    case .service(let service, let option): option.requestBody(for: service)
+    }
+    let response = try await accessRequest(
+      route, body: body, generation: current, refreshToken: verified)
     if case .service = change {
       // A 204 has no policy. Queue a directory read behind any in-flight pre-write snapshot.
       requestAccessSync(generation: current, connection: connection)

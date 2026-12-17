@@ -54,11 +54,5 @@ async fn codex_app_server_backend_rejects_invalid_resume_id_before_spawn()
         !message.contains("failed to spawn codex app-server"),
         "invalid resume id should fail before app-server spawn: {message}"
     );
-    let session_id_path = runtime.paths.session_id_file();
-    assert!(
-        !std::path::Path::new(session_id_path).exists(),
-        "invalid resume id should not write a session id"
-    );
-
     Ok(())
 }

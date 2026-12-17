@@ -30,23 +30,22 @@ class ContinuationReportTests(unittest.TestCase):
             run, next_run = str(uuid.uuid4()), str(uuid.uuid4())
             home_hash = hashlib.sha256(report.history_payload(run)).hexdigest()
             base = {"thread_id":str(uuid.uuid4()),"original_home_sha256":home_hash,
-                    "original_home_bytes":65536,"final_identity_verified":True,
+                    "original_home_bytes":65536,"history_read":True,
                     "full_original_prefix_verified":True,"preparation_observed_by_native_process":True}
             original = {**base,"original_run_id":run,"seed_history_sha256":continuation.SEED_HASH,
                         "seed_history_bytes":len(continuation.SEED),"original_history_sha256":"3"*64,
                         "original_history_bytes":len(continuation.SEED)+256,
                         "exit_code":1 if case.startswith("ContinuationNonzero-") else 0,
-                        "final_identity_verified":not case.startswith("ContinuationNonzero-"),
-                        "reusable_identity_withheld_after_nonzero":case.startswith("ContinuationNonzero-"),
+                        "history_read":True,
                         "original_full_lease_witness":True}
             condition = {"policy":policy,"available_bytes":32*gib,"age_ns":2,"read_duration_ns":1,
                          "allocated":[2,4096,1],"profile_can_fit":case.startswith(("ContinuationReplacement-","ContinuationRestore-","ContinuationAged-"))}
             continued = {**base,"continued_run_id":next_run,"continued_sandbox_id":str(uuid.uuid4()),
                          "restored_history_sha256":"3"*64,"restored_history_bytes":len(continuation.SEED)+256,
                          "continued_history_sha256":"4"*64,"continued_history_bytes":len(continuation.SEED)+512,
-                         "exit_code":0,"home_cache_hit":True,"history_proof_bound":True}
+                         "exit_code":0,"home_cache_hit":True}
             saved = {"required_cleanup_joined":True,"complete_continued_bytes_restored":True,
-                     "verified_final_identity_preserved":True}
+                     "saved_home_restored":True}
             clocks = (events[0]["monotonic_ns"]+3,events[0]["monotonic_ns"]+6,
                       events[-2]["monotonic_ns"]+3,events[-2]["monotonic_ns"]+6)
             for phase, proof, clock in zip(continuation.PHASES,(original,condition,continued,saved),clocks):
@@ -104,9 +103,9 @@ class ContinuationReportTests(unittest.TestCase):
                 with self.assertRaises(ValueError): self.validate()
 
     def test_final_metadata_preparation_cache_and_full_prefix_are_required(self):
-        for index,key in ((0,"final_identity_verified"),(0,"preparation_observed_by_native_process"),
+        for index,key in ((0,"history_read"),(0,"preparation_observed_by_native_process"),
                           (0,"original_full_lease_witness"),(2,"home_cache_hit"),
-                          (2,"history_proof_bound"),(2,"full_original_prefix_verified")):
+                          (2,"full_original_prefix_verified")):
             with self.subTest(key=key):
                 self.setUp()
                 self.witnesses[index]["evidence"][key]=False
@@ -138,17 +137,15 @@ class ContinuationReportTests(unittest.TestCase):
         self.witnesses[3]["evidence"]["required_cleanup_joined"]=False
         with self.assertRaises(ValueError): self.validate()
         self.setUp()
-        self.witnesses[3]["evidence"]["verified_final_identity_preserved"]=False
+        self.witnesses[3]["evidence"]["saved_home_restored"]=False
         with self.assertRaises(ValueError): self.validate()
         self.setUp()
         self.events[3]["evidence"]["full_logical_lease"]=[2,2048,1]
         with self.assertRaises(ValueError): self.validate()
 
-    def test_nonzero_withholds_reusable_identity_and_keeps_verified_home_history(self):
-        for phase, key, value in (("original_executor_completed", "final_identity_verified", True),
-                                  ("original_executor_completed", "reusable_identity_withheld_after_nonzero", False),
-                                  ("continued_executor_completed", "history_proof_bound", False),
-                                  ("continued_executor_completed", "final_identity_verified", False)):
+    def test_nonzero_keeps_home_history(self):
+        for phase, key, value in (("original_executor_completed", "history_read", False),
+                                  ("continued_executor_completed", "history_read", False)):
             with self.subTest(phase=phase, key=key):
                 self.setUp()
                 event = next(e for e in self.witnesses if e["case"] == "ContinuationNonzero-fresh" and e["phase"] == phase)

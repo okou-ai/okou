@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
@@ -52,10 +53,16 @@ internal fun BrowserSessionCard(
             onPauseOrDispose { model.deactivate(block.threadId) }
         }
     }
-    val entries = model?.state?.collectAsStateWithLifecycle()?.value
     val entry =
-        entries?.get(block.threadId)
-            ?: BrowserSessionModel.Entry(reading = model != null || waitingForModel)
+        if (model != null) {
+            remember(model, block.threadId) { model.observe(block.threadId) }
+                .collectAsStateWithLifecycle(
+                    remember(model, block.threadId) { model.currentEntry(block.threadId) },
+                )
+                .value
+        } else {
+            BrowserSessionModel.Entry(reading = waitingForModel)
+        }
     val summary = entry.summary
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -80,7 +87,10 @@ internal fun BrowserSessionCard(
                 },
                 trailing = {
                     if (!waitingForModel) {
-                        ConversationResourceCardTrailingIcon(R.drawable.ic_open_in_new, 20.dp)
+                        ConversationResourceCardTrailingIcon(
+                            UiR.drawable.okou_ic_open_in_new,
+                            20.dp,
+                        )
                     }
                 },
             ) {
@@ -88,7 +98,13 @@ internal fun BrowserSessionCard(
                     summary?.name ?: stringResource(R.string.conversation_browser_session_title),
                 )
                 if (summary == null && entry.reading) {
-                    ConversationActionSkeleton(block.threadId, "browser-session-skeleton")
+                    ConversationActionSkeleton(
+                        readScope = block.threadId,
+                        testTag = "browser-session-skeleton",
+                        loadingLabel = R.string.conversation_browser_session_loading,
+                        topPadding = 0.dp,
+                        lineStyle = MaterialTheme.typography.bodySmall,
+                    )
                 } else {
                     val status = summary?.status
                     val label =
@@ -137,13 +153,15 @@ private fun BrowserSessionScreenshot(
             .onSizeChanged { size -> onWidthChanged(size.width) },
     ) {
         val reducedMotion = rememberReducedMotion()
-        val opacity by
+        val targetOpacity = if (screenshot != null) 1f else 0f
+        val shouldAnimate = !reducedMotion && screenshot?.newlyLoaded == true
+        val animatedOpacity by
             animateFloatAsState(
-                if (screenshot != null) 1f else 0f,
-                if (reducedMotion || screenshot?.newlyLoaded != true) snap()
-                else tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                targetOpacity,
+                if (shouldAnimate) tween(OkouMotion.Short3, easing = OkouMotion.Enter) else snap(),
                 label = "browser-session-screenshot",
             )
+        val opacity = if (shouldAnimate) animatedOpacity else targetOpacity
         screenshot?.bitmap?.let {
             Image(
                 remember(it) { it.asImageBitmap() },

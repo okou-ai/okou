@@ -1,7 +1,4 @@
-import type {
-  IntegrationHeartbeatConfig,
-  NativeContinuation,
-} from "@okouai/api-contracts/contracts/runners";
+import type { IntegrationHeartbeatConfig } from "@okouai/api-contracts/contracts/runners";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
 import type { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
@@ -22,11 +19,11 @@ export interface ExecutionNetworkPolicyInputs {
 export interface AdmittedExecutionFacts {
   /** Same member observation as the admission Prompt; later edits affect later Runs. */
   readonly userTimezone: string | undefined;
-  readonly nativeContinuation: NativeContinuation;
+  readonly continueSession: boolean;
   readonly featureFlags: {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
-    readonly [FeatureSwitchKey.SandboxSubscriptionUsage]: boolean;
-    readonly [FeatureSwitchKey.AgentLiveProgress]: boolean;
+    // Runner protocol field controlled by the chatRunActivity switch.
+    readonly agentLiveProgress: boolean;
   };
   readonly nodeAccess: boolean;
   readonly piDelegation: boolean;

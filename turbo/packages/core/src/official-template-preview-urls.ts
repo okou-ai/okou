@@ -5,21 +5,20 @@ export const PRESENTATION_EMBED_ASSET_BASE =
   "https://static.vm0.io/vm0/artifact-templates/presentation";
 
 export const PRESENTATION_TEMPLATE_EMBED_PATHS = {
+  chalkboard: "93d89127-26c6-5705-858d-6078de49cbbb/chalkboard.html",
   "precision-minimal":
     "17b20f98-b406-48f6-a1b2-d1b8aa8cddbd/precision-minimal.html",
   "bold-signal": "20060873-61ca-47f0-9758-c282c6f56d2c/bold-signal.html",
   "editorial-luxury":
     "092790d3-0d22-47c3-b2c2-667f4a9cfd8d/editorial-luxury.html",
-  "ambient-tide": "d50ccbf7-4245-5213-81a2-9bdd708ba85d/ambient-tide.html",
-  "ambient-soundings":
-    "5986215d-62cb-5c7e-8acf-86514a7aec8c/ambient-soundings.html",
-  "ambient-air": "42e8277a-fcf0-580a-9d67-50f29177c0ac/ambient-air.html",
-  "ambient-voile": "00f03506-0e34-5279-8108-4b5018357645/ambient-voile.html",
-  "ambient-canopy": "e65c2451-4f68-5442-9aad-ec95c69105c3/ambient-canopy.html",
-  "ambient-borealis":
-    "1ea1969a-c1a8-58ef-b5de-9456c7ce393e/ambient-borealis.html",
-  "ambient-prism": "9ab692ed-7a1b-5dd0-abf6-da80dc4a784a/ambient-prism.html",
-  "ambient-groove": "3e6fb899-2763-54be-bb52-07b41a541fe5/ambient-groove.html",
+  "ambient-tide": "in-motion-v1/ambient-tide.html",
+  "ambient-soundings": "in-motion-v1/ambient-soundings.html",
+  "ambient-air": "in-motion-v1/ambient-air.html",
+  "ambient-voile": "in-motion-v1/ambient-voile.html",
+  "ambient-canopy": "in-motion-v1/ambient-canopy.html",
+  "ambient-borealis": "in-motion-v1/ambient-borealis.html",
+  "ambient-prism": "in-motion-v1/ambient-prism.html",
+  "ambient-groove": "in-motion-v1/ambient-groove.html",
   "data-report-presentation":
     "920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
   mediterranean: "e2742073-5dc9-42b4-b8d9-7f740f6bbc22/mediterranean.html",
@@ -69,12 +68,50 @@ export function presentationTemplateEmbedUrl(
   return `${PRESENTATION_EMBED_ASSET_BASE}/${PRESENTATION_TEMPLATE_EMBED_PATHS[slug]}`;
 }
 
+// Chats sent before the In Motion refresh still carry these exact URLs.
+export const historicalPresentationCovers: ReadonlyMap<string, string> =
+  new Map([
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/d50ccbf7-4245-5213-81a2-9bdd708ba85d/ambient-tide.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/cd3eacb0-807b-5d98-a1b4-2f249117cd4f/ambient-tide.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/5986215d-62cb-5c7e-8acf-86514a7aec8c/ambient-soundings.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/ba4bea15-4817-5be0-9317-4dd054e0c503/ambient-soundings.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/42e8277a-fcf0-580a-9d67-50f29177c0ac/ambient-air.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/18e069a8-3d02-56fd-a164-4f279cd2e33e/ambient-air.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/00f03506-0e34-5279-8108-4b5018357645/ambient-voile.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/abc68136-b767-5aaa-8a21-e77fc19ee222/ambient-voile.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/e65c2451-4f68-5442-9aad-ec95c69105c3/ambient-canopy.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/89d70d20-52c4-539f-9548-348d21d07416/ambient-canopy.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/1ea1969a-c1a8-58ef-b5de-9456c7ce393e/ambient-borealis.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/0e1aa2c0-b64f-59c7-bdc6-c1e6fbcd1559/ambient-borealis.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/9ab692ed-7a1b-5dd0-abf6-da80dc4a784a/ambient-prism.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/a933926a-d205-5047-9096-82d7077864a7/ambient-prism.png`,
+    ],
+    [
+      `${PRESENTATION_EMBED_ASSET_BASE}/3e6fb899-2763-54be-bb52-07b41a541fe5/ambient-groove.html`,
+      `${PRESENTATION_EMBED_ASSET_BASE}/1cf257fe-43a0-5daa-9c63-6f61f64b50d8/ambient-groove.png`,
+    ],
+  ]);
+
 export const PRESENTATION_TEMPLATE_EMBED_URLS: readonly string[] =
-  Object.freeze(
-    Object.values(PRESENTATION_TEMPLATE_EMBED_PATHS).map((path) => {
+  Object.freeze([
+    ...Object.values(PRESENTATION_TEMPLATE_EMBED_PATHS).map((path) => {
       return `${PRESENTATION_EMBED_ASSET_BASE}/${path}`;
     }),
-  );
+    ...historicalPresentationCovers.keys(),
+  ]);
 
 export const ILLUSTRATION_ASSET_BASE =
   "https://static.vm0.io/vm0/artifact-templates/illustration/assets";
@@ -93,6 +130,22 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "2710c4a5-0a61-4dde-ad95-8050fa6f4172/ref-ocean-queen.png",
     "refs/mid-century-modern-poster/ref-the-good-life.png":
       "db8fc962-61f4-46bc-987f-ad5b3abaedc6/ref-the-good-life.png",
+    "refs/punk-collage-poster/ref-cut-loose.png":
+      "79d4fcf1-7272-499a-992d-da9fedaf0adf/ref-cut-loose.png",
+    "refs/pop-art-poster/ref-zest.png":
+      "79d389f7-f1d8-420b-815a-8fa401f5564d/ref-zest.png",
+    "refs/japanese-minimalism-poster/ref-one-bowl.png":
+      "726498d2-810e-44e3-973f-66f0e1d09428/ref-one-bowl.png",
+    "refs/exploded-view/ref-watch-movement.png":
+      "cdc1e5e0-8a85-4fa4-bc17-ebac6c63084e/ref-watch-movement.png",
+    "refs/technical-blueprint/ref-lunar-rover.png":
+      "d6e48bef-dde6-408c-aab8-d8021508b256/ref-lunar-rover.png",
+    "refs/wireframe-3d/ref-rail-interchange.png":
+      "9385d017-ac6e-4e94-94ed-8efb6e9baa3e/ref-rail-interchange.png",
+    "refs/cutaway-view/ref-polar-research-ship.png":
+      "1376d0ce-8986-4d39-ad8c-ff7c792f57bd/ref-polar-research-ship.png",
+    "refs/flow-visualization/ref-slipstream.png":
+      "3f7d9c61-c141-42d3-9358-dd85f99eae4e/ref-slipstream.png",
     "refs/emboss-deboss/ref-sleeping-cat-ivory.jpg":
       "a02bb092-3077-4912-a5be-58d940a0e993/ref-sleeping-cat-ivory.jpg",
     "refs/emboss-deboss/ref-beyond-ivory.jpg":

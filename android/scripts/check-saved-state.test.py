@@ -43,13 +43,19 @@ class SavedStateAuditTest(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertTrue(self.scan(source))
 
-    def test_only_the_actual_reviewed_file_owns_raw_savers(self):
+    def test_only_the_actual_reviewed_files_own_raw_savers(self):
         source = "import androidx.compose.runtime.saveable.rememberSaveable"
-        self.assertEqual([], self.scan(source, str(audit.BOUNDARY)))
-        self.assertTrue(self.scan(source, "app/src/main/kotlin/other/SavedUiState.kt"))
-        self.assertTrue(
-            self.scan(source, "core/ui/src/main/kotlin/ai/okou/android/state/SavedUiState.kt")
-        )
+        for boundary in sorted(audit.BOUNDARIES):
+            with self.subTest(boundary=str(boundary)):
+                self.assertEqual([], self.scan(source, str(boundary)))
+        for unauthorized in (
+            "app/src/main/kotlin/other/SavedUiState.kt",
+            "core/ui/src/main/kotlin/ai/okou/android/state/SavedUiState.kt",
+            "core/ui/src/main/kotlin/ai/okou/android/state/OtherSavedState.kt",
+            "feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt",
+        ):
+            with self.subTest(unauthorized=unauthorized):
+                self.assertTrue(self.scan(source, unauthorized))
 
     def test_nested_modules_are_audited_while_tests_and_build_outputs_are_skipped(self):
         source = "import androidx.lifecycle.SavedStateHandle"

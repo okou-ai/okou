@@ -62,16 +62,6 @@ const expectedBindings = [
     };
   }),
   {
-    rustModulePath: ["runners", "ephemeral_tasks"],
-    rustTypeName: "Request",
-    direction: "request",
-  },
-  {
-    rustModulePath: ["runners", "ephemeral_tasks"],
-    rustTypeName: "Response",
-    direction: "response",
-  },
-  {
     rustModulePath: ["runners", "runs"],
     rustTypeName: "CodexRuntimeConfig",
     direction: "response",
@@ -263,19 +253,6 @@ function compareBindingName(
 }
 
 describe("Rust type bindings", () => {
-  it("renders private ephemeral inputs and a numeric HTTP observation status", () => {
-    const source = renderRustTypes(rustTypeBindings);
-    const module = source
-      .split("pub mod ephemeral_tasks {")[1]
-      ?.split("pub mod runs {")[0];
-    expect(module).toMatch(
-      /#\[derive\(serde::Deserialize\)\]\s*#\[serde\(rename_all = "camelCase", deny_unknown_fields\)\]\s*pub struct RequestEgressRule \{/,
-    );
-    expect(module).toContain("crate::SecretUtf8Text<8192>");
-    expect(module).toContain("pub status: Option<u64>");
-    expect(module).toContain("pub status: ResponseStatus");
-  });
-
   it("rejects incompatible shared fields in sensitive variants", () => {
     const binding = validBinding({
       sensitive: true,
@@ -400,9 +377,6 @@ describe("Rust type bindings", () => {
     expect(firstRender).toContain("pub completion: Option<RequestCompletion>,");
     expect(firstRender).toMatch(
       /pub missing_root_policy:\s+Option<RequestCompletionStorageOutputMissingRootPolicy>,/,
-    );
-    expect(firstRender).toMatch(
-      /pub cli_agent_session_history_disposition:\s+RequestCompletionCliAgentSessionHistoryDisposition,/,
     );
     expect(firstRender).toContain("pub struct RequestCompletion {");
     expect(firstRender).toContain("pub exit_code: i32,");

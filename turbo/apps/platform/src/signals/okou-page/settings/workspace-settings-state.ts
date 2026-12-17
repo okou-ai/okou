@@ -33,6 +33,8 @@ import type {
 import type { MemberUsageSelection } from "./usage-pack-pricing-state.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { isOrgAdmin$, org$, refreshOrg$ } from "../../org.ts";
+import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
+import { invalidateRemoteDeviceDirectory$ } from "../../remote-devices.ts";
 import { reverify$ } from "../../reverification.ts";
 import { orgPlanCapabilities$ } from "../org-plan-capabilities.ts";
 import { apiClient$ } from "../../api-client.ts";
@@ -464,10 +466,30 @@ const uploadOrgLogo$ = command(
   },
 );
 
+export const setComputerAccessLimit$ = command(
+  async ({ get, set }, limit: ComputerAccessDuration, signal: AbortSignal) => {
+    if (!(await set(reverify$, signal))) {
+      return;
+    }
+    signal.throwIfAborted();
+    await accept(
+      get(apiClient$)(orgContract).setComputerAccessLimit({
+        body: { limit },
+        fetchOptions: { signal },
+      }),
+      [204],
+      signal,
+    );
+    signal.throwIfAborted();
+    set(refreshOrg$);
+    set(invalidateRemoteDeviceDirectory$);
+  },
+);
+
 export const setOrgReverification$ = command(
   async ({ get, set }, enabled: boolean, signal: AbortSignal) => {
-    if (!enabled) {
-      await set(reverify$, signal);
+    if (!enabled && !(await set(reverify$, signal))) {
+      return;
     }
     signal.throwIfAborted();
     await accept(

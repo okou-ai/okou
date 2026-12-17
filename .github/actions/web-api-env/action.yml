@@ -261,7 +261,6 @@ runs:
           # GitHub Environment production overrides the same repository keys.
           add_var GCP_LLM_PROJECT_ID GCP_LLM_PROJECT_ID
           add_var GCP_LLM_WORKLOAD_IDENTITY_PROVIDER GCP_LLM_WORKLOAD_IDENTITY_PROVIDER
-          add_var GCP_LLM_SERVICE_ACCOUNT_EMAIL GCP_LLM_SERVICE_ACCOUNT_EMAIL
           add_var GCP_FCM_SERVICE_ACCOUNT_EMAIL GCP_FCM_SERVICE_ACCOUNT_EMAIL
           add_env FEISHU_CALLBACK_BASE_URL "$api_backend_url"
           add_env FINICITY_WEBHOOK_BASE_URL "$api_backend_url"
@@ -510,6 +509,7 @@ runs:
           PRICE_PRO
           PRICE_TEAM
           PRICE_USAGE_PACK_PLAN_PRO
+          PRICE_USAGE_PACK_PLAN_PRO_V2
           PRICE_USAGE_PACK_PLAN_TEAM
           PRICE_CUSTOM
           PRICE_USAGE_PACK_20

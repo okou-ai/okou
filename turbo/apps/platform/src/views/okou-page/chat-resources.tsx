@@ -1,3 +1,5 @@
+import { useCatalogAttachmentLink } from "./attachment-link.ts";
+import { copyAttachmentLinkToClipboard } from "./attachment-url.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ReactNode } from "react";
 import {
@@ -12,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { Copy, Package } from "lucide-react";
 import {
   Button,
+  buttonVariants,
   cn,
   Popover,
   PopoverContent,
@@ -200,25 +203,46 @@ function ResourceOutputRow({
   readonly copyLabel: string;
   readonly copyGlyph: ReactNode;
 }) {
+  const link = useCatalogAttachmentLink(artifact);
+  const signal = useGet(pageSignal$);
   const titleReveal = useTitleReveal();
+  const className = cn(
+    RESOURCE_ROW_CLASS,
+    "justify-start font-normal text-foreground",
+  );
+  const content = (
+    <>
+      <span className={RESOURCE_GLYPH_CLASS}>
+        <FilePreviewIcon filename={artifact.title} size="sm" />
+      </span>
+      <HoverScrollTitle title={artifact.title} />
+    </>
+  );
   return (
     <li className="group/resource-row flex min-w-0 items-center gap-1">
-      <Button
-        {...titleReveal}
-        variant="quiet"
-        className={cn(
-          RESOURCE_ROW_CLASS,
-          "justify-start font-normal text-foreground",
-        )}
-        onClick={() => {
-          onOpen(artifact.id);
-        }}
-      >
-        <span className={RESOURCE_GLYPH_CLASS}>
-          <FilePreviewIcon filename={artifact.title} size="sm" />
-        </span>
-        <HoverScrollTitle title={artifact.title} />
-      </Button>
+      {link ? (
+        <a
+          {...titleReveal}
+          href={link.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(buttonVariants({ variant: "quiet" }), className)}
+          onClick={link.onClick}
+        >
+          {content}
+        </a>
+      ) : (
+        <Button
+          {...titleReveal}
+          variant="quiet"
+          className={className}
+          onClick={() => {
+            onOpen(artifact.id);
+          }}
+        >
+          {content}
+        </Button>
+      )}
       <TooltipTrigger
         delay={200}
         render={
@@ -228,6 +252,13 @@ function ResourceOutputRow({
             aria-label={copyLabel}
             className="shrink-0 hover:bg-state-hover focus-visible:bg-state-hover [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/resource-row:opacity-100 group-has-[:focus-visible]/resource-row:opacity-100 [&_svg]:size-3.5"
             onClick={() => {
+              if (link) {
+                detach(
+                  copyAttachmentLinkToClipboard(link.href, signal),
+                  Reason.DomCallback,
+                );
+                return;
+              }
               onCopy(artifact.id);
             }}
           >

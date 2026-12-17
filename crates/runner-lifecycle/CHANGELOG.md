@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.20.31](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.30...runner-lifecycle-v0.20.31) (2026-12-17)
+
+
+### Refactoring
+
+* **runner:** read slim home cache metadata and tolerant storage hints ([#57162](https://github.com/okou-ai/okou/issues/57162)) ([c69d942](https://github.com/okou-ai/okou/commit/c69d9423b1d33b1b9c52759b8e08aa599351a94e))
+* **runner:** write slim home cache metadata and remove legacy fields ([#57187](https://github.com/okou-ai/okou/issues/57187)) ([53f404f](https://github.com/okou-ai/okou/commit/53f404fc454206459bf229baf82df50e751d35d9))
+
+## [0.20.30](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.29...runner-lifecycle-v0.20.30) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+## [0.20.29](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.28...runner-lifecycle-v0.20.29) (2026-12-16)
+
+## [0.20.28](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.27...runner-lifecycle-v0.20.28) (2026-12-16)
+
+## [0.20.27](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.26...runner-lifecycle-v0.20.27) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.20.26](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.25...runner-lifecycle-v0.20.26) (2026-12-16)
 
 

@@ -76,6 +76,7 @@ import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
 import ai.okou.android.connectors.CustomConnectorAuthorizationStep
 import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.DirectConnectorDetailScreen
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.InstructionsPhase
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
@@ -324,7 +325,6 @@ internal class StartedLifecycleSideEffectsTest {
                 ImageViewerGroup(
                     pager = pager,
                     wide = false,
-                    back = {},
                     activeUnavailable = true,
                     keepNeighbors = true,
                     toolbar = { _, _ -> },
@@ -999,12 +999,11 @@ internal class StartedLifecycleSideEffectsTest {
         compose.setContent {
             OkouTheme {
                 ScopedEntryLifecycleOwner(maxState) {
-                    if (showMenu) {
-                        WorkspaceMenu(
-                            items = listOf(WorkspaceMenuItem("Reset action") {}),
-                            close = {},
-                        )
-                    }
+                    WorkspaceMenu(
+                        expanded = showMenu,
+                        items = listOf(WorkspaceMenuItem("Reset action") {}),
+                        close = {},
+                    )
                     if (showDialog) {
                         OkouConfirmationDialog(
                             title = "Delete item?",
@@ -1336,7 +1335,8 @@ internal class StartedLifecycleSideEffectsTest {
     @Test
     fun pushDiagnosticsAndReturnFocusDeferWhileStarted() {
         val app = compose.activity.application as OkouApplication
-        val checking = compose.activity.getString(R.string.settings_push_diagnostics_checking)
+        val checking =
+            compose.activity.getString(SettingsR.string.settings_push_diagnostics_checking)
         val returnFocus = DirectoryReturnFocus()
         returnFocus.returningFrom("row-1", InputMode.Keyboard)
         val renameTarget = WorkspaceRenameTarget.Chat("chat-1", fromConversation = false)

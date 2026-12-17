@@ -14,9 +14,6 @@
     <string name="workflow_creation_prompt">Hilf mir, einen privaten Workflow zu erstellen. Verwende den Skill workflow-setup. Frage mich nach der Aufgabe, die ich wiederholen möchte, und zeige mir vor dem Speichern die Anweisungen zur Bestätigung. Erstelle nur auf meine ausdrückliche Bitte eine Automatisierung.</string>
     <string name="workflow_daily">Täglich</string>
     <string name="workflow_daily_schedule">Täglich um %1$s</string>
-    <string name="workflow_discard">Verwerfen</string>
-    <string name="workflow_discard_title">Ungespeicherte Änderungen verwerfen?</string>
-    <string name="workflow_discard_detail">Ungespeicherte Änderungen an „%1$s“ auf diesem Gerät werden verworfen.</string>
     <string name="workflow_draft_unavailable">Der neue Chatentwurf konnte nicht geöffnet werden. Dein vorhandener Entwurf bleibt erhalten.</string>
     <string name="workflow_edit">Bearbeiten</string>
     <string name="workflow_edit_automation">Automatisierung bearbeiten</string>
@@ -50,7 +47,6 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">Anweisungen</string>
     <string name="workflow_instructions_heading">Workflow-Anweisungen</string>
-    <string name="workflow_keep_editing">Weiter bearbeiten</string>
     <string name="workflow_rules_load_failed">Auslöseregeln konnten nicht geladen werden.</string>
     <string name="workflow_mail_from_contains">Absender enthält %1$s</string>
     <string name="workflow_mail_field_body">Nachrichtentext</string>

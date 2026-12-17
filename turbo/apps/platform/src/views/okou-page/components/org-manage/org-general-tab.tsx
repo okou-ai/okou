@@ -2,8 +2,18 @@ import { useLoadable, useGet, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Upload } from "lucide-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
+import { computerAccessDurationSchema } from "@okouai/api-contracts/validators/computer-access";
+import { computerDurationLabel } from "../../../computer-access-duration.ts";
+import { ChevronDown, LockKeyhole, Upload } from "lucide-react";
 import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRadioItemIndicator,
   Input,
   Button,
   Dialog,
@@ -39,6 +49,7 @@ import {
   resetDeleteConfirm$,
   saveOrgProfile$,
   setOrgReverification$,
+  setComputerAccessLimit$,
   leaveOrg$,
   deleteOrg$,
   WORKSPACE_DELETE_CONFIRMATION,
@@ -483,6 +494,79 @@ function DangerZoneSection({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+function ComputerLimitRow({
+  limit,
+  isAdmin,
+}: {
+  limit: NonNullable<OrgResponse["computerAccessLimit"]>;
+  isAdmin: boolean;
+}) {
+  const { t } = useTranslation();
+  const labels = t(
+    ($) => {
+      return $.settings.workspace.security;
+    },
+    { returnObjects: true },
+  );
+  const modalSignal = useGet(settingsDialogSignal$);
+  const [limitSave, saveLimit] = useLoadableSet(setComputerAccessLimit$);
+  const failed = limitSave.state === "hasError";
+  return (
+    <SettingsCardRow
+      title={labels.computerLimit}
+      description={failed ? labels.limitFailed : labels.computerDescription}
+      descriptionRole={failed ? "alert" : undefined}
+      control={
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={!isAdmin || !modalSignal || limitSave.state === "loading"}
+            render={
+              <Button
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                aria-label={labels.computerLimit}
+              />
+            }
+          >
+            {computerDurationLabel(limit)}
+            <ChevronDown size={14} aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuRadioGroup
+              value={limit}
+              aria-label={labels.computerLimit}
+              onValueChange={onDomEventFn(async (value: unknown) => {
+                if (modalSignal && isAdmin) {
+                  await saveLimit(
+                    computerAccessDurationSchema.parse(value),
+                    modalSignal,
+                  );
+                }
+              })}
+            >
+              {[...computerAccessDurationSchema.options]
+                .reverse()
+                .map((value) => {
+                  return (
+                    <DropdownMenuRadioItem
+                      key={value}
+                      value={value}
+                      closeOnClick
+                    >
+                      {computerDurationLabel(value)}
+                      <DropdownMenuRadioItemIndicator />
+                    </DropdownMenuRadioItem>
+                  );
+                })}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+    />
+  );
+}
+
 function SecuritySection({
   org,
   isAdmin,
@@ -500,18 +584,49 @@ function SecuritySection({
   const openPlans = useSet(openSettingsBillingPlans$);
   const modalSignal = useGet(settingsDialogSignal$);
   const [save, update] = useLoadableSet(setOrgReverification$);
-  const allowed = org.requireReverification !== undefined;
+  const switches = useLoadable(featureSwitches$);
+  const showLimit =
+    switches.state === "hasData" &&
+    switches.data[FeatureSwitchKey.ComputerAccessLimit];
+  const canRequireVerification = org.requireReverification !== undefined;
+  const showUpgrade =
+    isAdmin &&
+    org.tier !== "team" &&
+    (!canRequireVerification || (showLimit && !org.computerAccessLimit));
+  const locked = (
+    <LockKeyhole
+      size={16}
+      className="shrink-0 text-muted-foreground"
+      aria-hidden
+    />
+  );
   return (
     <section className="flex flex-col gap-3">
-      <h3 className="text-sm font-medium text-foreground">
-        {labels.sectionTitle}
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium text-foreground">
+          {labels.sectionTitle}
+        </h3>
+        {showUpgrade && (
+          <Button
+            size="sm"
+            onClick={() => {
+              openPlans("workspace_security");
+            }}
+          >
+            {labels.upgrade}
+          </Button>
+        )}
+      </div>
       <div className="overflow-hidden rounded-xl bg-card border border-surface-border">
         <SettingsCardRow
           title={labels.title}
-          description={allowed ? labels.description : labels.upgradeDescription}
+          description={
+            canRequireVerification
+              ? labels.description
+              : labels.upgradeDescription
+          }
           control={
-            allowed ? (
+            canRequireVerification ? (
               <Switch
                 aria-label={labels.title}
                 checked={org.requireReverification === true}
@@ -522,19 +637,28 @@ function SecuritySection({
                   }
                 })}
               />
-            ) : isAdmin ? (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  openPlans("billing_settings");
-                }}
-              >
-                {labels.upgrade}
-              </Button>
-            ) : null
+            ) : (
+              locked
+            )
           }
         />
+        {showLimit && (
+          <>
+            <div className="mx-5 border-t border-divider" />
+            {org.computerAccessLimit ? (
+              <ComputerLimitRow
+                limit={org.computerAccessLimit}
+                isAdmin={isAdmin}
+              />
+            ) : (
+              <SettingsCardRow
+                title={labels.computerLimit}
+                description={labels.computerUpgradeDescription}
+                control={locked}
+              />
+            )}
+          </>
+        )}
       </div>
     </section>
   );

@@ -22,7 +22,6 @@ struct Agent {
     task: String,
     run: Option<String>,
     tool_use: Option<String>,
-    background: bool,
     name: Option<String>,
     kind: Option<String>,
     started: Instant,
@@ -83,11 +82,6 @@ impl ClaudeLiveProgress {
                 };
                 self.agents.get_mut(index)?.start(event);
             }
-            ("system", Some("task_updated")) => {
-                let background = event.pointer("/patch/is_backgrounded")?.as_bool()?;
-                self.current(event)?.background = background;
-                return None;
-            }
             ("system", Some("task_progress")) => {
                 let agent = self.current(event)?;
                 if agent.finished.is_some() {
@@ -141,14 +135,11 @@ impl ClaudeLiveProgress {
                         .iter_mut()
                         .find(|a| a.finished.is_none() && a.tool_use.as_deref() == Some(id))
                     {
-                        if block["is_error"] == true {
-                            agent.finish("failed");
-                        } else if agent.background {
-                            // The tool acknowledged launch. A task notification ends the run.
-                            continue;
+                        agent.finish(if block["is_error"] == true {
+                            "failed"
                         } else {
-                            agent.finish("completed");
-                        }
+                            "completed"
+                        });
                         changed = true;
                     }
                 }
@@ -197,7 +188,6 @@ impl Agent {
             task,
             run: None,
             tool_use: None,
-            background: false,
             name: None,
             kind: None,
             started: Instant::now(),
@@ -210,7 +200,6 @@ impl Agent {
     fn start(&mut self, event: &Value) {
         self.run = event["run_id"].as_str().map(str::to_owned);
         self.tool_use = event["tool_use_id"].as_str().map(str::to_owned);
-        self.background = event["is_backgrounded"] == true;
         if let Some(name) = label(&event["description"]) {
             self.name = Some(name);
         }

@@ -7,9 +7,12 @@ import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
 import ai.okou.android.chat.ConnectorConversationAction.Policy
 import ai.okou.android.connectors.ConnectorBrandIcon
+import ai.okou.android.connectors.ConnectorMemberApprovalTarget
 import ai.okou.android.connectors.ConnectorPermissionGrant
+import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.MemberApprovalReview
+import ai.okou.android.connectors.PermissionDuration
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -58,7 +61,11 @@ internal class ConnectorPolicyApprovalStore(
     sealed interface Review {
         data class Member(val account: MemberApprovalReview, val branding: Branding?) : Review
 
-        data class Rules(val rows: List<PermissionRow>, val duration: PermissionDuration?) : Review
+        data class Rules(
+            val rows: List<PermissionRow>,
+            val duration: PermissionDuration?,
+            val chosenDuration: PermissionDuration? = null,
+        ) : Review
     }
 
     data class Entry(
@@ -80,6 +87,9 @@ internal class ConnectorPolicyApprovalStore(
         val selectedDuration
             get() = (review as? Review.Rules)?.duration
 
+        val chosenDuration
+            get() = (review as? Review.Rules)?.chosenDuration
+
         val followupPrompt: String?
             get() {
                 val prompt = request.prompt ?: return null
@@ -92,8 +102,12 @@ internal class ConnectorPolicyApprovalStore(
         fun withDuration(duration: PermissionDuration?): Entry =
             if (review is Review.Rules) copy(review = review.copy(duration = duration)) else this
 
+        fun withChosenDuration(duration: PermissionDuration?): Entry =
+            if (review is Review.Rules) copy(review = review.copy(chosenDuration = duration))
+            else this
+
         fun withPermissions(rows: List<PermissionRow>) =
-            copy(review = Review.Rules(rows, selectedDuration))
+            copy(review = Review.Rules(rows, selectedDuration, chosenDuration))
 
         val permissionsNeedingChange: Set<Permission>
             get() {
@@ -158,7 +172,31 @@ internal class ConnectorPolicyApprovalStore(
     }
 
     fun deactivate(id: String) {
-        if (book.cards.deactivate(id)) pruneInactive(id)
+        if (book.cards.deactivate(id)) {
+            book.cancelRead(id)
+            pruneInactive(id)
+        }
+    }
+
+    internal fun selectDuration(id: String, duration: PermissionDuration) {
+        val current = entries.value[id] ?: return
+        if (
+            current.phase == Phase.Applying ||
+                current.phase == Phase.Reading ||
+                current.phase == Phase.ReadFailed ||
+                current.selectedDuration != null
+        ) {
+            return
+        }
+        if (current.review !is Review.Rules) return
+        book.put(id, current.withChosenDuration(duration))
+    }
+
+    internal fun clearChosenDuration(id: String) {
+        val current = entries.value[id] ?: return
+        if (current.chosenDuration != null) {
+            book.put(id, current.withChosenDuration(null))
+        }
     }
 
     fun onChatChanges(changes: ChatChanges) {
@@ -225,10 +263,10 @@ internal class ConnectorPolicyApprovalStore(
             Phase.Reading,
             Phase.Applying -> return
         }
-        book.launchRead(id, entry, ::load)
+        book.launchRead(id, entry) { load(id, it) }
     }
 
-    private suspend fun load(entry: Entry): Entry {
+    private suspend fun load(id: String, entry: Entry): Entry {
         val review =
             when (val action = entry.action) {
                 is MemberApproval -> {
@@ -236,18 +274,31 @@ internal class ConnectorPolicyApprovalStore(
                         if (entry.branding == null) {
                             coroutineScope {
                                 val branding = async { memberConnectorBranding(action) }
-                                Review.Member(actions.memberApproval(action), branding.await())
+                                Review.Member(
+                                    actions.memberApproval(action.target()),
+                                    branding.await(),
+                                )
                             }
-                        } else Review.Member(actions.memberApproval(action), entry.branding)
+                        } else {
+                            Review.Member(actions.memberApproval(action.target()), entry.branding)
+                        }
                     entry.copy(review = member)
                 }
                 is Permissions ->
                     loadPermissions(action.items)?.let {
-                        val updated = entry.withPermissions(it.withActiveGrants(clock.now()))
+                        val current = entries.value[id] ?: entry
+                        val updated =
+                            entry
+                                .withChosenDuration(current.chosenDuration)
+                                .withPermissions(it.withActiveGrants(clock.now()))
                         // A read can confirm the last group of a previously partial save.
-                        if (!updated.needsPolicyChange) updated.withDuration(null) else updated
+                        if (!updated.needsPolicyChange) {
+                            updated.withDuration(null).withChosenDuration(null)
+                        } else {
+                            updated
+                        }
                     }
-            } ?: return entry.copy(phase = Phase.Unavailable)
+            } ?: return entry.withChosenDuration(null).copy(phase = Phase.Unavailable)
         return review.copy(
             phase =
                 when {
@@ -334,11 +385,14 @@ internal class ConnectorPolicyApprovalStore(
             return
         }
         val pendingPermissions = entry.permissionsNeedingChange
+        val effectiveDuration =
+            (action as? Permissions)?.let {
+                entry.selectedDuration ?: duration ?: entry.chosenDuration ?: it.duration
+            }
         val applying =
             if (action is Permissions) {
-                val effectiveDuration = entry.selectedDuration ?: duration ?: action.duration
                 entry
-                    .withDuration(effectiveDuration.takeIf { action.allow })
+                    .withDuration(effectiveDuration?.takeIf { action.allow })
                     .copy(phase = Phase.Applying)
             } else {
                 entry.copy(phase = Phase.Applying)
@@ -351,7 +405,7 @@ internal class ConnectorPolicyApprovalStore(
             try {
                 when (action) {
                     is MemberApproval -> {
-                        actions.approve(action)
+                        actions.approve(action.target())
                         book.put(
                             id,
                             applying.copy(
@@ -369,10 +423,9 @@ internal class ConnectorPolicyApprovalStore(
                         applyPermissions(
                             id,
                             entry,
-                            applying,
                             pendingPermissions,
                             action.allow,
-                            entry.selectedDuration ?: duration ?: action.duration,
+                            checkNotNull(effectiveDuration),
                         )
                 }
                 val applied = entries.value.getValue(id)
@@ -382,7 +435,7 @@ internal class ConnectorPolicyApprovalStore(
                     book.put(id, active.withDuration(null).copy(phase = Phase.Ready))
                     return@launchExclusive
                 }
-                val target = active.withDuration(null)
+                val target = active.withDuration(null).withChosenDuration(null)
                 val prompt = target.followupPrompt
                 if (prompt == null) {
                     book.put(id, target.copy(phase = Phase.Applied))
@@ -416,7 +469,6 @@ internal class ConnectorPolicyApprovalStore(
     private suspend fun applyPermissions(
         id: String,
         review: Entry,
-        applying: Entry,
         pending: Set<Permission>,
         allow: Boolean,
         duration: PermissionDuration,
@@ -429,7 +481,8 @@ internal class ConnectorPolicyApprovalStore(
                     actions.patch(slug, permissions, allow, duration)
                 } catch (error: ApiFailure) {
                     if (index == 0) {
-                        book.put(id, applying.withDuration(review.selectedDuration))
+                        val current = entries.value.getValue(id)
+                        book.put(id, current.withDuration(review.selectedDuration))
                     }
                     throw error
                 }
@@ -481,7 +534,10 @@ internal class ConnectorPolicyApprovalStore(
         return if (
             current.phase == Phase.Applied && current.followup.canSend && current.needsPolicyChange
         ) {
-            current.withDuration(null).copy(phase = Phase.Ready, followup = FollowupState.Idle)
+            current
+                .withDuration(null)
+                .withChosenDuration(null)
+                .copy(phase = Phase.Ready, followup = FollowupState.Idle)
         } else {
             current
         }
@@ -493,4 +549,7 @@ internal class ConnectorPolicyApprovalStore(
             if (row.grant?.isActive(now) == false) row.copy(grant = null) else row
         }
     }
+
+    private fun MemberApproval.target() =
+        ConnectorMemberApprovalTarget(connector, custom, connectionId)
 }

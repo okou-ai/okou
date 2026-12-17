@@ -14,9 +14,6 @@
     <string name="workflow_creation_prompt">幫我建立私人工作流。請使用 workflow-setup 技能，先問我想重複執行什麼任務，並在儲存前讓我確認說明。只有我明確要求時才建立自動化。</string>
     <string name="workflow_daily">每天</string>
     <string name="workflow_daily_schedule">每天 %1$s</string>
-    <string name="workflow_discard">捨棄變更</string>
-    <string name="workflow_discard_title">捨棄變更？</string>
-    <string name="workflow_discard_detail">你在這部裝置上對「%1$s」尚未儲存的變更將被捨棄。</string>
     <string name="workflow_draft_unavailable">無法開啟新聊天草稿。已保留現有草稿。</string>
     <string name="workflow_edit">編輯</string>
     <string name="workflow_edit_automation">編輯自動化</string>
@@ -50,7 +47,6 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">說明</string>
     <string name="workflow_instructions_heading">工作流說明</string>
-    <string name="workflow_keep_editing">繼續編輯</string>
     <string name="workflow_rules_load_failed">暫時無法載入觸發規則。</string>
     <string name="workflow_mail_from_contains">寄件者包含%1$s</string>
     <string name="workflow_mail_field_body">正文</string>

@@ -54,31 +54,9 @@ import { projectChatEventRows } from "./helpers/chat-event-test-reader";
 import {
   createChatEventsFixture,
   userMessages,
-  type ChatRunCompletionOptions,
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
-
-function completionOptionsForExecution(
-  execution: RunnerExecutionInput,
-  target: { readonly runId: string; readonly threadId: string },
-  sessionIdOverride?: string,
-): ChatRunCompletionOptions {
-  if (execution.cliAgentType === "pi") {
-    return {
-      cliAgentType: "pi",
-      cliAgentSessionId:
-        sessionIdOverride ?? execution.piSessionId ?? target.threadId,
-    };
-  }
-  const cliAgentType =
-    execution.cliAgentType === "codex" ? "codex" : "claude-code";
-  return {
-    cliAgentType,
-    cliAgentSessionId:
-      sessionIdOverride ?? `bdd-${cliAgentType}-${target.runId}`,
-  };
-}
 
 describe("chat-thread-queue-pick", () => {
   const context = testContext();
@@ -367,25 +345,14 @@ describe("chat-thread-queue-pick", () => {
           readonly execution: RunnerExecutionInput;
           readonly sandboxHeaders: { readonly authorization: string };
         },
-        sessionIdOverride?: string,
       ) {
-        const completion = completionOptionsForExecution(
-          execution.execution,
-          target,
-          sessionIdOverride,
-        );
         await accept(
           webhookCompleteClient.complete({
             headers: execution.sandboxHeaders,
             body: {
               runId: target.runId,
               exitCode: 0,
-              completion: {
-                cliAgentType: completion.cliAgentType ?? "claude-code",
-                cliAgentSessionId:
-                  completion.cliAgentSessionId ?? `bdd-cli-${target.runId}`,
-                cliAgentSessionHistoryDisposition: "native_only",
-              },
+              completion: {},
             },
           }),
           [200],
@@ -657,13 +624,12 @@ describe("chat-thread-queue-pick", () => {
         includeClaude: true,
       });
 
-      const seedSessionId = `native-session-seed-${randomUUID().slice(0, 8)}`;
       const seed = await envActor.sendAndLaunch({
         model: "claude-fable-5-1",
         prompt: "Establish the target thread native session",
       });
       const seedExec = await envActor.runExecution(seed.runId);
-      await envActor.completeRunOk(seed, seedExec, seedSessionId);
+      await envActor.completeRunOk(seed, seedExec);
 
       const blocker = await envActor.sendAndLaunch({
         model: null,
@@ -716,16 +682,11 @@ describe("chat-thread-queue-pick", () => {
       envActor.trackRun(headRunId);
       const headExec = await envActor.runExecution(headRunId);
       expect(headExec.execution.prompt).toBe(firstPrompt);
-      expect(headExec.execution.nativeContinuation).toMatchObject({
-        sessionId: seedSessionId,
-        generationRunId: seed.runId,
-      });
+      expect(headExec.execution.continueSession).toBeTruthy();
 
-      const headSessionId = `native-session-head-${randomUUID().slice(0, 8)}`;
       await envActor.completeRunOk(
         { runId: headRunId, threadId: seed.threadId },
         headExec,
-        headSessionId,
       );
 
       const afterHead = await envActor.listEvents(seed.threadId);
@@ -746,10 +707,7 @@ describe("chat-thread-queue-pick", () => {
 
       const secondExec = await envActor.runExecution(secondRunId);
       expect(secondExec.execution.prompt).toBe(secondPrompt);
-      expect(secondExec.execution.nativeContinuation).toMatchObject({
-        sessionId: headSessionId,
-        generationRunId: headRunId,
-      });
+      expect(secondExec.execution.continueSession).toBeTruthy();
     },
   );
 

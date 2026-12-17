@@ -17,7 +17,12 @@ import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
 import { command, computed, state, type Computed } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
-import { createDeferredPromise, resetSignal, setLoop } from "./utils.ts";
+import {
+  createDeferredPromise,
+  type DeferredPromise,
+  resetSignal,
+  setLoop,
+} from "./utils.ts";
 
 // A plan can contain 64 × 256 characters, each escaped to six JSON characters.
 const MAX_FRAME_LENGTH = 128 * 1024;
@@ -99,62 +104,72 @@ async function readContext(
   });
 }
 
-export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
+function createDiagnosticsFrames(target$: Computed<string | null>) {
   type Frame = LiveRunDiagnostics | null;
   const session$ = state<{
     runId: string;
     frame: Frame | Promise<Frame>;
+    pending?: DeferredPromise<Frame>;
     activity: boolean;
   } | null>(null);
-  const pinned$ = state<string | null>(null);
-  const target$ = computed((get) => {
-    return get(pinned$) ?? get(liveRunId$);
-  });
   const frame$ = computed((get) => {
     const session = get(session$);
     return session?.runId === get(target$) ? session.frame : undefined;
   });
+  const begin$ = command(
+    ({ set }, runId: string, activity: boolean, signal: AbortSignal) => {
+      const first = createDeferredPromise<Frame>(signal);
+      set(session$, { runId, activity, frame: first.promise, pending: first });
+    },
+  );
+  const receiveFrame$ = command(
+    ({ get, set }, frame: Frame, signal: AbortSignal) => {
+      const session = get(session$);
+      if (signal.aborted || !session || session.runId !== get(target$)) {
+        return;
+      }
+      session.pending?.resolve(frame);
+      set(session$, {
+        runId: session.runId,
+        activity: session.activity,
+        frame,
+      });
+    },
+  );
+  return { session$, frame$, begin$, receiveFrame$ };
+}
+
+export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
+  const activityRunId$ = state<string | null>(null);
+  const target$ = computed((get) => {
+    return get(activityRunId$) ?? get(liveRunId$);
+  });
+  const { session$, frame$, begin$, receiveFrame$ } =
+    createDiagnosticsFrames(target$);
   const popover$ = state(false);
   const reset$ = resetSignal();
   const close$ = command(({ get, set }) => {
     set(popover$, false);
+    set(activityRunId$, null);
     if (get(session$)) {
       set(reset$);
       set(session$, null);
     }
   });
-  // A run can finish or leave the transcript window without a popover event.
-  const closeIfStale$ = command(({ get, set }, includesTail: boolean) => {
-    const session = get(session$);
-    if (session && (!includesTail || session.runId !== get(liveRunId$))) {
-      set(popover$, false);
-      if (!get(pinned$)) {
-        set(close$);
-      }
-    }
-  });
   const reconcile$ = command(({ get, set }) => {
-    const open = get(pinned$) || get(popover$);
+    const open = get(activityRunId$) || get(popover$);
     const runId = get(target$);
     if (!open || !runId) {
       set(close$);
       return;
     }
-    const activity = get(pinned$) === runId;
+    const activity = get(activityRunId$) === runId;
     const current = get(session$);
     if (current?.runId === runId && current.activity === activity) {
       return;
     }
     const signal = set(reset$);
-    const first = createDeferredPromise<Frame>(signal);
-    set(session$, { runId, activity, frame: first.promise });
-    const publish = (frame: Frame) => {
-      if (first.settled()) {
-        set(session$, { runId, activity, frame });
-      } else {
-        first.resolve(frame);
-      }
-    };
+    set(begin$, runId, activity, signal);
     let misses = 0;
     setLoop(
       async () => {
@@ -181,12 +196,12 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           await readContext(
             response.body,
             signal,
-            flags[FeatureSwitchKey.AgentLiveProgress],
+            flags[FeatureSwitchKey.ChatRunActivity],
             activity,
             (value) => {
               if (!signal.aborted && get(target$) === runId) {
                 misses = 0;
-                publish(value);
+                set(receiveFrame$, value, signal);
               }
             },
           );
@@ -201,7 +216,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           (outcome.status === "fulfilled" &&
             (outcome.value === 403 || outcome.value === 400))
         ) {
-          publish(null);
+          set(receiveFrame$, null, signal);
           return true;
         }
         return false;
@@ -211,20 +226,33 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
       { testIntervalMs: 1500 },
     );
   });
-  const pin$ = command(({ set }, pinned: string | null) => {
-    set(pinned$, pinned);
-    set(reconcile$);
-  });
+  const syncRows$ = command(
+    ({ get, set }, runId: string | null, includesTail: boolean) => {
+      const session = get(session$);
+      if (
+        get(popover$) &&
+        (!includesTail || session?.runId !== get(liveRunId$))
+      ) {
+        set(popover$, false);
+      } else if (get(activityRunId$) === runId) {
+        return;
+      }
+      set(activityRunId$, runId);
+      set(reconcile$);
+    },
+  );
   const openChange$ = command(({ set }, open: boolean) => {
     set(popover$, open);
     set(reconcile$);
   });
   return {
-    pin$,
+    syncRows$,
+    activityRunId$: computed((get) => {
+      return get(activityRunId$);
+    }),
     liveRunId$,
     frame$,
     openChange$,
     close$,
-    closeIfStale$,
   };
 }

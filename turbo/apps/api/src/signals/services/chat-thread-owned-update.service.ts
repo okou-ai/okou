@@ -1,17 +1,11 @@
-import { writeDb$ } from "../external/db";
 import { command } from "ccstate";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { and, eq, type SQL } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 
-import { chatThreadEventInsertSql } from "./chat-thread-event.service";
+import { commitClientThreadUpdate$ } from "./chat-thread-metadata-write-plan";
+import type { ThreadListEvent } from "@okouai/db/operations/chat-thread-mutation";
 import { chatThreadOrganizationCondition } from "./chat-thread-organization.service";
 
-type ChatThreadEventFields = Omit<
-  Parameters<typeof chatThreadEventInsertSql>[0],
-  "userId" | "orgId" | "chatThreadId"
->;
-
-/** A repeated owned UPDATE still appends the client's event so it can settle. */
 export const updateOwnedChatThreadWithEvent$ = command(
   async (
     { set },
@@ -19,48 +13,37 @@ export const updateOwnedChatThreadWithEvent$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly threadId: string;
-      readonly set: Partial<typeof chatThreads.$inferInsert>;
+      readonly set: Partial<
+        Pick<
+          typeof chatThreads.$inferInsert,
+          | "pinnedAt"
+          | "pinOrder"
+          | "muted"
+          | "archived"
+          | "workspace"
+          | "workspaceId"
+          | "updatedAt"
+        >
+      >;
       readonly where?: SQL;
-      readonly event: ChatThreadEventFields;
+      readonly event: ThreadListEvent;
     },
     signal: AbortSignal,
-  ): Promise<boolean> => {
-    signal.throwIfAborted();
-    const database = set(writeDb$);
-    const [thread] = await database
-      .update(chatThreads)
-      .set(args.set)
-      .where(
-        and(
-          eq(chatThreads.id, args.threadId),
-          eq(chatThreads.userId, args.userId),
-          chatThreadOrganizationCondition(args.orgId),
-          args.where,
-        ),
-      )
-      .returning({
-        id: chatThreads.id,
-        lastMessageAt: chatThreads.lastMessageAt,
-      });
-    signal.throwIfAborted();
-    if (!thread) {
-      return false;
-    }
-    await database.execute(
-      chatThreadEventInsertSql({
-        ...args.event,
-        // Old readers understand sort_touched but ignore additive metadata payloads.
-        // Preserve activity time so mute and workspace updates do not reorder threads.
-        ...(args.event.muted === undefined &&
-        args.event.kind !== "workspace_updated"
-          ? {}
-          : { createdAt: thread.lastMessageAt }),
-        userId: args.userId,
-        orgId: args.orgId,
-        chatThreadId: thread.id,
-      }),
+  ) => {
+    const event = args.event;
+    return await set(
+      commitClientThreadUpdate$,
+      {
+        ...args,
+        where: sql`${and(eq(chatThreads.id, args.threadId), eq(chatThreads.userId, args.userId), chatThreadOrganizationCondition(args.orgId), args.where)}`,
+        // Old readers treat metadata-only events as touches. Preserve recency.
+        events: [
+          event.muted !== undefined || event.kind === "workspace_updated"
+            ? { ...event, createdAt: sql`t.last_message_at` }
+            : event,
+        ],
+      },
+      signal,
     );
-    signal.throwIfAborted();
-    return true;
   },
 );

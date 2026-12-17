@@ -286,10 +286,7 @@ async fn assert_fallback(available: Available) {
     };
     Arc::get_mut(&mut config.exec_config).unwrap().home_cache = Some(cache.clone());
     let cache_dir = config.paths.home.home_image_cache_dir();
-    let producer = (!without_live_producer).then(|| {
-        env.active_runs
-            .register(source, Some(key.into()), "vm0/default".into())
-    });
+    let producer = (!without_live_producer).then(|| finalizing_producer(&env, source, key));
     let retained = if matches!(available, Available::Retained) {
         Some(
             seed_idle_pool_with_overrides(
@@ -363,9 +360,7 @@ async fn assert_fallback(available: Available) {
     let run_id = RunId::new_v4();
     let mut body = envelope(&env, identity, run_id);
     body["executionContext"]["reuseKey"] = json!(key);
-    body["executionContext"]["nativeContinuation"] = json!({
-        "sessionId": RunId::new_v4(), "generationRunId": source, "recoveryPrompt": null
-    });
+    body["executionContext"]["continueSession"] = json!(true);
     if different_preferred_home_source {
         body["preferredHomeCheckout"] = json!({
             "predecessorRunId": RunId::new_v4(),

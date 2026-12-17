@@ -165,7 +165,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.assertSlides(code)
         back.cancel()
         assertEquals(expanded, code.getUnclippedBoundsInRoot())
-        back.assertSlides(code)
+        back.assertSlides(code, progress = 0.5f)
         compose.onNodeWithTag("conversation", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("conversation").assertDoesNotExist()
 
@@ -178,10 +178,20 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 compose.onAllNodesWithTag("chat_list").fetchSemanticsNodes().isNotEmpty()
             }
             code.assertDoesNotExist()
-            // The list is already live beneath the finishing full-window exit.
+            // The list is already live and stationary beneath the finishing exit and lifting scrim.
             assertEquals(listBounds, list.getUnclippedBoundsInRoot())
+            val exitingCode =
+                compose
+                    .onNodeWithTag("conversation_full_code", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected exiting code viewer to keep sliding right past $expanded, " +
+                    "saw $exitingCode",
+                exitingCode.left > expanded.left,
+            )
             val finishing = listRow.captureToImage().toPixelMap()
             compose.mainClock.advanceTimeBy(250)
+            assertEquals(listBounds, list.getUnclippedBoundsInRoot())
             val settled = listRow.captureToImage().toPixelMap()
             assertTrue(
                 "Expected the returning list to be visible beneath the exit layer",
@@ -359,7 +369,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
         val revealed = compose.onNodeWithTag(tag, useUnmergedTree = true)
-        assertEquals(bounds, revealed.getUnclippedBoundsInRoot())
+        val revealedBounds = revealed.getUnclippedBoundsInRoot()
+        assertEquals(bounds, revealedBounds)
         pane.assertDoesNotExist()
 
         back.commit()
@@ -374,6 +385,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val original = list.getUnclippedBoundsInRoot()
         compose.onNodeWithContentDescription("Expand code viewer").performClick()
         list.assertDoesNotExist()
+        val expanded = code.getUnclippedBoundsInRoot()
 
         compose.mainClock.autoAdvance = false
         try {
@@ -385,7 +397,15 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 .performClick()
             compose.mainClock.advanceTimeBy(128)
             code.assertDoesNotExist()
-            assertTrue(list.getUnclippedBoundsInRoot().left < original.left)
+            assertEquals(original, list.getUnclippedBoundsInRoot())
+            val exitingCode =
+                compose
+                    .onNodeWithTag("conversation_full_code", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected exiting code viewer to slide right of $expanded, saw $exitingCode",
+                exitingCode.left > expanded.left,
+            )
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -601,7 +621,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
         val revealedList = compose.onNodeWithTag("chat_list", useUnmergedTree = true)
-        assertEquals(listBounds, revealedList.getUnclippedBoundsInRoot())
+        val revealedBounds = revealedList.getUnclippedBoundsInRoot()
+        assertEquals(listBounds, revealedBounds)
         compose.onNodeWithTag("chat_search", useUnmergedTree = true).assertDoesNotExist()
 
         back.commit()
@@ -631,16 +652,20 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
     }
 
-    fun start(edge: Int = NavigationEvent.EDGE_LEFT) {
+    fun start(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.8f) {
         compose.runOnIdle {
             input.backStarted(NavigationEvent(swipeEdge = edge))
-            input.backProgressed(NavigationEvent(swipeEdge = edge, progress = 0.8f))
+            input.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
         }
     }
 
-    fun assertSlides(page: SemanticsNodeInteraction, edge: Int = NavigationEvent.EDGE_LEFT) {
+    fun assertSlides(
+        page: SemanticsNodeInteraction,
+        edge: Int = NavigationEvent.EDGE_LEFT,
+        progress: Float = 0.8f,
+    ) {
         val initial = page.getUnclippedBoundsInRoot()
-        start(edge)
+        start(edge, progress)
         val dragged = page.getUnclippedBoundsInRoot()
         val moved =
             when (edge) {

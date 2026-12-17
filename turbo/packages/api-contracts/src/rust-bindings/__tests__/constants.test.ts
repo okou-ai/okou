@@ -26,6 +26,7 @@ import {
   CLIENT_TYPE_RUNNER,
   CLIENT_VERSION_HEADER,
 } from "../../contracts/client-headers";
+import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "../../contracts/native-context-recovery";
 import {
   ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES,
   AGENT_EXECUTION_TIMEOUT_SECONDS,
@@ -44,17 +45,14 @@ import {
   GUEST_EXEC_TERMINAL_CLEANUP_BUDGET_MS,
   BUILTIN_FIREWALL_CATALOG_CACHE_SCHEMA_VERSION,
   BUILTIN_FIREWALL_CATALOG_MAX_BYTES,
-  CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+  MEMBER_MEMORY_DIR,
   CANONICAL_ANTIGRAVITY_SKILLS_DIR,
   CANONICAL_CLAUDE_CONFIG_DIR,
-  CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CLAUDE_SKILLS_DIR,
   CANONICAL_CODEX_HOME_DIR,
-  CANONICAL_CODEX_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_SESSIONS_DIR,
   CANONICAL_CODEX_SKILLS_DIR,
   CANONICAL_GUEST_HOME_DIR,
-  CANONICAL_PI_MEMORY_MOUNT_PATH,
   CANONICAL_PI_SESSION_DIR,
   PI_AGENT_DIR,
   PI_SKILLS_ROOT,
@@ -86,7 +84,6 @@ import {
   RUNNER_DISPATCH_MAX_BODY_BYTES,
   RUNNER_DISPATCH_MAX_VALIDITY_MS,
 } from "../../contracts/runner-dispatch";
-import { RUNNER_EPHEMERAL_TASK_MAX_BODY_BYTES } from "../../contracts/runner-ephemeral-task";
 
 const canonicalGuestHomeDirDoc = [
   "Canonical home directory path expected for the sandbox user inside runner guests.",
@@ -249,12 +246,6 @@ const expectedBindings = [
   },
   {
     rustModulePath: ["runners"],
-    rustConstName: "EPHEMERAL_TASK_MAX_BODY_BYTES",
-    value: rustU32(RUNNER_EPHEMERAL_TASK_MAX_BODY_BYTES),
-    rustDoc: ["Canonical complete-input Runner contract constant."],
-  },
-  {
-    rustModulePath: ["runners"],
     rustConstName: "DISPATCH_MAX_VALIDITY_MS",
     value: rustU32(RUNNER_DISPATCH_MAX_VALIDITY_MS),
     rustDoc: ["Canonical complete-input Runner contract constant."],
@@ -352,6 +343,14 @@ const expectedBindings = [
     rustConstName: "CLIENT_TYPE_RUNNER",
     value: rustString(CLIENT_TYPE_RUNNER),
     rustDoc: ["Client type value for the runner."],
+  },
+  {
+    rustModulePath: ["runners"],
+    rustConstName: "NATIVE_CONTEXT_RECOVERY_PROMPT",
+    value: rustString(NATIVE_CONTEXT_RECOVERY_PROMPT),
+    rustDoc: [
+      "Instructions for a follow-up that starts without native conversation history.",
+    ],
   },
   {
     rustModulePath: ["runners"],
@@ -625,27 +624,12 @@ const expectedBindings = [
     value: rustString(CANONICAL_PI_SESSION_DIR),
     rustDoc: canonicalPiSessionDirDoc,
   },
-  ...(
-    [
-      [
-        "CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH",
-        CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
-      ],
-      [
-        "CANONICAL_CLAUDE_MEMORY_MOUNT_PATH",
-        CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
-      ],
-      ["CANONICAL_CODEX_MEMORY_MOUNT_PATH", CANONICAL_CODEX_MEMORY_MOUNT_PATH],
-      ["CANONICAL_PI_MEMORY_MOUNT_PATH", CANONICAL_PI_MEMORY_MOUNT_PATH],
-    ] as const
-  ).map(([rustConstName, mountPath]) => {
-    return {
-      rustModulePath: ["runners", "paths"],
-      rustConstName,
-      value: rustString(mountPath),
-      rustDoc: ["Canonical member Memory mount for this Guest framework."],
-    };
-  }),
+  {
+    rustModulePath: ["runners", "paths"],
+    rustConstName: "MEMBER_MEMORY_DIR",
+    value: rustString(MEMBER_MEMORY_DIR),
+    rustDoc: ["Shared member Memory mount and writeback root."],
+  },
   {
     rustModulePath: ["storages"],
     rustConstName: "STORAGE_MANIFEST_MAX_FILES",

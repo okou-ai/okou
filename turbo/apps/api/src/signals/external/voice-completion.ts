@@ -3,7 +3,7 @@ import type { VoiceIoTranscribeContext } from "@okouai/api-contracts/contracts/v
 import { object, string, type infer as zInfer } from "zod";
 
 import { safeJsonParse } from "../utils";
-import { generateVertexVoice, VOICE_INPUT_MODEL } from "./vertex-voice";
+import { generateOpenRouterVoice, VOICE_INPUT_MODEL } from "./openrouter-voice";
 import type {
   VoiceAudio,
   VoiceContentPart,
@@ -74,11 +74,13 @@ function audioContent(
 const SEGMENT_TRANSCRIPT_MAX_OUTPUT_TOKENS = 4096;
 
 export async function transcribeVoice(
+  key: string,
   audio: VoiceAudio,
   context: VoiceIoTranscribeContext,
   signal: AbortSignal,
-): Promise<VoiceTranscript | null> {
-  return await generateVertexVoice(
+): Promise<VoiceTranscript> {
+  return await generateOpenRouterVoice(
+    key,
     {
       model: VOICE_INPUT_MODEL,
       diagnosticOwner: "segment",

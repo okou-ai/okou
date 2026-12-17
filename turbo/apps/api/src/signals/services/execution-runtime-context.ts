@@ -17,7 +17,6 @@ import {
   PRESENTATION_SLIDE_LIMIT_ENV,
 } from "@okouai/core/presentation-generation-instructions";
 import type { AdmittedExecutionFacts } from "./admitted-execution-facts";
-import { NATIVE_CONTEXT_RECOVERY_PROMPT } from "./chat-session-continuity.service";
 import { dataRouterEnvironment } from "./data-router-environment";
 import type { ExecutionMemoryInput } from "./execution-storage.service";
 import type { ModelFirstPin } from "./model-selection.service";
@@ -199,13 +198,7 @@ export const prepareExecutionRuntimeContext$ = command(
             realAgentInPreview: facts.realAgentInPreview,
             apiStartTime: facts.apiStartTime,
             memory: memory.memory,
-            nativeContinuation: {
-              ...facts.nativeContinuation,
-              recoveryPrompt:
-                facts.nativeContinuation.recoveryPrompt === null
-                  ? null
-                  : NATIVE_CONTEXT_RECOVERY_PROMPT,
-            },
+            continueSession: facts.continueSession,
             environment:
               Object.keys(untrustedEnvironment).length === 0
                 ? null

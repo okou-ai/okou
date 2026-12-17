@@ -11090,6 +11090,29 @@ data class DeleteProjectRequest(
 )
 
 @Serializable
+data class VoiceQuota(
+    val `allowed`: Boolean,
+    val `count`: Long,
+    val `limit`: Long?,
+)
+
+@Serializable
+data class VoiceTranscript(
+    val `transcript`: String,
+    val `language`: String,
+)
+
+@Serializable
+data class PolishVoiceRequest(
+    val `segments`: List<String>,
+)
+
+@Serializable
+data class PolishedVoice(
+    val `text`: String,
+)
+
+@Serializable
 enum class PrepareChatUploadRequestPurpose {
     @SerialName("artifact") ARTIFACT,
 }
@@ -15915,6 +15938,7 @@ data class RecoveryBillingCreditGrantsItem(
     val `label`: String,
     val `amount`: Double,
     val `remaining`: Double,
+    val `overdraftApplied`: Long? = null,
     val `createdAt`: String,
     val `expiresAt`: String,
 )
@@ -15957,6 +15981,7 @@ data class RecoveryBilling(
     val `creditExpiry`: RecoveryBillingCreditExpiry,
     val `creditBreakdown`: List<RecoveryBillingCreditBreakdownItem>,
     val `creditGrants`: List<RecoveryBillingCreditGrantsItem>,
+    val `proPlanConcurrencyLimit`: Long? = null,
     val `concurrencyLimit`: Long,
     val `concurrencySubscriptions`: List<RecoveryBillingConcurrencySubscriptionsItem>,
 )
@@ -18993,6 +19018,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `accessAllowed`: Boolean,
     val `accessExpiresAt`: String?,
     val `connections`: List<RemoteDeviceDirectoryDevicesItemConnectionsItem>,
+    val `accessDurations`: List<String>? = null,
     val `sharing`: RemoteDeviceDirectoryDevicesItemSharing? = null,
     val `sharedWithMe`: Boolean? = null,
     val `managed`: CanonicalTrue? = null,
@@ -19001,6 +19027,7 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `desktopUpdateRequired`: CanonicalTrue? = null,
     val `unifiedAccess`: Boolean? = null,
     val `batchAccess`: Boolean? = null,
+    val `serviceSessions`: Boolean? = null,
     val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
     val `software`: RemoteDeviceDirectoryDevicesItemSoftware? = null,
     val `resourcePolicy`: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
@@ -19041,6 +19068,8 @@ enum class SetRemoteDeviceServiceAccessRequestVariant1ExpiresIn {
     @SerialName("1h") VALUE_1H,
     @SerialName("24h") VALUE_24H,
     @SerialName("7d") VALUE_7D,
+    @SerialName("14d") VALUE_14D,
+    @SerialName("30d") VALUE_30D,
     @SerialName("always") ALWAYS,
     @SerialName("2h") VALUE_2H,
 }
@@ -19261,6 +19290,16 @@ data class OrganizationComputerUpgrade(
 )
 
 @Serializable
+enum class OrganizationComputerAccessLimit {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("14d") VALUE_14D,
+    @SerialName("30d") VALUE_30D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
 enum class OrganizationRole {
     @SerialName("admin") ADMIN,
     @SerialName("member") MEMBER,
@@ -19274,6 +19313,7 @@ data class Organization(
     val `computerLimit`: Long? = null,
     val `computerUpgrade`: OrganizationComputerUpgrade? = null,
     val `requireReverification`: Boolean? = null,
+    val `computerAccessLimit`: OrganizationComputerAccessLimit? = null,
     val `role`: OrganizationRole? = null,
     val `createdBy`: String? = null,
 )

@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.28.22](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.21...runner-provider-v0.28.22) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+## [0.28.21](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.20...runner-provider-v0.28.21) (2026-12-16)
+
+## [0.28.20](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.19...runner-provider-v0.28.20) (2026-12-16)
+
+## [0.28.19](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.18...runner-provider-v0.28.19) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** parse ably cancellation notifications once ([#57061](https://github.com/okou-ai/okou/issues/57061)) ([9586a4e](https://github.com/okou-ai/okou/commit/9586a4eae13bf78cb2e350f40f809e5781a0e7aa))
+
+## [0.28.18](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.17...runner-provider-v0.28.18) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.28.17](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.16...runner-provider-v0.28.17) (2026-12-16)
 
 ## [0.28.16](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.15...runner-provider-v0.28.16) (2026-12-15)

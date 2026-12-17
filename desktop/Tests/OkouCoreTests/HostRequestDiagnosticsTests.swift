@@ -2,7 +2,7 @@ import XCTest
 
 @testable import OkouCore
 
-private final class HeartbeatClock: @unchecked Sendable {
+private final class StateClock: @unchecked Sendable {
   private let lock = NSLock()
   private var continuous = ContinuousClock.now
   private var awake = SuspendingClock.now
@@ -22,7 +22,7 @@ private func serverResponse(_ status: Int) -> APIRequestDiagnostic {
     requestId: UUID().uuidString, sessionId: UUID().uuidString, startedAt: Date(),
     timing: APIRequestTiming(duration: .milliseconds(300), awakeDuration: .milliseconds(300)),
     response: HTTPURLResponse(
-      url: URL(string: "https://api.example.test/heartbeat")!, statusCode: status,
+      url: URL(string: "https://api.example.test/state")!, statusCode: status,
       httpVersion: "HTTP/1.1", headerFields: nil)!)
 }
 
@@ -45,8 +45,8 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     XCTAssertEqual(events.count, 2)
     XCTAssertEqual(events.compactMap { $0["level"].string }, ["info", "info"])
     let recovered = try XCTUnwrap(
-      events.first { $0["tags"]["heartbeatOutcome"].string == "recovered" })
-    let summary = recovered["contexts"]["heartbeat"]
+      events.first { $0["tags"]["hostRequestOutcome"].string == "recovered" })
+    let summary = recovered["contexts"]["hostRequest"]
     XCTAssertEqual(summary["failedAttempts"].number, 12)
     XCTAssertEqual(summary["firstFailure"]["attempt"].number, 1)
     XCTAssertEqual(
@@ -58,7 +58,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
   func testAwakeServerFailureEscalatesOnceAtNinetySecondsAndResetsAfterRecovery() async throws {
     let collector = try SentryHTTPCollector()
     addTeardownBlock { try await collector.close() }
-    let clock = HeartbeatClock()
+    let clock = StateClock()
     var diagnostics = HostRequestDiagnostics(now: { clock.now() }, awakeNow: { clock.awakeNow() })
     let error = DesktopFailure("network_error", "private-response")
     let unavailable = [serverResponse(503)]
@@ -80,10 +80,10 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     let events = try collector.events()
     XCTAssertEqual(events.count, 3)
     let failure = try XCTUnwrap(events.first { $0["level"].string == "error" })
-    XCTAssertEqual(failure["contexts"]["heartbeat"]["failedAttempts"].number, 3)
-    XCTAssertEqual(failure["contexts"]["heartbeat"]["awakeElapsedMs"].number, 90_000)
-    XCTAssertEqual(failure["tags"]["heartbeatReachedServer"].string, "true")
-    XCTAssertEqual(Set(events.compactMap { $0["tags"]["heartbeatEpisodeId"].string }).count, 1)
+    XCTAssertEqual(failure["contexts"]["hostRequest"]["failedAttempts"].number, 3)
+    XCTAssertEqual(failure["contexts"]["hostRequest"]["awakeElapsedMs"].number, 90_000)
+    XCTAssertEqual(failure["tags"]["hostRequestReachedServer"].string, "true")
+    XCTAssertEqual(Set(events.compactMap { $0["tags"]["hostRequestEpisodeId"].string }).count, 1)
 
     diagnostics.failed(error: error, requests: unavailable, retryDelay: 2)
     clock.advance(.seconds(90), awake: .seconds(90))
@@ -91,13 +91,13 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     await fulfillment(of: [collector.expectation(eventCount: 5)], timeout: 5)
     let episodes = try collector.events()
     XCTAssertEqual(episodes.filter { $0["level"].string == "error" }.count, 2)
-    XCTAssertEqual(Set(episodes.compactMap { $0["tags"]["heartbeatEpisodeId"].string }).count, 2)
+    XCTAssertEqual(Set(episodes.compactMap { $0["tags"]["hostRequestEpisodeId"].string }).count, 2)
   }
 
   func testSleepInterruptedFailureAndRecoveryRemainInfo() async throws {
     let collector = try SentryHTTPCollector()
     addTeardownBlock { try await collector.close() }
-    let clock = HeartbeatClock()
+    let clock = StateClock()
     var diagnostics = HostRequestDiagnostics(now: { clock.now() }, awakeNow: { clock.awakeNow() })
     let operation = APIRequestTraceSnapshot(
       requests: [], authentication: [], phase: .httpRequest, deadline: .authenticatedRequest,
@@ -112,8 +112,8 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     let events = try collector.events()
     XCTAssertEqual(events.compactMap { $0["level"].string }, ["info", "info"])
     let recovered = try XCTUnwrap(
-      events.first { $0["tags"]["heartbeatOutcome"].string == "recovered" })
-    let context = recovered["contexts"]["heartbeat"]
+      events.first { $0["tags"]["hostRequestOutcome"].string == "recovered" })
+    let context = recovered["contexts"]["hostRequest"]
     XCTAssertEqual(context["durationMs"].number, 3_634_000)
     XCTAssertEqual(try XCTUnwrap(context["awakeElapsedMs"].number), 2451, accuracy: 0.001)
     XCTAssertEqual(try XCTUnwrap(context["systemSuspendedMs"].number), 3_631_549, accuracy: 0.001)
@@ -122,7 +122,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
   func testRecoveryStillReportsAServerOutageThatCrossedTheThresholdBetweenAttempts() async throws {
     let collector = try SentryHTTPCollector()
     addTeardownBlock { try await collector.close() }
-    let clock = HeartbeatClock()
+    let clock = StateClock()
     var diagnostics = HostRequestDiagnostics(now: { clock.now() }, awakeNow: { clock.awakeNow() })
     diagnostics.failed(
       error: DesktopFailure("network_error", "private-response"), requests: [serverResponse(502)],
@@ -134,19 +134,19 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     let events = try collector.events()
     XCTAssertEqual(events.count, 3)
     let failure = try XCTUnwrap(events.first { $0["level"].string == "error" })
-    XCTAssertEqual(failure["contexts"]["heartbeat"]["awakeElapsedMs"].number, 91_000)
+    XCTAssertEqual(failure["contexts"]["hostRequest"]["awakeElapsedMs"].number, 91_000)
     let recovered = try XCTUnwrap(
-      events.first { $0["tags"]["heartbeatOutcome"].string == "recovered" })
+      events.first { $0["tags"]["hostRequestOutcome"].string == "recovered" })
     XCTAssertEqual(recovered["level"].string, "info")
-    XCTAssertEqual(failure["tags"]["heartbeatEpisodeId"], recovered["tags"]["heartbeatEpisodeId"])
+    XCTAssertEqual(failure["tags"]["hostRequestEpisodeId"], recovered["tags"]["hostRequestEpisodeId"])
   }
 
   func testConnectivityFailuresStayInfoHoweverLongTheAwakeEpisodeLasts() async throws {
     let collector = try SentryHTTPCollector()
     addTeardownBlock { try await collector.close() }
-    let clock = HeartbeatClock()
+    let clock = StateClock()
     var diagnostics = HostRequestDiagnostics(
-      request: .state, now: { clock.now() }, awakeNow: { clock.awakeNow() })
+      now: { clock.now() }, awakeNow: { clock.awakeNow() })
     let cancelled = APIRequestDiagnostic(
       requestId: UUID().uuidString, sessionId: UUID().uuidString, startedAt: Date(),
       timing: APIRequestTiming(duration: .seconds(10), awakeDuration: .seconds(10)),
@@ -184,7 +184,7 @@ final class HostRequestDiagnosticsTests: XCTestCase {
   func testServerFailureEscalatesAnEpisodeAlreadyPastTheThreshold() async throws {
     let collector = try SentryHTTPCollector()
     addTeardownBlock { try await collector.close() }
-    let clock = HeartbeatClock()
+    let clock = StateClock()
     var diagnostics = HostRequestDiagnostics(now: { clock.now() }, awakeNow: { clock.awakeNow() })
     diagnostics.failed(error: URLError(.secureConnectionFailed), requests: [], retryDelay: 2)
     clock.advance(.seconds(120), awake: .seconds(120))
@@ -201,8 +201,8 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     let events = try collector.events()
     XCTAssertEqual(events.filter { $0["level"].string == "error" }.count, 1)
     let failure = try XCTUnwrap(events.first { $0["level"].string == "error" })
-    XCTAssertEqual(failure["contexts"]["heartbeat"]["failedAttempts"].number, 3)
-    XCTAssertEqual(failure["tags"]["heartbeatReachedServer"].string, "true")
+    XCTAssertEqual(failure["contexts"]["hostRequest"]["failedAttempts"].number, 3)
+    XCTAssertEqual(failure["tags"]["hostRequestReachedServer"].string, "true")
   }
 
   func testTransientHTTPFailuresAreInfoAndUnexpectedResponsesEscalateImmediately() async throws {
@@ -220,12 +220,12 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     let events = try collector.events()
     XCTAssertEqual(events.count, 3)
     let first = try XCTUnwrap(events.first {
-      $0["tags"]["heartbeatOutcome"].string == "failed" && $0["level"].string == "info"
+      $0["tags"]["hostRequestOutcome"].string == "failed" && $0["level"].string == "info"
     })
     XCTAssertEqual(
-      first["contexts"]["heartbeat"]["firstFailure"]["requests"].array?.last?["status"].number, 500)
+      first["contexts"]["hostRequest"]["firstFailure"]["requests"].array?.last?["status"].number, 500)
     let failure = try XCTUnwrap(events.first { $0["level"].string == "error" })
-    let recent = failure["contexts"]["heartbeat"]["recentFailures"].array
+    let recent = failure["contexts"]["hostRequest"]["recentFailures"].array
     XCTAssertEqual(recent?.last?["requests"].array?.last?["status"].number, 400)
     XCTAssertFalse(failure.formatted.contains("private-response"))
   }
@@ -241,14 +241,14 @@ final class HostRequestDiagnosticsTests: XCTestCase {
     await fulfillment(of: [collector.expectation(eventCount: 2)], timeout: 5)
     let events = try collector.events()
     XCTAssertEqual(events.count, 2)
-    let failure = try XCTUnwrap(events.first { $0["tags"]["heartbeatOutcome"].string == "failed" })
+    let failure = try XCTUnwrap(events.first { $0["tags"]["hostRequestOutcome"].string == "failed" })
     XCTAssertEqual(failure["level"].string, "error")
     XCTAssertFalse(failure.formatted.contains("private-decoder-error"))
   }
   func testStateDiagnosticsPreserveTheActualRouteAndCorrelateRecovery() async throws {
     let collector = try SentryHTTPCollector()
     addTeardownBlock { try await collector.close() }
-    var diagnostics = HostRequestDiagnostics(request: .state)
+    var diagnostics = HostRequestDiagnostics()
     diagnostics.failed(error: URLError(.networkConnectionLost), requests: [], retryDelay: 2)
     diagnostics.finish(outcome: .recovered)
     await fulfillment(of: [collector.expectation(eventCount: 2)], timeout: 5)

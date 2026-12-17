@@ -8,8 +8,13 @@ export interface StorageUploadContext {
 /** Safe observations only: never retain a URL, filename, body or request headers. */
 export interface StorageUploadObservation extends StorageUploadContext {
   readonly attempt: number;
-  readonly request_event: "error" | "timeout";
-  readonly target_origin: string;
+  readonly request_event: "load" | "error" | "timeout";
+  readonly target_origin: "cloudflare_r2" | "other";
+  readonly target_protocol: "https" | "http";
+  readonly network_observation:
+    "http_response" | "timeout" | "browser_offline" | "no_readable_response";
+  /** XHR upload load is a client-side milestone, not a storage acknowledgement. */
+  readonly upload_completed: boolean;
   readonly response_status: number;
   readonly ready_state: number;
   /** Browser-reported bytes do not establish that storage received the part. */
@@ -23,7 +28,11 @@ export interface StorageUploadObservation extends StorageUploadContext {
 
 export class StorageUploadError extends TypeError {
   constructor(readonly diagnostics: StorageUploadObservation) {
-    // Preserve the existing error type and message for callers and Sentry.
-    super("Storage upload failed");
+    // Preserve the existing messages for callers and Sentry.
+    super(
+      diagnostics.request_event === "load"
+        ? `storage returned ${String(diagnostics.response_status)}`
+        : "Storage upload failed",
+    );
   }
 }

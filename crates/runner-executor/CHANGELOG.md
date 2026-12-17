@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.35.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.7...runner-executor-v0.35.8) (2026-12-17)
+
+## [0.35.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.6...runner-executor-v0.35.7) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+## [0.35.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.5...runner-executor-v0.35.6) (2026-12-16)
+
+
+### Refactoring
+
+* **runner:** remove sandbox usage probes and ephemeral task runtime ([#57019](https://github.com/okou-ai/okou/issues/57019)) ([f0d8a13](https://github.com/okou-ai/okou/commit/f0d8a13b8266be7dc9bc756a59d0b67435057026))
+
+## [0.35.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.4...runner-executor-v0.35.5) (2026-12-16)
+
+## [0.35.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.3...runner-executor-v0.35.4) (2026-12-16)
+
+## [0.35.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.2...runner-executor-v0.35.3) (2026-12-16)
+
+
+### Refactoring
+
+* share member memory and let each agent continue its latest session ([#56988](https://github.com/okou-ai/okou/issues/56988)) ([cd11eb8](https://github.com/okou-ai/okou/commit/cd11eb83e464394dae23d49699a0dcdd5fb03b46))
+
 ## [0.35.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.1...runner-executor-v0.35.2) (2026-12-16)
 
 ## [0.35.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.0...runner-executor-v0.35.1) (2026-12-16)

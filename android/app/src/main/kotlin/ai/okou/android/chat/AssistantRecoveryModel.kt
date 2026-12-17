@@ -20,8 +20,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -36,6 +36,7 @@ data class FailureRecoveryData(
     val billing: RecoveryBilling? = null,
     val resetTimes: List<String> = emptyList(),
     val hasEligibleReplacement: Boolean = false,
+    val hasQueuedMessage: Boolean = false,
 ) {
     val canSend: Boolean
         get() =
@@ -59,6 +60,9 @@ data class FailureRecoveryState(
 
 class RecoveryUnavailable : Exception("The original recovery context is no longer eligible")
 
+internal class RecoverySupersededByNewerMessage :
+    Exception("A newer message already supersedes recovery continuation")
+
 /** Owns replaceable failure reads only. The shared composer owns every business mutation. */
 class AssistantRecoveryModel(
     internal val service: AssistantRecoveryService,
@@ -72,8 +76,13 @@ class AssistantRecoveryModel(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(FailureRecoveryState())
     val uiState = mutable.asStateFlow()
-    private val conversationVisible = MutableStateFlow(true)
     private val sync = ConversationHistorySync(history.service, dispatcher)
+    private var foreground = (retryWhenActive as? StateFlow<Boolean>)?.value ?: true
+    private var visible = true
+    private val active: Boolean
+        get() = foreground && visible
+
+    private var wasActive = active
     private var job: Job? = null
     private var revision = 0L
     private var readTicket = 0L
@@ -85,34 +94,51 @@ class AssistantRecoveryModel(
 
     init {
         viewModelScope.launch {
+            retryWhenActive.distinctUntilChanged().collect { nextForeground ->
+                foreground = nextForeground
+                updateActivity()
+            }
+        }
+        viewModelScope.launch {
             history.uiState.collect {
                 val selected = selection()
                 if (mutable.value.selection != selected) refresh()
             }
         }
-        viewModelScope.launch {
-            var wasActive: Boolean? = null
-            combine(retryWhenActive, conversationVisible) { foreground, visible ->
-                    foreground && visible
-                }
-                .distinctUntilChanged()
-                .collect { active ->
-                    if (active) {
-                        val state = mutable.value
-                        when {
-                            state.phase == ChatReadPhase.Failed -> refresh()
-                            wasActive == false &&
-                                state.phase == ChatReadPhase.Ready &&
-                                state.data?.hasRefreshableDetails() == true -> refreshInPlace()
-                        }
-                    }
-                    wasActive = active
-                }
-        }
     }
 
     fun showConversation(visible: Boolean) {
-        conversationVisible.value = visible
+        this.visible = visible
+        updateActivity()
+    }
+
+    private fun updateActivity() {
+        val current = active
+        if (current == wasActive) return
+        wasActive = current
+        if (!current) {
+            cancelRead()
+            return
+        }
+        val state = mutable.value
+        val selected = selection()
+        when {
+            state.selection != selected -> refresh()
+            state.phase == ChatReadPhase.Failed -> refresh()
+            state.phase == ChatReadPhase.Loading &&
+                state.data == null &&
+                job?.isActive != true &&
+                selected != null ->
+                launchRead(selected, revision, ++readTicket, reportFailureState = true)
+            state.phase == ChatReadPhase.Ready && state.data?.hasRefreshableDetails() == true ->
+                refreshInPlace()
+        }
+    }
+
+    private fun cancelRead() {
+        readTicket++
+        job?.cancel()
+        job = null
     }
 
     fun selection(): RecoverySelection? {
@@ -136,6 +162,7 @@ class AssistantRecoveryModel(
         val generation = ++revision
         val ticket = ++readTicket
         job?.cancel()
+        job = null
         // Older turns lack a captured model. Record the first observation before
         // any reads so a concurrent confirmed model change cannot replace it.
         if (
@@ -147,12 +174,12 @@ class AssistantRecoveryModel(
                 selected,
                 if (selected == null) ChatReadPhase.Idle else ChatReadPhase.Loading,
             )
-        if (selected == null) return
+        if (selected == null || !active) return
         launchRead(selected, generation, ticket, reportFailureState = true)
     }
 
     private fun refreshInPlace() {
-        if (closed || !authorized()) return
+        if (closed || !authorized() || !active) return
         val current = mutable.value
         val selected = selection() ?: return
         if (
@@ -164,6 +191,7 @@ class AssistantRecoveryModel(
         val generation = revision
         val ticket = ++readTicket
         job?.cancel()
+        job = null
         launchRead(selected, generation, ticket, reportFailureState = false)
     }
 
@@ -181,6 +209,7 @@ class AssistantRecoveryModel(
                     ChatDependencyRetry().read(
                         isCurrent = {
                             !closed &&
+                                active &&
                                 authorized() &&
                                 ticket == readTicket &&
                                 generation == revision
@@ -223,6 +252,13 @@ class AssistantRecoveryModel(
             throw RecoveryUnavailable()
     }
 
+    internal suspend fun hasNewerMessage(selected: RecoverySelection): Boolean {
+        val checkpoint = history.checkpoint(selected.threadId) ?: return false
+        return withContext(dispatcher) {
+            hasNewerMessageAfterFailure(checkpoint, failureId = selected.failureId)
+        }
+    }
+
     internal suspend fun validate(
         selected: RecoverySelection,
         generation: Long = revision,
@@ -240,18 +276,30 @@ class AssistantRecoveryModel(
             }
         }
 
+    private data class FailureSnapshot(
+        val failure: AssistantFailure,
+        val initial: FailureClassification,
+        val capturedModel: HistoryModelSelection?,
+        val hasQueuedMessage: Boolean,
+    )
+
     private suspend fun resources(
         selected: RecoverySelection,
         checkpoint: HistoryCheckpoint,
         generation: Long,
     ): FailureRecoveryData {
-        val (failure, initial, capturedModel) =
+        val (failure, initial, capturedModel, hasQueuedMessage) =
             withContext(dispatcher) {
                 val transcript = projectHistory(checkpoint)
                 val failure =
                     latestAssistantFailure(checkpoint, transcript)?.takeIf {
                         it.id == selected.failureId
-                    } ?: throw RecoveryUnavailable()
+                    }
+                        ?: throw if (
+                            hasNewerMessageAfterFailure(checkpoint, transcript, selected.failureId)
+                        )
+                            RecoverySupersededByNewerMessage()
+                        else RecoveryUnavailable()
                 val classification = classifyFailure(failure, null)
                 val captured =
                     if (classification.kind == FailureKind.Unavailable) {
@@ -263,7 +311,12 @@ class AssistantRecoveryModel(
                                 ?.runModel
                         }
                     } else null
-                Triple(failure, classification, captured)
+                FailureSnapshot(
+                    failure,
+                    classification,
+                    captured,
+                    transcript.messages.any { it.queued },
+                )
             }
         requireCurrent(selected, generation)
         if (initial.kind == FailureKind.Billing)
@@ -272,14 +325,25 @@ class AssistantRecoveryModel(
                 failure,
                 initial,
                 billing = service.recoveryBilling(),
+                hasQueuedMessage = hasQueuedMessage,
             )
         if (!initial.canContinue && initial.kind != FailureKind.Unknown)
-            return FailureRecoveryData(selected, failure, initial)
+            return FailureRecoveryData(
+                selected,
+                failure,
+                initial,
+                hasQueuedMessage = hasQueuedMessage,
+            )
         if (
             initial.kind == FailureKind.Unknown &&
                 (failure is AssistantFailure.Run || selected.model == null)
         )
-            return FailureRecoveryData(selected, failure, initial)
+            return FailureRecoveryData(
+                selected,
+                failure,
+                initial,
+                hasQueuedMessage = hasQueuedMessage,
+            )
         val userModels = service.userModels()
         requireCurrent(selected, generation)
         val route =
@@ -367,6 +431,7 @@ class AssistantRecoveryModel(
             account,
             resetTimes = times,
             hasEligibleReplacement = hasEligibleReplacement,
+            hasQueuedMessage = hasQueuedMessage,
         )
     }
 

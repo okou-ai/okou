@@ -89,8 +89,8 @@ export const builtinTemplatesResponseSchema = object({
   presentations: array(builtinPresentationTemplateItemSchema),
   documents: array(builtinDocumentTemplateItemSchema),
   illustrations: array(builtinIllustrationTemplateItemSchema),
-  // Older pickers render every illustration without a category switch.
-  posters: array(builtinIllustrationTemplateItemSchema).optional(),
+  posters: array(builtinIllustrationTemplateItemSchema),
+  technicalImages: array(builtinIllustrationTemplateItemSchema),
   websites: array(builtinWebsiteTemplateItemSchema),
   workflows: array(builtinWorkflowTemplateItemSchema),
 });

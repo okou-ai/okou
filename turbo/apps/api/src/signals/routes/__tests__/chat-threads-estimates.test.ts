@@ -274,10 +274,10 @@ describe("chat thread run estimates", () => {
   );
 
   it(
-    "chat-threads-estimates-002 records nothing while the switch is off",
+    "chat-threads-estimates-002 hides a background estimate until its owner enables display",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      const prompts = mockClassifier({ kind: "document" });
+      mockClassifier({ kind: "document" });
       const actor = await autoActor();
 
       const run = await fixture.sendChatRun(actor, {
@@ -285,12 +285,22 @@ describe("chat thread run estimates", () => {
         model: null,
       });
 
-      expect(prompts).toStrictEqual([]);
-      const read = await accept(
+      const hidden = await accept(
         readEstimates(actor, run.threadId, [run.runId]),
         [200],
       );
-      expect(read.body).toStrictEqual({ runs: [] });
+      expect(hidden.body).toStrictEqual({ runs: [] });
+      const outsider = fixture.bdd.user({ orgId: actor.orgId });
+      await accept(readEstimates(outsider, run.threadId, [run.runId]), [404]);
+
+      await enableEstimates(actor);
+      const visible = await accept(
+        readEstimates(actor, run.threadId, [run.runId]),
+        [200],
+      );
+      expect(visible.body.runs).toMatchObject([
+        { runId: run.runId, estimatedSeconds: 300, estimatedCredits: 100 },
+      ]);
     },
   );
 
@@ -318,7 +328,6 @@ describe("chat thread run estimates", () => {
   ])(
     "chat-threads-estimates-006 separates the cancelled image request from the current request: $followUp",
     async ({ followUp, classification, expected }) => {
-      const prompts = mockClassifier(classification);
       const actor = await autoActor();
       const original = await fixture.sendChatRun(actor, {
         model: null,
@@ -335,6 +344,7 @@ describe("chat thread run estimates", () => {
       await fixture.cancelChatRun(actor, original.runId, sandboxHeaders);
 
       // The interrupted run need not have had an estimate of its own.
+      const prompts = mockClassifier(classification);
       await enableEstimates(actor);
       const next = await fixture.sendChatRun(actor, {
         threadId: original.threadId,
@@ -356,7 +366,6 @@ describe("chat thread run estimates", () => {
   );
 
   it("chat-threads-estimates-007 keeps the latest changes ahead of long history and excludes assistant replies", async () => {
-    const prompts = mockClassifier({ kind: "presentation", slidesMin: 15 });
     const actor = await autoActor();
     const brief = "Make a 10-slide deck about " + "solar energy ".repeat(400);
     const first = await fixture.sendChatRun(actor, {
@@ -390,6 +399,7 @@ describe("chat thread run estimates", () => {
       prompt: revision,
     });
     await fixture.cancelAndCompleteChatRun(actor, second.runId);
+    const prompts = mockClassifier({ kind: "presentation", slidesMin: 15 });
     await enableEstimates(actor);
     const currentRequest = "Try again";
     const next = await fixture.sendChatRun(actor, {

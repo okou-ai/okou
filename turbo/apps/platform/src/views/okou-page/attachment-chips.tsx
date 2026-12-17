@@ -1,3 +1,4 @@
+import { useAttachmentLink } from "./attachment-link.ts";
 import { AttachmentDownloadProgress } from "./attachment-download-progress.tsx";
 import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-body-blocks.ts";
 import { attachmentOpenLabel } from "./attachment-preview.tsx";
@@ -671,20 +672,35 @@ export function FileAttachmentChip({
       pageSignal,
     );
   }
-  return (
-    <button
-      type="button"
-      onClick={activate}
-      aria-label={label}
-      className={`${FILE_CHIP_CLASSES} hover:bg-state-hover`}
+  const link = useAttachmentLink(
+    canPreview ? null : { filename, url, contentType },
+  );
+  const props = {
+    "aria-label": label,
+    className: `${FILE_CHIP_CLASSES} hover:bg-state-hover`,
+  };
+  const body = (
+    <FileChipBody
+      filename={filename}
+      contentType={
+        isDocument ? contentTypeForBodyPreviewKind(kind) : contentType
+      }
+      testId="attachment-chip-file-icon"
+    />
+  );
+  return link ? (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={link.onClick}
+      {...props}
     >
-      <FileChipBody
-        filename={filename}
-        contentType={
-          isDocument ? contentTypeForBodyPreviewKind(kind) : contentType
-        }
-        testId="attachment-chip-file-icon"
-      />
+      {body}
+    </a>
+  ) : (
+    <button type="button" onClick={activate} {...props}>
+      {body}
     </button>
   );
 }

@@ -2,11 +2,11 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
-import ai.okou.android.R
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.UserPreferences
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.testPreferences
 import androidx.compose.ui.input.key.Key
@@ -130,7 +130,7 @@ class ModelUsageUiTest {
         openUsageDuringTimezoneSave { throw ApiFailure.Http(400, "BAD_REQUEST", null, null) }
 
         compose.waitUntilExactlyOneExists(
-            hasText(app.getString(R.string.settings_timezone_save_failed)),
+            hasText(app.getString(SettingsR.string.settings_timezone_save_failed)),
             10_000,
         )
         compose.onNodeWithText("170K").assertIsDisplayed()
@@ -153,7 +153,7 @@ class ModelUsageUiTest {
 
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntilExactlyOneExists(
-            hasText(app.getString(R.string.settings_timezone_schedule_update_failed)),
+            hasText(app.getString(SettingsR.string.settings_timezone_schedule_update_failed)),
             10_000,
         )
     }
@@ -175,7 +175,7 @@ class ModelUsageUiTest {
                 val losAngeles = hasText("Los Angeles", substring = true)
                 compose.onNode(losAngeles and isSelectable()).performClick()
                 compose.onNode(row and losAngeles).assertIsDisplayed()
-                compose.waitUntil(10_000) { started.isCompleted }
+                compose.waitUntil(10_000) { compose.runOnIdle { started.isCompleted } }
             }
             assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
         } finally {

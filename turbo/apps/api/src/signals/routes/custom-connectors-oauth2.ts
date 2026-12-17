@@ -1,3 +1,4 @@
+import { publishCustomConnectorChanged } from "../services/connector-client-invalidation.service";
 import {
   nativeConnectorCallbackResponse,
   nativeConnectorReturn,
@@ -258,6 +259,9 @@ const persistCustomConnectorOAuth2Connection$ = command(
       args,
       signal,
     );
+    if (result.kind === "stored") {
+      await publishCustomConnectorChanged(args.userId, args.connectorId);
+    }
     await set(publishBestEffortConnectorRuntimeWakeups$, {
       scope: { orgId: args.orgId, userId: args.userId },
       targets: [{ kind: "custom", customConnectorId: args.connectorId }],
@@ -659,7 +663,7 @@ export const customConnectorOAuth2Routes: readonly RouteEntry[] = [
     handler: authRoute(
       {
         requireOrganization: true,
-        reverify: true,
+        reverify: "connectorAuthorization",
         missingOrganizationStatus: 401,
         requiredCapability: "connector:write",
       },

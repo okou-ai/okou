@@ -1,9 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.openWebLink
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -61,7 +60,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             entry.busy -> ActionStatusNote(R.string.conversation_action_checking)
             entry.failed && request is ConversationHandoff.Plan ->
                 ActionStatusNote(R.string.handoff_plan_check_failed)
-            (entry.failed && !entry.isSettled) || canOpenProviderWithoutStatus ->
+            (entry.failed && status == null && !entry.isSettled) || canOpenProviderWithoutStatus ->
                 ActionStatusNote(R.string.handoff_wallet_check_failed)
             settledFollowup != null -> followupStatusCopy(settledFollowup)
             showFollowupFailed ->
@@ -115,7 +114,8 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             }
         if (buttonLabel != null) {
             ConversationActionButtons {
-                Button(
+                OkouActionButton(
+                    label = stringResource(buttonLabel),
                     onClick = {
                         if (
                             status == HandoffStatus.Authorized &&
@@ -127,9 +127,8 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                         }
                     },
                     enabled = !entry.busy,
-                ) {
-                    Text(stringResource(buttonLabel))
-                }
+                    retainDisabledFocus = entry.followup == FollowupState.Sending,
+                )
             }
         }
     }

@@ -13,10 +13,6 @@ import ai.okou.android.api.generated.ChatMessageSearchResponseResultsItemMatched
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
-import ai.okou.android.api.generated.DefaultModelPreference
-import ai.okou.android.api.generated.EmailSubscription
-import ai.okou.android.api.generated.EmailSubscriptionUpdate
-import ai.okou.android.api.generated.EnabledFeatureSwitches
 import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
 import ai.okou.android.api.generated.FollowupSuggestionStatus
 import ai.okou.android.api.generated.InitializePreferencesRequest
@@ -42,13 +38,13 @@ import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.UpdateWorkflowRequest
-import ai.okou.android.api.generated.UsageSubscriptionTokens
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.uploadChatAttachment
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.chat.AblyRealtimeConnection
 import ai.okou.android.chat.AssistantRecoveryService
+import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
@@ -75,6 +71,7 @@ import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.chat.VoiceService
 import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.asConfirmedProject
@@ -84,16 +81,17 @@ import ai.okou.android.chat.saveComposerDraft
 import ai.okou.android.chat.workspaceSearchMarkdownExcerpt
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.instructions.PersonalInstructionsService
+import ai.okou.android.preferences.MemberPreferencesService
 import ai.okou.android.settings.BuiltInToolsService
 import ai.okou.android.settings.CanonicalBuiltInToolsService
 import ai.okou.android.settings.ProactivePreferencesService
+import ai.okou.android.settings.WorkspaceSettingsService
 import ai.okou.android.workflows.WorkflowService
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
-import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -119,6 +117,8 @@ interface WorkspaceSession :
     Closeable,
     ChatListService,
     PersonalInstructionsService,
+    MemberPreferencesService,
+    WorkspaceSettingsService,
     ChatComposerService,
     RealtimeService,
     RunControlService,
@@ -155,46 +155,10 @@ interface WorkspaceSession :
     val workflowService: WorkflowService?
         get() = null
 
-    val proactivePreferences: ProactivePreferencesService?
-        get() = null
-
-    val builtInTools: BuiltInToolsService?
-        get() = null
-
     val remoteDevices: RemoteDeviceActionService?
         get() = null
 
-    suspend fun usagePackCredits(): ai.okou.android.api.generated.UsagePackCredits
-
-    suspend fun subscriptionTokenUsage(query: SubscriptionTokenUsageQuery): UsageSubscriptionTokens
-
-    suspend fun activateModelAccount(
-        accountId: String,
-    ): ai.okou.android.api.generated.ActivatedModelAccount
-
     suspend fun organization(): Organization
-
-    suspend fun preferences(): UserPreferences
-
-    suspend fun updateDefaultModelPreference(
-        update: UpdateDefaultModelPreference,
-    ): DefaultModelPreference
-
-    suspend fun emailSubscription(): EmailSubscription
-
-    suspend fun updateEmailSubscription(subscribed: Boolean): EmailSubscriptionUpdate
-
-    suspend fun featureSwitches(): EnabledFeatureSwitches
-
-    suspend fun labFeatureSwitches(): ai.okou.android.api.generated.LabFeatureSwitches
-
-    suspend fun updateFeatureSwitches(
-        switches: Map<String, Boolean>,
-    ): ai.okou.android.api.generated.FeatureSwitches
-
-    suspend fun resetFeatureSwitches(): ai.okou.android.api.generated.DeletedFeatureSwitches
-
-    suspend fun updatePreferences(update: UpdatePreferencesRequest): UserPreferences
 
     /**
      * Safe to call on Main. Stop accepting work and initiate cancellation before returning.
@@ -284,6 +248,7 @@ class CanonicalWorkspaceSession(
     ) = api.approveRemoteDeviceService(deviceId, target, threadId)
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
+    override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)
     override val browserUserActions =
         ai.okou.android.chat.BrowserUserActionService(
             api,
@@ -450,7 +415,8 @@ class CanonicalWorkspaceSession(
                 attachment.filename,
                 attachment.contentType,
                 checkNotNull(attachment.size),
-                progress,
+                requirePrivateArtifact = attachment.voice,
+                progress = progress,
             )
         artifacts.cacheUploadedVisual(uploaded, file)
         return uploaded
@@ -739,30 +705,3 @@ private fun UserPreferences.initialized(): Boolean =
         locale != null &&
         // The canonical API validates IANA names. Older Android tzdata must not reject newer zones.
         !timezone.isNullOrBlank()
-
-/** Use the same device language match for initialization and the Settings preview. */
-internal fun initialLocale(locale: Locale): InitializePreferencesRequestLocale =
-    when (locale.language) {
-        "pt" -> InitializePreferencesRequestLocale.PT_BR
-        "ja" -> InitializePreferencesRequestLocale.JA_JP
-        "ko" -> InitializePreferencesRequestLocale.KO_KR
-        "id",
-        "in" -> InitializePreferencesRequestLocale.ID_ID
-        "de" -> InitializePreferencesRequestLocale.DE_DE
-        "es" -> InitializePreferencesRequestLocale.ES_ES
-        "it" -> InitializePreferencesRequestLocale.IT_IT
-        "fr" -> InitializePreferencesRequestLocale.FR_FR
-        "hi" -> InitializePreferencesRequestLocale.HI_IN
-        "zh" ->
-            if (
-                locale.script == "Hant" ||
-                    locale.script != "Hans" && locale.country in setOf("TW", "HK", "MO")
-            )
-                InitializePreferencesRequestLocale.ZH_HANT
-            else InitializePreferencesRequestLocale.ZH_HANS
-        else -> InitializePreferencesRequestLocale.EN_US
-    }
-
-internal fun initialTimezone(id: String = TimeZone.getDefault().id): String? = id.takeIf {
-    it in TimeZone.getAvailableIDs()
-}

@@ -540,11 +540,7 @@ async function setupTokenRunMember() {
         body: {
           runId: launched.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: `session-${launched.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],

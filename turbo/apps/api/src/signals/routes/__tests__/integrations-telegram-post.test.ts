@@ -731,8 +731,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
     async function completeRun(
       execution: RunnerExecutionInput,
       replyText?: string,
-      cliAgentSessionId = `bdd-cli-${execution.runId}`,
-    ): Promise<string> {
+    ): Promise<void> {
       const headers = { authorization: `Bearer ${execution.sandboxToken}` };
       if (replyText !== undefined) {
         await webhooksApi.requestAgentEvents(
@@ -750,20 +749,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
           [200],
         );
       }
-      const cliAgentType = execution.cliAgentType ?? "claude-code";
-      const sessionId =
-        cliAgentType === "pi"
-          ? threadIdFromExecution(execution)
-          : cliAgentSessionId;
       await webhooksApi.requestAgentComplete(
         {
           runId: execution.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType,
-            cliAgentSessionId: sessionId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
           ...(replyText === undefined ? {} : { lastEventSequence: 1 }),
         },
         headers,
@@ -771,7 +761,6 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       await flushWaitUntilForTest();
       activeRuns.delete(execution.runId);
-      return sessionId;
     }
 
     return {
@@ -800,10 +789,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const firstExecution = await envActor.nextExecution();
       const firstThreadId = threadIdFromExecution(firstExecution);
-      const firstSessionId = await envActor.completeRun(
-        firstExecution,
-        "Main DM answer",
-      );
+      await envActor.completeRun(firstExecution, "Main DM answer");
       expect(envActor.sent).toHaveLength(1);
       expect(envActor.sent[0]?.replyToMessageId).toBe(3501);
 
@@ -819,7 +805,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
 
       expect(envActor.sent).toHaveLength(2);
       expect(envActor.sent[1]?.replyToMessageId).toBe(3502);
-      expect(secondExecution.nativeContinuation.sessionId).toBe(firstSessionId);
+      expect(secondExecution.continueSession).toBeTruthy();
       expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
       const metadata = await chatApi.readThreadMetadata(
         envActor.actor,
@@ -1335,10 +1321,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const firstExecution = await envActor.nextExecution();
       const firstThreadId = threadIdFromExecution(firstExecution);
-      const firstSessionId = await envActor.completeRun(
-        firstExecution,
-        "First bot reply",
-      );
+      await envActor.completeRun(firstExecution, "First bot reply");
       expect(envActor.sent).toHaveLength(1);
 
       const replyUpdate = groupTelegramMessage({
@@ -1375,7 +1358,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       expect(secondRunContext).toContain("Message thread ID: 9201");
       expect(secondExecution.prompt).toContain("start canonical chain");
       expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
-      expect(secondExecution.nativeContinuation.sessionId).toBe(firstSessionId);
+      expect(secondExecution.continueSession).toBeTruthy();
 
       await envActor.completeRun(secondExecution, "Second bot reply");
       expect(envActor.sent).toHaveLength(2);

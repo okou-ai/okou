@@ -1,55 +1,63 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.ResetSubscriptionResult
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
-import ai.okou.android.chat.CodexResetModel.Entry
 import ai.okou.android.chat.CodexResetModel.Phase
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class CodexResetModelTest {
     @Test
-    fun keepsUncertainResetAndPrunesOffscreenReadWhenItSettles() = runTest {
+    fun keepsUncertainResetAndCancelsOffscreenReadImmediately() = runTest {
         val loading = ConversationWorkspaceRequest.Reset("visible-account", "visible-op")
-        MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(400))
-            val api =
-                ApiClient(
-                    server.url("/"),
-                    { "fixture-token" },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
-                )
-            api.use {
-                withModel(service = WorkspaceConversationActionService(api)) { model ->
-                    model.activate(loading)
-                    model.deactivate(loading)
-                    assertEquals(Phase.Reading, model.state.value[loading]?.phase)
-                    model.state.first { loading !in it }
-                    assertEquals(1, server.requestCount)
+        val readStarted = CompletableDeferred<Unit>()
+        val holdRead = CompletableDeferred<RecoverySubscriptionsSubscriptionsItem>()
+        var cancelled = false
+        val blockingService =
+            object : CodexResetService {
+                override suspend fun subscription(
+                    accountId: String,
+                ): RecoverySubscriptionsSubscriptionsItem {
+                    readStarted.complete(Unit)
+                    return try {
+                        holdRead.await()
+                    } finally {
+                        cancelled = true
+                    }
                 }
+
+                override suspend fun resetSubscription(
+                    accountId: String,
+                    idempotencyKey: String,
+                ): ResetSubscriptionResult = error("unused")
             }
+        withModel(service = blockingService) { model ->
+            model.activate(loading)
+            runCurrent()
+            readStarted.await()
+            assertEquals(Phase.Reading, model.state.value[loading]?.phase)
+            model.deactivate(loading)
+            runCurrent()
+            assertEquals(true, cancelled)
+            assertEquals(null, model.state.value[loading])
         }
 
         val uncertain = ConversationWorkspaceRequest.Reset("subscription", "operation")
@@ -87,44 +95,69 @@ internal class CodexResetModelTest {
     }
 
     @Test
-    fun observeIsolatesSiblingResetUpdates() = runTest {
-        val first = ConversationWorkspaceRequest.Reset("account-1", "op-1")
-        val second = ConversationWorkspaceRequest.Reset("account-2", "op-2")
+    fun cancelledReadFailureDoesNotClobberReactivatedRead() = runTest {
+        val request = ConversationWorkspaceRequest.Reset("cancel-account", "cancel-op")
+        var calls = 0
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val releaseSecond = CompletableDeferred<Unit>()
         val service =
             object : CodexResetService {
-                override suspend fun subscription(accountId: String) =
-                    RecoverySubscriptionsSubscriptionsItem(
-                        id = accountId,
-                        type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                        framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
-                        accountEmail = "$accountId@example.test",
-                        createdAt = "2026-12-07T00:00:00Z",
-                        updatedAt = "2026-12-07T00:00:00Z",
-                        needsReconnect = false,
-                        lastRefreshErrorCode = null,
-                        subscriptionResetSupported = true,
-                        subscriptionResetCredits = 1,
-                    )
+                override suspend fun subscription(
+                    accountId: String,
+                ): RecoverySubscriptionsSubscriptionsItem {
+                    if (++calls == 1) {
+                        firstStarted.complete(Unit)
+                        withContext(NonCancellable) {
+                            releaseFirst.await()
+                            throw ApiFailure.Http(400, null, null, null)
+                        }
+                    } else {
+                        secondStarted.complete(Unit)
+                        releaseSecond.await()
+                        return RecoverySubscriptionsSubscriptionsItem(
+                            id = accountId,
+                            type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
+                            framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                            accountEmail = "fresh@example.com",
+                            createdAt = "2026-12-07T00:00:00Z",
+                            updatedAt = "2026-12-07T00:00:00Z",
+                            needsReconnect = false,
+                            lastRefreshErrorCode = null,
+                            subscriptionResetSupported = true,
+                            subscriptionResetCredits = 1,
+                        )
+                    }
+                }
 
-                override suspend fun resetSubscription(accountId: String, idempotencyKey: String) =
-                    ResetSubscriptionResult(ResetSubscriptionResultOutcome.RESET)
+                override suspend fun resetSubscription(
+                    accountId: String,
+                    idempotencyKey: String,
+                ): ResetSubscriptionResult = error("unused")
             }
         withModel(service = service) { model ->
-            model.activate(first)
+            model.activate(request)
             runCurrent()
-            val emissions = mutableListOf<Entry>()
-            val job = launch { model.observe(first).collect { emissions += it } }
-            runCurrent()
-            assertEquals(1, emissions.size)
+            firstStarted.await()
 
-            model.activate(second)
+            model.deactivate(request)
             runCurrent()
-            val secondAccount = requireNotNull(model.state.value[second]?.account)
-            model.reset(second, secondAccount)
-            runCurrent()
+            assertEquals(null, model.state.value[request])
 
-            assertEquals(1, emissions.size)
-            job.cancel()
+            model.activate(request)
+            runCurrent()
+            secondStarted.await()
+            assertEquals(Phase.Reading, model.state.value[request]?.phase)
+
+            releaseFirst.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.Reading, model.state.value[request]?.phase)
+
+            releaseSecond.complete(Unit)
+            runCurrent()
+            assertEquals(Phase.Ready, model.state.value[request]?.phase)
+            assertEquals("fresh@example.com", model.state.value[request]?.account?.accountEmail)
         }
     }
 

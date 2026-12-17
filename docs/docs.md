@@ -184,9 +184,12 @@ owning surface.
 - [Runner host configuration](runner/runner-host-configuration.md): validated
   host-local capacity and configuration ownership. Local configuration and log
   checks live in [Runner operating instructions](../crates/runner/README.md).
-- [Home history restore telemetry](runner/home-history-restore-telemetry.md):
-  current-input reconciliation, consumption-time proof verification, fallback,
-  cancellation, and transfer measurement semantics.
+- [Home reuse and native session continuity](runner/home-history-restore-telemetry.md):
+  current-input reconciliation, session selection, cancellation, publication,
+  and timing semantics.
+- [Home cache format version upgrade SOP](runner/home-cache-format-version-upgrade.md):
+  change classification, on-demand in-Guest `formatVersion` upgrade contract,
+  security invariants, and two-release retirement gates.
 - [Guest memory policy](runner/runner-memory-policy.md): workload sharing and
   reclaim protection.
 - [Runner architectures](runner/runner-multi-architecture.md): artifact pairing,

@@ -797,18 +797,13 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CODEX_MODEL,
       });
       expect(first.execution.cliAgentType).toBe("codex");
-      const firstCodexSessionId = `codex-session-${first.runId}`;
       await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(first.execution.sandboxToken),
           body: {
             runId: first.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "codex",
-              cliAgentSessionId: firstCodexSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -828,12 +823,8 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CODEX_MODEL,
       });
       expect(sameModelContinuation.execution.cliAgentType).toBe("codex");
-      expect(sameModelContinuation.execution.nativeContinuation.sessionId).toBe(
-        firstCodexSessionId,
-      );
-      expect(
-        sameModelContinuation.execution.nativeContinuation.generationRunId,
-      ).toBe(first.runId);
+      expect(sameModelContinuation.execution.continueSession).toBeTruthy();
+
       expect(
         sameModelContinuation.execution.startupInputs.memory,
       ).toStrictEqual(first.execution.startupInputs.memory);
@@ -861,9 +852,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
       expect(claudeContinuation.execution.cliAgentType).toBe("claude-code");
-      expect(
-        claudeContinuation.execution.nativeContinuation.sessionId,
-      ).toBeNull();
+      expect(claudeContinuation.execution.continueSession).toBeFalsy();
     },
   );
 
@@ -1375,7 +1364,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         [200],
       );
 
-      const firstSessionId = `native-only-${first.runId}`;
       await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(first.execution.sandboxToken),
@@ -1383,9 +1371,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
             runId: first.runId,
             exitCode: 0,
             completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: firstSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
               storageOutputs: [
                 {
                   name: "memory",
@@ -1412,9 +1397,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continuation.execution.nativeContinuation.sessionId).toBe(
-        firstSessionId,
-      );
+      expect(continuation.execution.continueSession).toBeTruthy();
 
       const skillNames =
         continuation.execution.startupInputs.contentBundles.skills.map(
@@ -1678,11 +1661,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
           body: {
             runId: launched.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: sessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -1729,18 +1708,13 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         prompt: "First turn creating a resumable native session",
         model: CLAUDE_MODEL,
       });
-      const cliSessionId = `resumable-session-${first.runId}`;
       await accept(
         webhooksAgentCompleteApi.complete({
           headers: sandboxHeaders(first.execution.sandboxToken),
           body: {
             runId: first.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: cliSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -1753,12 +1727,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continued.execution.nativeContinuation.sessionId).toBe(
-        cliSessionId,
-      );
-      expect(continued.execution.nativeContinuation.generationRunId).toBe(
-        first.runId,
-      );
+      expect(continued.execution.continueSession).toBeTruthy();
 
       await accept(
         webhooksAgentCompleteApi.complete({
@@ -1766,11 +1735,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
           body: {
             runId: continued.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: cliSessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],

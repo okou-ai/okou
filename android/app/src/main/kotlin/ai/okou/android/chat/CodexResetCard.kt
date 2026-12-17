@@ -1,10 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.chat.CodexResetModel.Phase
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -40,22 +39,27 @@ internal fun CodexResetCard(
             busy = refreshing || entry.phase == Phase.Applying,
             enabled = canReset,
         )
+    val accountStatus = account?.let { item ->
+        val resetCredits = item.subscriptionResetCredits
+        when {
+            !item.isCodex -> R.string.conversation_reset_unsupported
+            item.needsReconnect -> R.string.conversation_reset_reconnect
+            item.subscriptionResetSupported != true -> R.string.conversation_reset_unsupported
+            resetCredits == null -> R.string.conversation_reset_credits_unknown
+            resetCredits <= 0 -> R.string.conversation_reset_no_credit
+            else -> null
+        }
+    }
     val status =
         when (entry.phase) {
-            Phase.Ready -> {
-                val resetCredits = account?.subscriptionResetCredits
-                when {
-                    account?.isCodex != true -> R.string.conversation_reset_unsupported
-                    account.needsReconnect -> R.string.conversation_reset_reconnect
-                    account.subscriptionResetSupported != true ->
-                        R.string.conversation_reset_unsupported
-                    resetCredits == null -> R.string.conversation_reset_credits_unknown
-                    resetCredits <= 0 -> R.string.conversation_reset_no_credit
-                    else -> null
-                }
-            }
-            Phase.ReadFailed -> R.string.recovery_read_failed
-            Phase.Applying -> R.string.recovery_checking_reset
+            Phase.Ready ->
+                accountStatus
+                    ?: if (account == null) R.string.conversation_reset_unsupported else null
+            Phase.Reading -> accountStatus
+            Phase.ReadFailed -> R.string.conversation_action_check_failed
+            Phase.Applying ->
+                if (entry.retryingApply) R.string.recovery_checking_reset
+                else R.string.conversation_reset_applying
             Phase.RetryApply -> R.string.recovery_reset_unknown
             Phase.ResetDone ->
                 when (entry.outcome) {
@@ -67,7 +71,7 @@ internal fun CodexResetCard(
                     ResetSubscriptionResultOutcome.NOCREDIT -> R.string.recovery_no_credit
                     null -> null
                 }
-            else -> null
+            Phase.Unavailable -> null
         }
     ConversationActionCard(
         R.string.conversation_reset_title,
@@ -90,6 +94,9 @@ internal fun CodexResetCard(
         }
         val action =
             when {
+                entry.phase == Phase.Applying ->
+                    if (entry.retryingApply) R.string.recovery_reset_retry
+                    else R.string.recovery_reset_title
                 canReset ||
                     (refreshing || entry.phase == Phase.ReadFailed) &&
                         account?.canReset() == true -> R.string.recovery_reset_title
@@ -98,7 +105,8 @@ internal fun CodexResetCard(
             }
         if (action != null) {
             ConversationActionButtons {
-                Button(
+                OkouActionButton(
+                    label = stringResource(action),
                     onClick = {
                         if (entry.phase == Phase.RetryApply) model.retryReset(request)
                         else if (canReset)
@@ -106,9 +114,8 @@ internal fun CodexResetCard(
                     },
                     modifier = Modifier.focusRequester(focus.requester),
                     enabled = canReset || entry.phase == Phase.RetryApply,
-                ) {
-                    Text(stringResource(action))
-                }
+                    retainDisabledFocus = entry.phase == Phase.Applying,
+                )
             }
         }
     }

@@ -20,6 +20,8 @@ pub(super) struct PublicationProgress {
     copy_target: Option<StagingFile>,
     previous: Option<HomeCacheMetadata>,
     metadata: Option<HomeCacheMetadata>,
+    metadata_bytes: Option<Vec<u8>>,
+    allocated_bytes: Option<u64>,
     metadata_pin: Option<StagingFile>,
     committed: bool,
 }
@@ -46,15 +48,11 @@ struct PublicationRequest {
     run_id: RunId,
     cache_key: String,
     profile_name: String,
-    rootfs_hash: String,
     reuse_key: String,
-    working_dir: String,
     active_image: PathBuf,
     image_size_bytes: u64,
-    terminal_status: HomeCacheTerminalStatus,
     completed_at: String,
     storage_fingerprints: StorageFingerprints,
-    history_proof: Option<HomeCacheHistoryProofBinding>,
 }
 
 impl PublicationRequest {
@@ -63,15 +61,11 @@ impl PublicationRequest {
             run_id: self.run_id,
             cache_key: &self.cache_key,
             profile_name: &self.profile_name,
-            rootfs_hash: &self.rootfs_hash,
             reuse_key: &self.reuse_key,
-            working_dir: &self.working_dir,
             active_image: &self.active_image,
             image_size_bytes: self.image_size_bytes,
-            terminal_status: self.terminal_status,
             completed_at: &self.completed_at,
             storage_fingerprints: &self.storage_fingerprints,
-            history_proof: self.history_proof.as_ref(),
         }
     }
 }
@@ -110,15 +104,11 @@ impl HomeImagePromotionContext {
             run_id: self.run_id,
             cache_key: self.cache_key.clone(),
             profile_name: self.profile_name.clone(),
-            rootfs_hash: self.rootfs_hash.clone(),
             reuse_key: self.reuse_key.clone(),
-            working_dir: self.working_dir.clone(),
             active_image: self.active_image.clone(),
             image_size_bytes: self.image_size_bytes,
-            terminal_status: self.terminal_status,
             completed_at: self.completed_at.clone(),
             storage_fingerprints: self.storage_fingerprints.clone(),
-            history_proof: self.history_proof.clone(),
         };
         let cache = self.cache.clone();
         // The accepted task can outlive its caller. Mark it before spawning
@@ -212,13 +202,7 @@ impl HomeImageCache {
         let candidate = paths
             .image(&generation)
             .ok_or_else(|| LifecycleError::Internal("invalid publication generation".into()))?;
-        if let Some(binding) = input.history_proof {
-            super::super::metadata::validate_history_binding(binding, &generation)?;
-        }
-        if input.rootfs_hash.is_empty()
-            || input.image_size_bytes == 0
-            || !input.image_size_bytes.is_multiple_of(1024 * 1024)
-        {
+        if input.image_size_bytes == 0 || !input.image_size_bytes.is_multiple_of(1024 * 1024) {
             self.observe_publication(
                 &input,
                 HomeObservationOutcome::Skipped,
@@ -233,7 +217,6 @@ impl HomeImageCache {
                 &paths.metadata(),
                 input.profile_name,
                 input.reuse_key,
-                input.working_dir,
                 input.image_size_bytes,
             )
             .await
@@ -404,12 +387,17 @@ impl HomeImageCache {
                     input.cache_key,
                     HomePhase::DurableCommit,
                 );
-                let expected = progress
-                    .metadata
-                    .as_ref()
+                let expected_bytes = progress
+                    .metadata_bytes
+                    .as_deref()
                     .ok_or_else(|| LifecycleError::Internal("unowned publication commit".into()))?;
-                let stored = self.read_metadata_file(&paths.metadata()).await?;
-                if &stored != expected {
+                let stored_bytes = runner_host::state_file::read_to_bytes_required(
+                    &paths.metadata(),
+                    runner_host::state_file::HOME_METADATA_MAX_BYTES,
+                    runner_host::state_file::OwnerCheck::None,
+                )
+                .await?;
+                if stored_bytes != expected_bytes {
                     return Err(LifecycleError::Internal(
                         "uncertain publication commit changed".into(),
                     ));
@@ -559,34 +547,34 @@ impl HomeImageCache {
                     );
                     return Ok(HomeImagePromotionOutcome::SkippedUnpublished);
                 }
+                progress
+                    .allocated_bytes
+                    .get_or_insert_with(|| allocated_bytes(&observed));
                 let metadata = progress.metadata.get_or_insert_with(|| HomeCacheMetadata {
                     format_version: CACHE_FORMAT_VERSION,
                     cache_scope: self.inner.cache_scope.clone(),
                     profile_name: input.profile_name.to_owned(),
-                    rootfs_hash: input.rootfs_hash.to_owned(),
                     reuse_key: input.reuse_key.to_owned(),
-                    working_dir: input.working_dir.to_owned(),
-                    fingerprint_scope: "/home/user".to_owned(),
                     image_generation: generation.clone(),
-                    history_proof: input.history_proof.cloned(),
                     last_completed_at: input.completed_at.to_owned(),
-                    last_used_at: local_timestamp(),
-                    last_terminal_status: input.terminal_status,
-                    home_trust: HomeTrust::Clean,
-                    logical_image_size_bytes: input.image_size_bytes,
-                    allocated_bytes: allocated_bytes(&observed),
                     current_image: image.pin.identity(),
-                    drive_layout: HOME_DRIVE_LAYOUT.to_owned(),
                     storage_fingerprints: filter_storage_fingerprints_for_home(
                         input.storage_fingerprints,
                     ),
-                    state: HomeCacheEntryState::Current,
                 });
+                let metadata_bytes = match &progress.metadata_bytes {
+                    Some(bytes) => bytes.as_slice(),
+                    None => {
+                        let bytes = Self::serialize_metadata(metadata)?;
+                        progress.metadata_bytes.insert(bytes).as_slice()
+                    }
+                };
                 image.pin.validate_path(&candidate)?;
-                self.write_metadata_with_progress(
+                self.write_metadata_bytes_with_progress(
                     input.cache_key,
                     input.run_id,
-                    metadata.clone(),
+                    metadata,
+                    metadata_bytes,
                     &mut progress.metadata_pin,
                 )
                 .await?;
@@ -609,10 +597,7 @@ impl HomeImageCache {
                 HomeObservationOutcome::Published,
                 "synced_commit",
                 Some(&generation),
-                progress
-                    .metadata
-                    .as_ref()
-                    .map(|metadata| metadata.allocated_bytes),
+                progress.allocated_bytes,
             );
             return Ok(HomeImagePromotionOutcome::Promoted);
         }
@@ -647,7 +632,7 @@ impl HomeImageCache {
         if let Some(previous) = &progress.previous
             && let Some(old) = paths.image(&previous.image_generation)
             && old != candidate
-            && let Ok(pin) = PinnedImage::open(&old, previous.logical_image_size_bytes)
+            && let Ok(pin) = PinnedImage::open(&old, previous.current_image.len)
             && pin.identity() == previous.current_image
             && pin.validate_path(&old).is_ok()
         {

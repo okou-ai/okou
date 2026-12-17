@@ -1,6 +1,3 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -141,7 +138,6 @@ const JIRA_TARGET = Object.freeze({
 const app = setupApp({
   context,
   routes: [
-    ...featureSwitchesRoutes,
     ...chatEventsRoutes,
     ...chatConnectorAccessRoutes,
     ...connectorAccountRoutes,
@@ -619,18 +615,14 @@ function prepareRunEnvironment(
     }
   }
 
-  async function completeRunOk(started: StartedRun, sessionId: string) {
+  async function completeRunOk(started: StartedRun) {
     await accept(
       agentCompleteApi.complete({
         headers: bearerHeaders(started.execution.sandboxToken),
         body: {
           runId: started.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: sessionId,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
       }),
       [200],
@@ -1119,11 +1111,10 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       ]);
 
       for (const synced of [syncMoved, syncUnexpectedVars]) {
-        expectCustomSyncAvailable(
-          synced.body.results,
-          mcpConn.body.connectionId,
-          `https://${mcpHost}/v2/mcp`,
-        );
+        expect(synced.body.results[0]).toMatchObject({
+          state: "absent",
+          reason: "connector-unavailable",
+        });
       }
 
       await accept(
@@ -1944,11 +1935,11 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
           headers: bearerHeaders(started.execution.firewallToken),
           body: customAuthBody,
         }),
-        [200],
+        [424],
       );
-      expect(authAfterFailedWakeup.body.headers).toStrictEqual({
-        Authorization: "Bearer custom-secret-value",
-      });
+      expect(authAfterFailedWakeup.body.error.code).toBe(
+        "CONNECTOR_NOT_CONFIGURED",
+      );
 
       // Replace auth fields (removing `secret`) -> 424 CONNECTOR_NOT_CONFIGURED.
       await accept(
@@ -2383,15 +2374,6 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         [200],
       );
 
-      await accept(
-        app(featureSwitchesContract).update({
-          headers,
-          body: {
-            switches: { [FeatureSwitchKey.CustomConnectorSharing]: true },
-          },
-        }),
-        [200],
-      );
       const started = await envSetup.startRun({
         prompt: "Check bounded MCP prompt inventory",
         model: CLAUDE_MODEL,
@@ -3705,7 +3687,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         prompt: "Run that completes cleanly",
         model: CLAUDE_MODEL,
       });
-      await envSetup.completeRunOk(completedRun, `cli-ok-${randomUUID()}`);
+      await envSetup.completeRunOk(completedRun);
 
       const failedRun = await envSetup.startRun({
         prompt: "Run that fails",
@@ -3796,8 +3778,7 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       });
       expect(firstRun.execution.networkPolicies?.slack).toBeDefined();
 
-      const sessionId = `session-${randomUUID().replaceAll("-", "")}`;
-      await envSetup.completeRunOk(firstRun, sessionId);
+      await envSetup.completeRunOk(firstRun);
 
       const firstStatus = await runs.readThreadRunOutcome(
         actor,
@@ -3811,12 +3792,8 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
         threadId: firstRun.threadId,
         model: CLAUDE_MODEL,
       });
-      expect(continuation.execution.nativeContinuation.sessionId).toBe(
-        sessionId,
-      );
-      expect(continuation.execution.nativeContinuation.generationRunId).toBe(
-        firstRun.runId,
-      );
+      expect(continuation.execution.continueSession).toBeTruthy();
+
       expect(continuation.execution.networkPolicies?.slack).toBeDefined();
     },
   );

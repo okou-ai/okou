@@ -51,7 +51,6 @@ pub struct NodeState {
 
 pub struct NodeContext {
     pub kind: NodeKind,
-    pub(super) activity: Arc<tokio::sync::RwLock<()>>,
     worker: RwLock<Option<Arc<super::worker::Worker>>>,
     pub desktop_version: Option<String>,
     pub keys: Arc<TicketKeys>,
@@ -63,6 +62,8 @@ pub struct NodeContext {
     shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
     revoke: Mutex<CancellationToken>,
+    pub(super) control_revocations: watch::Sender<()>,
+    pub(super) network_revocations: watch::Sender<()>,
     pub(super) agent_revocations: watch::Sender<()>,
     pub(super) resources: Arc<super::resources::Resources>,
     goaway: watch::Sender<Option<String>>,
@@ -94,7 +95,6 @@ impl NodeContext {
         let shutdown = CancellationToken::new();
         Arc::new(Self {
             kind: options.kind,
-            activity: Default::default(),
             worker: RwLock::default(),
             desktop_version: options.desktop_version,
             keys: options.keys,
@@ -108,6 +108,8 @@ impl NodeContext {
                 node_id: options.node_id,
                 ..NodeState::default()
             }),
+            control_revocations: watch::channel(()).0,
+            network_revocations: watch::channel(()).0,
             agent_revocations: watch::channel(()).0,
             resources: caches.resources,
             revoke: Mutex::new(shutdown.child_token()),
@@ -146,13 +148,6 @@ impl NodeContext {
         self.state().node_id
     }
 
-    // Exclude new wakes between observing idle and stopping the service.
-    pub(crate) fn reserve_restart(&self) -> Option<tokio::sync::RwLockWriteGuard<'_, ()>> {
-        let guard = self.activity.try_write().ok()?;
-        (!self.has_active_sessions() && self.terminals.is_empty() && super::exec_job::idle())
-            .then_some(guard)
-    }
-
     pub fn set_worker(&self, worker: Option<Arc<super::worker::Worker>>) {
         *self.worker.write().unwrap_or_else(|e| e.into_inner()) = worker;
     }
@@ -184,7 +179,7 @@ impl NodeContext {
         }
     }
 
-    /// Why a cancelled session token ended: node shutdown or Ably `accessRevoked`.
+    /// Why a cancelled session token ended: node shutdown or rendezvous `accessRevoked`.
     pub fn cancel_reason(&self) -> &'static str {
         if self.shutdown.is_cancelled() {
             "shutdown"
@@ -216,8 +211,12 @@ impl NodeContext {
         self.goaway.send_replace(Some(reason.to_string()));
     }
 
+    pub fn active_sessions(&self) -> usize {
+        self.goaway.receiver_count()
+    }
+
     pub fn has_active_sessions(&self) -> bool {
-        self.goaway.receiver_count() > 0
+        self.active_sessions() > 0
     }
 
     pub fn shutdown(&self) {

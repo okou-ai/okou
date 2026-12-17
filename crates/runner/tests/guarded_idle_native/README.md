@@ -967,29 +967,19 @@ native races and parent numerical/aggregate acceptance remain separate gates.
 selects ten cases: logical admission, replacement, reserved restore, aged
 replenishment and nonzero terminal saving, each with fresh and snapshot factories.
 It runs the public Executor and packaged mock Codex app-server against an owned
-synthetic history/storage/finalization peer. Every byte of the original committed
-JSONL and its canonical thread must survive native preparation/execution, final
-metadata, export/freeze, original positive backing wait, saved-home continuation
-and joined continued saving. The actual process checks the original full prefix
-and 64 KiB home payload.
+synthetic storage and finalization peer. The peer verifies the terminal
+callback by Run ID and exit code. The process probe reads the thread ID from
+the retained rollout filename, checks the complete original JSONL prefix and
+verifies the 64 KiB Home payload.
 
-Nonzero execution must retain complete history/home data and withhold reusable
-session identity, matching Executor's success-only finalization contract. Its
-first successful continuation therefore restores the complete supplied history
-without a prior cache history binding; that successful assignment must produce a
-new verified identity. The next assignment must consume the resulting bound
-history, and joined saving must preserve the final verified cache identity.
-
-After saving the first continuation, a second Executor assignment reopens that
-image and checks the entire continued history and original home again. Its own
-fresh final identity goes through required saving, so validation preserves a
-usable session/history binding in the final cache rather than promoting a
-read-only assignment without an Agent identity.
+After successful and nonzero execution the fixture saves Home. Two subsequent
+Executor assignments must each reopen and extend the same thread history and
+retain the complete prior bytes through joined saving.
 
 Keep the existing artifact and supplied P2 policy environment. Additionally set
 `USE_MOCK_CODEX=true` and `OKOU_TEST_NATIVE_API_HOST` to the authorized test host's
 actual private IPv4 address reachable by its disposable Guests. The synthetic peer
-uses no real model credentials. Missing input, verified final identity, matching
+uses no real model credentials. Missing input, verified history, matching
 artifacts or safe headroom fails the native run.
 
 The synthetic Agent request explicitly supplies the canonical Guest HOME with
@@ -1006,7 +996,7 @@ python3 crates/runner/tests/guarded_idle_native/continuation_report.py <p1-direc
 
 The strict report preserves original terminal phase/wait/tail requirements and
 binds complete input/original/continued history and home hashes, distinct run and
-Guest identities, actual policy/observation and final identity/cache/saving proof.
+Guest identities, actual policy observations and evidence of Home reuse and saving.
 It rejects incomplete, duplicated, mixed, truncated, stale or mismatched evidence.
 The original lease has a non-owning test-support witness which survives an atomic
 one-for-one same-shape substitution. An unrelated reservation cannot replace it.
@@ -1014,8 +1004,8 @@ Production builds allocate no witness and change no memory policy or protocol.
 
 Default Crates CI runs the ordinary Rust wrapper and ten real-file/CLI report
 regressions, the resource-budget lifetime/transfer regressions, and the synthetic
-peer's complete-history prepare/upload/completion round trip through its separate
-Guest and loopback Host listeners. A separate peer regression requires rejection
+peer's completion check through its loopback Host listener. A separate peer
+regression requires rejection
 as soon as a chunked request exceeds 4 MiB, before its terminating chunk or EOF;
 the peer enforces this bound while reading, before buffering the complete request.
 Actual KVM/NBD

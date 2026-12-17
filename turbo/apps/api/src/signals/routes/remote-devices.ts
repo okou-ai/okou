@@ -1,5 +1,8 @@
+import { supportsServiceSessions } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
-  reverificationDenied$,
+  checkReverification$,
+  verificationDecision$,
+  recordVerification$,
   verificationRequired,
 } from "../auth/reverification";
 import {
@@ -77,6 +80,7 @@ import {
   remoteDeviceStatementTime,
   type RemoteDeviceOwner,
 } from "../services/remote-device-access";
+import { computerAccessPolicy$ } from "../services/computer-access-limit";
 import type { Capability } from "@okouai/api-contracts/contracts/capabilities";
 
 function deviceAudit(
@@ -115,6 +119,12 @@ const runAuth = {
   ...ownerAuth,
   accept: ["agent"],
   requiredCapability: "connector:read",
+} as const;
+
+const updateAuth = {
+  ...ownerAuth,
+  accept: ["session", "agent"],
+  requiredCapability: "computer-use:update",
 } as const;
 
 const discoveryCapabilities = [
@@ -158,17 +168,37 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
+  const policy = devices.some((device) => {
+    return device.services;
+  })
+    ? await get(computerAccessPolicy$)
+    : undefined;
+  const durations =
+    policy && (policy.enabled || policy.hours !== null)
+      ? policy.durations
+      : undefined;
+  signal.throwIfAborted();
   // Installed iOS only displays Off, Always or a single deadline. A partial
-  // grant must not look like Always or offer a device-wide approval (#56083).
+  // grant must not look like Always or offer a device-wide approval.
+  // Remove the filter after both iOS floors require scoped grants (#56083).
   const ios = get(request$).header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_IOS;
-  const visible = ios
-    ? devices.filter(({ batchAccess, unifiedAccess }) => {
-        return !batchAccess || unifiedAccess;
-      })
-    : devices;
+  const visible =
+    ios && get(request$).header("X-Okou-Service-Access") !== "1"
+      ? devices.filter(({ batchAccess, unifiedAccess }) => {
+          return !batchAccess || unifiedAccess;
+        })
+      : devices;
   return {
     status: 200 as const,
-    body: { devices: visible.map(directoryItem) },
+    body: {
+      devices: visible.map((device) => {
+        return directoryItem(
+          device.services && durations
+            ? { ...device, accessDurations: durations }
+            : device,
+        );
+      }),
+    },
   };
 });
 
@@ -197,7 +227,11 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
     readRemoteDeviceDirectory$,
     auth,
     kinds,
-    { active, inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect },
+    {
+      active,
+      inspect: get(queryOf(remoteDevicesContract.listForRun)).inspect,
+      includeSoftware: capabilities.includes(updateAuth.requiredCapability),
+    },
     signal,
   );
   signal.throwIfAborted();
@@ -266,6 +300,7 @@ const notifyDesktopHostsAccessChanged$ = command(
       readonly owner: RemoteDeviceOwner;
       readonly deviceId: string;
       readonly revoked: boolean;
+      readonly services: readonly string[];
     },
     signal: AbortSignal,
   ): Promise<void> => {
@@ -295,7 +330,18 @@ const notifyDesktopHostsAccessChanged$ = command(
         connectionGeneration: host.connectionGeneration,
       };
       if (input.revoked) {
-        publishComputerUseAccessRevokedSafely({ ...target, agentsOnly: true });
+        const network = input.services.includes("forward");
+        const control = input.services.some((service) => {
+          return service !== "forward";
+        });
+        publishComputerUseAccessRevokedSafely({
+          ...target,
+          agentsOnly: true,
+          ...(supportsServiceSessions(host.supportedCapabilities) &&
+          network !== control
+            ? { service: network ? ("network" as const) : ("control" as const) }
+            : {}),
+        });
       }
       publishComputerUseAccessChangedSafely(target);
     }
@@ -310,9 +356,12 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const restrictAudience =
-    body.data.scope !== "private" &&
-    (await get(reverificationDenied$)) !== null;
+  const decision =
+    body.data.scope === "private" ? null : await get(verificationDecision$);
+  const restrictAudience = decision === false;
+  if (decision === true) {
+    await set(recordVerification$, "deviceSharing", true);
+  }
   signal.throwIfAborted();
   const outcome = await set(
     shareConnection$,
@@ -323,6 +372,9 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (outcome === "verificationRequired") {
+    // A stale session can still reduce the audience. Only log actual denials.
+    await set(recordVerification$, "deviceSharing", false);
+    signal.throwIfAborted();
     return verificationRequired;
   }
   if (outcome === "missing") {
@@ -371,6 +423,7 @@ const applyServiceChange$ = command(
         owner,
         deviceId,
         revoked: !changed.managed && changed.revoked,
+        services: changed.services,
       },
       signal,
     );
@@ -399,10 +452,26 @@ const setServiceAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   if (body.data.action === "allow" || body.data.action === "approve") {
-    const denied = await get(reverificationDenied$);
+    const denied = await set(checkReverification$, "serviceAccess");
     signal.throwIfAborted();
     if (denied) {
       return denied;
+    }
+  }
+  if (body.data.action === "allow") {
+    const { expiresIn } = body.data;
+    const { durations, hours } = await get(computerAccessPolicy$);
+    signal.throwIfAborted();
+    if (expiresIn === "2h" ? hours === 1 : !durations.includes(expiresIn)) {
+      return {
+        status: 403 as const,
+        body: {
+          error: {
+            code: "COMPUTER_ACCESS_LIMIT",
+            message: "Choose a shorter computer access duration",
+          },
+        },
+      };
     }
   }
   const result = await set(
@@ -478,7 +547,7 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
     return body.response;
   }
   if (body.data.mode !== "denied") {
-    const denied = await get(reverificationDenied$);
+    const denied = await set(checkReverification$, "deviceAccess");
     signal.throwIfAborted();
     if (denied) {
       return denied;
@@ -697,7 +766,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
   const [row] = await get(db$)
     .select({ host: hostAvailabilityFields })
     .from(computerUseHosts)
-    .where(ownedConnection(computerUseHosts, owner, deviceId));
+    .where(managedConnection(computerUseHosts, owner, deviceId));
   signal.throwIfAborted();
   if (!row) {
     return missing;
@@ -759,11 +828,11 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.releases,
-    handler: authRoute(ownerAuth, computerReleases$),
+    handler: authRoute(updateAuth, computerReleases$),
   },
   {
     route: remoteDevicesContract.update,
-    handler: authRoute(ownerAuth, updateComputer$),
+    handler: authRoute(updateAuth, updateComputer$),
   },
   {
     route: remoteDevicesContract.listForRun,
@@ -811,6 +880,9 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   },
   {
     route: remoteDevicesContract.approveConnection,
-    handler: authRoute({ ...ownerAuth, reverify: true }, approve$),
+    handler: authRoute(
+      { ...ownerAuth, reverify: "connectionApproval" },
+      approve$,
+    ),
   },
 ];

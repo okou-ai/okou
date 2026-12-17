@@ -38,6 +38,45 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     ) = RemoteDeviceDirectoryDevicesItemServicesItem(service, action, expiresAt)
 
     @Test
+    fun controlDoesNotApproveForwarding() = runTest {
+        withFixture { fixture ->
+            val control = serviceRequest(RemoteDeviceService.CONTROL, callbackPrompt = null)
+            val network =
+                serviceRequest(
+                    RemoteDeviceService.NETWORK,
+                    callbackPrompt = null,
+                    actionId = "ffffffff-ffff-4fff-8fff-ffffffffffff",
+                )
+            fixture.servicePolicies =
+                listOf(
+                    policy(
+                        RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC,
+                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                    ),
+                    policy(
+                        RemoteDeviceDirectoryDevicesItemServicesItemService.FS,
+                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                    ),
+                    policy(
+                        RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD,
+                        RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK,
+                    ),
+                )
+            fixture.model.activate(control)
+            fixture.model.activate(network)
+            runCurrent()
+            fixture.model.allow(control)
+            runCurrent()
+            assertEquals(Status.Allowed, fixture.status(control))
+            assertEquals(Status.Ready, fixture.status(network))
+            assertEquals(RemoteDeviceAccessTarget.CONTROL, fixture.serviceGrants.single().second)
+            fixture.model.allow(network)
+            runCurrent()
+            assertEquals(RemoteDeviceAccessTarget.FORWARD, fixture.serviceGrants.last().second)
+        }
+    }
+
+    @Test
     fun perServiceApprovalCallsSetServiceAccessAndReconcilesAuthoritativeExpiry() = runTest {
         withFixture { fixture ->
             val execRequest = serviceRequest(callbackPrompt = null)
@@ -344,7 +383,8 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             runCurrent()
             fixture.model.allow(execReq)
             runCurrent()
-            assertEquals(Status.FollowupFailed, fixture.status(execReq))
+            assertEquals(Status.Allowed, fixture.status(execReq))
+            assertEquals(FollowupState.Failed, fixture.followup(execReq))
             assertTrue(fixture.model.currentState(execReq, fixture.clock.now()).canContinue)
 
             // Revoke EXEC while leaving FS allowed; continue is no longer available.

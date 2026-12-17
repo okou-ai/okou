@@ -175,8 +175,9 @@ title. Title matches full-screen entry titles: `headlineMedium` (28/36sp,
 weight 600) in regular height, with `bodyMedium` (14/20sp) supporting text
 12dp below. In compact height use start-aligned `titleLarge` (22/28sp,
 weight 600) welcome title without an avatar, 4dp to the body, and 12dp top
-and bottom spacing. Show [input](composer.md#input-layout) independently of
-the transcript's read state.
+and bottom spacing. Hide the greeting as a unit when the composer and
+keyboard leave too little room to display it in full. Show
+[input](composer.md#input-layout) independently of the transcript's read state.
 
 ### Trigger sources
 
@@ -283,8 +284,18 @@ while editing to mark the token's boundaries. Display titles that
 look like URLs or Markdown literally. Keep inline references non-clickable with
 no navigation target, and keep reference-only messages visible. Retain
 `bodySmall` (12/16sp) `OnSurfaceVariant` supporting text for fallback
-placeholders (unknown top-level parts such as `voice`, malformed parts, or
-degraded incomplete-file/legacy references).
+placeholders (unknown top-level parts, malformed parts, or degraded
+incomplete-file/legacy references).
+
+Render a valid `voice` part as an inline Material 3 play/pause control with
+a 48dp target. Resolve private access only on play. Play clips in document
+order, advancing once per completed clip, then reset to the first clip.
+Starting a recording stops playback and disables voice playback across
+the conversation until capture ends. Resume only on an explicit tap.
+Stop the previous player when switching clips. Pause on backgrounding
+or leaving the destination. Preserve the surrounding
+text and ordinary attachments. Never display clip IDs or signed URLs.
+Conversation share previews use a static voice label without fetching audio.
 
 For workspace files and directories, show `@` followed by the full path.
 For skills, show `/` followed by the name trimmed as in the public snapshot.
@@ -1388,7 +1399,7 @@ and vertical gaps even when the controls wrap onto separate rows.
 For a first read without usable data, reserve the content slot and apply the
 [shared skeleton geometry](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
 and [250ms delay](../shared/state-and-feedback.md#content-reads). Use a static
-`ChatSkeletonBlock` with a localized accessibility label for the pending read.
+`OkouSkeletonBlock` with a localized accessibility label for the pending read.
 The slot stays blank until the delay elapses. The block stays static at every
 animation scale. Keep usable details visible while refreshing.
 
@@ -1534,7 +1545,7 @@ unavailable, unconfirmed, reconnect-required, or recipientless.
 
 Show a pinned batch footer whenever the batch still has drafts, an active bulk
 action, a bulk outcome notice, or a failed capability check. Present a
-destructive `Discard` text button before a filled `Send` / `Send N` button,
+secondary `Discard` text button before a filled `Send` / `Send N` button,
 enabled only when at least one ready draft is selected and idle. Confirm bulk
 Send in `OkouConfirmationDialog` with recipient/subject preview (up to three
 emails plus the remaining count and `Each email will be sent separately.` for
@@ -1583,7 +1594,10 @@ schemes as plain text. Show launch failures in the review panel Snackbar.
 Omit non-body markup and keep remote images inert. Load CID
 images only from the authenticated draft part route. Fit them within the
 panel at their natural aspect ratio, with a maximum height of 280dp.
-Distinguish loading from failure.
+Reserve a bounded placeholder frame while loading without visible loading copy,
+showing a static `SurfaceContainerHigh` skeleton at 250ms with polite accessible
+status (`Loading image…`) when interactive, and distinguish failure with a styled
+`Image unavailable` surface inside the frame.
 Open previewable attachments (images, PDFs, video, audio, and UTF-8 text,
 Markdown, JSON, CSV, TSV, and log files up to `256 KiB` within the attachment
 size limit) in the shared full-screen local viewer above the review modal on
@@ -1592,7 +1606,8 @@ loading and failure and offering toolbar `Save` and `Share` actions once the
 temporary file is ready. Keep unpreviewable or over-limit attachments
 (`> 256 KiB` text, `> 512 MiB` attachments, HTML, archives, and other binary
 files) in the `SettingsSheet` file preview with `Save` and `Open with`
-handoff, and keep `MailReviewPanel` itself in `SettingsSheet`. Use the same
+handoff (reporting Save and Open-with failures in the sheet Snackbar while
+keeping body `Preview unavailable` strictly for unreadable attachments), and keep `MailReviewPanel` itself in `SettingsSheet`. Use the same
 media type in the attachment row and preview.
 Offer `Open in Gmail` or `Open in Outlook` when there is
 a provider destination, using the [shared browser transition](../shared/layout-and-navigation.md#external-links).
@@ -2344,14 +2359,20 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   `SurfaceContainerLow` placeholder for an open `html-preview` fence while
   streaming. Do not load partial HTML. Show the native conversation before
   starting the web engine. Prepare closed blocks individually when visible on
-  the active screen, even if more prose is arriving. Skip cards passed during
-  a fling. Keep drawn cards in place during scrolling and retain at most two
-  recently hidden self-contained cards in mounted replies for short reversals.
+  the active screen, even if more prose is arriving. During scrolling, start
+  loading a card after 120ms of continuous visibility so brief passes do no
+  work. On entry or as soon as scrolling stops, let visible blocks prepare
+  immediately while the web engine starts. Mount at most one new WebView per
+  frame. A drawable card need not wait for other cards to mount. Keep drawn
+  cards in place during scrolling and retain at most two recently hidden
+  self-contained cards in mounted replies for short reversals.
   Reserve the last measured height for the same block at the same width, or
-  96dp on first display. Replace the placeholder with the content-sized static
-  WebView in one step when drawable and settled. Preserve the reading position
-  or bottom follow. Unpainted areas, including the corners of rounded content,
-  show the underlying conversation. Honor explicit HTML colors.
+  96dp on first display. During a drag or fling, show drawable content within
+  the reserved height without moving adjacent text. A taller card can show
+  just its top until scrolling stops. Apply natural heights at rest, one per
+  frame, preserving the reading position or bottom follow. Unpainted areas,
+  including the corners of rounded content, show the underlying conversation.
+  Honor explicit HTML colors.
   The conversation owns vertical scrolling. The view cannot run author scripts,
   navigate, or request network resources. Only embedded images and authorized
   inline image data can appear. Keep ordinary `html` examples, disabled previews,
@@ -2361,8 +2382,12 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   system WebView provider. Check a closed
   preview followed by streamed text and width changes. Open
   a reply with twelve mixed-height blocks in light and dark mode. Check cold
-  entry, fast scrolling, stopping mid-reply and reversing direction for blank
-  frames, color flashes, redundant loads and jumps.
+  entry, sustained slow scrolling, fast scrolling, stopping mid-reply and
+  reversing direction for blank frames, color flashes, redundant loads and
+  jumps. Verify a newly visible card appears before finger-up and finishes
+  expanding at rest. Check the time from the
+  first visible placeholder and from scroll end to the first and last visible
+  cards replacing their placeholders.
 - Keep source until the Mermaid fence closes and its local preview is ready.
   Render supported flowcharts, sequence, state, class, entity-relationship,
   XY, pie, Gantt, mindmap, and timeline diagrams in current and earlier replies.
@@ -2416,7 +2441,7 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
 | Source and footer | Monospace 14/20sp weight 400, tabs four columns, 12dp sides and bottom. Footer has 1dp divider, header insets and 48dp minimum. Use supporting `bodySmall` count, default `TextButton` at end, and wrap to separate lines if needed. Diagram error uses 12dp sides and 8dp below.                                                                                                |
 | Code tokens       | `OnSurface` plain, `Primary` keyword, `Tertiary` string, `Secondary` number, `OnSurfaceVariant` comment. Use `OnSurface` fallback to meet 4.5:1 in both themes. Native selection and 2dp inset `OnSurface` focus.                                                                                                                                                                |
 | Diagram           | Centered, aspect fit, 480dp max wide by 240dp max high. Insets 12dp at sides and bottom. At least 48dp touch height, ripple clipped at 8dp. Nodes use `Surface` / `OnSurface`, emphasis `SecondaryContainer` / `OnSecondaryContainer`, edges and labels `OnSurfaceVariant`. Check lines 3:1 and text 4.5:1. Opening source uses 8dp above it and animates affected content size. |
-| Full code         | `Surface` through safe area, 16dp content inset, small app bar with default `titleLarge` (22/28sp) title, Back then end-side expand/collapse and Copy. Native icon targets, 1dp `OutlineVariant` pane divider and source-pane feedback.                                                                                                                                          |
+| Full code         | `Surface` through safe area, 16dp content inset, small app bar with default `titleLarge` (22/28sp) title, Back then end-side expand/collapse and Copy. Native icon targets, 1dp `OutlineVariant` pane divider and source-pane feedback. When source is loading, stay blank until 250ms then show static `SurfaceContainerHigh` code-line skeleton blocks with polite accessible status (`Loading code…`). |
 
 ## Find messages
 
@@ -2478,7 +2503,7 @@ Background sync retains the search snapshot and focus for the visit.
 
 ## Conversation resources
 
-Use [horizontal shared-axis motion](../shared/components.md#motion) when
+Use [horizontal slide-over page motion](../shared/components.md#motion) when
 opening Resources, full code, document or video previews, or a contextual
 destination such as a linked conversation, and reverse on Back. Use the
 [200ms centered fade and scale](artifacts-and-sharing.md#gesture-and-component-behavior)

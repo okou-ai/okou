@@ -478,12 +478,7 @@ fn validate_bootstrap_environment_for_guest(
 }
 
 pub fn validate_resume_session_id(context: &ExecutionContext) -> Result<(), String> {
-    let Some(session_id) = context
-        .native_continuation
-        .as_ref()
-        .and_then(|native| native.session_id.as_deref())
-        .or(context.local_resume_session_id.as_deref())
-    else {
+    let Some(session_id) = context.local_resume_session_id.as_deref() else {
         return Ok(());
     };
     match effective_cli_framework(&context.cli_agent_type) {
@@ -814,15 +809,7 @@ pub(super) fn prepare_run_payload_for_run(
         prompt: context.prompt.clone(),
         voice: context.voice.clone(),
         append_system_prompt: context.append_system_prompt.clone().unwrap_or_default(),
-        native_continuation: context
-            .native_continuation
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()
-            .map_err(|error| {
-                RunnerError::Internal(format!("serialize native continuation: {error}"))
-            })?
-            .unwrap_or_default(),
+        continue_session: context.continue_session,
         disallowed_tools,
         artifacts: serialize_artifacts_payload(context)?,
         feature_flags: serialize_feature_flags_payload(context)?,

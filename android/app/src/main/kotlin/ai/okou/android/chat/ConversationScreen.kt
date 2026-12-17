@@ -9,6 +9,7 @@ import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
 import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.WorkspaceFeedbackHost
@@ -64,6 +65,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -211,12 +213,16 @@ internal fun ConversationRoute(
                     }
             val actionCards = LocalConversationActionCards.current
             val mailModel = actionCards?.mailDrafts.takeIf { historyAvailable }
-            var mailReview by
-                remember(threadId, mailModel, overlayDismissEpoch) {
-                    mutableStateOf<ConversationMailVisit?>(null)
-                }
             var mailLinkRestore by
                 remember(threadId, mailModel, overlayDismissEpoch) { mutableStateOf<String?>(null) }
+            var handledDismissEpoch by
+                remember(actionCards) { mutableIntStateOf(overlayDismissEpoch) }
+            if (overlayDismissEpoch != handledDismissEpoch) {
+                LaunchedEffect(actionCards, overlayDismissEpoch) {
+                    handledDismissEpoch = overlayDismissEpoch
+                    actionCards?.dismissOverlays()
+                }
+            }
             fun nativeMail(link: ConversationLink): MailReviewLink? {
                 val url = (link as? ConversationLink.Web)?.url ?: return null
                 // Resolve the action against the model even if this composition has not caught up
@@ -964,23 +970,19 @@ internal fun ConversationRoute(
                                         ?.readingAnchor(density)
                                 val source = ConversationLinkSource(key, anchor)
                                 val review = nativeMail(link)
-                                if (review != null) {
-                                    val overlay = ConversationCardOverlay.MailReview(review)
-                                    if (
-                                        actionCards == null || actionCards.showMailReview(overlay)
-                                    ) {
-                                        mailReview =
-                                            ConversationMailVisit(
-                                                review,
-                                                link,
-                                                source,
-                                                awaitBatchSwitch =
-                                                    review is MailReviewLink.Batch &&
-                                                        mailModel?.switches?.value?.batchEnabled ==
-                                                            null,
-                                                overlay = overlay,
-                                            )
-                                    }
+                                if (review != null && actionCards != null) {
+                                    actionCards.showMailReview(
+                                        ConversationCardOverlay.MailReview(
+                                            review = review,
+                                            link = link,
+                                            source = source,
+                                            threadId = threadId,
+                                            awaitBatchSwitch =
+                                                review is MailReviewLink.Batch &&
+                                                    mailModel?.switches?.value?.batchEnabled ==
+                                                        null,
+                                        ),
+                                    )
                                 } else onLink?.invoke(link, source)
                             },
                             restoringLink.takeIf { destinationResumed && readingReady },
@@ -1651,50 +1653,45 @@ internal fun ConversationRoute(
                     ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
                 }
                 val overlayState = actionCards?.overlayState?.collectAsStateWithLifecycle()?.value
-                val visit = mailReview
-                val mailOverlayActive =
-                    visit != null &&
-                        (actionCards == null ||
-                            (overlayState != null && actionCards.isMailReviewActive(visit.overlay)))
-                if (actionCards != null && visit != null && mailOverlayActive && !missing) {
-                    DisposableEffect(actionCards, visit.overlay) {
-                        onDispose {
-                            if (actionCards.isMailReviewActive(visit.overlay)) {
-                                actionCards.closeMailReview(visit.overlay)
-                            }
-                        }
+                val activeMail = overlayState?.activeMailReview?.takeIf { it.threadId == threadId }
+                if (missing && actionCards != null && activeMail != null) {
+                    LaunchedEffect(actionCards, activeMail) {
+                        actionCards.closeMailReview(activeMail)
                     }
                 }
-                if (mailModel != null && visit != null && mailOverlayActive && !missing) {
-                    val (review, link, source) = visit
-                    val dismiss = {
-                        actionCards?.closeMailReview(visit.overlay)
-                        mailReview = null
-                        mailLinkRestore = source.key
+                if (mailModel != null && actionCards != null && activeMail != null && !missing) {
+                    val review = activeMail.review
+                    val link = activeMail.link
+                    val source = activeMail.source
+                    val awaitBatchSwitch = overlayState.mailBatchSwitchPending
+                    val dismiss: () -> Unit = {
+                        actionCards.closeMailReview(activeMail, returnFocus = true)
+                        source?.key?.let { mailLinkRestore = it }
                     }
                     val enabled =
                         mailModel.switches.collectAsStateWithLifecycle().value.batchEnabled
                     if (review is MailReviewLink.Batch && enabled == false) {
-                        LaunchedWhenInteractive(visit) {
+                        LaunchedWhenInteractive(activeMail) {
                             dismiss()
-                            if (visit.awaitBatchSwitch) onLink?.invoke(link, source)
+                            if (awaitBatchSwitch && link != null && source != null) {
+                                onLink?.invoke(link, source)
+                            }
                         }
                     } else if (review is MailReviewLink.Batch && enabled == null) {
                         MailBatchCapabilityPanel(mailModel, review.id, dismiss)
                     } else {
-                        if (visit.awaitBatchSwitch) {
-                            LaunchedWhenInteractive(visit) {
-                                mailReview = visit.copy(awaitBatchSwitch = false)
+                        if (awaitBatchSwitch) {
+                            LaunchedWhenInteractive(activeMail) {
+                                actionCards.clearMailBatchSwitchPending(activeMail)
                             }
                         }
                         MailReviewPanel(
                             mailModel,
                             review,
                             onUnavailable = {
-                                if (onLink == null) dismiss()
+                                if (onLink == null || link == null || source == null) dismiss()
                                 else {
-                                    actionCards?.closeMailReview(visit.overlay)
-                                    mailReview = null
+                                    actionCards.closeMailReview(activeMail)
                                     onLink(link, source)
                                 }
                             },
@@ -1706,14 +1703,6 @@ internal fun ConversationRoute(
         }
     }
 }
-
-private data class ConversationMailVisit(
-    val review: MailReviewLink,
-    val link: ConversationLink,
-    val source: ConversationLinkSource,
-    val awaitBatchSwitch: Boolean,
-    val overlay: ConversationCardOverlay.MailReview = ConversationCardOverlay.MailReview(review),
-)
 
 private val TimelineFixedKeys =
     setOf(TimelineEnd, TimelineStart, TimelineInitial, TimelineActivity, ConversationCompletionKey)
@@ -2111,7 +2100,7 @@ private fun ConversationSkeleton() {
     ) {
         repeat(2) { turn ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                ChatSkeletonBlock(
+                OkouSkeletonBlock(
                     Modifier.align(Alignment.End)
                         .fillMaxWidth(if (turn == 0) .44f else .35f)
                         .height(if (turn == 0) 52.dp else 40.dp),
@@ -2123,16 +2112,16 @@ private fun ConversationSkeleton() {
                         horizontalArrangement = Arrangement.spacedBy(ReplyHeaderItemSpacing),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ChatSkeletonBlock(
+                        OkouSkeletonBlock(
                             Modifier.size(ReplyAvatarSize),
                             cornerRadius = ReplyAvatarCornerRadius,
                         )
-                        ChatSkeletonBlock(Modifier.width(48.dp).height(12.dp))
+                        OkouSkeletonBlock(Modifier.width(48.dp).height(12.dp))
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChatSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
-                        ChatSkeletonBlock(Modifier.fillMaxWidth(.88f).height(14.dp))
-                        if (turn == 0) ChatSkeletonBlock(Modifier.fillMaxWidth(.54f).height(14.dp))
+                        OkouSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
+                        OkouSkeletonBlock(Modifier.fillMaxWidth(.88f).height(14.dp))
+                        if (turn == 0) OkouSkeletonBlock(Modifier.fillMaxWidth(.54f).height(14.dp))
                     }
                 }
             }

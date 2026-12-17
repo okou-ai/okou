@@ -344,7 +344,28 @@ test(
         versionId: prepared.versionId,
         fileCount: 1,
       });
-      await owner.completePublication(first, prepared.versionId);
+      // Guests before #57068 still send their native identity. Remove this
+      // shape with identityRunCompletionMetadataSchema in webhooks.ts.
+      await owner.webhooks.requestAgentComplete(
+        {
+          runId: first.run.runId,
+          exitCode: 0,
+          completion: {
+            cliAgentType: "claude-code",
+            cliAgentSessionId: `memory-writer-${first.run.runId}`,
+            cliAgentSessionHistoryDisposition: "native_only",
+            storageOutputs: [
+              {
+                name: "memory",
+                version: prepared.versionId,
+                missingRootPolicy: first.memory.missingRootPolicy,
+              },
+            ],
+          },
+        },
+        first.headers,
+        [200],
+      );
       await flushWaitUntilForTest();
 
       const onboarded = await owner.bdd.completeOnboarding(owner.actor);

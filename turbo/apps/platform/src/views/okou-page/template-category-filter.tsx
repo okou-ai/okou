@@ -19,7 +19,7 @@ const CATEGORY_TAB = "focus-visible:ring-inset";
  * scroll out from the foot of the line.
  */
 export const CATEGORY_FILTER_BODY =
-  "h-[calc(var(--capability-tray-body,15.25rem)_-_2.25rem)]";
+  "h-[calc(var(--capability-tray-body)_-_2.25rem)]";
 
 /**
  * A catalog's own categories, as one line at the top of its panel. A `search`

@@ -7,6 +7,8 @@ import ai.okou.android.ProactiveSettingsApiFixture
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.preferences.timezoneOptions
 import ai.okou.android.testPreferences
@@ -152,7 +154,10 @@ class ProactiveSettingsPageTest {
             val entryBounds = entry.assertIsFocused().getUnclippedBoundsInRoot()
             entry.performKeyInput { pressKey(Key.Enter) }
             compose.waitUntilExactlyOneExists(hasText("Morning Brief") and nativeSwitch, 10_000)
-            compose.waitUntil(10_000) { "feed-sources" in fixture.reads }
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                "feed-sources" in fixture.reads
+            }
             val sourceTitles = listOf("What’s new", "Offers", "System updates")
             sourceTitles.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
             read.countDown()
@@ -164,7 +169,7 @@ class ProactiveSettingsPageTest {
             assertTrue(positions.zipWithNext().all { (earlier, later) -> earlier < later })
 
             val offers = rows[1].performScrollTo()
-            val detail = app.getString(R.string.settings_offers_detail)
+            val detail = app.getString(SettingsR.string.settings_offers_detail)
             offers.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             offers.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
             offers.assertIsOff().assertIsFocused().assertTextContains(detail)
@@ -352,7 +357,7 @@ class ProactiveSettingsPageTest {
         openProactiveWithMissingTimezone()
         chooseKathmandu()
 
-        val notice = hasText(app.getString(R.string.settings_timezone_save_failed))
+        val notice = hasText(app.getString(SettingsR.string.settings_timezone_save_failed))
         compose.waitUntilExactlyOneExists(notice, 10_000)
         val trigger = compose.onNode(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
         trigger.assertIsDisplayed().assertIsEnabled().performClick()
@@ -384,7 +389,8 @@ class ProactiveSettingsPageTest {
             10_000,
         )
         compose.onNodeWithText("Time zone").assertDoesNotExist()
-        val notice = hasText(app.getString(R.string.settings_timezone_schedule_update_failed))
+        val notice =
+            hasText(app.getString(SettingsR.string.settings_timezone_schedule_update_failed))
         compose.onNode(notice).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -393,7 +399,7 @@ class ProactiveSettingsPageTest {
             .onNode(hasText("Kathmandu (UTC+5:45)") and isSelectable())
             .assertIsSelected()
             .performClick()
-        compose.waitUntil(10_000) { writes.get() == 2 }
+        compose.waitUntil(10_000) { compose.runOnIdle { writes.get() == 2 } }
         compose.waitUntilDoesNotExist(notice, 10_000)
         compose.onNodeWithText(title).performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(
@@ -412,7 +418,7 @@ class ProactiveSettingsPageTest {
 
     @Test
     fun timezoneOrderAccountsForDaylightSavingAndSortsEqualOffsetsByCity() {
-        val utcName = app.getString(R.string.settings_timezone_utc)
+        val utcName = app.getString(UiR.string.settings_timezone_utc)
         val winter =
             timezoneOptions(
                 "Europe/London",
@@ -483,8 +489,8 @@ class ProactiveSettingsPageTest {
             compose.waitUntilExactlyOneExists(suggestionsSwitch, 10_000)
             val morning = compose.onNode(morningSwitch)
             val suggestions = compose.onNode(suggestionsSwitch)
-            val morningDetail = app.getString(R.string.settings_morning_brief_detail)
-            val suggestionsDetail = app.getString(R.string.settings_suggestions_detail)
+            val morningDetail = app.getString(SettingsR.string.settings_morning_brief_detail)
+            val suggestionsDetail = app.getString(SettingsR.string.settings_suggestions_detail)
             val morningBounds = morning.assertIsOff().getUnclippedBoundsInRoot()
             val suggestionsBounds = suggestions.assertIsOff().getUnclippedBoundsInRoot()
 
@@ -496,7 +502,8 @@ class ProactiveSettingsPageTest {
             assertEquals(suggestionsBounds, suggestions.getUnclippedBoundsInRoot())
 
             release.countDown()
-            val failure = hasText(app.getString(R.string.settings_morning_brief_save_failed))
+            val failure =
+                hasText(app.getString(SettingsR.string.settings_morning_brief_save_failed))
             compose.waitUntilExactlyOneExists(failure, 10_000)
             morning.assertIsOff().assertTextContains(morningDetail)
             suggestions.assertIsOn().assertTextContains(suggestionsDetail)
@@ -526,7 +533,8 @@ class ProactiveSettingsPageTest {
             compose.waitUntilExactlyOneExists(hasText("Default model") and hasClickAction(), 10_000)
 
             release.countDown()
-            val failure = hasText(app.getString(R.string.settings_morning_brief_save_failed))
+            val failure =
+                hasText(app.getString(SettingsR.string.settings_morning_brief_save_failed))
             compose.waitUntilExactlyOneExists(failure, 10_000)
         } finally {
             release.countDown()

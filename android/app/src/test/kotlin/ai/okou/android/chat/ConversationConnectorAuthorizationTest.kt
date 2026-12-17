@@ -488,9 +488,7 @@ class ConversationConnectorAuthorizationTest {
             val store = TestStore()
             try {
                 BrowserUserActionFixture().use { api ->
-                    val action =
-                        browserInputResponse(state = ActionState.SUCCEEDED)
-                            .copy(callbackDelivered = true)
+                    val action = browserInputResponse(state = ActionState.SUCCEEDED)
                     api.response = action
                     val history = MutableStateFlow(ConversationUiState())
                     val model =

@@ -1,6 +1,6 @@
 {
   "name": "api",
-  "version": "3.59.0",
+  "version": "3.66.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "test:s3-client": "node --test scripts/s3-client.node-test.mjs scripts/content-bundle-url-signing.node-test.mjs",
     "check:prompt-budget": "node --import tsx scripts/prompt-budget.mjs",
     "test:runner-dispatch-transport": "node --import tsx scripts/runner-dispatch-transport.node-test.mjs",
+    "test:subscription-usage-cli-parity": "node --import tsx scripts/subscription-usage-cli-parity.node-test.mjs",
     "check-types:worker": "bash scripts/check-types.sh worker",
     "dev": "bash scripts/dev.sh",
     "env:validate": "tsx src/scripts/validate-env.ts",
@@ -115,7 +116,7 @@
     "oxlint-tsgolint": "7.0.2001",
     "tsx": "^4.23.15",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vite": "^8.1.6",
+    "vite": "^8.3.7",
     "vitest": "^5.1.2"
   }
 }

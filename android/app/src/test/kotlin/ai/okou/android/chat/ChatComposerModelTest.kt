@@ -179,21 +179,23 @@ internal abstract class ChatComposerModelTestFixture {
         override suspend fun observeInput(threadId: String, eventId: String) =
             read(threadId, eventId)
 
-        fun enableAttachments() {
+        fun enableAttachments(beforeUpload: (DraftChatAttachment) -> Unit = {}) {
             attachmentService =
                 object : ChatAttachmentService {
                     override suspend fun uploadChatAttachment(
                         file: File,
                         attachment: DraftChatAttachment,
                         progress: (Long) -> Unit,
-                    ) =
-                        ChatAttachmentReference(
+                    ): ChatAttachmentReference {
+                        beforeUpload(attachment)
+                        return ChatAttachmentReference(
                             attachment.key,
                             attachment.filename,
                             attachment.contentType,
                             file.length(),
                             "/artifacts/${attachment.key.replace("-", "")}.txt",
                         )
+                    }
 
                     override suspend fun saveAttachmentDraft(
                         target: ServerDraftTarget,
@@ -213,6 +215,8 @@ internal abstract class ChatComposerModelTestFixture {
         sendClock: TestTimeSource = TestTimeSource(),
         storageDispatcher: (CoroutineDispatcher) -> CoroutineDispatcher = { it },
         wallMillis: () -> Long = System::currentTimeMillis,
+        authorized: () -> Boolean = { true },
+        onFailure: (Exception) -> Unit = {},
         action:
             suspend TestScope.(
                 Service,
@@ -238,7 +242,9 @@ internal abstract class ChatComposerModelTestFixture {
             return ViewModelProvider(
                 owner,
                 viewModelFactory {
-                    initializer { ChatComposerModel(service, store, scope, { true }, {}, {}) }
+                    initializer {
+                        ChatComposerModel(service, store, scope, authorized, onFailure, {})
+                    }
                 },
             )[ChatComposerModel::class.java]
         }

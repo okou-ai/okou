@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.core.ui.R as UiR
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,7 +28,7 @@ class NativeAuthenticationRootTest {
                 fun verify() {
                     assertNotNull(
                         device.wait(
-                            Until.findObject(By.text(app.getString(R.string.app_name))),
+                            Until.findObject(By.text(app.getString(UiR.string.app_name))),
                             10_000,
                         ),
                     )

@@ -144,6 +144,24 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "ac1db9de9fc0851a7b9b890a253ee07d5fa50fd41e260db818fdecc4d99d0fa4",
   "image-style:mid-century-modern-poster":
     "459488a6782530f1264d4faf6d4789079c30c547646ae80adc800e33c1ac5853",
+  // Poster packages from okou-ai/okou-skills@d0bde37.
+  "image-style:punk-collage-poster":
+    "e2d5a3f6937aed80af55e743498ed8a405ad2ab050d6e6949a8db76bba973b40",
+  "image-style:pop-art-poster":
+    "95998c6ab6fb823905189d00114e01239390be26e95e47b5b9ce80b00452002d",
+  "image-style:japanese-minimalism-poster":
+    "0cb1994718cf8edf71a120aef87063d2f6647265a8238ade4da9f76da3a7a52f",
+  // 3D & Technical from okou-ai/okou-skills@f0e0607.
+  "image-style:exploded-view":
+    "7078e2b1d5e0fa9663ef4d8b5550519610217bd423827bff4d8c987ecaf0d773",
+  "image-style:technical-blueprint":
+    "3711108ce36f4bcbb665e4c90b8a753e5766335a2819c1d4daaf418df691df83",
+  "image-style:wireframe-3d":
+    "b70ff6dc2ed3bdd365f19f457597473e42732ffc0a2efc17ab89d6cd72338b8f",
+  "image-style:cutaway-view":
+    "b178d2cae79b6e796b03bb06d4e3cd9da7235768c4ac113bd00f4ec3ecbc1853",
+  "image-style:flow-visualization":
+    "d413fc8ffffe154d578c091c0741c61b9b82243b7054ddad71e78c62e4d21985",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",
@@ -229,6 +247,8 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "07231d8f7259db331a7b21eb190e7d887d9e26fb1b7dcacac46c3ca018ebd9d6",
   "template:html-ppt-business-data-runbook":
     "c8b571a0e2033a8167578685431daa54ebd4e37349771a972c059eb4b18c80d2",
+  "template:html-ppt-chalkboard-runbook":
+    "c129f44699b067a2dcc2a80ed0bb8909ee6030471e02207b4327daa39c9bc20e",
   "template:html-ppt-crayon-runbook":
     "10d96f99628483c0316558e0e953ada3752a1081e8efa5cf5de2d7c80a535062",
   "template:html-ppt-creative-agency-runbook":

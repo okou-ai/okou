@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import {
   computerUseHostsContract,
   computerUseSessionHostsContract,
+  type ComputerUseHost,
   type ComputerUseHostListResponse,
 } from "@okouai/api-contracts/contracts/computer-use";
 
@@ -232,6 +233,38 @@ export function createComputerUseBddApi(
       return await run(async () => {
         const response = await accept(
           hostsClient(signal).list({ headers: authenticate(actor) }),
+          [200],
+        );
+        return response.body;
+      });
+    },
+
+    async requestReadComputerUseHost<S extends 200 | 401 | 403 | 404 | 503>(
+      actor: ComputerUseAuth,
+      hostId: string,
+      statuses: readonly S[],
+    ) {
+      return await run(async () => {
+        return await accept(
+          hostsClient().get({
+            headers: authenticate(actor),
+            params: { hostId },
+          }),
+          statuses,
+        );
+      });
+    },
+
+    async readComputerUseHost(
+      actor: ComputerUseAuth,
+      hostId: string,
+    ): Promise<ComputerUseHost> {
+      return await run(async () => {
+        const response = await accept(
+          hostsClient().get({
+            headers: authenticate(actor),
+            params: { hostId },
+          }),
           [200],
         );
         return response.body;

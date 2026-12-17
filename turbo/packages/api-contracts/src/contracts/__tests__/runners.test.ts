@@ -10,7 +10,6 @@ import {
   connectorRuntimeSyncResultSchema,
   elapsedSinceApiStartMs,
   executionContextSchema,
-  nativeContinuationSchema,
   piModelConfigSchema,
   piModelConfigV2Schema,
   piModelConfigV3Schema,
@@ -126,11 +125,7 @@ function preparedExecutionContextFixture() {
     environment: null,
     platformEnvironment: {},
     vars: null,
-    nativeContinuation: {
-      sessionId: null,
-      generationRunId: null,
-      recoveryPrompt: null,
-    },
+    continueSession: false,
     secretConnectorMap: null,
     secretConnectorMetadataMap: null,
     firewalls: [],
@@ -1430,40 +1425,5 @@ describe("runner apiStartTime contract", () => {
     expect(elapsedSinceApiStartMs(1_700_000_000_000.5, 1_700_000_001_250)).toBe(
       undefined,
     );
-  });
-});
-
-describe("native continuation intent", () => {
-  it("preserves fresh, resumed and Chat recovery launches", () => {
-    for (const intent of [
-      { sessionId: null, generationRunId: null, recoveryPrompt: null },
-      {
-        sessionId: "native-session",
-        generationRunId: "22222222-2222-4222-8222-222222222222",
-        recoveryPrompt: null,
-      },
-      {
-        sessionId: null,
-        generationRunId: null,
-        recoveryPrompt:
-          "Read context with okou chat messages --output-dir threads before proceeding",
-      },
-    ])
-      expect(nativeContinuationSchema.parse(intent)).toStrictEqual(intent);
-  });
-  it("requires the native session and producing Run as one identity", () => {
-    for (const intent of [
-      {
-        sessionId: "native-session",
-        generationRunId: null,
-        recoveryPrompt: null,
-      },
-      {
-        sessionId: null,
-        generationRunId: "22222222-2222-4222-8222-222222222222",
-        recoveryPrompt: null,
-      },
-    ])
-      expect(nativeContinuationSchema.safeParse(intent).success).toBe(false);
   });
 });

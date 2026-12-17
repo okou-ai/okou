@@ -13,7 +13,9 @@ import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouMotion
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -25,19 +27,22 @@ import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant3
 import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.chat.chatTime
 import ai.okou.android.collectFocusedSelection
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.okouFormLabelHeight
 import ai.okou.android.okouFormSupportingTextStyle
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.updateFocusOutline
-import ai.okou.android.workspaceSearchFocusOutline
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
 import android.text.format.DateFormat as AndroidDateFormat
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -234,7 +239,7 @@ internal fun WorkflowRuleRow(
                         !state.writing && (if (needsRecovery) canOpenConnection else canToggle))
             val pendingStatus =
                 when (pendingToggle?.phase) {
-                    WorkflowTogglePhase.Submitting -> R.string.settings_saving
+                    WorkflowTogglePhase.Submitting -> UiR.string.settings_saving
                     WorkflowTogglePhase.Checking -> R.string.workflow_rule_checking
                     WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
                     else -> null
@@ -557,7 +562,7 @@ internal fun WorkflowEditor(
                     )
                 }
                 val saveLabel = stringResource(R.string.workflow_save)
-                val savingLabel = stringResource(R.string.settings_saving)
+                val savingLabel = stringResource(UiR.string.settings_saving)
                 val pendingSemantics =
                     if (state.writing)
                         Modifier.clearAndSetSemantics {
@@ -652,7 +657,7 @@ private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowW
 }
 
 internal fun WorkflowState.connectionAccessFeedback(): Int? =
-    R.string.connector_accounts_failed.takeIf {
+    ConnectorsR.string.connector_accounts_failed.takeIf {
         connectionsFailure == WorkflowReadFailure.Unavailable
     }
 
@@ -781,7 +786,7 @@ private fun WorkflowScheduleFields(
         ) { chosen ->
             edit { it.copy(frequency = frequencies[chosen]) }
         }
-        Box(Modifier.animateContentSize(OkouMotion.ContentSize)) {
+        Box(Modifier.okouAnimateContentSize()) {
             when (fields.frequency) {
                 RuleFrequency.Weekly ->
                     WorkflowWeekdayField(
@@ -865,24 +870,30 @@ private fun WorkflowWeekdayField(
                 val index = day % 7 + 1
                 val selected = day in days
                 val control = WorkflowRuleControl.Weekday(day)
-                FilterChip(
-                    selected = selected,
-                    onClick = {
-                        fieldFocus.rememberControl(control)
-                        onToggle(day)
-                    },
-                    label = { Text(short[index], Modifier.clearAndSetSemantics {}) },
-                    modifier =
-                        Modifier.workflowRuleControlFocus(control, fieldFocus)
-                            .workspaceSearchFocusOutline(FilterChipDefaults.shape)
-                            .semantics { contentDescription = full[index] },
-                    enabled = enabled,
-                    leadingIcon = {
-                        Box(Modifier.size(FilterChipDefaults.IconSize)) {
-                            if (selected) Icon(painterResource(R.drawable.ic_check), null)
-                        }
-                    },
-                )
+                WithButtonFocusOutline(
+                    if (selected) colors.onSecondaryContainer else colors.onSurface,
+                ) {
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            fieldFocus.rememberControl(control)
+                            onToggle(day)
+                        },
+                        label = { Text(short[index], Modifier.clearAndSetSemantics {}) },
+                        modifier =
+                            Modifier.workflowRuleControlFocus(control, fieldFocus).semantics {
+                                contentDescription = full[index]
+                            },
+                        enabled = enabled,
+                        leadingIcon = {
+                            Box(Modifier.size(FilterChipDefaults.IconSize)) {
+                                if (selected) {
+                                    Icon(painterResource(UiR.drawable.okou_ic_check), null)
+                                }
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -912,7 +923,7 @@ private val EditableTrigger.eventLabel: Int
             EditableTrigger.CalendarCancelled -> R.string.workflow_event_cancelled
         }
 
-private data class WorkflowValidation(
+internal data class WorkflowValidation(
     val limit: Int?,
     val lengthMessage: String?,
     val requiredMessage: String?,
@@ -1079,7 +1090,7 @@ private fun WorkflowField(
 }
 
 @Composable
-private fun workflowSupportingHeight(
+internal fun workflowSupportingHeight(
     validation: WorkflowValidation,
     errorMessage: String?,
     style: TextStyle,
@@ -1114,8 +1125,15 @@ private fun workflowSupportingHeight(
                     .height
             } ?: 0
         }
+    val target = with(density) { maxOf(reservedPixels, errorPixels).toDp() }
     // The native outline's minimum includes its supporting slot. Keep both in sync while animating.
-    return animateDpAsState(with(density) { maxOf(reservedPixels, errorPixels).toDp() }).value
+    if (rememberReducedMotion()) return target
+    val animated =
+        animateDpAsState(
+            targetValue = target,
+            animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+        )
+    return animated.value
 }
 
 @Composable
@@ -1132,18 +1150,21 @@ private fun WorkflowChoice(
 ) {
     val title = stringResource(label)
     Box {
-        SettingsTrigger(
+        SettingsMenuTrigger(
             enabled = enabled,
-            content = { dismiss ->
+            menu = { expanded, dismiss ->
                 WorkspaceMenu(
+                    expanded = expanded,
                     items =
-                        options.mapIndexed { index, option ->
-                            WorkspaceMenuItem(option, selected = index == selected) {
-                                dismiss()
-                                fieldFocus.rememberControl(control)
-                                if (index != selected) pick(index)
-                            }
-                        },
+                        if (!expanded) emptyList()
+                        else
+                            options.mapIndexed { index, option ->
+                                WorkspaceMenuItem(option, selected = index == selected) {
+                                    dismiss()
+                                    fieldFocus.rememberControl(control)
+                                    if (index != selected) pick(index)
+                                }
+                            },
                     close = dismiss,
                     showSelectedOnOpen = showSelectedOnOpen,
                 )
@@ -1243,7 +1264,7 @@ private fun WorkflowTime(
         value,
         Modifier.workflowRuleControlFocus(WorkflowRuleControl.Time, fieldFocus),
         enabled = enabled,
-        icon = R.drawable.ic_schedule,
+        icon = UiR.drawable.okou_ic_schedule,
         onClick = {
             fieldFocus.rememberControl(WorkflowRuleControl.Time)
             showing = true

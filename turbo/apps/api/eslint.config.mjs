@@ -339,6 +339,11 @@ export default [
     },
   },
   {
+    files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,sql}"],
+    ignores: ["src/scripts/dev-bench-seed.ts"],
+    rules: { "api/no-direct-chat-thread-write": "error" },
+  },
+  {
     files: ["src/**/*.ts", "scripts/**/*.ts"],
     ignores: [
       "**/__tests__/**",

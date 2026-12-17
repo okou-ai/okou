@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R as UiR
 import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
@@ -64,9 +65,9 @@ class ForYouComposerLayoutTest {
         val chat = hasTestTag("chat_$CHAT_PERSONAL")
         compose.waitUntilExactlyOneExists(chat, 10_000)
         val card = compose.onNodeWithTag("chat_input_card")
-        val back = compose.onNodeWithContentDescription(app.getString(R.string.back))
+        val back = compose.onNodeWithContentDescription(app.getString(UiR.string.back))
 
-        fun frame(): DpRect {
+        fun frame(action: Int): DpRect {
             val bounds = card.assertIsDisplayed().getUnclippedBoundsInRoot()
             val plusNode = compose.onNodeWithTag("chat-options-button").assertIsDisplayed()
             plusNode.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
@@ -76,18 +77,16 @@ class ForYouComposerLayoutTest {
                     .onNodeWithTag("message_input")
                     .assertIsDisplayed()
                     .getUnclippedBoundsInRoot()
-            val sendNode =
-                compose
-                    .onNodeWithContentDescription(app.getString(R.string.composer_send))
-                    .assertIsDisplayed()
-            sendNode.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-            val send = sendNode.getUnclippedBoundsInRoot()
+            val actionNode =
+                compose.onNodeWithContentDescription(app.getString(action)).assertIsDisplayed()
+            actionNode.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+            val button = actionNode.getUnclippedBoundsInRoot()
             assertEquals(bounds.left + 2.dp, plus.left)
             assertEquals(48.dp, plus.right - plus.left)
             assertEquals(plus.right, editor.left)
-            assertEquals(40.dp, send.right - send.left)
-            assertEquals(bounds.right - if (twoPanes) 8.dp else 9.dp, send.right)
-            assertEquals(send.left - 4.dp, editor.right)
+            assertEquals(40.dp, button.right - button.left)
+            assertEquals(bounds.right - if (twoPanes) 8.dp else 9.dp, button.right)
+            assertEquals(button.left - 4.dp, editor.right)
             return bounds
         }
 
@@ -99,12 +98,12 @@ class ForYouComposerLayoutTest {
         compose.onNode(chat).performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("chat_input_card"), 10_000)
         if (imeHeight > 0.dp) applyIme(imeHeight)
-        val existingChat = frame()
+        val existingChat = frame(R.string.voice_record)
         returnToInbox()
 
         compose.onNodeWithText(app.getString(R.string.composer_new)).performClick()
         if (imeHeight > 0.dp) applyIme(imeHeight)
-        val newChat = frame()
+        val newChat = frame(R.string.voice_record)
         val editorBeforeFocus = compose.onNodeWithTag("message_input").getUnclippedBoundsInRoot()
         val plusBeforeFocus =
             compose.onNodeWithTag("chat-options-button").getUnclippedBoundsInRoot()
@@ -132,7 +131,7 @@ class ForYouComposerLayoutTest {
             )
         compose.waitUntilExactlyOneExists(hasContentDescription(directionLabel), 10_000)
         if (imeHeight > 0.dp) applyIme(imeHeight)
-        val forYou = frame()
+        val forYou = frame(R.string.composer_send)
         assertEquals(existingChat.left, newChat.left)
         assertEquals(existingChat.right, newChat.right)
         assertEquals(newChat.left, forYou.left)

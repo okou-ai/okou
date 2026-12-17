@@ -146,21 +146,7 @@ async fn commit_dense(f: &Fixture, key: &str, byte: u8, time: &str) -> metadata:
         HomeImagePromotionOutcome::Promoted
     );
     drop(context);
-    let mut metadata = f.metadata(key).await;
-    // Pin LRU context without elapsed-time synchronization between real commits.
-    metadata.last_used_at = time.to_owned();
-    let _entry = runner_host::lock::acquire(f.cache.entry_lock_path(&f.key(key)))
-        .await
-        .unwrap();
-    f.cache
-        .write_metadata(
-            &f.key(key),
-            metadata.image_generation.parse().unwrap(),
-            metadata.clone(),
-        )
-        .await
-        .unwrap();
-    metadata
+    f.metadata(key).await
 }
 
 #[tokio::test]

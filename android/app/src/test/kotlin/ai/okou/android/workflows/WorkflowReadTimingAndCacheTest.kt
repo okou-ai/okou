@@ -24,59 +24,13 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
-    @Test
-    fun sameTickReplacementReadsProduceDistinctCatalogAndDetailMarks() = check { service, model ->
-        val firstCatalog = CompletableDeferred<List<WorkflowSummary>>()
-        val secondCatalog = CompletableDeferred<List<WorkflowSummary>>()
-        var catalogAttempts = 0
-        service.catalogRead = {
-            if (++catalogAttempts == 1) firstCatalog.await() else secondCatalog.await()
-        }
-        val firstDetail = CompletableDeferred<WorkflowDetail>()
-        val secondDetail = CompletableDeferred<WorkflowDetail>()
-        var detailAttempts = 0
-        service.detailRead = {
-            if (++detailAttempts == 1) firstDetail.await() else secondDetail.await()
-        }
-
-        model.visibilityChanged(true)
-        runCurrent()
-        val firstCatalogMark = checkNotNull(model.state.value.catalogStartedAt)
-
-        model.visibilityChanged(false)
-        model.visibilityChanged(true)
-        runCurrent()
-        val secondCatalogMark = checkNotNull(model.state.value.catalogStartedAt)
-        assertNotSame(firstCatalogMark, secondCatalogMark)
-        assertNotEquals(firstCatalogMark, secondCatalogMark)
-
-        model.select(service.summary.id)
-        runCurrent()
-        val firstDetailMark = checkNotNull(model.state.value.detailReadStart?.startedAt)
-
-        model.select(null)
-        model.select(service.summary.id)
-        runCurrent()
-        val secondDetailMark = checkNotNull(model.state.value.detailReadStart?.startedAt)
-        assertNotSame(firstDetailMark, secondDetailMark)
-        assertNotEquals(firstDetailMark, secondDetailMark)
-
-        secondCatalog.complete(listOf(service.summary))
-        secondDetail.complete(service.detail)
-        runCurrent()
-        assertNull(model.state.value.catalogStartedAt)
-        assertNull(model.state.value.detailReadStart)
-    }
-
     @Test
     fun invalidatedOpenDetailUpdatesInPlaceAndColdReloadsOnReentry() = check { service, model ->
         val rule = service.weeklyRule()

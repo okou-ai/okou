@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.R
@@ -7,17 +9,16 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
 import ai.okou.android.connectors.ConnectorPolicyMenuRow
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 
 @Composable
@@ -34,7 +35,7 @@ internal fun BankingAccessSheet(
     val draft = editor.selectedAccountIds
     val duration = editor.duration
     val activeGrant = state.activeGrant
-    var confirmingRevoke by remember(model, key, activeGrant) { mutableStateOf(false) }
+    val confirmingRevoke = editor.confirmingRevoke?.takeIf { it == activeGrant }
     val showEditor = draft != null || !matches
     val healthy = state.healthyAccounts
     val healthyIds = state.healthyAccountIds
@@ -55,17 +56,23 @@ internal fun BankingAccessSheet(
                     BankingStatusNote(state, followup, request, includeGrantSummary = false)
                 },
             ) {
+                val confirmLabel =
+                    when {
+                        followup == FollowupState.Sending ->
+                            stringResource(R.string.composer_sending)
+                        state.activeWrite == BankingWrite.Save ->
+                            stringResource(UiR.string.settings_saving)
+                        showEditor -> stringResource(R.string.banking_allow)
+                        followup.isReceipt -> null
+                        else -> stringResource(R.string.conversation_action_continue)
+                    }
                 OkouFormActions(
-                    cancelLabel = stringResource(R.string.settings_cancel),
-                    confirmLabel =
-                        when {
-                            followup == FollowupState.Sending ->
-                                stringResource(R.string.composer_sending)
-                            state.busy -> stringResource(R.string.settings_saving)
-                            showEditor -> stringResource(R.string.banking_allow)
-                            followup.isReceipt -> null
-                            else -> stringResource(R.string.conversation_action_continue)
-                        },
+                    cancelLabel =
+                        stringResource(
+                            if (confirmLabel != null) UiR.string.settings_cancel
+                            else UiR.string.updates_close,
+                        ),
+                    confirmLabel = confirmLabel,
                     cancel = dismiss,
                     confirm = {
                         if (showEditor) model.saveEditorGrant(key)
@@ -77,11 +84,12 @@ internal fun BankingAccessSheet(
                     confirmLayoutLabels =
                         listOf(
                             stringResource(R.string.banking_allow),
-                            stringResource(R.string.settings_saving),
+                            stringResource(UiR.string.settings_saving),
                             stringResource(R.string.composer_sending),
                             stringResource(R.string.conversation_action_continue),
                         ),
-                    keepConfirmFocusWhilePending = state.busy,
+                    keepConfirmFocusWhilePending =
+                        state.activeWrite == BankingWrite.Save || followup == FollowupState.Sending,
                 )
             }
         },
@@ -94,14 +102,20 @@ internal fun BankingAccessSheet(
         ) {
             ListItem(
                 modifier = Modifier.fillMaxWidth(),
+                colors =
+                    ListItemDefaults.colors(
+                        containerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                    ),
                 supportingContent = { Text(stringResource(R.string.banking_repair_needed)) },
                 trailingContent = {
-                    TextButton(
+                    OkouActionButton(
+                        label = stringResource(R.string.banking_repair),
                         onClick = { model.startConnect(key, institution.institutionLoginId) },
                         enabled = enabled,
-                    ) {
-                        Text(stringResource(R.string.banking_repair))
-                    }
+                        treatment = OkouActionTreatment.Text,
+                        retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                    )
                 },
             ) {
                 Text(
@@ -113,12 +127,13 @@ internal fun BankingAccessSheet(
         if (showEditor) {
             if (healthy.isEmpty()) {
                 ConversationActionText(stringResource(R.string.banking_no_accounts))
-                TextButton(
+                OkouActionButton(
+                    label = stringResource(R.string.banking_connect),
                     onClick = { model.startConnect(key) },
                     enabled = enabled,
-                ) {
-                    Text(stringResource(R.string.banking_connect))
-                }
+                    treatment = OkouActionTreatment.Text,
+                    retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                )
             }
             for (account in healthy) key(account.id) {
                 val details =
@@ -172,24 +187,22 @@ internal fun BankingAccessSheet(
                     ) {
                         Text(stringResource(R.string.banking_change))
                     }
-                TextButton(
-                    onClick = { confirmingRevoke = true },
+                OkouActionButton(
+                    label = stringResource(R.string.banking_revoke),
+                    onClick = { model.beginRevoke(key, activeGrant) },
                     enabled = enabled,
-                ) {
-                    Text(stringResource(R.string.banking_revoke))
-                }
+                    treatment = OkouActionTreatment.Text,
+                    retainDisabledFocus = state.activeWrite == BankingWrite.Revoke,
+                )
             }
         }
     }
-    if (confirmingRevoke && activeGrant != null) {
+    if (confirmingRevoke != null) {
         OkouConfirmationDialog(
             title = stringResource(R.string.banking_revoke_title),
             confirm = stringResource(R.string.banking_revoke),
-            onDismiss = { confirmingRevoke = false },
-            onConfirm = {
-                confirmingRevoke = false
-                model.revokeGrant(activeGrant, key.clientEventId)
-            },
+            onDismiss = { model.dismissRevoke(key) },
+            onConfirm = { model.confirmRevoke(key, confirmingRevoke) },
             confirmEnabled = enabled,
             destructive = true,
         ) {
@@ -200,15 +213,19 @@ internal fun BankingAccessSheet(
 
 private val bankingFormStatusLabels =
     listOf(
+        R.string.banking_connecting,
+        R.string.banking_revoking,
         R.string.chat_connector_followup_failed,
         R.string.banking_write_failed,
+        R.string.banking_connect_start_failed,
+        R.string.banking_revoke_failed,
         R.string.banking_read_failed,
         R.string.conversation_action_followup_sent,
         R.string.chat_followup_rejected,
         R.string.chat_followup_revoked,
         R.string.banking_pending,
         R.string.banking_connect_failed,
-        R.string.access_expired,
+        UiR.string.access_expired,
         R.string.banking_repair_needed,
     )
 

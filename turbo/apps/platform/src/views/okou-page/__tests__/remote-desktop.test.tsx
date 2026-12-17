@@ -22,7 +22,7 @@ import {
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
-import { mockMonotonicNow, now } from "../../../lib/time.ts";
+import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 
 // The headless DOM cannot mount Ghostty's WASM canvas. Keep session
@@ -206,6 +206,7 @@ function arrangeDesktop(
     stream: TestStream,
   ) => Promise<(() => Promise<void>) | undefined> = openScreen,
   screenFeatures?: string[],
+  controlId?: string,
 ) {
   if (!terminal) {
     context.mocks.browser.videoDecoder(["avc1.42e02a"]);
@@ -222,9 +223,51 @@ function arrangeDesktop(
       return Promise.resolve(undefined);
     });
   }
-  const nodeId = crypto.randomUUID();
+  const nodeId = controlId ?? crypto.randomUUID();
+  const sessionId = crypto.randomUUID();
+  const pairId = crypto.randomUUID();
+  const renewals: string[] = [];
+  let paired = false;
   const ticketExp = Math.floor(now() / 1000) + 300;
   const ready = context.mocks.deferred<() => Promise<void>>();
+  const grant = {
+    mode: "tunnel" as const,
+    pipeId: "A".repeat(43),
+    sub: "org:test",
+    port: 1,
+    exp: ticketExp,
+    clientSig: "B".repeat(43),
+    relayUrl: "wss://pipe.okou.test",
+  };
+  function mockDesktopControl(connectionId: string) {
+    mockDevice(connectionId, undefined, true);
+    context.mocks.api(
+      nodeTunnelContract.createTicket,
+      ({ body, query, respond }) => {
+        expect(body.connectionId).toBe(connectionId);
+        expect(query.service).toBe("control");
+        return respond(200, {
+          ticket: query.wake ? "first" : "renewed",
+          ticketExp: Math.floor(now() / 1000) + 300,
+          service: "control",
+          nodeId,
+          localPort: null,
+          ...(query.wake ? { grant } : {}),
+        });
+      },
+    );
+    context.mocks.api(nodeTunnelContract.pairStream, ({ body, respond }) => {
+      expect(body).toStrictEqual({
+        connectionId,
+        operation: "desktop",
+        sessionId,
+      });
+      return respond(200, { pairId, pairingKey });
+    });
+  }
+  if (controlId) {
+    mockDesktopControl(controlId);
+  }
   context.mocks.api(
     terminal ? nodeTunnelContract.openTerminal : nodeTunnelContract.openDesktop,
     ({ respond }) => {
@@ -237,15 +280,7 @@ function arrangeDesktop(
         },
         ...(terminal ? {} : { screen: "native" as const }),
         pairingKey,
-        grant: {
-          mode: "tunnel",
-          pipeId: "A".repeat(43),
-          sub: "org:test",
-          port: 1,
-          exp: ticketExp,
-          clientSig: "B".repeat(43),
-          relayUrl: "wss://pipe.okou.test",
-        },
+        grant,
       });
     },
   );
@@ -272,7 +307,14 @@ function arrangeDesktop(
                 peer.receiveBinary(chunk);
               },
               {
-                control() {
+                control(request) {
+                  if (request.type === "reauth") {
+                    renewals.push(String(request.ticket));
+                    return {
+                      type: "reauthOk",
+                      ticketExp: Math.floor(now() / 1000) + 300,
+                    };
+                  }
                   return {
                     type: "welcome",
                     version: 2,
@@ -280,13 +322,27 @@ function arrangeDesktop(
                     kind: "desktop",
                     nodeVersion: "1.18.0",
                     screenFeatures,
-                    services: [terminal ? "svc:terminal" : "svc:screen"],
+                    services: [
+                      controlId
+                        ? "svc:control"
+                        : terminal
+                          ? "svc:terminal"
+                          : "svc:screen",
+                    ],
                     limits: { maxStreams: 2 },
-                    sessionId: "desktop",
+                    sessionId,
                     ticketExp,
                   };
                 },
-                async open(stream) {
+                async open(stream, header) {
+                  if (controlId) {
+                    expect(header).toMatchObject({
+                      target: "svc:control",
+                      operation: "desktop",
+                    });
+                    expect(header.pairId).toBe(paired ? undefined : pairId);
+                    paired = true;
+                  }
                   if (terminal) {
                     await listTerminals(stream, terminal);
                     return;
@@ -307,6 +363,7 @@ function arrangeDesktop(
   );
   return {
     ready: ready.promise,
+    renewals,
     disconnect: () => {
       sockets.disconnect(pipeUrl, { code: 1006, wasClean: false });
     },
@@ -693,7 +750,11 @@ test("opening the active desktop from the folder again preserves watch-only mode
   );
 });
 
-function mockDevice(connectionId: string, desktopUpdateRequired?: true) {
+function mockDevice(
+  connectionId: string,
+  desktopUpdateRequired?: true,
+  serviceSessions = false,
+) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -702,6 +763,7 @@ function mockDevice(connectionId: string, desktopUpdateRequired?: true) {
           displayName: "Build Mac",
           ownerAccess: true,
           desktopUpdateRequired,
+          serviceSessions,
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [
@@ -914,33 +976,41 @@ function clipPacket(kind: number, body = Buffer.alloc(0)) {
 }
 
 type ClipboardPeer = Awaited<ReturnType<typeof pairStream>>;
-async function desktopWithClipboard(onReopen?: (peer: ClipboardPeer) => void) {
+async function desktopWithClipboard(
+  onReopen?: (peer: ClipboardPeer) => void,
+  controlId?: string,
+) {
   context.mocks.browser.secureContext();
   const side = context.mocks.deferred<ClipboardPeer>();
   const inputs: Buffer[] = [];
   let primary = true;
-  arrangeDesktop(undefined, async (stream) => {
-    if (primary) {
-      primary = false;
-      return openScreen(stream, inputs);
-    }
-    const peer = await pairStream(stream, "okou-clipboard-v1");
-    await peer.send(clipPacket(9));
-    if (side.settled()) {
-      onReopen?.(peer);
-    } else {
-      side.resolve(peer);
-    }
-    return undefined;
-  });
+  const { renewals } = arrangeDesktop(
+    undefined,
+    async (stream) => {
+      if (primary) {
+        primary = false;
+        return openScreen(stream, inputs);
+      }
+      const peer = await pairStream(stream, "okou-clipboard-v1");
+      await peer.send(clipPacket(9));
+      if (side.settled()) {
+        onReopen?.(peer);
+      } else {
+        side.resolve(peer);
+      }
+      return undefined;
+    },
+    undefined,
+    controlId,
+  );
   await setupPage({
     context,
-    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+    path: `/connectors?scope=remote-control&desktop=${controlId ?? crypto.randomUUID()}`,
   });
   const display = await screen.findByRole("application");
   display.focus();
   const peer = await side.promise;
-  return { display, inputs, ...peer };
+  return { display, inputs, renewals, ...peer };
 }
 
 test("desktop paste sends UTF-8 on a separate paired stream and presses V only after the host commits", async () => {
@@ -1053,20 +1123,30 @@ test("desktop only fetches the offered file on request and clears the offer in v
   expect(screen.queryByText("notes.txt")).not.toBeInTheDocument();
 });
 
-test("reconnecting a failed clipboard leaves the desktop session in place", async () => {
-  const reopened = context.mocks.deferred<ClipboardPeer>();
-  const { display, send } = await desktopWithClipboard(reopened.resolve);
-  await send(clipPacket(99));
-  const notice = await screen.findByText("Clipboard disconnected");
-  click(await findFastControl("button", "Reconnect"));
-  const next = await reopened.promise;
-  await next.send(
-    clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")])),
-  );
-  await screen.findByText("ready.txt");
-  expect(notice).not.toBeInTheDocument();
-  expect(screen.getByRole("application")).toBe(display);
-});
+test.each([false, true])(
+  "reconnecting the clipboard preserves the desktop and renews expired shared tickets (shared %s)",
+  async (shared) => {
+    const reopened = context.mocks.deferred<ClipboardPeer>();
+    const { display, send, renewals } = await desktopWithClipboard(
+      reopened.resolve,
+      shared ? crypto.randomUUID() : undefined,
+    );
+    if (shared) {
+      mockNow(now() + 310_000, context.signal);
+    }
+    await send(clipPacket(99));
+    const notice = await screen.findByText("Clipboard disconnected");
+    click(await findFastControl("button", "Reconnect"));
+    const next = await reopened.promise;
+    await next.send(
+      clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")])),
+    );
+    await screen.findByText("ready.txt");
+    expect(notice).not.toBeInTheDocument();
+    expect(renewals).toStrictEqual(shared ? ["renewed"] : []);
+    expect(screen.getByRole("application")).toBe(display);
+  },
+);
 
 test("cancelling an unacknowledged paste replaces only the clipboard stream", async () => {
   const reopened = context.mocks.deferred<ClipboardPeer>();

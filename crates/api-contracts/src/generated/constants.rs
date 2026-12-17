@@ -152,9 +152,6 @@ pub mod runners {
     /// Canonical complete-input Runner contract constant.
     pub const DISPATCH_MAX_VALIDITY_MS: u32 = 60000;
 
-    /// Canonical complete-input Runner contract constant.
-    pub const EPHEMERAL_TASK_MAX_BODY_BYTES: u32 = 131072;
-
     /// Maximum Guest stdout/stderr drain time after child exit.
     pub const GUEST_EXEC_OUTPUT_DRAIN_DEADLINE_MS: u64 = 5000;
 
@@ -172,6 +169,9 @@ pub mod runners {
 
     /// HTTP header identifying the target Runner heartbeat generation.
     pub const HEARTBEAT_GENERATION_HEADER: &str = "x-okou-runner-heartbeat-generation";
+
+    /// Instructions for a follow-up that starts without native conversation history.
+    pub const NATIVE_CONTEXT_RECOVERY_PROMPT: &str = "This Run did not resume the earlier native conversation context. Before processing the current request, you must run `okou chat messages --output-dir /tmp/okou-chat-history`, read and understand this Thread's earlier messages, and then continue the current request using that context. Chat history files are temporary caches. Store them under `/tmp`, outside personal memory. If removed, synchronize again.";
 
     /// Official token kind; the API still authenticates the secret and winning claim.
     pub const OFFICIAL_RUNNER_TOKEN_PREFIX: &str = "vm0_official_";
@@ -223,9 +223,6 @@ pub mod runners {
 
     /// Runner and guest filesystem path constants shared across Rust and TypeScript.
     pub mod paths {
-        /// Canonical member Memory mount for this Guest framework.
-        pub const CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH: &str = "/home/user/.gemini/memory";
-
         /// Canonical directory for Okou-managed Antigravity Skills inside runner guests.
         pub const CANONICAL_ANTIGRAVITY_SKILLS_DIR: &str = "/home/user/.gemini/skills";
 
@@ -233,19 +230,12 @@ pub mod runners {
         /// Guest launch, session capture, runner restore, and API-managed mounts use this shared path independently of the user HOME environment.
         pub const CANONICAL_CLAUDE_CONFIG_DIR: &str = "/home/user/.claude";
 
-        /// Canonical member Memory mount for this Guest framework.
-        pub const CANONICAL_CLAUDE_MEMORY_MOUNT_PATH: &str =
-            "/home/user/.claude/projects/-home-user-workspace/memory";
-
         /// Canonical directory for Okou-managed Claude Code Skills inside runner guests.
         pub const CANONICAL_CLAUDE_SKILLS_DIR: &str = "/home/user/.claude/skills";
 
         /// Canonical directory for Okou-managed Codex state inside runner guests.
         /// Guest auth, runtime configuration, session capture, and runner restore use this shared path independently of the user HOME environment.
         pub const CANONICAL_CODEX_HOME_DIR: &str = "/home/user/.codex";
-
-        /// Canonical member Memory mount for this Guest framework.
-        pub const CANONICAL_CODEX_MEMORY_MOUNT_PATH: &str = "/home/user/.codex/memories";
 
         /// Canonical directory for Codex session histories inside runner guests.
         pub const CANONICAL_CODEX_SESSIONS_DIR: &str = "/home/user/.codex/sessions";
@@ -257,9 +247,6 @@ pub mod runners {
         /// Rust and TypeScript components use this shared contract value when building runner guest paths.
         pub const CANONICAL_GUEST_HOME_DIR: &str = "/home/user";
 
-        /// Canonical member Memory mount for this Guest framework.
-        pub const CANONICAL_PI_MEMORY_MOUNT_PATH: &str = "/home/user/.pi/agent/memory";
-
         /// Official Pi JSONL session directory for the canonical guest workspace.
         /// Guest finalization validates Pi session files under this directory and runner restore materializes resume history here.
         pub const CANONICAL_PI_SESSION_DIR: &str =
@@ -268,6 +255,9 @@ pub mod runners {
         /// Canonical working directory path expected inside runner guests.
         /// Rust and TypeScript components use this shared contract value when building runner commands and paths.
         pub const CANONICAL_WORKING_DIR: &str = "/home/user/workspace";
+
+        /// Shared member Memory mount and writeback root.
+        pub const MEMBER_MEMORY_DIR: &str = "/home/user/.agents/memory";
 
         /// Canonical Pi agent directory containing instructions, skills and native state.
         pub const PI_AGENT_DIR: &str = "/home/user/.pi/agent";

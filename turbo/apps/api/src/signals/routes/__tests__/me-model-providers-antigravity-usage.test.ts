@@ -1102,4 +1102,166 @@ describe("Google AI subscription usage", () => {
     });
     expect(google.quotaRequests).toHaveLength(2);
   });
+
+  it("sends the shipped Antigravity CLI User-Agent and applies bounded 429 backoff on connect and refresh", async () => {
+    const start = Date.UTC(2030, 0, 10, 12, 0, 0);
+    mockNow(start);
+    const expectedUserAgent =
+      "antigravity/cli/1.5.31 (aidev_client; os_type=linux; arch=amd64; cl=1044443475; auth_method=consumer)";
+    const loadHeaders: Headers[] = [];
+    const quotaHeaders: Headers[] = [];
+    let loadMode:
+      | { readonly kind: "ok" }
+      | { readonly kind: "429"; readonly retryAfter?: string } = {
+      kind: "429",
+      retryAfter: "180",
+    };
+    let quotaMode:
+      | { readonly kind: "ok"; readonly remainingFraction: number }
+      | { readonly kind: "429"; readonly retryAfter?: string } = {
+      kind: "ok",
+      remainingFraction: 0.75,
+    };
+
+    mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [],
+    });
+    server.use(
+      http.post(LOAD_CODE_ASSIST, ({ request }) => {
+        loadHeaders.push(request.headers);
+        if (loadMode.kind === "429") {
+          return HttpResponse.json(
+            { error: "rate_limited" },
+            {
+              status: 429,
+              headers:
+                loadMode.retryAfter !== undefined
+                  ? { "retry-after": loadMode.retryAfter }
+                  : undefined,
+            },
+          );
+        }
+        return HttpResponse.json({
+          cloudaicompanionProject: "agy-project-429",
+          currentTier: { id: "standard-tier", name: "Standard" },
+          paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+        });
+      }),
+      http.post(RETRIEVE_USER_QUOTA_SUMMARY, ({ request }) => {
+        quotaHeaders.push(request.headers);
+        if (quotaMode.kind === "429") {
+          return HttpResponse.json(
+            { error: "rate_limited" },
+            {
+              status: 429,
+              headers:
+                quotaMode.retryAfter !== undefined
+                  ? { "retry-after": quotaMode.retryAfter }
+                  : undefined,
+            },
+          );
+        }
+        return HttpResponse.json({
+          groups: [
+            {
+              displayName: "Gemini",
+              buckets: [
+                {
+                  bucketId: "gemini-5h-primary",
+                  window: "5h",
+                  remainingFraction: quotaMode.remainingFraction,
+                  resetTime: inHours(4),
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+
+    // 1. Connect-time 429 with Retry-After: 180 seeds 180s backoff.
+    await connectGoogleAccount();
+    expect(loadHeaders).toHaveLength(1);
+    expect(quotaHeaders).toHaveLength(0);
+
+    mockNow(start + 179_000);
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(1);
+
+    // At 180s, automatic read retries and succeeds with aligned headers on both calls.
+    loadMode = { kind: "ok" };
+    mockNow(start + 180_000);
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 75 } },
+    });
+    expect(loadHeaders).toHaveLength(2);
+    expect(quotaHeaders).toHaveLength(1);
+    for (const captured of [...loadHeaders, ...quotaHeaders]) {
+      expect(captured.get("user-agent")).toBe(expectedUserAgent);
+      expect(captured.get("content-type")).toBe("application/json");
+    }
+
+    // 2. Runtime 429 on retrieveUserQuotaSummary without Retry-After applies 60s floor.
+    const tFloor = start + 180_000 + 6 * 60_000;
+    mockNow(tFloor);
+    quotaMode = { kind: "429" };
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(3);
+    expect(quotaHeaders).toHaveLength(2);
+
+    mockNow(tFloor + 59_000);
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(3);
+    expect(quotaHeaders).toHaveLength(2);
+
+    // 3. Runtime 429 on loadCodeAssist with Retry-After: 7200 clamps to 60m cap.
+    const tCap = tFloor + 60_000;
+    mockNow(tCap);
+    loadMode = { kind: "429", retryAfter: "7200" };
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(4);
+
+    mockNow(tCap + AUTH_RETRY_AFTER_MS - 1000);
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(4);
+
+    // Explicit refresh=true bypasses the active 429 cooldown and recovers on 200.
+    loadMode = { kind: "ok" };
+    quotaMode = { kind: "ok", remainingFraction: 0.6 };
+    const forced = await accept(
+      providersListClient.list({
+        headers: authHeaders(),
+        query: { refresh: "true" },
+      }),
+      [200],
+    );
+    expect(
+      forced.body.modelProviders.find((provider) => {
+        return provider.type === "antigravity";
+      }),
+    ).toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 60 } },
+    });
+    expect(loadHeaders).toHaveLength(5);
+    expect(quotaHeaders).toHaveLength(3);
+
+    // Another 429 with Retry-After: 7200 automatically retries at the 60-minute cap.
+    const tCapAuto = tCap + AUTH_RETRY_AFTER_MS - 1000 + 6 * 60_000;
+    mockNow(tCapAuto);
+    loadMode = { kind: "429", retryAfter: "7200" };
+    await listGoogleAccount();
+    expect(loadHeaders).toHaveLength(6);
+
+    mockNow(tCapAuto + AUTH_RETRY_AFTER_MS);
+    loadMode = { kind: "ok" };
+    quotaMode = { kind: "ok", remainingFraction: 0.5 };
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { remainingPercent: 50 } },
+    });
+    expect(loadHeaders).toHaveLength(7);
+    expect(quotaHeaders).toHaveLength(4);
+  });
 });

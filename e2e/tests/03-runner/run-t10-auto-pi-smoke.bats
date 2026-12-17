@@ -47,7 +47,6 @@ teardown() {
     assert_success
     run jq -e '
         .status == "completed" and
-        (.sessionId | type == "string" and length > 0) and
         .modelProvider == "built-in" and
         .modelRuntimeProvider == "openrouter-codex" and
         .selectedModel == "auto"

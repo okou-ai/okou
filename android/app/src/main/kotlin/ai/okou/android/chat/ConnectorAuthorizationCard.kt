@@ -13,6 +13,7 @@ import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.CustomConnectorAuthorizationHost
 import ai.okou.android.connectors.CustomConnectorMark
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -62,16 +63,16 @@ internal fun ConnectorAuthorizationCard(
         when (action) {
             is Authorize ->
                 if (action.connectionId != null || account?.connected == false)
-                    R.string.connector_reauthorize
-                else R.string.connector_connect
+                    ConnectorsR.string.connector_reauthorize
+                else ConnectorsR.string.connector_connect
             is CustomConnect ->
                 if (
                     entry?.customConnector?.integrationManaged != true &&
                         entry?.customAccount?.connected == false
                 )
-                    R.string.connector_reauthorize
-                else R.string.connector_connect
-            is CustomReconnect -> R.string.connector_reauthorize
+                    ConnectorsR.string.connector_reauthorize
+                else ConnectorsR.string.connector_connect
+            is CustomReconnect -> ConnectorsR.string.connector_reauthorize
         }
     val phase = entry?.phase ?: Phase.Initial
     val followup = entry?.followup ?: FollowupState.Idle
@@ -140,7 +141,10 @@ internal fun ConnectorAuthorizationCard(
                 followup == FollowupState.Idle &&
                 (phase == Phase.Ready || phase == Phase.Reading)
         ) {
-            ConversationActionText(stringResource(R.string.connector_connected))
+            ConversationActionNote(
+                stringResource(ConnectorsR.string.connector_connected),
+                announced = true,
+            )
         }
         val button =
             if (reuseAccount)
@@ -151,9 +155,9 @@ internal fun ConnectorAuthorizationCard(
             phase,
             followup,
             hasDetails = entry?.review != null,
-            applied = R.string.connector_connected,
+            applied = ConnectorsR.string.connector_connected,
             button = button,
-            enabled = card.canOpenAuthorization,
+            enabled = reuseAccount || card.canOpenAuthorization,
             focusRequester = authFocus?.requester,
         ) {
             if (phase == Phase.Applied && followup == FollowupState.Failed) {
@@ -170,7 +174,7 @@ internal fun ConnectorAuthorizationCard(
                             )
                     }
                 }
-                if (authFocus != null) {
+                if (!reuseAccount && authFocus != null) {
                     authFocus.track(ConversationAuthorizationOwner.ConnectorCard, open)
                 } else {
                     open().let {}
@@ -223,8 +227,8 @@ internal fun ConnectorAccountAuthorizationHost(
         SettingsSheet(
             title =
                 stringResource(
-                    if (connectionId == null) R.string.connector_connect
-                    else R.string.connector_reauthorize,
+                    if (connectionId == null) ConnectorsR.string.connector_connect
+                    else ConnectorsR.string.connector_reauthorize,
                 ),
             onDismiss = close,
             fullScreenInShortWindow = true,

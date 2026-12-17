@@ -28,30 +28,6 @@ function createThinkingSummaryDemand(
   currentActiveRunId$: Computed<string | null>,
   chatEvents$: Computed<ChatEvent[]>,
 ) {
-  // The live publisher owns the wide panel. Suspend the legacy indicator
-  // subscription while the same run is served over svc:agent.
-  const observer$ = state<string | null>(null);
-  const reconcile$ = state<(() => void) | null>(null);
-  const legacyRunId$ = computed((get) => {
-    const id = get(currentActiveRunId$);
-    return id === get(observer$) ? null : id;
-  });
-  const observe$ = command(
-    ({ set, get }, runId: string, signal: AbortSignal) => {
-      set(observer$, runId);
-      get(reconcile$)?.();
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (get(observer$) === runId) {
-            set(observer$, null);
-            get(reconcile$)?.();
-          }
-        },
-        { once: true },
-      );
-    },
-  );
   const reloadVersion$ = state(0);
   const readyRunId$ = state<string | null>(null);
   // Refresh the run's summary on its fixed interval for as long as it is the
@@ -79,25 +55,9 @@ function createThinkingSummaryDemand(
   );
   const subscription = createActiveRunSubscription(
     chatEvents$,
-    legacyRunId$,
+    currentActiveRunId$,
     refreshRunSummary$,
   );
-  const subscribe$ = command(({ get, set }, signal: AbortSignal) => {
-    const reconcile = set(subscription.subscribe$, signal);
-    set(reconcile$, () => {
-      return reconcile;
-    });
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(reconcile$) === reconcile) {
-          set(reconcile$, null);
-        }
-      },
-      { once: true },
-    );
-    return reconcile;
-  });
   const runId$ = subscription.runId$;
   const demandSummaries$ = computed(async (get) => {
     get(reloadVersion$);
@@ -127,11 +87,7 @@ function createThinkingSummaryDemand(
     return data;
   });
 
-  return {
-    observe$,
-    demandSummaries$,
-    subscribe$,
-  };
+  return { demandSummaries$, subscribe$: subscription.subscribe$ };
 }
 
 export function createThreadActivitySummarySignals(
@@ -155,7 +111,6 @@ export function createThreadActivitySummarySignals(
   );
 
   return {
-    observe$: demand.observe$,
     subscribe$: demand.subscribe$,
     thinkingSummaries$: demand.demandSummaries$,
   };

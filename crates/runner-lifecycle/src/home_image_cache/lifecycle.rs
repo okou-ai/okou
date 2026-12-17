@@ -20,13 +20,10 @@ use runner_types::types::{
 
 use super::entry::is_cache_key_name;
 use super::fs::{
-    allocated_bytes, has_copy_headroom, local_timestamp, remove_home_cache_path_if_exists,
+    allocated_bytes, has_copy_headroom, remove_home_cache_path_if_exists,
     remove_non_directory_home_cache_entry,
 };
-use super::metadata::{
-    HomeCacheMetadata, HomeCacheScopeClassification, HomeCacheState as HomeCacheEntryState,
-    HomeTrust,
-};
+use super::metadata::{HomeCacheMetadata, HomeCacheScopeClassification};
 use super::path_safety::{
     filter_storage_fingerprints_for_home, is_safe_guest_working_dir,
     normalize_safe_guest_working_dir,
@@ -39,10 +36,9 @@ use super::types::{
     HomeImagePromotionIdentityRequest, HomeImagePromotionRequest, HomeImageSourceIdentity,
 };
 use super::{
-    CACHE_FORMAT_VERSION, HOME_DRIVE_LAYOUT, HomeCacheInventory, HomeCacheLockRegistration,
-    HomeImageCache, HomeImageCacheInner, ReclamationWaitState,
+    CACHE_FORMAT_VERSION, HomeCacheInventory, HomeCacheLockRegistration, HomeImageCache,
+    HomeImageCacheInner, ReclamationWaitState,
 };
-use guest_contracts::home_cache_history::HomeCacheHistoryProofBinding;
 use runner_host::home_observation::{HomeObservation, HomeObservationKind, HomeObservationOutcome};
 use runner_host::lock::TryLock;
 
@@ -75,7 +71,6 @@ pub struct HomeImageLease {
     result: HomeCacheCheckoutResult,
     source_mismatch: bool,
     previous_storage: Option<StorageFingerprints>,
-    history_proof: Option<HomeCacheHistoryProofBinding>,
     pub(super) source_pin: Option<super::fs::PinnedImage>,
     selected_commit_pin: Option<super::fs::PinnedImage>,
     entry_lock: Option<HomeEntryLock>,
@@ -98,8 +93,6 @@ pub struct HomeImagePromotionContext {
     terminal_status: HomeCacheTerminalStatus,
     completed_at: String,
     storage_fingerprints: StorageFingerprints,
-    restored_session_identity: Option<crate::restored_session_identity::RestoredSessionIdentity>,
-    history_proof: Option<HomeCacheHistoryProofBinding>,
     publication: Arc<tokio::sync::Mutex<publication::PublicationProgress>>,
 }
 
@@ -119,15 +112,11 @@ struct HomeImagePromotionInput<'a> {
     run_id: RunId,
     cache_key: &'a str,
     profile_name: &'a str,
-    rootfs_hash: &'a str,
     reuse_key: &'a str,
-    working_dir: &'a str,
     active_image: &'a Path,
     image_size_bytes: u64,
-    terminal_status: HomeCacheTerminalStatus,
     completed_at: &'a str,
     storage_fingerprints: &'a StorageFingerprints,
-    history_proof: Option<&'a HomeCacheHistoryProofBinding>,
 }
 
 struct HomeImagePromotionTarget {
@@ -161,7 +150,6 @@ struct HomeImageLeaseState {
     source_image: Option<PathBuf>,
     consumed_cache_hit: bool,
     previous_storage: Option<StorageFingerprints>,
-    history_proof: Option<HomeCacheHistoryProofBinding>,
     entry_lock: Option<HomeEntryLock>,
     home_drive_enabled: bool,
     result: HomeCacheCheckoutResult,
@@ -424,7 +412,6 @@ impl HomeImageLease {
             result: state.result,
             source_mismatch: false,
             previous_storage: state.previous_storage,
-            history_proof: state.history_proof,
             source_pin: None,
             selected_commit_pin: None,
             entry_lock: state.entry_lock,
@@ -726,7 +713,6 @@ impl HomeImageCache {
                     source_image: None,
                     consumed_cache_hit: false,
                     previous_storage: None,
-                    history_proof: None,
                     entry_lock,
                     home_drive_enabled: request.home_drive_available,
                     result,
@@ -833,7 +819,6 @@ impl HomeImageCache {
                     source_image,
                     consumed_cache_hit: false,
                     previous_storage,
-                    history_proof: None,
                     entry_lock,
                     home_drive_enabled,
                     result,
@@ -853,7 +838,7 @@ impl HomeImageCache {
                 None,
             );
         }
-        let Some(working_dir) = common.safe_working_dir() else {
+        let Some(_) = common.safe_working_dir() else {
             warn!(
                 run_id = %common.run_id,
                 working_dir = %common.raw_working_dir,
@@ -992,7 +977,6 @@ impl HomeImageCache {
                 &metadata_path,
                 common.profile_name,
                 reuse_key,
-                working_dir,
                 common.image_size_bytes,
             )
             .await
@@ -1007,12 +991,7 @@ impl HomeImageCache {
                     .image(&metadata.image_generation)
                     .ok_or_else(|| LifecycleError::Internal("invalid home generation".into()));
                 match source {
-                    Ok(source) => Some((
-                        source,
-                        previous,
-                        metadata.history_proof,
-                        metadata.current_image,
-                    )),
+                    Ok(source) => Some((source, previous, metadata.current_image)),
                     Err(_) => None,
                 }
             }
@@ -1087,7 +1066,7 @@ impl HomeImageCache {
         };
 
         match hit {
-            Some((source, previous, binding, expected_image)) => {
+            Some((source, previous, expected_image)) => {
                 let pin = super::fs::PinnedImage::open(&source, common.image_size_bytes);
                 if !pin
                     .as_ref()
@@ -1121,7 +1100,6 @@ impl HomeImageCache {
                     true,
                     None,
                 );
-                lease.history_proof = binding;
                 lease.source_pin = pin.ok();
                 // Pin the selecting commit too: handoff may revoke only this
                 // exact file, after all fallible executor preparation succeeds.
@@ -1419,14 +1397,10 @@ impl HomeImageCache {
     ) -> bool {
         metadata.format_version == CACHE_FORMAT_VERSION
             && metadata.cache_scope == self.inner.cache_scope
-            && metadata.drive_layout == HOME_DRIVE_LAYOUT
-            && metadata.state == HomeCacheEntryState::Current
-            && metadata.home_trust == HomeTrust::Clean
-            && is_safe_guest_working_dir(&metadata.working_dir)
             && profile_image_sizes_bytes.is_none_or(|profile_image_sizes_bytes| {
                 profile_image_sizes_bytes
                     .get(metadata.profile_name.as_str())
-                    .is_some_and(|size| *size == metadata.logical_image_size_bytes)
+                    .is_some_and(|size| *size == metadata.current_image.len)
             })
             && self.metadata_matches_cache_key(cache_key, metadata)
             && self
@@ -1568,16 +1542,11 @@ impl HomeImageLease {
         self.result == HomeCacheCheckoutResult::Hit
     }
 
-    pub fn history_proof_binding(&self) -> Option<&HomeCacheHistoryProofBinding> {
-        self.history_proof.as_ref()
-    }
-
     /// Invalidate all image-dependent candidates when preparation chooses a pristine retry.
     pub fn discard_cached_image(&mut self) {
         self.source_image = None;
         self.source_pin = None;
         self.selected_commit_pin = None;
-        self.history_proof = None;
         self.previous_storage = None;
         self.result = HomeCacheCheckoutResult::Miss;
     }
@@ -1609,7 +1578,6 @@ impl HomeImageLease {
         let Some(context) = self.into_promotion_context(HomeImagePromotionRequest {
             run_id,
             sandbox_id: sandbox::SandboxId::new_v4(),
-            restored_session_identity: None,
             terminal_status,
             completed_at,
             storage_fingerprints: storage_fingerprints.clone(),
@@ -1650,12 +1618,11 @@ impl HomeImageLease {
 
     pub fn into_promotion_context(
         mut self,
-        request: HomeImagePromotionRequest<'_>,
+        request: HomeImagePromotionRequest,
     ) -> Option<HomeImagePromotionContext> {
         let HomeImagePromotionRequest {
             run_id,
             sandbox_id,
-            restored_session_identity,
             terminal_status,
             completed_at,
             storage_fingerprints,
@@ -1713,8 +1680,6 @@ impl HomeImageLease {
             terminal_status,
             completed_at,
             storage_fingerprints,
-            restored_session_identity: restored_session_identity.cloned(),
-            history_proof: None,
             publication: Arc::new(tokio::sync::Mutex::new(
                 publication::PublicationProgress::default(),
             )),
@@ -1776,23 +1741,6 @@ impl HomeImagePromotionContext {
         self.run_id.to_string()
     }
 
-    pub fn set_home_history_proof(
-        &mut self,
-        binding: Option<HomeCacheHistoryProofBinding>,
-    ) -> LifecycleResult<()> {
-        if !self.can_reactivate() {
-            return Err(LifecycleError::Internal(
-                "home history proof is sealed by accepted publication".into(),
-            ));
-        }
-        self.history_proof = None;
-        if let Some(binding) = binding {
-            super::metadata::validate_history_binding(&binding, &self.publication_generation())?;
-            self.history_proof = Some(binding);
-        }
-        Ok(())
-    }
-
     pub fn rootfs_hash(&self) -> &str {
         &self.rootfs_hash
     }
@@ -1815,12 +1763,6 @@ impl HomeImagePromotionContext {
 
     pub fn reuse_key(&self) -> &str {
         &self.reuse_key
-    }
-
-    pub fn restored_session_identity(
-        &self,
-    ) -> Option<&crate::restored_session_identity::RestoredSessionIdentity> {
-        self.restored_session_identity.as_ref()
     }
 
     pub fn validate_identity(
@@ -2025,8 +1967,6 @@ impl HomeImagePromotionContext {
             terminal_status: _,
             completed_at: _,
             storage_fingerprints,
-            restored_session_identity: _,
-            history_proof: _,
             publication: _,
         } = self;
         if let Some(entry_lock) = entry_lock.as_mut() {
@@ -2048,7 +1988,6 @@ impl HomeImagePromotionContext {
                 source_image: None,
                 consumed_cache_hit,
                 previous_storage: Some(storage_fingerprints),
-                history_proof: None,
                 entry_lock,
                 home_drive_enabled: home_drive_available,
                 result: HomeCacheCheckoutResult::Miss,

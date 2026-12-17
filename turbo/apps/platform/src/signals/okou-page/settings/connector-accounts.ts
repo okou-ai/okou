@@ -216,8 +216,8 @@ export function createConnectorAccountAccessSettingsSignals(
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
-      if (policy !== "deny") {
-        await set(reverify$, signal);
+      if (policy !== "deny" && !(await set(reverify$, signal))) {
+        return;
       }
       // A committed policy must refresh the Chat's cached overview even if
       // the account manager closes while the response is in flight.

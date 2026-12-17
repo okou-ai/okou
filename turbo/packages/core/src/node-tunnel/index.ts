@@ -4,13 +4,7 @@
  * Session types and errors live in `./session`, HTTP requests in `./http`,
  * and commands in `./exec`.
  */
-import {
-  openWebRtcLink,
-  type AnswerNode,
-  type PreparedRtc,
-  type RtcChannels,
-  type WebRtcStage,
-} from "./webrtc";
+import { openWebRtcLink, type AnswerNode, type WebRtcStage } from "./webrtc";
 import { RelayLink, type RelayLinkOptions } from "./links";
 import {
   startTunnelSession,
@@ -26,8 +20,7 @@ export interface NodeTunnelPipeGrant {
   readonly exp: number;
   readonly clientSig: string;
   readonly rtcSocket?: string;
-  readonly webRtcToken?: string;
-  readonly rtcChannels?: RtcChannels;
+  readonly directOnly?: true;
 }
 
 function isAllowedRelayUrl(url: URL): boolean {
@@ -66,7 +59,6 @@ interface RelayTunnelOptions {
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
-  readonly rtc?: PreparedRtc;
   readonly answerNode?: AnswerNode;
   readonly onStage?: (stage: TunnelStage) => void;
 }
@@ -84,19 +76,10 @@ type TunnelOptions = RelayTunnelOptions & { readonly dial?: RelayDial };
 
 async function tryDirect(options: RelayTunnelOptions) {
   options.onStage?.("grant");
-  const { webRtcToken, rtcChannels, rtcSocket, port } = options.grant;
-  const { rtc, answerNode } = options;
-  const transport =
-    rtcSocket && answerNode
-      ? { socket: rtcSocket, answerNode }
-      : rtc && webRtcToken && rtcChannels
-        ? { rtc, token: webRtcToken, channels: rtcChannels }
-        : undefined;
-  if (!transport || port === DELEGATED_PORT) {
-    rtc?.[Symbol.dispose]();
-    return;
-  }
-  if (rtcSocket) rtc?.[Symbol.dispose]();
+  const { rtcSocket, port } = options.grant;
+  const { answerNode } = options;
+  if (!rtcSocket || !answerNode || port === DELEGATED_PORT) return;
+  const transport = { socket: rtcSocket, answerNode };
 
   const signal = AbortSignal.any([
     options.signal,
@@ -188,7 +171,6 @@ export async function openWokenRelayTunnel(options: {
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
-  readonly rtc?: PreparedRtc;
   readonly answerNode?: AnswerNode;
   readonly onStage?: (stage: TunnelStage) => void;
   /** Called before attempt `attempt` (from 2) of `total` wakes the node again. */
@@ -200,14 +182,21 @@ export async function openWokenRelayTunnel(options: {
   const total = options.windowsMs.length;
   for (const [index, windowMs] of options.windowsMs.entries()) {
     if (index > 0) options.onRewake?.(index + 1, total);
-    const grant = await options.requestPipe(options.signal);
+    let grant = await options.requestPipe(options.signal);
     options.signal.throwIfAborted();
     // A fresh wake grants a new Pipe, but is still the same connection attempt.
     // Spend the direct budget once and preserve every relay pairing window.
     if (index === 0) {
       const direct = await tryDirect({ ...options, grant });
       if (direct) return direct;
+      if (grant.directOnly) {
+        // No host socket was opened for this offer. Recheck access once
+        // before the first relay dial, without replaying application bytes.
+        grant = await options.requestPipe(options.signal);
+        options.signal.throwIfAborted();
+      }
     }
+    if (grant.directOnly) throw new Error("Expected a relay wake");
     const elapsed = new AbortController();
     const settled = new AbortController();
     const signal = AbortSignal.any([options.signal, elapsed.signal]);

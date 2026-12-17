@@ -14,9 +14,6 @@
     <string name="workflow_creation_prompt">Ayúdame a crear un flujo de trabajo privado. Usa la habilidad workflow-setup. Pregúntame qué tarea quiero repetir y muéstrame las instrucciones para confirmarlas antes de guardar. Crea una automatización solo si te lo pido.</string>
     <string name="workflow_daily">Cada día</string>
     <string name="workflow_daily_schedule">Cada día a las %1$s</string>
-    <string name="workflow_discard">Descartar</string>
-    <string name="workflow_discard_title">¿Descartar los cambios sin guardar?</string>
-    <string name="workflow_discard_detail">Se descartarán los cambios sin guardar de «%1$s» en este dispositivo.</string>
     <string name="workflow_draft_unavailable">No se pudo abrir el borrador del nuevo chat. Tu borrador anterior sigue guardado.</string>
     <string name="workflow_edit">Editar</string>
     <string name="workflow_edit_automation">Editar automatización</string>
@@ -50,7 +47,6 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">Instrucciones</string>
     <string name="workflow_instructions_heading">Instrucciones del flujo</string>
-    <string name="workflow_keep_editing">Seguir editando</string>
     <string name="workflow_rules_load_failed">No se pudieron cargar las reglas de activación.</string>
     <string name="workflow_mail_from_contains">El remitente contiene %1$s</string>
     <string name="workflow_mail_field_body">Cuerpo</string>

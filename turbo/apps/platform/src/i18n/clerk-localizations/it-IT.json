@@ -643,7 +643,7 @@
     "passkey": {},
     "password": {
       "actionLink": "Reimposta la password",
-      "subtitle": "Inserisci la tua password per continuare.",
+      "subtitle": "Inserisci la password del tuo account Okou per continuare.",
       "title": "Verifica con la password"
     },
     "phoneCode": {

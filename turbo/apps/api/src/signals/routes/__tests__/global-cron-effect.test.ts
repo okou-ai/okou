@@ -1,6 +1,7 @@
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
 import {
   chatSearchContract,
+  chatThreadSnapshotArchiveSchema,
   chatThreadMetadataContract,
   chatThreadUsageContract,
   chatThreadsContract,
@@ -11,6 +12,7 @@ import {
   cronBrowserReconcileContract,
   cronCheckMailBouncesContract,
   cronCleanupSandboxesContract,
+  cronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract,
   cronConnectorCatalogContract,
   cronProcessUsageEventsContract,
@@ -45,6 +47,7 @@ import { escapeUTF8 } from "entities";
 import { DomUtils, parseDocument } from "htmlparser2";
 import { HttpResponse, http } from "msw";
 import { createHash, randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import {
   beforeEach,
   describe,
@@ -85,6 +88,7 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { cronBrowserReconcileRoutes } from "../cron-browser-reconcile";
 import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
+import { cronCompactChatThreadSnapshotsRoutes } from "../cron-compact-chat-thread-snapshots";
 import { cronCompactUsageEventsRoutes } from "../cron-compact-usage-events";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
 import { cronProcessUsageEventsRoutes } from "../cron-process-usage-events";
@@ -137,6 +141,7 @@ import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunCompletionFixture } from "./helpers/run-completion-fixture";
 import { createRunEstimatesFixture } from "./helpers/run-estimates-fixture";
+import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 import {
   decodeSandboxClaims,
   sandboxBillingClaimsSchema,
@@ -239,21 +244,12 @@ describe("usage compaction", () => {
         );
       };
 
-      const finishRun = (
-        runId: string,
-        sandboxToken: string,
-        framework: string,
-        sessionId: string,
-      ) => {
+      const finishRun = (runId: string, sandboxToken: string) => {
         return callbacks.requestAgentComplete(
           {
             runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: framework,
-              cliAgentSessionId: sessionId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           { authorization: `Bearer ${sandboxToken}` },
           [200],
@@ -262,12 +258,7 @@ describe("usage compaction", () => {
 
       await reportModelOutput(turn1.runId, exec1.sandboxToken, 10_000);
       await reportModelOutput(turn1.runId, exec1.sandboxToken, 20_000);
-      await finishRun(
-        turn1.runId,
-        exec1.sandboxToken,
-        exec1.cliAgentType,
-        exec1.piSessionId ?? `s-${turn1.runId}`,
-      );
+      await finishRun(turn1.runId, exec1.sandboxToken);
       await flushWaitUntilForTest();
 
       // Verify per-turn hot usage before compaction
@@ -387,11 +378,7 @@ describe("usage compaction", () => {
           {
             runId: turn.runId,
             exitCode: 0,
-            completion: {
-              cliAgentType: execution.cliAgentType,
-              cliAgentSessionId: execution.piSessionId ?? `s-${turn.runId}`,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
           { authorization: `Bearer ${execution.sandboxToken}` },
           [200],
@@ -535,7 +522,7 @@ describe("chat thread run estimates", () => {
     { scenario: "uses an unmodified run", steer: false, samples: 1 },
     { scenario: "excludes a steered run", steer: true, samples: 0 },
   ])(
-    "chat-threads-estimates-005 pairs completed usage once and $scenario for calibration",
+    "chat-threads-estimates-005 pairs hidden estimates with usage once and $scenario for calibration",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async ({ steer, samples }) => {
       // Both scheduled operators scan eligible estimates across workspaces.
@@ -556,7 +543,6 @@ describe("chat thread run estimates", () => {
       mockNow(midnight - 60_000);
       mockClassifier({ kind: "website", images: 3 });
       const actor = await autoActor();
-      await enableEstimates(actor);
       const run = await fixture.sendChatRun(actor, {
         prompt: "Build a portfolio site and generate three images",
         model: null,
@@ -565,9 +551,7 @@ describe("chat thread run estimates", () => {
         readEstimates(actor, run.threadId, [run.runId]),
         [200],
       );
-      expect(initial.body.runs).toMatchObject([
-        { estimatedSeconds: 540, estimatedCredits: 156 },
-      ]);
+      expect(initial.body).toStrictEqual({ runs: [] });
       const { execution, sandboxHeaders } = await fixture.runExecution(
         run.runId,
       );
@@ -621,10 +605,7 @@ describe("chat thread run estimates", () => {
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
       ).toBe(0);
       mockNow(midnight);
-      await fixture.completeChatRunOk(run.runId, sandboxHeaders, {
-        cliAgentType: "pi",
-        cliAgentSessionId: execution.piSessionId,
-      });
+      await fixture.completeChatRunOk(run.runId, sandboxHeaders);
       await flushWaitUntilForTest();
       expect(
         (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
@@ -657,11 +638,14 @@ describe("chat thread run estimates", () => {
       expect(
         (await accept(cron.calibrate({ headers }), [200])).body.deletedOutcomes,
       ).toBe(0);
+      await enableEstimates(actor);
       const after = await accept(
         readEstimates(actor, run.threadId, [run.runId]),
         [200],
       );
-      expect(after.body).toStrictEqual(initial.body);
+      expect(after.body.runs).toMatchObject([
+        { estimatedSeconds: 540, estimatedCredits: 156 },
+      ]);
     },
   );
 });
@@ -671,7 +655,7 @@ describe("connector catalog v4 preparation", () => {
   const { headers, useCatalogR2Http } =
     createCatalogPublicationFixture(context);
 
-  it("cron-connector-catalog-v4-013 drains legacy entries and restarts retention when a release is restored", async () => {
+  it("cron-connector-catalog-v4-013 retires replaced generations and restarts retention when a release is restored", async () => {
     // This operator changes the shared catalog pointer and retires its entries.
     const app = await setupApp({
       context,
@@ -706,7 +690,6 @@ describe("connector catalog v4 preparation", () => {
     await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
     mockNow(start + hour);
     await accept(cron.prune({ headers }), [401]);
-    expect((await prune()).versions).toBe(1);
 
     await publish(second);
     expect((await prune()).versions).toBe(0);
@@ -819,14 +802,6 @@ describe("connector catalog v4 preparation", () => {
             runId: execution.runId,
             exitCode: 0,
             completion: {
-              cliAgentType:
-                execution.cliAgentType === "pi"
-                  ? "pi"
-                  : execution.cliAgentType === "codex"
-                    ? "codex"
-                    : "claude-code",
-              cliAgentSessionId: execution.piSessionId ?? sent.body.threadId,
-              cliAgentSessionHistoryDisposition: "native_only",
               storageOutputs: [],
             },
           },
@@ -1164,14 +1139,6 @@ describe("connector catalog v4 preparation", () => {
             runId: launched.runId,
             exitCode: 0,
             completion: {
-              cliAgentType:
-                execution.cliAgentType === "pi"
-                  ? "pi"
-                  : execution.cliAgentType === "codex"
-                    ? "codex"
-                    : "claude-code",
-              cliAgentSessionId: execution.piSessionId ?? launched.threadId,
-              cliAgentSessionHistoryDisposition: "native_only",
               storageOutputs: [],
             },
           },
@@ -2604,7 +2571,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           orgId: setup.actor.orgId,
           chatThreadId: launched.threadId,
           failureReason: "unknown",
-          sessionId: null,
           framework: "claude-code",
           triggerSource: "web",
           selectedModel: CLAUDE_MODEL,
@@ -2787,6 +2753,7 @@ describe("invoice grant reconciliation", () => {
 describe("proactive billing", () => {
   const context = testContext();
   const { callbacks, session } = createUsageCompactionFixture(context);
+  const { mockClassifier } = createRunEstimatesFixture(context);
   const firewall = createFirewallApi(context);
   it(
     "prices proactive runs at 0 credits via @preset/okou-proactive while enforcing credit checks on non-model paid tools",
@@ -2883,6 +2850,7 @@ describe("proactive billing", () => {
       });
 
       // Establish recent member activity so proactive dispatch considers the owner active
+      const estimatePrompts = mockClassifier({ kind: "report" });
       await accept(
         chats.requestSendEvent(
           actor,
@@ -2924,11 +2892,7 @@ describe("proactive billing", () => {
         {
           runId: activityRun.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: activityRun.cliAgentType,
-            cliAgentSessionId: `activity-${activityRun.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${activityRun.sandboxToken}` },
         [200],
@@ -2960,6 +2924,8 @@ describe("proactive billing", () => {
 
       const claimed = await runs.nextReceivedExecution(group);
 
+      // Neither the personal subscription nor the built-in brief is an Auto request.
+      expect(estimatePrompts).toStrictEqual([]);
       const queue = await runs.readRunQueue(actor);
       expect(queue.body.runningTasks).toStrictEqual([]);
       expect(queue.body.concurrency).toMatchObject({
@@ -3043,12 +3009,7 @@ describe("proactive billing", () => {
         {
           runId: claimed.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: claimed.cliAgentType,
-            cliAgentSessionId:
-              claimed.piSessionId ?? `proactive-${claimed.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         { authorization: `Bearer ${claimed.sandboxToken}` },
         [200],
@@ -3159,8 +3120,29 @@ describe("Morning Brief dispatch", () => {
     "pf-346 keeps the hidden Morning Brief conversation out of chat search and the sidebar",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
-      await setupApp({ context, routes: cronProactiveRoutes, isolatePg: true });
-      const { member, visibleThreadId } = await startMorningBriefWorkspace();
+      const operator = await setupApp({
+        context,
+        routes: [
+          ...cronProactiveRoutes,
+          ...cronCompactChatThreadSnapshotsRoutes,
+        ],
+        isolatePg: true,
+      });
+      const cron = operator(cronCompactChatThreadSnapshotsContract);
+      async function compact() {
+        const response = await accept(
+          cron.compact({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+        return response.body;
+      }
+      const { actor, chats, member, visibleThreadId } =
+        await startMorningBriefWorkspace();
+      installSharedThreadStorage(context);
+      const removed = await chats.createThread(actor, { model: null });
+      await expect(compact()).resolves.toMatchObject({ scopes: 1 });
       await dispatchMorningBrief();
       createRouteMocks(context).clerk.session(
         member.userId,
@@ -3208,9 +3190,7 @@ describe("Morning Brief dispatch", () => {
         hidden: true,
       });
 
-      expect(
-        "chatThreads" in snapshot.body ? snapshot.body.chatThreads : [],
-      ).toStrictEqual([]);
+      expect(snapshot.body.latestSeqId).toBeLessThan(hiddenCreated.seqId);
       const visibleCreatedIds = events.body.events
         .filter((event) => {
           return event.kind === "created" && event.hidden !== true;
@@ -3238,6 +3218,61 @@ describe("Morning Brief dispatch", () => {
           return result.chatThreadId === visibleThreadId;
         }),
       ).toBeTruthy();
+
+      // A quiet sidebar must stay replayable until compaction covers the
+      // hidden creation and the visible changes, even after retention.
+      await chats.deleteThread(actor, removed.id);
+      const added = await chats.createThread(actor, {
+        title: "Draft",
+        model: null,
+      });
+      await chats.renameThread(actor, added.id, "Updated");
+      await chats.requestSetThreadArchived(actor, added.id, true, [204]);
+      await expect(compact()).resolves.toMatchObject({ scopes: 0 });
+      clearMockNow();
+      mockNow(now() + 8 * 24 * 60 * 60 * 1000);
+      const result = await compact();
+      expect(result.scopes).toBe(1);
+      expect(result.eventsPruned).toBeGreaterThan(0);
+      const { body } = await accept(threadsApi.snapshot({ headers }), [200]);
+      if (!("url" in body) || body.latestSeqId === null) {
+        throw new Error("Expected a compacted sidebar");
+      }
+      const response = await fetch(body.url);
+      const archive = chatThreadSnapshotArchiveSchema.parse(
+        JSON.parse(gunzipSync(await response.arrayBuffer()).toString("utf8")),
+      );
+      expect(
+        archive.chatThreads
+          .map(({ id }) => {
+            return id;
+          })
+          .sort(),
+      ).toStrictEqual(
+        [
+          ...visibleCreatedIds.filter((id) => {
+            return id !== removed.id;
+          }),
+          added.id,
+        ].sort(),
+      );
+      expect(archive.chatThreads).toContainEqual(
+        expect.objectContaining({
+          id: added.id,
+          title: "Updated",
+          archived: true,
+        }),
+      );
+      await chats.requestThreadEvents(
+        actor,
+        { sinceSeqId: hiddenCreated.seqId },
+        [410],
+      );
+      await chats.requestThreadEvents(
+        actor,
+        { sinceSeqId: body.latestSeqId },
+        [200],
+      );
     },
   );
 
@@ -3282,7 +3317,7 @@ describe("Morning Brief dispatch", () => {
       [visible, visibleThreadId],
       [brief, hidden.chatThreadId],
     ] as const) {
-      const { runId, sandboxToken, cliAgentType } = run;
+      const { runId, sandboxToken } = run;
       const auth = { authorization: `Bearer ${sandboxToken}` };
       await accept(
         session.send({
@@ -3319,11 +3354,7 @@ describe("Morning Brief dispatch", () => {
           body: {
             runId,
             exitCode: 0,
-            completion: {
-              cliAgentType,
-              cliAgentSessionId: run.piSessionId ?? threadId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],
@@ -3515,10 +3546,7 @@ describe("Run credit budget", () => {
       warning.eventId,
     );
     await expect(first.spend(100)).resolves.toBeNull();
-    await fixture.completeChatRunOk(first.run.runId, first.sandboxHeaders, {
-      cliAgentType: "pi",
-      cliAgentSessionId: first.run.threadId,
-    });
+    await fixture.completeChatRunOk(first.run.runId, first.sandboxHeaders);
 
     // 400 credits remain. The new threshold is 200, even on the same account.
     const second = await start("Write a summary");

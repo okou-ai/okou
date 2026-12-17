@@ -1,9 +1,10 @@
 import type { PublicConnectorCatalogIcon } from "@okouai/api-contracts/contracts/connector-catalog";
-import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
-import { resolveApiBaseForTarget } from "../../signals/api-base.ts";
 import type { ReactNode } from "react";
-import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import {
+  ConnectorIcon,
+  connectorCatalogIcon,
+} from "./components/settings/connector-icons.tsx";
 import { ProductBrandMarkLink } from "./directed-shared.tsx";
 
 export function ConnectorFlowCard({
@@ -24,16 +25,7 @@ export function ConnectorFlowCard({
   const icon =
     connectorIcon ??
     (connectorSlug && !iconContent
-      ? {
-          url: new URL(
-            connectorCatalogContract.icon.path.replace(
-              ":connectorSlug",
-              encodeURIComponent(connectorSlug),
-            ),
-            resolveApiBaseForTarget("api"),
-          ).href,
-          invertInDarkMode: false,
-        }
+      ? connectorCatalogIcon(connectorSlug)
       : undefined);
   return (
     <div className="fixed inset-0 flex h-viewport flex-col items-center overflow-y-auto bg-background pt-safe-offset-8 pr-safe-offset-6 pb-safe-offset-8 pl-safe-offset-6">
@@ -45,7 +37,7 @@ export function ConnectorFlowCard({
         >
           <div className="flex flex-col items-center gap-2.5">
             <h1 className="text-lg font-medium text-foreground">{title}</h1>
-            <div className="flex items-center justify-center rounded-[10px] bg-muted p-2.5 scheme-light dark:scheme-dark">
+            <div className="flex items-center justify-center rounded-[10px] bg-muted p-2.5">
               {iconContent ?? (
                 <ConnectorIcon icon={icon} size={20} loading="eager" />
               )}

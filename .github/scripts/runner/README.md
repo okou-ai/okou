@@ -282,6 +282,27 @@ preview/production deployment ownership.
 
 ## Closed PR resource reconciliation
 
+`Cleanup Resources` runs `settle-pr-ci.py` from the default branch on close.
+Only this job has Actions write permission. On an unmerged close it requests
+cancellation of active pull-request checks with a matching source repository,
+branch, head SHA and lifetime. Cancellation requires exclusive use of the
+branch at run creation, even when the Actions PR list is empty. Merge groups,
+merged checks and ambiguous owners keep their resources until completion.
+
+The job polls observed run IDs, scans again for late arrivals and verifies
+that the same close event is still current. A cancellation request, including
+a conflict response, cannot release cleanup. A reopen supersedes the close
+through the existing workflow concurrency group. An API failure or the
+30-minute job timeout blocks destructive jobs.
+
+`pr_ci.py` shares discovery between the close job, metal reconciliation and
+`cleanup-neon.py`. Immediate and scheduled Neon collection both recheck CI
+ownership and PR state before deleting the inventoried branch ID. Only exact
+`preview/pr-N` names qualify. The scheduled sweep refreshes ownership for
+each closed PR in turn since CI may start during an earlier deletion. It
+retains active previews for a later pass and honors `DRY_RUN=true` without
+cancelling any workflow.
+
 `python3 .github/scripts/runner/cleanup-metal-runners.py` is shared by scheduled
 and PR-close cleanup. It requires `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`,
 `METAL_HOSTS` and `METAL_USER`, plus the established SSH tunnel configuration.

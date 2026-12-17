@@ -1,23 +1,10 @@
-//! Integration tests for Codex session-resume metadata capture.
-//!
-//! # Why a dedicated test binary
-//!
-//! The pre-existing `tests/integration.rs` binary defaults to Claude. This
-//! binary keeps Codex metadata tests separate so their setup can stay focused
-//! on Codex config and file layout.
-//!
-//! # Coverage
-//!
-//! - End-to-end `send_event` -> session metadata capture for the Codex
-//!   `thread.started` event shape.
-//! - Finalization history is resolved from the launch-owned Codex sessions root.
-//! - Invalid/non-Codex events do not persist Codex session metadata.
+//! Codex recovery completion with a retained native session.
 
 use crate::common;
 
 use httpmock::prelude::*;
 use serde_json::json;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -85,26 +72,6 @@ impl CodexResumeFixture {
         Ok(config)
     }
 
-    fn send_event(&self, event: serde_json::Value, seq: u32) -> TestResult {
-        let config = self.config("http://127.0.0.1:1", "")?;
-        let http = guest_agent::http::HttpClient::for_config(&config)?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        runtime.block_on(guest_agent::events::send_event_for_config(
-            &http,
-            event,
-            seq,
-            &config,
-            &self.paths,
-        ))?;
-        Ok(())
-    }
-
-    fn session_id_file(&self) -> &str {
-        self.paths.session_id_file()
-    }
-
     fn write_codex_session_file(&self, thread_id: &str, history: &str) -> TestResult {
         let id_no_dashes = thread_id.replace('-', "");
         let path = self
@@ -135,59 +102,10 @@ fn finalization_http_client(
 }
 
 #[test]
-fn send_event_extracts_codex_thread_id() -> TestResult {
-    let fixture = CodexResumeFixture::new()?;
-    let thread_id = "0193abcd-ef01-7234-89ab-cdef01234567";
-    let event = json!({
-        "type": "thread.started",
-        "thread_id": thread_id
-    });
-
-    // No API token -> send_event skips the HTTP POST but still captures
-    // session metadata, which is the part we want to assert.
-    fixture.send_event(event, 1)?;
-
-    let stored_id = std::fs::read_to_string(fixture.session_id_file())?;
-    assert_eq!(stored_id, thread_id);
-    Ok(())
-}
-
-#[test]
-fn send_event_canonicalizes_codex_thread_id_before_persisting_it() -> TestResult {
-    let fixture = CodexResumeFixture::new()?;
-    let event = json!({
-        "type": "thread.started",
-        "thread_id": "0193ABCDEF01723489ABCDEF01234567"
-    });
-    let expected = "0193abcd-ef01-7234-89ab-cdef01234567";
-
-    fixture.send_event(event, 1)?;
-
-    let stored_id = std::fs::read_to_string(fixture.session_id_file())?;
-    assert_eq!(stored_id, expected);
-    Ok(())
-}
-
-#[test]
-fn send_event_keeps_existing_codex_thread_id_for_ordinary_events() -> TestResult {
-    let thread_id = "0193abcd-ef01-7234-89ab-cdef01234567";
-    let fixture = CodexResumeFixture::new()?;
-    guest_agent::paths::write_private(fixture.session_id_file(), thread_id)?;
-    let event = json!({"type": "turn.completed"});
-
-    fixture.send_event(event, 1)?;
-
-    let stored_id = std::fs::read_to_string(fixture.session_id_file())?;
-    assert_eq!(stored_id, thread_id);
-    Ok(())
-}
-
-#[test]
 fn recovery_finalization_resolves_history_from_codex_sessions_root() -> TestResult {
     let fixture = CodexResumeFixture::new()?;
     let thread_id = "0193abcd-ef01-7234-89ab-cdef01234567";
     let history = r#"{"type":"thread.started"}"#.to_string() + "\n";
-    guest_agent::paths::write_private(fixture.session_id_file(), thread_id)?;
     fixture.write_codex_session_file(thread_id, &history)?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -198,9 +116,7 @@ fn recovery_finalization_resolves_history_from_codex_sessions_root() -> TestResu
     let complete_mock = server.mock(|when, then| {
         when.method(POST)
             .path("/api/webhooks/run/complete")
-            .json_body_includes(format!(
-                r#"{{"exitCode":1,"completion":{{"cliAgentSessionId":"{thread_id}"}}}}"#
-            ));
+            .json_body_includes(r#"{"exitCode":1,"completion":{}}"#);
         then.status(200)
             .header("Content-Type", "application/json")
             .json_body(json!({"success": true, "status": "failed"}));
@@ -215,24 +131,10 @@ fn recovery_finalization_resolves_history_from_codex_sessions_root() -> TestResu
         workload_containment: None,
         process_control_endpoint: None,
     };
-    let session_metadata = guest_agent::session_metadata::CapturedSessionMetadata::for_test(
-        thread_id,
-        Some(
-            guest_contracts::session_history_identity::SessionHistorySourceRef::Codex {
-                sessions_dir: Path::new(&guest_runtime.config.codex_home_dir)
-                    .join("sessions")
-                    .to_string_lossy()
-                    .into_owned(),
-                thread_id: thread_id.to_string(),
-            },
-        ),
-    );
     runtime.block_on(async {
-        let finalization = guest_agent::finalization::prepare_recovery_finalization_for_runtime(
-            &guest_runtime,
-            &session_metadata,
-        )
-        .await?;
+        let finalization =
+            guest_agent::finalization::prepare_recovery_finalization_for_runtime(&guest_runtime)
+                .await?;
         guest_agent::complete::report_finalization_for_run(
             &guest_runtime,
             1,
@@ -245,51 +147,5 @@ fn recovery_finalization_resolves_history_from_codex_sessions_root() -> TestResu
     })?;
 
     complete_mock.assert_calls(1);
-    Ok(())
-}
-
-#[test]
-fn send_event_codex_ignores_non_thread_started_event() -> TestResult {
-    let fixture = CodexResumeFixture::new()?;
-    let event = json!({"type": "turn.completed"});
-    fixture.send_event(event, 1)?;
-
-    assert!(
-        !Path::new(fixture.session_id_file()).exists(),
-        "session id file must not be written for non-thread.started events"
-    );
-    Ok(())
-}
-
-#[test]
-fn send_event_codex_ignores_empty_thread_id() -> TestResult {
-    let fixture = CodexResumeFixture::new()?;
-    let event = json!({"type": "thread.started", "thread_id": ""});
-    fixture.send_event(event, 1)?;
-
-    assert!(
-        !Path::new(fixture.session_id_file()).exists(),
-        "empty thread_id must not be persisted"
-    );
-    Ok(())
-}
-
-#[test]
-fn send_event_codex_ignores_malformed_thread_id() -> TestResult {
-    for thread_id in [
-        "abc",
-        "0193-abcd-ef01-7234-89abcdef01234567",
-        "{0193abcd-ef01-7234-89ab-cdef01234567}",
-        "urn:uuid:0193abcd-ef01-7234-89ab-cdef01234567",
-    ] {
-        let fixture = CodexResumeFixture::new()?;
-        let event = json!({"type": "thread.started", "thread_id": thread_id});
-        fixture.send_event(event, 1)?;
-
-        assert!(
-            !Path::new(fixture.session_id_file()).exists(),
-            "malformed thread_id must not be persisted: {thread_id}"
-        );
-    }
     Ok(())
 }

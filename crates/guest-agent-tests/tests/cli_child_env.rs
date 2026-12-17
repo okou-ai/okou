@@ -208,10 +208,9 @@ async fn execute_cli_injects_user_env_without_runner_owned_bootstrap_env()
         cli_env.get("CLAUDE_CONFIG_DIR").map(String::as_str),
         Some(runtime.config.claude_config_dir.as_str())
     );
-    assert!(!cli_env.contains_key("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"));
     assert_eq!(
         cli_env
-            .get("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS")
+            .get("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS")
             .map(String::as_str),
         Some("1")
     );
@@ -318,7 +317,7 @@ async fn execute_cli_injects_user_env_without_runner_owned_bootstrap_env()
         );
     }
 
-    let session_id = std::fs::read_to_string(runtime.paths.session_id_file())?;
+    let session_id = common::claude_history_id(&runtime.config)?;
     let canonical_history = Path::new(&runtime.config.claude_config_dir)
         .join("projects/-home-user-workspace")
         .join(format!("{}.jsonl", session_id.trim()));
@@ -477,7 +476,7 @@ async fn assert_user_runtime_env_reaches_claude(
         claude_config_dir.to_string_lossy()
     );
 
-    let session_id = std::fs::read_to_string(runtime.paths.session_id_file())?;
+    let session_id = common::claude_history_id(&runtime.config)?;
     let history_path = claude_config_dir
         .join("projects/-home-user-workspace")
         .join(format!("{}.jsonl", session_id.trim()));

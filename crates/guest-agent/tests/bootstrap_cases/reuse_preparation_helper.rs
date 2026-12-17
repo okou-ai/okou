@@ -10,10 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::Duration;
 
-use guest_contracts::home_cache_history::{
-    HOME_CACHE_HISTORY_VERIFY_COMMAND, HomeCacheHistoryVerifyReport, HomeCacheHistoryVerifyRequest,
-    TerminalHomeCachePreparationReport,
-};
+use guest_contracts::home_cache_history::TerminalHomeCachePreparationReport;
 use guest_contracts::process_containment::{
     AGENT_MEMORY_MIN_BYTES, WORKLOAD_MEMORY_RESERVE_BYTES, WorkloadResourcePolicy,
 };
@@ -21,11 +18,6 @@ use guest_contracts::reuse_preparation::{
     REUSE_PREPARATION_EXIT_CLEANUP_FAILED, REUSE_PREPARATION_EXIT_CONTAINMENT_FAILED,
     REUSE_PREPARATION_EXIT_INVALID_REQUEST, ReusePreparationReport, ReusePreparationRequest,
 };
-use guest_contracts::session_history_identity::{
-    SessionHistoryFramework, SessionHistoryIdentity, SessionHistoryIdentityExpectation,
-    SessionHistoryRefKind, SessionHistorySourceRef,
-};
-use sha2::{Digest, Sha256};
 use tokio::process::Command;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -198,14 +190,8 @@ async fn prepare_for_reuse_preserves_generation_when_candidate_runtime_is_absent
     std::fs::create_dir_all(retained.join("logs"))?;
     std::fs::create_dir_all(&stale)?;
     std::fs::create_dir_all(&outside)?;
-    std::fs::write(
-        current.join("final-session-history-identity.json"),
-        b"current",
-    )?;
-    std::fs::write(
-        retained.join("final-session-history-identity.json"),
-        b"retained",
-    )?;
+    std::fs::write(current.join("retained-context.json"), b"current")?;
+    std::fs::write(retained.join("retained-context.json"), b"retained")?;
     std::fs::write(stale.join("system.log"), b"stale")?;
     std::fs::write(runs.join("stale-file"), b"stale")?;
     std::fs::write(outside.join("keep"), b"outside")?;
@@ -229,11 +215,11 @@ async fn prepare_for_reuse_preserves_generation_when_candidate_runtime_is_absent
     assert!(report.before.available_bytes > 0);
     assert!(report.after.available_bytes > 0);
     assert_eq!(
-        std::fs::read(current.join("final-session-history-identity.json"))?,
+        std::fs::read(current.join("retained-context.json"))?,
         b"current"
     );
     assert_eq!(
-        std::fs::read(retained.join("final-session-history-identity.json"))?,
+        std::fs::read(retained.join("retained-context.json"))?,
         b"retained"
     );
     assert!(!runs.join("stale").exists());
@@ -909,6 +895,106 @@ impl ContainmentFixture {
 }
 
 #[tokio::test]
+async fn large_native_sessions_survive_finalization_and_both_reuse_paths() -> TestResult {
+    use guest_agent::env::{GuestConfig, GuestConfigRaw};
+    use guest_agent::finalization::prepare_finalization_for_runtime;
+    use guest_agent::http::HttpClient;
+    use guest_agent::paths::GuestPaths;
+    use guest_agent::run_context::GuestRuntime;
+    use guest_agent::session_metadata::SessionSource;
+    use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
+    use std::io::{Read, Write};
+
+    const MIB: u64 = 1024 * 1024;
+    const LINE: usize = 64 * 1024;
+    let prefix = r#"{"type":"user","sessionId":"current","message":{"role":"user","content":""#;
+    let suffix = "\"}}\n";
+    let record = format!(
+        "{prefix}{}{suffix}",
+        "x".repeat(LINE - prefix.len() - suffix.len())
+    );
+    for (history_mib, home_mib) in [(70, 100), (129, 129)] {
+        let home = tempfile::tempdir()?;
+        let codex_home = home.path().join(".codex");
+        let file = home
+            .path()
+            .join(".claude/projects/-home-user-workspace/current.jsonl");
+        std::fs::create_dir_all(file.parent().unwrap())?;
+        let lines = history_mib * MIB / LINE as u64;
+        let mut history = File::create(&file)?;
+        for _ in 0..lines {
+            history.write_all(record.as_bytes())?;
+        }
+        drop(history);
+        let other = File::create(home.path().join("other"))?;
+        other.set_len((home_mib - history_mib) * MIB)?;
+        let initial = file.metadata()?;
+        assert_eq!(initial.len() + other.metadata()?.len(), home_mib * MIB);
+        let opens = Inotify::init(InitFlags::IN_CLOEXEC | InitFlags::IN_NONBLOCK)?;
+        opens.add_watch(&file, AddWatchFlags::IN_OPEN)?;
+
+        let paths = GuestPaths::from_home(home.path(), "current")?;
+        let payload =
+            common::write_run_payload_file_for_test(paths.runtime_dir(), &Default::default())?;
+        let config = GuestConfig::from_raw(GuestConfigRaw {
+            run_id: "current".into(),
+            api_url: "http://127.0.0.1".into(),
+            api_token: "test-token".into(),
+            cli_agent_type: "claude-code".into(),
+            home: Some(path_string(home.path())),
+            test_claude_config_dir: Some(home.path().join(".claude")),
+            run_payload_file: path_string(&payload),
+            ..Default::default()
+        })?;
+        let runtime = GuestRuntime {
+            http: HttpClient::for_config(&config)?,
+            config,
+            paths,
+            workload_containment: None,
+            process_control_endpoint: None,
+        };
+        prepare_finalization_for_runtime(&runtime).await?;
+        let request = ReusePreparationRequest {
+            current_runtime_dir: path_string(runtime.paths.runtime_dir()),
+            retained_runtime_dir: None,
+        };
+        let idle = run_helper_with_codex_home(&request, &codex_home).await?;
+        assert!(
+            idle.status.success(),
+            "{}",
+            String::from_utf8_lossy(&idle.stderr)
+        );
+        let runs = guest_contracts::runtime_paths::runtime_parent_for_home(home.path());
+        let local = run_cache_helper(&request, &runs, &codex_home, None).await?;
+        assert!(
+            local.status.success(),
+            "{}",
+            String::from_utf8_lossy(&local.stderr)
+        );
+        let retained = file.metadata()?;
+        assert_eq!(retained.ino(), initial.ino());
+        assert_eq!(retained.modified()?, initial.modified()?);
+        // Neither finalization nor ordinary reuse should scan or prune the history.
+        assert!(matches!(
+            opens.read_events(),
+            Err(nix::errno::Errno::EAGAIN)
+        ));
+
+        let out = tempfile::tempdir()?;
+        let copy = SessionSource::ClaudeCode("current".into()).copy_to(home.path(), out.path())?;
+        assert_eq!(copy.bytes, history_mib * MIB);
+        assert!(!opens.read_events()?.is_empty());
+        let mut saved = File::open(copy.home.path().join(copy.relative_path))?;
+        let mut buffer = vec![0; LINE];
+        for _ in 0..lines {
+            saved.read_exact(&mut buffer)?;
+            assert_eq!(buffer, record.as_bytes());
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_history() -> TestResult
 {
     let home = tempfile::tempdir()?;
@@ -924,7 +1010,7 @@ async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_hi
             "logs/system.log",
             "telemetry/system-log.pos",
             "claude-append-system-prompt",
-            "final-session-history-identity.json",
+            "retained-context.json",
             "failure-diagnostic.json",
         ] {
             let path = runtime.join(name);
@@ -935,7 +1021,19 @@ async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_hi
     let codex_home = home.path().join(".codex");
     std::fs::create_dir_all(codex_home.join("sessions"))?;
     std::fs::write(codex_home.join("auth.json"), b"synthetic managed auth")?;
-    std::fs::write(codex_home.join("sessions/keep.jsonl"), b"history")?;
+    let histories = [
+        ".codex/sessions/keep.jsonl",
+        ".claude/projects/-home-user-workspace/keep.jsonl",
+        ".pi/agent/sessions/--home-user-workspace--/keep.jsonl",
+        ".gemini/antigravity-cli/conversations/keep.pb",
+    ]
+    .map(|name| home.path().join(name));
+    let timestamp = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    for path in &histories {
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        std::fs::write(path, b"history")?;
+        std::fs::File::open(path)?.set_modified(timestamp)?;
+    }
     let antigravity_auth = write_antigravity_auth(home.path())?;
     let outside = home.path().join("workspace/user-file");
     std::fs::create_dir_all(outside.parent().unwrap())?;
@@ -959,14 +1057,13 @@ async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_hi
     let report: guest_contracts::home_cache_history::TerminalHomeCachePreparationReport =
         serde_json::from_slice(&output.stdout)?;
     assert_eq!(report.cleanup.removed_entries, 3);
-    assert!(report.history_proof.is_none());
     assert_eq!(std::fs::read_dir(&runs)?.count(), 0);
     assert!(!codex_home.join("auth.json").exists());
     assert!(!antigravity_auth.exists());
-    assert_eq!(
-        std::fs::read(codex_home.join("sessions/keep.jsonl"))?,
-        b"history"
-    );
+    for path in histories {
+        assert_eq!(std::fs::read(&path)?, b"history");
+        assert_eq!(std::fs::metadata(path)?.modified()?, timestamp);
+    }
     assert_eq!(std::fs::read(&outside)?, b"user file");
     Ok(())
 }
@@ -990,11 +1087,6 @@ async fn prepare_for_cache_scrubs_private_state_when_current_runtime_was_never_c
         let user_file = home.path().join("workspace/user-file");
         std::fs::create_dir_all(user_file.parent().ok_or("missing workspace parent")?)?;
         std::fs::write(&user_file, b"ordinary user bytes")?;
-        let proof_path = runs
-            .parent()
-            .ok_or("missing proof anchor")?
-            .join("home-cache/session-history-proof.json");
-        guest_contracts::runtime_paths::write_private(&proof_path, b"old proof")?;
         assert!(!current.exists());
 
         let output = run_cache_helper(
@@ -1019,7 +1111,6 @@ async fn prepare_for_cache_scrubs_private_state_when_current_runtime_was_never_c
         );
         assert!(report.cleanup.home.available_bytes > 0);
         assert!(report.cleanup.home.available_inodes > 0);
-        assert!(report.history_proof.is_none());
         assert!(!current.exists());
         if existing_runtime_parent {
             assert_eq!(std::fs::read_dir(&runs)?.count(), 0);
@@ -1027,7 +1118,6 @@ async fn prepare_for_cache_scrubs_private_state_when_current_runtime_was_never_c
             assert!(!runs.exists());
         }
         assert!(!codex_home.join("auth.json").exists());
-        assert!(!proof_path.exists());
         assert_eq!(
             std::fs::read(codex_home.join("sessions/keep.jsonl"))?,
             b"native history"
@@ -1035,321 +1125,6 @@ async fn prepare_for_cache_scrubs_private_state_when_current_runtime_was_never_c
         assert_eq!(std::fs::read(&user_file)?, b"ordinary user bytes");
     }
     Ok(())
-}
-
-#[tokio::test]
-async fn terminal_history_proof_survives_real_cleanup_and_verifies_only_current_live_bytes()
--> TestResult {
-    assert_terminal_history_proof_survives_cleanup(TerminalHistorySource::Current).await
-}
-
-#[tokio::test]
-async fn terminal_history_proof_uses_retained_identity_without_current_finalization() -> TestResult
-{
-    for source in [
-        TerminalHistorySource::RetainedWithCurrentRuntime,
-        TerminalHistorySource::RetainedWithoutCurrentRuntime,
-    ] {
-        assert_terminal_history_proof_survives_cleanup(source).await?;
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn home_history_verifier_returns_invalid_request_status_for_malformed_stdin() -> TestResult {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
-    command.env_clear().arg(HOME_CACHE_HISTORY_VERIFY_COMMAND);
-    let output = common::command_output_with_stdin_timeout(
-        &mut command,
-        b"not JSON",
-        REUSE_PREPARATION_HELPER_TIMEOUT,
-        "home proof verifier exceeded test budget",
-    )
-    .await?;
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
-    Ok(())
-}
-
-enum TerminalHistorySource {
-    Current,
-    RetainedWithCurrentRuntime,
-    RetainedWithoutCurrentRuntime,
-}
-
-async fn assert_terminal_history_proof_survives_cleanup(
-    source: TerminalHistorySource,
-) -> TestResult {
-    let (use_retained_runtime, create_current_runtime) = match source {
-        TerminalHistorySource::Current => (false, true),
-        TerminalHistorySource::RetainedWithCurrentRuntime => (true, true),
-        TerminalHistorySource::RetainedWithoutCurrentRuntime => (true, false),
-    };
-    // Host/CI containers may not have the fixed Guest home. Keep the shared
-    // parent and remove only this test's isolated child via TempDir ownership.
-    std::fs::create_dir_all("/home/user")?;
-    let home = tempfile::tempdir_in("/home/user")?;
-    let runs = guest_contracts::runtime_paths::runtime_parent_for_home(home.path());
-    let current = runs.join("current");
-    let retained = runs.join("retained");
-    let config_dir = home.path().join("claude");
-    let (identity, history_path) =
-        write_claude_history(&config_dir, "session-proof", b"actual history")?;
-    if create_current_runtime {
-        std::fs::create_dir_all(&current)?;
-        std::fs::write(current.join("prompt-private"), b"private input")?;
-    }
-    let identity_runtime = if use_retained_runtime {
-        &retained
-    } else {
-        &current
-    };
-    guest_contracts::runtime_paths::write_private(
-        guest_contracts::runtime_paths::final_session_history_identity_file(identity_runtime),
-        identity.to_json_vec()?,
-    )?;
-    if !create_current_runtime {
-        assert!(!current.exists());
-    }
-    let codex_home = home.path().join("codex");
-    std::fs::create_dir_all(&codex_home)?;
-    std::fs::write(codex_home.join("auth.json"), b"managed synthetic auth")?;
-    let workspace = home.path().join("workspace");
-    std::fs::create_dir_all(&workspace)?;
-    let user_file = workspace.join("user-file");
-    std::fs::write(&user_file, b"ordinary user bytes")?;
-    let output = run_cache_helper(
-        &ReusePreparationRequest {
-            current_runtime_dir: path_string(&current),
-            retained_runtime_dir: use_retained_runtime.then(|| path_string(&retained)),
-        },
-        &runs,
-        &codex_home,
-        None,
-    )
-    .await?;
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: TerminalHomeCachePreparationReport = serde_json::from_slice(&output.stdout)?;
-    let binding = report.history_proof.ok_or("eligible proof missing")?;
-    assert_eq!(binding.proof.identity, identity);
-    assert_eq!(
-        binding.proof.generation,
-        "74b68da0-6e0a-4adc-a68e-65a04c4885c4"
-    );
-    assert!(!current.exists());
-    if use_retained_runtime {
-        assert!(!retained.exists());
-    }
-    assert_eq!(std::fs::read_dir(&runs)?.count(), 0);
-    assert_eq!(std::fs::read(&history_path)?, b"actual history");
-    assert!(!codex_home.join("auth.json").exists());
-    assert_eq!(std::fs::read(&user_file)?, b"ordinary user bytes");
-    let proof_path = runs
-        .parent()
-        .ok_or("runtime fixture has no cache anchor")?
-        .join("home-cache/session-history-proof.json");
-    let mut request = HomeCacheHistoryVerifyRequest {
-        binding,
-        expected: SessionHistoryIdentityExpectation::new(
-            identity.framework,
-            identity.session_id_hash,
-            identity.history_ref_kind,
-            identity.history_hash,
-            identity.history_size_bytes,
-        )?,
-        source: identity.history_source,
-    };
-    assert!(verify_home_cache_history(&request, &proof_path).await?);
-    let original = request.clone();
-    request.binding.proof.generation = uuid::Uuid::new_v4().to_string();
-    assert!(!verify_home_cache_history(&request, &proof_path).await?);
-    request = original.clone();
-    request.binding.sha256 = "f".repeat(64);
-    assert!(!verify_home_cache_history(&request, &proof_path).await?);
-    request = original.clone();
-    request.expected.history_size_bytes += 1;
-    assert!(!verify_home_cache_history(&request, &proof_path).await?);
-    request = original.clone();
-    if let SessionHistorySourceRef::ClaudeCode { config_dir, .. } = &mut request.source {
-        *config_dir = path_string(&home.path().join("other-config"));
-    }
-    assert!(!verify_home_cache_history(&request, &proof_path).await?);
-    request = original;
-    std::fs::write(&history_path, b"changed history")?;
-    assert!(!verify_home_cache_history(&request, &proof_path).await?);
-    std::fs::write(&history_path, b"actual history")?;
-    assert!(verify_home_cache_history(&request, &proof_path).await?);
-    let alternate_history = home.path().join("alternate-history");
-    std::fs::rename(&history_path, &alternate_history)?;
-    symlink(&alternate_history, &history_path)?;
-    assert!(!verify_home_cache_history(&request, &proof_path).await?);
-    std::fs::remove_file(&history_path)?;
-    std::fs::rename(&alternate_history, &history_path)?;
-    assert!(verify_home_cache_history(&request, &proof_path).await?);
-    std::fs::write(&proof_path, b"corrupt")?;
-    assert!(!verify_home_cache_history(&request, &proof_path).await?);
-    std::fs::remove_file(&proof_path)?;
-    assert!(!verify_home_cache_history(&request, &proof_path).await?);
-    Ok(())
-}
-
-#[tokio::test]
-async fn terminal_history_proof_rejects_malformed_current_identity_with_valid_retained_identity()
--> TestResult {
-    assert_invalid_current_identity_is_not_masked(true).await
-}
-
-#[tokio::test]
-async fn terminal_history_proof_rejects_changed_current_history_with_valid_retained_identity()
--> TestResult {
-    assert_invalid_current_identity_is_not_masked(false).await
-}
-
-async fn assert_invalid_current_identity_is_not_masked(malformed_current: bool) -> TestResult {
-    std::fs::create_dir_all("/home/user")?;
-    let home = tempfile::tempdir_in("/home/user")?;
-    let runs = guest_contracts::runtime_paths::runtime_parent_for_home(home.path());
-    let current = runs.join("current");
-    let retained = runs.join("retained");
-    let config_dir = home.path().join("claude");
-    let (retained_identity, retained_history) =
-        write_claude_history(&config_dir, "session-retained", b"retained history")?;
-    let (current_identity, current_history) =
-        write_claude_history(&config_dir, "session-current", b"initial history")?;
-    let retained_metadata =
-        guest_contracts::runtime_paths::final_session_history_identity_file(&retained);
-    let current_metadata =
-        guest_contracts::runtime_paths::final_session_history_identity_file(&current);
-    std::fs::create_dir_all(&current)?;
-    guest_contracts::runtime_paths::write_private(
-        &retained_metadata,
-        retained_identity.to_json_vec()?,
-    )?;
-    let codex_home = home.path().join("codex");
-    std::fs::create_dir_all(&codex_home)?;
-    let request = ReusePreparationRequest {
-        current_runtime_dir: path_string(&current),
-        retained_runtime_dir: Some(path_string(&retained)),
-    };
-    // Publish a real retained proof first, so the invalid-current attempt
-    // must clear surviving eligible evidence rather than leave it reusable.
-    let output = run_cache_helper(&request, &runs, &codex_home, None).await?;
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: TerminalHomeCachePreparationReport = serde_json::from_slice(&output.stdout)?;
-    let binding = report.history_proof.ok_or("retained seed proof missing")?;
-    assert_eq!(binding.proof.identity, retained_identity);
-    let proof_path = runs
-        .parent()
-        .ok_or("runtime fixture has no cache anchor")?
-        .join("home-cache/session-history-proof.json");
-    assert!(
-        verify_home_cache_history(
-            &HomeCacheHistoryVerifyRequest {
-                binding,
-                expected: SessionHistoryIdentityExpectation::new(
-                    retained_identity.framework,
-                    retained_identity.session_id_hash.clone(),
-                    retained_identity.history_ref_kind,
-                    retained_identity.history_hash.clone(),
-                    retained_identity.history_size_bytes,
-                )?,
-                source: retained_identity.history_source.clone(),
-            },
-            &proof_path,
-        )
-        .await?
-    );
-    guest_contracts::runtime_paths::write_private(
-        &retained_metadata,
-        retained_identity.to_json_vec()?,
-    )?;
-    if malformed_current {
-        guest_contracts::runtime_paths::write_private(&current_metadata, b"{")?;
-    } else {
-        guest_contracts::runtime_paths::write_private(
-            &current_metadata,
-            current_identity.to_json_vec()?,
-        )?;
-        // Keep retained history valid while changing only current bytes.
-        // Equal lengths require detecting the digest mismatch.
-        std::fs::write(&current_history, b"changed history")?;
-    }
-
-    let output = run_cache_helper(&request, &runs, &codex_home, None).await?;
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: TerminalHomeCachePreparationReport = serde_json::from_slice(&output.stdout)?;
-    assert!(report.history_proof.is_none());
-    assert!(!proof_path.exists());
-    assert!(!current.exists());
-    assert!(!retained.exists());
-    assert_eq!(std::fs::read_dir(&runs)?.count(), 0);
-    assert_eq!(std::fs::read(&retained_history)?, b"retained history");
-    assert_eq!(
-        std::fs::read(&current_history)?,
-        if malformed_current {
-            b"initial history"
-        } else {
-            b"changed history"
-        }
-    );
-    Ok(())
-}
-
-fn write_claude_history(
-    config_dir: &Path,
-    session_id: &str,
-    history: &[u8],
-) -> TestResult<(SessionHistoryIdentity, PathBuf)> {
-    let project_dir = config_dir.join("projects/-home-user-workspace");
-    std::fs::create_dir_all(&project_dir)?;
-    let history_path = project_dir.join(format!("{session_id}.jsonl"));
-    std::fs::write(&history_path, history)?;
-    let identity = SessionHistoryIdentity::new(
-        SessionHistoryFramework::ClaudeCode,
-        hex::encode(Sha256::digest(session_id.as_bytes())),
-        SessionHistoryRefKind::Blob,
-        hex::encode(Sha256::digest(history)),
-        history.len() as u64,
-        SessionHistorySourceRef::ClaudeCode {
-            config_dir: path_string(config_dir),
-            working_dir: "/home/user/workspace".into(),
-            session_id: session_id.into(),
-        },
-    )?;
-    Ok((identity, history_path))
-}
-
-async fn verify_home_cache_history(
-    request: &HomeCacheHistoryVerifyRequest,
-    proof_path: &Path,
-) -> TestResult<bool> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
-    command
-        .env_clear()
-        .env("OKOU_TEST_HOME_CACHE_HISTORY_PROOF_PATH", proof_path)
-        .arg(HOME_CACHE_HISTORY_VERIFY_COMMAND);
-    let output = common::command_output_with_stdin_timeout(
-        &mut command,
-        &serde_json::to_vec(request)?,
-        REUSE_PREPARATION_HELPER_TIMEOUT,
-        "home proof verifier exceeded test budget",
-    )
-    .await?;
-    assert!(output.status.success());
-    assert!(output.stdout.len() < 128);
-    Ok(serde_json::from_slice::<HomeCacheHistoryVerifyReport>(&output.stdout)?.verified)
 }
 
 #[tokio::test]
@@ -1482,13 +1257,6 @@ async fn run_cache_helper(
                 .parent()
                 .ok_or("fixture Codex home has no parent")?,
         )
-        .env(
-            "OKOU_TEST_HOME_CACHE_HISTORY_PROOF_PATH",
-            runtime_parent
-                .parent()
-                .ok_or_else(|| std::io::Error::other("fixture runtime parent has no cache anchor"))?
-                .join("home-cache/session-history-proof.json"),
-        )
         .arg("prepare-for-cache");
     Ok(common::command_output_with_stdin_timeout(
         &mut command,
@@ -1496,7 +1264,6 @@ async fn run_cache_helper(
             &guest_contracts::home_cache_history::TerminalHomeCachePreparationRequest {
                 current_runtime_dir: request.current_runtime_dir.clone(),
                 retained_runtime_dir: request.retained_runtime_dir.clone(),
-                generation: "74b68da0-6e0a-4adc-a68e-65a04c4885c4".into(),
             },
         )?,
         REUSE_PREPARATION_HELPER_TIMEOUT,

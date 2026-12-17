@@ -1,7 +1,9 @@
+import { openRouterKey$ } from "./openrouter-key";
 import {
   DEFAULT_IMAGE_MODEL,
   isImageModelId,
 } from "@okouai/api-contracts/contracts/image-models";
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import {
@@ -29,11 +31,11 @@ import {
 } from "zod";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
-import { VERTEX_TEXT_MODEL } from "../external/vertex-models";
+import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
-  VERTEX_AUXILIARY_MAX_TOKENS,
-  generateVertexTextWithUsage,
-} from "../external/vertex-text";
+  OPENROUTER_AUXILIARY_MAX_TOKENS,
+  generateOpenRouterTextWithUsage,
+} from "../external/openrouter-text";
 import { safeJsonParse, tapError } from "../utils";
 import {
   generateAuxiliary,
@@ -243,6 +245,7 @@ function parseRunEstimateClassification(
 }
 
 async function classifyPrompt(
+  key: string,
   prompt: string,
   history: readonly string[],
   record: RecordAuxiliaryGenerationDetail,
@@ -260,8 +263,8 @@ async function classifyPrompt(
     remaining -= request.length;
   }
   const hasHistory = incompleteRequests.length > 0;
-  const generation = await generateVertexTextWithUsage(
-    VERTEX_TEXT_MODEL,
+  const generation = await generateOpenRouterTextWithUsage(
+    { key, model: OPENROUTER_TEXT_MODEL },
     [
       {
         role: "system",
@@ -279,20 +282,17 @@ async function classifyPrompt(
           : currentRequest,
       },
     ],
-    VERTEX_AUXILIARY_MAX_TOKENS,
+    OPENROUTER_AUXILIARY_MAX_TOKENS,
     { temperature: 0, responseJsonSchema: CLASSIFICATION_JSON_SCHEMA },
     signal,
   );
-  if (generation === null) {
-    return null;
-  }
   record({ truncated: generation.truncated, tokens: generation.tokens });
   return parseRunEstimateClassification(generation.text);
 }
 
 /**
- * Best-effort estimate for a newly launched built-in Run. Failures leave the
- * Run without an estimate and never affect its execution.
+ * Collect Auto estimates for calibration independently of the display rollout.
+ * Failures leave the Run without an estimate and never affect its execution.
  */
 export const estimateLaunchedRun$ = command(
   async (
@@ -312,32 +312,29 @@ export const estimateLaunchedRun$ = command(
     }
     await tapError(
       (async () => {
-        const features = await set(
-          loadUserFeatureSwitchContext$,
-          args.orgId,
-          args.userId,
-          signal,
-        );
-        if (!isFeatureEnabled(FeatureSwitchKey.RunEstimate, features)) {
-          return;
-        }
         const [run] = await get(db$)
           .select({
             modelProvider: activeAgentRuns.modelProvider,
+            selectedModel: activeAgentRuns.selectedModel,
             selectedImageModel: activeAgentRuns.selectedImageModel,
           })
           .from(activeAgentRuns)
           .where(eq(activeAgentRuns.runId, args.runId))
           .limit(1);
         signal.throwIfAborted();
-        if (run?.modelProvider !== "built-in") {
+        if (
+          run?.modelProvider !== "built-in" ||
+          !isAutoSelectedModel(run.selectedModel)
+        ) {
           return;
         }
         const classification = await generateAuxiliary(
+          await get(openRouterKey$),
           {
             feature: "run_estimate",
-            generate: (record) => {
+            generate: (key, record) => {
               return classifyPrompt(
+                key,
                 args.prompt,
                 args.incompleteRequests,
                 record,
@@ -446,8 +443,22 @@ export const readChatThreadRunEstimates$ = command(
         ),
       );
     signal.throwIfAborted();
-    if (rows.length === 0) {
+    const [first] = rows;
+    if (!first) {
       return null;
+    }
+    // An owned thread with no matching estimates has one empty left-join row.
+    if (!first.run) {
+      return { runs: [] };
+    }
+    const features = await set(
+      loadUserFeatureSwitchContext$,
+      args.orgId,
+      args.userId,
+      signal,
+    );
+    if (!isFeatureEnabled(FeatureSwitchKey.RunEstimate, features)) {
+      return { runs: [] };
     }
     return {
       runs: rows.flatMap(({ run }) => {

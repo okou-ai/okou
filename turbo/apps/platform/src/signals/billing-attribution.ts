@@ -10,6 +10,7 @@ const entryPointSchema = enum_([
   "queue_upgrade",
   "computer_limit",
   "billing_settings",
+  "workspace_security",
   "credit_balance",
   "chat_insufficient_credits",
   "chat_upgrade_card",

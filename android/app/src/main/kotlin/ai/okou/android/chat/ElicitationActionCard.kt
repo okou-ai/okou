@@ -1,18 +1,16 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -41,10 +39,7 @@ internal fun ElicitationActionCard(
     val form = schema.fields.isNotEmpty()
     val choice = schema.inlineChoice
     val opensSheet = form && choice == null
-    var answer by
-        remember(request) {
-            mutableStateOf(if (choice == null) emptyMap() else initialElicitationDraft(schema))
-        }
+    val answer = state.inlineDraft
     ConversationActionCard(
         R.string.elicitation_title,
         modifier,
@@ -53,50 +48,57 @@ internal fun ElicitationActionCard(
     ) {
         request.payload.source?.let { ConversationActionText(it) }
         ConversationActionText(request.payload.message)
+        val actionsEnabled = state.editor == null && entry.canSend
+        if (!entry.isReceipt && choice != null) {
+            ElicitationActionField(
+                key = choice.key,
+                field = choice.value,
+                value = answer[choice.key],
+                text = null,
+                required = true,
+                enabled = actionsEnabled,
+                issue = null,
+                change = { value -> model.selectInlineChoice(request, value) },
+                toggleOption = { _, _ -> },
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
         ElicitationStatus(entry)
-        if (state.editor == null && !entry.isReceipt) {
-            if (choice != null) {
-                ElicitationActionField(
-                    key = choice.key,
-                    field = choice.value,
-                    value = answer[choice.key],
-                    text = null,
-                    required = true,
-                    enabled = entry.canSend,
-                    issue = null,
-                    change = { value ->
-                        answer = if (value == null) emptyMap() else mapOf(choice.key to value)
-                    },
-                    toggleOption = { _, _ -> },
-                )
-            }
+        if (!entry.isReceipt) {
+            val sending = entry == FollowupState.Sending
             ConversationActionButtons {
-                Button(
-                    onClick = {
-                        if (opensSheet) focus.open(ConversationCardOverlay.Form(request))
-                        else model.submit(request, answer)
-                    },
-                    modifier = Modifier.focusRequester(focus.requester),
-                    enabled = entry.canSend && (choice == null || answer.isNotEmpty()),
-                ) {
-                    Text(
+                OkouActionButton(
+                    label =
                         stringResource(
                             if (opensSheet) R.string.elicitation_answer
                             else R.string.elicitation_submit,
                         ),
-                    )
-                }
-                OutlinedButton({ model.decline(request) }, enabled = entry.canSend) {
-                    Text(
+                    onClick = {
+                        if (opensSheet) focus.open(ConversationCardOverlay.Form(request))
+                        else model.submit(request)
+                    },
+                    modifier = Modifier.focusRequester(focus.requester),
+                    enabled = actionsEnabled && (choice == null || answer.isNotEmpty()),
+                    retainDisabledFocus = !opensSheet && sending,
+                )
+                OkouActionButton(
+                    label =
                         stringResource(
                             if (form) R.string.elicitation_decline_answer
                             else R.string.elicitation_decline,
                         ),
-                    )
-                }
-                TextButton({ model.cancelRequest(request) }, enabled = entry.canSend) {
-                    Text(stringResource(R.string.elicitation_cancel_request))
-                }
+                    onClick = { model.decline(request) },
+                    enabled = actionsEnabled,
+                    treatment = OkouActionTreatment.Outline,
+                    retainDisabledFocus = sending,
+                )
+                OkouActionButton(
+                    label = stringResource(R.string.elicitation_cancel_request),
+                    onClick = { model.cancelRequest(request) },
+                    enabled = actionsEnabled,
+                    treatment = OkouActionTreatment.Text,
+                    retainDisabledFocus = sending,
+                )
             }
         }
     }

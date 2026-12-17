@@ -3,12 +3,13 @@ package ai.okou.android.settings
 import ai.okou.android.FreshWorkspaceAccessApplication
 import ai.okou.android.MainActivity
 import ai.okou.android.PendingWorkspaceApplication
-import ai.okou.android.R
 import ai.okou.android.UnscopedSettingsColdStartApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -93,13 +94,15 @@ class OpenSourceLicensesRootTest {
                 ViewModelProvider(compose.activity)[SessionModel::class.java]
             }
             compose.waitUntil(10_000) {
-                val state = session.uiState.value
-                state.stage == SessionStage.Unavailable &&
-                    state.opening is OpeningWorkspace.CheckingAccess
+                compose.runOnIdle {
+                    val state = session.uiState.value
+                    state.stage == SessionStage.Unavailable &&
+                        state.opening is OpeningWorkspace.CheckingAccess
+                }
             }
             assertNull(PackagedOpenSourceLicenses.cached)
             compose.onNodeWithContentDescription("Settings").performClick()
-            val label = compose.activity.getString(R.string.settings_open_source_licenses)
+            val label = compose.activity.getString(SettingsR.string.settings_open_source_licenses)
             val entry = compose.onNodeWithText(label).performScrollTo().assertIsEnabled()
             entry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             val entryBounds = entry.assertIsFocused().getUnclippedBoundsInRoot()
@@ -111,7 +114,7 @@ class OpenSourceLicensesRootTest {
             compose.onNodeWithText("No matching licenses").assertIsDisplayed()
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(R.string.chat_search_clear),
+                    compose.activity.getString(UiR.string.chat_search_clear),
                 )
                 .performClick()
             compose.onNodeWithText("No matching licenses").assertDoesNotExist()
@@ -132,11 +135,13 @@ class OpenSourceLicensesRootTest {
             android.checkActivities(true)
             try {
                 compose
-                    .onNodeWithText(compose.activity.getString(R.string.settings_license_website))
+                    .onNodeWithText(
+                        compose.activity.getString(SettingsR.string.settings_license_website),
+                    )
                     .performScrollTo()
                     .performClick()
                 compose.waitUntilExactlyOneExists(
-                    hasText(compose.activity.getString(R.string.browser_unavailable)),
+                    hasText(compose.activity.getString(UiR.string.browser_unavailable)),
                     10_000,
                 )
             } finally {
@@ -174,7 +179,9 @@ class OpenSourceLicensesRootTest {
             app.preferencesResponse.complete(Unit)
             ViewModelProvider(compose.activity)[SessionModel::class.java]
         }
-        compose.waitUntil(10_000) { session.uiState.value.stage == SessionStage.Ready }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { session.uiState.value.stage == SessionStage.Ready }
+        }
         compose.onNodeWithContentDescription("Settings").performClick()
         val pageTitle = "Open source licenses"
         compose.onNodeWithText(pageTitle).performScrollTo().performClick()
@@ -210,10 +217,14 @@ class OpenSourceLicensesRootTest {
             app.preferencesResponse.complete(Unit)
             ViewModelProvider(compose.activity)[SessionModel::class.java]
         }
-        compose.waitUntil(10_000) { session.uiState.value.stage == SessionStage.Ready }
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { session.uiState.value.stage == SessionStage.Ready }
+        }
         compose.onNodeWithContentDescription("Settings").performClick()
         compose
-            .onNodeWithText(compose.activity.getString(R.string.settings_open_source_licenses))
+            .onNodeWithText(
+                compose.activity.getString(SettingsR.string.settings_open_source_licenses),
+            )
             .performScrollTo()
             .performClick()
         val search = awaitSearch()
@@ -248,7 +259,7 @@ class OpenSourceLicensesRootTest {
     }
 
     private fun awaitSearch(): SemanticsNodeInteraction {
-        val label = compose.activity.getString(R.string.settings_licenses_search)
+        val label = compose.activity.getString(SettingsR.string.settings_licenses_search)
         compose.waitUntil(10_000) {
             shadowOf(Looper.getMainLooper()).idle()
             compose.onAllNodes(hasContentDescription(label)).fetchSemanticsNodes().isNotEmpty()

@@ -9,6 +9,7 @@ import {
   isPurchasedCreditExpiryEvent,
 } from "@okouai/api-contracts/contracts/feed";
 import {
+  readReflection$,
   readActiveFeedCards$,
   readSuggestionManagement$,
   readFeedItems$,
@@ -124,6 +125,18 @@ const sourcesAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 export const feedRoutes: readonly RouteEntry[] = [
+  {
+    route: feedContract.reflection,
+    handler: authRoute(
+      { accept: ["session"], requireOrganization: true },
+      command(async ({ get, set }, signal: AbortSignal) => {
+        set(setResHeader$, "Cache-Control", "no-store");
+        const body = await get(readReflection$);
+        signal.throwIfAborted();
+        return { status: 200 as const, body };
+      }),
+    ),
+  },
   {
     route: feedContract.sources,
     handler: authRoute(

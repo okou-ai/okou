@@ -105,6 +105,22 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "9a7b44c329b80ce659aaaeeb6e51c3c7f25eda1e614fedf2d6c87155f8cae658",
   "mid-century-modern-poster":
     "b977a7238e6c91a0ac8606ad1163e244bdfe7af4533f5ed2bfc6ed86ddca7e0a",
+  "punk-collage-poster":
+    "7c3e75ec7c383115503db72508225208168a1c669be12570bf5458833b9afe27",
+  "pop-art-poster":
+    "4ef15c45246657fead12306f8d0475aee45f228891f6a627f1c3a74032b0fe82",
+  "japanese-minimalism-poster":
+    "8dee831bf71f1428116e58f2a5505b71ef8c3da015184b67f552bd0bacf8fabd",
+  "exploded-view":
+    "3b9d3c070e911c46fbec54bed0ae7054d17e0b804c11868c98dc87a21e8a6dca",
+  "technical-blueprint":
+    "dc668c696a74f44641b4314161a900101f324901a62f2842502e2c9076d3dfc5",
+  "wireframe-3d":
+    "50c73c072f3dc372d6222cc0c5aa7343c79781e2f670568c261c9d905282838b",
+  "cutaway-view":
+    "53bf33fc7bdfdaf64a645eed97302205531efcf964f405bb8d030fece9aed14e",
+  "flow-visualization":
+    "a6420627b916290c59a43dbe032d224fad8bb76a52eb003f0836e553a83c8e63",
   "emboss-deboss":
     "f1c1be0b1cf711a8c61945f928206d700b54d71969711f0551403d20c360d3f8",
   "cozy-parlor":
@@ -3063,6 +3079,70 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
       "Playful mid-century posters with organic shapes, warm colors and simplified subjects.",
     source: imageStyleSource("mid-century-modern-poster"),
   },
+  {
+    id: "image-style:punk-collage-poster",
+    kind: "image-style",
+    name: "Punk Collage",
+    description:
+      "Torn lettering and high-contrast photocopied cutouts on fluorescent paper for gigs, skate events and streetwear posters.",
+    source: imageStyleSource("punk-collage-poster"),
+  },
+  {
+    id: "image-style:pop-art-poster",
+    kind: "image-style",
+    name: "Pop Art",
+    description:
+      "Bold comic lettering, Ben-Day dots and dramatic foreshortening for product launches and event posters.",
+    source: imageStyleSource("pop-art-poster"),
+  },
+  {
+    id: "image-style:japanese-minimalism-poster",
+    kind: "image-style",
+    name: "Japanese Minimalism",
+    description:
+      "Quiet posters that balance an off-center still life with fine serif type and generous space on warm washi paper.",
+    source: imageStyleSource("japanese-minimalism-poster"),
+  },
+  {
+    id: "image-style:exploded-view",
+    kind: "image-style",
+    name: "Exploded View",
+    description:
+      "Oblique product views with precisely aligned components, clear gaps between layers and fine material detail.",
+    source: imageStyleSource("exploded-view"),
+  },
+  {
+    id: "image-style:technical-blueprint",
+    kind: "image-style",
+    name: "Technical Blueprint",
+    description:
+      "Cyan and white engineering linework on deep blue, with crisp contours and selective highlights on a single assembly.",
+    source: imageStyleSource("technical-blueprint"),
+  },
+  {
+    id: "image-style:wireframe-3d",
+    kind: "image-style",
+    name: "Wireframe 3D",
+    description:
+      "Luminous mesh lines that follow three-dimensional surfaces, with fading rear edges and a warm accent along a key feature.",
+    source: imageStyleSource("wireframe-3d"),
+  },
+  {
+    id: "image-style:cutaway-view",
+    kind: "image-style",
+    name: "Cutaway View",
+    description:
+      "Illustrated sections that reveal connected rooms or mechanisms while preserving the outer silhouette.",
+    source: imageStyleSource("cutaway-view"),
+  },
+  {
+    id: "image-style:flow-visualization",
+    kind: "image-style",
+    name: "Flow Visualization",
+    description:
+      "Conceptual illustrations of air, liquid or heat transport with continuous streamlines around solid objects and clearly defined wakes.",
+    source: imageStyleSource("flow-visualization"),
+  },
 ];
 
 // ── Presentation reverse-template guide ─────────────────────────────────────
@@ -3149,6 +3229,8 @@ const PRESENTATION_RUNBOOK_ARCHIVE_SHA256: Record<string, string> = {
     "b4824cc2e220af95203b0041d959d3be53253878e760a2502b79e2d8503319cf",
   "business-data":
     "1f35bf0411a528948e94e8fdccb530aea3f2ee81681277bf720161937c2c47c2",
+  chalkboard:
+    "3b322e386913f2e0c281d403a81afcb814f21c7cbcb6c7539f59dc7864043eac",
   crayon: "24547aae70248b373e13b32bfcba39a53bb4d0ddc8b5ded502e9e0f4d967629a",
   "creative-agency":
     "98d4308b77075181a9bc25c97eb5aab63d406f08fbbdc11240b5242c18695ba0",
@@ -3342,6 +3424,16 @@ const PRESENTATION_RUNBOOK_PACKAGE_DEFS: readonly PresentationStyle[] = [
     name: "Lumina Presentation",
     description:
       "Expressive, eclectic and art-directed. Suits creative studios, campaigns and events for visually adventurous audiences. Mixed brush-letter accents, sticker labels, asterisks, photographic cut-ins and thin framing rules.",
+  },
+  {
+    templateId: "template:html-ppt-chalkboard",
+    slug: "chalkboard",
+    supportedFormats: ["html"],
+    defaultColorSystem: "chalkboard",
+    fixedColorSystem: true,
+    name: "Chalkboard Presentation",
+    description:
+      "Hand-drawn colored chalk on a deep forest blackboard with freeform compositions, custom chalk illustrations, and step-by-step click reveals for classes, science explainers, and interactive talks.",
   },
   {
     templateId: "template:html-ppt-mediterranean",

@@ -4,6 +4,7 @@ import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
@@ -336,6 +337,97 @@ class ElicitationActionModelTest {
                 assertEquals(otherForm, model.observe(otherForm).first().editor?.request)
             }
         }
+
+    @Test
+    fun inlineChoicePersistsAcrossOffscreenScrollAndClearsOnReceipt() = runTest {
+        val inlineChoice =
+            elicitationFixtureRequest(
+                """"env":{"type":"string","title":"Environment","enum":["dev","staging","prod"]}""",
+                """"env"""",
+            )
+        withModel { api, model, _, _ ->
+            model.activate(inlineChoice)
+            model.selectInlineChoice(inlineChoice, JsonPrimitive("staging"))
+            assertEquals(
+                mapOf("env" to JsonPrimitive("staging")),
+                model.currentCard(inlineChoice).inlineDraft,
+            )
+
+            // Scrolling offscreen and returning retains the model-owned selection.
+            model.deactivate(inlineChoice)
+            model.activate(inlineChoice)
+            assertEquals(
+                mapOf("env" to JsonPrimitive("staging")),
+                model.observe(inlineChoice).first().inlineDraft,
+            )
+
+            model.submit(inlineChoice)
+            runCurrent()
+            assertTrue(api.writes.single().prompt.orEmpty().contains(""""env":"staging""""))
+            val settled = model.observe(inlineChoice).first()
+            assertEquals(FollowupState.Sent, settled.entry)
+            assertTrue(settled.inlineDraft.isEmpty())
+        }
+    }
+
+    @Test
+    fun editorTextInputsFeedSubmitAndClearOnCloseOrClear() = runTest {
+        withModel { api, model, _, _ ->
+            model.activate(form)
+            assertTrue(model.open(form))
+            val nameInput =
+                checkNotNull(model.observe(form).first().editor?.textInputs?.get("name"))
+            nameInput.state.setTextAndPlaceCursorAtEnd("Ada")
+            assertEquals(
+                JsonPrimitive("Ada"),
+                model.observe(form).first().editor?.currentDraft()?.get("name"),
+            )
+
+            model.submit(form)
+            runCurrent()
+            assertTrue(api.writes.single().prompt.orEmpty().contains(""""name":"Ada""""))
+            assertEquals(FollowupState.Sent, model.observe(form).first().entry)
+            assertEquals("", nameInput.state.text.toString())
+        }
+
+        withModel { _, model, _, _ ->
+            model.activate(form)
+            assertTrue(model.open(form))
+            val nameInput =
+                checkNotNull(model.observe(form).first().editor?.textInputs?.get("name"))
+            nameInput.state.setTextAndPlaceCursorAtEnd("Secret draft")
+            model.closeEditor(form)
+            assertNull(model.observe(form).first().editor)
+            assertEquals("", nameInput.state.text.toString())
+        }
+    }
+
+    @Test
+    fun invalidSubmitIncrementsValidationAttemptForRepeatedAttempts() = runTest {
+        withModel { api, model, _, _ ->
+            model.activate(form)
+            assertTrue(model.open(form))
+            assertEquals(0, model.observe(form).first().editor?.validationAttempt)
+
+            model.submit(form)
+            runCurrent()
+            val firstAttempt = checkNotNull(model.observe(form).first().editor)
+            assertEquals(1, firstAttempt.validationAttempt)
+            assertTrue(firstAttempt.showValidation)
+            assertTrue(api.writes.isEmpty())
+
+            model.submit(form)
+            runCurrent()
+            assertEquals(2, model.observe(form).first().editor?.validationAttempt)
+            assertTrue(api.writes.isEmpty())
+
+            model.edit(form, "name", JsonPrimitive("Ada"))
+            model.submit(form)
+            runCurrent()
+            assertEquals(FollowupState.Sent, model.observe(form).first().entry)
+            assertNull(model.observe(form).first().editor)
+        }
+    }
 
     private suspend fun TestScope.withModel(
         onSessionFailure: (ApiFailure) -> Unit = { throw it },

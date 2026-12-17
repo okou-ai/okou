@@ -238,18 +238,23 @@ RUN existing_group="$(getent group 1000 | cut -d: -f1 || true)" \
     && mkdir -p /home/vscode/.local/share /home/vscode/.cache /home/vscode/.config \
     && chown -R vscode:vscode /home/vscode
 
-# Install Caddy web server with Cloudflare DNS module for automatic Let's Encrypt certificates
-# Uses xcaddy to build a custom Caddy binary with the caddy-dns/cloudflare plugin
-RUN GOLANG_VERSION=1.24.4 \
-    && ARCH=$(dpkg --print-architecture) \
-    && curl -fsSL "https://go.dev/dl/go${GOLANG_VERSION}.linux-${ARCH}.tar.gz" -o /tmp/go.tar.gz \
-    && tar -C /usr/local -xzf /tmp/go.tar.gz \
-    && export PATH="/usr/local/go/bin:$PATH" \
-    && export GOPATH="/tmp/gopath" \
-    && go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest \
-    && "$GOPATH/bin/xcaddy" build --with github.com/caddy-dns/cloudflare --output /usr/local/bin/caddy \
-    && chmod +x /usr/local/bin/caddy \
-    && rm -rf /tmp/go.tar.gz /tmp/gopath /usr/local/go
+# Install the official Caddy release used by the local development proxy.
+# Keep this version aligned with ansible/tasks/provision-runner-caddy.yml.
+ARG CADDY_VERSION=2.11.9
+ARG CADDY_AMD64_SHA256=5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb
+ARG CADDY_ARM64_SHA256=5e377cff994fc9362a6fcf695c53f226cfca3a3ef85bd3a3687cf252d6310165
+RUN ARCH=$(dpkg --print-architecture) \
+    && case "$ARCH" in \
+        amd64) CADDY_SHA256="$CADDY_AMD64_SHA256" ;; \
+        arm64) CADDY_SHA256="$CADDY_ARM64_SHA256" ;; \
+        *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL --retry 3 "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_${ARCH}.tar.gz" -o /tmp/caddy.tar.gz \
+    && echo "${CADDY_SHA256}  /tmp/caddy.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/caddy.tar.gz -C /tmp caddy \
+    && install -m 0755 /tmp/caddy /usr/local/bin/caddy \
+    && rm -f /tmp/caddy.tar.gz /tmp/caddy \
+    && case "$(caddy version)" in "v${CADDY_VERSION} "*) ;; *) exit 1 ;; esac
 
 # Install Cloudflared tunnel client via apt (matches joedmck/devcontainer-features/cloudflared)
 RUN mkdir -p /usr/share/keyrings \

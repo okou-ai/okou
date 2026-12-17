@@ -252,11 +252,7 @@ describe("chat-run-finished workflow automations", () => {
             runId: watchedRunId,
             exitCode: 0,
             lastEventSequence: 2,
-            completion: {
-              cliAgentType: "claude-code",
-              cliAgentSessionId: watchedThreadId,
-              cliAgentSessionHistoryDisposition: "native_only",
-            },
+            completion: {},
           },
         }),
         [200],

@@ -2,9 +2,11 @@ package ai.okou.android.api
 
 import ai.okou.android.artifacts.retryArtifactOperation
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -212,5 +214,96 @@ class BoundedReadRetryTest {
         assertTrue(failure is IOException)
         assertEquals("transient", failure?.message)
         assertEquals(1, attempts)
+    }
+
+    @Test
+    fun retryArtifactOperationCancellationDuringBackoffPreventsRedispatch() = runTest {
+        val failure = HttpRejection(503, retryAfter = "1", envelope = null)
+        var attempts = 0
+        val job = launch {
+            retryArtifactOperation {
+                attempts++
+                throw failure
+            }
+        }
+        runCurrent()
+        assertEquals(1, attempts)
+
+        job.cancel()
+        advanceTimeBy(1_000)
+        job.join()
+        assertEquals(1, attempts)
+    }
+
+    @Test
+    fun boundedTransportRetryDelayMillisRejectsPermanentAndSizeErrorsAndFallsBackOnInvalidHeader() {
+        assertNull(HttpRejection(400, null, null).boundedTransportRetryDelayMillis(0))
+        assertNull(ResponseLimitExceeded().boundedTransportRetryDelayMillis(0))
+        assertEquals(1_000L, HttpRejection(429, "1", null).boundedTransportRetryDelayMillis(0))
+        assertEquals(3_000L, HttpRejection(503, "-1", null).boundedTransportRetryDelayMillis(1))
+        assertEquals(3_000L, IOException("timeout").boundedTransportRetryDelayMillis(0))
+        assertNull(IOException("timeout").boundedTransportRetryDelayMillis(2))
+    }
+
+    @Test
+    fun readWithBoundedRetryHonorsRetryAfterAndCancelsWhenCanReadBecomesFalse() = runTest {
+        val attempts = mutableListOf<Long>()
+        var canRead = true
+        val job = async {
+            runCatching {
+                readWithBoundedRetry({ canRead }) {
+                    attempts += testScheduler.currentTime
+                    throw ApiFailure.Http(429, null, null, 1)
+                }
+            }
+        }
+        runCurrent()
+        assertEquals(listOf(0L), attempts)
+        advanceTimeBy(999)
+        runCurrent()
+        assertEquals(listOf(0L), attempts)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(0L, 1_000L), attempts)
+
+        canRead = false
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf(0L, 1_000L), attempts)
+        assertTrue(job.await().exceptionOrNull() is CancellationException)
+    }
+
+    @Test
+    fun authAndAccessDeniedPredicatesDistinguish401403AndSessionErrors() {
+        val unauthenticated = ApiFailure.Unauthenticated()
+        val http401 = ApiFailure.Http(401, null, null, null)
+        val http403 = ApiFailure.Http(403, null, null, null)
+        val updateRequired = ApiFailure.UpdateRequired(RequiredUpdate("2.0.0"))
+        val http404 = ApiFailure.Http(404, null, null, null)
+        val http503 = ApiFailure.Http(503, null, null, null)
+        val network = ApiFailure.Network(IOException("offline"))
+        val io = IOException("timeout")
+
+        assertTrue(unauthenticated.isUnauthenticatedFailure())
+        assertTrue(unauthenticated.isAccessDeniedFailure())
+        assertTrue(unauthenticated.isWorkspaceSessionFailure())
+
+        assertTrue(http401.isUnauthenticatedFailure())
+        assertTrue(http401.isAccessDeniedFailure())
+        assertTrue(http401.isWorkspaceSessionFailure())
+
+        assertFalse(http403.isUnauthenticatedFailure())
+        assertTrue(http403.isAccessDeniedFailure())
+        assertFalse(http403.isWorkspaceSessionFailure())
+
+        assertFalse(updateRequired.isUnauthenticatedFailure())
+        assertFalse(updateRequired.isAccessDeniedFailure())
+        assertTrue(updateRequired.isWorkspaceSessionFailure())
+
+        for (other in listOf(http404, http503, network, io)) {
+            assertFalse(other.isUnauthenticatedFailure())
+            assertFalse(other.isAccessDeniedFailure())
+            assertFalse(other.isWorkspaceSessionFailure())
+        }
     }
 }

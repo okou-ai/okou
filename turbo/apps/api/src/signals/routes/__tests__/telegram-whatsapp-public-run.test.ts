@@ -360,11 +360,7 @@ describe("Telegram and WhatsApp public runs", () => {
         {
           runId: firstExec.runId,
           exitCode: 0,
-          completion: {
-            cliAgentType: "claude-code",
-            cliAgentSessionId: `tg-q-${firstExec.runId}`,
-            cliAgentSessionHistoryDisposition: "native_only",
-          },
+          completion: {},
         },
         firstSandboxHeaders,
         [200],

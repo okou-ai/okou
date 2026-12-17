@@ -15,7 +15,17 @@ import {
 import { ComputerVersion } from "./computer-version.tsx";
 import { NodeActions } from "./remote-node-actions.tsx";
 import { dashboardConnection$ } from "../../signals/remote-node.ts";
-import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
+import {
+  ComputerPresenceBadge,
+  ComputerSharingLabel,
+  connectionIcons,
+  useComputerTitle,
+} from "./computer-identity.tsx";
+import {
+  computers$,
+  computerSharing,
+  noComputerHost$,
+} from "../../signals/computer-signals.ts";
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { editSharing$ } from "../../signals/remote-sharing.ts";
 import {
@@ -84,7 +94,6 @@ import {
   SquareTerminal,
   Pencil,
   Users,
-  Smartphone,
   Trash2,
 } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
@@ -113,7 +122,6 @@ import {
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
   mountRemoteHostStatus$,
-  remoteHostStatus$,
   openRemoteDeviceRename$,
   remoteDeviceDirectory$,
   remoteDeviceRenameDraft$,
@@ -169,11 +177,6 @@ export function connectionKindLabel(kind: RemoteDeviceConnectionKind) {
     }
   }
 }
-
-export const connectionIcons = {
-  desktop: Laptop,
-  ios: Smartphone,
-} as const;
 
 function matchesConnection(connection: RemoteDeviceConnection, term: string) {
   return [
@@ -632,7 +635,7 @@ function useDeviceHistoryItem(device: RemoteDeviceDirectoryItem) {
             pageSignal,
           ),
           Reason.DomCallback,
-          "open device access history",
+          "open device audit logs",
         );
       }}
     >
@@ -1095,156 +1098,26 @@ function RemoteDeviceDetails({
   );
 }
 
-function SignalBars({
-  ms,
-  compact = false,
-}: {
-  readonly ms: number;
-  readonly compact?: boolean;
-}) {
-  const quality = networkQuality(ms);
-  const good = quality === "fast";
-  const slow = quality === "slow";
-  const heights = compact
-    ? ["h-0.75", "h-1.5", "h-2.25"]
-    : ["h-1", "h-1.75", "h-2.5", "h-3.25"];
-  const bars = good ? heights.length : slow ? 1 : 2;
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "inline-flex items-end gap-px",
-        good
-          ? "text-emerald-600 dark:text-emerald-400"
-          : slow
-            ? "text-destructive"
-            : "text-amber-600 dark:text-amber-400",
-      )}
-    >
-      {heights.map((height, index) => {
-        return (
-          <span
-            key={height}
-            className={cn(
-              "w-0.5 rounded-xs",
-              height,
-              index < bars ? "bg-current" : "bg-muted-foreground/25",
-            )}
-          />
-        );
-      })}
-    </span>
-  );
-}
-
-function NetworkQuality({ ms }: { readonly ms: number }) {
-  const { t } = useTranslation();
-  const quality = networkQuality(ms);
-  const good = quality === "fast";
-  const slow = quality === "slow";
-  const label = good
-    ? t(($) => {
-        return $.remoteDevices.fast;
-      })
-    : slow
-      ? t(($) => {
-          return $.remoteDevices.slow;
-        })
-      : t(($) => {
-          return $.remoteDevices.fair;
-        });
-  const hint = t(($) => {
-    return $.remoteDevices.latencyHelp;
-  });
-  return (
-    <span
-      title={hint}
-      className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums"
-    >
-      <SignalBars ms={ms} />
-      <span className="sr-only">{label}</span>
-      <span>
-        {t(
-          ($) => {
-            return $.remoteDevices.latencyMs;
-          },
-          { ms },
-        )}
-      </span>
-      <span className="sr-only">{hint}</span>
-    </span>
-  );
-}
-
-function SharingLabel({
-  device,
-}: {
-  readonly device: RemoteDeviceDirectoryItem;
-}) {
-  const { t } = useTranslation();
-  if (
-    !device.sharedWithMe &&
-    (!device.sharing || device.sharing.scope === "private")
-  ) {
-    return null;
-  }
-  return (
-    <span className="max-w-full shrink-0 truncate rounded-md bg-muted px-1.5 text-[11px]/4 font-medium text-muted-foreground">
-      {t(($) => {
-        return device.sharedWithMe
-          ? $.remoteDevices.sharedWithMe
-          : $.remoteDevices.shared;
-      })}
-    </span>
-  );
-}
-
 export function useDeviceHost(paired: RemoteDeviceConnection | undefined) {
   return useNodeHost(paired?.kind === "desktop" ? paired.id : undefined);
 }
 
 function useNodeHost(connectionId?: string) {
-  const hosts = useLastLoadable(remoteHostStatus$);
-  return connectionId && hosts.state === "hasData"
-    ? hosts.data?.get(connectionId)
-    : undefined;
+  const computers = useLastLoadable(computers$);
+  const computer =
+    connectionId && computers.state === "hasData"
+      ? computers.data.get(connectionId)
+      : undefined;
+  const host = useLastLoadable(computer?.host$ ?? noComputerHost$);
+  return host.state === "hasData" ? (host.data ?? undefined) : undefined;
 }
 
 function useNodeSignal(connectionId: string | undefined, name: string) {
-  const { t } = useTranslation();
   const host = useNodeHost(connectionId);
-  if (!host) {
-    return { title: name, signal: null };
-  }
-  const online = host.status === "online";
-  const ms = online ? host.ablyLatencyMs : undefined;
-  const status = t(($) => {
-    return online ? $.remoteDevices.online : $.remoteDevices.offline;
-  });
-  const detail =
-    ms === undefined
-      ? status
-      : t(
-          ($) => {
-            return $.remoteDevices.latencyMs;
-          },
-          { ms },
-        );
+  const online = host ? host.status === "online" : null;
   return {
-    title: `${name} · ${detail}`,
-    signal: (
-      <span
-        className={cn(
-          "col-start-1 row-start-1 inline-flex place-self-end rounded-sm ring-1 ring-background",
-          ms === undefined ? "size-1.5 rounded-full" : "bg-background",
-          ms === undefined &&
-            (online ? "bg-emerald-500" : "bg-muted-foreground"),
-        )}
-      >
-        <span className="sr-only">{status}</span>
-        {ms !== undefined && <SignalBars ms={ms} compact />}
-      </span>
-    ),
+    title: useComputerTitle(name, online),
+    signal: online !== null && <ComputerPresenceBadge online={online} />,
   };
 }
 
@@ -1281,25 +1154,17 @@ function DeviceStatus({
   const host = useDeviceHost(paired);
   const online = host?.status === "online";
   const lastSeen = host?.lastSeenAt ?? paired?.lastSeenAt;
-  const latency =
-    online && host.ablyLatencyMs !== undefined ? (
-      <NetworkQuality ms={host.ablyLatencyMs} />
-    ) : null;
   return (
     <span className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground empty:hidden">
       {host && (
-        <span className={latency ? "sr-only" : undefined}>
+        <span>
           {t(($) => {
             return online ? $.remoteDevices.online : $.remoteDevices.offline;
           })}
         </span>
       )}
-      {device.supportsResources && host?.status !== "offline" ? (
-        <ResourcePreview id={device.id} name={device.displayName}>
-          {latency}
-        </ResourcePreview>
-      ) : (
-        latency
+      {device.supportsResources && host?.status !== "offline" && (
+        <ResourcePreview id={device.id} name={device.displayName} />
       )}
       {!online && lastSeen && (
         <span>
@@ -1316,7 +1181,6 @@ function DeviceStatus({
 }
 
 export function DeviceIdentity({
-  listRow = false,
   path,
   device,
   paired,
@@ -1325,42 +1189,23 @@ export function DeviceIdentity({
   readonly device: RemoteDeviceDirectoryItem;
   readonly paired: RemoteDeviceConnection | undefined;
   readonly className?: string;
-  readonly listRow?: boolean;
   readonly path?: string;
 }) {
   const Icon = connectionIcons[paired?.kind ?? "desktop"];
-  const badge = useNodeSignal(
-    listRow && paired?.kind === "desktop" ? paired.id : undefined,
-    device.displayName,
-  );
   return (
     <div
-      title={listRow ? badge.title : undefined}
       className={cn(
         "grid grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-2.5 gap-y-1.5",
-        listRow && "gap-x-2 @container",
         className,
       )}
     >
-      <span
-        className={cn(
-          "col-start-1 row-start-1 flex items-center justify-center",
-          listRow && "size-8 rounded-lg bg-nested-fill text-muted-foreground",
-        )}
-      >
-        <Icon size={listRow ? 16 : 20} aria-hidden />
+      <span className="col-start-1 row-start-1 flex items-center justify-center">
+        <Icon size={20} aria-hidden />
       </span>
-      <div
-        className={cn(
-          "flex min-w-0",
-          listRow
-            ? "flex-col items-start gap-0.5 @xs:flex-row @xs:items-center @xs:gap-2"
-            : "items-center gap-2.5",
-        )}
-      >
+      <div className="flex min-w-0 items-center gap-2.5">
         <span
           className="min-w-0 max-w-full truncate text-sm font-medium"
-          title={badge.title}
+          title={device.displayName}
         >
           {device.displayName}
         </span>
@@ -1372,17 +1217,9 @@ export function DeviceIdentity({
             {path}
           </span>
         )}
-        <SharingLabel device={device} />
+        <ComputerSharingLabel sharing={computerSharing(device)} />
       </div>
-      {listRow ? (
-        badge.signal && (
-          <span className="col-start-1 row-start-1 grid size-8">
-            {badge.signal}
-          </span>
-        )
-      ) : (
-        <DeviceStatus device={device} paired={paired} />
-      )}
+      <DeviceStatus device={device} paired={paired} />
     </div>
   );
 }
@@ -1449,7 +1286,6 @@ function DirectoryIdentity({
   const { t } = useTranslation();
   const host = useDeviceHost(paired);
   const online = host?.status === "online";
-  const latency = online ? host.ablyLatencyMs : undefined;
   const Icon = connectionIcons[paired?.kind ?? "desktop"];
   const status = t(($) => {
     return online ? $.remoteDevices.online : $.remoteDevices.offline;
@@ -1498,21 +1334,6 @@ function DirectoryIdentity({
                 )}
               />
               {status}
-            </span>
-          )}
-          {latency !== undefined && (
-            <span
-              title={t(($) => {
-                return $.remoteDevices.latencyHelp;
-              })}
-              className="tabular-nums"
-            >
-              {t(
-                ($) => {
-                  return $.remoteDevices.latencyMs;
-                },
-                { ms: latency },
-              )}
             </span>
           )}
           {paired?.kind === "ios" && connectionKindLabel(paired.kind)}
