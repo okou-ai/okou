@@ -830,6 +830,57 @@ public struct RemoteDevice: Codable, Equatable, Sendable {
   }
 }
 
+/// `POST /api/me/model-providers` success body.
+public struct PersonalModelProviderUpsertResult: Codable, Equatable, Sendable {
+  public struct Provider: Codable, Equatable, Sendable {
+    /// Known wire values are constants; unknown values decode with their raw string.
+    public struct TypeValue: RawRepresentable, Codable, Hashable, Sendable {
+      public let rawValue: String
+
+      public init(rawValue: String) {
+        self.rawValue = rawValue
+      }
+
+      public static let claudeCodeOauthToken = Self(rawValue: "claude-code-oauth-token")
+      public static let openrouterCodex = Self(rawValue: "openrouter-codex")
+      public static let codexOauthToken = Self(rawValue: "codex-oauth-token")
+      public static let antigravity = Self(rawValue: "antigravity")
+      public static let builtIn = Self(rawValue: "built-in")
+
+      /// Every value the contract declared when this file was generated.
+      public static let knownValues: [TypeValue] = [
+        .claudeCodeOauthToken,
+        .openrouterCodex,
+        .codexOauthToken,
+        .antigravity,
+        .builtIn,
+      ]
+    }
+
+    public let id: String
+    public let type: TypeValue
+    public let accountEmail: String?
+    public let planType: String?
+
+    public init(
+      id: String, type: TypeValue, accountEmail: String? = nil, planType: String? = nil
+    ) {
+      self.id = id
+      self.type = type
+      self.accountEmail = accountEmail
+      self.planType = planType
+    }
+  }
+
+  public let provider: Provider
+  public let created: Bool
+
+  public init(provider: Provider, created: Bool) {
+    self.provider = provider
+    self.created = created
+  }
+}
+
 /// Error envelope shared by every API error response.
 public struct ApiError: Codable, Equatable, Sendable {
   public struct ErrorValue: Codable, Equatable, Sendable {

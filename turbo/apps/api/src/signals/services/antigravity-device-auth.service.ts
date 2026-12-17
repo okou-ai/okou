@@ -1,13 +1,19 @@
 import { createHash } from "node:crypto";
 
 import { HttpStatusError } from "@okouai/connectors/accept";
+import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { command } from "ccstate";
 import { number, object, string } from "zod";
 
+import {
+  badRequestMessage,
+  notConfigured,
+  providerUnavailable,
+} from "../../lib/error";
 import { logger } from "../../lib/log";
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import { now, nowDate } from "../../lib/time";
-import { settle, settleIncludingAbort } from "../utils";
+import { safeJsonParse, settle, settleIncludingAbort } from "../utils";
 import type { DeviceAccount } from "./model-provider-device-session.service";
 import {
   ANTIGRAVITY_TOKEN_URL,
@@ -54,10 +60,31 @@ const tokenResponseSchema = object({
   scope: string(),
 });
 
+const refreshTokenResponseSchema = object({
+  access_token: string().trim().min(1),
+  refresh_token: string().trim().min(1).optional(),
+  expires_in: number().optional(),
+  scope: string().optional(),
+});
+
+const googleOAuthErrorSchema = object({
+  error: string().optional(),
+  error_description: string().optional(),
+});
+
 const userInfoSchema = object({
   id: string().min(1),
   email: string().min(1),
 });
+
+class GoogleIdentityLookupError extends Error {
+  readonly status: number | null;
+
+  constructor(message: string, status: number | null = null) {
+    super(message);
+    this.status = status;
+  }
+}
 
 type Owner = { readonly orgId: string; readonly userId: string };
 
@@ -169,15 +196,106 @@ async function fetchGoogleIdentity(accessToken: string, signal: AbortSignal) {
     signal,
   });
   if (!response.ok) {
-    throw new Error(
+    throw new GoogleIdentityLookupError(
       `Google account lookup failed with status ${response.status}`,
+      response.status,
     );
   }
   const identity = userInfoSchema.safeParse(await response.json());
   if (!identity.success) {
-    throw new Error("Google returned an unrecognized account profile");
+    throw new GoogleIdentityLookupError(
+      "Google returned an unrecognized account profile",
+    );
   }
   return identity.data;
+}
+
+function parseGoogleOAuthError(body: string) {
+  const parsed = googleOAuthErrorSchema.safeParse(safeJsonParse(body));
+  return parsed.success ? parsed.data : null;
+}
+
+async function exchangeRefreshToken(
+  args: {
+    readonly clientId: string;
+    readonly clientSecret: string;
+    readonly refreshToken: string;
+  },
+  signal: AbortSignal,
+) {
+  const fetched = await settle(
+    fetch(ANTIGRAVITY_TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: args.clientId,
+        client_secret: args.clientSecret,
+        grant_type: "refresh_token",
+        refresh_token: args.refreshToken,
+      }),
+      signal,
+    }),
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!fetched.ok) {
+    return providerUnavailable(
+      "Unable to verify Google AI credentials right now. Try again.",
+    );
+  }
+  const response = fetched.value;
+  if (!response.ok) {
+    if (response.status >= 500 || response.status === 429) {
+      return providerUnavailable(
+        "Google AI authentication service is temporarily unavailable. Try again.",
+      );
+    }
+    const text = await settle(response.text(), signal);
+    signal.throwIfAborted();
+    const rawBody = text.ok ? text.value.trim() : "";
+    const oauthError = parseGoogleOAuthError(rawBody);
+    if (oauthError?.error === "invalid_grant") {
+      return badRequestMessage(
+        "Google AI refresh token is invalid or expired. Sign in with agy again.",
+      );
+    }
+    const detail = (
+      oauthError?.error_description ??
+      oauthError?.error ??
+      rawBody
+    )
+      .trim()
+      .slice(0, 300);
+    return badRequestMessage(
+      detail
+        ? `Google rejected the Antigravity refresh token: ${detail}`
+        : "Google rejected the Antigravity refresh token",
+    );
+  }
+  const body = await settle(response.json(), signal);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return providerUnavailable("Google returned an invalid token response");
+  }
+  const tokens = refreshTokenResponseSchema.safeParse(body.value);
+  if (!tokens.success) {
+    return providerUnavailable(
+      "Google returned an unrecognized token response",
+    );
+  }
+  if (
+    tokens.data.scope !== undefined &&
+    !tokens.data.scope.split(" ").includes(AICODE_SCOPE)
+  ) {
+    return badRequestMessage(
+      "Google AI credentials do not include Antigravity access. Sign in with agy again.",
+    );
+  }
+  return {
+    accessToken: tokens.data.access_token,
+    refreshToken: tokens.data.refresh_token ?? args.refreshToken,
+    expiresIn: tokens.data.expires_in,
+  };
 }
 
 async function readInitialSubscriptionMetadata(
@@ -342,5 +460,99 @@ export const importAntigravityAccount$ = command(
             "Google AI sign-in failed",
           ),
         };
+  },
+);
+
+export const importAntigravityRefreshToken$ = command(
+  async (
+    { set },
+    args: Owner & {
+      readonly refreshToken: string;
+      readonly featureSwitchContext: FeatureSwitchContext;
+    },
+    signal: AbortSignal,
+  ) => {
+    const refreshToken = args.refreshToken.trim();
+    if (!refreshToken) {
+      return badRequestMessage("Missing Antigravity refresh token");
+    }
+    const client = antigravityOAuthClient();
+    if (!client) {
+      return notConfigured("Google AI sign-in is not configured");
+    }
+    const exchangeStartedAt = nowDate().getTime();
+    const exchanged = await exchangeRefreshToken(
+      {
+        ...client,
+        refreshToken,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if ("status" in exchanged) {
+      return exchanged;
+    }
+    const identity = await settle(
+      fetchGoogleIdentity(exchanged.accessToken, signal),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!identity.ok) {
+      const error = identity.error;
+      if (
+        error instanceof GoogleIdentityLookupError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        return badRequestMessage(
+          "Google AI credentials could not read account identity. Sign in with agy again.",
+        );
+      }
+      return providerUnavailable(
+        googleErrorMessage(error, "Google AI account lookup failed"),
+      );
+    }
+    const subscriptionMetadata = await readInitialSubscriptionMetadata(
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        accessToken: exchanged.accessToken,
+      },
+      signal,
+    );
+    const initialTokenExpiresAt =
+      typeof exchanged.expiresIn === "number" &&
+      Number.isFinite(exchanged.expiresIn) &&
+      exchanged.expiresIn > 0
+        ? new Date(exchangeStartedAt + exchanged.expiresIn * 1000)
+        : null;
+
+    const imported = await set(
+      upsertPersonalModelProviderAccount$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        type: "antigravity",
+        mode: { kind: "add" },
+        authMethod: null,
+        secretValues: {
+          ANTIGRAVITY_REFRESH_TOKEN: exchanged.refreshToken,
+          ...(initialTokenExpiresAt
+            ? { [ANTIGRAVITY_FIREWALL_SECRET]: exchanged.accessToken }
+            : {}),
+        },
+        metadata: {
+          externalAccountId: identity.value.id,
+          accountEmail: identity.value.email,
+          ...(initialTokenExpiresAt
+            ? { tokenExpiresAt: initialTokenExpiresAt }
+            : {}),
+          ...subscriptionMetadata,
+        },
+        featureSwitchContext: args.featureSwitchContext,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    return imported;
   },
 );

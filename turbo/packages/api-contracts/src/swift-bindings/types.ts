@@ -1,4 +1,4 @@
-import type { ZodType } from "zod";
+import { boolean, object, type ZodType } from "zod";
 import { authContract } from "../contracts/auth";
 import { computerUseSessionHostsContract } from "../contracts/computer-use";
 import {
@@ -10,6 +10,7 @@ import {
   enabledFeatureSwitchesResponseSchema,
   featureSwitchesResponseSchema,
 } from "../contracts/feature-switches";
+import { modelProviderResponseSchema } from "../contracts/model-providers";
 import { orgContract } from "../contracts/org-routes";
 import { orgResponseSchema } from "../contracts/orgs";
 import { remoteDevicesContract } from "../contracts/remote-devices";
@@ -105,6 +106,19 @@ export const swiftTypeBindings = [
     schema: remoteDevicesContract.setAccess.responses[200],
     swiftTypeName: "RemoteDevice",
     doc: ["`PUT /api/remote-devices/:deviceId/access` success body."],
+  },
+  {
+    schema: object({
+      provider: modelProviderResponseSchema.pick({
+        id: true,
+        type: true,
+        accountEmail: true,
+        planType: true,
+      }),
+      created: boolean(),
+    }),
+    swiftTypeName: "PersonalModelProviderUpsertResult",
+    doc: ["`POST /api/me/model-providers` success body."],
   },
   {
     schema: apiErrorSchema,

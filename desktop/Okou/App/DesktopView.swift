@@ -1300,6 +1300,36 @@ struct DesktopView: View {
         Text("With both permissions, you and people with desktop access can view and control this Mac while it’s online.")
           .font(.caption).foregroundStyle(.secondary)
       }
+      if model.antigravityAvailable {
+        Section("Subscriptions") {
+          LabeledContent("Antigravity") {
+            HStack(spacing: 8) {
+              if model.subscriptionSyncing {
+                ProgressView().controlSize(.small)
+              }
+              Button(model.subscriptionSyncing ? "Syncing..." : "Sync Subscription") {
+                model.syncAntigravitySubscription()
+              }
+              .disabled(model.subscriptionSyncing || model.busy)
+            }
+          }
+          if let message = model.subscriptionSyncMessage {
+            Label {
+              Text(message)
+            } icon: {
+              Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+            .font(.caption)
+          }
+          if let error = model.subscriptionSyncError {
+            Text(error)
+              .font(.caption)
+              .foregroundStyle(Color(red: 0.863, green: 0.149, blue: 0.149))
+          }
+          Text("Scan your local agy login on this Mac and sync it to your Okou Antigravity subscriptions.")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      }
       Section("Account") {
         LabeledContent("Email", value: model.email)
         LabeledContent("Workspace") {
