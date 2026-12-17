@@ -15981,6 +15981,7 @@ data class RecoveryBilling(
     val `creditExpiry`: RecoveryBillingCreditExpiry,
     val `creditBreakdown`: List<RecoveryBillingCreditBreakdownItem>,
     val `creditGrants`: List<RecoveryBillingCreditGrantsItem>,
+    val `proPlanConcurrencyLimit`: Long? = null,
     val `concurrencyLimit`: Long,
     val `concurrencySubscriptions`: List<RecoveryBillingConcurrencySubscriptionsItem>,
 )
