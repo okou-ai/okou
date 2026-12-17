@@ -525,6 +525,28 @@ impl AppServerState {
             }
             write_json_line(output, &turn_started_notification(&thread_id, &turn_id))?;
         }
+        if self.scenario == Scenario::RuntimeImageBeforeSteer {
+            for image_id in ["first", "second"] {
+                write_json_line(
+                    output,
+                    &json!({
+                        "method": "item/completed",
+                        "params": {
+                            "threadId": thread_id,
+                            "turnId": turn_id,
+                            "completedAtMs": 100,
+                            "item": {
+                                "type": "imageGeneration",
+                                "id": image_id,
+                                "status": "completed",
+                                "savedPath": format!("/tmp/{image_id}.png"),
+                                "result": "mock-image"
+                            }
+                        }
+                    }),
+                )?;
+            }
+        }
         if self.scenario.waits_for_turn_interrupt() {
             write_json_line(
                 output,
@@ -897,7 +919,10 @@ impl AppServerState {
         if self.scenario == Scenario::RuntimeTurnCompleteAfterSteer {
             write_turn_notifications(output, &thread_id, &active_turn_id, &response_text)?;
         }
-        if self.scenario == Scenario::RuntimeTurnStartedBeforeSteer {
+        if matches!(
+            self.scenario,
+            Scenario::RuntimeTurnStartedBeforeSteer | Scenario::RuntimeImageBeforeSteer
+        ) {
             write_turn_completion_notifications(
                 output,
                 &thread_id,
