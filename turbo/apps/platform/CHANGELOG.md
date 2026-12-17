@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1318.0](https://github.com/okou-ai/okou/compare/app-v0.1317.1...app-v0.1318.0) (2026-12-17)
+
+
+### Features
+
+* **platform:** hand off unavailable gmail attachments to the chat file picker ([#57329](https://github.com/okou-ai/okou/issues/57329)) ([17d9111](https://github.com/okou-ai/okou/commit/17d9111038393d9d0043fcbb83e5e55369fe9de3))
+* **platform:** restore unfinished gmail batch selections after reload ([#57343](https://github.com/okou-ai/okou/issues/57343)) ([0cf54e6](https://github.com/okou-ai/okou/commit/0cf54e68f8800473f1d69bf8cfb01220920ea6b6))
+* **platform:** support click-to-reveal beats in presentation template preview ([#57341](https://github.com/okou-ai/okou/issues/57341)) ([e1c961f](https://github.com/okou-ai/okou/commit/e1c961f99c61ffcae5c5d15b56fd4635a3ca2923))
+
+
+### Bug Fixes
+
+* **platform:** restrict embedded content, controls and urls in markdown ([#57345](https://github.com/okou-ai/okou/issues/57345)) ([b8615d1](https://github.com/okou-ai/okou/commit/b8615d132b234d4fb2c366763abeed0de842d59d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.65.0
+    * @okouai/core bumped to 8.990.1
+    * @okouai/ui bumped to 1.32.1
+
 ## [0.1317.1](https://github.com/okou-ai/okou/compare/app-v0.1317.0...app-v0.1317.1) (2026-12-17)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.135.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.135.0...guest-agent-v0.135.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **guest-agent:** remind codex to upload native images on web ([#57335](https://github.com/okou-ai/okou/issues/57335)) ([80aa78e](https://github.com/okou-ai/okou/commit/80aa78e4a8d1a6e4c0d1fefed220b1d689b986fe))
+
 ## [0.135.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.134.1...guest-agent-v0.135.0) (2026-12-17)
 
 

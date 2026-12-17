@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.162.3](https://github.com/okou-ai/okou/compare/android-v0.162.2...android-v0.162.3) (2026-12-17)
+
+
+### Refactoring
+
+* **android:** extract :feature:workflows module from :app ([#57316](https://github.com/okou-ai/okou/issues/57316)) ([8777651](https://github.com/okou-ai/okou/commit/877765153958f9bee159e3c9563e0519d6474565))
+* **android:** restore 25% underlay parallax during pop page transitions ([#57364](https://github.com/okou-ai/okou/issues/57364)) ([bbe59a6](https://github.com/okou-ai/okou/commit/bbe59a6b5c3ac74ea28eaae9c396af583392ae8a))
+
 ## [0.162.2](https://github.com/okou-ai/okou/compare/android-v0.162.1...android-v0.162.2) (2026-12-17)
 
 
