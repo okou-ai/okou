@@ -61,7 +61,6 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -232,8 +231,7 @@ private fun okouFormSupportingLinePixels(
     with(density) {
         var height = ceil(style.lineHeight.toPx()).toInt()
         for (reference in references) {
-            val line =
-                measurer.measure(AnnotatedString(reference), style, softWrap = false, maxLines = 1)
+            val line = measurer.measure(reference, style, maxLines = 1)
             height = maxOf(height, line.size.height)
         }
         height

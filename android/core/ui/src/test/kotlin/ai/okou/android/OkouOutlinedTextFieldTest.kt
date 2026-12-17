@@ -234,9 +234,41 @@ class OkouOutlinedTextFieldTest {
         textField.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Invalid value"))
         secretField.assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Invalid value"))
 
-        trigger { supporting.value = null }
+        trigger {
+            supporting.value = null
+            isError.value = false
+        }
         assertFalse(SemanticsProperties.Error in textField.fetchSemanticsNode().config)
         assertFalse(SemanticsProperties.Error in secretField.fetchSemanticsNode().config)
+    }
+
+    @Test
+    fun okouOutlinedTextFieldKeepsHeightStableWhenSingleLineReferenceErrorAppears() {
+        val platformScale = mutableFloatStateOf(0f)
+        val referenceError = "Maximum code length is 2048."
+        val errorMessage = mutableStateOf<String?>(null)
+        val state = TextFieldState()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                    Box(Modifier.width(360.dp)) {
+                        OkouOutlinedTextField(
+                            state = state,
+                            label = "Authorization code",
+                            modifier = Modifier.testTag("stable_field"),
+                            supportingText = errorMessage.value,
+                            supportingReferences = listOf(referenceError),
+                            isError = errorMessage.value != null,
+                        )
+                    }
+                }
+            }
+        }
+
+        val field = compose.onNodeWithTag("stable_field")
+        val idleHeight = field.getUnclippedBoundsInRoot().height
+        trigger { errorMessage.value = referenceError }
+        assertEquals(idleHeight, field.getUnclippedBoundsInRoot().height)
     }
 
     @Test
