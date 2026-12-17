@@ -54,18 +54,23 @@ internal fun ConversationForkHost(
     var result by remember(model, thread?.id) { mutableStateOf<String?>(null) }
     val openLatest by rememberUpdatedState(open)
     val active = LocalDestinationInteractive.current && rememberDestinationActivated()
-    result?.takeIf { active }?.let { id ->
-        val message = stringResource(R.string.conversation_fork_created)
-        val action = stringResource(R.string.conversation_fork_open)
-        LaunchedEffect(id, snackbar) {
-            try {
-                if (snackbar.showFeedbackAction(message, action) == SnackbarResult.ActionPerformed)
-                    openLatest(id)
-            } finally {
-                result = null
+    result
+        ?.takeIf { active }
+        ?.let { id ->
+            val message = stringResource(R.string.conversation_fork_created)
+            val action = stringResource(R.string.conversation_fork_open)
+            LaunchedEffect(id, snackbar) {
+                try {
+                    if (
+                        snackbar.showFeedbackAction(message, action) ==
+                            SnackbarResult.ActionPerformed
+                    )
+                        openLatest(id)
+                } finally {
+                    result = null
+                }
             }
         }
-    }
     val target = model.replyFork ?: return
     if (thread == null || thread.id != target.fork?.threadId) {
         LaunchedEffect(target) { model.closeFork(target) }

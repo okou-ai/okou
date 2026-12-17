@@ -644,15 +644,17 @@ class VoiceGestureTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle {
-                interactive = false
-                hold = null
-            }
-            compose.mainClock.advanceTimeByFrame()
+            compose.runOnIdle { interactive = false }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(48)
             compose.waitForIdle()
             overlay.assertDoesNotExist()
 
-            compose.runOnIdle { interactive = true }
+            compose.runOnIdle {
+                hold = null
+                interactive = true
+            }
+            compose.waitForIdle()
             compose.mainClock.advanceTimeBy(80)
             compose.waitForIdle()
             overlay.assertDoesNotExist()

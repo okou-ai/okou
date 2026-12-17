@@ -241,6 +241,7 @@ internal fun <T : Any> ListRowSwipe(
     val leftEdge = gestures.getLeft(density, direction)
     val rightEdge = gestures.getRight(density, direction)
     val reducedMotion = rememberReducedMotion()
+    val reducedMotionState by rememberUpdatedState(reducedMotion)
     LaunchedEffect(returning, reducedMotion) {
         if (returning) {
             if (reducedMotion) {
@@ -319,8 +320,13 @@ internal fun <T : Any> ListRowSwipe(
                             change.consume()
                         }
                     } finally {
-                        reveal = reveal.copy(ready = false)
-                        returning = reveal.offset != 0f
+                        if (reducedMotionState) {
+                            reveal = SwipeReveal()
+                            returning = false
+                        } else {
+                            reveal = reveal.copy(ready = false)
+                            returning = reveal.offset != 0f
+                        }
                     }
                 }
             }

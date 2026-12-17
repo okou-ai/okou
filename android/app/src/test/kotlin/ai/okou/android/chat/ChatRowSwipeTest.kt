@@ -485,6 +485,16 @@ class ChatRowSwipeTest {
         val foreground = compose.onNodeWithTag("swipe_foreground")
         val restingLeft = foreground.getUnclippedBoundsInRoot().left
         val armed = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).primary.toArgb()
+        fun revealedColor(): Int = row.captureToImage().toPixelMap()[64, 5].toArgb()
+        val unrevealed = revealedColor()
+        fun firstVisibleColor(): Int {
+            repeat(4) {
+                compose.mainClock.advanceTimeByFrame()
+                val color = revealedColor()
+                if (color != unrevealed) return color
+            }
+            error("Swipe action did not draw")
+        }
 
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
@@ -493,17 +503,14 @@ class ChatRowSwipeTest {
                 down(center)
                 moveTo(center + Offset(88.dp.toPx(), 0f))
             }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            val pixels = row.captureToImage().toPixelMap()
-            assertEquals(armed, pixels[64, 5].toArgb())
+            assertEquals(armed, firstVisibleColor())
 
             row.performTouchInput {
                 moveTo(center + Offset(50.dp.toPx(), 0f))
                 up()
             }
-            compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(32)
             assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
         } finally {
             compose.mainClock.autoAdvance = true
