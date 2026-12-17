@@ -5219,7 +5219,7 @@
     "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "specificMembers": "指定成员",
     "stopAndAsk": "停止访问，以后每次先问我",
-    "stopForwarding": "撤销端口转发权限",
+    "stopNetworkAccess": "停止网络访问",
     "taskHint": "想在这台电脑上做什么？",
     "title": "远程设备",
     "unavailable": "此设备不可用。",

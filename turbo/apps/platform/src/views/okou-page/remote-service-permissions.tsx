@@ -28,6 +28,7 @@ import { now } from "../../lib/time.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   controlPolicy,
+  deviceAccessAllowed,
   remoteDeviceAccessPending$,
   updateRemoteDeviceAccess$,
 } from "../../signals/remote-devices.ts";
@@ -211,7 +212,54 @@ export function ServiceChoices({
           </DropdownMenuItem>
         );
       })}
+      {/* Control changes leave TCP forwarding untouched, so an active Network
+      grant needs its own stop. */}
+      {deviceAccessAllowed(device, time, "forward") && (
+        <StopNetworkChoice
+          inline={inline}
+          disabled={pending}
+          onSelect={() => {
+            detach(
+              change({ service: "forward", action: "ask" }),
+              Reason.DomCallback,
+            );
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function StopNetworkChoice({
+  inline,
+  disabled,
+  onSelect,
+}: {
+  readonly inline: boolean | undefined;
+  readonly disabled: boolean;
+  readonly onSelect: () => void;
+}) {
+  const { t } = useTranslation();
+  const label = t(($) => {
+    return $.remoteDevices.stopNetworkAccess;
+  });
+  const className = "mt-1 border-t border-divider";
+  return inline ? (
+    <PopoverClose
+      render={<PopoverItem className={className} />}
+      disabled={disabled}
+      onClick={onSelect}
+    >
+      {label}
+    </PopoverClose>
+  ) : (
+    <DropdownMenuItem
+      disabled={disabled}
+      className={className}
+      onClick={onSelect}
+    >
+      {label}
+    </DropdownMenuItem>
   );
 }
 

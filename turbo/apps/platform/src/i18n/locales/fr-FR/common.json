@@ -5310,7 +5310,7 @@
     "sharingHelp": "Les membres peuvent voir et contrôler le bureau. Les membres peuvent autoriser leurs agents à exécuter des commandes, accéder aux fichiers et rediriger tout port TCP accessible depuis cet ordinateur. Vous seul gérez le partage. Les membres peuvent ouvrir un shell local et consulter, contrôler ou fermer les terminaux existants. La révocation bloque les nouveaux accès dans tous les chats. Les connexions WebRTC en cours peuvent rester ouvertes.",
     "specificMembers": "Membres spécifiques",
     "stopAndAsk": "Arrêter et demander la prochaine fois",
-    "stopForwarding": "Révoquer l’autorisation de redirection",
+    "stopNetworkAccess": "Arrêter l’accès réseau",
     "taskHint": "Que dois-je faire sur cet ordinateur ?",
     "title": "Appareils distants",
     "unavailable": "Cet appareil est indisponible.",
