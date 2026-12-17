@@ -308,11 +308,9 @@ internal fun buildWorkspacePaneBackStack(
         val current = compactPaneEntry(pane, composerKey)
         val stack = buildList {
             when {
-                pane == WorkspacePane.Detail && previousPane == null ->
-                    add(compactPaneEntry(WorkspacePane.Start, composerKey))
-                (pane == WorkspacePane.HubDetail || pane == WorkspacePane.ImagePreview) &&
-                    previousPane == null -> add(compactPaneEntry(WorkspacePane.Start, composerKey))
                 previousPane != null -> add(compactPaneEntry(previousPane, composerKey))
+                !pane.start && pane != WorkspacePane.ExpandedCode ->
+                    add(compactPaneEntry(WorkspacePane.Start, composerKey))
             }
             add(current)
         }

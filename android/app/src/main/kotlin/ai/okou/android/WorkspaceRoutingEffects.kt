@@ -1024,7 +1024,6 @@ internal fun rememberWorkspaceBackNavigation(
     val workspaceDepth = if (chatFromWorkflows) workflowDepth + 1 else 0
     val screen =
         resolveOuterScreen(
-            directConnectorSlug = state.directConnectorSlug,
             workflowConnectorVisit = workflowConnectorVisit,
             showingDirectWorkflow = hub.showingDirectWorkflow,
             workflowRoute = workflowRoute,
@@ -1203,7 +1202,6 @@ internal fun rememberWorkspaceBackNavigation(
     val outerBackStack =
         buildOuterBackStack(
             screen = screen,
-            workflowConnectorVisit = workflowConnectorVisit,
             workflowRoute = workflowRoute,
             workflowOriginSearchOpen = workflowOrigin.search.isOpen,
             searchOpen = navigation.search.isOpen,

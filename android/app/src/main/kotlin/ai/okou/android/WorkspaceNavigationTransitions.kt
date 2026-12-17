@@ -734,7 +734,6 @@ internal fun resolveDeleteActiveChatFallback(
 }
 
 internal fun resolveOuterScreen(
-    directConnectorSlug: String?,
     workflowConnectorVisit: WorkflowConnectorVisit?,
     showingDirectWorkflow: Boolean,
     workflowRoute: WorkflowsRoute,
@@ -744,16 +743,10 @@ internal fun resolveOuterScreen(
     searchOpen: Boolean,
 ): WorkspaceScreen =
     when {
-        directConnectorSlug != null ->
+        workflowConnectorVisit != null ->
             WorkspaceScreen.DirectConnector(
-                directConnectorSlug,
-                if (
-                    workflowConnectorVisit != null &&
-                        opensWorkflowDirectly(
-                            route = workflowRoute,
-                            searchOpen = searchOpen,
-                        )
-                )
+                workflowConnectorVisit.slug,
+                if (opensWorkflowDirectly(route = workflowRoute, searchOpen = searchOpen))
                     workflowDepth + 1
                 else workspaceDepth + 1,
             )
@@ -764,7 +757,6 @@ internal fun resolveOuterScreen(
 
 internal fun buildOuterBackStack(
     screen: WorkspaceScreen,
-    workflowConnectorVisit: WorkflowConnectorVisit?,
     workflowRoute: WorkflowsRoute,
     workflowOriginSearchOpen: Boolean,
     searchOpen: Boolean,
@@ -777,13 +769,7 @@ internal fun buildOuterBackStack(
     when (screen) {
         is WorkspaceScreen.DirectConnector -> {
             val ancestors =
-                if (
-                    workflowConnectorVisit != null &&
-                        opensWorkflowDirectly(
-                            route = workflowRoute,
-                            searchOpen = searchOpen,
-                        )
-                ) {
+                if (opensWorkflowDirectly(route = workflowRoute, searchOpen = searchOpen)) {
                     listOf(
                         WorkspaceScreen.Workspace(workspaceDepth),
                         WorkspaceScreen.DirectWorkflow(workflowRoute, workflowDepth),

@@ -591,7 +591,6 @@ private fun PermissionRow(
     } else {
         ConnectorPolicyMenuRow(
             enabled = editingEnabled,
-            showExpandIcon = true,
             supportingContent = supporting,
             separatorBefore = ConnectorFirewallChoice.Deny.ordinal,
             items = { dismiss ->

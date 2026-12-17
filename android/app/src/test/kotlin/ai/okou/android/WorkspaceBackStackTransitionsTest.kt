@@ -305,7 +305,6 @@ internal class WorkspaceBackStackTransitionsTest {
         val directWorkflow = WorkflowsRoute(mode = WorkflowsMode.Directory, id = "wf-1")
         val fromWorkflow =
             resolveOuterScreen(
-                directConnectorSlug = "github",
                 workflowConnectorVisit = WorkflowConnectorVisit("github", "rule-1"),
                 showingDirectWorkflow = true,
                 workflowRoute = directWorkflow,
@@ -315,11 +314,21 @@ internal class WorkspaceBackStackTransitionsTest {
                 searchOpen = false,
             )
         assertEquals(WorkspaceScreen.DirectConnector("github", depth = 4), fromWorkflow)
+        val fromSearchWorkflow =
+            resolveOuterScreen(
+                workflowConnectorVisit = WorkflowConnectorVisit("github", "rule-1"),
+                showingDirectWorkflow = false,
+                workflowRoute = directWorkflow,
+                settings = null,
+                workflowDepth = 3,
+                workspaceDepth = 4,
+                searchOpen = true,
+            )
+        assertEquals(WorkspaceScreen.DirectConnector("github", depth = 5), fromSearchWorkflow)
 
         assertEquals(
             WorkspaceScreen.DirectWorkflow(directWorkflow, 3),
             resolveOuterScreen(
-                directConnectorSlug = null,
                 workflowConnectorVisit = null,
                 showingDirectWorkflow = true,
                 workflowRoute = directWorkflow,
@@ -332,7 +341,6 @@ internal class WorkspaceBackStackTransitionsTest {
         assertEquals(
             WorkspaceScreen.Settings(SettingsDestination.Account, 2),
             resolveOuterScreen(
-                directConnectorSlug = null,
                 workflowConnectorVisit = null,
                 showingDirectWorkflow = false,
                 workflowRoute = WorkflowsRoute(),
@@ -356,10 +364,23 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
             buildOuterBackStack(
                 screen = directConnector,
-                workflowConnectorVisit = WorkflowConnectorVisit("github", null),
                 workflowRoute = directWorkflow,
                 workflowOriginSearchOpen = false,
                 searchOpen = false,
+                workflowDepth = 1,
+                workspaceDepth = 0,
+                settingsReturnDirectly = false,
+                chatFromWorkflows = false,
+                wide = false,
+            ),
+        )
+        assertEquals(
+            listOf(WorkspaceScreen.Workspace(0), directConnector),
+            buildOuterBackStack(
+                screen = directConnector,
+                workflowRoute = directWorkflow,
+                workflowOriginSearchOpen = false,
+                searchOpen = true,
                 workflowDepth = 1,
                 workspaceDepth = 0,
                 settingsReturnDirectly = false,
@@ -378,7 +399,6 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
             buildOuterBackStack(
                 screen = licenseDetail,
-                workflowConnectorVisit = null,
                 workflowRoute = WorkflowsRoute(),
                 workflowOriginSearchOpen = false,
                 searchOpen = false,
@@ -397,7 +417,6 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
             buildOuterBackStack(
                 screen = licenseDetail,
-                workflowConnectorVisit = null,
                 workflowRoute = WorkflowsRoute(),
                 workflowOriginSearchOpen = false,
                 searchOpen = false,
@@ -421,7 +440,6 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
             buildOuterBackStack(
                 screen = workflowChat,
-                workflowConnectorVisit = null,
                 workflowRoute = chatRoute,
                 workflowOriginSearchOpen = false,
                 searchOpen = false,
