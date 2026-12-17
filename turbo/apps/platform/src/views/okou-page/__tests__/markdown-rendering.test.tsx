@@ -36,6 +36,17 @@ test("markdown-content-001 a quoted instruction preserves its literal markup", a
   );
 });
 
+test("Markdown shows raw embeds as text and keeps surrounding formatting", async () => {
+  await read(
+    '<iframe></iframe>\n\n<strong srcdoc="draft">Summary</strong> <embed>',
+  );
+  const label = await screen.findByText("Summary", { selector: "strong" });
+  const reply = label.closest('[data-role="assistant"]')!;
+  expect(reply.querySelector("iframe, embed")).toBeNull();
+  expect(label).not.toHaveAttribute("srcdoc");
+  expect(reply).toHaveTextContent("<iframe> Summary <embed>");
+});
+
 test("markdown-content-002 a completed checklist keeps its formatting and comparison table", async () => {
   await read(
     "**Urgent** *review* ~~obsolete~~\n\n- [x] Signed\n\n| Team | Reviewer |\n|---|---|\n| Finance | Mila |",

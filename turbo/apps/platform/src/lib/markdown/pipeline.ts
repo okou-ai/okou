@@ -244,7 +244,6 @@ const VALID_HTML_TAGS: ReadonlySet<string> = new Set([
   "dl",
   "dt",
   "em",
-  "embed",
   "fieldset",
   "figcaption",
   "figure",
@@ -258,7 +257,6 @@ const VALID_HTML_TAGS: ReadonlySet<string> = new Set([
   "header",
   "hr",
   "i",
-  "iframe",
   "img",
   "input",
   "ins",
@@ -673,6 +671,7 @@ function postProcess(
           normalized === "datachatthreadcontainerid" ||
           normalized === "datachatscrollanchoreventid" ||
           normalized === "datacolumnlabel" ||
+          normalized === "srcdoc" ||
           normalized.startsWith("datafeedbacksource")
         ) {
           delete node.properties[property];
