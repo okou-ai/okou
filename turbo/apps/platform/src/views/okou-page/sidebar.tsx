@@ -1,9 +1,11 @@
 import { computersEnabled$ } from "../../signals/computers.ts";
+import { peopleCampaignEnabled$ } from "../../signals/campaigns/people-campaign-enabled.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
+  Megaphone,
   Monitor,
   LayoutGrid,
   Package,
@@ -53,7 +55,8 @@ type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
 const slackIcon = settingsIcon("slack");
 
-type ManageNavId = "artifacts" | "computers" | "connectors" | "workflows";
+type ManageNavId =
+  "artifacts" | "campaigns" | "computers" | "connectors" | "workflows";
 type SidebarNavId = ManageNavId | "chat" | "works";
 
 interface ManageNavItem {
@@ -95,6 +98,12 @@ const MANAGE_NAV: readonly ManageNavItem[] = [
     pathname: "/artifacts",
     icon: Package as NavIcon,
   },
+  {
+    id: "campaigns",
+    activeKeys: ["campaigns"],
+    pathname: ROUTES.campaigns,
+    icon: Megaphone as NavIcon,
+  },
 ];
 
 interface FooterNavItem {
@@ -121,12 +130,18 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
 function useManageNavItems() {
   const { t } = useTranslation();
   const computers = useLastResolved(computersEnabled$);
+  const campaigns = useLastResolved(peopleCampaignEnabled$);
 
   const manageLabel = (id: ManageNavId): string => {
     switch (id) {
       case "artifacts": {
         return t(($) => {
           return $.appShell.sidebar.navigation.artifacts;
+        });
+      }
+      case "campaigns": {
+        return t(($) => {
+          return $.appShell.sidebar.navigation.campaigns;
         });
       }
       case "computers": {
@@ -147,7 +162,13 @@ function useManageNavItems() {
     }
   };
   return MANAGE_NAV.filter((item) => {
-    return item.id !== "computers" || computers === true;
+    if (item.id === "computers") {
+      return computers === true;
+    }
+    if (item.id === "campaigns") {
+      return campaigns === true;
+    }
+    return true;
   }).map((item) => {
     return { ...item, label: manageLabel(item.id) };
   });

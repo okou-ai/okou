@@ -10,6 +10,7 @@ import { chatThreadHandlers } from "./api-chat-threads.ts";
 import { apiAuditEventsHandlers } from "./api-audit-events.ts";
 import { apiBillingHandlers, resetMockBilling } from "./api-billing.ts";
 import { apiBuildInfoHandlers } from "./api-build-info.ts";
+import { apiCampaignsHandlers, resetMockCampaigns } from "./api-campaigns.ts";
 import {
   apiConnectorsHandlers,
   resetMockConnectors,
@@ -119,6 +120,7 @@ export const handlers = [
   ...localeResourceHandlers,
   ...chatThreadEmojiHandlers,
   ...apiBuildInfoHandlers,
+  ...apiCampaignsHandlers,
   ...apiAuditEventsHandlers,
   ...apiConnectorsHandlers,
   ...apiOrgHandlers,
@@ -189,5 +191,6 @@ export function resetAllMockHandlers(): void {
   resetMockUsageRecord();
   resetMockWorkflowAutomations();
   resetMockWorkflows();
+  resetMockCampaigns();
   resetMockOnboardingStatus();
 }

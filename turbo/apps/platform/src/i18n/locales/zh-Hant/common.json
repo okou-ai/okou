@@ -117,6 +117,7 @@
       },
       "navigation": {
         "artifacts": "成果",
+        "campaigns": "活动",
         "connectors": "連接器",
         "settings": "設定",
         "workflows": "工作流",
@@ -1284,6 +1285,186 @@
     "untitledTab": "未命名分頁",
     "updatingView": "正在更新畫面…",
     "windowSize": "視窗大小"
+  },
+  "campaigns": {
+    "actions": {
+      "cancel": "取消",
+      "deleteCampaign": "删除活动",
+      "deleteConfirm": "删除",
+      "newCampaign": "新建活动",
+      "save": "保存",
+      "transitionTo": "切换为{{status}}"
+    },
+    "contacts": {
+      "addButton": "添加联系人",
+      "addConfirm": "添加联系人",
+      "addDialogDescription": "向此活动添加联系人及自定义画像字段。",
+      "addDialogTitle": "添加联系人",
+      "addProfileField": "添加字段",
+      "changeStatusFor": "修改 {{name}} 的状态",
+      "columns": {
+        "actions": "操作",
+        "contact": "联系人",
+        "profile": "画像信息",
+        "status": "状态"
+      },
+      "deleteContactFor": "删除 {{name}}",
+      "emailLabel": "邮箱",
+      "emailPlaceholder": "alex@company.com",
+      "emptyDescription": "手动添加联系人，或让 Okou 在对话中为你筛选候选人。",
+      "emptyTitle": "暂无联系人",
+      "nameLabel": "姓名",
+      "namePlaceholder": "张三",
+      "noEmail": "无邮箱",
+      "noMatchingContacts": "未找到匹配的联系人",
+      "profileFieldsLabel": "画像字段",
+      "profileKeyPlaceholder": "字段名称（如：职位）",
+      "profileValuePlaceholder": "字段值（如：工程副总裁）",
+      "removeProfileField": "移除字段",
+      "searchPlaceholder": "搜索联系人...",
+      "statusLabel": "状态"
+    },
+    "contactStatus": {
+      "closed": "已关闭",
+      "contacted": "已联系",
+      "meeting": "已约会",
+      "onHold": "搁置中",
+      "paused": "已暂停",
+      "ready": "待联系",
+      "replied": "已回复"
+    },
+    "createDialog": {
+      "addPersonaField": "添加条件",
+      "confirm": "创建活动",
+      "description": "统一管理筛选出的联系人、触达模板和邮件跟进序列。",
+      "initialStatusLabel": "初始状态",
+      "personaKeyPlaceholder": "条件名称（如：地点）",
+      "personaLabel": "目标画像（可选）",
+      "personaValuePlaceholder": "条件值（如：旧金山湾区）",
+      "removePersonaField": "移除条件",
+      "title": "创建活动",
+      "titleLabel": "活动名称",
+      "titlePlaceholder": "高级 AI 工程师 — Q4 触达"
+    },
+    "deleteDialog": {
+      "description": "确定要永久删除“{{title}}”及其全部联系人和序列邮件吗？此操作无法撤销。",
+      "title": "删除活动"
+    },
+    "detail": {
+      "linkedThreads": "关联对话",
+      "threadLink": "对话 #{{index}}"
+    },
+    "emails": {
+      "bodyLabel": "正文",
+      "bounced": "已退信",
+      "delayDaysLabel": "延迟天数",
+      "editButton": "编辑",
+      "editDialogDescription": "正在编辑发给 {{name}} 的第 {{step}} 步邮件",
+      "editDialogTitle": "编辑序列邮件",
+      "emptyDescription": "该活动生成的邮件将显示在这里。",
+      "emptyTitle": "当前视图下暂无邮件",
+      "restoreButton": "恢复",
+      "skipButton": "跳过",
+      "stepFollowUp": "第 {{step}} 次跟进 · +{{days}}天",
+      "stepInitial": "首封邮件",
+      "subjectLabel": "主题",
+      "tabs": {
+        "all": "全部",
+        "drafts": "草稿",
+        "queued": "排队中",
+        "replied": "已回复",
+        "sent": "已发送"
+      },
+      "untitledSubject": "（无主题）"
+    },
+    "emailState": {
+      "draft": "草稿",
+      "queued": "排队中",
+      "replied": "已回复",
+      "sent": "已发送",
+      "skipped": "已跳过"
+    },
+    "empty": {
+      "description": "创建活动以管理人员搜索候选名单、邮件触达策略及自动跟进序列。",
+      "title": "暂无活动"
+    },
+    "filters": {
+      "all": "全部"
+    },
+    "form": {
+      "addCustom": "添加",
+      "addTag": "添加",
+      "confirm": "确认条件",
+      "confirmed": "已确认",
+      "confirming": "确认中...",
+      "customOption": "其他（自定义）...",
+      "customPlaceholder": "输入自定义内容...",
+      "removeValue": "移除 {{value}}",
+      "requiredFieldError": "确认前请填写“{{label}}”。",
+      "selectPlaceholder": "请选择",
+      "tagsPlaceholder": "输入后按回车添加",
+      "unavailable": "该条件确认表单已不可用。"
+    },
+    "loadError": "无法加载活动列表，请重试。",
+    "metrics": {
+      "contacted_other": "{{count}} 已联系",
+      "contactedHeading": "已联系",
+      "contactsHeading": "联系人",
+      "meetingsHeading": "已约会",
+      "readyHeading": "待联系",
+      "replied_other": "{{count}} 已回复",
+      "repliedHeading": "已回复",
+      "totalContacts_other": "{{count}} 位联系人"
+    },
+    "providers": {
+      "gmail": "Gmail",
+      "outlook": "Outlook"
+    },
+    "selectPrompt": "选择一个活动以查看联系人、邮件和策略。",
+    "shortlist": {
+      "emptyContacts": "该活动暂未添加联系人。",
+      "moreContacts_other": "还有 {{count}} 位联系人",
+      "openCampaign": "打开活动",
+      "unavailable": "该活动已不可用。"
+    },
+    "status": {
+      "completed": "已完成",
+      "draft": "草稿",
+      "paused": "已暂停",
+      "running": "进行中",
+      "sourcing": "寻源中"
+    },
+    "strategy": {
+      "addDay": "添加",
+      "addDayPlaceholder": "天数",
+      "bodyLabel": "邮件正文",
+      "cardTitle": "邮件触达策略",
+      "dayChip": "第 {{day}} 天",
+      "defaultTemplateBody": "你好 {{name}}，\n\n看到你的经历非常契合，希望能进一步交流。",
+      "defaultTemplateLabel": "直接触达",
+      "defaultTemplateSubject": "关于 {{company}} 的简短沟通",
+      "followUpLabel": "跟进计划（首封邮件后的天数）",
+      "noFollowUps": "未设置跟进",
+      "noSenderConnected": "请在连接器中连接 Gmail 或 Outlook Mail 以发送邮件。",
+      "recommended": "推荐",
+      "removeFollowUpDay": "移除第 {{day}} 天",
+      "save": "保存策略",
+      "saved": "已保存",
+      "saving": "保存中...",
+      "senderLabel": "发件邮箱",
+      "senderNeedsReconnect": "该邮箱账号需要重新连接后才能发送。",
+      "senderUnset": "选择发件邮箱",
+      "subjectLabel": "主题",
+      "templatesLabel": "触达模板",
+      "unavailable": "该邮件策略已不可用。"
+    },
+    "subtitle": "管理寻源候选名单、邮件触达策略和自动跟进序列。",
+    "tabs": {
+      "contacts": "联系人",
+      "emails": "邮件",
+      "strategy": "策略"
+    },
+    "title": "活动"
   },
   "chat": {
     "actions": {

@@ -117,6 +117,7 @@
       },
       "navigation": {
         "artifacts": "आर्टिफ़ैक्ट्स",
+        "campaigns": "Campaigns",
         "connectors": "कनेक्टर्स",
         "settings": "सेटिंग्स",
         "workflows": "वर्कफ़्लो",
@@ -1288,6 +1289,190 @@
     "untitledTab": "बिना शीर्षक वाला टैब",
     "updatingView": "दृश्य अपडेट हो रहा है…",
     "windowSize": "विंडो का आकार"
+  },
+  "campaigns": {
+    "actions": {
+      "cancel": "Cancel",
+      "deleteCampaign": "Delete campaign",
+      "deleteConfirm": "Delete",
+      "newCampaign": "New campaign",
+      "save": "Save",
+      "transitionTo": "Move to {{status}}"
+    },
+    "contacts": {
+      "addButton": "Add contact",
+      "addConfirm": "Add contact",
+      "addDialogDescription": "Add a contact and custom profile attributes to this campaign.",
+      "addDialogTitle": "Add contact",
+      "addProfileField": "Add field",
+      "changeStatusFor": "Change status for {{name}}",
+      "columns": {
+        "actions": "Actions",
+        "contact": "Contact",
+        "profile": "Profile",
+        "status": "Status"
+      },
+      "deleteContactFor": "Delete {{name}}",
+      "emailLabel": "Email",
+      "emailPlaceholder": "alex@company.com",
+      "emptyDescription": "Add contacts manually or let Okou source candidates in chat.",
+      "emptyTitle": "No contacts yet",
+      "nameLabel": "Name",
+      "namePlaceholder": "Alex Rivera",
+      "noEmail": "No email",
+      "noMatchingContacts": "No contacts match your search",
+      "profileFieldsLabel": "Profile fields",
+      "profileKeyPlaceholder": "Field label (e.g. Role)",
+      "profileValuePlaceholder": "Value (e.g. VP Engineering)",
+      "removeProfileField": "Remove field",
+      "searchPlaceholder": "Search contacts...",
+      "statusLabel": "Status"
+    },
+    "contactStatus": {
+      "closed": "Closed",
+      "contacted": "Contacted",
+      "meeting": "Meeting",
+      "onHold": "On hold",
+      "paused": "Paused",
+      "ready": "Ready",
+      "replied": "Replied"
+    },
+    "createDialog": {
+      "addPersonaField": "Add criteria",
+      "confirm": "Create campaign",
+      "description": "Organize sourced contacts, outreach templates, and email follow-ups.",
+      "initialStatusLabel": "Initial status",
+      "personaKeyPlaceholder": "Criteria label (e.g. Location)",
+      "personaLabel": "Target persona (optional)",
+      "personaValuePlaceholder": "Value (e.g. San Francisco Bay Area)",
+      "removePersonaField": "Remove criteria",
+      "title": "Create campaign",
+      "titleLabel": "Campaign title",
+      "titlePlaceholder": "Senior AI Engineers — Q4 Outreach"
+    },
+    "deleteDialog": {
+      "description": "Permanently delete \"{{title}}\" and all its contacts and sequence emails? This cannot be undone.",
+      "title": "Delete campaign"
+    },
+    "detail": {
+      "linkedThreads": "Linked chats",
+      "threadLink": "Chat #{{index}}"
+    },
+    "emails": {
+      "bodyLabel": "Body",
+      "bounced": "Bounced",
+      "delayDaysLabel": "Delay (days)",
+      "editButton": "Edit",
+      "editDialogDescription": "Editing step {{step}} email for {{name}}",
+      "editDialogTitle": "Edit sequence email",
+      "emptyDescription": "Emails generated for this campaign will appear here.",
+      "emptyTitle": "No emails in this view",
+      "restoreButton": "Restore",
+      "skipButton": "Skip",
+      "stepFollowUp": "Follow-up #{{step}} · +{{days}}d",
+      "stepInitial": "Initial",
+      "subjectLabel": "Subject",
+      "tabs": {
+        "all": "All",
+        "drafts": "Drafts",
+        "queued": "Queued",
+        "replied": "Replied",
+        "sent": "Sent"
+      },
+      "untitledSubject": "(No subject)"
+    },
+    "emailState": {
+      "draft": "Draft",
+      "queued": "Queued",
+      "replied": "Replied",
+      "sent": "Sent",
+      "skipped": "Skipped"
+    },
+    "empty": {
+      "description": "Create a campaign to manage people search shortlists, outreach templates, and email sequences.",
+      "title": "No campaigns yet"
+    },
+    "filters": {
+      "all": "All"
+    },
+    "form": {
+      "addCustom": "Add",
+      "addTag": "Add",
+      "confirm": "Confirm criteria",
+      "confirmed": "Confirmed",
+      "confirming": "Confirming...",
+      "customOption": "Other (custom)...",
+      "customPlaceholder": "Enter custom value...",
+      "removeValue": "Remove {{value}}",
+      "requiredFieldError": "Please fill in {{label}} before confirming.",
+      "selectPlaceholder": "Select an option",
+      "tagsPlaceholder": "Type a value and press Enter",
+      "unavailable": "This criteria form is no longer available."
+    },
+    "loadError": "Could not load campaigns. Please try again.",
+    "metrics": {
+      "contacted_one": "{{count}} contacted",
+      "contacted_other": "{{count}} contacted",
+      "contactedHeading": "Contacted",
+      "contactsHeading": "Contacts",
+      "meetingsHeading": "Meetings",
+      "readyHeading": "Ready",
+      "replied_one": "{{count}} replied",
+      "replied_other": "{{count}} replied",
+      "repliedHeading": "Replied",
+      "totalContacts_one": "{{count}} contact",
+      "totalContacts_other": "{{count}} contacts"
+    },
+    "providers": {
+      "gmail": "Gmail",
+      "outlook": "Outlook"
+    },
+    "selectPrompt": "Select a campaign to view contacts, emails, and strategy.",
+    "shortlist": {
+      "emptyContacts": "No contacts added to this campaign yet.",
+      "moreContacts_one": "+{{count}} more contact in this campaign",
+      "moreContacts_other": "+{{count}} more contacts in this campaign",
+      "openCampaign": "Open campaign",
+      "unavailable": "This campaign is no longer available."
+    },
+    "status": {
+      "completed": "Completed",
+      "draft": "Draft",
+      "paused": "Paused",
+      "running": "Running",
+      "sourcing": "Sourcing"
+    },
+    "strategy": {
+      "addDay": "Add",
+      "addDayPlaceholder": "Days",
+      "bodyLabel": "Email body",
+      "cardTitle": "Outreach email strategy",
+      "dayChip": "Day {{day}}",
+      "defaultTemplateBody": "Hi {{name}},\n\nI came across your work and would love to connect.",
+      "defaultTemplateLabel": "Direct outreach",
+      "defaultTemplateSubject": "Quick note regarding {{company}}",
+      "followUpLabel": "Follow-up schedule (days after initial email)",
+      "noFollowUps": "No follow-ups scheduled",
+      "noSenderConnected": "Connect Gmail or Outlook Mail in Connectors to send emails.",
+      "recommended": "Recommended",
+      "removeFollowUpDay": "Remove day {{day}}",
+      "save": "Save strategy",
+      "saved": "Saved",
+      "saving": "Saving...",
+      "senderLabel": "Sender account",
+      "senderNeedsReconnect": "This mail account needs to be reconnected before sending.",
+      "senderUnset": "Select a sender account",
+      "subjectLabel": "Subject",
+      "templatesLabel": "Outreach template",
+      "unavailable": "This email strategy is no longer available."
+    },
+    "subtitle": "Manage people search shortlists, outreach strategies, and email sequences.",
+    "tabs": {
+      "contacts": "Contacts",
+      "emails": "Emails",
+      "strategy": "Strategy"
+    },
+    "title": "Campaigns"
   },
   "chat": {
     "actions": {

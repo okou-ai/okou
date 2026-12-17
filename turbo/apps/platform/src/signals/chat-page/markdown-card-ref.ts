@@ -14,6 +14,11 @@ import type { PermissionBatchSignals } from "./permission-batch-signals.ts";
 import type { PlanUpgradeSignals } from "./plan-upgrade-block.ts";
 import type { SubscriptionResetSignals } from "./subscription-reset-block.ts";
 import type { WalletActionSignals } from "./wallet-action-block.ts";
+import type {
+  CampaignEmailStrategyCardSignals,
+  CampaignShortlistCardSignals,
+  PeopleFormCardSignals,
+} from "./campaign-card-blocks.ts";
 
 /**
  * The signals behind one resource occurrence in an event's markdown tree.
@@ -76,6 +81,18 @@ export type MarkdownCardRef =
   | {
       readonly kind: "elicitation-action";
       readonly signals: ElicitationActionSignals;
+    }
+  | {
+      readonly kind: "people-form";
+      readonly signals: PeopleFormCardSignals;
+    }
+  | {
+      readonly kind: "campaign-shortlist";
+      readonly signals: CampaignShortlistCardSignals;
+    }
+  | {
+      readonly kind: "campaign-email-strategy";
+      readonly signals: CampaignEmailStrategyCardSignals;
     };
 
 declare module "hast" {

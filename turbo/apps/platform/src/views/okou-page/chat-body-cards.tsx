@@ -76,6 +76,9 @@ import { ConnectorAccountActionCard } from "./connector-account-action-card.tsx"
 import { RemoteDeviceApprovalCard } from "./remote-device-approval-card.tsx";
 import { SubscriptionResetCard } from "./subscription-reset-card.tsx";
 import { MailDraftCard } from "./mail-draft-card.tsx";
+import { PeopleFormCard } from "../campaigns-page/people-form-card.tsx";
+import { CampaignShortlistCard } from "../campaigns-page/campaign-shortlist-card.tsx";
+import { CampaignEmailStrategyCard } from "../campaigns-page/campaign-email-strategy-card.tsx";
 import { MailDraftBatchCard } from "./mail-draft-batch-card.tsx";
 import { billingStatusAsync$ } from "../../signals/okou-page/billing.ts";
 
@@ -374,6 +377,15 @@ function renderMarkdownActionCard(
     }
     case "browser-authorization": {
       return <BrowserAuthorizationCard signals={card.signals} />;
+    }
+    case "people-form": {
+      return <PeopleFormCard signals={card.signals} />;
+    }
+    case "campaign-shortlist": {
+      return <CampaignShortlistCard signals={card.signals} />;
+    }
+    case "campaign-email-strategy": {
+      return <CampaignEmailStrategyCard signals={card.signals} />;
     }
   }
 }

@@ -205,6 +205,11 @@ import { createPermissionCardSignalsRegistry } from "./permission-card-signals.t
 import { createPermissionBatchCardSignalsRegistry } from "./permission-batch-signals.ts";
 import { createSubscriptionResetCardSignalsRegistry } from "./subscription-reset-block.ts";
 import { createPlanUpgradeCardSignalsRegistry } from "./plan-upgrade-block.ts";
+import {
+  createCampaignEmailStrategyCardSignalsRegistry,
+  createCampaignShortlistCardSignalsRegistry,
+  createPeopleFormCardSignalsRegistry,
+} from "./campaign-card-blocks.ts";
 import { createPresentationPaywallNotification } from "./presentation-paywall-notification.ts";
 import { serverUnreadAt$ } from "./sidebar-unread-threads.ts";
 import {
@@ -843,6 +848,15 @@ interface EventTreeRegistries {
   readonly planUpgradeCardSignals: ReturnType<
     typeof createPlanUpgradeCardSignalsRegistry
   >;
+  readonly peopleFormCardSignals: ReturnType<
+    typeof createPeopleFormCardSignalsRegistry
+  >;
+  readonly campaignShortlistCardSignals: ReturnType<
+    typeof createCampaignShortlistCardSignalsRegistry
+  >;
+  readonly campaignEmailStrategyCardSignals: ReturnType<
+    typeof createCampaignEmailStrategyCardSignalsRegistry
+  >;
   readonly mailDraftCardSignals: MailDraftCardSignalsRegistry;
   readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
   readonly browserSessionSignals: ReturnType<
@@ -852,123 +866,170 @@ interface EventTreeRegistries {
   readonly imageLoads: ImageLoadRegistry;
 }
 
-function createCardRefRegistrar(
+type CampaignCardDescriptorBlock = Extract<
+  CardDescriptorBlock,
+  {
+    readonly type:
+      "people-form" | "campaign-shortlist" | "campaign-email-strategy";
+  }
+>;
+
+function createCampaignCardRefRegistrar(
   cards: EventTreeRegistries,
-): Command<MarkdownCardRef, [CardDescriptorBlock]> {
+): Command<MarkdownCardRef, [CampaignCardDescriptorBlock]> {
   return command(
-    (
-      { set },
-      { type: kind, descriptor }: CardDescriptorBlock,
-    ): MarkdownCardRef => {
-      switch (kind) {
-        case "subscription-reset": {
+    ({ set }, block: CampaignCardDescriptorBlock): MarkdownCardRef => {
+      switch (block.type) {
+        case "people-form": {
           return {
-            kind,
+            kind: block.type,
             signals: set(
-              cards.subscriptionResetCardSignals.register$,
-              descriptor,
+              cards.peopleFormCardSignals.register$,
+              block.descriptor,
             ),
           };
         }
-        case "connector-action": {
+        case "campaign-shortlist": {
           return {
-            kind,
-            signals: set(cards.connectorCardSignals.register$, descriptor),
-          };
-        }
-        case "connector-account-action": {
-          return {
-            kind,
+            kind: block.type,
             signals: set(
-              cards.connectorAccountActionCardSignals.register$,
-              descriptor,
+              cards.campaignShortlistCardSignals.register$,
+              block.descriptor,
             ),
           };
         }
-        case "remote-device-approval": {
-          const { register$ } = cards.remoteDeviceApprovalSignals;
-          const signals = set(register$, descriptor);
-          return { kind, signals };
-        }
-        case "permission-batch-action": {
+        case "campaign-email-strategy": {
           return {
-            kind,
-            originalUrl: descriptor.originalUrl,
+            kind: block.type,
             signals: set(
-              cards.permissionBatchCardSignals.register$,
-              descriptor,
-            ),
-          };
-        }
-        case "permission-action": {
-          return {
-            kind,
-            signals: set(cards.permissionCardSignals.register$, descriptor),
-          };
-        }
-        case "unavailable-action": {
-          return { kind };
-        }
-        case "browser-authorization": {
-          return {
-            kind,
-            signals: set(
-              cards.browserAuthorizationCardSignals.register$,
-              descriptor,
-            ),
-          };
-        }
-        case "plan-upgrade": {
-          return {
-            kind,
-            signals: set(cards.planUpgradeCardSignals.register$, descriptor),
-          };
-        }
-        case "mail-draft": {
-          return {
-            kind,
-            signals: set(cards.mailDraftCardSignals.register$, descriptor),
-          };
-        }
-        case "browser-session": {
-          return {
-            kind,
-            signals: cards.browserSessionSignals,
-          };
-        }
-        case "banking-action": {
-          return {
-            kind,
-            signals: set(cards.bankingCardSignals.register$, descriptor),
-          };
-        }
-        case "wallet-action": {
-          return {
-            kind,
-            signals: set(cards.walletCardSignals.register$, descriptor),
-          };
-        }
-        case "browser-user-action": {
-          return {
-            kind,
-            signals: set(
-              cards.browserUserActionCardSignals.register$,
-              descriptor,
-            ),
-          };
-        }
-        case "elicitation-action": {
-          return {
-            kind,
-            signals: set(
-              cards.elicitationActionCardSignals.register$,
-              descriptor,
+              cards.campaignEmailStrategyCardSignals.register$,
+              block.descriptor,
             ),
           };
         }
       }
     },
   );
+}
+
+function createCardRefRegistrar(
+  cards: EventTreeRegistries,
+): Command<MarkdownCardRef, [CardDescriptorBlock]> {
+  const registerCampaignCardRef$ = createCampaignCardRefRegistrar(cards);
+  return command(({ set }, block: CardDescriptorBlock): MarkdownCardRef => {
+    switch (block.type) {
+      case "subscription-reset": {
+        return {
+          kind: block.type,
+          signals: set(
+            cards.subscriptionResetCardSignals.register$,
+            block.descriptor,
+          ),
+        };
+      }
+      case "connector-action": {
+        return {
+          kind: block.type,
+          signals: set(cards.connectorCardSignals.register$, block.descriptor),
+        };
+      }
+      case "connector-account-action": {
+        return {
+          kind: block.type,
+          signals: set(
+            cards.connectorAccountActionCardSignals.register$,
+            block.descriptor,
+          ),
+        };
+      }
+      case "remote-device-approval": {
+        const { register$ } = cards.remoteDeviceApprovalSignals;
+        const signals = set(register$, block.descriptor);
+        return { kind: block.type, signals };
+      }
+      case "permission-batch-action": {
+        return {
+          kind: block.type,
+          originalUrl: block.descriptor.originalUrl,
+          signals: set(
+            cards.permissionBatchCardSignals.register$,
+            block.descriptor,
+          ),
+        };
+      }
+      case "permission-action": {
+        return {
+          kind: block.type,
+          signals: set(cards.permissionCardSignals.register$, block.descriptor),
+        };
+      }
+      case "unavailable-action": {
+        return { kind: block.type };
+      }
+      case "browser-authorization": {
+        return {
+          kind: block.type,
+          signals: set(
+            cards.browserAuthorizationCardSignals.register$,
+            block.descriptor,
+          ),
+        };
+      }
+      case "plan-upgrade": {
+        return {
+          kind: block.type,
+          signals: set(
+            cards.planUpgradeCardSignals.register$,
+            block.descriptor,
+          ),
+        };
+      }
+      case "mail-draft": {
+        return {
+          kind: block.type,
+          signals: set(cards.mailDraftCardSignals.register$, block.descriptor),
+        };
+      }
+      case "browser-session": {
+        return { kind: block.type, signals: cards.browserSessionSignals };
+      }
+      case "banking-action": {
+        return {
+          kind: block.type,
+          signals: set(cards.bankingCardSignals.register$, block.descriptor),
+        };
+      }
+      case "wallet-action": {
+        return {
+          kind: block.type,
+          signals: set(cards.walletCardSignals.register$, block.descriptor),
+        };
+      }
+      case "browser-user-action": {
+        return {
+          kind: block.type,
+          signals: set(
+            cards.browserUserActionCardSignals.register$,
+            block.descriptor,
+          ),
+        };
+      }
+      case "elicitation-action": {
+        return {
+          kind: block.type,
+          signals: set(
+            cards.elicitationActionCardSignals.register$,
+            block.descriptor,
+          ),
+        };
+      }
+      case "people-form":
+      case "campaign-shortlist":
+      case "campaign-email-strategy": {
+        return set(registerCampaignCardRef$, block);
+      }
+    }
+  });
 }
 
 interface EventBodyIdentity {
@@ -1425,6 +1486,11 @@ function createPagedEventResources({
   const browserAuthorizationCardSignals =
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
+  const peopleFormCardSignals = createPeopleFormCardSignalsRegistry();
+  const campaignShortlistCardSignals =
+    createCampaignShortlistCardSignalsRegistry();
+  const campaignEmailStrategyCardSignals =
+    createCampaignEmailStrategyCardSignalsRegistry();
   const mermaidDiagrams = createMermaidDiagramRegistry(openDiagramLightbox$);
   const imageLoads = createImageLoadRegistry();
 
@@ -1445,6 +1511,9 @@ function createPagedEventResources({
       elicitationActionCardSignals,
       browserAuthorizationCardSignals,
       planUpgradeCardSignals,
+      peopleFormCardSignals,
+      campaignShortlistCardSignals,
+      campaignEmailStrategyCardSignals,
       mailDraftCardSignals,
       mailDraftBatch,
       browserSessionSignals,

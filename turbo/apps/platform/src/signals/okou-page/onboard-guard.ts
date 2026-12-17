@@ -12,6 +12,7 @@ import {
 
 const ONBOARDING_GUARDED_PATHS = [
   ROUTES.artifacts,
+  ROUTES.campaigns,
   ROUTES.browser,
   ROUTES.browserAuthorize,
   ROUTES.browserUserAction,

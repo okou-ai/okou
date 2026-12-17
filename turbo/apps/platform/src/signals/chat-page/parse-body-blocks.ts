@@ -79,6 +79,14 @@ import {
   parseElicitationActionUrl,
   type ElicitationActionDescriptor,
 } from "./elicitation-action-block.ts";
+import {
+  parseCampaignEmailStrategyUrl,
+  parseCampaignShortlistUrl,
+  parsePeopleFormUrl,
+  type CampaignEmailStrategyCardDescriptor,
+  type CampaignShortlistCardDescriptor,
+  type PeopleFormCardDescriptor,
+} from "./campaign-card-blocks.ts";
 
 import {
   resolveHostedSiteDomains,
@@ -151,6 +159,18 @@ export type CardDescriptorBlock =
   | {
       type: "elicitation-action";
       descriptor: ElicitationActionDescriptor;
+    }
+  | {
+      type: "people-form";
+      descriptor: PeopleFormCardDescriptor;
+    }
+  | {
+      type: "campaign-shortlist";
+      descriptor: CampaignShortlistCardDescriptor;
+    }
+  | {
+      type: "campaign-email-strategy";
+      descriptor: CampaignEmailStrategyCardDescriptor;
     };
 
 export { classifyChatAttachment };
@@ -193,7 +213,7 @@ const PLATFORM_FILE_CDN_HOSTS = [
   "cdn.vm7.io",
 ] as const;
 const HOSTED_SITE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
-const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
+const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/people\/forms\?|\/campaigns(?:\/email-strategies)?\?|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
 
 // ---------------------------------------------------------------------------
 // classifyChatAttachment helpers
@@ -609,6 +629,21 @@ function platformCard(
   const session = parseBrowserSessionUrl(link);
   if (session && session.threadId === context?.threadId) {
     return { type: "browser-session", descriptor: session };
+  }
+  const peopleForm = parsePeopleFormUrl(link);
+  if (peopleForm) {
+    return { type: "people-form", descriptor: peopleForm };
+  }
+  const campaignShortlist = parseCampaignShortlistUrl(link);
+  if (campaignShortlist) {
+    return { type: "campaign-shortlist", descriptor: campaignShortlist };
+  }
+  const campaignEmailStrategy = parseCampaignEmailStrategyUrl(link);
+  if (campaignEmailStrategy) {
+    return {
+      type: "campaign-email-strategy",
+      descriptor: campaignEmailStrategy,
+    };
   }
   return null;
 }

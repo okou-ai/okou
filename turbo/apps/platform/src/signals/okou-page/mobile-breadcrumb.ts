@@ -1,4 +1,5 @@
 import { computersEnabled$ } from "../computers.ts";
+import { peopleCampaignEnabled$ } from "../campaigns/people-campaign-enabled.ts";
 import { computed } from "ccstate";
 import type { RoutePath } from "../route-paths";
 import { isWorkflowDetailRouteKey, ROUTES } from "../route-paths.ts";
@@ -68,6 +69,10 @@ export const mobileBreadcrumb$ = computed(
       return null;
     }
 
+    if (route === "campaigns" && !(await get(peopleCampaignEnabled$))) {
+      return null;
+    }
+
     if (route === "workflows" || isWorkflowDetailRouteKey(route)) {
       return await get(workflowsBreadcrumb$);
     }
@@ -117,6 +122,12 @@ export const mobileBreadcrumb$ = computed(
           return $.appShell.sidebar.navigation.artifacts;
         }),
         path: ROUTES.artifacts,
+      },
+      campaigns: {
+        label: i18n.t(($) => {
+          return $.appShell.sidebar.navigation.campaigns;
+        }),
+        path: ROUTES.campaigns,
       },
     };
     if (route) {
