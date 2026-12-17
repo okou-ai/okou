@@ -971,7 +971,7 @@
         "name": "फ्री"
       },
       "highlights": {
-        "addOnConcurrency": "क्लाउड कंप्यूटर जोड़ें",
+        "addOnConcurrency": "अतिरिक्त क्लाउड कंप्यूटर ($100/माह प्रति कंप्यूटर)",
         "advancedTools": "दर्जनों उन्नत टूल, पहले से शामिल",
         "appPermissions": "सीमित दायरे और अवधि वाली ऐप पहुँच",
         "browserAndComputer": "ब्राउज़र और कंप्यूटर का उपयोग",
@@ -1009,7 +1009,7 @@
       "sectionTitle": "योजना",
       "selectedPlan": "चयनित योजना",
       "team": {
-        "description": "टीम के लिए अधिक क्षमता और नियंत्रण।",
+        "description": "साझा वर्कफ़्लो, टीम नियंत्रण और 10 क्लाउड कंप्यूटर।",
         "name": "टीम"
       },
       "upgrade": "अपग्रेड",
@@ -1104,7 +1104,7 @@
         "selectUsage": "{{name}} के लिए उपयोग",
         "stepOfTotal": "चरण {{current}} / {{total}}",
         "taskEstimate": "लगभग {{everyday}} रोज़मर्रा के कार्य या {{research}} रिसर्च कार्य",
-        "teamCapacitySummary": "{{plan}} की सभी सुविधाएँ, समानांतर काम के लिए अधिक क्लाउड कंप्यूटर।",
+        "teamCapacitySummary": "{{plan}} की सभी सुविधाएँ, साथ ही $40 प्रति कंप्यूटर (60% छूट) पर 10 क्लाउड कंप्यूटर और टीम नियंत्रण।",
         "totalCreditsWithBonus": "{{credits}} क्रेडिट · {{bonus}} बोनस"
       }
     },

@@ -967,7 +967,7 @@
         "name": "免費版"
       },
       "highlights": {
-        "addOnConcurrency": "增加雲端電腦",
+        "addOnConcurrency": "可加購雲端電腦（$100/月/台）",
         "advancedTools": "內建數十種進階工具",
         "appPermissions": "依操作和期限授權",
         "browserAndComputer": "瀏覽器與電腦操作",
@@ -1005,7 +1005,7 @@
       "sectionTitle": "套餐",
       "selectedPlan": "所選套餐",
       "team": {
-        "description": "更多容量與團隊管理功能。",
+        "description": "團隊共享工作流、權限管控與 10 台雲端電腦。",
         "name": "Team"
       },
       "upgrade": "升級",
@@ -1100,7 +1100,7 @@
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
         "taskEstimate": "約 {{everyday}} 個日常任務或 {{research}} 個研究任務",
-        "teamCapacitySummary": "包含 {{plan}} 全部功能，可用更多雲端電腦同時處理多項任務。",
+        "teamCapacitySummary": "包含 {{plan}} 全部能力，內含 10 台雲端電腦折合每台 $40（省 60%）及團隊管控。",
         "totalCreditsWithBonus": "{{credits}} 積分 · 贈送 {{bonus}}"
       }
     },

@@ -982,7 +982,7 @@
         "name": "Gratis"
       },
       "highlights": {
-        "addOnConcurrency": "Añadir ordenadores en la nube",
+        "addOnConcurrency": "Ordenadores en la nube adicionales ($100/mes cada uno)",
         "advancedTools": "Decenas de herramientas avanzadas integradas",
         "appPermissions": "Acceso específico y temporal a apps",
         "browserAndComputer": "Uso del navegador y ordenador",
@@ -1020,7 +1020,7 @@
       "sectionTitle": "Plan",
       "selectedPlan": "El plan seleccionado",
       "team": {
-        "description": "Más capacidad y control de equipo.",
+        "description": "Flujos compartidos, controles de equipo y 10 ordenadores en la nube.",
         "name": "Equipo"
       },
       "upgrade": "Actualización",
@@ -1115,7 +1115,7 @@
         "selectUsage": "Uso de {{name}}",
         "stepOfTotal": "Paso {{current}} de {{total}}",
         "taskEstimate": "≈ {{everyday}} tareas cotidianas o ≈ {{research}} tareas de investigación",
-        "teamCapacitySummary": "Todo lo de {{plan}}, con más ordenadores en la nube para tareas en paralelo.",
+        "teamCapacitySummary": "Todo lo de {{plan}}, más 10 ordenadores en la nube a $40 cada uno (60 % menos) y controles de equipo.",
         "totalCreditsWithBonus": "{{credits}} créditos · {{bonus}} de bonificación"
       }
     },

@@ -971,7 +971,7 @@
         "name": "Free"
       },
       "highlights": {
-        "addOnConcurrency": "Add cloud computers",
+        "addOnConcurrency": "Additional cloud computers ($100/month each)",
         "advancedTools": "Dozens of advanced tools, built in",
         "appPermissions": "Scoped, time-limited app access",
         "browserAndComputer": "Browser & computer use",
@@ -1009,7 +1009,7 @@
       "sectionTitle": "Plan",
       "selectedPlan": "the selected plan",
       "team": {
-        "description": "More capacity and team controls.",
+        "description": "Shared workflows, team controls, and 10 cloud computers.",
         "name": "Team"
       },
       "upgrade": "Upgrade",
@@ -1104,7 +1104,7 @@
         "selectUsage": "Usage for {{name}}",
         "stepOfTotal": "Step {{current}} of {{total}}",
         "taskEstimate": "≈ {{everyday}} everyday tasks or ≈ {{research}} research tasks",
-        "teamCapacitySummary": "Everything in {{plan}}, with more cloud computers to handle tasks at the same time.",
+        "teamCapacitySummary": "Everything in {{plan}}, plus 10 cloud computers at $40 each (60% off) and team controls.",
         "totalCreditsWithBonus": "{{credits}} credits · {{bonus}} bonus"
       }
     },

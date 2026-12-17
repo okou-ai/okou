@@ -982,7 +982,7 @@
         "name": "Gratuito"
       },
       "highlights": {
-        "addOnConcurrency": "Aggiungi computer cloud",
+        "addOnConcurrency": "Computer cloud aggiuntivi ($100/mese ciascuno)",
         "advancedTools": "Decine di strumenti avanzati integrati",
         "appPermissions": "Accessi alle app mirati e temporanei",
         "browserAndComputer": "Uso del browser e del computer",
@@ -1020,7 +1020,7 @@
       "sectionTitle": "Piano",
       "selectedPlan": "il piano selezionato",
       "team": {
-        "description": "Più capacità e controllo per il team.",
+        "description": "Flussi condivisi, controlli di team e 10 computer cloud.",
         "name": "Team"
       },
       "upgrade": "Aggiorna",
@@ -1115,7 +1115,7 @@
         "selectUsage": "Utilizzo per {{name}}",
         "stepOfTotal": "Passaggio {{current}} di {{total}}",
         "taskEstimate": "≈ {{everyday}} attività quotidiane o ≈ {{research}} attività di ricerca",
-        "teamCapacitySummary": "Tutto {{plan}}, con più computer cloud per attività in parallelo.",
+        "teamCapacitySummary": "Tutto ciò che offre {{plan}}, più 10 computer cloud a $40 ciascuno (60% di sconto) e controlli di team.",
         "totalCreditsWithBonus": "{{credits}} crediti · {{bonus}} bonus"
       }
     },

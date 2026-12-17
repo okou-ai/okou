@@ -982,7 +982,7 @@
         "name": "Gratuit"
       },
       "highlights": {
-        "addOnConcurrency": "Ajouter des ordinateurs cloud",
+        "addOnConcurrency": "Ordinateurs cloud supplémentaires (100 $/mois chacun)",
         "advancedTools": "Des dizaines d’outils avancés intégrés",
         "appPermissions": "Accès aux apps ciblé et temporaire",
         "browserAndComputer": "Utilisation du navigateur et de l’ordinateur",
@@ -1020,7 +1020,7 @@
       "sectionTitle": "Forfait",
       "selectedPlan": "le forfait sélectionné",
       "team": {
-        "description": "Plus de capacité et de contrôle d’équipe.",
+        "description": "Workflows partagés, contrôles d’équipe et 10 ordinateurs cloud.",
         "name": "Team"
       },
       "upgrade": "Mettre à niveau",
@@ -1115,7 +1115,7 @@
         "selectUsage": "Utilisation de {{name}}",
         "stepOfTotal": "Étape {{current}} sur {{total}}",
         "taskEstimate": "≈ {{everyday}} tâches quotidiennes ou ≈ {{research}} tâches de recherche",
-        "teamCapacitySummary": "Tout {{plan}}, avec plus d’ordinateurs cloud pour travailler en parallèle.",
+        "teamCapacitySummary": "Tout {{plan}}, plus 10 ordinateurs cloud à 40 $ chacun (-60 %) et les contrôles d’équipe.",
         "totalCreditsWithBonus": "{{credits}} crédits · {{bonus}} en bonus"
       }
     },

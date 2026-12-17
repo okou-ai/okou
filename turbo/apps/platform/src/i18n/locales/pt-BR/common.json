@@ -982,7 +982,7 @@
         "name": "Grátis"
       },
       "highlights": {
-        "addOnConcurrency": "Adicionar computadores na nuvem",
+        "addOnConcurrency": "Computadores na nuvem adicionais (US$ 100/mês cada)",
         "advancedTools": "Dezenas de ferramentas avançadas integradas",
         "appPermissions": "Acesso a apps específico e temporário",
         "browserAndComputer": "Uso do navegador e computador",
@@ -1020,7 +1020,7 @@
       "sectionTitle": "Plano",
       "selectedPlan": "o plano selecionado",
       "team": {
-        "description": "Mais capacidade e controle para a equipe.",
+        "description": "Fluxos compartilhados, controles de equipe e 10 computadores na nuvem.",
         "name": "Team"
       },
       "upgrade": "Fazer upgrade",
@@ -1115,7 +1115,7 @@
         "selectUsage": "Uso de {{name}}",
         "stepOfTotal": "Etapa {{current}} de {{total}}",
         "taskEstimate": "≈ {{everyday}} tarefas diárias ou ≈ {{research}} tarefas de pesquisa",
-        "teamCapacitySummary": "Tudo do {{plan}}, com mais computadores na nuvem para tarefas em paralelo.",
+        "teamCapacitySummary": "Tudo do {{plan}}, mais 10 computadores na nuvem por US$ 40 cada (60% off) e controles de equipe.",
         "totalCreditsWithBonus": "{{credits}} créditos · {{bonus}} de bônus"
       }
     },

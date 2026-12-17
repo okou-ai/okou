@@ -967,7 +967,7 @@
         "name": "무료"
       },
       "highlights": {
-        "addOnConcurrency": "클라우드 컴퓨터 추가",
+        "addOnConcurrency": "추가 클라우드 컴퓨터 (대당 월 $100)",
         "advancedTools": "수십 가지 고급 도구 내장",
         "appPermissions": "범위와 기한을 지정한 앱 접근",
         "browserAndComputer": "브라우저 및 컴퓨터 사용",
@@ -1005,7 +1005,7 @@
       "sectionTitle": "플랜",
       "selectedPlan": "선택한 플랜",
       "team": {
-        "description": "팀을 위한 더 많은 용량과 관리 기능.",
+        "description": "공유 워크플로, 팀 제어 기능, 클라우드 컴퓨터 10대.",
         "name": "팀"
       },
       "upgrade": "업그레이드",
@@ -1100,7 +1100,7 @@
         "selectUsage": "{{name}} 사용량",
         "stepOfTotal": "{{total}}단계 중 {{current}}단계",
         "taskEstimate": "일상 작업 약 {{everyday}}개 또는 리서치 작업 약 {{research}}개",
-        "teamCapacitySummary": "{{plan}}의 모든 기능에 병렬 실행을 위한 클라우드 컴퓨터 추가.",
+        "teamCapacitySummary": "{{plan}}의 모든 기능에 대당 $40(60% 할인) 클라우드 컴퓨터 10대와 팀 제어 기능 포함.",
         "totalCreditsWithBonus": "{{credits}} 크레딧 · 보너스 {{bonus}}"
       }
     },

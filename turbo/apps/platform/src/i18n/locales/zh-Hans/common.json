@@ -967,7 +967,7 @@
         "name": "免费版"
       },
       "highlights": {
-        "addOnConcurrency": "增加云电脑",
+        "addOnConcurrency": "可加购云电脑（$100/月/台）",
         "advancedTools": "内置数十种高级工具",
         "appPermissions": "按操作和时限授权",
         "browserAndComputer": "浏览器与电脑操作",
@@ -1005,7 +1005,7 @@
       "sectionTitle": "套餐",
       "selectedPlan": "所选套餐",
       "team": {
-        "description": "更多容量与团队管理功能。",
+        "description": "团队共享工作流、权限管控与 10 台云电脑。",
         "name": "Team"
       },
       "upgrade": "升级",
@@ -1100,7 +1100,7 @@
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
         "taskEstimate": "约 {{everyday}} 个日常任务或 {{research}} 个研究任务",
-        "teamCapacitySummary": "包含 {{plan}} 全部功能，可用更多云电脑同时处理多项任务。",
+        "teamCapacitySummary": "包含 {{plan}} 全部能力，内含 10 台云电脑折合每台 $40（省 60%）及团队管控。",
         "totalCreditsWithBonus": "{{credits}} 积分 · 赠送 {{bonus}}"
       }
     },

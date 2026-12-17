@@ -967,7 +967,7 @@
         "name": "Gratis"
       },
       "highlights": {
-        "addOnConcurrency": "Tambah komputer cloud",
+        "addOnConcurrency": "Komputer cloud tambahan ($100/bulan per unit)",
         "advancedTools": "Puluhan alat canggih bawaan",
         "appPermissions": "Akses aplikasi spesifik dan berbatas waktu",
         "browserAndComputer": "Penggunaan browser dan komputer",
@@ -1005,7 +1005,7 @@
       "sectionTitle": "Paket",
       "selectedPlan": "paket yang dipilih",
       "team": {
-        "description": "Kapasitas dan kontrol tim lebih besar.",
+        "description": "Alur kerja bersama, kontrol tim, dan 10 komputer cloud.",
         "name": "Tim"
       },
       "upgrade": "Tingkatkan",
@@ -1100,7 +1100,7 @@
         "selectUsage": "Penggunaan untuk {{name}}",
         "stepOfTotal": "Langkah {{current}} dari {{total}}",
         "taskEstimate": "≈ {{everyday}} tugas harian atau ≈ {{research}} tugas riset",
-        "teamCapacitySummary": "Semua fitur {{plan}}, dengan lebih banyak komputer cloud untuk tugas paralel.",
+        "teamCapacitySummary": "Semua fitur {{plan}}, ditambah 10 komputer cloud seharga $40 per unit (diskon 60%) dan kontrol tim.",
         "totalCreditsWithBonus": "{{credits}} kredit · bonus {{bonus}}"
       }
     },

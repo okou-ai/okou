@@ -971,7 +971,7 @@
         "name": "Frei"
       },
       "highlights": {
-        "addOnConcurrency": "Cloud-Computer hinzufügen",
+        "addOnConcurrency": "Zusätzliche Cloud-Computer (100 $/Monat pro Stück)",
         "advancedTools": "Dutzende integrierte Profi-Tools",
         "appPermissions": "Gezielte, zeitlich begrenzte App-Zugriffe",
         "browserAndComputer": "Browser- und Computernutzung",
@@ -1009,7 +1009,7 @@
       "sectionTitle": "Planen",
       "selectedPlan": "den ausgewählten Plan",
       "team": {
-        "description": "Mehr Kapazität und Teamkontrolle.",
+        "description": "Geteilte Workflows, Team-Kontrollen und 10 Cloud-Computer.",
         "name": "Team"
       },
       "upgrade": "Upgrade",
@@ -1104,7 +1104,7 @@
         "selectUsage": "Nutzung für {{name}}",
         "stepOfTotal": "Schritt {{current}} von {{total}}",
         "taskEstimate": "≈ {{everyday}} Alltagsaufgaben oder ≈ {{research}} Rechercheaufgaben",
-        "teamCapacitySummary": "Alles aus {{plan}}, mehr Cloud-Computer für parallele Aufgaben.",
+        "teamCapacitySummary": "Alles aus {{plan}}, plus 10 Cloud-Computer für je 40 $ (60 % Rabatt) und Team-Kontrollen.",
         "totalCreditsWithBonus": "{{credits}} Credits · {{bonus}} Bonus"
       }
     },
