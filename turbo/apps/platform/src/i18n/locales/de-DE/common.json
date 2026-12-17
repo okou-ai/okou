@@ -1976,6 +1976,11 @@
       "composerPlaceholder": "Nachricht hinzufügen",
       "title": "Weiterleiten an"
     },
+    "gmailAttachment": {
+      "hint": "Gespeicherte Datei auswählen und vor dem Senden im Chat prüfen.",
+      "pick": "Datei wählen",
+      "title": "Gmail-Anhang hinzufügen"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Eingecheckt",

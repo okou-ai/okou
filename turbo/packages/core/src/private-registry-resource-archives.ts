@@ -151,6 +151,17 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "95998c6ab6fb823905189d00114e01239390be26e95e47b5b9ce80b00452002d",
   "image-style:japanese-minimalism-poster":
     "0cb1994718cf8edf71a120aef87063d2f6647265a8238ade4da9f76da3a7a52f",
+  // Poster packages from okou-ai/okou-skills@17ce450.
+  "image-style:ukiyo-e-poster":
+    "ef3b18ef96d4b6af9ecf8161f8f6c4b6351a14089ff90f825744667d415af002",
+  "image-style:surrealism-poster":
+    "3afa97ba991d65483c82e9cb74cfa983c8517776c0f56e943bf40e4b1727093b",
+  "image-style:dark-gothic-poster":
+    "2528fb2727dd889c180dc409e98ac4b47f2d532ee4c73f2bf6e290f9040d64b0",
+  "image-style:kinetic-type-poster":
+    "553c48664299f5d9e59ec55e1bc2e04de2a897facff8f4df4055ed2623177334",
+  "image-style:cyanotype-poster":
+    "d5c14ca2a0e9d616229c789e79ef134b8d67fcc18c273185faad088b4341c1c7",
   // 3D & Technical from okou-ai/okou-skills@f0e0607.
   "image-style:exploded-view":
     "7078e2b1d5e0fa9663ef4d8b5550519610217bd423827bff4d8c987ecaf0d773",

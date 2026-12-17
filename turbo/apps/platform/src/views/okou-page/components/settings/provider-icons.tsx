@@ -9,7 +9,7 @@ const PROVIDER_ICONS: Readonly<
 > = Object.freeze({
   "claude-code-oauth-token": settingsIcon("anthropic"),
   "codex-oauth-token": settingsIcon("openai"),
-  antigravity: settingsIcon("gemini"),
+  antigravity: settingsIcon("antigravity"),
   "built-in": { url: platformOkouMarkDarkImg, invertInDarkMode: true },
 });
 

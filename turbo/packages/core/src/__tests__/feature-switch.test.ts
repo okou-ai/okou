@@ -41,6 +41,41 @@ describe("isFeatureEnabled", () => {
       }
     },
   );
+  it("enables peopleCampaign by default for its pilot user and honors overrides for everyone", () => {
+    const key = FeatureSwitchKey.PeopleCampaign;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+    for (const [context, enabled] of [
+      [{}, false],
+      [{ orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" }, false],
+      [
+        {
+          userId: "staff-colleague",
+          orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
+        },
+        false,
+      ],
+      [{ userId: "external-user", orgId: "external-org" }, false],
+      [
+        {
+          userId: "external-user",
+          orgId: "external-org",
+          overrides: { [key]: true },
+        },
+        true,
+      ],
+      [{ userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV" }, true],
+      [
+        {
+          userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+          overrides: { [key]: false },
+        },
+        false,
+      ],
+    ] as const) {
+      expect(isFeatureEnabled(key, context)).toBe(enabled);
+      expect(getAllFeatureStates(context)[key]).toBe(enabled);
+    }
+  });
   it.each([
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatRunActivity,

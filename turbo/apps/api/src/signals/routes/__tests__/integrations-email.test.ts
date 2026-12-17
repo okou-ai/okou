@@ -3915,6 +3915,60 @@ describe("Email integration runs", () => {
   );
 
   it(
+    "routes Gmail history through MCP without a background REST read under remediation",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const harness = createEmailRunHarness();
+      const [runnerGroup, admin] = await Promise.all([
+        harness.configureRunner(),
+        harness.provisionProAdmin(),
+      ]);
+      const login = await harness.connectGmailMailbox(admin, admin.email);
+      await harness.applyMailboxPermissions(admin, "gmail", [
+        { permission: "messages.read", action: "allow" },
+        { permission: "messages.detail", action: "allow" },
+        { permission: "threads.read", action: "allow" },
+      ]);
+      await createConnectorBddApi(context).updateFeatureSwitches(admin.actor, {
+        _googleOAuthRemediation: true,
+      });
+      let reads = 0;
+      server.use(
+        http.get(
+          "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+          () => {
+            reads++;
+            return HttpResponse.error();
+          },
+        ),
+      );
+      const parent = `<previous-${randomUUID()}@example.test>`;
+      const sent = await harness.deliverInboundEmail({
+        from: admin.email,
+        subject: "Fwd: Customer discussion",
+        text: "Original message content",
+        headers: { "In-Reply-To": parent, References: parent },
+      });
+      const execution = await harness.nextExecution(runnerGroup, admin.actor);
+      expect(execution.prompt).toContain("Original message content");
+      expect(execution.prompt).toContain(sent.messageId);
+      expect(execution.prompt).toContain(parent);
+      expect(execution.prompt).toContain("Fwd: Customer discussion");
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        login.connectionId,
+      );
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
+        "GMAIL_TOKEN",
+      );
+      expect(reads).toBe(0);
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        "Gmail MCP",
+      );
+      expect(execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe("1");
+    },
+  );
+
+  it(
     "integrations-email-016 keeps forwarded content and references usable with Outlook lookup unavailable",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {

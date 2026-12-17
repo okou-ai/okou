@@ -371,3 +371,55 @@ async fn secondary_notifications_only_publish_related_live_metadata() {
     assert_eq!(cleared["plan"], json!({"steps":[],"truncated":false}));
     assert_eq!(cleared["subagents"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn image_delivery_is_limited_to_native_web_runs() {
+    for (integration, enabled, expected) in [
+        ("web", "true", true),
+        ("slack", "true", false),
+        ("web", "false", false),
+        ("", "true", false),
+    ] {
+        let env = HashMap::from([
+            (
+                "OKOU_CURRENT_INTEGRATION".to_string(),
+                integration.to_string(),
+            ),
+            (
+                crate::cli::ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR.to_string(),
+                enabled.to_string(),
+            ),
+        ]);
+        let runtime =
+            crate::cli::tests::runtime_for_command_test(Framework::Codex, "prompt", "", &env);
+        assert_eq!(
+            ImageUploadReminder::for_turn(&runtime) == ImageUploadReminder::AwaitingImage,
+            expected
+        );
+    }
+}
+
+#[test]
+fn image_reminder_requires_a_saved_image_in_the_active_thread() {
+    let root = "11111111-1111-4111-8111-111111111111";
+    let child = "22222222-2222-4222-8222-222222222222";
+    let mut state = CodexNotificationState {
+        image_upload: ImageUploadReminder::AwaitingImage,
+        ..Default::default()
+    };
+    for (thread, status, path) in [
+        (child, "completed", Some("/tmp/subagent.png")),
+        (root, "failed", Some("/tmp/failed.png")),
+        (root, "completed", None),
+    ] {
+        let notification = ServerNotification {
+            method: "item/completed".to_owned(),
+            params: Some(json!({
+                "threadId": thread, "turnId": "turn", "completedAtMs": 123,
+                "item": {"type":"imageGeneration", "id":"image", "status":status, "savedPath":path}
+            })),
+        };
+        prepare_notification_ingest(notification, true, root, "turn", &mut state).unwrap();
+        assert!(state.image_upload == ImageUploadReminder::AwaitingImage);
+    }
+}

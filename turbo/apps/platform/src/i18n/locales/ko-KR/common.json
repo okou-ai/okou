@@ -1968,6 +1968,11 @@
       "composerPlaceholder": "메시지 추가",
       "title": "전달 대상"
     },
+    "gmailAttachment": {
+      "hint": "저장된 파일을 선택하고 채팅에서 확인한 후 보내세요.",
+      "pick": "파일 선택",
+      "title": "Gmail 첨부파일 추가"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "출석 완료",

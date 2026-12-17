@@ -17,6 +17,27 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.990.0](https://github.com/okou-ai/okou/compare/core-v8.989.0...core-v8.990.0) (2026-12-17)
+
+
+### Features
+
+* **campaign:** add campaign api endpoints and okou campaign cli ([#57310](https://github.com/okou-ai/okou/issues/57310)) ([2603e5e](https://github.com/okou-ai/okou/commit/2603e5e073534d1da823179e844ef916a3cdab08))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.64.0
+
+## [8.989.0](https://github.com/okou-ai/okou/compare/core-v8.988.1...core-v8.989.0) (2026-12-17)
+
+
+### Features
+
+* enable workflow recap by default for all workspaces ([#57315](https://github.com/okou-ai/okou/issues/57315)) ([fd59c34](https://github.com/okou-ai/okou/commit/fd59c349f346d6185bdcf46516f8bbe8f4412e0d))
+
 ## [8.988.1](https://github.com/okou-ai/okou/compare/core-v8.988.0...core-v8.988.1) (2026-12-17)
 
 

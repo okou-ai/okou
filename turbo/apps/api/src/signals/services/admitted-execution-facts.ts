@@ -28,6 +28,7 @@ export interface AdmittedExecutionFacts {
   readonly nodeAccess: boolean;
   readonly piDelegation: boolean;
   readonly okouToken: string;
+  readonly workspaceMcpOnly?: boolean;
   readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];
   readonly realAgentInPreview: boolean | undefined;

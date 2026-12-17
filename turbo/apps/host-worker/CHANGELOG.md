@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.12.91](https://github.com/okou-ai/okou/compare/host-worker-v1.12.90...host-worker-v1.12.91) (2026-12-17)
+
+
+### Bug Fixes
+
+* unify dark-mode handling for connector and static brand icons ([#57237](https://github.com/okou-ai/okou/issues/57237)) ([f241773](https://github.com/okou-ai/okou/commit/f241773dca36486ac4d28bc23d72a9cba2f860c0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.64.0
+    * @okouai/core bumped to 8.990.0
+    * @okouai/ui bumped to 1.32.0
+
+## [1.12.90](https://github.com/okou-ai/okou/compare/host-worker-v1.12.89...host-worker-v1.12.90) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.989.0
+    * @okouai/ui bumped to 1.31.16
+
 ## [1.12.89](https://github.com/okou-ai/okou/compare/host-worker-v1.12.88...host-worker-v1.12.89) (2026-12-17)
 
 
