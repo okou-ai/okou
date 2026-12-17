@@ -782,8 +782,8 @@ internal class OkouNavDisplayTest {
                     "saw ${page1Left - containerLeft}",
                 (page1Left - containerLeft) > containerWidth * 0.25f,
             )
-            // Page 0 was parallaxed left by the mid-rewind push (0 -> 2) while still mounted,
-            // so popping back to page 0 reverses smoothly from that offset toward rest.
+            // Page 0 remained mounted during the mid-rewind push (1 -> 2), so AnimatedContent's
+            // push exit parallaxed it left; popping back to page 0 reverses smoothly to rest.
             val page0Left = unclippedPageBounds("nav-page-0").left
             assertTrue(
                 "Expected mid-push parallaxed page 0 to return from left of $containerLeft, " +

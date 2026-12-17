@@ -60,7 +60,7 @@ internal class OkouNavDisplayMotionTest {
     private var hostTick by mutableIntStateOf(0)
 
     @Test
-    fun standardPushAndPopSlideFullWidthWithUnderlayParallaxAndScrimAcrossWidths() {
+    fun standardPushAndPopSlideFullWidthWithPushParallaxAndScrimAcrossWidths() {
         render()
         compose.onNodeWithTag("motion-page-0").assertIsDisplayed()
 
