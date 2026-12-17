@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard Composable side-effect, back-handler, STARTED-lifecycle, and Coil boundaries."""
+"""Guard Composable side-effect, back-handler, STARTED-lifecycle, Coil, motion, and dialog boundaries."""
 
 import os
 import re
@@ -53,6 +53,12 @@ COIL_COMPOSABLE_ALLOWED = frozenset(
     }
 )
 
+ANIMATE_CONTENT_SIZE_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouMotion.kt"),
+    }
+)
+
 RULES = (
     (
         re.compile(r"\bInteractiveLifecycleStartEffect\b"),
@@ -92,6 +98,16 @@ RULES = (
         ),
         COIL_COMPOSABLE_ALLOWED,
         "audit new Coil Compose image loaders and gate remote fetches on rememberDestinationActivated() or rememberDestinationResumed()",
+    ),
+    (
+        re.compile(r"\banimateContentSize\b"),
+        ANIMATE_CONTENT_SIZE_ALLOWED,
+        "use Modifier.okouAnimateContentSize() instead of raw animateContentSize so reduced motion is respected",
+    ),
+    (
+        re.compile(r"\b(?:AlertDialog|BasicAlertDialog)\b"),
+        frozenset(),
+        "use OkouConfirmationDialog instead of raw AlertDialog/BasicAlertDialog",
     ),
 )
 

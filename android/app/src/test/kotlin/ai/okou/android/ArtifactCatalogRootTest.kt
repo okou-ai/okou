@@ -4219,6 +4219,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             }
             compose.mainClock.advanceTimeByFrame()
             checkNotNull(websiteView())
+            compose.mainClock.advanceTimeBy(80)
 
             val loading = compose.onNodeWithTag("artifact_preview_loading")
             loading.assertDoesNotExist()
@@ -4237,23 +4238,23 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             val pixels = preview.captureToImage().toPixelMap()
             assertEquals(theme.surface, pixels[centerX, centerY])
 
-            compose.mainClock.advanceTimeBy(280)
+            compose.mainClock.advanceTimeBy(200)
             loading.assertIsDisplayed()
+            val settledFrame =
+                compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+            val settledViewport = preview.getUnclippedBoundsInRoot()
             val skeletonBounds = loading.getUnclippedBoundsInRoot()
             val (skeletonX, skeletonY) =
                 with(compose.density) {
-                    ((skeletonBounds.left + skeletonBounds.right) / 2 - viewport.left)
+                    ((skeletonBounds.left + skeletonBounds.right) / 2 - settledViewport.left)
                         .roundToPx() to
-                        ((skeletonBounds.top + skeletonBounds.bottom) / 2 - viewport.top)
+                        ((skeletonBounds.top + skeletonBounds.bottom) / 2 - settledViewport.top)
                             .roundToPx()
                 }
             assertEquals(
                 theme.surfaceContainerHigh,
                 preview.captureToImage().toPixelMap()[skeletonX, skeletonY],
             )
-            val settledFrame =
-                compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
-            val settledViewport = preview.getUnclippedBoundsInRoot()
             assertEquals(frame.width, settledFrame.width)
             assertEquals(frame.height, settledFrame.height)
             assertEquals(frame.left - viewport.left, settledFrame.left - settledViewport.left)

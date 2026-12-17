@@ -9,6 +9,7 @@ import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
@@ -22,7 +23,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -179,9 +179,10 @@ internal fun Modifier.voiceEditorMotion(
 ): Modifier {
     if (input == null || panel == null || rememberReducedMotion()) return this
     val size =
-        if (panel.currentState.converting || panel.targetState.converting)
-            animateContentSize(OkouMotion.ContentSize, alignment = Alignment.BottomStart)
-        else this
+        okouAnimateContentSize(
+            alignment = Alignment.BottomStart,
+            enabled = panel.currentState.converting || panel.targetState.converting,
+        )
     return size.contentFade(input.insertions, resetKey = input)
 }
 

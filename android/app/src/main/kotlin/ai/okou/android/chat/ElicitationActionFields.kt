@@ -1,13 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormFieldSupport
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.okouFormInputStyle
-import ai.okou.android.rememberReducedMotion
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -60,12 +58,10 @@ internal fun ElicitationActionField(
         kind is ElicitationFieldKind.SingleChoice && kind.options.size > ElicitationRadioLimit
     val inlineSupport = text == null && !outlinedChoice
     val inlineIssue = issueText.takeIf { inlineSupport }
-    val reducedMotion = rememberReducedMotion()
-    val supportMotion =
-        if (inlineSupport && !reducedMotion) Modifier.animateContentSize(OkouMotion.ContentSize)
-        else Modifier
     Column(
-        modifier.then(supportMotion).semantics { inlineIssue?.let { error(it) } },
+        modifier.okouAnimateContentSize(enabled = inlineSupport).semantics {
+            inlineIssue?.let { error(it) }
+        },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (kind) {

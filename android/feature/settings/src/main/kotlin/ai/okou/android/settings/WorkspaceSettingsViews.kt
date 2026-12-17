@@ -9,7 +9,6 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
-import ai.okou.android.OkouMotion
 import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -24,6 +23,7 @@ import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
@@ -37,7 +37,6 @@ import ai.okou.android.updateFocusOutline
 import android.icu.util.Calendar
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -764,7 +763,7 @@ private fun ModelAccountRow(
 
     Column(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
-            .animateContentSize(OkouMotion.ContentSize),
+            .okouAnimateContentSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (account.needsReconnect) {

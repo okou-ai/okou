@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import android.app.Dialog
 import android.graphics.Insets
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -23,6 +24,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +66,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -86,6 +89,85 @@ import org.robolectric.shadows.ShadowDialog
 @Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h820dp")
 class SettingsModalLayoutTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun withManualClock(block: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        try {
+            block()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun withNonTouchMode(block: () -> Unit) {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            block()
+        } finally {
+            input.resetInTouchMode()
+        }
+    }
+
+    private fun drawFrames(count: Int) {
+        repeat(count) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+    }
+
+    private fun verticalScrollOffset(): Float =
+        compose
+            .onNode(hasScrollAction())
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+            .value()
+
+    private fun textBounds(text: String): DpRect =
+        compose.onNodeWithText(text).assertIsDisplayed().getUnclippedBoundsInRoot()
+
+    private fun tapOutside(window: Window) {
+        compose.runOnIdle {
+            val decor = window.decorView
+            val downTime = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(downTime, downTime, action, 1f, decor.height / 2f, 0)
+                try {
+                    decor.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+        }
+    }
+
+    private fun dispatchEscape(dialog: Dialog = ShadowDialog.getLatestDialog()) {
+        compose.runOnIdle {
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+        }
+    }
+
+    private fun dispatchSystemBack(dialog: Dialog = ShadowDialog.getLatestDialog()) {
+        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+    }
+
+    @Composable
+    private fun TrackPageLifecycle(
+        page: Boolean,
+        mounted: MutableSet<Boolean>,
+        interactivePages: MutableSet<Boolean>,
+    ) {
+        val interactive = LocalDestinationInteractive.current
+        DisposableEffect(page) {
+            mounted += page
+            onDispose { mounted -= page }
+        }
+        DisposableEffect(page, interactive) {
+            if (interactive) interactivePages += page
+            onDispose { if (interactive) interactivePages -= page }
+        }
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h400dp")
@@ -156,31 +238,20 @@ class SettingsModalLayoutTest {
             window.decorView.height.also { assertTrue(it > 0) }
         }
 
-        compose.mainClock.autoAdvance = false
-        compose.runOnIdle { loaded.value = true }
-        repeat(6) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.runOnIdle {
-                assertEquals(MATCH_PARENT, window.attributes.height)
-                assertEquals(windowHeight, window.decorView.height)
-            }
-        }
-        compose.mainClock.autoAdvance = true
-        assertTrue(panelHeight() > loadingHeight)
-        compose.onNodeWithText("Item 30").performScrollTo().assertIsDisplayed()
-
-        compose.runOnIdle {
-            val decor = window.decorView
-            val downTime = SystemClock.uptimeMillis()
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event = MotionEvent.obtain(downTime, downTime, action, 1f, decor.height / 2f, 0)
-                try {
-                    decor.dispatchTouchEvent(event)
-                } finally {
-                    event.recycle()
+        withManualClock {
+            compose.runOnIdle { loaded.value = true }
+            repeat(6) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.runOnIdle {
+                    assertEquals(MATCH_PARENT, window.attributes.height)
+                    assertEquals(windowHeight, window.decorView.height)
                 }
             }
         }
+        assertTrue(panelHeight() > loadingHeight)
+        compose.onNodeWithText("Item 30").performScrollTo().assertIsDisplayed()
+
+        tapOutside(window)
         panel.assertDoesNotExist()
     }
 
@@ -228,15 +299,7 @@ class SettingsModalLayoutTest {
         val previewLeft = preview.getUnclippedBoundsInRoot().left
         val previewHeight = sheetHeight()
 
-        compose.mainClock.autoAdvance = false
-        try {
-            fun drawFrames(count: Int) {
-                repeat(count) {
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-            }
-
+        withManualClock {
             fun show(page: String) {
                 compose.runOnIdle { step.value = page }
                 drawFrames(3)
@@ -294,8 +357,6 @@ class SettingsModalLayoutTest {
             show("Link")
             assertEquals(headingEnd(), linkHeading.getUnclippedBoundsInRoot().right)
             assertEquals(linkBounds.left, link.getUnclippedBoundsInRoot().left)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -318,15 +379,7 @@ class SettingsModalLayoutTest {
                         modifier = Modifier.testTag("options-sheet"),
                         onBack = if (showingDetail) ({ detail.value = false }) else null,
                     ) { entryDetail ->
-                        val interactive = LocalDestinationInteractive.current
-                        DisposableEffect(entryDetail) {
-                            mounted += entryDetail
-                            onDispose { mounted -= entryDetail }
-                        }
-                        DisposableEffect(entryDetail, interactive) {
-                            if (interactive) interactivePages += entryDetail
-                            onDispose { if (interactive) interactivePages -= entryDetail }
-                        }
+                        TrackPageLifecycle(entryDetail, mounted, interactivePages)
                         if (entryDetail) {
                             Text("Detail body", Modifier.height(72.dp))
                         } else {
@@ -355,15 +408,7 @@ class SettingsModalLayoutTest {
         assertEquals(optionsBounds.left + 16.dp, titleBounds.left)
         val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
 
-        fun drawFrames(count: Int) {
-            repeat(count) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-            }
-        }
-
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             open.performClick()
             drawFrames(3)
             compose.runOnIdle {
@@ -412,43 +457,38 @@ class SettingsModalLayoutTest {
             assertEquals(detailBounds, sheet.getUnclippedBoundsInRoot())
             assertEquals(detailTitleStart, details.getUnclippedBoundsInRoot().left)
             back.assertExists()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
-    fun pagedSheetKeepsBackPositionAndKeyboardFocusWhileTitleMoves() {
+    fun pagedSheetKeepsBackPositionAndKeyboardFocusWhileTitleMoves() = withNonTouchMode {
         val detail = mutableStateOf(false)
         val backFocus = FocusRequester()
-        val input = InstrumentationRegistry.getInstrumentation()
-        input.setInTouchMode(false)
-        try {
-            compose.setContent {
-                val showingDetail = detail.value
-                OkouTheme(false) {
-                    SettingsSheet(
-                        page = showingDetail,
-                        pageDepth = { if (it) 2 else 1 },
-                        title = if (showingDetail) "Accounts" else "Connectors",
-                        onDismiss = {},
-                        showBack = true,
-                        onBack = if (showingDetail) ({ detail.value = false }) else null,
-                        backFocus = backFocus,
-                    ) {
-                        TextButton(onClick = { detail.value = true }) { Text("Open accounts") }
-                    }
+        compose.setContent {
+            val showingDetail = detail.value
+            OkouTheme(false) {
+                SettingsSheet(
+                    page = showingDetail,
+                    pageDepth = { if (it) 2 else 1 },
+                    title = if (showingDetail) "Accounts" else "Connectors",
+                    onDismiss = {},
+                    showBack = true,
+                    onBack = if (showingDetail) ({ detail.value = false }) else null,
+                    backFocus = backFocus,
+                ) {
+                    TextButton(onClick = { detail.value = true }) { Text("Open accounts") }
                 }
             }
-            val back = compose.onNodeWithContentDescription("Back")
-            val overviewTitle = compose.onNodeWithText("Connectors")
-            val detailTitle = compose.onNodeWithText("Accounts")
-            val backBounds = back.getUnclippedBoundsInRoot()
-            val titleStart = overviewTitle.getUnclippedBoundsInRoot().left
-            compose.runOnIdle { backFocus.requestFocus() }
-            back.assertIsFocused()
+        }
+        val back = compose.onNodeWithContentDescription("Back")
+        val overviewTitle = compose.onNodeWithText("Connectors")
+        val detailTitle = compose.onNodeWithText("Accounts")
+        val backBounds = back.getUnclippedBoundsInRoot()
+        val titleStart = overviewTitle.getUnclippedBoundsInRoot().left
+        compose.runOnIdle { backFocus.requestFocus() }
+        back.assertIsFocused()
 
-            compose.mainClock.autoAdvance = false
+        withManualClock {
             compose.onNodeWithText("Open accounts").performClick()
             repeat(5) { compose.mainClock.advanceTimeByFrame() }
             overviewTitle.assertDoesNotExist()
@@ -461,9 +501,6 @@ class SettingsModalLayoutTest {
             back.assertIsFocused()
             assertEquals(backBounds, back.getUnclippedBoundsInRoot())
             assertEquals(titleStart, detailTitle.getUnclippedBoundsInRoot().left)
-        } finally {
-            compose.mainClock.autoAdvance = true
-            input.setInTouchMode(true)
         }
     }
 
@@ -511,143 +548,108 @@ class SettingsModalLayoutTest {
         }
 
         val open = compose.onNodeWithText("Open accounts")
-        val notice = compose.onNodeWithText(message).assertIsDisplayed()
+        compose.onNodeWithText(message).assertIsDisplayed()
         open.performScrollTo().assertIsDisplayed()
         val previousOffset = compose.runOnIdle { overviewScroll.value }
         assertTrue(previousOffset > 0)
-        open.performClick()
-        compose.onNodeWithText("Account").assertIsDisplayed()
-        notice.assertDoesNotExist()
-        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
-        compose.onNodeWithContentDescription("Back").performClick()
-        notice.assertIsDisplayed()
-        open.assertIsDisplayed()
-        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
 
+        fun assertRoundTripKeepsScroll(activeNotice: String) {
+            val noticeNode = compose.onNodeWithText(activeNotice).assertIsDisplayed()
+            open.performClick()
+            compose.onNodeWithText("Account").assertIsDisplayed()
+            noticeNode.assertDoesNotExist()
+            compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+            compose.onNodeWithContentDescription("Back").performClick()
+            noticeNode.assertIsDisplayed()
+            open.assertIsDisplayed()
+            compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+        }
+
+        assertRoundTripKeepsScroll(message)
         compose.runOnIdle {
             snackbar.currentSnackbarData?.dismiss()
             scope.launch {
                 snackbar.showSnackbar(replacement, duration = SnackbarDuration.Indefinite)
             }
         }
-        val secondNotice = compose.onNodeWithText(replacement).assertIsDisplayed()
-        open.performClick()
-        compose.onNodeWithText("Account").assertIsDisplayed()
-        secondNotice.assertDoesNotExist()
-        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
-        compose.onNodeWithContentDescription("Back").performClick()
-        secondNotice.assertIsDisplayed()
-        open.assertIsDisplayed()
-        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+        assertRoundTripKeepsScroll(replacement)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
-    fun interruptedSubpageReturnKeepsScrollAndChoiceFocusInShortWindow() {
-        val input = InstrumentationRegistry.getInstrumentation()
-        input.setInTouchMode(false)
-        try {
-            val showingModel = mutableStateOf(false)
-            val optionsScroll = ScrollState(0)
-            val choices = (1..20).map { "Model $it" }
-            val mounted = mutableSetOf<Boolean>()
-            val interactivePages = mutableSetOf<Boolean>()
-            compose.setContent {
-                val model = showingModel.value
-                OkouTheme(false) {
-                    SettingsSheet(
-                        page = model,
-                        pageDepth = { if (it) 1 else 0 },
-                        title = if (model) "Model" else "Options",
-                        onDismiss = {},
-                        onBack = if (model) ({ showingModel.value = false }) else null,
-                        pageRetainedScroll = { entry -> optionsScroll.takeUnless { entry } },
-                    ) { entryModel ->
-                        val interactive = LocalDestinationInteractive.current
-                        DisposableEffect(entryModel) {
-                            mounted += entryModel
-                            onDispose { mounted -= entryModel }
-                        }
-                        DisposableEffect(entryModel, interactive) {
-                            if (interactive) interactivePages += entryModel
-                            onDispose { if (interactive) interactivePages -= entryModel }
-                        }
-                        if (entryModel) {
-                            val focusedKey = remember { mutableStateOf<String?>(null) }
-                            SettingsChoiceFocus(
-                                focusedKey = focusedKey,
-                                initialKey = choices[16],
-                                isAvailable = { it in choices },
-                            ) { position ->
-                                Column(Modifier.fillMaxWidth()) {
-                                    for (choice in choices) {
-                                        SettingsRadioRow(
-                                            title = choice,
-                                            selected = choice == choices[16],
-                                            enabled = true,
-                                            supportingText = null,
-                                            modifier = position(choice),
-                                            onClick = {},
-                                        )
-                                    }
+    fun interruptedSubpageReturnKeepsScrollAndChoiceFocusInShortWindow() = withNonTouchMode {
+        val showingModel = mutableStateOf(false)
+        val optionsScroll = ScrollState(0)
+        val choices = (1..20).map { "Model $it" }
+        val mounted = mutableSetOf<Boolean>()
+        val interactivePages = mutableSetOf<Boolean>()
+        compose.setContent {
+            val model = showingModel.value
+            OkouTheme(false) {
+                SettingsSheet(
+                    page = model,
+                    pageDepth = { if (it) 1 else 0 },
+                    title = if (model) "Model" else "Options",
+                    onDismiss = {},
+                    onBack = if (model) ({ showingModel.value = false }) else null,
+                    pageRetainedScroll = { entry -> optionsScroll.takeUnless { entry } },
+                ) { entryModel ->
+                    TrackPageLifecycle(entryModel, mounted, interactivePages)
+                    if (entryModel) {
+                        val focusedKey = remember { mutableStateOf<String?>(null) }
+                        SettingsChoiceFocus(
+                            focusedKey = focusedKey,
+                            initialKey = choices[16],
+                            isAvailable = { it in choices },
+                        ) { position ->
+                            Column(Modifier.fillMaxWidth()) {
+                                for (choice in choices) {
+                                    SettingsRadioRow(
+                                        title = choice,
+                                        selected = choice == choices[16],
+                                        enabled = true,
+                                        supportingText = null,
+                                        modifier = position(choice),
+                                        onClick = {},
+                                    )
                                 }
                             }
-                        } else {
-                            TextButton(
-                                onClick = { showingModel.value = true },
-                                modifier = Modifier.height(56.dp),
-                            ) {
-                                Text("Open model")
-                            }
+                        }
+                    } else {
+                        TextButton(
+                            onClick = { showingModel.value = true },
+                            modifier = Modifier.height(56.dp),
+                        ) {
+                            Text("Open model")
                         }
                     }
                 }
             }
+        }
 
-            fun drawFrames(count: Int) {
-                repeat(count) {
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
+        compose.onNodeWithText("Open model").performClick()
+        val focusedChoice = compose.onNodeWithText(choices[16])
+        compose.onNodeWithText(choices.last()).performScrollTo().assertIsDisplayed()
+        focusedChoice.assertIsDisplayed().assertIsFocused()
+        assertTrue(verticalScrollOffset() > 0f)
+
+        withManualClock {
+            compose.onNodeWithContentDescription("Back").performClick()
+            drawFrames(2)
+            compose.runOnIdle {
+                assertEquals(setOf(false), interactivePages)
+                assertEquals(setOf(false, true), mounted)
             }
-
             compose.onNodeWithText("Open model").performClick()
-            val focusedChoice = compose.onNodeWithText(choices[16])
-            compose.onNodeWithText(choices.last()).performScrollTo().assertIsDisplayed()
+            drawFrames(1)
+            compose.mainClock.advanceTimeBy(256)
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(setOf(true), interactivePages)
+                assertEquals(setOf(true), mounted)
+            }
+            assertTrue(verticalScrollOffset() > 0f)
             focusedChoice.assertIsDisplayed().assertIsFocused()
-            val scrollRange = {
-                compose
-                    .onNode(hasScrollAction())
-                    .fetchSemanticsNode()
-                    .config[SemanticsProperties.VerticalScrollAxisRange]
-                    .value()
-            }
-            val scrolledOffset = scrollRange()
-            assertTrue(scrolledOffset > 0f)
-
-            compose.mainClock.autoAdvance = false
-            try {
-                compose.onNodeWithContentDescription("Back").performClick()
-                drawFrames(2)
-                compose.runOnIdle {
-                    assertEquals(setOf(false), interactivePages)
-                    assertEquals(setOf(false, true), mounted)
-                }
-                compose.onNodeWithText("Open model").performClick()
-                drawFrames(1)
-                compose.mainClock.advanceTimeBy(256)
-                compose.waitForIdle()
-                compose.runOnIdle {
-                    assertEquals(setOf(true), interactivePages)
-                    assertEquals(setOf(true), mounted)
-                }
-                assertTrue(scrollRange() > 0f)
-                focusedChoice.assertIsDisplayed().assertIsFocused()
-            } finally {
-                compose.mainClock.autoAdvance = true
-            }
-        } finally {
-            input.resetInTouchMode()
         }
     }
 
@@ -672,15 +674,7 @@ class SettingsModalLayoutTest {
                     pinActions = true,
                     pageRetainedScroll = { entry -> overviewScroll.takeUnless { entry } },
                 ) { entryDetail ->
-                    val interactive = LocalDestinationInteractive.current
-                    DisposableEffect(entryDetail) {
-                        mounted += entryDetail
-                        onDispose { mounted -= entryDetail }
-                    }
-                    DisposableEffect(entryDetail, interactive) {
-                        if (interactive) interactivePages += entryDetail
-                        onDispose { if (interactive) interactivePages -= entryDetail }
-                    }
+                    TrackPageLifecycle(entryDetail, mounted, interactivePages)
                     if (entryDetail) {
                         Text("Account", Modifier.height(48.dp))
                     } else {
@@ -695,13 +689,6 @@ class SettingsModalLayoutTest {
             }
         }
 
-        fun drawFrames(count: Int) {
-            repeat(count) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-            }
-        }
-
         val open = compose.onNodeWithText("Open accounts")
         val manage = compose.onNodeWithText("Manage")
         manage.performScrollTo().assertIsDisplayed()
@@ -709,8 +696,7 @@ class SettingsModalLayoutTest {
         val previousOffset = compose.runOnIdle { overviewScroll.value }
         assertTrue(previousOffset > 0)
 
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             open.performClick()
             drawFrames(3)
             compose.runOnIdle {
@@ -743,8 +729,6 @@ class SettingsModalLayoutTest {
                 assertEquals(previousOffset, overviewScroll.value)
             }
             open.assertIsDisplayed()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         manage.performScrollTo().assertIsDisplayed()
     }
@@ -765,40 +749,36 @@ class SettingsModalLayoutTest {
             }
         }
 
-        val scrollOffset = {
-            compose
-                .onNode(hasScrollAction())
-                .fetchSemanticsNode()
-                .config[SemanticsProperties.VerticalScrollAxisRange]
-                .value()
-        }
         compose.onNodeWithText("Row 20").performScrollTo().assertIsDisplayed()
-        val previousOffset = scrollOffset()
+        val previousOffset = verticalScrollOffset()
         assertTrue(previousOffset > 0f)
 
-        compose.runOnIdle {
-            val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
-            val keyboardHeight = decor.height - with(compose.density) { 112.dp.roundToPx() }
-            val ime = WindowInsets.Type.ime()
-            decor.dispatchApplyWindowInsets(
-                WindowInsets.Builder()
-                    .setInsets(ime, Insets.of(0, 0, 0, keyboardHeight))
-                    .setVisible(ime, true)
-                    .build(),
-            )
+        fun dispatchIme(visible: Boolean) {
+            compose.runOnIdle {
+                val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+                val ime = WindowInsets.Type.ime()
+                val insets =
+                    if (visible) {
+                        Insets.of(
+                            0,
+                            0,
+                            0,
+                            decor.height - with(compose.density) { 112.dp.roundToPx() },
+                        )
+                    } else {
+                        Insets.NONE
+                    }
+                decor.dispatchApplyWindowInsets(
+                    WindowInsets.Builder().setInsets(ime, insets).setVisible(ime, visible).build(),
+                )
+            }
+            compose.waitForIdle()
         }
-        compose.waitForIdle()
-        assertEquals(previousOffset, scrollOffset())
 
-        compose.runOnIdle {
-            val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
-            val ime = WindowInsets.Type.ime()
-            decor.dispatchApplyWindowInsets(
-                WindowInsets.Builder().setInsets(ime, Insets.NONE).setVisible(ime, false).build(),
-            )
-        }
-        compose.waitForIdle()
-        assertEquals(previousOffset, scrollOffset())
+        dispatchIme(visible = true)
+        assertEquals(previousOffset, verticalScrollOffset())
+        dispatchIme(visible = false)
+        assertEquals(previousOffset, verticalScrollOffset())
     }
 
     @Test
@@ -914,15 +894,10 @@ class SettingsModalLayoutTest {
             }
         }
 
-        val titleBounds =
-            compose
-                .onNodeWithText("Why isn’t this helpful?")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
+        val titleBounds = textBounds("Why isn’t this helpful?")
         val progressBounds =
             compose.onNodeWithTag("sheet-progress").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val firstRowBounds =
-            compose.onNodeWithText("Reason 1").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val firstRowBounds = textBounds("Reason 1")
         compose.runOnIdle { assertEquals(1, bodyCompositions) }
         assertTrue(
             "Progress $progressBounds overlaps title $titleBounds or body $firstRowBounds",
@@ -932,56 +907,45 @@ class SettingsModalLayoutTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h550dp")
-    fun addingFeedbackKeepsTheKeyboardReaderAndPinnedActionInPlace() {
-        val input = InstrumentationRegistry.getInstrumentation()
-        input.setInTouchMode(false)
-        try {
-            val showFeedback = mutableStateOf(false)
-            val snackbar = SnackbarHostState()
-            lateinit var scope: CoroutineScope
-            compose.setContent {
-                scope = rememberCoroutineScope()
-                OkouTheme(false) {
-                    SettingsSheet(
-                        title = "Release notes",
-                        onDismiss = {},
-                        actions = { TextButton(onClick = {}) { Text("Done reading") } },
-                        pinActions = true,
-                        keyboardReadingBody = true,
-                        feedback =
-                            if (showFeedback.value)
-                                SettingsSheetFeedback(snackbar, manageTimeout = false)
-                            else null,
-                    ) {
-                        repeat(24) { Text("Change ${it + 1}", Modifier.height(40.dp)) }
-                    }
+    fun addingFeedbackKeepsTheKeyboardReaderAndPinnedActionInPlace() = withNonTouchMode {
+        val showFeedback = mutableStateOf(false)
+        val snackbar = SnackbarHostState()
+        lateinit var scope: CoroutineScope
+        compose.setContent {
+            scope = rememberCoroutineScope()
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = "Release notes",
+                    onDismiss = {},
+                    actions = { TextButton(onClick = {}) { Text("Done reading") } },
+                    pinActions = true,
+                    keyboardReadingBody = true,
+                    feedback =
+                        if (showFeedback.value)
+                            SettingsSheetFeedback(snackbar, manageTimeout = false)
+                        else null,
+                ) {
+                    repeat(24) { Text("Change ${it + 1}", Modifier.height(40.dp)) }
                 }
             }
-            val reader = compose.onNode(hasScrollAction())
-            reader.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            val scroll =
-                reader.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-            reader.performKeyInput { pressKey(Key.PageDown) }
-            compose.waitUntil(5_000) { scroll.value() > 0f }
-            val offset = scroll.value()
-            val footer = compose.onNodeWithText("Done reading")
-            val footerBounds = footer.assertIsDisplayed().getUnclippedBoundsInRoot()
-            compose.runOnIdle {
-                showFeedback.value = true
-                scope.launch {
-                    snackbar.showSnackbar(
-                        "Couldn’t refresh.",
-                        duration = SnackbarDuration.Indefinite,
-                    )
-                }
-            }
-            compose.onNodeWithText("Couldn’t refresh.").assertIsDisplayed()
-            reader.assertIsFocused()
-            assertEquals(offset, scroll.value())
-            assertEquals(footerBounds, footer.assertIsDisplayed().getUnclippedBoundsInRoot())
-        } finally {
-            input.resetInTouchMode()
         }
+        val reader = compose.onNode(hasScrollAction())
+        reader.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val scroll = reader.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        reader.performKeyInput { pressKey(Key.PageDown) }
+        compose.waitUntil(5_000) { scroll.value() > 0f }
+        val offset = scroll.value()
+        val footerBounds = textBounds("Done reading")
+        compose.runOnIdle {
+            showFeedback.value = true
+            scope.launch {
+                snackbar.showSnackbar("Couldn’t refresh.", duration = SnackbarDuration.Indefinite)
+            }
+        }
+        compose.onNodeWithText("Couldn’t refresh.").assertIsDisplayed()
+        reader.assertIsFocused()
+        assertEquals(offset, scroll.value())
+        assertEquals(footerBounds, textBounds("Done reading"))
     }
 
     @Test
@@ -1009,11 +973,7 @@ class SettingsModalLayoutTest {
 
         val title = compose.onNodeWithText("Model").assertIsDisplayed()
         compose.runOnIdle { triggerNotice() }
-        val noticeBounds =
-            compose
-                .onNodeWithText("Could not load options.")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
+        val noticeBounds = textBounds("Could not load options.")
         val titleBounds = title.assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(
             "Feedback $noticeBounds overlaps header $titleBounds or has zero height",
@@ -1051,18 +1011,9 @@ class SettingsModalLayoutTest {
 
         compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
         compose.runOnIdle { open.value = true }
-        val firstBounds =
-            compose
-                .onNodeWithText("Add photos or files")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        val secondBounds =
-            compose.onNodeWithText("Workflows").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val noticeBounds =
-            compose
-                .onNodeWithText("Could not send message.")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
+        val firstBounds = textBounds("Add photos or files")
+        val secondBounds = textBounds("Workflows")
+        val noticeBounds = textBounds("Could not send message.")
         assertTrue(
             "Feedback $noticeBounds covers short options ($firstBounds, $secondBounds)",
             firstBounds.bottom <= secondBounds.top && secondBounds.bottom <= noticeBounds.top,
@@ -1108,15 +1059,9 @@ class SettingsModalLayoutTest {
         compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
         compose.runOnIdle { open.value = true }
         compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
-        val firstBounds =
-            compose.onNodeWithText("Standard").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val secondBounds =
-            compose.onNodeWithText("Vivid").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val noticeBounds =
-            compose
-                .onNodeWithText("Could not save image model.")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
+        val firstBounds = textBounds("Standard")
+        val secondBounds = textBounds("Vivid")
+        val noticeBounds = textBounds("Could not save image model.")
         assertTrue(
             "Feedback $noticeBounds covers choice rows ($firstBounds, $secondBounds)",
             firstBounds.bottom <= secondBounds.top && secondBounds.bottom <= noticeBounds.top,
@@ -1148,9 +1093,7 @@ class SettingsModalLayoutTest {
                     feedback =
                         snackbar
                             .takeUnless { showingConnectors.value }
-                            ?.let {
-                                SettingsSheetFeedback(it, manageTimeout = false)
-                            },
+                            ?.let { SettingsSheetFeedback(it, manageTimeout = false) },
                 ) {
                     if (showingConnectors.value) {
                         Text("Google Calendar", Modifier.height(72.dp))
@@ -1171,13 +1114,8 @@ class SettingsModalLayoutTest {
         compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
         compose.runOnIdle { showingConnectors.value = false }
 
-        val lastOptionBounds =
-            compose.onNodeWithText("Connectors").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val noticeBounds =
-            compose
-                .onNodeWithText("Could not send message.")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
+        val lastOptionBounds = textBounds("Connectors")
+        val noticeBounds = textBounds("Could not send message.")
         assertTrue(
             "Feedback $noticeBounds covers restored options ($lastOptionBounds)",
             lastOptionBounds.bottom <= noticeBounds.top,
@@ -1221,9 +1159,7 @@ class SettingsModalLayoutTest {
 
         val initialDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
         compose.onNodeWithText("Subpage").assertIsDisplayed()
-        compose.runOnIdle {
-            (initialDialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-        }
+        dispatchSystemBack(initialDialog)
         compose.onNodeWithText("Parent").assertIsDisplayed()
         assertEquals(1, backCalls)
         assertEquals(0, dismissCalls)
@@ -1232,18 +1168,7 @@ class SettingsModalLayoutTest {
         // Re-enter subpage and verify outside tap invokes onDismiss rather than onBack.
         compose.runOnIdle { subpage.value = true }
         compose.onNodeWithText("Subpage").assertIsDisplayed()
-        compose.runOnIdle {
-            val decor = window.decorView
-            val downTime = SystemClock.uptimeMillis()
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event = MotionEvent.obtain(downTime, downTime, action, 1f, decor.height / 2f, 0)
-                try {
-                    decor.dispatchTouchEvent(event)
-                } finally {
-                    event.recycle()
-                }
-            }
-        }
+        tapOutside(window)
         compose.onNodeWithTag("modal-content").assertDoesNotExist()
         assertEquals(1, backCalls)
         assertEquals(1, dismissCalls)
@@ -1254,13 +1179,7 @@ class SettingsModalLayoutTest {
             open.value = true
         }
         compose.onNodeWithText("Subpage").assertIsDisplayed()
-        compose.runOnIdle {
-            val dialog = ShadowDialog.getLatestDialog()
-            val down = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE)
-            val up = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)
-            dialog.dispatchKeyEvent(down)
-            dialog.dispatchKeyEvent(up)
-        }
+        dispatchEscape()
         compose.onNodeWithTag("modal-content").assertDoesNotExist()
         assertEquals(1, backCalls)
         assertEquals(2, dismissCalls)
@@ -1301,14 +1220,14 @@ class SettingsModalLayoutTest {
 
         val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
         compose.onNodeWithText("Subpage").assertIsDisplayed()
-        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        dispatchSystemBack(dialog)
         compose.onNodeWithText("Parent").assertIsDisplayed()
         assertEquals(1, backCalls)
         assertEquals(0, dismissCalls)
         compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
 
         // System Back on the root page dismisses the full-screen modal.
-        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        dispatchSystemBack(dialog)
         compose.onNodeWithTag("modal-content").assertDoesNotExist()
         assertEquals(1, backCalls)
         assertEquals(1, dismissCalls)
@@ -1426,11 +1345,7 @@ class SettingsModalLayoutTest {
         }
         target.assertIsDisplayed().performSemanticsAction(SemanticsActions.RequestFocus)
         target.assertIsFocused()
-        compose.runOnIdle {
-            val dialog = ShadowDialog.getLatestDialog()
-            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
-            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
-        }
+        dispatchEscape()
         target.assertDoesNotExist()
         assertEquals(3, confirmCalls)
         assertEquals(0, backCalls)

@@ -9,7 +9,6 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
-import ai.okou.android.OkouMotion
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsMenuTrigger
@@ -20,13 +19,12 @@ import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.isShortWindowHeight
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.workspaceSegmentedListItemColors
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -636,11 +634,8 @@ private fun ConnectorPermissionFooter(
             ConnectorPermissionSave.CatalogChanged -> R.string.connector_permissions_catalog_changed
             else -> null
         }
-    val statusMotion =
-        if (rememberReducedMotion()) Modifier
-        else Modifier.animateContentSize(OkouMotion.ContentSize)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Box(Modifier.fillMaxWidth().then(statusMotion)) {
+        Box(Modifier.fillMaxWidth().okouAnimateContentSize()) {
             if (error != null) {
                 Text(
                     stringResource(error),

@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -138,9 +137,7 @@ fun RenameTextField(
                     message,
                     if (hasError) colors.error else colors.onSurfaceVariant,
                     Modifier.fillMaxWidth()
-                        .animateContentSize(
-                            OkouMotion.ContentSize,
-                        )
+                        .okouAnimateContentSize()
                         .heightIn(min = supportingLineHeight),
                 )
             },
