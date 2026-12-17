@@ -43,19 +43,21 @@ export function ComputerVersion({
   const { version, product, supportsRemoteUpdate } = software;
   const latest = releases.state === "hasData" ? releases.data[product] : null;
   const label = `v${version}`;
+  // The directory reloads when the updated computer re-registers, so a
+  // current version ends the wait before the update command does.
+  if (device.sharedWithMe || !latest || !hasComputerUpdate(version, latest)) {
+    return (
+      <span className="max-w-full truncate text-xs text-muted-foreground">
+        {label}
+      </span>
+    );
+  }
   if (request.state === "loading") {
     return (
       <span role="status" className="text-xs text-muted-foreground">
         {t(($) => {
           return $.remoteDevices.updating;
         })}
-      </span>
-    );
-  }
-  if (device.sharedWithMe || !latest || !hasComputerUpdate(version, latest)) {
-    return (
-      <span className="max-w-full truncate text-xs text-muted-foreground">
-        {label}
       </span>
     );
   }

@@ -1,15 +1,14 @@
 import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { command, computed } from "ccstate";
+import { delay } from "signal-timers";
 import { accept } from "../lib/accept.ts";
 import { pageVersion$ } from "./page-signal.ts";
-import { now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
 import {
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "./remote-devices.ts";
-import { waitLoopUntil } from "./utils.ts";
 
 export const computerReleases$ = computed(async (get) => {
   get(pageVersion$);
@@ -45,30 +44,20 @@ export const updateComputer$ = command(
       set(invalidateRemoteDeviceDirectory$);
       return false;
     }
-    // The updated app re-registers with its new version, which proves it
-    // restarted; presence is not needed. Registration notifications refresh
-    // the directory, and the deadline refreshes once in case one was missed.
-    const deadline = now() + 180_000;
-    let verified = false;
-    await waitLoopUntil(
-      async () => {
-        const expired = now() >= deadline;
-        if (expired) {
-          set(invalidateRemoteDeviceDirectory$);
-        }
-        const device = (await get(remoteDeviceDirectory$)).find((item) => {
-          return item.id === deviceId;
-        });
-        signal.throwIfAborted();
-        const version = device?.software?.version;
-        verified =
-          version !== undefined &&
-          (version === latest || hasComputerUpdate(latest, version));
-        return verified || expired;
-      },
-      2000,
-      signal,
+    // The updated app re-registers with its new version. That registration's
+    // Ably notification reloads the directory, so the row shows the new
+    // version as soon as the computer reconnects. Reload once at the deadline
+    // in case the notification was missed.
+    await delay(180_000, { signal });
+    set(invalidateRemoteDeviceDirectory$);
+    const devices = await get(remoteDeviceDirectory$);
+    signal.throwIfAborted();
+    const version = devices.find((item) => {
+      return item.id === deviceId;
+    })?.software?.version;
+    return (
+      version !== undefined &&
+      (version === latest || hasComputerUpdate(latest, version))
     );
-    return verified;
   },
 );
