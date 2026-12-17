@@ -44,8 +44,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidatePlacement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -193,12 +200,79 @@ private class OkouNavLayerState<T : Any>(
         sceneZIndices[settledKey] = settledZ
     }
 
+    fun clearPreviewState() {
+        previewSceneKey = null
+        previewTargetSceneKey = null
+        previewCommitted = false
+        previewCancelled = false
+        previewFadeOnly = false
+        previewDurationMillis = OkouMotion.Medium1
+    }
+
     fun predictiveSlideSign(): Int =
         when (swipeEdge) {
             NavigationEvent.EDGE_LEFT -> 1
             NavigationEvent.EDGE_RIGHT -> -1
             else -> if (layoutDirection == LayoutDirection.Rtl) -1 else 1
         }
+}
+
+private fun Modifier.predictiveSlideOffset(
+    progress: State<Float>?,
+    layerState: OkouNavLayerState<*>,
+): Modifier = this then PredictiveSlideOffsetElement(progress, layerState)
+
+private data class PredictiveSlideOffsetElement(
+    private val progress: State<Float>?,
+    private val layerState: OkouNavLayerState<*>,
+) : ModifierNodeElement<PredictiveSlideOffsetNode>() {
+    override fun create(): PredictiveSlideOffsetNode =
+        PredictiveSlideOffsetNode(progress, layerState)
+
+    override fun update(node: PredictiveSlideOffsetNode) {
+        node.update(progress, layerState)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "predictiveSlideOffset"
+        properties["progress"] = progress
+    }
+}
+
+private class PredictiveSlideOffsetNode(
+    private var progress: State<Float>?,
+    private var layerState: OkouNavLayerState<*>,
+) : Modifier.Node(), LayoutModifierNode {
+    override val shouldAutoInvalidate: Boolean = false
+
+    fun update(progress: State<Float>?, layerState: OkouNavLayerState<*>) {
+        if (this.progress === progress && this.layerState === layerState) return
+        val wasActive = this.progress != null
+        val isActive = progress != null
+        this.progress = progress
+        this.layerState = layerState
+        if (wasActive || isActive) {
+            invalidatePlacement()
+        }
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            val activeProgress = progress
+            val offsetX =
+                if (activeProgress != null) {
+                    (activeProgress.value * placeable.width * layerState.predictiveSlideSign())
+                        .roundToInt()
+                } else {
+                    0
+                }
+            placeable.place(x = offsetX, y = 0)
+        }
+    }
 }
 
 private fun DrawScope.drawSlideOverEdgeShadow(
@@ -252,21 +326,24 @@ private class OkouDecoratedScene<T : Any>(
         val navTransition = LocalNavAnimatedContentScope.current.transition
         val isCurrent = sceneKey == layerState.currentSceneKey
         val isPrevious = !isCurrent && sceneKey == layerState.previousSceneKey
+        // SeekableTransitionState.snapTo(currentScene) invokes onTransitionEnd() before the
+        // following composition updates the child transition target from PostExit back to Visible,
+        // leaving navTransition at PostExit -> Visible while settled on currentScene.
+        val snappedBackToSettled =
+            navTransition.currentState == EnterExitState.PostExit &&
+                layerState.settledSceneKey == sceneKey
+        val transitionSettled =
+            navTransition.currentState == EnterExitState.Visible || snappedBackToSettled
         if (
             isCurrent &&
-                navTransition.currentState == EnterExitState.Visible &&
+                !layerState.dragging &&
                 navTransition.targetState == EnterExitState.Visible &&
-                !layerState.dragging
+                transitionSettled
         ) {
             SideEffect {
                 layerState.settledSceneKey = sceneKey
                 layerState.retainSettledScene(sceneKey)
-                layerState.previewSceneKey = null
-                layerState.previewTargetSceneKey = null
-                layerState.previewCommitted = false
-                layerState.previewCancelled = false
-                layerState.previewFadeOnly = false
-                layerState.previewDurationMillis = OkouMotion.Medium1
+                layerState.clearPreviewState()
                 layerState.slideOverTopSceneKey = null
                 layerState.slideOverUnderlaySceneKey = null
                 layerState.transitionFromSceneKey = null
@@ -286,8 +363,14 @@ private class OkouDecoratedScene<T : Any>(
         val isExiting = !isCurrent && !isUnderlay && !isSupersededExiting
         // Drive predictive slide-over, underlay parallax, and scrim as eager transition animations
         // with edge-invariant targets so seeking never hits DeferredAnimation delay
-        // desynchronization on edge changes or repeat drags after cancel.
-        val predictiveTop = layerState.animate && layerState.previewSceneKey == sceneKey
+        // desynchronization on edge changes or repeat drags after cancel. Gate on
+        // targetState == PostExit so a post-snapTo PostExit -> Visible child transition never
+        // seeds animateFloat at 1f before NavDisplay's seekTo/animateTo flips it to
+        // Visible -> PostExit.
+        val predictiveTop =
+            layerState.animate &&
+                layerState.previewSceneKey == sceneKey &&
+                navTransition.targetState == EnterExitState.PostExit
         val predictiveUnderlay =
             layerState.animate &&
                 !layerState.previewFadeOnly &&
@@ -350,23 +433,14 @@ private class OkouDecoratedScene<T : Any>(
                 else -> Lifecycle.State.CREATED
             }
 
-        val motionModifier =
+        // Keep the slide LayoutModifierNode permanently attached as the outer coordinator so
+        // clearing predictiveTopProgress places the wrapped coordinator back at (0, 0) instead of
+        // detaching the outer coordinator and leaving RectManager's outerToInnerOffset stale.
+        val slideProgress = predictiveTopProgress.takeUnless { layerState.previewFadeOnly }
+        val motionEffectModifier =
             when {
-                predictiveTopProgress != null ->
-                    if (layerState.previewFadeOnly) {
-                        Modifier.graphicsLayer { alpha = 1f - predictiveTopProgress.value }
-                    } else {
-                        Modifier.layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            layout(placeable.width, placeable.height) {
-                                val sign = layerState.predictiveSlideSign()
-                                val offsetX =
-                                    (predictiveTopProgress.value * placeable.width * sign)
-                                        .roundToInt()
-                                placeable.place(x = offsetX, y = 0)
-                            }
-                        }
-                    }
+                predictiveTopProgress != null && layerState.previewFadeOnly ->
+                    Modifier.graphicsLayer { alpha = 1f - predictiveTopProgress.value }
                 predictiveUnderlayAway != null ->
                     Modifier.graphicsLayer {
                         val sign = layerState.predictiveSlideSign()
@@ -456,7 +530,11 @@ private class OkouDecoratedScene<T : Any>(
         LiveTransitionLayer(
             active = isCurrent,
             maxLifecycle = maxLifecycle,
-            modifier = motionModifier.then(layerModifier).fillMaxSize(),
+            modifier =
+                Modifier.predictiveSlideOffset(slideProgress, layerState)
+                    .then(motionEffectModifier)
+                    .then(layerModifier)
+                    .fillMaxSize(),
             contentAlignment = Alignment.Center,
             parentLifecycleOwner = layerState.hostLifecycleOwner,
         ) {
@@ -681,12 +759,7 @@ fun <T : Any> OkouNavDisplay(
                 layerState.previewSceneKey == previousSceneKeyBeforeChange &&
                 layerState.previewTargetSceneKey == currentSceneKey
         if (!committingPreview) {
-            layerState.previewSceneKey = null
-            layerState.previewTargetSceneKey = null
-            layerState.previewCommitted = false
-            layerState.previewCancelled = false
-            layerState.previewFadeOnly = false
-            layerState.previewDurationMillis = OkouMotion.Medium1
+            layerState.clearPreviewState()
             val standardSpec =
                 if (animate) {
                     transitionSpec(
@@ -728,6 +801,11 @@ fun <T : Any> OkouNavDisplay(
     layerState.hostLifecycleOwner = hostLifecycleOwner
     layerState.pauseOnDrag = pauseOnDrag
     layerState.animate = animate
+    if (!animate) {
+        layerState.clearPreviewState()
+        layerState.slideOverTopSceneKey = null
+        layerState.slideOverUnderlaySceneKey = null
+    }
     layerState.background = background
     layerState.layoutDirection = layoutDirection
     currentRoute?.let { layerState.routesBySceneKey[currentSceneKey] = it }
@@ -765,7 +843,7 @@ fun <T : Any> OkouNavDisplay(
             if (!backEnabled) null else dispatcher?.transitionState?.value
         }
 
-    val allowPreviewDrag = backEnabled && enabled && !imeVisible && !reducedMotion
+    val allowPreviewDrag = backEnabled && animate && !imeVisible
     val rawBackEvent = rawNavigationEventState.transitionState.workspaceBackEvent()
     if (rawBackEvent == null) {
         layerState.canSeekGesture =
