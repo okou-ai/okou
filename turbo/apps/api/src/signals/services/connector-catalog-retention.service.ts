@@ -27,36 +27,27 @@ const log = logger("connector-catalog:retention");
 const HOUR = 60 * 60 * 1000;
 const MAX_VERSIONS = 5;
 
-// Jump between hash prefixes of the (hash, slug) primary key. This also
-// discovers partial generations written by a previous deployment during
-// migration or rollback, without scanning the entire entries table.
-const discoverCatalogVersions$ = command(async ({ set }, at: Date) => {
-  const stamp = timestampWithoutTimeZone(at);
-  await set(writeDb$).execute(sql`
-    WITH RECURSIVE digests(hash) AS (
-      (SELECT hash FROM ${entries} ORDER BY hash LIMIT 1)
-      UNION ALL
-      SELECT (SELECT hash FROM ${entries} WHERE hash > d.hash ORDER BY hash LIMIT 1)
-      FROM digests d WHERE d.hash IS NOT NULL
-    )
-    INSERT INTO ${versions} (hash, created_at, retired_at)
-    SELECT d.hash,
-      CASE WHEN p.hash IS NOT NULL THEN ${stamp}::timestamp END,
-      CASE WHEN p.hash IS NULL THEN ${stamp}::timestamp END
-    FROM digests d LEFT JOIN ${pointer} p ON p.hash = d.hash
-    WHERE d.hash IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM ${versions} v WHERE v.hash = d.hash)
-    ON CONFLICT (hash) DO NOTHING
-  `);
-});
-
 export const pruneConnectorCatalog$ = command(
   async ({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     const db = set(writeDb$);
     const at = nowDate();
-    await set(discoverCatalogVersions$, at);
+    // Publication registers its version before moving the pointer. A rollback
+    // to a deployment without version rows can move it to an unregistered hash,
+    // which the pin repair below must reference.
+    const published = await db.select({ hash: pointer.hash }).from(pointer);
     signal.throwIfAborted();
+    if (published.length > 0) {
+      await db
+        .insert(versions)
+        .values(
+          published.map(({ hash }) => {
+            return { hash, createdAt: at };
+          }),
+        )
+        .onConflictDoNothing();
+      signal.throwIfAborted();
+    }
 
     // Repair legacy pointers (including a rollback that changed only hash).
     await db
@@ -84,9 +75,11 @@ export const pruneConnectorCatalog$ = command(
       .where(and(isNull(versions.retiredAt), notExists(current)));
     signal.throwIfAborted();
 
-    // Legacy entries already inactive at discovery get an hour to drain
-    // (API invocations last at most five minutes). Reserve the final hour
-    // of normal retention for scheduling jitter and backlog.
+    // Legacy generations registered by the removed discovery sweep have no
+    // creation time and get an hour to drain (API invocations last at most
+    // five minutes). Remove that branch once no version row lacks created_at.
+    // Reserve the final hour of normal retention for scheduling jitter and
+    // backlog.
     const eligible = and(
       notExists(current),
       or(
