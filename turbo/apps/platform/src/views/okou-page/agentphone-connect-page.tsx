@@ -29,7 +29,8 @@ import {
   setWhatsappConnectDialogOpen$,
   openWhatsappConnection$,
 } from "../../signals/okou-page/whatsapp.ts";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { AgentPhoneConnectDialog } from "./agentphone-connect-dialog.tsx";
 import {
   CenterText,
@@ -47,14 +48,14 @@ import {
   type MarkState,
 } from "./connect-page-shell.tsx";
 
-const imessageIconImg = settingsIconAssetUrl("imessage");
+const imessageIcon = settingsIcon("imessage");
 
 function MessageIcon({ size = 40 }: { size?: number }) {
   const whatsapp = useGet(isWhatsappConnectPage$);
   return whatsapp ? (
     <WhatsappMark size={size} className="text-green-600" />
   ) : (
-    <img src={imessageIconImg} alt="" width={size} height={size} />
+    <ConnectorIcon icon={imessageIcon} size={size} />
   );
 }
 

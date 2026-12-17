@@ -1,4 +1,3 @@
-import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import type {
   WorkflowRecap,
   WorkflowRecapCard,
@@ -30,11 +29,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { appendCapturedPreviewBypassToUrl } from "../../lib/preview-bypass-cookie.ts";
-import { resolveApiBaseForTarget } from "../../signals/api-base.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { ChatCard } from "../okou-page/components/chat-card.tsx";
-import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
+import {
+  ConnectorIcon,
+  connectorCatalogIcon,
+} from "../okou-page/components/settings/connector-icons.tsx";
 import { Link } from "../router/link.tsx";
 
 const icons = Object.freeze(
@@ -87,14 +87,6 @@ function RecapConnector({
         return part.charAt(0).toUpperCase() + part.slice(1);
       })
       .join(" ");
-  const url = new URL(
-    connectorCatalogContract.icon.path.replace(
-      ":connectorSlug",
-      encodeURIComponent(slug),
-    ),
-    resolveApiBaseForTarget("api"),
-  );
-  appendCapturedPreviewBypassToUrl(url);
   const base = cn(
     "inline-flex max-w-full items-center gap-1.5 text-xs font-medium text-foreground",
     compact
@@ -108,7 +100,7 @@ function RecapConnector({
         title={label}
       >
         <ConnectorIcon
-          icon={{ url: url.href, invertInDarkMode: false }}
+          icon={connectorCatalogIcon(slug)}
           size={compact ? 13 : 16}
         />
         <span className={compact ? "sr-only" : "min-w-0"}>{label}</span>

@@ -5,7 +5,8 @@ import { BrandSlack, cn } from "@okouai/ui";
 import type { UserMessageRenderPart } from "../../signals/chat-page/chat-event.ts";
 import { WhatsappMark } from "./components/whatsapp-mark.tsx";
 import { DiscordMark } from "./components/discord-mark.tsx";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 
 type ExternalSourcePart = Extract<
   UserMessageRenderPart,
@@ -29,14 +30,14 @@ function sourceKindForPart(part: ExternalSourcePart): ExternalSourceKind {
   return part.kind;
 }
 
-const annotationIconImgs = {
-  wechat: settingsIconAssetUrl("wechat"),
-  feishu: settingsIconAssetUrl("lark"),
-  lark: settingsIconAssetUrl("lark"),
-  teams: settingsIconAssetUrl("teams"),
-  telegram: settingsIconAssetUrl("telegram"),
-  github: settingsIconAssetUrl("github"),
-  agentphone: settingsIconAssetUrl("imessage"),
+const annotationIcons = {
+  wechat: settingsIcon("wechat"),
+  feishu: settingsIcon("lark"),
+  lark: settingsIcon("lark"),
+  teams: settingsIcon("teams"),
+  telegram: settingsIcon("telegram"),
+  github: settingsIcon("github"),
+  agentphone: settingsIcon("imessage"),
 } as const;
 
 // Discord permalinks always point at discord.com; any other destination is
@@ -166,11 +167,7 @@ function SourceMessageIcon({
       ) : sourceKind === "discord" ? (
         <DiscordMark size={15} />
       ) : (
-        <img
-          src={annotationIconImgs[sourceKind]}
-          alt=""
-          className="size-[15px] shrink-0 object-contain"
-        />
+        <ConnectorIcon icon={annotationIcons[sourceKind]} size={15} />
       )}
     </>
   );
