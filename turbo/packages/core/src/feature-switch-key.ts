@@ -25,6 +25,7 @@ export enum FeatureSwitchKey {
   Banking = "banking",
   Lab = "_lab",
   TestOauthConnector = "_testOauthConnector",
+  GoogleOAuthRemediation = "_googleOAuthRemediation",
   ZoomConnector = "zoomConnector",
   RealAgentInPreview = "_realAgentInPreview",
   MarkdownHtmlPreview = "markdownHtmlPreview",
