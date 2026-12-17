@@ -15,6 +15,7 @@ import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -37,7 +38,6 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.updateFocusOutline
-import ai.okou.android.workspaceSearchFocusOutline
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
 import android.text.format.DateFormat as AndroidDateFormat
@@ -870,24 +870,30 @@ private fun WorkflowWeekdayField(
                 val index = day % 7 + 1
                 val selected = day in days
                 val control = WorkflowRuleControl.Weekday(day)
-                FilterChip(
-                    selected = selected,
-                    onClick = {
-                        fieldFocus.rememberControl(control)
-                        onToggle(day)
-                    },
-                    label = { Text(short[index], Modifier.clearAndSetSemantics {}) },
-                    modifier =
-                        Modifier.workflowRuleControlFocus(control, fieldFocus)
-                            .workspaceSearchFocusOutline(FilterChipDefaults.shape)
-                            .semantics { contentDescription = full[index] },
-                    enabled = enabled,
-                    leadingIcon = {
-                        Box(Modifier.size(FilterChipDefaults.IconSize)) {
-                            if (selected) Icon(painterResource(UiR.drawable.okou_ic_check), null)
-                        }
-                    },
-                )
+                WithButtonFocusOutline(
+                    if (selected) colors.onSecondaryContainer else colors.onSurface,
+                ) {
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            fieldFocus.rememberControl(control)
+                            onToggle(day)
+                        },
+                        label = { Text(short[index], Modifier.clearAndSetSemantics {}) },
+                        modifier =
+                            Modifier.workflowRuleControlFocus(control, fieldFocus).semantics {
+                                contentDescription = full[index]
+                            },
+                        enabled = enabled,
+                        leadingIcon = {
+                            Box(Modifier.size(FilterChipDefaults.IconSize)) {
+                                if (selected) {
+                                    Icon(painterResource(UiR.drawable.okou_ic_check), null)
+                                }
+                            }
+                        },
+                    )
+                }
             }
         }
     }

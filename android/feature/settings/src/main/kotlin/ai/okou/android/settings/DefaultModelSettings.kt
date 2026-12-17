@@ -18,6 +18,8 @@ import ai.okou.android.api.generated.UserModelsModelsItemProvider
 import ai.okou.android.api.generated.UserModelsModelsItemTiersItem
 import ai.okou.android.api.generated.UserModelsPreference
 import ai.okou.android.api.generated.UserModelsPreferenceServiceTier
+import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
@@ -404,7 +406,7 @@ class DefaultModelSettings(
                         throw cancelled
                     } catch (error: Exception) {
                         currentCoroutineContext().ensureActive()
-                        if (error.isModelCatalogAccessDenied()) {
+                        if (error.isAccessDeniedFailure()) {
                             evictCatalogOptions(
                                 unavailable = error is ApiFailure.Http && error.status == 403,
                                 callerJob = callerJob,
@@ -432,7 +434,7 @@ class DefaultModelSettings(
                         throw cancelled
                     } catch (error: Exception) {
                         currentCoroutineContext().ensureActive()
-                        if (error.isModelCatalogAccessDenied()) {
+                        if (error.isAccessDeniedFailure()) {
                             evictCatalogOptions(callerJob = currentCoroutineContext()[Job])
                         }
                         onFailure(error)
@@ -457,7 +459,7 @@ class DefaultModelSettings(
                 mutable.value.record?.let { publishConfirmed(it) }
                 null
             } ?: return
-        val denied = failure.isModelCatalogAccessDenied()
+        val denied = failure.isAccessDeniedFailure()
         val latest = mutable.value
         val retainedOptions = if (denied) null else latest.options
         mutable.value =
@@ -503,7 +505,7 @@ class DefaultModelSettings(
                     isSuperseded = { mutable.value.save !== save },
                     awaitSuperseded = { state.first { it.save !== save } },
                     onError = { error ->
-                        if (error.isUnauthenticatedModelFailure()) {
+                        if (error.isUnauthenticatedFailure()) {
                             evictCatalogOptions(callerJob = callerJob)
                         }
                         onFailure(error)
@@ -616,12 +618,6 @@ class DefaultModelSettings(
 
     private suspend fun loadOptions(): DefaultModelOptions = modelOptions(service.userModels())
 }
-
-private fun Exception.isUnauthenticatedModelFailure(): Boolean =
-    this is ApiFailure.Unauthenticated || this is ApiFailure.Http && status == 401
-
-private fun Exception.isModelCatalogAccessDenied(): Boolean =
-    isUnauthenticatedModelFailure() || this is ApiFailure.Http && status == 403
 
 private fun DefaultModelRecord.confirm(
     request: UpdateDefaultModelPreference,

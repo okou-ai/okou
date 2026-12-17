@@ -348,14 +348,14 @@ internal fun ChatConnectorOptionsButton(
             rememberShownPolicyFailures(it::dismissPolicyFailure)
         }
         key(page, slug.takeIf { showingAccounts }) {
-            readAnnouncements.RetireOnExit(listOfNotNull(readNotice?.round))
+            readAnnouncements.RetireOnExit(listOfNotNull(readNotice?.order))
         }
         PaneFeedback(
             listOf(
                 readNotice
                     ?.takeIf { hasReadContent }
                     ?.let {
-                        paneReadError(it.round, it.message, readAnnouncements, connectorSnackbar)
+                        paneReadError(it.order, it.message, readAnnouncements, connectorSnackbar)
                     },
                 shownPolicyFailures?.let {
                     connectorPolicyFailureError(policyFailure, connectorSnackbar, it)

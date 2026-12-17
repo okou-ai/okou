@@ -1,11 +1,11 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PaneReadFeedbackHost
 import ai.okou.android.PaneReadNotice
+import ai.okou.android.PaneReadSnackbarHost
 import ai.okou.android.R
-import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.rememberPaneReadFeedback
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -28,14 +28,14 @@ internal fun rememberArtifactRefreshFeedback(
 }
 
 @Composable
-internal fun rememberResourcesRefreshFeedback(
+internal fun ResourcesRefreshFeedbackHost(
     artifactFailure: ArtifactRefreshFailure?,
     workflowFailure: ArtifactRefreshFailure?,
     relatedFailure: ArtifactRefreshFailure?,
     announcements: PaneReadAnnouncements,
-): SnackbarHostState =
-    rememberPaneReadFeedback(
-        announcements = announcements,
+    modifier: Modifier = Modifier,
+) {
+    PaneReadFeedbackHost(
         notices =
             listOfNotNull(
                 artifactFailure?.let {
@@ -48,16 +48,19 @@ internal fun rememberResourcesRefreshFeedback(
                     PaneReadNotice(it.order, R.string.chat_resources_related_load_failed)
                 },
             ),
+        announcements = announcements,
+        modifier = modifier,
+        hostModifier = Modifier.padding(bottom = 8.dp),
+        surfaceModifier = Modifier.testTag("artifact_refresh_feedback"),
     )
+}
 
 @Composable
 internal fun ArtifactRefreshFeedback(state: SnackbarHostState, modifier: Modifier) {
-    Box(modifier) {
-        WorkspaceFeedbackHost(
-            state,
-            Modifier.padding(bottom = 8.dp),
-            manageTimeout = false,
-            surfaceModifier = Modifier.testTag("artifact_refresh_feedback"),
-        )
-    }
+    PaneReadSnackbarHost(
+        snackbar = state,
+        modifier = modifier,
+        hostModifier = Modifier.padding(bottom = 8.dp),
+        surfaceModifier = Modifier.testTag("artifact_refresh_feedback"),
+    )
 }

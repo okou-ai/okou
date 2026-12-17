@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.EmptyWorkspaceSearchService
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.artifacts.ArtifactFilter
@@ -615,6 +616,75 @@ class WorkspaceSearchModelTest {
             listOf("mine", "team-a", "team-b", "team-c"),
             result.rows.map { it.id },
         )
+    }
+
+    @Test
+    fun sessionFailureAndArtifactDenialStopBoundedRetryWithoutExtraAttempts() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val reported = mutableListOf<Exception>()
+        var catalogDenied = 0
+        var messageCalls = 0
+        var artifactCalls = 0
+        val service =
+            object : WorkspaceSearchService {
+                override suspend fun searchMessages(keyword: String): List<SearchMessageHit> {
+                    return when (++messageCalls) {
+                        1 -> throw ApiFailure.Http(401, null, null, null)
+                        else -> throw ApiFailure.UpdateRequired(RequiredUpdate("2.0.0"))
+                    }
+                }
+
+                override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
+                    artifactCalls++
+                    throw ApiFailure.Http(403, null, null, null)
+                }
+            }
+        val model =
+            ViewModelProvider(
+                store,
+                viewModelFactory {
+                    initializer {
+                        WorkspaceSearchModel(
+                            service,
+                            identity,
+                            recents = null,
+                            authorized = { true },
+                            onFailure = { reported += it },
+                            onCatalogDenied = { catalogDenied++ },
+                        )
+                    }
+                },
+            )[WorkspaceSearchModel::class.java]
+        try {
+            model.update("launch", WorkspaceSearchType.All, artifactsAvailable = true)
+            advanceTimeBy(300)
+            runCurrent()
+            assertEquals(1, messageCalls)
+            assertEquals(1, artifactCalls)
+            assertEquals(1, catalogDenied)
+            assertEquals(1, reported.size)
+            assertTrue(reported.single() is ApiFailure.Http)
+            assertEquals(SearchRead.AccessLost, model.results.value.messages)
+            assertNull(model.results.value.messagesReadStartedAt)
+
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertEquals(1, messageCalls)
+            assertEquals(1, artifactCalls)
+
+            model.update("upgrade", WorkspaceSearchType.Messages)
+            advanceTimeBy(300)
+            runCurrent()
+            assertEquals(2, messageCalls)
+            assertEquals(2, reported.size)
+            assertTrue(reported.last() is ApiFailure.UpdateRequired)
+            assertEquals(SearchRead.AccessLost, model.results.value.messages)
+            assertNull(model.results.value.messagesReadStartedAt)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
     }
 
     private suspend fun withStore(file: File, run: suspend (SearchRecentChatsStore) -> Unit) =

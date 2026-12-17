@@ -319,11 +319,9 @@ export function ComputersDirectory() {
           <ResourceControls computers />
           <Link
             pathname="/"
-            // The page's dark primary, as on Access history: foreground fill
-            // with its own hover and pressed tokens. Square while icon-only.
             className={cn(
-              buttonVariants(),
-              "w-9 shrink-0 bg-foreground px-0 text-background hover:bg-foreground-hover active:bg-foreground-pressed @md:w-auto @md:px-4",
+              buttonVariants({ variant: "outline" }),
+              "w-9 shrink-0 px-0 @md:w-auto @md:px-4",
             )}
           >
             <Plus aria-hidden />

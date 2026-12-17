@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsGroup
@@ -9,7 +10,6 @@ import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.preferences.MemberPreferencesModel
@@ -360,11 +360,11 @@ private fun ProactiveSettingPlaceholder(visible: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ChatSkeletonBlock(Modifier.size(20.dp))
+        OkouSkeletonBlock(Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChatSkeletonBlock(Modifier.width(96.dp).height(14.dp))
-            ChatSkeletonBlock(Modifier.width(164.dp).height(14.dp))
+            OkouSkeletonBlock(Modifier.width(96.dp).height(14.dp))
+            OkouSkeletonBlock(Modifier.width(164.dp).height(14.dp))
         }
-        ChatSkeletonBlock(Modifier.width(52.dp).height(32.dp), cornerRadius = 16.dp)
+        OkouSkeletonBlock(Modifier.width(52.dp).height(32.dp), cornerRadius = 16.dp)
     }
 }

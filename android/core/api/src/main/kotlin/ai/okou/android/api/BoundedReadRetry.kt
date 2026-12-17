@@ -16,10 +16,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 val continuousRetryDelays = listOf(3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L)
 
+fun Throwable.isUnauthenticatedFailure(): Boolean =
+    this is ApiFailure.Unauthenticated || this is ApiFailure.Http && status == 401
+
+fun Throwable.isAccessDeniedFailure(): Boolean =
+    isUnauthenticatedFailure() || this is ApiFailure.Http && status == 403
+
 fun Throwable.isWorkspaceSessionFailure(): Boolean =
-    this is ApiFailure.Unauthenticated ||
-        this is ApiFailure.UpdateRequired ||
-        this is ApiFailure.Http && status == 401
+    isUnauthenticatedFailure() || this is ApiFailure.UpdateRequired
 
 fun Throwable.retryAfterSeconds(): Long? =
     when (this) {

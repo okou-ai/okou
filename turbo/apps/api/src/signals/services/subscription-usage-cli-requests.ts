@@ -4,7 +4,7 @@
 const CODEX_CLI_VERSION = "0.178.0";
 const CODEX_CLI_USER_AGENT = `codex_cli_rs/${CODEX_CLI_VERSION} (Ubuntu 24.4.0; x86_64) unknown (codex_cli_rs; ${CODEX_CLI_VERSION})`;
 
-const CLAUDE_CODE_CLI_VERSION = "2.1.348";
+const CLAUDE_CODE_CLI_VERSION = "2.1.351";
 const CLAUDE_CODE_OAUTH_BETA = "oauth-2025-04-20";
 const CLAUDE_CODE_PROFILE_USER_AGENT = `claude-code/${CLAUDE_CODE_CLI_VERSION}`;
 const CLAUDE_CODE_USAGE_USER_AGENT = `claude-cli/${CLAUDE_CODE_CLI_VERSION} (external, sdk-cli)`;

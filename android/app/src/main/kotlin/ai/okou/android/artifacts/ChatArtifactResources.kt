@@ -374,13 +374,6 @@ private fun ChatResourcesList(
     val reading = state.reading.takeIf { matchesQuery }
     val related = state.relatedChats.takeIf { matchesQuery }
     val workflows = state.workflows.takeIf { matchesQuery && workflowIds.isNotEmpty() }
-    val refreshSnackbar =
-        rememberResourcesRefreshFeedback(
-            state.refreshFailure.takeIf { matchesQuery },
-            workflows?.refreshFailure,
-            related?.refreshFailure,
-            refreshAnnouncements,
-        )
     val workflowRows = workflows?.confirmed?.items.orEmpty().filter { it.id in workflowIds }
     val showWorkflowSkeleton =
         rememberContentReadSkeleton(
@@ -853,7 +846,13 @@ private fun ChatResourcesList(
                             historyStale,
                 )
             }
-            ArtifactRefreshFeedback(refreshSnackbar, Modifier.align(Alignment.BottomCenter))
+            ResourcesRefreshFeedbackHost(
+                artifactFailure = state.refreshFailure.takeIf { matchesQuery },
+                workflowFailure = workflows?.refreshFailure,
+                relatedFailure = related?.refreshFailure,
+                announcements = refreshAnnouncements,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }
