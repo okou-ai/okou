@@ -11,6 +11,7 @@ BOUNDARIES = frozenset(
     {
         Path("app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt"),
     }
 )
 ALWAYS_SKIP_DIRS = frozenset({"build", "node_modules"})

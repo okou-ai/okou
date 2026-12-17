@@ -273,8 +273,8 @@ internal fun WorkspaceToolbarActions(
                     },
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_more_horiz),
-                        stringResource(R.string.chat_more_actions),
+                        painterResource(UiR.drawable.okou_ic_more_horiz),
+                        stringResource(UiR.string.chat_more_actions),
                     )
                 }
             }

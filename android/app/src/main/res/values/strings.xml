@@ -38,7 +38,6 @@
     <string name="auth_create_workspace">Create workspace</string>
     <string name="auth_create_workspace_pending">Creating workspace</string>
     <string name="auth_create_workspace_failed">Couldn’t create a workspace.</string>
-    <string name="browser_unavailable">Couldn’t open a browser.</string>
     <string name="mail_app_unavailable">Couldn’t open an email app.</string>
     <string name="preference_color_theme">Color theme</string>
     <string name="preference_language">Language</string>
@@ -71,7 +70,6 @@
     <string name="instructions_draft_clear_failed">Couldn’t clear the local draft.</string>
     <string name="instructions_save_rejected">Couldn’t save. Your changes are kept.</string>
     <string name="instructions_invalid">The text contains an unsupported character.</string>
-    <string name="instructions_save">Save</string>
     <string name="instructions_discard">Discard changes</string>
     <string name="composer_new">New chat</string>
     <string name="composer_new_project">New chat in this Project</string>
@@ -114,7 +112,6 @@
     <string name="updates_check_in_progress">Checking…</string>
     <string name="updates_version">New version: %1$s</string>
     <string name="updates_open_settings">Open Settings</string>
-    <string name="updates_close">Close</string>
     <string name="updates_error_check">Couldn’t check for updates.</string>
     <string name="updates_error_download">The download did not finish.</string>
     <string name="updates_error_integrity">Couldn’t verify the downloaded package.</string>
@@ -125,7 +122,6 @@
     <string name="updates_unavailable">A suitable update is not available yet.</string>
     <string name="updates_android_unsupported">Update Android to a newer version, then check again.</string>
     <string name="settings_account">Account</string>
-    <string name="settings_saving">Saving…</string>
     <string name="settings_sign_out_title">Sign out?</string>
     <string name="settings_sign_out_body">To use Okou again on this device, sign in. Drafts stay with this account.</string>
     <string name="updates_waiting_to_install">Waiting to install</string>
@@ -165,7 +161,6 @@
     <string name="chat_followup_rejected">Follow-up rejected</string>
     <string name="chat_followup_revoked">Follow-up revoked</string>
     <string name="conversation_action_cancelled">Request canceled</string>
-    <string name="access_expired">Access expired</string>
     <string name="conversation_browser_session_title">Cloud Browser</string>
     <string name="conversation_browser_session_live">Live</string>
     <string name="conversation_browser_session_stopped">Stopped</string>
@@ -222,7 +217,6 @@
     <string name="browser_input_preflight_failed">Couldn’t check the website. Try again.</string>
     <string name="browser_input_files_failed">Couldn’t use these files. Check the file limits or choose them again.</string>
     <string name="browser_input_fields_changed">Some website controls changed. Review your entries before applying.</string>
-    <string name="browser_input_required_label">%1$s (required)</string>
     <string name="browser_input_field_invalid">Enter a value that matches the website requirements.</string>
     <string name="browser_input_show_password">Show password</string>
     <string name="browser_input_hide_password">Hide password</string>

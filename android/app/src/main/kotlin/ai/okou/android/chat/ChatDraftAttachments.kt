@@ -763,7 +763,7 @@ internal fun ChatAttachmentFilePreview(
                         Text(stringResource(R.string.chat_attachment_open))
                     }
                 }
-                TextButton(onClick = close) { Text(stringResource(R.string.updates_close)) }
+                TextButton(onClick = close) { Text(stringResource(UiR.string.updates_close)) }
             }
         },
     ) {

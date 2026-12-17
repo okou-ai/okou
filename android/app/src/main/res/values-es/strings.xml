@@ -38,7 +38,6 @@
     <string name="auth_create_workspace">Crear espacio de trabajo</string>
     <string name="auth_create_workspace_pending">Creando espacio de trabajo</string>
     <string name="auth_create_workspace_failed">No se pudo crear el espacio de trabajo.</string>
-    <string name="browser_unavailable">No se pudo abrir el navegador</string>
     <string name="mail_app_unavailable">No se pudo abrir una aplicación de correo</string>
     <string name="preference_color_theme">Tema de color</string>
     <string name="preference_language">Idioma</string>
@@ -71,7 +70,6 @@
     <string name="instructions_draft_clear_failed">No se pudo borrar el borrador local.</string>
     <string name="instructions_save_rejected">No se pudo guardar. Tus cambios se conservan.</string>
     <string name="instructions_invalid">El texto contiene un carácter no compatible.</string>
-    <string name="instructions_save">Guardar</string>
     <string name="instructions_discard">Descartar cambios</string>
     <string name="composer_new">Nuevo chat</string>
     <string name="composer_new_project">Nuevo chat en este Proyecto</string>
@@ -114,7 +112,6 @@
     <string name="updates_check_in_progress">Buscando…</string>
     <string name="updates_version">Nueva versión: %1$s</string>
     <string name="updates_open_settings">Abrir Ajustes</string>
-    <string name="updates_close">Cerrar</string>
     <string name="updates_error_check">No se pudieron buscar actualizaciones.</string>
     <string name="updates_error_download">La descarga no terminó.</string>
     <string name="updates_error_integrity">No se pudo verificar el paquete.</string>
@@ -125,7 +122,6 @@
     <string name="updates_unavailable">Todavía no hay una actualización adecuada.</string>
     <string name="updates_android_unsupported">Actualiza Android a una versión más reciente y vuelve a comprobar.</string>
     <string name="settings_account">Cuenta</string>
-    <string name="settings_saving">Guardando…</string>
     <string name="settings_sign_out_title">¿Cerrar sesión?</string>
     <string name="settings_sign_out_body">Para volver a usar Okou en este dispositivo, inicia sesión. Los borradores se conservan en esta cuenta.</string>
     <string name="updates_waiting_to_install">Esperando para instalar</string>
@@ -166,7 +162,6 @@
     <string name="chat_followup_rejected">Mensaje de seguimiento rechazado</string>
     <string name="chat_followup_revoked">Mensaje de seguimiento retirado</string>
     <string name="conversation_action_cancelled">Solicitud cancelada</string>
-    <string name="access_expired">Acceso caducado</string>
     <string name="conversation_browser_session_title">Navegador en la nube</string>
     <string name="conversation_browser_session_live">En directo</string>
     <string name="conversation_browser_session_stopped">Detenido</string>
@@ -223,7 +218,6 @@
     <string name="browser_input_preflight_failed">No se pudo comprobar el sitio web. Vuelve a intentarlo.</string>
     <string name="browser_input_files_failed">No se pudieron usar estos archivos. Comprueba los límites o vuelve a seleccionarlos.</string>
     <string name="browser_input_fields_changed">Algunos campos del sitio web han cambiado. Revisa tus datos antes de aplicarlos.</string>
-    <string name="browser_input_required_label">%1$s (obligatorio)</string>
     <string name="browser_input_field_invalid">Introduce un valor que cumpla los requisitos del sitio web.</string>
     <string name="browser_input_show_password">Mostrar contraseña</string>
     <string name="browser_input_hide_password">Ocultar contraseña</string>

@@ -61,7 +61,7 @@ internal fun BankingAccessSheet(
                         followup == FollowupState.Sending ->
                             stringResource(R.string.composer_sending)
                         state.activeWrite == BankingWrite.Save ->
-                            stringResource(R.string.settings_saving)
+                            stringResource(UiR.string.settings_saving)
                         showEditor -> stringResource(R.string.banking_allow)
                         followup.isReceipt -> null
                         else -> stringResource(R.string.conversation_action_continue)
@@ -70,7 +70,7 @@ internal fun BankingAccessSheet(
                     cancelLabel =
                         stringResource(
                             if (confirmLabel != null) UiR.string.settings_cancel
-                            else R.string.updates_close,
+                            else UiR.string.updates_close,
                         ),
                     confirmLabel = confirmLabel,
                     cancel = dismiss,
@@ -84,7 +84,7 @@ internal fun BankingAccessSheet(
                     confirmLayoutLabels =
                         listOf(
                             stringResource(R.string.banking_allow),
-                            stringResource(R.string.settings_saving),
+                            stringResource(UiR.string.settings_saving),
                             stringResource(R.string.composer_sending),
                             stringResource(R.string.conversation_action_continue),
                         ),
@@ -224,7 +224,7 @@ private val bankingFormStatusLabels =
         R.string.chat_followup_revoked,
         R.string.banking_pending,
         R.string.banking_connect_failed,
-        R.string.access_expired,
+        UiR.string.access_expired,
         R.string.banking_repair_needed,
     )
 

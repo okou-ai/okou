@@ -18,6 +18,7 @@ import ai.okou.android.api.generated.ResetSubscriptionResult
 import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.PermissionDuration
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope

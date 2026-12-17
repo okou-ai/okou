@@ -14,4 +14,18 @@
     <string name="artifact_metadata">%1$s · %2$s</string>
     <string name="chat_feedback_dismiss">बंद करें</string>
     <string name="chat_search_clear">खोज मिटाएँ</string>
+    <string name="access_expired">पहुँच की अवधि समाप्त</string>
+    <string name="browser_input_required_label">%1$s (ज़रूरी)</string>
+    <string name="browser_unavailable">ब्राउज़र नहीं खुल सका</string>
+    <string name="chat_list_first_load_failed">फ़िलहाल लोड नहीं हो सका</string>
+    <string name="chat_more_actions">और कार्रवाइयाँ</string>
+    <string name="chat_rename_save_failed">सेव नहीं हो सका। आपके बदलाव सुरक्षित हैं।</string>
+    <string name="chat_search_all">सभी</string>
+    <string name="chat_search_no_results">कोई मिलता-जुलता नतीजा नहीं</string>
+    <string name="instructions_save">सेव करें</string>
+    <string name="settings_saving">सेव हो रहा है…</string>
+    <string name="updates_close">बंद करें</string>
+    <string name="workflow_discard">छोड़ें</string>
+    <string name="workflow_discard_detail">इस डिवाइस पर “%1$s” में किए गए बिना सहेजे बदलाव छोड़ दिए जाएँगे।</string>
+    <string name="workflow_discard_title">बिना सहेजे बदलाव छोड़ दें?</string>
 </resources>

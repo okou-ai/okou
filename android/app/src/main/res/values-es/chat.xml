@@ -7,7 +7,6 @@
     <string name="chat_undo">Deshacer</string>
     <string name="chat_action_connection_failed">No se pudo conectar. Comprueba tu conexión y vuelve a intentarlo.</string>
     <string name="chat_undo_failed">No se pudo deshacer el cambio.</string>
-    <string name="chat_list_first_load_failed">No se puede cargar temporalmente</string>
     <string name="chat_list_title">Chats</string>
     <string name="chat_loading">Cargando chats…</string>
     <string name="chat_refresh_failed">No se pudo actualizar el estado de lectura.</string>
@@ -17,7 +16,6 @@
     <string name="chat_mark_all_read_failed">No se pudieron marcar los chats como leídos.</string>
     <string name="chat_filter">Filtrar</string>
     <string name="chat_back_to_inbox">Volver a la bandeja de entrada</string>
-    <string name="chat_more_actions">Más acciones</string>
     <string name="chat_unread">No leídos</string>
     <string name="chat_has_draft">Tiene un borrador</string>
     <string name="chat_archived">Archivados</string>
@@ -82,7 +80,6 @@
     <string name="chat_project_delete_rejected">No se pudo eliminar el proyecto.</string>
     <string name="chat_row_action_rejected_named">No se pudo completar «%1$s».</string>
     <string name="chat_row_action_offline_named">No se pudo completar «%1$s». Comprueba tu conexión y vuelve a intentarlo.</string>
-    <string name="chat_rename_save_failed">No se pudo guardar. Tus cambios se conservaron.</string>
     <string name="chat_rename_required">Introduce un nombre.</string>
     <string name="inline_image_loading">Cargando imagen…</string>
     <string name="inline_image_loading_short">Cargando</string>
@@ -93,4 +90,9 @@
     <string name="inline_image_view_original">Ver original</string>
     <string name="inline_image_open_link">Abrir enlace</string>
     <string name="chat_list_sync_failed">No se pudieron sincronizar los chats.</string>
+    <string name="chat_options_title">Opciones del chat</string>
+    <string name="chat_options_settings">Ajustes de la conversación</string>
+    <string name="chat_options_model">Modelo</string>
+    <string name="chat_connector_manage">Gestionar conectores</string>
+    <string name="chat_connector_policies_failed">No se pudieron cargar las políticas de acceso.</string>
 </resources>

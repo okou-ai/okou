@@ -56,7 +56,7 @@ internal fun ConversationToolbarActionsButton(
 ) {
     IconButton(onClick = onClick, modifier = Modifier.size(48.dp).then(modifier)) {
         Icon(
-            painterResource(R.drawable.ic_more_horiz),
+            painterResource(UiR.drawable.okou_ic_more_horiz),
             stringResource(R.string.chat_actions),
         )
     }

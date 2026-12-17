@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.core.ui.R as UiR
 import android.content.ClipboardManager
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
@@ -709,7 +710,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         android.checkActivities(true)
         try {
             compose.onNodeWithText("Open browser").performFirstLinkClick()
-            awaitText(app.getString(R.string.browser_unavailable))
+            awaitText(app.getString(UiR.string.browser_unavailable))
             link.assertIsDisplayed()
         } finally {
             android.checkActivities(false)

@@ -34,16 +34,16 @@ STARTED_LIFECYCLE_ALLOWED = frozenset(
         Path("core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt"),
     }
 )
 
 # Audited Coil Compose image-loader sites: local-only files/bitmaps or RESUMED-gated network reads.
 COIL_COMPOSABLE_ALLOWED = frozenset(
     {
-        Path("app/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt"),
         Path("app/src/main/kotlin/ai/okou/android/auth/WorkspaceLogo.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/MailDraftBody.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatMessageAttachments.kt"),

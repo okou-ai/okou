@@ -83,7 +83,7 @@ internal fun BrowserInputField(
     modifier: Modifier = Modifier,
 ) {
     val label =
-        if (field.isRequired) stringResource(R.string.browser_input_required_label, field.label)
+        if (field.isRequired) stringResource(UiR.string.browser_input_required_label, field.label)
         else field.label
     val issue = if (invalid) stringResource(R.string.browser_input_field_invalid) else null
     val dropdown = field.fieldKind == FieldKind.SELECT && field.control.multiple != true

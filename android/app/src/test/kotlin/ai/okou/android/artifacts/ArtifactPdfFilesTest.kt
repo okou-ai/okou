@@ -4,6 +4,7 @@ import ai.okou.android.OkouApplication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.imageVersion
 import ai.okou.android.testImageContext
 import coil3.disk.DiskCache
 import java.io.File

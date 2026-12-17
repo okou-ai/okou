@@ -187,7 +187,7 @@ class NativeInstructionsTest {
             awaitIme(true)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             awaitIme(false)
-            click(R.string.instructions_save)
+            click(UiR.string.instructions_save)
             assertTrue(
                 device.wait(
                     object : Condition<UiDevice, Boolean> {
@@ -264,7 +264,7 @@ class NativeInstructionsTest {
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             awaitIme(false)
             assertEquals(1, fixture.requests.count { it.method == "PUT" })
-            assertTrue(text(app.getString(R.string.instructions_save)).isEnabled)
+            assertTrue(text(app.getString(UiR.string.instructions_save)).isEnabled)
             click(UiR.string.settings_cancel)
             reveal(app.getString(R.string.instructions_unsaved))
             device.confirmInstructionsDiscard(app)

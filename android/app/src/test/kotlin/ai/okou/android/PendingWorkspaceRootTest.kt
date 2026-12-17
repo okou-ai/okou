@@ -947,7 +947,7 @@ class PendingWorkspaceRootTest {
 
         compose.openChatListSettings()
         compose
-            .onNodeWithText(app.getString(R.string.chat_list_first_load_failed))
+            .onNodeWithText(app.getString(UiR.string.chat_list_first_load_failed))
             .performScrollTo()
             .assertIsDisplayed()
         compose.onNodeWithText("Try again").assertDoesNotExist()

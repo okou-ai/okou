@@ -8,12 +8,12 @@ import ai.okou.android.api.generated.BrowserSessionQuery
 import ai.okou.android.api.generated.BrowserSessionResponseBrowserVariant1
 import ai.okou.android.api.generated.BrowserSessionResponseBrowserVariant2
 import ai.okou.android.api.generated.browserSession
+import ai.okou.android.api.imageVersion
 import ai.okou.android.api.isAllowedTransportUrl
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.artifacts.ArtifactImageFiles
-import ai.okou.android.artifacts.imageVersion
 import android.graphics.Bitmap
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope

@@ -5,7 +5,6 @@
     <string name="chat_search_messages_hint">संदेश खोजें</string>
     <string name="chat_search_recent">हाल की चैट</string>
     <string name="chat_search_empty">कोई मिलती-जुलती चैट नहीं</string>
-    <string name="chat_search_all">सभी</string>
     <string name="chat_search_messages">संदेश</string>
     <string name="chat_search_workflows">वर्कफ़्लो</string>
     <string name="chat_search_artifacts">आर्टिफ़ैक्ट</string>
@@ -14,7 +13,6 @@
     <string name="chat_search_view_all">सभी देखें</string>
     <string name="chat_search_view_type">सभी देखें: %1$s</string>
     <string name="chat_search_all_types">सभी प्रकारों में खोजें</string>
-    <string name="chat_search_no_results">कोई मिलता-जुलता नतीजा नहीं</string>
     <string name="chat_search_no_messages">कोई मिलता-जुलता संदेश नहीं</string>
     <string name="chat_search_unavailable">कुछ नतीजे लोड नहीं हो सके</string>
     <string name="chat_search_message_unavailable">यह संदेश अब उपलब्ध नहीं है</string>
@@ -41,4 +39,5 @@
     <string name="chat_search_connector_match">कनेक्टर</string>
     <string name="chat_search_count">नतीजे: %1$s</string>
     <string name="chat_search_count_at_least">कम से कम %1$s नतीजे</string>
+    <string name="connector_search">कनेक्टर खोजें</string>
 </resources>

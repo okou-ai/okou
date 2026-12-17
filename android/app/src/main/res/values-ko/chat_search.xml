@@ -5,7 +5,6 @@
     <string name="chat_search_messages_hint">메시지 검색</string>
     <string name="chat_search_recent">최근 채팅</string>
     <string name="chat_search_empty">일치하는 채팅 없음</string>
-    <string name="chat_search_all">전체</string>
     <string name="chat_search_messages">메시지</string>
     <string name="chat_search_workflows">워크플로</string>
     <string name="chat_search_artifacts">결과물</string>
@@ -14,7 +13,6 @@
     <string name="chat_search_view_all">모두 보기</string>
     <string name="chat_search_view_type">%1$s 모두 보기</string>
     <string name="chat_search_all_types">모든 유형 검색</string>
-    <string name="chat_search_no_results">일치하는 결과가 없습니다</string>
     <string name="chat_search_no_messages">일치하는 메시지가 없습니다</string>
     <string name="chat_search_unavailable">일부 결과를 불러오지 못했습니다</string>
     <string name="chat_search_message_unavailable">이 메시지는 더 이상 사용할 수 없습니다</string>
@@ -39,4 +37,5 @@
     <string name="chat_search_connector_match">커넥터</string>
     <string name="chat_search_count">결과 %1$s개</string>
     <string name="chat_search_count_at_least">최소 %1$s개의 결과</string>
+    <string name="connector_search">커넥터 검색</string>
 </resources>

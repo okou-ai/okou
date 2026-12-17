@@ -1,6 +1,6 @@
 package ai.okou.android.auth
 
-import java.security.MessageDigest
+import ai.okou.android.api.scopeHash as apiScopeHash
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 data class WorkspaceIdentity(
@@ -15,7 +15,4 @@ data class WorkspaceIdentity(
 fun WorkspaceIdentity.workspaceStorageKey(): String =
     scopeHash(listOf(apiOrigin.toHttpUrl().toString(), userId, workspaceId))
 
-fun scopeHash(parts: List<String>): String =
-    MessageDigest.getInstance("SHA-256")
-        .digest(parts.joinToString("") { "${it.length}:$it" }.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
+fun scopeHash(parts: List<String>): String = apiScopeHash(parts)

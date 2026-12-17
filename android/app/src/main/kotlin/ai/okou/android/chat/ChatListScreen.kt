@@ -736,7 +736,7 @@ internal fun ChatListScreen(
                     when {
                         firstLoadFailed ->
                             ContentReadFailure(
-                                R.string.chat_list_first_load_failed,
+                                UiR.string.chat_list_first_load_failed,
                                 Modifier.testTag("chat_list_first_read_status"),
                                 failureLayout =
                                     if (fillFailureViewport) ContentIllustrationLayout.Viewport
@@ -1805,7 +1805,7 @@ private fun ProjectRow(
             ListItem(
                 onClick = toggle,
                 onLongClick = openMenu,
-                onLongClickLabel = stringResource(R.string.chat_more_actions),
+                onLongClickLabel = stringResource(UiR.string.chat_more_actions),
                 shapes = shapes,
                 modifier =
                     swipeModifier
