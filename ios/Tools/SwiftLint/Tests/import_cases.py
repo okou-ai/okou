@@ -66,6 +66,15 @@ IMPORT_CASES = [
         """,
     ),
     (
+        "session reverification presents the official SDK sheet",
+        "Okou/Services/SessionReverification.swift",
+        """
+        import ClerkKit
+        import ClerkKitUI
+        import Ably // violation
+        """,
+    ),
+    (
         "shared authentication theme owns its SDK customization",
         "Okou/DesignSystem/Foundations/OkouAuthTheme.swift",
         """
