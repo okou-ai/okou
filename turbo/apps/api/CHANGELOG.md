@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.70.1](https://github.com/okou-ai/okou/compare/api-v3.70.0...api-v3.70.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire phone use from okou ([#57388](https://github.com/okou-ai/okou/issues/57388)) ([c32c7ee](https://github.com/okou-ai/okou/commit/c32c7ee55f7e599fcf4765c8b37372a28e2eb1ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.66.1
+    * @okouai/core bumped to 8.991.1
+    * @okouai/db bumped to 3.35.1
+    * @okouai/pi-agent-runtime bumped to 1.58.3
+
 ## [3.70.0](https://github.com/okou-ai/okou/compare/api-v3.69.0...api-v3.70.0) (2026-12-17)
 
 
