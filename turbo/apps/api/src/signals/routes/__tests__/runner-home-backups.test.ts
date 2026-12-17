@@ -628,6 +628,24 @@ describe("Runner Home backups", () => {
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const home = await completedHome(entitled);
+      const maxPart = {
+        bytes: 5115 * 1024 ** 2,
+        sha256: partDescriptor(bytes).sha256,
+      };
+      const grant = await accept(
+        access({ ...home.prepare, parts: [maxPart] }),
+        [200],
+      );
+      expect(grant.body).toMatchObject({
+        parts: [{ headers: { "content-length": String(maxPart.bytes) } }],
+      });
+      await accept(
+        access({
+          ...home.prepare,
+          parts: [{ ...maxPart, bytes: maxPart.bytes + 1 }],
+        }),
+        [400],
+      );
       await accept(
         access({
           ...home.prepare,

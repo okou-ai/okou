@@ -42,11 +42,11 @@ export const homeBackupScopeSchema = object({
 
 // Return the quoted ETag header from each R2 UploadPart in part-number order.
 const partEtag = string().regex(/^"[a-f0-9]{32}"$/);
+// R2's per-request limit also applies to UploadPart.
+// https://developers.cloudflare.com/r2/platform/limits/
+const maxPartBytes = 5 * 1024 ** 3 - 5 * 1024 ** 2;
 const part = object({
-  bytes: number()
-    .int()
-    .positive()
-    .max(5 * 1024 ** 3),
+  bytes: number().int().positive().max(maxPartBytes),
   sha256,
 }).strict();
 const grant = object({
