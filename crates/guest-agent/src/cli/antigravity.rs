@@ -38,7 +38,8 @@ const CUSTOM_AGENT_NAME: &str = "okou";
 /// `conversation://` transcript rules, and `/goal`-style slash commands while
 /// scoping declared tools to Okou's allowed set. `inheritCustomizations: true`
 /// (without `excludeDefaultComponents: true`) preserves inherited skills.
-/// `search_web` is appended only when native web search is enabled for the Run.
+/// `search_web` and `generate_image` are appended only when native web search
+/// or native image generation are enabled for the Run.
 const CUSTOM_AGENT_BASE_TOOLS: &[&str] = &[
     "read_file",
     "edit_file",
@@ -59,7 +60,6 @@ const DEFAULT_DISALLOWED_TOOL_PATTERNS: &[&str] = &[
     "capture_browser_screenshot",
     "click_browser_pixel",
     "execute_browser_javascript",
-    "generate_image",
     "list_browser_pages",
     "open_browser_url",
     "read_browser_page",
@@ -118,8 +118,13 @@ impl Launch {
 
         let enable_web_search = !runtime.disable_builtin_web_search
             && !is_tool_disallowed(&runtime.disallowed_tools, "WebSearch");
-        write_custom_agent(&agents_dir, enable_web_search)?;
-        write_tool_policy(&agents_dir, &runtime.disallowed_tools)?;
+        let enable_image_generation = runtime.framework_image_generation_enabled();
+        write_custom_agent(&agents_dir, enable_web_search, enable_image_generation)?;
+        write_tool_policy(
+            &agents_dir,
+            &runtime.disallowed_tools,
+            enable_image_generation,
+        )?;
         write_skills_manifest(&agents_dir, Path::new(runtime.home_dir.as_ref()))?;
 
         config::write_launch_config(runtime.home_dir.as_ref(), &settings())?;
@@ -253,8 +258,15 @@ fn is_tool_disallowed(disallowed: &str, target: &str) -> bool {
         .any(|tool| tool == target)
 }
 
-fn write_tool_policy(agents_dir: &Path, disallowed: &str) -> Result<(), AgentError> {
+fn write_tool_policy(
+    agents_dir: &Path,
+    disallowed: &str,
+    enable_image_generation: bool,
+) -> Result<(), AgentError> {
     let mut names: BTreeSet<&str> = DEFAULT_DISALLOWED_TOOL_PATTERNS.iter().copied().collect();
+    if !enable_image_generation {
+        names.insert("generate_image");
+    }
     for tool in disallowed
         .split(',')
         .map(str::trim)
@@ -285,7 +297,7 @@ fn write_tool_policy(agents_dir: &Path, disallowed: &str) -> Result<(), AgentErr
     Ok(())
 }
 
-fn custom_agent_definition(enable_web_search: bool) -> String {
+fn custom_agent_definition(enable_web_search: bool, enable_image_generation: bool) -> String {
     let mut definition = String::from(
         "---\n\
 name: okou\n\
@@ -303,6 +315,9 @@ tools:\n",
     if enable_web_search {
         definition.push_str("  - search_web\n");
     }
+    if enable_image_generation {
+        definition.push_str("  - generate_image\n");
+    }
     definition.push_str(
         "---\n\n\
 # Identity\n\
@@ -311,12 +326,16 @@ You are Okou, the user's personal AI assistant in this workspace.\n",
     definition
 }
 
-fn write_custom_agent(agents_dir: &Path, enable_web_search: bool) -> Result<(), AgentError> {
+fn write_custom_agent(
+    agents_dir: &Path,
+    enable_web_search: bool,
+    enable_image_generation: bool,
+) -> Result<(), AgentError> {
     let custom_agents_dir = agents_dir.join("agents");
     ensure_private_real_dir(&custom_agents_dir, "agents")?;
     fs::write(
         custom_agents_dir.join(format!("{CUSTOM_AGENT_NAME}.md")),
-        custom_agent_definition(enable_web_search),
+        custom_agent_definition(enable_web_search, enable_image_generation),
     )?;
     Ok(())
 }

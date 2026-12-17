@@ -1833,8 +1833,13 @@ fn runtime_dir_is_fixed_for_canonical_and_isolated_homes() {
 #[test]
 fn tool_policy_denies_default_builtins_maps_known_tools_and_ignores_claude_only_entries() {
     let dir = tempfile::tempdir().unwrap();
-    let expected_default = super::DEFAULT_DISALLOWED_TOOL_PATTERNS.join("|");
-    super::write_tool_policy(dir.path(), "").unwrap();
+    let mut default_with_image: BTreeSet<&str> = super::DEFAULT_DISALLOWED_TOOL_PATTERNS
+        .iter()
+        .copied()
+        .collect();
+    default_with_image.insert("generate_image");
+    let expected_default = default_with_image.into_iter().collect::<Vec<_>>().join("|");
+    super::write_tool_policy(dir.path(), "", false).unwrap();
     let policy: serde_json::Value =
         serde_json::from_slice(&fs::read(dir.path().join("hooks.json")).unwrap()).unwrap();
     assert_eq!(
@@ -1842,9 +1847,19 @@ fn tool_policy_denies_default_builtins_maps_known_tools_and_ignores_claude_only_
         format!("^({expected_default})$")
     );
 
+    let expected_without_image = super::DEFAULT_DISALLOWED_TOOL_PATTERNS.join("|");
+    super::write_tool_policy(dir.path(), "", true).unwrap();
+    let image_enabled_policy: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.path().join("hooks.json")).unwrap()).unwrap();
+    assert_eq!(
+        image_enabled_policy["okou-tool-policy"]["PreToolUse"][0]["matcher"],
+        format!("^({expected_without_image})$")
+    );
+
     super::write_tool_policy(
         dir.path(),
         "CronCreate,AskUserQuestion,WebSearch,WebFetch,Bash,Read,Write,Edit,Skill(loop),Skill(custom),NotebookEdit,TodoWrite,EnterPlanMode,ExitPlanMode",
+        false,
     )
     .unwrap();
     let policy: serde_json::Value =
@@ -1902,9 +1917,9 @@ fn tool_policy_denies_default_builtins_maps_known_tools_and_ignores_claude_only_
 }
 
 #[test]
-fn custom_agent_definition_sets_okou_identity_and_web_search_tool_allowlist() {
+fn custom_agent_definition_sets_okou_identity_and_optional_native_tool_allowlist() {
     let dir = tempfile::tempdir().unwrap();
-    super::write_custom_agent(dir.path(), false).unwrap();
+    super::write_custom_agent(dir.path(), false, false).unwrap();
     let content = fs::read_to_string(dir.path().join("agents/okou.md")).unwrap();
     assert!(content.contains("name: okou"));
     assert!(content.contains("mainAgent: true"));
@@ -1941,11 +1956,22 @@ fn custom_agent_definition_sets_okou_identity_and_web_search_tool_allowlist() {
         "# Identity\nYou are Okou, the user's personal AI assistant in this workspace."
     );
 
-    super::write_custom_agent(dir.path(), true).unwrap();
-    let enabled = fs::read_to_string(dir.path().join("agents/okou.md")).unwrap();
-    assert!(enabled.contains("- search_web\n"));
-    assert!(!enabled.contains("- view_content_chunk"));
-    assert!(!enabled.contains("- read_url_content"));
+    super::write_custom_agent(dir.path(), true, false).unwrap();
+    let search_enabled = fs::read_to_string(dir.path().join("agents/okou.md")).unwrap();
+    assert!(search_enabled.contains("- search_web\n"));
+    assert!(!search_enabled.contains("- generate_image"));
+    assert!(!search_enabled.contains("- view_content_chunk"));
+    assert!(!search_enabled.contains("- read_url_content"));
+
+    super::write_custom_agent(dir.path(), false, true).unwrap();
+    let image_enabled = fs::read_to_string(dir.path().join("agents/okou.md")).unwrap();
+    assert!(image_enabled.contains("- generate_image\n"));
+    assert!(!image_enabled.contains("- search_web"));
+
+    super::write_custom_agent(dir.path(), true, true).unwrap();
+    let both_enabled = fs::read_to_string(dir.path().join("agents/okou.md")).unwrap();
+    assert!(both_enabled.contains("- search_web\n"));
+    assert!(both_enabled.contains("- generate_image\n"));
 
     assert!(!super::is_tool_disallowed(
         "CronCreate,WebFetch",

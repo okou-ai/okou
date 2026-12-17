@@ -457,6 +457,10 @@ impl<'a> CliRuntimeConfig<'a> {
         self.codex_home_dir.as_ref()
     }
 
+    pub(super) fn framework_image_generation_enabled(&self) -> bool {
+        user_env_value(self.user_env, ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR) == "true"
+    }
+
     fn codex_startup_config_overrides(&self) -> Vec<String> {
         let codex_home = self.codex_home();
         let mut overrides = codex_runtime_config::startup_config_overrides(
@@ -469,7 +473,7 @@ impl<'a> CliRuntimeConfig<'a> {
         overrides.extend(CODEX_FIXED_STARTUP_CONFIGS.map(str::to_string));
         overrides.push(format!(
             "features.image_generation={}",
-            user_env_value(self.user_env, ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR) == "true"
+            self.framework_image_generation_enabled()
         ));
         if self.codex_fast_mode {
             overrides.extend(CODEX_FAST_MODE_STARTUP_CONFIGS.map(str::to_string));
