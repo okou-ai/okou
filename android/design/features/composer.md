@@ -110,9 +110,10 @@ in place as seconds change. Use actual microphone levels.
 
 When a system long press starts recording, expand the microphone background
 into the full-window recording surface. Keep the 40dp circle and 24dp mic
-at their original screen position inside the 48dp touch target. Keep both
-slide targets still while the keyboard retracts. Leave the keyboard closed
-on draft or direct send.
+at their original screen position inside the 48dp touch target. Use the
+button's latest placement when the overlay is first positioned. Keep the
+mic and both slide targets still while the keyboard retracts. Leave the
+keyboard closed on draft or direct send.
 In RTL, start the reveal at the left-hand mic and keep the visible
 controls aligned with their screen-space hit areas.
 Place two large circular targets within a thumb sweep. With room above the
@@ -966,8 +967,9 @@ position throughout.
   Hold with the keyboard open and closed. Check the mic size and center,
   the chat outside the expanding circle and coverage of every corner.
   With a raised mic, check that the recording feedback has room above
-  Send and that To text stays above the navigation bar. Repeat in RTL and
-  slide to the visible To text and Send labels.
+  Send and that To text stays above the navigation bar. Repeat in RTL,
+  including a direction change between recordings. Slide to the visible
+  To text and Send labels.
   Watch for a second mic as the keyboard retracts and during the exit fade.
   Also release early enough for the draft to switch the button to Send
   before the keyboard moves it. Check that no mic lingers at the old position.

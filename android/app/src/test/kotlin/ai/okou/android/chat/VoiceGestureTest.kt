@@ -362,6 +362,30 @@ class VoiceGestureTest {
     }
 
     @Test
+    fun firstOverlayPlacementPicksUpTheNewButtonCenterBeforeFreezingIt() {
+        val capture = VoiceCapture(holding = true)
+        val density = compose.density.density
+        val right = Offset(280f, 345f) * density
+        val left = Offset(40f, 345f) * density
+        var center by mutableStateOf(right)
+        val hold = VoiceHold(capture, keyboard) { center }
+
+        // A direction change can finish layout between long-press acceptance and popup placement.
+        center = left
+        compose.setContent { OkouTheme(false) { VoiceOverlay(hold) } }
+        val mic = compose.onNodeWithTag("voice_overlay_mic")
+        assertTrue((mic.screenCenter() - left).getDistance() <= 1f)
+        val targets = compose.runOnIdle { checkNotNull(capture.targets) }
+        for (target in listOf(targets.send, targets.text)) {
+            assertTrue(target.x > left.x && (target - left).getDistance() < 140f * density)
+        }
+
+        compose.runOnIdle { center = left + Offset(0f, 132f * density) }
+        assertTrue((mic.screenCenter() - left).getDistance() <= 1f)
+        compose.runOnIdle { assertEquals(targets, capture.targets) }
+    }
+
+    @Test
     fun stationaryReleaseAfterKeyboardMovementKeepsDraft() {
         inset = 132
         val mic = holdMic()

@@ -48,7 +48,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -73,7 +72,6 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
@@ -172,13 +170,8 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
 internal class VoiceHold(
     val capture: VoiceCapture,
     private var keyboard: SoftwareKeyboardController?,
-    private val buttonCenter: () -> Offset,
+    val buttonCenter: () -> Offset,
 ) {
-    val micOnScreen = buttonCenter()
-
-    // Once the finger lifts, a moved composer can show through the fading popup.
-    fun showPopupMic(pressed: Boolean) = pressed || buttonCenter() == micOnScreen
-
     fun hideKeyboard() {
         keyboard?.hide()
         keyboard = null
@@ -258,14 +251,9 @@ private fun Modifier.voiceGesture(
     enabled: Boolean,
     onHold: (VoiceHold?) -> Unit,
 ): Modifier {
-    // A parent can move the button after placement, including when layout direction changes.
-    // Read the screen transform at the event. The exit also observes each placement, even
-    // when Compose reuses the same LayoutCoordinates as the keyboard retracts.
-    var button by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
-    val positioned = onGloballyPositioned { button = it }
+    var corner by remember { mutableStateOf(Offset.Zero) }
+    val positioned = onGloballyPositioned { corner = it.positionOnScreen() }
     if (request == null) return positioned
-    fun onScreen(point: Offset) =
-        button?.takeIf { it.isAttached }?.localToScreen(point) ?: Offset.Unspecified
     val haptic = LocalHapticFeedback.current
     val keyboard = LocalSoftwareKeyboardController.current
     val latestRequest by rememberUpdatedState(request)
@@ -276,7 +264,7 @@ private fun Modifier.voiceGesture(
             // Start on Main after the icon button has seen this down. Starting on
             // Initial would feed its consumed down back to the long-press detector.
             val down = awaitFirstDown(requireUnconsumed = false)
-            val start = onScreen(down.position)
+            val start = corner + down.position
             awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
             // A previous capture can still be finishing when another press arrives.
             val session =
@@ -285,10 +273,11 @@ private fun Modifier.voiceGesture(
                     latestRequest(true)
                     currentCapture()?.takeIf { it.holding }
                 }
-            // Freeze only the original center. The IME can move subsequent pointer events.
+            // The IME moves the button. Freeze its center, but keep translating
+            // local pointer events with the live corner.
             val hold = session?.let {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                VoiceHold(it, keyboard) { onScreen(center) }
+                VoiceHold(it, keyboard) { corner + center }
             }
             if (hold != null) {
                 onHold(hold)
@@ -302,13 +291,9 @@ private fun Modifier.voiceGesture(
                     pointer.consume()
                     if (cancelled) break
                     if (session != null && session === currentCapture()) {
-                        val position = onScreen(pointer.position)
+                        val position = corner + pointer.position
                         val hit =
-                            if (
-                                !position.isSpecified ||
-                                    !start.isSpecified ||
-                                    (position - start).getDistance() <= viewConfiguration.touchSlop
-                            )
+                            if ((position - start).getDistance() <= viewConfiguration.touchSlop)
                                 VoiceAction.Draft
                             else session.targets?.hit(position) ?: VoiceAction.Draft
                         if (hit != session.action) {
@@ -378,7 +363,6 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
     val hold = if (reduced) held else retainLivePageContent(held != null, held)
     if (hold == null) return
     val capture = hold.capture
-    val micOnScreen = hold.micOnScreen
     val reveal = remember(capture) { Animatable(0f) }
     val opacity = remember(capture) { Animatable(1f) }
     val visible by remember(opacity) { derivedStateOf { opacity.value > 0f } }
@@ -399,9 +383,11 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
         val colors = MaterialTheme.colorScheme
         // The platform can inset the popup below system bars independently of the activity.
         var popup by remember { mutableStateOf(Offset.Unspecified) }
-        val origin =
-            if (popup.isSpecified && micOnScreen.isSpecified) micOnScreen - popup
-            else Offset.Unspecified
+        // Starting the hold can finish a pending layout change. Freeze the latest mic center
+        // with the targets on the first positioned frame, before dismissing the keyboard.
+        val micOnScreen =
+            if (popup.isSpecified) remember(capture) { hold.buttonCenter() } else Offset.Unspecified
+        val origin = if (micOnScreen.isSpecified) micOnScreen - popup else Offset.Unspecified
         val surface =
             if (held != null) Modifier
             else
@@ -542,7 +528,8 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 R.string.composer_send,
                 capture.action == VoiceAction.Send,
             )
-            if (hold.showPopupMic(pressed = held != null)) {
+            // A moved composer can show through the fading popup after release.
+            if (held != null || hold.buttonCenter() == micOnScreen) {
                 Box(
                     Modifier.absoluteOffset { (origin - Offset(mic, mic)).round() }
                         .size(MicDiameter)
