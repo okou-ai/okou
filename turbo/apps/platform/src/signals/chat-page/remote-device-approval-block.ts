@@ -20,12 +20,12 @@ import {
 } from "../route.ts";
 import { onRef } from "../utils.ts";
 import {
-  remoteHostStatus$,
   deviceAccessAllowed,
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
   subscribeRemoteDevicesChanged$,
 } from "../remote-devices.ts";
+import { computers$ } from "../computer-signals.ts";
 import { runChatActionCallback$ } from "./action-callback.ts";
 import {
   chatActionIdMatches,
@@ -92,9 +92,9 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
       return connection.kind === "desktop";
     });
     let offline = false;
-    if (computer) {
-      const hosts = await get(remoteHostStatus$);
-      offline = hosts?.get(computer.id)?.status === "offline";
+    const signals = computer && (await get(computers$)).get(computer.id);
+    if (signals) {
+      offline = (await get(signals.online$)) === false;
     }
     if (!device || !device.services) {
       return offline || !device || action.service

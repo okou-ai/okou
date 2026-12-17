@@ -51,6 +51,17 @@ export const computerUseHostsContract: ClientDescriptor<
       503: true,
     },
   },
+  get: {
+    method: "GET",
+    path: "/api/computer-use/hosts/:hostId",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      404: true,
+      503: true,
+    },
+  },
 };
 
 export const computerUseSessionHostsContract: ClientDescriptor<
