@@ -3000,6 +3000,12 @@
       "uninstall": "अनइंस्टॉल करें",
       "uninstalling": "अनइंस्टॉल किया जा रहा है..."
     },
+    "authorizationWindow": {
+      "description": "आपकी पहचान सत्यापित हो गई है। {{connector}} एक नई विंडो में खुलेगा। पूरा करने के लिए साइन इन करें और ऐक्सेस की अनुमति दें।",
+      "open": "{{connector}} खोलें",
+      "titleConnect": "{{connector}} से कनेक्ट करना जारी रखें",
+      "titleReconnect": "{{connector}} से फिर से कनेक्ट करना जारी रखें"
+    },
     "callback": {
       "connected": "{{connector}} कनेक्ट हुआ",
       "connectedAs": "{{username}} के रूप में कनेक्ट हो गया है। जारी रखने के लिए यह विंडो बंद करें और मूल पेज पर लौटें।",

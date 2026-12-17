@@ -27,7 +27,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -226,6 +230,14 @@ class ConnectorConversationCardTest {
                 ConnectorConversationCard(block, "assistant-message", Modifier)
             }
             compose.waitUntilAtLeastOneExists(hasText("Connected"), 10_000)
+            compose
+                .onNodeWithText("Connected")
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
             compose.onNodeWithText("Continue").assertDoesNotExist()
             fixture.setAccountName(CONNECTOR_CALENDAR_PRIMARY, "Renamed calendar")
             compose.runOnIdle {
@@ -918,11 +930,14 @@ class ConnectorConversationCardTest {
                 }
             }
             compose.waitUntilAtLeastOneExists(hasText("Already allowed"), 10_000)
+            val polite =
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+            compose.onNodeWithText("Already allowed").assert(polite)
             compose.onNodeWithText("Review").performClick()
             // Hide the underlying card so "Already allowed" must come from the review sheet itself.
             compose.runOnIdle { showSatisfied.value = false }
             compose.onNodeWithText("Review").assertDoesNotExist()
-            compose.onNodeWithText("Already allowed").assertIsDisplayed()
+            compose.onNodeWithText("Already allowed").assertIsDisplayed().assert(polite)
             compose.onNodeWithText("Close").performClick()
 
             apiFixture.setGrant("github", null)

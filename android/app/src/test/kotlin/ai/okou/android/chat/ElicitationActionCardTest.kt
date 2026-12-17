@@ -46,6 +46,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
@@ -447,6 +448,54 @@ class ElicitationActionCardTest {
         } finally {
             Settings.Global.putString(resolver, setting, savedScale)
         }
+    }
+
+    @Test
+    fun inlineChoiceKeepsGapBelowMessageAndRendersStatusBelowChoices() {
+        val form =
+            elicitationFixtureRequest(
+                """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["Allow once","Don't allow"]}""",
+                """"approval_choice"""",
+            )
+        render { ElicitationActionCard(form) }
+        await("Allow once")
+        val messageBounds = compose.onNodeWithText(form.payload.message).getUnclippedBoundsInRoot()
+        val fieldLabelBounds =
+            compose.onNodeWithText("File access (required)").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected at least 8.dp gap between message (${messageBounds.bottom}) and inline field (${fieldLabelBounds.top})",
+            fieldLabelBounds.top - messageBounds.bottom >= 8.dp,
+        )
+        val firstChoiceTop = compose.onNodeWithText("Allow once").getUnclippedBoundsInRoot().top
+        val lastChoiceBottom =
+            compose.onNodeWithText("Don't allow").getUnclippedBoundsInRoot().bottom
+
+        compose.onNodeWithText("Don't allow").performClick()
+        api.send = { throw ApiFailure.Network(IOException("Response lost")) }
+        compose.onNodeWithText("Submit").performClick()
+        await("Couldn’t submit your response. Try again.")
+
+        val statusBounds =
+            compose
+                .onNodeWithText("Couldn’t submit your response. Try again.")
+                .getUnclippedBoundsInRoot()
+        val submitBounds = compose.onNodeWithText("Submit").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected inline status (${statusBounds.top}) below last choice ($lastChoiceBottom)",
+            statusBounds.top >= lastChoiceBottom,
+        )
+        assertTrue(
+            "Expected inline status (${statusBounds.bottom}) above action buttons (${submitBounds.top})",
+            statusBounds.bottom <= submitBounds.top,
+        )
+        assertEquals(
+            firstChoiceTop,
+            compose.onNodeWithText("Allow once").getUnclippedBoundsInRoot().top,
+        )
+        assertEquals(
+            lastChoiceBottom,
+            compose.onNodeWithText("Don't allow").getUnclippedBoundsInRoot().bottom,
+        )
     }
 
     private fun render(

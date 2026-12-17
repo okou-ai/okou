@@ -2974,6 +2974,12 @@
       "uninstall": "Copot pemasangan",
       "uninstalling": "Mencopot pemasangan..."
     },
+    "authorizationWindow": {
+      "description": "Identitas Anda sudah diverifikasi. {{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
+      "open": "Buka {{connector}}",
+      "titleConnect": "Lanjutkan menghubungkan {{connector}}",
+      "titleReconnect": "Lanjutkan menghubungkan ulang {{connector}}"
+    },
     "callback": {
       "connected": "{{connector}} terhubung",
       "connectedAs": "Terhubung sebagai {{username}}. Tutup jendela ini dan kembali ke halaman semula untuk melanjutkan.",

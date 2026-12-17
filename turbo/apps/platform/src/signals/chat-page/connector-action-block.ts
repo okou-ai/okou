@@ -680,6 +680,7 @@ function createExactReconnectConnectorSignals(
             account: { intent: "reconnect", connectionId: status.account.id },
             connectorLabel: status.connector.label,
             connectorIcon: status.connector.icon,
+            displayAccount: status.account,
           },
         },
         signal,
@@ -742,6 +743,7 @@ export function createCustomReconnectConnectorSignals(
         {
           id: connector.id,
           account: { intent: "reconnect", connectionId: account.id },
+          displayAccount: account,
         },
         signal,
       );

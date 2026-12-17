@@ -125,6 +125,7 @@ fun AssistantRecoveryPanel(
     if (destination != null) {
         ConversationFailureCard(failure) {
             if (initialClassification.kind == FailureKind.Billing) {
+                RecoveryFirstReadState(read)
                 read.data?.let { RecoveryInformation(it) }
             }
             ConversationActionButtons {
@@ -279,14 +280,7 @@ fun AssistantRecoveryPanel(
         if (read.data == null && resetWithNewerMessage) {
             RecoveryNote(stringResource(R.string.recovery_reset_newer_message), announced = true)
         } else {
-            if (read.phase == ChatReadPhase.Loading && read.data == null)
-                ConversationActionSkeleton(
-                    read.selection,
-                    "assistant_recovery_skeleton",
-                    R.string.recovery_loading,
-                )
-            if (read.phase == ChatReadPhase.Failed && read.data == null)
-                RecoveryNote(stringResource(R.string.recovery_read_failed), announced = true)
+            RecoveryFirstReadState(read)
         }
         val data = read.data
         if (
@@ -361,7 +355,11 @@ fun AssistantRecoveryPanel(
                         OkouActionButton(
                             label =
                                 stringResource(
-                                    if (unknownReset) R.string.recovery_reset_retry
+                                    if (
+                                        unknownReset &&
+                                            recoveryProgress != RecoveryOperationPhase.Resetting
+                                    )
+                                        R.string.recovery_reset_retry
                                     else R.string.recovery_reset,
                                 ),
                             onClick = {
@@ -393,7 +391,8 @@ fun AssistantRecoveryPanel(
                             enabled = resetEnabled,
                             treatment = OkouActionTreatment.Outline,
                             retainDisabledFocus =
-                                recoveryProgress == RecoveryOperationPhase.CheckingReset,
+                                recoveryProgress == RecoveryOperationPhase.Resetting ||
+                                    recoveryProgress == RecoveryOperationPhase.CheckingReset,
                         )
                     }
                 }
@@ -546,6 +545,21 @@ internal fun FailureFeedbackCard(
         titleText = titleText,
         content = content,
     )
+}
+
+@Composable
+private fun RecoveryFirstReadState(read: FailureRecoveryState) {
+    if (read.phase == ChatReadPhase.Loading && read.data == null) {
+        ConversationActionSkeleton(
+            read.selection,
+            "assistant_recovery_skeleton",
+            R.string.recovery_loading,
+            topPadding = 8.dp,
+        )
+    }
+    if (read.phase == ChatReadPhase.Failed && read.data == null) {
+        RecoveryNote(stringResource(R.string.recovery_read_failed), announced = true)
+    }
 }
 
 @Composable

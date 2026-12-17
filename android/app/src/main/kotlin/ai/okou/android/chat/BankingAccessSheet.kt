@@ -187,12 +187,13 @@ internal fun BankingAccessSheet(
                     ) {
                         Text(stringResource(R.string.banking_change))
                     }
-                TextButton(
+                OkouActionButton(
+                    label = stringResource(R.string.banking_revoke),
                     onClick = { model.beginRevoke(key, activeGrant) },
                     enabled = enabled,
-                ) {
-                    Text(stringResource(R.string.banking_revoke))
-                }
+                    treatment = OkouActionTreatment.Text,
+                    retainDisabledFocus = state.activeWrite == BankingWrite.Revoke,
+                )
             }
         }
     }

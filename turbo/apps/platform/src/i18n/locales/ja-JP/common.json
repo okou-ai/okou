@@ -2974,6 +2974,12 @@
       "uninstall": "アンインストール",
       "uninstalling": "アンインストール中..."
     },
+    "authorizationWindow": {
+      "description": "本人確認が完了しました。{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
+      "open": "{{connector}} を開く",
+      "titleConnect": "{{connector}} の接続を続ける",
+      "titleReconnect": "{{connector}} の再接続を続ける"
+    },
     "callback": {
       "connected": "{{connector}} が接続されました",
       "connectedAs": "{{username}} として接続されました。このウィンドウを閉じて元のページに戻り、続行してください。",

@@ -179,6 +179,7 @@ internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequ
     if (!state.matches(request)) return
     ConversationActionNote(
         stringResource(R.string.banking_active, state.activeGrantAccountIds.size),
+        announced = true,
     )
     state.activeDeadline?.let { instant ->
         val formatted =
@@ -187,6 +188,9 @@ internal fun BankingGrantSummary(state: BankingState, request: BankingAccessRequ
                 instant.toEpochMilliseconds(),
                 DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
             )
-        ConversationActionNote(stringResource(R.string.banking_expires, formatted))
+        ConversationActionNote(
+            stringResource(R.string.banking_expires, formatted),
+            announced = true,
+        )
     }
 }
