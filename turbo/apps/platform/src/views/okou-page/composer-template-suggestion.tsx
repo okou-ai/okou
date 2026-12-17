@@ -30,7 +30,7 @@ export function ComposerTemplateSuggestion({
           aria-haspopup="dialog"
           showTooltip
           className={cn(
-            "absolute top-2 right-2 z-20 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/suggestion:opacity-100 [@media(hover:hover)]:group-focus-within/suggestion:opacity-100",
+            "absolute top-2 right-2 z-20 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/suggestion:opacity-100 [@media(hover:hover)]:group-has-[:focus-visible]/suggestion:opacity-100",
             !previewTone &&
               "bg-[rgb(0_0_0/0.45)] text-[#ffffff] hover:bg-[rgb(0_0_0/0.6)]",
             previewTone && "border backdrop-blur-sm",

@@ -1,3 +1,4 @@
+import { GmailSendReview } from "./gmail-send-review.tsx";
 import type { ThreadMailSummary } from "@okouai/api-contracts/contracts/mail";
 import {
   Button,
@@ -640,6 +641,7 @@ function ThreadMailConfirmation({
                 )}
           </DialogDescription>
         </DialogHeader>
+        {pending?.approval$ && <GmailSendReview review$={pending.approval$} />}
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={cancel}>
             {t(($) => {

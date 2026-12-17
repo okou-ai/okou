@@ -98,6 +98,11 @@ test("Image filters the posters and sends the selected style with the original b
     "Punk Collage",
     "Pop Art",
     "Japanese Minimalism",
+    "Ukiyo-e",
+    "Surrealism",
+    "Dark Gothic",
+    "Kinetic Type",
+    "Cyanotype",
   ]);
   const bauhaus = posters.getByLabelText("Use template Bauhaus");
   expect(bauhaus.querySelector("img")?.src).toContain(
@@ -118,25 +123,38 @@ test("Image filters the posters and sends the selected style with the original b
 });
 
 test.each([
-  { title: "Exploded View", slug: "exploded-view" },
-  { title: "Technical Blueprint", slug: "technical-blueprint" },
-  { title: "Wireframe 3D", slug: "wireframe-3d" },
-  { title: "Cutaway View", slug: "cutaway-view" },
-  { title: "Flow Visualization", slug: "flow-visualization" },
+  { category: "Poster", title: "Ukiyo-e", slug: "ukiyo-e-poster" },
+  { category: "Poster", title: "Surrealism", slug: "surrealism-poster" },
+  { category: "Poster", title: "Dark Gothic", slug: "dark-gothic-poster" },
+  { category: "Poster", title: "Kinetic Type", slug: "kinetic-type-poster" },
+  { category: "Poster", title: "Cyanotype", slug: "cyanotype-poster" },
+  { category: "3D & Technical", title: "Exploded View", slug: "exploded-view" },
+  {
+    category: "3D & Technical",
+    title: "Technical Blueprint",
+    slug: "technical-blueprint",
+  },
+  { category: "3D & Technical", title: "Wireframe 3D", slug: "wireframe-3d" },
+  { category: "3D & Technical", title: "Cutaway View", slug: "cutaway-view" },
+  {
+    category: "3D & Technical",
+    title: "Flow Visualization",
+    slug: "flow-visualization",
+  },
 ])(
-  "3D & Technical sends $title with the original brief",
-  async ({ title, slug }) => {
+  "$category sends $title with the original brief",
+  async ({ category, title, slug }) => {
     const chat = await setupImagePage();
     const editor = await findComposerEditor();
     const brief = "Illustrate a passenger ferry.";
     await fill(editor, brief);
     click(await findAction("button", "Image"));
     const picker = await screen.findByRole("group", { name: "Image styles" });
-    click(await findAction("tab", "3D & Technical", picker));
-    const technical = within(
-      await within(picker).findByRole("tabpanel", { name: "3D & Technical" }),
+    click(await findAction("tab", category, picker));
+    const styles = within(
+      await within(picker).findByRole("tabpanel", { name: category }),
     );
-    const card = technical.getByLabelText(`Use template ${title}`);
+    const card = styles.getByLabelText(`Use template ${title}`);
     expect(card.querySelector("img")?.src).toContain(
       `template-card-illustration-${slug}-512.jpg`,
     );

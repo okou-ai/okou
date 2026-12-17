@@ -46,6 +46,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { migrationTimestamp } from "./migration-timestamp";
+import { validateCampaignStorage } from "./test-campaign-storage-permanent";
 import { validateChatThreadEventExecutorRetirement } from "./test-chat-thread-event-executor-retirement";
 import { validateOfficialWorkflowCatalogArchive } from "./test-official-workflow-catalog-archive";
 import {
@@ -2808,6 +2809,7 @@ async function main(): Promise<void> {
     await validatePermanentConnectorCatalogColumns(dbUrl1);
     await validatePermanentChatThreadStorage(dbUrl1);
     await validatePermanentProjectStorage(dbUrl1);
+    await validateCampaignStorage(dbUrl1);
     await validateUserNotificationStorage(dbUrl1);
     await validateFeedItemStorage(dbUrl1);
     await validateRetiredStorageSchema(dbUrl1);
@@ -2862,6 +2864,7 @@ async function main(): Promise<void> {
     await validatePermanentConnectorCatalogColumns(dbUrl2);
     await validatePermanentChatThreadStorage(dbUrl2);
     await validatePermanentProjectStorage(dbUrl2);
+    await validateCampaignStorage(dbUrl2);
     await validateUserNotificationStorage(dbUrl2);
     await validateFeedItemStorage(dbUrl2);
     await validateRetiredStorageSchema(dbUrl2);

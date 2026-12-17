@@ -232,6 +232,13 @@ async function readInitialSubscriptionMetadata(
   if (!metadata) {
     return {};
   }
+  if (metadata.ineligible) {
+    return {
+      subscriptionUsageCache: {
+        usageRetryAfterMs: usageAuthRetryAfterMs(now()),
+      },
+    };
+  }
   const { subscriptionUsage, ...plan } = metadata;
   return {
     ...plan,

@@ -78,6 +78,7 @@ const READ_TIMEOUT_MS = 30_000;
 const OBSERVATION_DELAYS_MS = Object.freeze([75, 225, 600]);
 
 interface SubscriptionMetadata {
+  readonly ineligible?: boolean;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;
@@ -428,6 +429,7 @@ const refreshSubscription$ = command(
     const result = await settle(set(readProviderUsage$, args, signal), signal);
     signal.throwIfAborted();
     const metadata = result.ok ? result.value : null;
+    const ineligible = metadata?.ineligible === true;
     const providerError = !result.ok ? result.error : metadata?.usageError;
     if (
       providerError !== undefined &&
@@ -444,22 +446,25 @@ const refreshSubscription$ = command(
     const usageRetryAfterMs =
       providerError !== undefined
         ? resolveUsageRetryAfterMs(account.type, providerError, nowMs)
-        : undefined;
+        : ineligible
+          ? usageAuthRetryAfterMs(nowMs)
+          : undefined;
     const update = {
       ...subscriptionCacheUpdate({
         account,
         readId: pendingRead.id,
         nowMs,
-        observed: metadata
-          ? {
-              snapshot: snapshotFields(metadata),
-              usage: metadata.subscriptionUsage,
-              startedAtMs: pendingRead.startedAtMs,
-              ...(metadata.usageError !== undefined
-                ? { preserveUsageRetryAfter: true }
-                : {}),
-            }
-          : undefined,
+        observed:
+          metadata && !ineligible
+            ? {
+                snapshot: snapshotFields(metadata),
+                usage: metadata.subscriptionUsage,
+                startedAtMs: pendingRead.startedAtMs,
+                ...(metadata.usageError !== undefined
+                  ? { preserveUsageRetryAfter: true }
+                  : {}),
+              }
+            : undefined,
         usageRetryAfterMs,
       }),
       // Clear tokenExpiresAt on Codex 401 so the hourly grouped refresh cron

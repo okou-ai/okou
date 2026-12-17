@@ -1,3 +1,4 @@
+import type { GmailReview } from "./gmail-reviewed-send.ts";
 import {
   command,
   computed,
@@ -35,6 +36,8 @@ type SelectableThreadMailSummary = ThreadMailSummary & {
 };
 export type ThreadMailAction = "send" | "delete";
 export interface MailSelectionItem {
+  readonly provider?: string | null;
+  readonly draft?: { readonly provider: string } | null;
   readonly mailDraftId: string;
   readonly status: MailDraftStatus | null;
   readonly ready?: boolean;
@@ -55,6 +58,7 @@ export interface MailConfirmation<Row extends MailSelectionItem> {
   readonly action: ThreadMailAction;
   readonly mails: readonly Row[];
   readonly confirmed: boolean;
+  readonly approval$?: Computed<GmailReview | null>;
 }
 
 function isReadyMail(mail: MailSelectionItem): boolean {
@@ -335,6 +339,34 @@ function createServerBatchSendCommand<Row extends MailSelectionItem>({
   );
 }
 
+function createMailDispatch<Row extends MailSelectionItem>(
+  pending: MailConfirmation<Row>,
+) {
+  const active$ = state<MailDraftSignals | null>(null);
+  const confirmed = {
+    ...pending,
+    confirmed: true,
+    approval$: computed((read) => {
+      const active = read(active$);
+      return active ? read(active.approval$) : null;
+    }),
+  };
+  const counters: MutableMailCounters = {
+    succeeded: 0,
+    queued: 0,
+    failed: 0,
+    awaitingConfirmation: 0,
+    skipped: 0,
+    notStarted: 0,
+  };
+  const hasGmail =
+    pending.action === "send" &&
+    pending.mails.some((mail) => {
+      return (mail.provider ?? mail.draft?.provider) === "gmail";
+    });
+  return { active$, confirmed, counters, hasGmail };
+}
+
 function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
   registry,
   selection,
@@ -363,7 +395,8 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
     }
     const signal = set(resetOperation$, ownerSignal);
     signal.throwIfAborted();
-    const confirmed = { ...pending, confirmed: true };
+    const { active$, confirmed, counters, hasGmail } =
+      createMailDispatch(pending);
     set(pending$, confirmed);
     const retire = () => {
       if (get(pending$) === confirmed) {
@@ -381,15 +414,11 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
       });
     });
     set(registry.subscribe$, ownerSignal);
-    const counters: MutableMailCounters = {
-      succeeded: 0,
-      queued: 0,
-      failed: 0,
-      awaitingConfirmation: 0,
-      skipped: 0,
-      notStarted: 0,
-    };
-    if (pending.action === "send") {
+    const review =
+      hasGmail &&
+      (await get(featureSwitches$))[FeatureSwitchKey.GoogleOAuthRemediation];
+    signal.throwIfAborted();
+    if (pending.action === "send" && !review) {
       await set(
         runServerBatchSend$,
         { confirmed, drafts, counters, retire },
@@ -411,6 +440,7 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
     const worker = async () => {
       while (canDispatch() && nextIndex < drafts.length) {
         const draft = drafts[nextIndex++]!;
+        set(active$, draft);
         const [step] = await Promise.allSettled([
           set(
             draft.mutate$,
