@@ -6,6 +6,7 @@ import { ErrorBoundary } from "./error-boundary.tsx";
 import { BillingFeedbackSurvey } from "./okou-page/components/billing-feedback-survey.tsx";
 import { Router } from "./router.tsx";
 import { ClerkOptionsProvider } from "./clerk-options-provider.tsx";
+import { AuthorizationWindowDialog } from "./components/authorization-window-dialog.tsx";
 import { FeatureGuideDialog } from "./components/feature-guide-dialog.tsx";
 import type { BootstrapView } from "../signals/bootstrap.ts";
 import { AuthV1LoadError } from "./auth-v1/auth-v1-load-error.tsx";
@@ -124,6 +125,7 @@ export const setupRouter = (
           </ClerkOptionsProvider>
           <GlobalKeyboardShortcuts />
           <FeatureGuideDialog />
+          <AuthorizationWindowDialog />
           <BillingFeedbackSurvey />
           <InstatusStatusNotice />
         </ErrorBoundary>

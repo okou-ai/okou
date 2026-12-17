@@ -1,4 +1,12 @@
-import { reverify$ } from "../../reverification.ts";
+import {
+  reverificationExpected$,
+  reverifyWithPrompt$,
+} from "../../reverification.ts";
+import {
+  requestAuthorizationWindow$,
+  type AuthorizationWindowAccount,
+  type AuthorizationWindowRequest,
+} from "./authorization-window.ts";
 import { command, computed, state } from "ccstate";
 import { delay } from "signal-timers";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -77,6 +85,8 @@ type PostConnectOptions = {
 };
 type BrowserAuthPostConnectOptions = PostConnectOptions & {
   readonly connectorIcon: PublicConnectorCatalogIcon;
+  /** Names the account if the authorization window waits for a click. */
+  readonly displayAccount?: AuthorizationWindowAccount;
 };
 
 /** The initiating surface must finish its work under the same attempt. */
@@ -90,9 +100,10 @@ const resolveConnectorPostConnectOptions$ = command(
     { get, set },
     connectorSlug: ConnectorSlug,
     options: PostConnectOptions,
+    beforePrompt: (() => void) | null,
     signal: AbortSignal,
   ): Promise<PostConnectOptions> => {
-    await set(reverify$, signal);
+    await set(reverifyWithPrompt$, beforePrompt, signal);
     if (!options.useDefaultConnectorProjection) {
       return options;
     }
@@ -765,6 +776,7 @@ const grantConnector$ = command(
       resolveConnectorPostConnectOptions$,
       connectorSlug,
       args.options,
+      null,
       signal,
     );
     signal.throwIfAborted();
@@ -973,6 +985,7 @@ const startDeviceAuthorization$ = command(
       resolveConnectorPostConnectOptions$,
       connectorSlug,
       args.options,
+      null,
       signal,
     );
     signal.throwIfAborted();
@@ -1198,6 +1211,7 @@ export const connectBuiltinConnectorExternalCode$ = command(
       resolveConnectorPostConnectOptions$,
       connectorSlug,
       args,
+      null,
       signal,
     );
     signal.throwIfAborted();
@@ -1449,7 +1463,12 @@ interface BrowserGrantParams {
 }
 
 const startConnectorBrowserAuthorization$ = command(
-  async ({ get, set }, args: BrowserGrantParams, signal: AbortSignal) => {
+  async (
+    { get, set },
+    args: BrowserGrantParams,
+    beforePrompt: () => void,
+    signal: AbortSignal,
+  ) => {
     if (!isBrowserAuthGrantKind(args.method.grantKind)) {
       throw new Error(
         `${args.connectorSlug}/${args.method.id} does not support browser authorization`,
@@ -1459,6 +1478,7 @@ const startConnectorBrowserAuthorization$ = command(
       resolveConnectorPostConnectOptions$,
       args.connectorSlug,
       args.options,
+      beforePrompt,
       signal,
     );
     signal.throwIfAborted();
@@ -1506,6 +1526,52 @@ const startConnectorBrowserAuthorization$ = command(
   },
 );
 
+// iOS standalone needs the external browser, without desktop popup features.
+function builtinAuthorizationWindowFeatures(standalone: boolean) {
+  return standalone ? undefined : "width=600,height=700";
+}
+
+function builtinAuthorizationWindowRequest(
+  redirect: {
+    readonly label: string;
+    readonly icon: PublicConnectorCatalogIcon;
+  },
+  standalone: boolean,
+  details: Pick<AuthorizationWindowRequest, "reconnect" | "account" | "url">,
+): AuthorizationWindowRequest {
+  return {
+    connector: { kind: "builtin", label: redirect.label, icon: redirect.icon },
+    features: builtinAuthorizationWindowFeatures(standalone),
+    ...details,
+  };
+}
+
+function authorizationWindowUnavailable() {
+  return new ConnectorConnectionError(
+    i18n.t(($) => {
+      return $.connectors.connectDialog.errors.authorizationWindow;
+    }),
+  );
+}
+
+function openBuiltinAuthorizationWindow(
+  redirect: Parameters<typeof connectorRedirectingPath>[0],
+  standalone: boolean,
+) {
+  const opened = window.open(
+    connectorRedirectingPath(redirect),
+    "_blank",
+    builtinAuthorizationWindowFeatures(standalone),
+  );
+  if (!opened && !standalone) {
+    throw authorizationWindowUnavailable();
+  }
+  if (opened) {
+    opened.opener = null;
+  }
+  return opened;
+}
+
 export const connectBuiltinConnectorOAuthAuthCode$ = command(
   async (
     { get, set },
@@ -1516,39 +1582,34 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
     const signal = set(resetBuiltinConnectorConnectionSignal$, parentSignal);
     signal.throwIfAborted();
     const standalone = isStandaloneMode();
-    // Open synchronously in the user gesture. iOS standalone needs the
-    // external browser, without desktop popup features.
     const redirect = {
       connectorSlug,
       label: args.options.connectorLabel ?? connectorSlug,
       icon: args.options.connectorIcon,
     };
-    const authWindow = window.open(
-      connectorRedirectingPath(redirect),
-      "_blank",
-      standalone ? undefined : "width=600,height=700",
-    );
-
-    if (!authWindow && !standalone) {
-      throw new ConnectorConnectionError(
-        i18n.t(($) => {
-          return $.connectors.connectDialog.errors.authorizationWindow;
-        }),
-      );
-    }
-    if (authWindow) {
-      authWindow.opener = null;
-    }
+    // Open synchronously in the user gesture. An identity prompt renders on
+    // this page, so when one is expected the window waits for a click in the
+    // dialog that follows it instead.
+    let awaitClick = get(reverificationExpected$);
+    let authWindow = awaitClick
+      ? null
+      : openBuiltinAuthorizationWindow(redirect, standalone);
     const closeWindow = () => {
       authWindow?.close();
     };
     signal.addEventListener("abort", closeWindow, { once: true });
+    const beforePrompt = () => {
+      closeWindow();
+      authWindow = null;
+      awaitClick = true;
+    };
 
     let handedOff = false;
     const launch = async () => {
       const { options, body } = await set(
         startConnectorBrowserAuthorization$,
         args,
+        beforePrompt,
         signal,
       );
       signal.throwIfAborted();
@@ -1558,6 +1619,23 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
         closeWindow();
       } else if (authWindow) {
         authWindow.location.href = body.authorizationUrl;
+        handedOff = true;
+      } else if (awaitClick) {
+        authWindow = await set(
+          requestAuthorizationWindow$,
+          builtinAuthorizationWindowRequest(redirect, standalone, {
+            reconnect: options.account.intent === "reconnect",
+            account: args.options.displayAccount ?? null,
+            url: body.authorizationUrl,
+          }),
+          signal,
+        );
+        if (!authWindow) {
+          if (!standalone) {
+            throw authorizationWindowUnavailable();
+          }
+          window.location.href = body.authorizationUrl;
+        }
         handedOff = true;
       } else {
         window.location.href = body.authorizationUrl;
