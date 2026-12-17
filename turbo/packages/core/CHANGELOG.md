@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.991.0](https://github.com/okou-ai/okou/compare/core-v8.990.1...core-v8.991.0) (2026-12-17)
+
+
+### Features
+
+* support inline chat forms and Codex async questions ([#57375](https://github.com/okou-ai/okou/issues/57375)) ([446062e](https://github.com/okou-ai/okou/commit/446062e5fd806d69d3f023373cf49eb481b25ef2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.66.0
+
 ## [8.990.1](https://github.com/okou-ai/okou/compare/core-v8.990.0...core-v8.990.1) (2026-12-17)
 
 

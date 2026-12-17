@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.38.0](https://github.com/okou-ai/okou/compare/cli-v11.37.1...cli-v11.38.0) (2026-12-17)
+
+
+### Features
+
+* support inline chat forms and Codex async questions ([#57375](https://github.com/okou-ai/okou/issues/57375)) ([446062e](https://github.com/okou-ai/okou/commit/446062e5fd806d69d3f023373cf49eb481b25ef2))
+
+
+### Bug Fixes
+
+* clarify connector permission approval guidance in prompt and cli ([#57337](https://github.com/okou-ai/okou/issues/57337)) ([7075909](https://github.com/okou-ai/okou/commit/7075909598b36d56be9755ad5c005712f3f11f9c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.66.0
+    * @okouai/core bumped to 8.991.0
+    * @okouai/pi-agent-runtime bumped to 1.58.2
+
 ## [11.37.1](https://github.com/okou-ai/okou/compare/cli-v11.37.0...cli-v11.37.1) (2026-12-17)
 
 
