@@ -16,7 +16,7 @@ use super::TUNNEL_V3_ALPN;
 use super::client::IrohSession;
 use super::endpoint::{
     IrohEndpointConfig, build_endpoint, build_endpoint_addr, describe_connection_path,
-    endpoint_direct_addrs,
+    endpoint_direct_addrs, wait_relay_online,
 };
 use super::identity::IrohIdentity;
 #[cfg(feature = "dev-relay")]
@@ -250,7 +250,7 @@ async fn run_serve(
     .await?;
 
     if !relay_urls.is_empty() {
-        let _ = tokio::time::timeout(Duration::from_secs(5), endpoint.online()).await;
+        let _ = wait_relay_online(&endpoint, Duration::from_secs(5)).await;
     }
 
     let shutdown = CancellationToken::new();
@@ -324,7 +324,7 @@ async fn run_dial(
     .await?;
 
     if !relay_urls.is_empty() {
-        let _ = tokio::time::timeout(Duration::from_secs(5), endpoint.online()).await;
+        let _ = wait_relay_online(&endpoint, Duration::from_secs(5)).await;
     }
 
     let addr = build_endpoint_addr(target_id, &relay_urls, &direct_addrs)?;
@@ -454,7 +454,7 @@ async fn run_mux(
     .await?;
 
     if !relay_urls.is_empty() {
-        let _ = tokio::time::timeout(Duration::from_secs(5), endpoint.online()).await;
+        let _ = wait_relay_online(&endpoint, Duration::from_secs(5)).await;
     }
 
     let addr = build_endpoint_addr(target_id, &relay_urls, &direct_addrs)?;

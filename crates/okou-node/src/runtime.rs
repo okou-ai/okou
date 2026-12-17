@@ -16,7 +16,7 @@ use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::iroh::NODE_TUNNEL_V3_CAPABILITY;
 use crate::node::iroh::endpoint::{
-    IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
+    IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs, wait_relay_online,
 };
 use crate::node::iroh::identity::{
     IrohIdentity, IrohTransportRegistration, SignedBridgeDescriptor,
@@ -324,8 +324,7 @@ pub async fn run_node_service(
                     }
                 }
                 if changed {
-                    let _ =
-                        tokio::time::timeout(Duration::from_secs(3), rt.endpoint.online()).await;
+                    let _ = wait_relay_online(&rt.endpoint, Duration::from_secs(3)).await;
                     let bridge_desc = rt.bridge.as_ref().map(LocalBridge::signed_descriptor);
                     let updated_transport = build_iroh_registration(
                         &rt.identity,

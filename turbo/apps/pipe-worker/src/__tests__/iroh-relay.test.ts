@@ -806,6 +806,79 @@ describe("preview iroh-relay endpoints, handshake, routing, and access control",
       encodeEndpointGone(host.publicKey),
     );
   });
+
+  it("forwards large 60 KiB batches in-place, normalizes degenerate 0-segment batches, and invalidates peer cache on reconnect", async (context) => {
+    const { origin, signingSecret } = v3Relay.session(context);
+    const host = makeEd25519Identity();
+    const dialer = makeEd25519Identity();
+
+    expect(
+      (await admitEndpoints(origin, signingSecret, [host.endpointIdHex]))
+        .status,
+    ).toBe(204);
+
+    const { client: hostWs1 } = await authenticateClient(
+      context,
+      origin,
+      host,
+      { canonicalUrlForV3: CANONICAL_V3_URL },
+    );
+    const { client: dialerWs } = await authenticateClient(
+      context,
+      origin,
+      dialer,
+      { canonicalUrlForV3: CANONICAL_V3_URL },
+    );
+
+    // 42 * 1452 B = 60,984 B multi-segment batch with unmasked upper ECN bits (0xf2 -> 0x02).
+    const segSize = 1452;
+    const bulkPayload = new Uint8Array(42 * segSize);
+    for (let i = 0; i < bulkPayload.length; i += 1) {
+      bulkPayload[i] = (i * 31 + 7) & 0xff;
+    }
+    // Send twice so the 2nd frame exercises the hot-path 1-entry peer cache.
+    for (let round = 0; round < 2; round += 1) {
+      dialerWs.ws.send(
+        encodeClientDatagramFrame(host.publicKey, 0xf2, segSize, bulkPayload),
+      );
+      const received = await hostWs1.nextBytes();
+      expect(received[0]).toBe(FrameType.RelayToClientDatagramBatch);
+      expect(received.byteLength).toBe(36 + bulkPayload.byteLength);
+      expect(received.subarray(1, 33)).toEqual(dialer.publicKey);
+      expect(received[33]).toBe(0x02);
+      expect(((received[34] ?? 0) << 8) | (received[35] ?? 0)).toBe(segSize);
+      expect(received.subarray(36)).toEqual(bulkPayload);
+    }
+
+    // Degenerate segmentSize=0 batch (0x05) normalizes cleanly to single datagram (0x06).
+    const smallPayload = UTF8_ENCODER.encode("zero-seg-fallback");
+    dialerWs.ws.send(
+      encodeClientDatagramFrame(host.publicKey, 0x01, 0, smallPayload),
+    );
+    expect(await hostWs1.nextBytes()).toEqual(
+      encodeRelayToClientDatagrams(dialer.publicKey, 0x01, null, smallPayload),
+    );
+
+    // Host reconnects with a new WebSocket -> dialer's cached peer MUST invalidate and route to hostWs2!
+    const { client: hostWs2 } = await authenticateClient(
+      context,
+      origin,
+      host,
+      { canonicalUrlForV3: CANONICAL_V3_URL },
+    );
+    expect(await hostWs1.nextBytes()).toEqual(
+      encodeStatus(IrohStatus.SameEndpointIdConnected),
+    );
+
+    const afterReconnect = UTF8_ENCODER.encode("routed-to-new-host");
+    dialerWs.ws.send(
+      encodeClientDatagramFrame(host.publicKey, 0, null, afterReconnect),
+    );
+    expect(await hostWs2.nextBytes()).toEqual(
+      encodeRelayToClientDatagrams(dialer.publicKey, 0, null, afterReconnect),
+    );
+    await hostWs1.expectNoMessage(150);
+  });
 });
 
 describe("protocol fallback without canonical URLs and rate limiting", () => {

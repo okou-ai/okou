@@ -58,12 +58,24 @@ const STATUS_DISPLAY_TEXT: Record<IrohStatusCode, string> = {
 
 const UTF8_ENCODER = new TextEncoder();
 
-export function bytesToHex(bytes: Uint8Array): string {
+const HEX_LUT: readonly string[] = Array.from({ length: 256 }, (_, byte) => {
+  return byte.toString(16).padStart(2, "0");
+});
+
+export function bytesToHexSlice(
+  bytes: Uint8Array,
+  start: number,
+  end: number,
+): string {
   let out = "";
-  for (const byte of bytes) {
-    out += byte.toString(16).padStart(2, "0");
+  for (let i = start; i < end; i += 1) {
+    out += HEX_LUT[bytes[i] ?? 0] ?? "00";
   }
   return out;
+}
+
+export function bytesToHex(bytes: Uint8Array): string {
+  return bytesToHexSlice(bytes, 0, bytes.byteLength);
 }
 
 export function hexToBytes(hex: string): Uint8Array<ArrayBuffer> | null {

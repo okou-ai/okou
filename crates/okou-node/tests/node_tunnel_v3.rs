@@ -25,11 +25,11 @@ use okou_node::node::bridge::{BridgeConfig, LocalBridge};
 use okou_node::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use okou_node::node::frame::{ClientInfo, Control, OpenPayload, read_json, write_json};
 use okou_node::node::iroh::client::IrohSession;
-#[cfg(feature = "dev-relay")]
-use okou_node::node::iroh::endpoint::apply_relay_urls;
 use okou_node::node::iroh::endpoint::{
     IrohEndpointConfig, build_endpoint, build_endpoint_addr, endpoint_direct_addrs,
 };
+#[cfg(feature = "dev-relay")]
+use okou_node::node::iroh::endpoint::{apply_relay_urls, wait_relay_online};
 use okou_node::node::iroh::identity::{
     IrohIdentity, verify_bridge_descriptor, verify_ws_challenge,
 };
@@ -362,9 +362,10 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
     )
     .await
     .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), server_ep.online())
-        .await
-        .expect("server endpoint should connect to local relay");
+    assert!(
+        wait_relay_online(&server_ep, Duration::from_secs(5)).await,
+        "server endpoint should connect to local relay"
+    );
     let shutdown = CancellationToken::new();
     let server = spawn_server(server_ep.clone(), ctx.clone(), shutdown.clone());
 
@@ -379,9 +380,10 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
     )
     .await
     .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), client_ep.online())
-        .await
-        .expect("client endpoint should connect to local relay");
+    assert!(
+        wait_relay_online(&client_ep, Duration::from_secs(5)).await,
+        "client endpoint should connect to local relay"
+    );
 
     let ticket = signer.sign_node_ticket(
         "node-relay",
@@ -1155,9 +1157,10 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
         .await
         .unwrap();
     assert_eq!(applied, vec![relay.url().to_string()]);
-    tokio::time::timeout(Duration::from_secs(5), server_ep.online())
-        .await
-        .expect("server endpoint must connect to dynamically inserted relay");
+    assert!(
+        wait_relay_online(&server_ep, Duration::from_secs(5)).await,
+        "server endpoint must connect to dynamically inserted relay"
+    );
 
     let shutdown = CancellationToken::new();
     let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
@@ -1174,9 +1177,10 @@ async fn endpoint_dynamically_activates_api_delivered_relay_without_restart() {
     )
     .await
     .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), client_ep.online())
-        .await
-        .expect("relay-only client must come online");
+    assert!(
+        wait_relay_online(&client_ep, Duration::from_secs(5)).await,
+        "relay-only client must come online"
+    );
     let addr = build_endpoint_addr(server_ep.id(), &[relay.url().to_string()], &[]).unwrap();
     let ticket = signer.sign_node_ticket(
         "node-dyn-relay",
@@ -1347,9 +1351,10 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
     )
     .await
     .unwrap();
-    tokio::time::timeout(Duration::from_secs(10), server_ep.online())
-        .await
-        .expect("admitted server endpoint should connect to pipe-worker /relay");
+    assert!(
+        wait_relay_online(&server_ep, Duration::from_secs(10)).await,
+        "admitted server endpoint should connect to pipe-worker /relay"
+    );
     let shutdown = CancellationToken::new();
     let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
 
@@ -1364,9 +1369,10 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
     )
     .await
     .unwrap();
-    tokio::time::timeout(Duration::from_secs(10), client_ep.online())
-        .await
-        .expect("ephemeral client endpoint should connect to pipe-worker /relay");
+    assert!(
+        wait_relay_online(&client_ep, Duration::from_secs(10)).await,
+        "ephemeral client endpoint should connect to pipe-worker /relay"
+    );
 
     let ticket = signer.sign_node_ticket(
         "node-cf-interop",
@@ -1483,4 +1489,417 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
     server.shutdown().await;
     client_ep.close().await;
     server_ep.close().await;
+}
+
+/// Proves two critical invariants of `BatchedRelayTransport` + `OkouPathSelector`:
+/// 1. Standard `iroh-relay-v3` wire interoperability: a vanilla upstream `iroh::Endpoint`
+///    (using `iroh`'s built-in `RelayTransport`, identical on the wire to browser `iroh-wasm`)
+///    exchanges `svc:meta` and a 2 MiB `svc:fs` download with an `okou-node` server whose
+///    `BatchedRelayTransport` emits `0x05`/`0x07` batched datagram frames.
+/// 2. LAN direct priority: when both relay and direct loopback IP addresses are provided,
+///    `OkouPathSelector` selects the direct IP path (`is_direct == true`, `transport_path == "direct"`)
+///    instead of staying on `BatchedRelayTransport`.
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn batched_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priority() {
+    use aws_lc_rs::digest::{SHA256, digest};
+
+    ensure_crypto_provider();
+    let relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
+        .await
+        .unwrap();
+    let relay_url_str = relay.url();
+    let relay_url: iroh::RelayUrl = relay_url_str.parse().unwrap();
+
+    let signer = TestSigner::new([91u8; 32], "k-batch-interop");
+    let temp = tempfile::tempdir().unwrap();
+    let payload: Vec<u8> = (0..(2 * 1024 * 1024))
+        .map(|i| ((i * 29 + 13) % 251) as u8)
+        .collect();
+    let expected_sha = digest(&SHA256, &payload);
+    let big_file = temp.path().join("interop-2m.bin");
+    std::fs::write(&big_file, &payload).unwrap();
+
+    // Part 1: Vanilla upstream iroh::Endpoint <-> okou-node BatchedRelayTransport (relay-only).
+    let server_id = IrohIdentity::ephemeral();
+    let ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-batch-interop".into()),
+    });
+    ctx.update_state(|s| s.endpoint_id = Some(server_id.endpoint_id_hex()));
+
+    let server_ep = build_endpoint(
+        &server_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![relay_url_str.clone()],
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        wait_relay_online(&server_ep, Duration::from_secs(5)).await,
+        "batched relay server should come online"
+    );
+    let shutdown = CancellationToken::new();
+    let server = spawn_server(server_ep.clone(), ctx.clone(), shutdown.clone());
+
+    let vanilla_client_ep = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+        .clear_ip_transports()
+        .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::from_iter([
+            relay_url.clone(),
+        ])))
+        .bind()
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), vanilla_client_ep.online())
+        .await
+        .expect("vanilla iroh client should connect to local relay");
+
+    let ticket = signer.sign_node_ticket(
+        "node-batch-interop",
+        Some(&server_id.endpoint_id_hex()),
+        &[SCOPE_META, SCOPE_FS],
+    );
+    let vanilla_addr = iroh::EndpointAddr::from_parts(
+        server_id.endpoint_id(),
+        [iroh::TransportAddr::Relay(relay_url.clone())],
+    );
+    let vanilla_session = IrohSession::connect(&vanilla_client_ep, vanilla_addr, &ticket, "web")
+        .await
+        .expect("vanilla iroh client must interoperate with okou-node BatchedRelayTransport");
+    assert_eq!(vanilla_session.path_info().transport_path, "relay");
+
+    let (meta_status, meta_body) = vanilla_session
+        .http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None)
+        .await
+        .unwrap();
+    assert_eq!(meta_status, 200);
+    let meta_json: Value = serde_json::from_slice(&meta_body).unwrap();
+    assert_eq!(meta_json["nodeId"], "node-batch-interop");
+
+    let encoded_path: String =
+        url::form_urlencoded::byte_serialize(big_file.to_string_lossy().as_bytes()).collect();
+    let (fs_status, fs_body) = vanilla_session
+        .http_request(
+            SCOPE_FS,
+            "GET",
+            &format!("/v1/fs/read?path={encoded_path}"),
+            &ticket,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(fs_status, 200);
+    assert_eq!(fs_body.len(), payload.len());
+    assert_eq!(digest(&SHA256, &fs_body).as_ref(), expected_sha.as_ref());
+
+    vanilla_session.close();
+    vanilla_client_ep.close().await;
+    shutdown.cancel();
+    server.shutdown().await;
+    server_ep.close().await;
+
+    // Part 2: Both relay and direct IP present -> OkouPathSelector must select direct IP.
+    let direct_server_id = IrohIdentity::ephemeral();
+    let direct_ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-direct-priority".into()),
+    });
+    direct_ctx.update_state(|s| s.endpoint_id = Some(direct_server_id.endpoint_id_hex()));
+
+    let direct_server_ep = build_endpoint(
+        &direct_server_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![relay_url_str.clone()],
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(wait_relay_online(&direct_server_ep, Duration::from_secs(5)).await);
+    let direct_shutdown = CancellationToken::new();
+    let direct_server = spawn_server(
+        direct_server_ep.clone(),
+        direct_ctx,
+        direct_shutdown.clone(),
+    );
+
+    let direct_client_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![relay_url_str.clone()],
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(wait_relay_online(&direct_client_ep, Duration::from_secs(5)).await);
+
+    let direct_addrs = endpoint_direct_addrs(&direct_server_ep);
+    assert!(!direct_addrs.is_empty());
+    let both_addr = build_endpoint_addr(
+        direct_server_id.endpoint_id(),
+        std::slice::from_ref(&relay_url_str),
+        &direct_addrs,
+    )
+    .unwrap();
+    let direct_ticket = signer.sign_node_ticket(
+        "node-direct-priority",
+        Some(&direct_server_id.endpoint_id_hex()),
+        &[SCOPE_META],
+    );
+    let direct_session = IrohSession::connect(&direct_client_ep, both_addr, &direct_ticket, "cli")
+        .await
+        .unwrap();
+    // Wait briefly if the initial handshake completed over relay while direct path probes settle.
+    let mut selected = direct_session.path_info();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while !selected.is_direct && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        selected = direct_session.path_info();
+    }
+    assert!(
+        selected.is_direct && selected.transport_path == "direct",
+        "OkouPathSelector must prefer direct IP over BatchedRelayTransport: {selected:?}"
+    );
+
+    let (status, _) = direct_session
+        .http_request(SCOPE_META, "GET", "/v1/meta", &direct_ticket, None, None)
+        .await
+        .unwrap();
+    assert_eq!(status, 200);
+
+    direct_session.close();
+    direct_shutdown.cancel();
+    direct_server.shutdown().await;
+    direct_client_ep.close().await;
+    direct_server_ep.close().await;
+    let _ = relay.shutdown().await;
+}
+
+/// Verifies that outbound `https://` relay connections use the OS certificate trust store
+/// (`rustls-platform-verifier`), accepting a sandbox/enterprise MITM CA configured via
+/// `SSL_CERT_FILE` on Linux while always rejecting untrusted certificates.
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn batched_relay_verifies_https_with_system_ca_and_rejects_untrusted_cert() {
+    use aws_lc_rs::digest::{SHA256, digest};
+    use iroh_relay::server::{CertConfig, RelayConfig, RelayUrls, Server, ServerConfig, TlsConfig};
+
+    ensure_crypto_provider();
+
+    // Generate a fresh test MITM CA and a leaf cert for 127.0.0.1 / localhost signed by it.
+    let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    ca_params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "okou-test-mitm-ca");
+    let ca_key = rcgen::KeyPair::generate().unwrap();
+    let ca_cert = ca_params.self_signed(&ca_key).unwrap();
+    let ca_issuer = rcgen::Issuer::from_params(&ca_params, &ca_key);
+
+    let leaf_params =
+        rcgen::CertificateParams::new(vec!["127.0.0.1".to_string(), "localhost".to_string()])
+            .unwrap();
+    let leaf_key = rcgen::KeyPair::generate().unwrap();
+    let leaf_cert = leaf_params.signed_by(&leaf_key, &ca_issuer).unwrap();
+
+    // Also generate an unrelated CA for the negative test.
+    let mut other_ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+    other_ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    other_ca_params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, "okou-other-ca");
+    let other_ca_key = rcgen::KeyPair::generate().unwrap();
+    let other_ca_cert = other_ca_params.self_signed(&other_ca_key).unwrap();
+
+    let cert_chain = vec![leaf_cert.der().clone(), ca_cert.der().clone()];
+    let private_key = rustls::pki_types::PrivateKeyDer::try_from(leaf_key.serialize_der()).unwrap();
+    let mut tls_server_cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(cert_chain, private_key)
+    .unwrap();
+    tls_server_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+
+    let http_listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let https_listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let https_port = https_listener.local_addr().unwrap().port();
+    let https_relay_url_str = format!("https://127.0.0.1:{https_port}");
+    let https_relay_url: iroh::RelayUrl = https_relay_url_str.parse().unwrap();
+
+    let mut relay_cfg = RelayConfig::from_http_listener(http_listener).unwrap();
+    relay_cfg.tls = Some(
+        TlsConfig::from_https_listener(
+            https_listener,
+            CertConfig::Manual {
+                server_config: tls_server_cfg,
+            },
+        )
+        .unwrap(),
+    );
+    relay_cfg.relay_urls = Some(RelayUrls::new([https_relay_url]).unwrap());
+
+    let mut server_cfg = ServerConfig::default();
+    server_cfg.relay = Some(relay_cfg);
+    let https_relay = Server::spawn(server_cfg).await.unwrap();
+
+    let temp = tempfile::tempdir().unwrap();
+    let trusted_ca_pem = temp.path().join("mitm-ca.pem");
+    let untrusted_ca_pem = temp.path().join("other-ca.pem");
+    std::fs::write(&trusted_ca_pem, ca_cert.pem()).unwrap();
+    std::fs::write(&untrusted_ca_pem, other_ca_cert.pem()).unwrap();
+
+    // Negative check (cross-platform): untrusted CA must NEVER verify (TLS verification is active).
+    let untrusted_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![https_relay_url_str.clone()],
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        !wait_relay_online(&untrusted_ep, Duration::from_millis(800)).await,
+        "untrusted MITM CA must fail TLS verification"
+    );
+    untrusted_ep.close().await;
+
+    // Positive + negative child-process check on Linux where rustls-platform-verifier honors SSL_CERT_FILE
+    // (the exact mechanism used by Okou sandboxes with `/etc/ssl/certs/ca-certificates.crt`).
+    #[cfg(target_os = "linux")]
+    {
+        let signer = TestSigner::new([92u8; 32], "k-mitm");
+        let keys_path = temp.path().join("keys.json");
+        let pub_b64 = URL_SAFE_NO_PAD.encode(signer.pair.public_key().as_ref());
+        std::fs::write(
+            &keys_path,
+            json!({ "keys": [{ "kid": "k-mitm", "publicKey": pub_b64 }] }).to_string(),
+        )
+        .unwrap();
+        let identity_path = temp.path().join("server.key");
+        let probe_file = temp.path().join("mitm-probe.bin");
+        let probe_bytes = b"sandbox-mitm-tls-system-ca-verified-payload".to_vec();
+        let expected_sha = hex::encode(digest(&SHA256, &probe_bytes).as_ref());
+        std::fs::write(&probe_file, &probe_bytes).unwrap();
+
+        let mut srv = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+            .args([
+                "iroh",
+                "serve",
+                "--node-id",
+                "node-mitm-test",
+                "--ticket-keys",
+                keys_path.to_str().unwrap(),
+                "--identity",
+                identity_path.to_str().unwrap(),
+                "--home",
+                temp.path().to_str().unwrap(),
+                "--relay",
+                &https_relay_url_str,
+                "--relay-only",
+                "--no-bridge",
+            ])
+            .env("SSL_CERT_FILE", &trusted_ca_pem)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+
+        let mut srv_lines = tokio::io::BufReader::new(srv.stdout.take().unwrap()).lines();
+        let ready_line = tokio::time::timeout(Duration::from_secs(10), srv_lines.next_line())
+            .await
+            .expect("okou-node iroh serve should start through SSL_CERT_FILE MITM CA")
+            .unwrap()
+            .unwrap();
+        let ready: Value = serde_json::from_str(&ready_line).unwrap();
+        assert_eq!(ready["type"], "ready");
+        let server_eid = ready["endpointId"].as_str().unwrap().to_string();
+
+        let ticket =
+            signer.sign_node_ticket("node-mitm-test", Some(&server_eid), &[SCOPE_META, SCOPE_FS]);
+
+        // Positive: client with SSL_CERT_FILE=<trusted MITM CA> completes svc:meta + svc:fs.
+        let dial_ok = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+            .args([
+                "iroh",
+                "dial",
+                "--endpoint-id",
+                &server_eid,
+                "--ticket",
+                &ticket,
+                "--relay",
+                &https_relay_url_str,
+                "--relay-only",
+                "--meta",
+                "--read-file",
+                probe_file.to_str().unwrap(),
+            ])
+            .env("SSL_CERT_FILE", &trusted_ca_pem)
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            dial_ok.status.success(),
+            "okou-node iroh dial should succeed with SSL_CERT_FILE MITM CA; stderr={}",
+            String::from_utf8_lossy(&dial_ok.stderr)
+        );
+        let dial_stdout = String::from_utf8_lossy(&dial_ok.stdout);
+        let dial_json: Value = serde_json::from_str(dial_stdout.trim()).unwrap();
+        assert_eq!(dial_json["path"]["transportPath"], "relay");
+        assert_eq!(dial_json["meta"]["status"], 200);
+        assert_eq!(dial_json["meta"]["body"]["nodeId"], "node-mitm-test");
+        assert_eq!(dial_json["file"]["sha256"], expected_sha);
+
+        // Negative: client with unrelated SSL_CERT_FILE must fail TLS verification.
+        let dial_bad = tokio::time::timeout(
+            Duration::from_secs(10),
+            tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
+                .args([
+                    "iroh",
+                    "dial",
+                    "--endpoint-id",
+                    &server_eid,
+                    "--ticket",
+                    &ticket,
+                    "--relay",
+                    &https_relay_url_str,
+                    "--relay-only",
+                ])
+                .env("SSL_CERT_FILE", &untrusted_ca_pem)
+                .output(),
+        )
+        .await;
+        if let Ok(Ok(output)) = dial_bad {
+            assert!(
+                !output.status.success(),
+                "client with untrusted SSL_CERT_FILE must not succeed"
+            );
+        }
+
+        let _ = srv.kill().await;
+        let _ = srv.wait().await;
+    }
+
+    let _ = https_relay.shutdown().await;
 }

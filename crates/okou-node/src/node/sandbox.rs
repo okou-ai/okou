@@ -4,7 +4,10 @@ use super::{
     context::{NodeContext, NodeContextOptions, NodeKind},
     frame::{Control, OpenPayload, read_json, write_json},
     iroh::{
-        endpoint::{IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs},
+        endpoint::{
+            IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
+            wait_relay_online,
+        },
         identity::IrohIdentity,
         server::spawn_server_sandbox,
     },
@@ -360,7 +363,7 @@ impl Node {
             )
             .await?;
             if !v3_relay_urls.is_empty() {
-                let _ = timeout(Duration::from_secs(5), ep.online()).await;
+                let _ = wait_relay_online(&ep, Duration::from_secs(5)).await;
             }
             Some(ep)
         } else {
@@ -457,7 +460,7 @@ impl Node {
                         }
                     }
                     if relays_changed {
-                        let _ = timeout(Duration::from_secs(2), endpoint.online()).await;
+                        let _ = wait_relay_online(endpoint, Duration::from_secs(2)).await;
                     }
                 }
                 if let Some(old_server) = v3_server.take() {

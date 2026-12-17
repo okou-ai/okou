@@ -24,7 +24,7 @@ use super::cert::BridgeCert;
 use super::dial_iroh_target;
 use crate::node::frame::{read_json, write_json};
 use crate::node::iroh::endpoint::{
-    apply_relay_urls, build_endpoint_addr, describe_connection_path,
+    apply_relay_urls, build_endpoint_addr, describe_connection_path, wait_relay_online,
 };
 
 const BRIDGE_PATH: &str = "/bridge";
@@ -247,6 +247,7 @@ async fn handle_incoming(
     };
     if !claims.relay_urls.is_empty() {
         let _ = apply_relay_urls(&iroh_endpoint, &claims.relay_urls).await;
+        let _ = wait_relay_online(&iroh_endpoint, Duration::from_secs(3)).await;
     }
 
     let (iroh_conn, loopback_ep) = match timeout(

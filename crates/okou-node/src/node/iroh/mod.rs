@@ -4,6 +4,7 @@
 //! and maps Okou Tunnel streams directly onto native QUIC bidirectional streams
 //! and datagrams — no Yamux, no WebRTC/ICE/SCTP stack.
 
+pub mod batched_relay;
 pub mod cli;
 pub mod client;
 pub mod endpoint;

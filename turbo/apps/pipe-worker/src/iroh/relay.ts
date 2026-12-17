@@ -2,9 +2,9 @@ import { DurableObject } from "cloudflare:workers";
 
 import {
   bytesToHex,
+  bytesToHexSlice,
   CHALLENGE_BYTES,
   decodeClientAuth,
-  decodeClientFrame,
   encodeEndpointGone,
   encodeHealthOrStatus,
   encodePong,
@@ -12,16 +12,20 @@ import {
   encodeServerChallenge,
   encodeServerConfirmsAuth,
   encodeServerDeniesAuth,
+  ENDPOINT_ID_BYTES,
+  FrameType,
   hexToBytes,
   IROH_PROTOCOL_V1,
   IrohStatus,
   isIrohProtocolVersion,
+  MAX_PACKET_SIZE,
   NO_CONTENT_CHALLENGE_HEADER,
   NO_CONTENT_CHALLENGE_PATTERN,
   NO_CONTENT_RESPONSE_HEADER,
   offeredProtocolVersions,
   parseCanonicalRelayUrls,
   parseSubprotocolHeader,
+  PING_PAYLOAD_BYTES,
   selectProtocolVersion,
   verifyClientAuthSignature,
   type IrohProtocolVersion,
@@ -96,6 +100,83 @@ interface SocketAttachment {
   readonly lastPeerTrafficAt: number;
   readonly invalidAttempts: number;
   readonly rateLimitNotified: boolean;
+}
+
+interface SocketState {
+  connId: string;
+  seq: number;
+  version: IrohProtocolVersion;
+  state: "challenge" | "ready";
+  challengeHex: string | null;
+  endpointId: string | null;
+  endpointIdBytes: Uint8Array<ArrayBuffer> | null;
+  registered: boolean;
+  connectedAt: number;
+  lastPeerTrafficAt: number;
+  lastAttachmentPersistAt: number;
+  invalidAttempts: number;
+  rateLimitNotified: boolean;
+  // Single-entry hot-path peer cache invalidated whenever `routingGeneration` changes.
+  lastPeerBytes: Uint8Array<ArrayBuffer> | null;
+  lastPeerHex: string | null;
+  lastPeerWs: WebSocket | null;
+  lastPeerState: SocketState | null;
+  lastPeerGen: number;
+}
+
+const ATTACHMENT_PERSIST_INTERVAL_MS = 5_000;
+
+function toSocketState(attachment: SocketAttachment): SocketState {
+  return {
+    connId: attachment.connId,
+    seq: attachment.seq,
+    version: attachment.version,
+    state: attachment.state,
+    challengeHex: attachment.challengeHex,
+    endpointId: attachment.endpointId,
+    endpointIdBytes: attachment.endpointId
+      ? hexToBytes(attachment.endpointId)
+      : null,
+    registered: attachment.registered,
+    connectedAt: attachment.connectedAt,
+    lastPeerTrafficAt: attachment.lastPeerTrafficAt,
+    lastAttachmentPersistAt: attachment.lastPeerTrafficAt,
+    invalidAttempts: attachment.invalidAttempts,
+    rateLimitNotified: attachment.rateLimitNotified,
+    lastPeerBytes: null,
+    lastPeerHex: null,
+    lastPeerWs: null,
+    lastPeerState: null,
+    lastPeerGen: 0,
+  };
+}
+
+function toSocketAttachment(state: SocketState): SocketAttachment {
+  return {
+    connId: state.connId,
+    seq: state.seq,
+    version: state.version,
+    state: state.state,
+    challengeHex: state.challengeHex,
+    endpointId: state.endpointId,
+    registered: state.registered,
+    connectedAt: state.connectedAt,
+    lastPeerTrafficAt: state.lastPeerTrafficAt,
+    invalidAttempts: state.invalidAttempts,
+    rateLimitNotified: state.rateLimitNotified,
+  };
+}
+
+function matchesEndpointIdAtFrameOffset(
+  frame: Uint8Array,
+  cached: Uint8Array,
+): boolean {
+  for (let i = 0; i < ENDPOINT_ID_BYTES; i += 1) {
+    if (frame[1 + i] !== cached[i]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 interface TokenBucket {
@@ -403,10 +484,12 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
   private readonly rxBurstBytes: number;
   private readonly maxConnPerIp: number;
   private readonly clientsByEndpoint = new Map<string, WebSocket[]>();
+  private readonly sockets = new Map<WebSocket, SocketState>();
   private readonly sentTo = new Map<string, Set<string>>();
   private readonly buckets = new Map<string, TokenBucket>();
   private readonly ipWindows = new Map<string, IpWindow>();
   private nextSeq = 1;
+  private routingGeneration = 1;
 
   constructor(ctx: DurableObjectState, env: IrohRelayEnv) {
     super(ctx, env);
@@ -458,6 +541,29 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
     this.ctx.storage.kv.put(ADMITTED_STORAGE_KEY, record);
   }
 
+  private getSocketState(ws: WebSocket): SocketState | null {
+    const cached = this.sockets.get(ws);
+    if (cached) {
+      return cached;
+    }
+    const attachment = readAttachment(ws);
+    if (!attachment) {
+      return null;
+    }
+    const hydrated = toSocketState(attachment);
+    this.sockets.set(ws, hydrated);
+    return hydrated;
+  }
+
+  private persistSocketState(
+    ws: WebSocket,
+    state: SocketState,
+    now: number,
+  ): void {
+    state.lastAttachmentPersistAt = now;
+    writeAttachment(ws, toSocketAttachment(state));
+  }
+
   private rebuildSocketIndex(): void {
     const grouped = new Map<string, { seq: number; ws: WebSocket }[]>();
     for (const ws of this.ctx.getWebSockets()) {
@@ -465,17 +571,19 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
       if (!attachment) {
         continue;
       }
-      if (attachment.seq >= this.nextSeq) {
-        this.nextSeq = attachment.seq + 1;
+      const state = toSocketState(attachment);
+      this.sockets.set(ws, state);
+      if (state.seq >= this.nextSeq) {
+        this.nextSeq = state.seq + 1;
       }
       if (
-        attachment.state === "ready" &&
-        attachment.endpointId &&
+        state.state === "ready" &&
+        state.endpointId &&
         ws.readyState === WebSocket.OPEN
       ) {
-        const list = grouped.get(attachment.endpointId) ?? [];
-        list.push({ seq: attachment.seq, ws });
-        grouped.set(attachment.endpointId, list);
+        const list = grouped.get(state.endpointId) ?? [];
+        list.push({ seq: state.seq, ws });
+        grouped.set(state.endpointId, list);
       }
     }
     for (const [eid, entries] of grouped.entries()) {
@@ -489,6 +597,7 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
         }),
       );
     }
+    this.routingGeneration += 1;
   }
 
   private pruneExpiredAdmissions(now: number): boolean {
@@ -586,11 +695,11 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
       if (ws.readyState !== WebSocket.OPEN) {
         continue;
       }
-      const attachment = readAttachment(ws);
+      const state = this.getSocketState(ws);
       if (
-        attachment?.state === "ready" &&
-        attachment.endpointId &&
-        !this.isAdmitted(attachment.endpointId, now)
+        state?.state === "ready" &&
+        state.endpointId &&
+        !this.isAdmitted(state.endpointId, now)
       ) {
         count += 1;
       }
@@ -605,22 +714,16 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
       if (ws.readyState !== WebSocket.OPEN) {
         continue;
       }
-      const attachment = readAttachment(ws);
-      if (!attachment) {
+      const state = this.getSocketState(ws);
+      if (!state) {
         continue;
       }
-      if (attachment.state === "challenge") {
+      if (state.state === "challenge") {
+        earliest = Math.min(earliest, state.connectedAt + HANDSHAKE_TIMEOUT_MS);
+      } else if (state.endpointId && !this.isAdmitted(state.endpointId, now)) {
         earliest = Math.min(
           earliest,
-          attachment.connectedAt + HANDSHAKE_TIMEOUT_MS,
-        );
-      } else if (
-        attachment.endpointId &&
-        !this.isAdmitted(attachment.endpointId, now)
-      ) {
-        earliest = Math.min(
-          earliest,
-          attachment.lastPeerTrafficAt + EPHEMERAL_IDLE_TIMEOUT_MS,
+          state.lastPeerTrafficAt + EPHEMERAL_IDLE_TIMEOUT_MS,
         );
       }
     }
@@ -729,6 +832,7 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
     if (removed) {
       this.persistAdmitted();
     }
+    this.routingGeneration += 1;
     const sockets = [...(this.clientsByEndpoint.get(endpointId) ?? [])];
     for (const ws of sockets) {
       closeQuietly(ws, 1008, "Access revoked");
@@ -766,7 +870,7 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
     crypto.getRandomValues(challenge);
 
     this.ctx.acceptWebSocket(server, [connId]);
-    writeAttachment(server, {
+    const initialAttachment: SocketAttachment = {
       connId,
       seq,
       version: versionHeader,
@@ -778,7 +882,9 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
       lastPeerTrafficAt: now,
       invalidAttempts: 0,
       rateLimitNotified: false,
-    });
+    };
+    this.sockets.set(server, toSocketState(initialAttachment));
+    writeAttachment(server, initialAttachment);
 
     // Immediately send ServerChallenge (no TLS exported keying material in CF Workers).
     sendFrameQuietly(server, encodeServerChallenge(challenge));
@@ -797,8 +903,8 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
     ws: WebSocket,
     message: string | ArrayBuffer,
   ): Promise<void> {
-    const attachment = readAttachment(ws);
-    if (!attachment) {
+    const state = this.getSocketState(ws);
+    if (!state) {
       closeQuietly(ws, 1011, "Invalid socket state");
       return;
     }
@@ -808,37 +914,39 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
       return;
     }
     const bytes = new Uint8Array(message);
-    if (attachment.state === "challenge") {
-      await this.handleHandshakeMessage(ws, attachment, bytes);
+    if (state.state === "challenge") {
+      await this.handleHandshakeMessage(ws, state, bytes);
       return;
     }
-    this.handleRelayMessage(ws, attachment, bytes);
+    this.handleRelayMessage(ws, state, bytes);
   }
 
   private async handleHandshakeMessage(
     ws: WebSocket,
-    attachment: SocketAttachment,
+    state: SocketState,
     bytes: Uint8Array,
   ): Promise<void> {
     const decoded = decodeClientAuth(bytes);
-    const challenge = attachment.challengeHex
-      ? hexToBytes(attachment.challengeHex)
+    const challenge = state.challengeHex
+      ? hexToBytes(state.challengeHex)
       : null;
     if (!decoded || !challenge || challenge.byteLength !== CHALLENGE_BYTES) {
       sendFrameQuietly(ws, encodeServerDeniesAuth("invalid handshake frame"));
       closeQuietly(ws, 1002, "Invalid handshake frame");
+      this.sockets.delete(ws);
       return;
     }
 
     const signatureOk = await verifyClientAuthSignature(
       decoded,
       challenge,
-      attachment.version,
+      state.version,
       this.canonicalUrls,
     );
     if (!signatureOk) {
       sendFrameQuietly(ws, encodeServerDeniesAuth("signature invalid"));
       closeQuietly(ws, 1008, "Signature invalid");
+      this.sockets.delete(ws);
       return;
     }
 
@@ -846,6 +954,7 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
     if (!this.hasAnyAdmitted(now)) {
       sendFrameQuietly(ws, encodeServerDeniesAuth("not authorized"));
       closeQuietly(ws, 1008, "Not authorized");
+      this.sockets.delete(ws);
       return;
     }
 
@@ -857,29 +966,28 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
     ) {
       sendFrameQuietly(ws, encodeServerDeniesAuth("not authorized"));
       closeQuietly(ws, 1008, "Ephemeral capacity reached");
+      this.sockets.delete(ws);
       return;
     }
 
-    const nextAttachment: SocketAttachment = {
-      ...attachment,
-      state: "ready",
-      challengeHex: null,
-      endpointId: endpointIdHex,
-      registered: admitted,
-      lastPeerTrafficAt: now,
-    };
-    writeAttachment(ws, nextAttachment);
+    state.state = "ready";
+    state.challengeHex = null;
+    state.endpointId = endpointIdHex;
+    state.endpointIdBytes = decoded.publicKey;
+    state.registered = admitted;
+    state.lastPeerTrafficAt = now;
+    this.persistSocketState(ws, state, now);
 
     // Register as active for this EndpointId; demote any previous active socket.
     const existing = this.clientsByEndpoint.get(endpointIdHex) ?? [];
     const activePrev = existing.at(-1);
     if (activePrev && activePrev !== ws) {
-      const prevAttachment = readAttachment(activePrev);
-      if (prevAttachment) {
+      const prevState = this.getSocketState(activePrev);
+      if (prevState) {
         sendFrameQuietly(
           activePrev,
           encodeHealthOrStatus(
-            prevAttachment.version,
+            prevState.version,
             IrohStatus.SameEndpointIdConnected,
           ),
         );
@@ -894,11 +1002,14 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
     while (updated.length > MAX_CONNS_PER_ENDPOINT) {
       const oldest = updated.shift();
       if (oldest) {
-        this.buckets.delete(readAttachment(oldest)?.connId ?? "");
+        const oldestState = this.getSocketState(oldest);
+        this.buckets.delete(oldestState?.connId ?? "");
+        this.sockets.delete(oldest);
         closeQuietly(oldest, 1000, "Superseded connection");
       }
     }
     this.clientsByEndpoint.set(endpointIdHex, updated);
+    this.routingGeneration += 1;
 
     sendFrameQuietly(ws, encodeServerConfirmsAuth());
     await this.scheduleAlarm();
@@ -906,57 +1017,174 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
 
   private handleRelayMessage(
     ws: WebSocket,
-    attachment: SocketAttachment,
+    state: SocketState,
     bytes: Uint8Array,
   ): void {
-    const srcEidHex = attachment.endpointId;
-    if (!srcEidHex) {
+    const srcEidHex = state.endpointId;
+    const srcBytes = state.endpointIdBytes;
+    if (!srcEidHex || !srcBytes) {
       closeQuietly(ws, 1011, "Missing endpointId");
       this.unregisterSocket(ws);
       return;
     }
-    const decoded = decodeClientFrame(bytes);
-    if (!decoded.ok) {
-      closeQuietly(
-        ws,
-        decoded.reason === "too_large" ? 1009 : 1002,
-        decoded.reason === "too_large" ? "Frame too large" : "Invalid frame",
-      );
+    const frameByteLength = bytes.byteLength;
+    if (frameByteLength === 0) {
+      closeQuietly(ws, 1002, "Invalid frame");
+      this.unregisterSocket(ws);
+      return;
+    }
+    if (frameByteLength > MAX_PACKET_SIZE) {
+      closeQuietly(ws, 1009, "Frame too large");
       this.unregisterSocket(ws);
       return;
     }
 
-    const frame = decoded.frame;
-    if (frame.kind === "ping") {
-      sendFrameQuietly(ws, encodePong(frame.data));
+    const tag = bytes[0];
+    if (
+      tag === FrameType.ClientToRelayDatagram ||
+      tag === FrameType.ClientToRelayDatagramBatch
+    ) {
+      const isBatch = tag === FrameType.ClientToRelayDatagramBatch;
+      const minLen = 1 + ENDPOINT_ID_BYTES + 1 + (isBatch ? 2 : 0);
+      if (frameByteLength < minLen) {
+        closeQuietly(ws, 1002, "Invalid frame");
+        this.unregisterSocket(ws);
+        return;
+      }
+      this.forwardDatagramFrameInPlace(
+        ws,
+        state,
+        srcEidHex,
+        srcBytes,
+        bytes,
+        isBatch,
+      );
       return;
     }
-    if (frame.kind === "pong") {
+    if (tag === FrameType.Ping || tag === FrameType.Pong) {
+      if (frameByteLength !== 1 + PING_PAYLOAD_BYTES) {
+        closeQuietly(ws, 1002, "Invalid frame");
+        this.unregisterSocket(ws);
+        return;
+      }
+      if (tag === FrameType.Ping) {
+        sendFrameQuietly(
+          ws,
+          encodePong(bytes.subarray(1, 1 + PING_PAYLOAD_BYTES)),
+        );
+      }
       return;
     }
-    this.forwardDatagrams(ws, attachment, srcEidHex, bytes.byteLength, frame);
+    closeQuietly(ws, 1002, "Invalid frame");
+    this.unregisterSocket(ws);
   }
 
-  private forwardDatagrams(
+  private resolveCachedPeer(
+    state: SocketState,
+    bytes: Uint8Array,
+  ): {
+    dstEidHex: string;
+    dstWs: WebSocket;
+    dstState: SocketState | null;
+  } | null {
+    if (
+      state.lastPeerGen === this.routingGeneration &&
+      state.lastPeerBytes !== null &&
+      state.lastPeerHex !== null &&
+      state.lastPeerWs !== null &&
+      state.lastPeerWs.readyState === WebSocket.OPEN &&
+      matchesEndpointIdAtFrameOffset(bytes, state.lastPeerBytes)
+    ) {
+      return {
+        dstEidHex: state.lastPeerHex,
+        dstWs: state.lastPeerWs,
+        dstState: state.lastPeerState,
+      };
+    }
+    return null;
+  }
+
+  private lookupAndCachePeer(
+    state: SocketState,
+    dstEidHex: string,
+  ): { dstWs: WebSocket; dstState: SocketState | null } | null {
+    const dstWs = this.clientsByEndpoint.get(dstEidHex)?.at(-1);
+    if (!dstWs || dstWs.readyState !== WebSocket.OPEN) {
+      return null;
+    }
+    const dstState = this.getSocketState(dstWs);
+    if (dstState?.endpointIdBytes) {
+      state.lastPeerBytes = dstState.endpointIdBytes;
+      state.lastPeerHex = dstEidHex;
+      state.lastPeerWs = dstWs;
+      state.lastPeerState = dstState;
+      state.lastPeerGen = this.routingGeneration;
+    }
+    return { dstWs, dstState };
+  }
+
+  private rewriteFrameForClient(
+    bytes: Uint8Array,
+    srcBytes: Uint8Array<ArrayBuffer>,
+    isBatch: boolean,
+  ): Uint8Array {
+    // In-place zero-copy wire rewrite:
+    //   ClientToRelayDatagram (0x04)      -> RelayToClientDatagram (0x06)
+    //   ClientToRelayDatagramBatch (0x05) -> RelayToClientDatagramBatch (0x07)
+    // Both pairs share identical header lengths and byte layouts; only tag,
+    // 32-byte EndpointId, and masked ECN byte change.
+    const ecnOffset = 1 + ENDPOINT_ID_BYTES;
+    const ecnByte = (bytes[ecnOffset] ?? 0) & 0x03;
+    if (isBatch) {
+      const segSize =
+        ((bytes[ecnOffset + 1] ?? 0) << 8) | (bytes[ecnOffset + 2] ?? 0);
+      if (segSize === 0) {
+        // Degenerate zero-segment batch converts to single datagram (0x06).
+        return encodeRelayToClientDatagrams(
+          srcBytes,
+          ecnByte,
+          null,
+          bytes.subarray(ecnOffset + 3),
+        );
+      }
+      bytes[0] = FrameType.RelayToClientDatagramBatch;
+    } else {
+      bytes[0] = FrameType.RelayToClientDatagram;
+    }
+    bytes.set(srcBytes, 1);
+    bytes[ecnOffset] = ecnByte;
+    return bytes;
+  }
+
+  private touchPeerTraffic(
     ws: WebSocket,
-    attachment: SocketAttachment,
+    state: SocketState,
+    now: number,
+  ): void {
+    state.lastPeerTrafficAt = now;
+    if (now - state.lastAttachmentPersistAt >= ATTACHMENT_PERSIST_INTERVAL_MS) {
+      this.persistSocketState(ws, state, now);
+    }
+  }
+
+  private forwardDatagramFrameInPlace(
+    ws: WebSocket,
+    state: SocketState,
     srcEidHex: string,
-    frameByteLength: number,
-    frame: {
-      readonly dstEndpointId: Uint8Array<ArrayBuffer>;
-      readonly ecnByte: number;
-      readonly segmentSize: number | null;
-      readonly contents: Uint8Array<ArrayBuffer>;
-    },
+    srcBytes: Uint8Array<ArrayBuffer>,
+    bytes: Uint8Array,
+    isBatch: boolean,
   ): void {
     const now = Date.now();
-    const dstEidHex = bytesToHex(frame.dstEndpointId);
+    const cachedPeer = this.resolveCachedPeer(state, bytes);
+    const dstEidHex =
+      cachedPeer?.dstEidHex ?? bytesToHexSlice(bytes, 1, 1 + ENDPOINT_ID_BYTES);
 
     // Asymmetric routing gate: at least one endpoint MUST be admitted by the API.
     if (!this.isAdmitted(srcEidHex, now) && !this.isAdmitted(dstEidHex, now)) {
-      const invalidAttempts = attachment.invalidAttempts + 1;
-      writeAttachment(ws, { ...attachment, invalidAttempts });
-      if (invalidAttempts >= MAX_UNAUTHORIZED_ATTEMPTS) {
+      state.invalidAttempts += 1;
+      this.persistSocketState(ws, state, now);
+      if (state.invalidAttempts >= MAX_UNAUTHORIZED_ATTEMPTS) {
         closeQuietly(ws, 1008, "Unauthorized peer");
         this.unregisterSocket(ws);
       }
@@ -964,44 +1192,35 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
     }
 
     // Per-client ingress byte rate limit.
-    if (!this.consumeRateLimit(attachment.connId, frameByteLength, now)) {
-      if (!attachment.rateLimitNotified) {
-        writeAttachment(ws, { ...attachment, rateLimitNotified: true });
-        if (attachment.version !== IROH_PROTOCOL_V1) {
+    if (!this.consumeRateLimit(state.connId, bytes.byteLength, now)) {
+      if (!state.rateLimitNotified) {
+        state.rateLimitNotified = true;
+        this.persistSocketState(ws, state, now);
+        if (state.version !== IROH_PROTOCOL_V1) {
           sendFrameQuietly(
             ws,
-            encodeHealthOrStatus(attachment.version, IrohStatus.RateLimited),
+            encodeHealthOrStatus(state.version, IrohStatus.RateLimited),
           );
         }
       }
       return;
     }
 
-    if (now - attachment.lastPeerTrafficAt >= 5_000) {
-      writeAttachment(ws, { ...attachment, lastPeerTrafficAt: now });
-    }
+    this.touchPeerTraffic(ws, state, now);
 
-    const dstWs = this.clientsByEndpoint.get(dstEidHex)?.at(-1);
-    const srcBytes =
-      dstWs?.readyState === WebSocket.OPEN ? hexToBytes(srcEidHex) : null;
-    if (!dstWs || !srcBytes) {
+    const target = cachedPeer ?? this.lookupAndCachePeer(state, dstEidHex);
+    if (!target) {
       return;
     }
 
-    const outFrame = encodeRelayToClientDatagrams(
-      srcBytes,
-      frame.ecnByte,
-      frame.segmentSize,
-      frame.contents,
-    );
-    if (!sendFrameQuietly(dstWs, outFrame)) {
-      this.unregisterSocket(dstWs);
+    const outFrame = this.rewriteFrameForClient(bytes, srcBytes, isBatch);
+    if (!sendFrameQuietly(target.dstWs, outFrame)) {
+      this.unregisterSocket(target.dstWs);
       return;
     }
 
-    const dstAttachment = readAttachment(dstWs);
-    if (dstAttachment && now - dstAttachment.lastPeerTrafficAt >= 5_000) {
-      writeAttachment(dstWs, { ...dstAttachment, lastPeerTrafficAt: now });
+    if (target.dstState) {
+      this.touchPeerTraffic(target.dstWs, target.dstState, now);
     }
     this.recordSentTo(srcEidHex, dstEidHex);
   }
@@ -1025,12 +1244,13 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
   }
 
   private unregisterSocket(ws: WebSocket): void {
-    const attachment = readAttachment(ws);
-    if (!attachment) {
+    const state = this.getSocketState(ws);
+    this.sockets.delete(ws);
+    if (!state) {
       return;
     }
-    this.buckets.delete(attachment.connId);
-    const eidHex = attachment.endpointId;
+    this.buckets.delete(state.connId);
+    const eidHex = state.endpointId;
     if (!eidHex) {
       return;
     }
@@ -1044,13 +1264,14 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
     }
     const wasActive = index === list.length - 1;
     list.splice(index, 1);
+    this.routingGeneration += 1;
 
     if (list.length === 0) {
       this.clientsByEndpoint.delete(eidHex);
       const notifyPeers = this.sentTo.get(eidHex);
       this.sentTo.delete(eidHex);
       if (notifyPeers) {
-        const eidBytes = hexToBytes(eidHex);
+        const eidBytes = state.endpointIdBytes ?? hexToBytes(eidHex);
         if (eidBytes) {
           const goneFrame = encodeEndpointGone(eidBytes);
           for (const peerHex of notifyPeers) {
@@ -1064,14 +1285,11 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
     } else if (wasActive) {
       const promoted = list.at(-1);
       if (promoted && promoted.readyState === WebSocket.OPEN) {
-        const promotedAttachment = readAttachment(promoted);
-        if (promotedAttachment) {
+        const promotedState = this.getSocketState(promoted);
+        if (promotedState) {
           sendFrameQuietly(
             promoted,
-            encodeHealthOrStatus(
-              promotedAttachment.version,
-              IrohStatus.Healthy,
-            ),
+            encodeHealthOrStatus(promotedState.version, IrohStatus.Healthy),
           );
         }
       }
@@ -1105,24 +1323,24 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
       if (ws.readyState !== WebSocket.OPEN) {
         continue;
       }
-      const attachment = readAttachment(ws);
-      if (!attachment) {
+      const state = this.getSocketState(ws);
+      if (!state) {
         closeQuietly(ws, 1011, "Invalid socket state");
         continue;
       }
       if (
-        attachment.state === "challenge" &&
-        now - attachment.connectedAt >= HANDSHAKE_TIMEOUT_MS
+        state.state === "challenge" &&
+        now - state.connectedAt >= HANDSHAKE_TIMEOUT_MS
       ) {
         closeQuietly(ws, 1008, "Handshake timeout");
         this.unregisterSocket(ws);
         continue;
       }
       if (
-        attachment.state === "ready" &&
-        attachment.endpointId &&
-        !this.isAdmitted(attachment.endpointId, now) &&
-        now - attachment.lastPeerTrafficAt >= EPHEMERAL_IDLE_TIMEOUT_MS
+        state.state === "ready" &&
+        state.endpointId &&
+        !this.isAdmitted(state.endpointId, now) &&
+        now - state.lastPeerTrafficAt >= EPHEMERAL_IDLE_TIMEOUT_MS
       ) {
         closeQuietly(ws, 1000, "Idle timeout");
         this.unregisterSocket(ws);

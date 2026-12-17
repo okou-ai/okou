@@ -14,7 +14,9 @@ use tokio_util::sync::CancellationToken;
 use crate::directories::DirectoryBrowser;
 use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
-use crate::node::iroh::endpoint::{IrohEndpointConfig, apply_relay_urls, build_endpoint};
+use crate::node::iroh::endpoint::{
+    IrohEndpointConfig, apply_relay_urls, build_endpoint, wait_relay_online,
+};
 use crate::node::iroh::identity::IrohIdentity;
 use crate::node::iroh::server::{IrohServerHandle, spawn_server};
 use crate::node::session::PROTOCOL_VERSION;
@@ -348,11 +350,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                                 }
                             }
                             if relays_changed {
-                                let _ = tokio::time::timeout(
-                                    Duration::from_secs(2),
-                                    rt.endpoint.online(),
-                                )
-                                .await;
+                                let _ =
+                                    wait_relay_online(&rt.endpoint, Duration::from_secs(2)).await;
                                 should_emit_transport = true;
                             }
                         }
