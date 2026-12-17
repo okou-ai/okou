@@ -1,5 +1,6 @@
 import { occupiesOrgSlot } from "./org-concurrency-entitlements.service";
 import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
+import { chatThreadSessionHashes } from "@okouai/db/schema/chat-thread-session-hash";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -343,20 +344,6 @@ function pickedProjectReferences(
   );
 }
 
-// The input replacement is keyed by Run ID and ends in withRunModelAnnotation.
-// Thread settings may already reflect a later queued send.
-const previousModel = sql`(${new QueryBuilder()
-  .select({
-    model: sql`${chatEvents.payload} #>> '{userMessage,parts,-1,selectedModel}'`,
-  })
-  .from(chatEvents)
-  .where(
-    and(
-      eq(chatEvents.id, lastThreadRunMeta.lastRunId),
-      eq(chatEvents.chatThreadId, chatThreads.id),
-    ),
-  )})`.mapWith(nullableDriverValueDecoder(chatThreads.selectedModel));
-
 function requestOwnedRunnerCandidatesSql(chatThreadId: string) {
   const runnerGroup = optionalEnv("RUNNER_DEFAULT_GROUP");
   if (!runnerGroup || !isOfficialRunnerGroup(runnerGroup)) {
@@ -422,7 +409,7 @@ function preparationSnapshotQuery(
       archiveCache: memberMemoryHeadFields.archiveCache,
       thread: pickedThreadColumns,
       predecessorRunId: lastThreadRunMeta.lastRunId,
-      previousModel,
+      lastSessionHash: chatThreadSessionHashes.sessionHash,
       titled: threadTitled,
       threadWorkspaceHost: threadWorkspaceHostColumns,
       threadWorkspaceDevice: threadWorkspaceDeviceColumns,
@@ -454,6 +441,10 @@ function preparationSnapshotQuery(
     .leftJoin(
       lastThreadRunMeta,
       eq(lastThreadRunMeta.chatThreadId, chatThreads.id),
+    )
+    .leftJoin(
+      chatThreadSessionHashes,
+      eq(chatThreadSessionHashes.chatThreadId, chatThreads.id),
     )
     .leftJoin(projects, currentProjectOwner(hasCapacity))
     .leftJoin(workspaceHost, threadWorkspaceHostJoin(hasCapacity))
@@ -492,7 +483,7 @@ function materializePreparationSnapshot(
   const thread = {
     ...joinedThread,
     predecessorRunId: row.predecessorRunId,
-    previousModel: row.previousModel,
+    lastSessionHash: row.lastSessionHash,
     // A published lease can retain the casing of the client-supplied UUID.
     id: chatThreadId.toLowerCase(),
     userId,
@@ -548,7 +539,7 @@ export const enqueuedChatPreparationSchema = object({
   activeCount: pgInt8ToSafeIntegerSchema,
   thread: contextProjectionSchema(pickedThreadColumns),
   predecessorRunId: uuid().nullable(),
-  previousModel: string().nullable(),
+  lastSessionHash: string().nullable(),
   titled: boolean(),
   promptHistory: promptHistorySchema,
   runnerCandidates: nullableRunnerCandidatesSchema,
@@ -620,7 +611,7 @@ export function enqueuedChatPreparationFactsSql(
         'activeCount', (${activeCount})::text,
         'thread', ${contextJsonProjection(pickedThreadColumns)},
         'predecessorRunId', ${lastThreadRunMeta.lastRunId},
-        'previousModel', ${previousModel},
+        'lastSessionHash', ${chatThreadSessionHashes.sessionHash},
         'titled', ${threadTitled},
         'promptHistory', ${threadPromptHistorySql()},
         'runnerCandidates', ${requestOwnedRunnerCandidatesSql(input.chatThreadId)},
@@ -646,6 +637,10 @@ export function enqueuedChatPreparationFactsSql(
     .leftJoin(
       lastThreadRunMeta,
       eq(lastThreadRunMeta.chatThreadId, chatThreads.id),
+    )
+    .leftJoin(
+      chatThreadSessionHashes,
+      eq(chatThreadSessionHashes.chatThreadId, chatThreads.id),
     )
     .leftJoin(projects, currentProjectOwner())
     .leftJoin(workspaceHost, threadWorkspaceHostJoin())

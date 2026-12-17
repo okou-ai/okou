@@ -110,6 +110,14 @@ async fn claude_uses_continue_only_for_same_family() -> TestResult {
                 quote_shell_arg(&mock.to_string_lossy()),
             ),
         )?;
+        let stale_session = home
+            .path()
+            .join(".claude/projects/-home-user-workspace/stale.jsonl");
+        let preserved_skill = home.path().join(".claude/skills/keep/SKILL.md");
+        std::fs::create_dir_all(stale_session.parent().unwrap())?;
+        std::fs::create_dir_all(preserved_skill.parent().unwrap())?;
+        std::fs::write(&stale_session, "{}\n")?;
+        std::fs::write(&preserved_skill, "# keep\n")?;
         let run = runtime(
             home.path(),
             &server,
@@ -120,6 +128,8 @@ async fn claude_uses_continue_only_for_same_family() -> TestResult {
             HashMap::new(),
         )?;
         execute(&run).await?;
+        assert_eq!(stale_session.exists(), same_family);
+        assert!(preserved_skill.exists());
         let args = std::fs::read_to_string(argv)?;
         assert_eq!(args.lines().any(|arg| arg == "--continue"), same_family);
         let settings = args
@@ -295,5 +305,56 @@ async fn codex_injects_history_before_the_turn_when_continuation_starts_fresh() 
             }])
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn codex_clears_stale_sessions_and_starts_fresh_when_not_continuing() -> TestResult {
+    common::ensure_canonical_workspace_for_test()?;
+    let server = common::RecordingServer::start(200, Duration::ZERO).await?;
+    let home = tempfile::tempdir()?;
+    let (binary, capture) = capture_codex_rpc(home.path())?;
+    let codex = home.path().join(".codex");
+    let stale_rollout = codex.join("sessions/2026/10/14/stale-rollout.jsonl");
+    let stale_archived = codex.join("archived_sessions/old.jsonl");
+    let stale_history = codex.join("history.jsonl");
+    let stale_state = codex.join("state_5.sqlite");
+    let stale_state_wal = codex.join("state_5.sqlite-wal");
+    let preserved_auth = codex.join("auth.json");
+    std::fs::create_dir_all(stale_rollout.parent().unwrap())?;
+    std::fs::create_dir_all(stale_archived.parent().unwrap())?;
+    std::fs::write(&stale_rollout, "{}\n")?;
+    std::fs::write(&stale_archived, "{}\n")?;
+    std::fs::write(&stale_history, "{}\n")?;
+    std::fs::write(&stale_state, "db")?;
+    std::fs::write(&stale_state_wal, "wal")?;
+    std::fs::write(&preserved_auth, "{}")?;
+
+    let run = runtime(
+        home.path(),
+        &server,
+        "codex",
+        &binary,
+        false,
+        "",
+        HashMap::new(),
+    )?;
+    execute(&run).await?;
+
+    assert!(!stale_rollout.exists());
+    assert!(!stale_archived.exists());
+    assert!(!stale_history.exists());
+    assert!(!stale_state.exists());
+    assert!(!stale_state_wal.exists());
+    assert!(preserved_auth.exists());
+    let messages = read_json_lines(capture)?;
+    let methods: Vec<_> = messages
+        .iter()
+        .filter_map(|m| m["method"].as_str())
+        .collect();
+    assert!(methods.contains(&"thread/start"));
+    assert!(!methods.contains(&"thread/list"));
+    assert!(!methods.contains(&"thread/resume"));
+    assert!(!methods.contains(&"thread/inject_items"));
     Ok(())
 }

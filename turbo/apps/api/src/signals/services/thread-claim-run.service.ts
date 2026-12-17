@@ -199,6 +199,7 @@ import type {
 } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
+import { chatThreadSessionHashes } from "@okouai/db/schema/chat-thread-session-hash";
 
 import {
   chatEvents,
@@ -2884,7 +2885,10 @@ const queueFirstAdmissionOutcome = Object.freeze({
   "org-full": "org_full",
 } as const);
 
-type PendingThreadContinuation = Pick<ChatThreadContinuation, "admission">;
+type PendingThreadContinuation = Pick<
+  ChatThreadContinuation,
+  "admission" | "sessionHash"
+>;
 /** Explicit facts the atomic launch persists; owners assemble them privately. */
 interface ThreadRunPersistenceArgs {
   readonly userId: string;
@@ -3126,6 +3130,29 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
   // The insert executes with the statement and depends on launchRun's ID.
   // Its returned row need not participate in the final result join.
   ctes.push(insertedDiagnosticRegistration);
+
+  if (!args.claim.proactive) {
+    const { sessionHash } = args.commit.createArgs.threadContinuation;
+    const upsertedThreadSessionHash = new QueryBuilder()
+      .$with("upserted_launch_thread_session_hash", {})
+      .as(
+        sql`INSERT INTO ${chatThreadSessionHashes} (
+          chat_thread_id,
+          session_hash,
+          updated_at
+        )
+        SELECT
+          ${sql.param(rowsArgs.chatThreadId, chatThreadSessionHashes.chatThreadId)},
+          ${sql.param(sessionHash, chatThreadSessionHashes.sessionHash)},
+          ${sql.param(createdAt, chatThreadSessionHashes.updatedAt)}::timestamp
+        WHERE EXISTS (SELECT 1 FROM ${launchRun})
+        ON CONFLICT (chat_thread_id) DO UPDATE SET
+          session_hash = EXCLUDED.session_hash,
+          updated_at = EXCLUDED.updated_at
+        RETURNING chat_thread_id`,
+      );
+    ctes.push(upsertedThreadSessionHash);
+  }
 
   return {
     rowsArgs,
