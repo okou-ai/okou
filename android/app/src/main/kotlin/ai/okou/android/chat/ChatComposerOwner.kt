@@ -362,8 +362,16 @@ internal class ChatComposerOwner(
                     when (action) {
                         is OpeningComposerAction.Edit -> {
                             val key = action.target.draftKey(value)
-                            serverTarget(key)?.threadId?.let(openingThreadDrafts::add)
-                            value.editDraft(key, action.target.key, action.text, action.mentions)
+                            if (value.drafts[key]?.hasFeedback == true) value
+                            else {
+                                serverTarget(key)?.threadId?.let(openingThreadDrafts::add)
+                                value.editDraft(
+                                    key,
+                                    action.target.key,
+                                    action.text,
+                                    action.mentions,
+                                )
+                            }
                         }
                         is OpeningComposerAction.AddFeedback -> {
                             val key = action.target.draftKey(value)
@@ -858,6 +866,7 @@ internal class ChatComposerOwner(
         }
         val key = target.draftKey(journal)
         val previous = journal.drafts[key]
+        if (previous?.hasFeedback == true) return
         if (target.fork != null && (previous == null || journal.entries[key]?.pending != null))
             return
         if (previous?.text.orEmpty() == text && previous?.mentions.orEmpty() == normalized) return

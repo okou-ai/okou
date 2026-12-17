@@ -235,8 +235,9 @@ and the `1dp` `Outline` / `2dp` `Primary` focus outline on the card.
   mail or artifact quotes, a two-line ellipsized `bodyMedium` `OnSurfaceVariant`
   excerpt, and an independent `48dp` remove (`×`) button.
 - Place a dedicated native `BasicTextField` note editor directly beneath each
-  quote with `Add a note…` as its placeholder. Show interstitial text gaps
-  around quotes when they contain text, mentions, or active focus.
+  quote with `Ask or comment on this quote` as its placeholder. Show
+  interstitial text gaps around quotes when they contain text, mentions, or
+  active focus.
 - Cap the scrollable quote region at `280dp` (`140dp` in short or compact IME
   windows), clamped to the available viewport above the `48dp` bottom action
   row so `+`, any ellipsized quote count, and `Send` remain visible and

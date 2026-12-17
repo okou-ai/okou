@@ -470,7 +470,7 @@ internal fun MailReviewPanel(
     model: MailDraftModel,
     review: MailReviewLink,
     onUnavailable: (() -> Unit)? = null,
-    onQuoteSelection: ((ComposerFeedbackSelection) -> Unit)? = null,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
     dismiss: () -> Unit,
 ) {
     val activated = rememberDestinationActivated(model)
@@ -1259,7 +1259,7 @@ private fun MailDraftDetails(
     reconnectEnabled: Boolean,
     openAttachment: (MailDraftAttachment) -> Unit,
     openLink: (String) -> Unit,
-    onQuoteSelection: ((ComposerFeedbackSelection) -> Unit)? = null,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
 ) {
     val draft = entry?.draft
     val unavailable = entry?.unavailable == true

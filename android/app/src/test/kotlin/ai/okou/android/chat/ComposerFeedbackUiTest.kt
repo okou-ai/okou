@@ -141,6 +141,7 @@ internal class ComposerFeedbackUiTest {
                             },
                         )[ChatComposerModel::class]
                 compose.runOnUiThread { model.open(target) }
+                compose.waitUntil(5_000) { model.uiState.value.journal != null }
                 test(model, target)
             } finally {
                 viewModels.clear()
@@ -535,7 +536,10 @@ internal class ComposerFeedbackUiTest {
                                 draft = draft,
                                 openLink = {},
                                 effectiveStatus = MailDraftStatus.SENT,
-                                onQuoteSelection = { captured = it },
+                                onQuoteSelection = {
+                                    captured = it
+                                    true
+                                },
                             )
                         }
                     }
@@ -597,7 +601,7 @@ internal class ComposerFeedbackUiTest {
                                 draft = draft,
                                 openLink = {},
                                 effectiveStatus = MailDraftStatus.DELETED,
-                                onQuoteSelection = {},
+                                onQuoteSelection = { true },
                             )
                         }
                     }

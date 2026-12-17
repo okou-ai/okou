@@ -194,6 +194,7 @@ class ChatComposerModel(
     internal fun closeFork(target: ComposerTarget) {
         if (replyFork != target) return
         replyFork = null
+        if (blockFocusRequest?.targetKey == target.key) blockFocusRequest = null
         if (draftPreviewVisit?.targetKey == target.key) closeDraftPreview(restoreFocus = false)
         owner.closeFork(target)
     }

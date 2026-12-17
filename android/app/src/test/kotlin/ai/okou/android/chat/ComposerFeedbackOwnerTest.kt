@@ -422,4 +422,24 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             checkNotNull(service.drafts[ServerDraftTarget(CHAT_PERSONAL)]?.editableContent())
         assertEquals("Cold start quote", synced.feedbackBlocks.single().quote)
     }
+
+    @Test
+    fun plainEditOnQuotedDraftIsIgnoredAndCloseForkClearsPendingFocus() = check { _, _, create ->
+        val model = create(false, identity)
+        model.open(existing)
+        advanceUntilIdle()
+
+        assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Protected quote")))
+        model.edit(existing, "Stale plain edit")
+        val draft = checkNotNull(model.uiState.value.draft(existing))
+        assertEquals("", draft.text)
+        assertTrue(draft.mentions.isEmpty())
+        assertEquals("Protected quote", draft.feedbackBlocks.single().quote)
+
+        assertTrue(model.startFork(thread, reply, ComposerFeedbackSelection("Fork quote")))
+        val forkTarget = checkNotNull(model.replyFork)
+        assertEquals(forkTarget.key, model.blockFocusRequest?.targetKey)
+        model.closeFork(forkTarget)
+        assertNull(model.blockFocusRequest)
+    }
 }

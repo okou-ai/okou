@@ -25,8 +25,8 @@ internal fun Modifier.conversationSelectionContextMenu(
     forkLabel: String? = null,
     eventId: String? = null,
     source: ComposerFeedbackSource? = null,
-    onQuote: (ComposerFeedbackSelection) -> Unit,
-    onFork: ((ComposerFeedbackSelection) -> Unit)? = null,
+    onQuote: (ComposerFeedbackSelection) -> Boolean,
+    onFork: ((ComposerFeedbackSelection) -> Boolean)? = null,
 ): Modifier = appendTextContextMenuComponents {
     val selection =
         normalizeSelectionQuote(
@@ -36,15 +36,17 @@ internal fun Modifier.conversationSelectionContextMenu(
             source = source,
         ) ?: return@appendTextContextMenuComponents
     item(key = ConversationTextContextMenuKeys.Quote, label = quoteLabel) {
-        selectionState.clear()
+        if (onQuote(selection)) {
+            selectionState.clear()
+        }
         close()
-        onQuote(selection)
     }
     if (forkLabel != null && onFork != null) {
         item(key = ConversationTextContextMenuKeys.Fork, label = forkLabel) {
-            selectionState.clear()
+            if (onFork(selection)) {
+                selectionState.clear()
+            }
             close()
-            onFork(selection)
         }
     }
 }

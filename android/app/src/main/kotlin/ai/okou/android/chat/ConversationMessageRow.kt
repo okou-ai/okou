@@ -778,7 +778,7 @@ private fun MessageBody(
                     quoteLabel = quoteLabel,
                     forkLabel = forkLabel,
                     eventId = message.id,
-                    onQuote = { selection -> onQuoteSelection(selection) },
+                    onQuote = onQuoteSelection,
                     onFork =
                         if (canFork) {
                             { selection -> onForkSelection(message, selection) }

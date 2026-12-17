@@ -580,7 +580,7 @@ internal fun ChatComposerField(
     }
     val editingEnabled by
         rememberUpdatedState(editAvailable && (target.suggestionId == null || hasDraft))
-    controller.editingEnabled = editingEnabled
+    controller.editingEnabled = editingEnabled && !state.hasFeedback
     controller.currentShortWindow = shortWindow
     val context = LocalContext.current
     val canReceiveAttachments by
@@ -965,8 +965,9 @@ internal fun ChatComposerField(
             input.keyboardRequested = false
         }
     }
-    LaunchedWhenInteractive(target, followup, hasDraft) {
-        if (followup == null || !hasDraft) return@LaunchedWhenInteractive
+    val activeEditorReady = !state.hasFeedback || activeBlockHandle != null
+    LaunchedWhenInteractive(target, followup, hasDraft, activeEditorReady) {
+        if (followup == null || !hasDraft || !activeEditorReady) return@LaunchedWhenInteractive
         val currentController = latestActiveController
         currentController.synchronize()
         val editor = currentController.editor
@@ -989,6 +990,7 @@ internal fun ChatComposerField(
         pendingBlockFocus,
         hasDraft,
         state.hasFeedback,
+        focusedBlockId,
         blockHandles.keys.toSet(),
     ) {
         val request = pendingBlockFocus ?: return@LaunchedWhenInteractive
@@ -1008,7 +1010,12 @@ internal fun ChatComposerField(
         }
         val handle = blockHandles[requestedBlockId]
         if (handle == null) {
-            if (state.editorBlocks.none { it.id == requestedBlockId }) {
+            val mountable =
+                state.editorBlocks.any {
+                    it.id == requestedBlockId &&
+                        (it.isFeedback || it.hasContent || it.id == focusedBlockId)
+                }
+            if (!mountable) {
                 model.consumeBlockFocus(request.token)
             }
             return@LaunchedWhenInteractive
@@ -1020,20 +1027,21 @@ internal fun ChatComposerField(
         keyboard?.show()
         model.consumeBlockFocus(request.token)
     }
-    LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft) {
-        if (
-            focusOnOpen &&
-                hasDraft &&
-                editAvailable &&
+    var initialFocusHandled by remember(target.key, focusOnOpen) { mutableStateOf(false) }
+    LaunchedWhenInteractive(target.key, focusOnOpen, hasDraft, activeEditorReady) {
+        if (!initialFocusHandled && focusOnOpen && hasDraft && editAvailable && activeEditorReady) {
+            initialFocusHandled = true
+            if (
                 pendingBlockFocus == null &&
-                uploadedAttachmentReturn == null &&
-                draftPreviewReturn == null &&
-                returnImage == null &&
-                !input.keyboardRequested
-        ) {
-            withFrameNanos {}
-            latestActiveFocus.requestFocus()
-            keyboard?.show()
+                    uploadedAttachmentReturn == null &&
+                    draftPreviewReturn == null &&
+                    returnImage == null &&
+                    !input.keyboardRequested
+            ) {
+                withFrameNanos {}
+                latestActiveFocus.requestFocus()
+                keyboard?.show()
+            }
         }
     }
     if (interactive) {
@@ -1246,8 +1254,7 @@ internal fun ChatComposerField(
                         dismissSuggestions()
                         return true
                     }
-                    val activeMentionToken = mentionToken
-                    if (mentionOpen && mentionPosition != null && activeMentionToken != null) {
+                    if (mentionOpen && mentionPosition != null) {
                         val index = mentionCandidates.indexOfFirst {
                             it.target == highlightedMention
                         }
@@ -1255,7 +1262,7 @@ internal fun ChatComposerField(
                             Key.Enter,
                             Key.NumPadEnter -> {
                                 val item = mentionCandidates.getOrNull(index) ?: return false
-                                chooseMention(item.target, activeMentionToken)
+                                chooseMention(item.target, mentionToken)
                             }
                             Key.DirectionDown,
                             Key.DirectionUp -> {
