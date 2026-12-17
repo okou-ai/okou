@@ -912,4 +912,126 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             }
         }
     }
+
+    @Test
+    fun directoryPolicyWriteAfterSettledDenialAllowsResumedRecheck(): Unit = runBlocking {
+        ConnectorApiFixture().use { fixture ->
+            val clock = TestTimeSource()
+            val owner = SupervisorJob(coroutineContext.job)
+            val options =
+                ChatConnectorOptions(
+                    fixture.service,
+                    CoroutineScope(coroutineContext + owner),
+                    { true },
+                    clock,
+                ) {}
+            fun policyReads() = fixture.chatConnectorReads.filter { it.first.endsWith("/policies") }
+            val primaryKey = ConnectorAccountKey(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+            try {
+                options.openOverview()
+                fixture.denyPolicyReads = true
+                options.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                withTimeout(10.seconds) {
+                    options.state.first { state ->
+                        val policies = state.details[CONNECTOR_CALENDAR]?.policies
+                        policies?.failure == ConnectorReadFailure.Unavailable &&
+                            policies.startedAt == null
+                    }
+                }
+                assertEquals(1, policyReads().size)
+
+                // A 403 write failure keeps Unavailable so resume still skips re-reading policies.
+                fixture.rejectPolicyWrite = 403
+                options.saveDirectoryPolicy(
+                    CONNECTOR_CALENDAR,
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    ConnectorAccountPolicyRequestPolicy.DENY,
+                )
+                withTimeout(10.seconds) {
+                    options.state.first {
+                        primaryKey !in it.pendingPolicies && it.policyFailures.isNotEmpty()
+                    }
+                }
+                fixture.rejectPolicyWrite = null
+                assertEquals(
+                    ConnectorReadFailure.Unavailable,
+                    options.state.value.details[CONNECTOR_CALENDAR]?.policies?.failure,
+                )
+                options.showAccounts(CONNECTOR_CALENDAR, opening = false)
+                yield()
+                assertEquals(1, policyReads().size)
+
+                // A confirmed directory policy write clears Unavailable so resume can re-read.
+                fixture.denyPolicyReads = false
+                options.saveDirectoryPolicy(
+                    CONNECTOR_CALENDAR,
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    ConnectorAccountPolicyRequestPolicy.DENY,
+                )
+                withTimeout(10.seconds) {
+                    options.state.first { state ->
+                        primaryKey !in state.pendingPolicies &&
+                            state.details[CONNECTOR_CALENDAR]
+                                ?.policies
+                                ?.data
+                                ?.get(CONNECTOR_CALENDAR_PRIMARY)
+                                ?.enabled == false
+                    }
+                }
+                assertNull(options.state.value.details[CONNECTOR_CALENDAR]?.policies?.failure)
+                options.showAccounts(CONNECTOR_CALENDAR, opening = false)
+                withTimeout(10.seconds) {
+                    options.state.first {
+                        it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
+                    }
+                }
+                assertEquals(2, policyReads().size)
+
+                // An uncertain directory policy write bumps revision and clears Unavailable too.
+                clock += 10.minutes
+                fixture.denyPolicyReads = true
+                options.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                withTimeout(10.seconds) {
+                    options.state.first { state ->
+                        val policies = state.details[CONNECTOR_CALENDAR]?.policies
+                        policies?.failure == ConnectorReadFailure.Unavailable &&
+                            policies.startedAt == null
+                    }
+                }
+                assertEquals(3, policyReads().size)
+                val revisionBeforeWrite = options.state.value.revision
+                fixture.denyPolicyReads = false
+                fixture.losePolicyReply = true
+                options.saveDirectoryPolicy(
+                    CONNECTOR_CALENDAR,
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS,
+                )
+                withTimeout(10.seconds) {
+                    options.state.first {
+                        primaryKey !in it.pendingPolicies && it.revision > revisionBeforeWrite
+                    }
+                }
+                fixture.losePolicyReply = false
+                assertNull(options.state.value.details[CONNECTOR_CALENDAR]?.policies?.failure)
+                options.showAccounts(CONNECTOR_CALENDAR, opening = false)
+                val recovered =
+                    withTimeout(10.seconds) {
+                        options.state
+                            .first { it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null }
+                            .details
+                            .getValue(CONNECTOR_CALENDAR)
+                    }
+                assertEquals(
+                    true,
+                    recovered.policies.data?.get(CONNECTOR_CALENDAR_PRIMARY)?.enabled,
+                )
+                assertEquals(4, policyReads().size)
+            } finally {
+                fixture.rejectPolicyWrite = null
+                fixture.losePolicyReply = false
+                owner.cancel()
+            }
+        }
+    }
 }

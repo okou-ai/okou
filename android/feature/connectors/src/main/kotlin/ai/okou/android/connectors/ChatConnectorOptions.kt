@@ -912,6 +912,10 @@ class ChatConnectorOptions(
                 detail.policies.copy(
                     data = detail.policies.data?.minus(connectionId),
                     confirmedAt = null,
+                    failure =
+                        detail.policies.failure.takeUnless {
+                            mayHaveSaved && it == ConnectorReadFailure.Unavailable
+                        },
                 )
             state.copy(
                 details = state.details + (slug to detail.copy(policies = policies)),
@@ -960,6 +964,10 @@ class ChatConnectorOptions(
                     val policies =
                         detail.policies.copy(
                             data = detail.policies.data.orEmpty() + (connectionId to value),
+                            failure =
+                                detail.policies.failure.takeUnless {
+                                    it == ConnectorReadFailure.Unavailable
+                                },
                         )
                     snapshot.details + (slug to detail.copy(policies = policies))
                 } else snapshot.details
