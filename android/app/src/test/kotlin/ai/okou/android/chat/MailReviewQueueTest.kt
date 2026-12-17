@@ -5,6 +5,10 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -38,15 +42,17 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
             )
             content(fixture)
             compose.waitUntilAtLeastOneExists(batchCard and queuedProgress, 10_000)
-            compose.onNode(batchCard and sentProgress).assertIsDisplayed()
+            val polite =
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+            compose.onNode(batchCard and sentProgress).assertIsDisplayed().assert(polite)
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             compose
                 .onNode(inCard and queuedProgress, useUnmergedTree = true)
                 .assertTextColor(colors.onSurfaceVariant)
 
             openBatch()
-            compose.onNode(inPanel and sentProgress).assertIsDisplayed()
-            compose.onNode(inPanel and queuedProgress).assertIsDisplayed()
+            compose.onNode(inPanel and sentProgress).assertIsDisplayed().assert(polite)
+            compose.onNode(inPanel and queuedProgress).assertIsDisplayed().assert(polite)
             compose.runOnIdle {
                 fixture.replaceFirstDraft(queued.copy(status = MailDraftStatus.SENDING))
             }
@@ -111,6 +117,14 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
             content(fixture)
             val card = hasTestTag("mail-review-card") and hasText("Couldn’t load this mail batch.")
             compose.waitUntilAtLeastOneExists(card, 10_000)
+            compose
+                .onNode(card)
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
             compose.onNode(card).performClick()
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             compose
@@ -129,6 +143,14 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
         try {
             content(fixture)
             compose.waitUntilAtLeastOneExists(hasText(draft.subject), 10_000)
+            compose
+                .onNodeWithTag("mail-review-card")
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
             compose.onNodeWithTag("mail-review-card").performClick()
             compose.runOnIdle {
                 fixture.readFailure = ApiFailure.IncompatibleResponse()
@@ -163,6 +185,14 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
         try {
             content(fixture, dark = true)
             compose.waitUntilAtLeastOneExists(hasText(draft.subject), 10_000)
+            compose
+                .onNodeWithTag("mail-review-card")
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
             compose.onNodeWithTag("mail-review-card").performClick()
             val beforeSend = compose.runOnIdle { fixture.reads.size }
             compose.onNodeWithText("Send").performClick()

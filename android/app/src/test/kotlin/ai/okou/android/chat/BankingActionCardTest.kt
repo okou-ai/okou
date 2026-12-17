@@ -13,8 +13,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -643,11 +646,13 @@ class BankingActionCardTest : BankingActionCardFixture() {
 
             compose.onNodeWithText("Allow access").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Continue") and inSheet, 5_000)
-            compose.onNode(activeCount and inSheet).assertIsDisplayed()
-            compose.onNode(expires and inSheet).assertIsDisplayed()
+            val polite =
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+            compose.onNode(activeCount and inSheet).assertIsDisplayed().assert(polite)
+            compose.onNode(expires and inSheet).assertIsDisplayed().assert(polite)
             compose.onNodeWithText("Cancel").performClick()
-            compose.onNode(activeCount).assertIsDisplayed()
-            compose.onNode(expires).assertIsDisplayed()
+            compose.onNode(activeCount).assertIsDisplayed().assert(polite)
+            compose.onNode(expires).assertIsDisplayed().assert(polite)
         }
 
     @Test
@@ -1011,13 +1016,18 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 render(api, store)
                 waitForText("Manage")
                 compose.onNodeWithText("Manage").performClick()
-                compose.onNode(hasText("Revoke") and inSheet).performClick()
+                val sheetRevoke = hasText("Revoke") and inSheet
+                compose.onNode(sheetRevoke).performSemanticsAction(SemanticsActions.RequestFocus) {
+                    assertTrue(it())
+                }
+                compose.onNode(sheetRevoke).assertIsFocused().performClick()
                 compose.onAllNodesWithText("Revoke").onLast().performClick()
                 assertTrue(revokeEntered.await(5, TimeUnit.SECONDS))
                 compose.waitUntilAtLeastOneExists(
                     hasText("Revoking banking access…") and inSheet,
                     5_000,
                 )
+                compose.onNode(sheetRevoke).assertIsNotEnabled().assertIsFocused()
             } finally {
                 releaseRevoke.countDown()
             }

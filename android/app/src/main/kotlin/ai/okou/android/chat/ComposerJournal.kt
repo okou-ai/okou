@@ -273,6 +273,7 @@ enum class ComposerContext {
 
 enum class RecoveryOperationPhase {
     Preparing,
+    Resetting,
     CheckingReset,
 }
 
