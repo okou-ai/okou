@@ -92,59 +92,115 @@ async function loadTemplatePreview(item: BuiltinPresentationTemplateItem) {
   return { item, draft };
 }
 
-function createTemplatePreviewSignals() {
-  const internalItem$ = state<BuiltinPresentationTemplateItem | null>(null);
-  const internalSelection$ = state<TemplatePreviewSelection | null>(null);
+function resolveSlideBeats(
+  stageSlideBeats: ReadonlyMap<number, readonly number[]>,
+  slideIndex: number,
+  frameDocument: Document,
+): readonly number[] {
+  return (
+    stageSlideBeats.get(slideIndex) ?? collectPresentationBeats(frameDocument)
+  );
+}
+
+function createAdvanceBeatCommand({
+  internalSelection$,
+  stageFrames$,
+  stageSlideBeats$,
+  beatIndex$,
+}: {
+  readonly internalSelection$: ReturnType<
+    typeof state<TemplatePreviewSelection | null>
+  >;
+  readonly stageFrames$: ReturnType<
+    typeof state<ReadonlyMap<number, HTMLIFrameElement>>
+  >;
+  readonly stageSlideBeats$: ReturnType<
+    typeof state<ReadonlyMap<number, readonly number[]>>
+  >;
+  readonly beatIndex$: ReturnType<typeof state<number>>;
+}) {
+  return command(
+    ({ get, set }, { delta, slideCount }: AdvanceTemplatePreviewBeat) => {
+      const selection = get(internalSelection$);
+      if (selection === null) {
+        return;
+      }
+      const slideIndex = selection.index;
+      const frameDocument =
+        get(stageFrames$).get(slideIndex)?.contentDocument ?? null;
+      if (frameDocument === null) {
+        return;
+      }
+      const beats = resolveSlideBeats(
+        get(stageSlideBeats$),
+        slideIndex,
+        frameDocument,
+      );
+      if (beats.length === 0) {
+        return;
+      }
+      const nextBeatIndex = Math.min(get(beatIndex$), beats.length) + delta;
+      if (nextBeatIndex >= 0 && nextBeatIndex <= beats.length) {
+        set(beatIndex$, nextBeatIndex);
+        applyPresentationBeatStep(
+          frameDocument,
+          beatStepForIndex(beats, nextBeatIndex),
+          delta > 0,
+        );
+        return;
+      }
+      const nextSlideIndex = slideIndex + delta;
+      if (nextSlideIndex < 0 || nextSlideIndex >= slideCount) {
+        return;
+      }
+      const nextDocument =
+        get(stageFrames$).get(nextSlideIndex)?.contentDocument ?? null;
+      const nextBeats =
+        nextDocument !== null
+          ? resolveSlideBeats(
+              get(stageSlideBeats$),
+              nextSlideIndex,
+              nextDocument,
+            )
+          : [];
+      const targetBeatIndex =
+        delta > 0
+          ? 0
+          : nextDocument !== null
+            ? nextBeats.length
+            : Number.MAX_SAFE_INTEGER;
+      set(internalSelection$, { ...selection, index: nextSlideIndex });
+      set(beatIndex$, targetBeatIndex);
+      if (nextDocument !== null && nextBeats.length > 0) {
+        applyPresentationBeatStep(
+          nextDocument,
+          beatStepForIndex(nextBeats, targetBeatIndex),
+          false,
+        );
+      }
+    },
+  );
+}
+
+function createStageFrameBeatSignals({
+  themeCss$,
+  internalSelection$,
+}: {
+  readonly themeCss$: Computed<string>;
+  readonly internalSelection$: ReturnType<
+    typeof state<TemplatePreviewSelection | null>
+  >;
+}) {
   const stageFrames$ = state<ReadonlyMap<number, HTMLIFrameElement>>(new Map());
   const stageSlideBeats$ = state<ReadonlyMap<number, readonly number[]>>(
     new Map(),
   );
   const beatIndex$ = state<number>(0);
-  const item$ = computed((get) => {
-    return get(internalItem$);
-  });
-  const selection$ = computed((get) => {
-    const item = get(item$);
-    const selection = get(internalSelection$);
-    return item && selection
-      ? { ...selection, slug: item.slug, embedUrl: item.embedUrl }
-      : null;
-  });
   const activeSlideHasBeats$ = computed((get) => {
     const index = get(internalSelection$)?.index ?? 0;
     return (get(stageSlideBeats$).get(index)?.length ?? 0) > 0;
   });
-
-  // Only the selected template controls loading. Slide and theme changes reuse
-  // this computed's result without retaining previously visited templates.
-  // Keep an empty preview synchronous; only a selected template starts loading.
-  const template$ = computed((get) => {
-    const item = get(item$);
-    return item === null ? null : loadTemplatePreview(item);
-  });
-  const themeCss$ = computed((get) => {
-    return get(internalSelection$)?.themeCss ?? "";
-  });
-  // One document per slide, without a theme. A theme is applied to the frames
-  // showing them in place (`setThemedFrameRef$`), so switching it repaints
-  // the slides instead of reloading every frame.
-  const slideDocuments$ = computed(async (get) => {
-    const template = await get(template$);
-    return (
-      template?.draft.slides.map((slide) => {
-        return {
-          id: slide.id,
-          html: previewPresentationHtml({
-            activeSlideId: slide.id,
-            html: template.draft.html,
-            sourceUrl: template.item.embedUrl,
-          }),
-        };
-      }) ?? []
-    );
-  });
-  const themedFrames = createThemedFrameSignals(themeCss$);
-  const syncStageFrameLoad$ = command(
+  const syncLoad$ = command(
     ({ get, set }, frame: HTMLIFrameElement, slideIndex: number) => {
       applyFrameTheme(frame, get(themeCss$));
       const frameDocument = frame.contentDocument;
@@ -181,7 +237,7 @@ function createTemplatePreviewSignals() {
       frame.addEventListener(
         "load",
         onDomEventFn(() => {
-          set(syncStageFrameLoad$, frame, slideIndex);
+          set(syncLoad$, frame, slideIndex);
         }),
         { signal },
       );
@@ -202,10 +258,93 @@ function createTemplatePreviewSignals() {
       });
     }),
   );
-  const repaintStageFrames$ = command(({ get }, themeCss: string) => {
+  const repaint$ = command(({ get }, themeCss: string) => {
     for (const frame of get(stageFrames$).values()) {
       applyFrameTheme(frame, themeCss);
     }
+  });
+  const resetAll$ = command(({ set }) => {
+    set(stageSlideBeats$, new Map());
+    set(beatIndex$, 0);
+  });
+  const resetSlide$ = command(({ get, set }, slideIndex: number) => {
+    set(beatIndex$, 0);
+    const frameDocument =
+      get(stageFrames$).get(slideIndex)?.contentDocument ?? null;
+    if (frameDocument === null) {
+      return;
+    }
+    const beats = resolveSlideBeats(
+      get(stageSlideBeats$),
+      slideIndex,
+      frameDocument,
+    );
+    if (beats.length > 0) {
+      applyPresentationBeatStep(frameDocument, 0, false);
+    }
+  });
+  const advanceBeat$ = createAdvanceBeatCommand({
+    internalSelection$,
+    stageFrames$,
+    stageSlideBeats$,
+    beatIndex$,
+  });
+  return {
+    activeSlideHasBeats$,
+    setStageFrameRef$,
+    repaint$,
+    resetAll$,
+    resetSlide$,
+    advanceBeat$,
+  };
+}
+
+function createTemplatePreviewSignals() {
+  const internalItem$ = state<BuiltinPresentationTemplateItem | null>(null);
+  const internalSelection$ = state<TemplatePreviewSelection | null>(null);
+  const item$ = computed((get) => {
+    return get(internalItem$);
+  });
+  const selection$ = computed((get) => {
+    const item = get(item$);
+    const selection = get(internalSelection$);
+    return item && selection
+      ? { ...selection, slug: item.slug, embedUrl: item.embedUrl }
+      : null;
+  });
+
+  // Only the selected template controls loading. Slide and theme changes reuse
+  // this computed's result without retaining previously visited templates.
+  // Keep an empty preview synchronous; only a selected template starts loading.
+  const template$ = computed((get) => {
+    const item = get(item$);
+    return item === null ? null : loadTemplatePreview(item);
+  });
+  const themeCss$ = computed((get) => {
+    return get(internalSelection$)?.themeCss ?? "";
+  });
+  // One document per slide, without a theme. A theme is applied to the frames
+  // showing them in place (`setThemedFrameRef$`), so switching it repaints
+  // the slides instead of reloading every frame.
+  const slideDocuments$ = computed(async (get) => {
+    const template = await get(template$);
+    return (
+      template?.draft.slides.map((slide) => {
+        return {
+          id: slide.id,
+          html: previewPresentationHtml({
+            activeSlideId: slide.id,
+            html: template.draft.html,
+            sourceUrl: template.item.embedUrl,
+          }),
+        };
+      }) ?? []
+    );
+  });
+  const themedFrames = createThemedFrameSignals(themeCss$);
+  const stageFrames = createStageFrameBeatSignals({
+    themeCss$,
+    internalSelection$,
   });
   const select$ = command(({ get, set }, selection: SelectTemplatePreview) => {
     const previousItem = get(internalItem$);
@@ -221,100 +360,28 @@ function createTemplatePreviewSignals() {
       themeCss: selection.themeCss,
     });
     if (templateChanged) {
-      set(stageSlideBeats$, new Map());
-      set(beatIndex$, 0);
+      set(stageFrames.resetAll$);
     } else if (slideChanged) {
-      set(beatIndex$, 0);
-      const frame = get(stageFrames$).get(selection.index);
-      const frameDocument = frame?.contentDocument ?? null;
-      if (frameDocument !== null) {
-        const beats =
-          get(stageSlideBeats$).get(selection.index) ??
-          collectPresentationBeats(frameDocument);
-        if (beats.length > 0) {
-          applyPresentationBeatStep(frameDocument, 0, false);
-        }
-      }
+      set(stageFrames.resetSlide$, selection.index);
     }
     set(themedFrames.repaint$, selection.themeCss);
-    set(repaintStageFrames$, selection.themeCss);
+    set(stageFrames.repaint$, selection.themeCss);
   });
-  const advanceBeat$ = command(
-    ({ get, set }, { delta, slideCount }: AdvanceTemplatePreviewBeat) => {
-      const selection = get(internalSelection$);
-      if (selection === null) {
-        return;
-      }
-      const slideIndex = selection.index;
-      const frame = get(stageFrames$).get(slideIndex);
-      const frameDocument = frame?.contentDocument ?? null;
-      if (frameDocument === null) {
-        return;
-      }
-      const beats =
-        get(stageSlideBeats$).get(slideIndex) ??
-        collectPresentationBeats(frameDocument);
-      if (beats.length === 0) {
-        return;
-      }
-      const currentBeatIndex = Math.min(get(beatIndex$), beats.length);
-      const nextBeatIndex = currentBeatIndex + delta;
-      if (nextBeatIndex >= 0 && nextBeatIndex <= beats.length) {
-        set(beatIndex$, nextBeatIndex);
-        applyPresentationBeatStep(
-          frameDocument,
-          beatStepForIndex(beats, nextBeatIndex),
-          delta > 0,
-        );
-        return;
-      }
-      const nextSlideIndex = slideIndex + delta;
-      if (nextSlideIndex < 0 || nextSlideIndex >= slideCount) {
-        return;
-      }
-      const nextFrame = get(stageFrames$).get(nextSlideIndex);
-      const nextDocument = nextFrame?.contentDocument ?? null;
-      const nextBeats =
-        nextDocument !== null
-          ? (get(stageSlideBeats$).get(nextSlideIndex) ??
-            collectPresentationBeats(nextDocument))
-          : [];
-      const targetBeatIndex =
-        delta > 0
-          ? 0
-          : nextDocument !== null
-            ? nextBeats.length
-            : Number.MAX_SAFE_INTEGER;
-      set(internalSelection$, {
-        ...selection,
-        index: nextSlideIndex,
-      });
-      set(beatIndex$, targetBeatIndex);
-      if (nextDocument !== null && nextBeats.length > 0) {
-        applyPresentationBeatStep(
-          nextDocument,
-          beatStepForIndex(nextBeats, targetBeatIndex),
-          false,
-        );
-      }
-    },
-  );
   const clear$ = command(({ set }) => {
     set(internalItem$, null);
     set(internalSelection$, null);
-    set(stageSlideBeats$, new Map());
-    set(beatIndex$, 0);
+    set(stageFrames.resetAll$);
   });
   return {
     item$,
     template$,
     selection$,
     slideDocuments$,
-    activeSlideHasBeats$,
+    activeSlideHasBeats$: stageFrames.activeSlideHasBeats$,
     setThemedFrameRef$: themedFrames.setFrameRef$,
-    setStageFrameRef$,
+    setStageFrameRef$: stageFrames.setStageFrameRef$,
     select$,
-    advanceBeat$,
+    advanceBeat$: stageFrames.advanceBeat$,
     clear$,
   };
 }

@@ -900,7 +900,6 @@ test("Chalkboard template preview steps through data-beat elements on stage clic
   const zeroBeat = slideOneDoc.querySelector('[data-beat="0"]')!;
   const invalidBeat = slideOneDoc.querySelector('[data-beat="invalid"]')!;
 
-  expect(stage).toHaveClass("cursor-pointer");
   expect(beatOne).toHaveClass("waiting");
   expect(beatOne).toHaveAttribute("aria-hidden", "true");
   expect(beatTwo).toHaveClass("waiting");

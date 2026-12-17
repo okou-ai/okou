@@ -1430,12 +1430,11 @@ function TemplateDetailStage({
         }
         onAdvanceBeat(event.shiftKey ? -1 : 1);
       }}
-      className={cn(
+      className={
         singleColumn
           ? TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN
-          : TEMPLATE_DETAIL_STAGE,
-        hasBeats && "cursor-pointer",
-      )}
+          : TEMPLATE_DETAIL_STAGE
+      }
     >
       <ProgressiveTemplatePreviewImage
         dataTestId={`${title} detail image preview`}

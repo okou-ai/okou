@@ -859,11 +859,22 @@ const PREVIEW_THEME_STYLE_ATTRIBUTE = "data-okou-preview-theme";
  * reloads the frame, and while it loads the static default-theme image under
  * it shows through.
  */
+function beatValueForElement(element: HTMLElement | SVGElement): number | null {
+  const raw = element.dataset?.beat;
+  if (raw === undefined) {
+    return null;
+  }
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
 export function collectPresentationBeats(doc: Document): readonly number[] {
   const beats = new Set<number>();
-  for (const element of Array.from(doc.querySelectorAll("[data-beat]"))) {
-    const value = Number(element.getAttribute("data-beat"));
-    if (Number.isInteger(value) && value > 0) {
+  for (const element of Array.from(
+    doc.querySelectorAll<HTMLElement | SVGElement>("[data-beat]"),
+  )) {
+    const value = beatValueForElement(element);
+    if (value !== null) {
       beats.add(value);
     }
   }
@@ -877,9 +888,11 @@ export function applyPresentationBeatStep(
   step: number,
   animate: boolean,
 ): void {
-  for (const element of Array.from(doc.querySelectorAll("[data-beat]"))) {
-    const value = Number(element.getAttribute("data-beat"));
-    if (!Number.isInteger(value) || value <= 0) {
+  for (const element of Array.from(
+    doc.querySelectorAll<HTMLElement | SVGElement>("[data-beat]"),
+  )) {
+    const value = beatValueForElement(element);
+    if (value === null) {
       continue;
     }
     const hidden = value > step;
