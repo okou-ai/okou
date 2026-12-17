@@ -27,11 +27,11 @@ function cornerTone(previewTone: "light" | "dark" | undefined) {
  * `Button`'s quiet variant darkens its label on hover; the label keeps the
  * cover's ink instead.
  */
-const USE_LABEL_HOVER = {
-  light: "hover:text-[#21252f]",
-  dark: "hover:text-[#ffffff]",
-  none: "hover:text-[#ffffff]",
-} as const;
+function labelHoverInk(previewTone: "light" | "dark" | undefined) {
+  return previewTone === "light"
+    ? "hover:text-[#21252f]"
+    : "hover:text-[#ffffff]";
+}
 
 /**
  * Keep the corner control and the card as sibling buttons, with separate hit
@@ -68,7 +68,7 @@ export function ComposerTemplateSuggestion({
           className={cn(
             CORNER_CONTROL,
             cornerTone(previewTone),
-            USE_LABEL_HOVER[previewTone ?? "none"],
+            labelHoverInk(previewTone),
           )}
           onClick={onUse}
         >
