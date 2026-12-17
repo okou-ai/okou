@@ -43,7 +43,6 @@ export const resolveHomeBackupScope$ = command(
                     runnerState.heartbeatGeneration,
                   ),
                   sql`${activeAgentRuns.launchSnapshot}->>'runnerProfile' = ${input.profile}`,
-                  sql`${activeAgentRuns.launchSnapshot}->>'framework' = ${input.framework}`,
                 ),
               ),
           )

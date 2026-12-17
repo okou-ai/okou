@@ -43,7 +43,6 @@ const backups = setupApp({ context, routes: runnerHomeBackupRoutes })(
 
 const bytes = Buffer.from("compressed Home");
 const archive = {
-  framework: "claude-code",
   compressedBytes: bytes.length,
   compressedSha256: createHash("sha256").update(bytes).digest("hex"),
 } as const;
@@ -331,7 +330,6 @@ async function completedHome(entitled: EntitledChatActor) {
       ...ownerIds,
       ...reader,
       runId: execution.runId,
-      framework: archive.framework,
     } as const;
   }
 
@@ -418,7 +416,6 @@ describe("Runner Home backups", () => {
       expect(home.storage.current()?.Metadata).toStrictEqual({
         "source-run-id": read.sourceRunId,
         "attempt-id": first.attemptId,
-        framework: first.descriptor.framework,
         "compressed-bytes": String(first.descriptor.compressedBytes),
         "compressed-sha256": first.descriptor.compressedSha256,
       });
@@ -438,6 +435,7 @@ describe("Runner Home backups", () => {
       );
       await accept(access({ ...read, userId: "user_other" }), [404]);
       await accept(access({ ...read, orgId: "org_other" }), [404]);
+      await accept(access({ ...read, profile: "another-profile" }), [404]);
       await accept(access({ ...read, runnerId: home.prepare.runnerId }), [404]);
       await accept(access({ ...read, sourceRunId: randomUUID() }), [404]);
       await accept(access({ ...read, runId: randomUUID() }), [404]);
@@ -445,6 +443,36 @@ describe("Runner Home backups", () => {
         { data: [] },
       );
       await accept(access(read), [404]);
+    },
+  );
+
+  it(
+    "grants the previous Home across a framework switch without continuing the old CLI session",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const home = await completedHome(entitled);
+      const producer = runs.dispatchedRun(home.prepare.sourceRunId);
+      expect(producer.executionContext.cliAgentType).toBe("claude-code");
+      const file = await home.upload();
+      file.finish();
+      await accept(access(file.commit), [200]);
+
+      await chat.connectCodexSubscription(entitled.actor);
+      await chat.chat.updateThreadModelSelection(
+        entitled.actor,
+        home.prepare.threadId,
+        "gpt-6-astra",
+      );
+      const read = await home.startReader();
+      expect(runs.dispatchedRun(read.runId).executionContext).toMatchObject({
+        cliAgentType: "codex",
+        continueSession: false,
+      });
+      const result = await accept(access(read), [200]);
+      expect(result.body).toMatchObject({
+        action: "read",
+        metadata: { sourceRunId: home.prepare.sourceRunId },
+      });
     },
   );
 
@@ -663,7 +691,7 @@ describe("Runner Home backups", () => {
       await accept(access(read), [404]);
       context.mocks.s3.send.mockResolvedValueOnce({
         ...head,
-        Metadata: { ...head?.Metadata, framework: "codex" },
+        Metadata: { ...head?.Metadata, "source-run-id": randomUUID() },
       });
       await accept(access(read), [404]);
       context.mocks.s3.send.mockResolvedValueOnce({

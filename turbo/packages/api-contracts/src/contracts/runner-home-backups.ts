@@ -8,7 +8,6 @@ import {
   string,
   url,
   uuid,
-  enum as zEnum,
   type infer as zInfer,
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
@@ -18,7 +17,6 @@ import {
   runnerHeartbeatGenerationSchema,
 } from "./runner-primitives";
 
-const framework = zEnum(["claude-code", "codex", "pi", "antigravity"]);
 const sha256 = string().regex(/^[a-f0-9]{64}$/);
 const ownerId = string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const owner = { orgId: ownerId, userId: ownerId };
@@ -33,10 +31,9 @@ const processIdentity = {
   heartbeatGeneration: runnerHeartbeatGenerationSchema,
 };
 
-// The archive carries its own layout and Session proof. Storage only needs
-// the framework for admission and the expected length and digest for transfer.
+// A Thread can keep its Home across CLI switches. Session continuation is
+// decided separately from access to the archived files.
 const archive = object({
-  framework,
   compressedBytes: number().int().positive(),
   compressedSha256: sha256,
 }).strict();
@@ -86,7 +83,6 @@ const body = discriminatedUnion("action", [
     ...request,
     ...owner,
     runId: uuid(),
-    framework,
   }).strict(),
 ]);
 

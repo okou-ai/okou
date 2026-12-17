@@ -73,7 +73,6 @@ function readMetadata(head: S3ObjectHead) {
   const parsed = homeBackupMetadataSchema.safeParse({
     sourceRunId: head.metadata["source-run-id"],
     attemptId: head.metadata["attempt-id"],
-    framework: head.metadata.framework,
     compressedBytes: head.contentLength,
     compressedSha256: head.metadata["compressed-sha256"],
   });
@@ -156,7 +155,6 @@ const prepare$ = command(
         {
           "source-run-id": metadata.sourceRunId,
           "attempt-id": metadata.attemptId,
-          framework: metadata.framework,
           "compressed-bytes": String(metadata.compressedBytes),
           "compressed-sha256": metadata.compressedSha256,
         },
@@ -324,9 +322,7 @@ export const accessHomeBackup$ = command(
     if (
       head.kind === "missing" ||
       !head.etag ||
-      !metadata ||
-      metadata.sourceRunId !== scope.sourceRunId ||
-      metadata.framework !== input.framework
+      metadata?.sourceRunId !== scope.sourceRunId
     ) {
       return unavailable;
     }
