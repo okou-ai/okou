@@ -395,6 +395,11 @@ class DownloadTests(unittest.TestCase):
                                     os.killpg(group, signal.SIGKILL)
                         if process.poll() is None:
                             process.communicate()
+                        for leftover in (
+                            *self.root.glob("runner-binary-cache.*"),
+                            *self.root.glob("runner-binary-transport.*"),
+                        ):
+                            shutil.rmtree(leftover, ignore_errors=True)
                         if child_descriptor is not None:
                             os.close(child_descriptor)
                         os.close(descriptor)
@@ -513,6 +518,7 @@ runner_binary_download "early-${phase}" "$object_key" bytes=0-65536 "$destinatio
                         f"owned child survived early cancellation "
                         f"(phase={phase}, returncode={process.returncode})",
                     )
+                    self.assertEqual(len(self.requests()), 1)
                     self.assertFalse(temp_marker.exists())
                     self.assertFalse(destination.exists())
                     self.assertEqual(list(self.root.glob("runner-r2-get.*")), [])
@@ -523,6 +529,8 @@ runner_binary_download "early-${phase}" "$object_key" bytes=0-65536 "$destinatio
                                 os.killpg(group, signal.SIGKILL)
                     if process.poll() is None:
                         process.communicate()
+                    for leftover in self.root.glob("runner-r2-get.*"):
+                        shutil.rmtree(leftover, ignore_errors=True)
                     if child_descriptor is not None:
                         os.close(child_descriptor)
                     os.close(ready_fd)
@@ -584,42 +592,48 @@ printf 'status=%s gap=%s int_ok=%s term_ok=%s hup_ok=%s\n' \
                     for log_name in ("requests", "backoff", "deadlines", "sigdisp"):
                         (self.root / log_name).unlink(missing_ok=True)
                     destination = self.root / f"trap-{trap_mode}-{fixture_mode}"
-                    result = subprocess.run(
-                        [
-                            "bash",
-                            "-c",
-                            driver,
-                            "fixture",
-                            str(SCRIPTS / "runner-binary-download.sh"),
-                            self.reference["objectKey"],
-                            str(destination),
-                            trap_mode,
-                        ],
-                        env={
-                            **self.env,
-                            "FIXTURE_MODE": fixture_mode,
-                            "FIXTURE_RECORD_SIGDISP": "1",
-                        },
-                        capture_output=True,
-                        text=True,
-                        timeout=10,
-                        check=False,
-                    )
-                    self.assertNotIn(SECRET, result.stdout + result.stderr)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    expected_status = "0" if fixture_mode == "service-once" else "254"
-                    self.assertEqual(
-                        result.stdout.strip(),
-                        f"status={expected_status} gap=0 int_ok=1 term_ok=1 hup_ok=1",
-                        result.stderr,
-                    )
-                    if trap_mode != "ignored":
-                        records = (self.root / "sigdisp").read_text().splitlines()
-                        self.assertIn("aws:1", records)
-                        if fixture_mode == "service-once":
-                            self.assertIn("sleep:1", records)
-                    self.assertEqual(list(self.root.glob("runner-r2-get.*")), [])
-                    destination.unlink(missing_ok=True)
+                    try:
+                        result = subprocess.run(
+                            [
+                                "bash",
+                                "-c",
+                                driver,
+                                "fixture",
+                                str(SCRIPTS / "runner-binary-download.sh"),
+                                self.reference["objectKey"],
+                                str(destination),
+                                trap_mode,
+                            ],
+                            env={
+                                **self.env,
+                                "FIXTURE_MODE": fixture_mode,
+                                "FIXTURE_RECORD_SIGDISP": "1",
+                            },
+                            capture_output=True,
+                            text=True,
+                            timeout=10,
+                            check=False,
+                        )
+                        self.assertNotIn(SECRET, result.stdout + result.stderr)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        expected_status = (
+                            "0" if fixture_mode == "service-once" else "254"
+                        )
+                        self.assertEqual(
+                            result.stdout.strip(),
+                            f"status={expected_status} gap=0 int_ok=1 term_ok=1 hup_ok=1",
+                            result.stderr,
+                        )
+                        if trap_mode != "ignored":
+                            records = (self.root / "sigdisp").read_text().splitlines()
+                            self.assertIn("aws:1", records)
+                            if fixture_mode == "service-once":
+                                self.assertIn("sleep:1", records)
+                        self.assertEqual(list(self.root.glob("runner-r2-get.*")), [])
+                    finally:
+                        for leftover in self.root.glob("runner-r2-get.*"):
+                            shutil.rmtree(leftover, ignore_errors=True)
+                        destination.unlink(missing_ok=True)
 
     def test_total_budget_prevents_another_attempt(self):
         # Exercise the same sourced entry point with a small caller budget:
