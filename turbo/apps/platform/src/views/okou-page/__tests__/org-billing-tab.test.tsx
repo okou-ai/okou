@@ -61,14 +61,14 @@ test("org-billing-tab-002 An iPhone billing link opens the Billing section of Se
 });
 test("org-billing-tab-003 Pro and Team show their starting prices before member configuration", async () => {
   setBilling(context, () => {
-    return billing("limited-free-1");
+    return { ...billing("limited-free-1"), proPlanConcurrencyLimit: 2 };
   });
   packages(context, Promise.resolve(), 400);
   const chooser = await compare();
   const pro = await within(chooser).findByRole("article", { name: "Pro plan" });
   await action("Start with Pro", chooser);
   const team = within(chooser).getByRole("article", { name: "Team plan" });
-  expect(pro).toHaveTextContent("3 cloud computers for you");
+  expect(pro).toHaveTextContent("2 cloud computers for you");
   expect(pro).toHaveTextContent(
     "Slides, docs, images, sites & charts · Download & export",
   );

@@ -119,6 +119,7 @@ const billingStatusResponseSchema = object({
   creditExpiry: creditExpirySchema,
   creditBreakdown: array(creditBreakdownSegmentSchema),
   creditGrants: array(creditGrantSchema),
+  proPlanConcurrencyLimit: number().int().nonnegative().optional(),
   concurrencyLimit: number().int().nonnegative(),
   concurrencySubscriptions: array(concurrencySubscriptionSchema),
 });

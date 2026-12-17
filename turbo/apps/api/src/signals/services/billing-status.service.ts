@@ -1,3 +1,5 @@
+import { planLimits } from "./org-plan-entitlement-tier-values";
+import { activeUsagePackPlanPriceId } from "./billing-checkout.service";
 import { computed, type Computed } from "ccstate";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
@@ -123,6 +125,7 @@ interface BillingStatusResponse {
     scheduledQuantity?: number | null;
     scheduledChangeAt?: string | null;
   }[];
+  proPlanConcurrencyLimit: number;
   concurrencyLimit: number;
 }
 
@@ -409,6 +412,11 @@ function billingStatusResponse(args: {
       records: args.activeRecords,
     }),
     creditGrants: creditGrants(args.activeRecords),
+    proPlanConcurrencyLimit:
+      org.tier === "pro" && org.stripeSubscriptionId
+        ? args.baseConcurrencyLimit
+        : planLimits("pro", activeUsagePackPlanPriceId("pro"))
+            .baseConcurrencyLimit,
     concurrencyLimit: totalConcurrencyLimit({
       baseLimit: displayedBaseLimit,
       paidSlots: paidConcurrencySlots,

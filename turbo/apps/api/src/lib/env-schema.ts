@@ -207,6 +207,7 @@ function billingAndMessagingEnvSchema() {
     OKOU_PRICE_PRO: priceIdsSchema,
     OKOU_PRICE_TEAM: priceIdsSchema,
     OKOU_PRICE_USAGE_PACK_PLAN_PRO: priceIdsSchema,
+    OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2: priceIdsSchema,
     OKOU_PRICE_USAGE_PACK_PLAN_TEAM: priceIdsSchema,
     OKOU_PRICE_USAGE_PACK_20: priceIdsSchema,
     OKOU_PRICE_USAGE_PACK_50: priceIdsSchema,
